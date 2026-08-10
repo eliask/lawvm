@@ -27,6 +27,7 @@ from lawvm.uk_legislation.replay_records import (
     _append_uk_replay_adjudication,
     uk_replay_action_target_detail,
     uk_replay_blocking_action_target_detail,
+    uk_replay_recovery_action_target_detail,
 )
 from lawvm.uk_legislation.replay_recovery_observations import uk_replay_recovery_observation
 from lawvm.uk_legislation.replay_table_geometry import (
@@ -36,6 +37,9 @@ from lawvm.uk_legislation.replay_table_geometry import (
 )
 from lawvm.uk_legislation.replay_target_diagnostics import (
     _UK_REPLAY_SOURCE_CARRIED_LABELED_CHILD_TEXT_SUBSTITUTION_RULE_ID,
+)
+from lawvm.uk_legislation.replay_target_lookup import (
+    UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
 )
 from lawvm.uk_legislation.replay_target_gaps import (
     uk_table_target_shape_gap,
@@ -113,6 +117,20 @@ class UKReplayTextActionApplyMixin:
     _applied_text_patch_targets: dict[str, list[str]]
 
     if TYPE_CHECKING:
+
+        def _cached_node_tree_path(
+            self,
+            node: IRNode,
+        ) -> TreePath | None: ...
+
+        def _declare_uk_recovery_path(
+            self,
+            path: TreePath,
+            *,
+            rule_id: str,
+            address: LegalAddress | None = None,
+            root: str | None = None,
+        ) -> bool: ...
 
         def _log(self, message: str) -> None: ...
 
@@ -651,6 +669,11 @@ class UKReplayTextActionApplyMixin:
                 node,
                 parent,
                 allow_crossheading_parent=allow_crossheading_parent,
+            )
+            heading_carrier_path = (
+                self._cached_node_tree_path(heading_carrier)
+                if heading_carrier is not None
+                else None
             )
             if target.special is FacetKind.HEADING and heading_carrier is None:
                 _append_uk_replay_adjudication(
@@ -1456,6 +1479,51 @@ class UKReplayTextActionApplyMixin:
                         )
                         break
             if applied:
+                if (
+                    target.special is FacetKind.HEADING
+                    and heading_carrier_path is not None
+                ):
+                    physical_root_kind = str(heading_carrier_path[0][0]).casefold()
+                    schedule_part_wrapper = (
+                        physical_root_kind == "schedule"
+                        and len(heading_carrier_path) > 1
+                        and str(heading_carrier_path[1][0]).casefold() == "part"
+                    )
+                    if physical_root_kind == "part" or schedule_part_wrapper:
+                        nominal_path = tuple(
+                            (str(kind), str(label)) for kind, label in target.path
+                        )
+                        if heading_carrier_path != nominal_path:
+                            if self._declare_uk_recovery_path(
+                                heading_carrier_path,
+                                rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                                address=target,
+                            ):
+                                _append_uk_replay_adjudication(
+                                    self.adjudications_out,
+                                    kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                                    message=(
+                                        "UK replay bound a source-owned heading facet "
+                                        "to its exact enacted physical carrier before "
+                                        "the mutation-boundary audit."
+                                    ),
+                                    op=op,
+                                    detail=uk_replay_recovery_action_target_detail(
+                                        op,
+                                        target,
+                                        family="target_resolution_recovery",
+                                        recovery_target=str(target),
+                                        source_shape="explicit_heading_facet_physical_wrapper",
+                                        physical_target_path="/".join(
+                                            f"{kind}:{label}"
+                                            for kind, label in heading_carrier_path
+                                        ),
+                                        declared_boundary_path="/".join(
+                                            f"{kind}:{label}"
+                                            for kind, label in heading_carrier_path
+                                        ),
+                                    ),
+                                )
                 self._log(
                     f"  EXECUTOR: text_replace in {node.kind} {node.label}: {applied_match!r} -> {applied_replacement!r}"
                 )

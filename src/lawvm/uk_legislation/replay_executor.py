@@ -32,7 +32,7 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.replay_adjudication import CompileAdjudication
-from lawvm.core.semantic_types import StructuralAction, legacy_text_action_value
+from lawvm.core.semantic_types import FacetKind, StructuralAction, legacy_text_action_value
 from lawvm.core.totalization import FailureClass, Reject
 from lawvm.uk_legislation.execution_authorization import _uk_execution_authorization
 from lawvm.uk_legislation.canonicalize import (
@@ -786,7 +786,12 @@ class UKReplayExecutor(
         emitted as evidence.  Missing or non-leaf/container selector matches
         deliberately do not enter this lane.
         """
-        if node is None or not op.target.path or op.action is StructuralAction.INSERT:
+        if (
+            node is None
+            or not op.target.path
+            or op.action is StructuralAction.INSERT
+            or op.target.special is FacetKind.HEADING
+        ):
             return
         target_kind, target_label = op.target.path[-1]
         node_kind = node.kind.value

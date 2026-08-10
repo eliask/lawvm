@@ -13,7 +13,12 @@ from lawvm.core.ir import (
     TextPatchSpec,
     TextSelector,
 )
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
+from lawvm.core.semantic_types import (
+    FacetKind,
+    IRNodeKind,
+    StructuralAction,
+    TextPatchKindEnum,
+)
 from lawvm.uk_legislation.uk_amendment_replay import replay_uk_ops
 from lawvm.uk_legislation.provenance_notes import (
     NOTE_TABLE_CELL_SELECTOR,
@@ -192,6 +197,66 @@ def _table_row_insert_op() -> LegalOperation:
         ),
         provenance_tags=(NOTE_TABLE_ROW_INSERT_SELECTOR + json.dumps(selector),),
         source=OperationSource(statute_id="ukpga/2000/4", title="Amending Act"),
+    )
+
+
+def _body_heading_statute() -> IRStatute:
+    return IRStatute(
+        statute_id="ukpga/2000/5",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="PART I",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.P1GROUP,
+                            text="Old heading",
+                            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="body"),),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def _schedule_heading_statute() -> IRStatute:
+    return IRStatute(
+        statute_id="uksi/2000/5",
+        title="Test Regulations",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PART,
+                        label="PART I",
+                        text="Old heading",
+                        children=(IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="schedule"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def _heading_patch_op(target: LegalAddress) -> LegalOperation:
+    return LegalOperation(
+        op_id="uk-target-physical-heading",
+        sequence=0,
+        action=StructuralAction.TEXT_PATCH,
+        target=target,
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Old heading"),
+            replacement="New heading",
+        ),
+        source=OperationSource(statute_id="ukpga/2000/6", title="Amending Act"),
     )
 
 
@@ -423,6 +488,55 @@ def test_table_row_insert_declares_its_physical_table_boundary(monkeypatch) -> N
     assert [row.kind for row in adjudications] == [
         "uk_effect_table_entry_row_insert",
     ]
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_body_heading_facet_declares_its_physical_carrier_boundary(monkeypatch) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _body_heading_statute(),
+        [
+            _heading_patch_op(
+                LegalAddress(
+                    path=(("section", "1"),),
+                    special=FacetKind.HEADING,
+                )
+            )
+        ],
+        adjudications_out=adjudications,
+    )
+
+    assert result.body.children[0].children[0].text == "New heading"
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["physical_target_path"] == "part:PART I/p1group:"
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_schedule_part_heading_facet_declares_rooted_carrier_boundary(monkeypatch) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _schedule_heading_statute(),
+        [
+            _heading_patch_op(
+                LegalAddress(
+                    path=(("schedule", "1"), ("part", "1")),
+                    root="supplements",
+                    special=FacetKind.HEADING,
+                )
+            )
+        ],
+        adjudications_out=adjudications,
+    )
+
+    assert result.supplements[0].children[0].text == "New heading"
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["physical_target_path"] == "schedule:1/part:PART I"
     assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
 
 
