@@ -1415,6 +1415,20 @@ codified target is absent, while a synthetic resolved-target strike pins the
 flush-sentence family. Synthetic positive/negative tests and the archive
 witnesses pin the residual accounting and the absence of replay authority.
 
+## F78 — positional word strikes retain their rendered-text boundary — RESOLVED (typed residual)
+
+PL 116-283 §1812(g)(2)(D)(i) says `striking the first three words and
+inserting ...`; related heading/table amendments say `striking the third word
+and the comma following that word` and `striking the first two words of the
+subsection heading`. These forms carry a rendered-text ordinal but no typed old
+literal. The lowerer now emits
+`us_amendatory_positional_word_strike_not_section_representable` for the
+resolved-target forms, with no operation. Quoted text that merely contains
+`the first three words` remains an ordinary typed phrase swap because the
+classifier is fenced to the action prefix. Synthetic positive/negative tests
+and all three canonical PL 116-283 witnesses pin the residual and the absence
+of replay authority.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

@@ -89,6 +89,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_PUNCT_WORD_ANCHOR,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
     FLUSH_SENTENCE_FINDING_RULE_ID,
+    POSITIONAL_WORD_STRIKE_FINDING_RULE_ID,
     SENTENCE_REDESIGNATE_FINDING_RULE_ID,
     STRIKE_AFTER_PUNCTUATION_TAIL_FINDING_RULE_ID,
     SUBCHAPTER_INSERT_FINDING_RULE_ID,
@@ -2492,7 +2493,7 @@ def test_unqualified_structural_strike_has_no_ordinal_position_finding():
 
 def test_ordinal_word_before_heading_is_not_structural_unit_strike():
     # Nearby source shape from PL 116-283 §1822(k): ``striking the first word of
-    # the subsection heading`` is a heading/text residual, not paragraph (1).
+    # the subsection heading`` is a positional word residual, not paragraph (1).
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
         '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
@@ -2503,7 +2504,7 @@ def test_ordinal_word_before_heading_is_not_structural_unit_strike():
     instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
     assert instr.operation is None
     assert instr.finding is not None
-    assert instr.finding.rule_id == STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+    assert instr.finding.rule_id == POSITIONAL_WORD_STRIKE_FINDING_RULE_ID
     assert instr.finding.rule_id != RULE_STRIKE_UNIT_ORDINAL_DROPPED
 
 
@@ -14311,6 +14312,99 @@ def test_real_pl116_260_flush_sentence_shapes_stay_typed_findings():
     assert struck.operation is None
     assert struck.finding is not None
     assert struck.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
+
+
+def test_positional_word_strike_insert_stays_typed_finding():
+    # PL 116-283 §1812(g)(2)(D)(i): the source supplies only a rendered-text
+    # ordinal (the first three words), not a typed old literal. Do not replace
+    # an arbitrary first phrase in the resolved section.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s3226/a/ii/3">Section 3226(a)(ii)(3) of title 10, '
+        'United States Code</ref> is amended by '
+        '<amendingAction type="delete">striking</amendingAction> the first three words '
+        'and <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>Program Manager and Contracting Officer.</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.action == "strike_insert"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == POSITIONAL_WORD_STRIKE_FINDING_RULE_ID
+    assert instr.finding.rule_id != STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_positional_word_heading_strike_stays_typed_finding():
+    # Heading/table wording does not provide a body-text selector either. The
+    # source-owned ordinal remains a strict-rejectable residual.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s8702">Section 8702 of title 10, United States Code</ref> '
+        'is amended by <amendingAction type="delete">striking</amendingAction> '
+        'the last two words of the subsection heading.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.action == "strike"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == POSITIONAL_WORD_STRIKE_FINDING_RULE_ID
+    assert instr.finding.rule_id != STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+
+
+def test_positional_word_payload_text_does_not_hijack_quoted_swap():
+    # The ordinal words are enacted text here, not an action-prefix descriptor.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s101">Section 101 of title 11, United States Code</ref> '
+        'is amended by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>the first three words</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>the replacement</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
+    assert instr.operation is not None
+    assert instr.finding is None
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_283_positional_word_strikes_stay_typed_findings():
+    # Canonical PL 116-283 witnesses cover a strike-insert phrase and two
+    # heading/table positional strikes; all retain the same residual family.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 283)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-283",
+        enacted="2021-01-01",
+        proof_title="10",
+    )
+    for suffix in (
+        "/dA/tXVIII/stB/s1812/g/2/D/i",
+        "/dA/tXVIII/stA/s1807/b/2/B",
+        "/dA/tXVIII/stJ/s1876/c/1",
+    ):
+        instr = next(
+            item for item in report.instructions if item.instruction_id.endswith(suffix)
+        )
+        assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+        assert instr.operation is None
+        assert instr.finding is not None
+        assert instr.finding.rule_id == POSITIONAL_WORD_STRIKE_FINDING_RULE_ID
 
 
 def test_dashed_section_anchor_insert_stays_held_out_without_placement_proof():
