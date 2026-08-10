@@ -18,6 +18,7 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.projection_rows import (
     require_mapping_rows,
     require_mapping_string,
+    require_string_key_mapping,
     require_string_sequence,
 )
 from lawvm.core.quirks_disposition import (
@@ -32,6 +33,9 @@ _FRONTEND_PHASE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "diagnostic_row_as_mutation_instruction",
     "phase_success_as_canonical_effect_proof",
 )
+FRONTEND_DIAGNOSTIC_DETAIL_RULE_ID = "frontend_phase_surface.diagnostic_detail_mapping"
+FRONTEND_PHASE_ROW_DETAIL_RULE_ID = "frontend_phase_surface.phase_row_detail_mapping"
+FRONTEND_SURFACE_DETAIL_RULE_ID = "frontend_phase_surface.surface_detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,9 +102,13 @@ class FrontendDiagnostic:
             "forbidden_shortcuts",
             _string_tuple("FrontendDiagnostic.forbidden_shortcuts", self.forbidden_shortcuts),
         )
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("FrontendDiagnostic.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="FrontendDiagnostic",
+            field_name="detail",
+            rule_id=FRONTEND_DIAGNOSTIC_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -164,9 +172,13 @@ class FrontendPhaseRow:
             "diagnostic_ids",
             _string_tuple("FrontendPhaseRow.diagnostic_ids", self.diagnostic_ids),
         )
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("FrontendPhaseRow.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="FrontendPhaseRow",
+            field_name="detail",
+            rule_id=FRONTEND_PHASE_ROW_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -260,9 +272,13 @@ class FrontendPhaseSurface:
         ):
             if not isinstance(value, bool):
                 raise ValueError(f"FrontendPhaseSurface.{field_name} must be boolean")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("FrontendPhaseSurface.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="FrontendPhaseSurface",
+            field_name="detail",
+            rule_id=FRONTEND_SURFACE_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -413,8 +429,9 @@ def frontend_phase_surface_evidence_report(
             "forbidden_shortcuts": _FRONTEND_PHASE_FORBIDDEN_SHORTCUTS,
             "included_surfaces": ("frontend_phase_row", "frontend_diagnostic"),
             "frontend_surface_detail": _mapping(
-                data.get("detail"),
+                data["detail"] if "detail" in data else {},
                 owner="FrontendPhaseSurface",
+                rule_id=FRONTEND_SURFACE_DETAIL_RULE_ID,
             ),
         },
     )
@@ -568,7 +585,11 @@ def _phase_row_from_mapping(value: FrontendPhaseRow | Mapping[str, Any]) -> Fron
         input_artifacts=_mapping_string_sequence(value, "input_artifacts", owner="FrontendPhaseRow"),
         output_artifacts=_mapping_string_sequence(value, "output_artifacts", owner="FrontendPhaseRow"),
         diagnostic_ids=_mapping_string_sequence(value, "diagnostic_ids", owner="FrontendPhaseRow"),
-        detail=_mapping(value.get("detail"), owner="FrontendPhaseRow"),
+        detail=_mapping(
+            value["detail"] if "detail" in value else {},
+            owner="FrontendPhaseRow",
+            rule_id=FRONTEND_PHASE_ROW_DETAIL_RULE_ID,
+        ),
     )
 
 
@@ -630,7 +651,11 @@ def _diagnostic_from_mapping(
             "forbidden_shortcuts",
             owner="FrontendDiagnostic",
         ),
-        detail=_mapping(value.get("detail"), owner="FrontendDiagnostic"),
+        detail=_mapping(
+            value["detail"] if "detail" in value else {},
+            owner="FrontendDiagnostic",
+            rule_id=FRONTEND_DIAGNOSTIC_DETAIL_RULE_ID,
+        ),
     )
 
 
@@ -718,12 +743,13 @@ def _mapping_nonnegative_int(row: Mapping[str, Any], field_name: str) -> int:
     return value
 
 
-def _mapping(value: Any, *, owner: str) -> Mapping[str, Any]:
-    if value is None:
-        return {}
-    if not isinstance(value, Mapping):
-        raise TypeError(f"{owner}.detail must be a mapping")
-    return dict(value)
+def _mapping(value: Any, *, owner: str, rule_id: str) -> Mapping[str, Any]:
+    return require_string_key_mapping(
+        value,
+        owner=owner,
+        field_name="detail",
+        rule_id=rule_id,
+    )
 
 
 def _required_string(field_name: str, value: Any) -> str:
