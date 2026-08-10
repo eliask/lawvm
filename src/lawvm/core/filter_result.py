@@ -400,7 +400,12 @@ def enforce_group_atomicity[T](
         gid = group_id_of(item)
         if gid is None:
             return None
-        gid = str(gid)
+        if not isinstance(gid, str):
+            raise TypeError(
+                "group_id_of must return str or None; "
+                f"got {type(gid).__name__}; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
         return gid or None
 
     # First pass: which groups have a non-accepted member? Rejected and pending

@@ -1,0 +1,170 @@
+"""Parity and ambiguity witnesses for the indexed IR snapshot shadow."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+
+from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot, SiblingFacts
+from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.tree_ops import resolve
+
+
+def _tree_with_duplicates() -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.SECTION, label="2", text="first"),
+                    IRNode(kind=IRNodeKind.SECTION, label="2", text="second"),
+                ),
+            ),
+            IRNode(kind=IRNodeKind.SECTION, label="9", text="outside"),
+        ),
+    )
+
+
+def test_snapshot_is_deterministic_and_preserves_duplicate_candidates() -> None:
+    root = _tree_with_duplicates()
+    first = IndexedTreeSnapshot.build(root)
+    second = IndexedTreeSnapshot.build(root)
+
+    assert first.root_hash == second.root_hash
+    assert tuple(entry.address for entry in first.entries) == tuple(
+        entry.address for entry in second.entries
+    )
+
+    path = LegalAddress(
+        path=(("chapter", "1"), ("section", "2")),
+    )
+    lookup = first.lookup(path)
+    assert lookup.status == "ambiguous"
+    assert [entry.node.text for entry in lookup.candidates] == ["first", "second"]
+    parent = lookup.candidates[0].parent
+    assert parent is not None
+    assert first.sibling_facts[parent].duplicate_keys == (
+        ("section", "2"),
+    )
+
+
+def test_snapshot_ordinal_resolves_only_the_requested_duplicate() -> None:
+    snapshot = IndexedTreeSnapshot.build(_tree_with_duplicates())
+    second = LegalAddress(
+        path=(("chapter", "1"), ("section", "2")),
+        ordinals=((1, 2),),
+    )
+
+    lookup = snapshot.lookup(second)
+    assert lookup.status == "unique"
+    assert lookup.entry.node.text == "second"
+    assert snapshot.hash_at(second) == snapshot.subtree_hashes[lookup.entry.address]
+
+
+def test_snapshot_missing_lookup_is_typed_and_does_not_broaden() -> None:
+    snapshot = IndexedTreeSnapshot.build(_tree_with_duplicates())
+    missing = LegalAddress(path=(("chapter", "99"), ("section", "2")))
+
+    lookup = snapshot.lookup(missing)
+    assert lookup.status == "missing"
+    assert lookup.candidates == ()
+
+
+def test_snapshot_kind_label_index_preserves_order_and_parent_scope() -> None:
+    snapshot = IndexedTreeSnapshot.build(_tree_with_duplicates())
+    all_sections = snapshot.find_all("section", "2")
+    assert [entry.node.text for entry in all_sections] == ["first", "second"]
+    chapter = snapshot.lookup(LegalAddress(path=(("chapter", "1"),))).entry
+    scoped = snapshot.find_all("section", "2", parent=chapter.address)
+    assert [entry.node.text for entry in scoped] == ["first", "second"]
+
+
+def test_snapshot_does_not_cross_address_root_or_facet_boundaries() -> None:
+    snapshot = IndexedTreeSnapshot.build(_tree_with_duplicates(), root_selector="body")
+    body_address = LegalAddress(path=(("section", "9"),), root="body")
+    assert snapshot.lookup(body_address).status == "unique"
+    assert snapshot.lookup(
+        LegalAddress(path=(("section", "9"),), root="supplements")
+    ).status == "missing"
+
+
+def test_snapshot_resolve_matches_tree_ops_for_unique_address() -> None:
+    root = _tree_with_duplicates()
+    snapshot = IndexedTreeSnapshot.build(root)
+    address = LegalAddress(path=(("section", "9"),))
+
+    assert snapshot.lookup(address).entry.node is resolve(root, address.path)
+
+
+def test_snapshot_refreshed_root_does_not_mutate_previous_snapshot() -> None:
+    before = _tree_with_duplicates()
+    old_snapshot = IndexedTreeSnapshot.build(before)
+    after = IRNode(
+        kind=before.kind,
+        children=(
+            before.children[0],
+            IRNode(kind=IRNodeKind.SECTION, label="9", text="changed"),
+        ),
+    )
+
+    new_snapshot = old_snapshot.refreshed(after)
+    assert old_snapshot.root_hash != new_snapshot.root_hash
+    assert old_snapshot.lookup(LegalAddress(path=(("section", "9"),))).entry.node.text == "outside"
+    assert new_snapshot.lookup(LegalAddress(path=(("section", "9"),))).entry.node.text == "changed"
+
+
+def test_snapshot_lookup_rejects_forged_status() -> None:
+    with pytest.raises(ValueError, match="status does not match"):
+        # The constructor is an invariant boundary; a non-empty candidate set
+        # cannot be reported as missing.
+        from lawvm.core.indexed_tree_snapshot import SnapshotEntry, SnapshotLookup
+
+        node = IRNode(kind=IRNodeKind.SECTION, label="1")
+        entry = SnapshotEntry(
+            address=LegalAddress(path=(("section", "1"),)),
+            node=node,
+            parent=None,
+            sibling_index=0,
+            label_ordinal=1,
+        )
+        SnapshotLookup("missing", (entry,))
+
+
+def test_snapshot_rejects_forged_derived_index() -> None:
+    snapshot = IndexedTreeSnapshot.build(_tree_with_duplicates())
+    with pytest.raises(ValueError, match="by_path is inconsistent"):
+        replace(snapshot, by_path={})
+
+
+def test_snapshot_rejects_forged_hash_counts_and_sibling_facts() -> None:
+    snapshot = IndexedTreeSnapshot.build(_tree_with_duplicates())
+    with pytest.raises(ValueError, match="root_hash"):
+        replace(snapshot, root_hash="0" * 64)
+
+    root_address = snapshot.entries[0].address
+    forged_counts = dict(snapshot.subtree_node_counts)
+    forged_counts[root_address] += 1
+    with pytest.raises(ValueError, match="subtree_node_counts"):
+        replace(snapshot, subtree_node_counts=forged_counts)
+
+    forged_facts = dict(snapshot.sibling_facts)
+    forged_facts[root_address] = SiblingFacts(
+        child_count=0,
+        normalized_labels=(),
+        duplicate_keys=(),
+    )
+    with pytest.raises(ValueError, match="sibling_facts"):
+        replace(snapshot, sibling_facts=forged_facts)
+
+
+def test_snapshot_rejects_cloned_entry_in_exact_address_map() -> None:
+    snapshot = IndexedTreeSnapshot.build(_tree_with_duplicates())
+    root_entry = snapshot.entries[0]
+    forged_entries = dict(snapshot.by_address)
+    forged_entries[root_entry.address] = replace(root_entry)
+    with pytest.raises(ValueError, match="does not own its entries"):
+        replace(snapshot, by_address=forged_entries)
