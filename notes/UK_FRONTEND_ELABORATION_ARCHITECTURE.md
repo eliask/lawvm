@@ -3316,3 +3316,22 @@ UK shard is 5,618 passed, 3 skipped, and 4 expected xpasses. The single-statute
 source-first ``ukpga/2020/17`` canary remains 98.4% replay (722 operations,
 2,718 effect rows, 48 boundary observations, 281 replay-bug adjudications), with
 effect-accounting and guard-liveness PASS; committed as ``b77e799fc``.
+
+### v258 body pgroup carriers declare their proven storage owner (2026-08-10)
+
+The enacted body has two closely related transparent-carrier shapes beneath a
+``part/chapter/(crossheading)/p1group/section`` path. When an anonymous nested
+``pgroup`` owns source-named descendants, copy-on-write reports the section
+node; when descendants sit directly below the section, it reports the
+transparent chapter. The replay boundary lane now uses separate typed proofs
+(``uk_body_pgroup_wrapper_path_matches_target`` and
+``uk_body_chapter_p1group_path_matches_target``) that validate the already
+selected target or insert parent, strip only the witnessed anonymous wrappers,
+and reject wrong roots, named carriers, and nested ``pgroup`` paths. It then
+declares only the proven section or part/chapter prefix under the existing
+physical-target recovery rule. Repeal and anchored-insert production witnesses
+cover both shapes; the focused replay-adjudication module is 414 passed, the
+full UK shard is 5,624 passed, 3 skipped, and 4 expected xpasses, and the
+source-first ``ukpga/2020/17`` canary is 98.4% replay with 31 boundary
+observations and 264 replay-bug adjudications. Effect-accounting,
+guard-liveness, and targeted Ruff/Ty pass; committed as ``3d32e08f0``.

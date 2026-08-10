@@ -218,6 +218,8 @@ reproduction assigns one of these states:
 | UK-TOT-081 | high | closed | legal-state → evidence / mutation boundary | Source-named schedule paragraphs can be stored below one direct unlabeled `p1group` wrapper. The typed target resolver already selects the exact paragraph/descendant; the boundary lane now admits only that wrapper-stripped path prefix for ordinary target writes and insert parents, while nested/ambiguous wrappers remain conservative. | Closed by direct schedule/p1group text-target and insert-parent production witnesses, the existing ambiguous-wrapper negative, focused replay/action set (1,898 passed), full UK shard (5,615 passed, 3 skipped, 4 expected xpasses), source-first canary (`722` ops, `2,718` effect rows, 84 boundary observations, 317 replay-bug adjudications, 98.4% score; effect-accounting and guard-liveness PASS), targeted Ruff/Ty, and commit `73ce696e6`. The stricter source-closure gate remains correctly blocked for this archive row by its stale stored oracle hash (`oracle_source_hash_mismatch`). |
 | UK-TOT-082 | high | closed | legal-state → evidence / mutation boundary | Source-named schedule paragraphs can also sit below a transparent `schedule → part →` anonymous `p1group`; CoW storage then reports the enacted `part` node rather than the logical paragraph or its immediate carrier. A typed `uk_schedule_part_p1group_wrapper_path_matches_target` proof now admits only the exact wrapper-stripped target/anchor shape and declares the rooted schedule/part storage parent for target writes and insert parents. Other schedule wrappers, labels, roots, and mismatched suffixes remain conservative. | Closed by production-path repeal and anchored-paragraph-insert witnesses plus wrong-wrapper/suffix negatives, focused replay/action set (1,901 passed), full UK shard (5,618 passed, 3 skipped, 4 expected xpasses), and the single-statute source-first `ukpga/2020/17` canary (`722` ops, `2,718` effect rows, 48 boundary observations, 281 replay-bug adjudications, 98.4% replay; effect-accounting and guard-liveness PASS). Targeted Ruff/Ty pass; committed as `b77e799fc`. |
 
+| UK-TOT-083 | high | closed | legal-state → evidence / mutation boundary | Body provisions can be stored below `part/chapter/(crossheading)/p1group/section` carriers, with two distinct CoW owners: an anonymous nested `pgroup` belongs to the selected section, while the no-`pgroup` shape reports the transparent chapter. The typed physical-path proofs strip only the witnessed wrappers, require the exact source target or insert-parent suffix, and reject named roots/wrappers and nested `pgroup` paths; the executor declares the corresponding section or part/chapter prefix under the existing physical-target recovery rule. | Closed by body `pgroup` and no-`pgroup` chapter repeal/anchored-insert production witnesses plus helper-shape negatives, `tests/test_uk_replay_adjudications.py` (414 passed), full UK shard (5,624 passed, 3 skipped, 4 expected xpasses), and source-first `ukpga/2020/17` canary (722 ops, 2,718 effect rows, 31 boundary observations, 264 replay-bug adjudications, 98.4% replay; effect-accounting and guard-liveness PASS). Targeted Ruff/Ty pass; affected CI reaches global Ty but reports only 24 pre-existing optional PIL/pypdfium2 import diagnostics outside the changed modules/tests. Committed as `3d32e08f0`. |
+
 ## 7. Completed cohesive checkpoints
 
 | Commit | Closure | Evidence |
@@ -312,6 +314,8 @@ reproduction assigns one of these states:
 | `4196913f0` | Accounts an explicit schedule-root heading facet at its exact schedule carrier only after the existing root-scoped kind/label matcher proves the carrier; nested wrappers and mismatched roots remain conservative. | Direct schedule-root heading witness; focused physical-boundary/replay/receipt set: 434 passed; full UK shard: 5,542 passed, 16 skipped, 4 expected xpasses; source-first canary: 723 ops, 2,718 effect rows, 96 boundary observations, 329 replay-bug adjudications, 98.4% score, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
 | `73ce696e6` | Binds ordinary schedule targets and insert parents beneath one direct unlabeled `p1group` only when the wrapper-stripped physical path is the exact typed target prefix; ambiguous and nested wrapper shapes remain unowned. | Direct text-target and insert-parent witnesses plus the existing ambiguous-wrapper negative; focused replay/action set: 1,898 passed; full UK shard: 5,615 passed, 3 skipped, 4 expected xpasses; source-first canary: 722 ops, 2,718 effect rows, 84 boundary observations, 317 replay-bug adjudications, 98.4% score, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
 
+| `3d32e08f0` | Binds body `part/chapter/(crossheading)/p1group/section` carriers to their proven CoW storage owner: the section for the anonymous nested `pgroup` shape and the part/chapter prefix when source-named descendants sit directly under the section. The helper rejects named/wrong-root/nested carrier shapes and never searches for a target. | Body repeal and anchored-insert production witnesses plus helper negatives; `tests/test_uk_replay_adjudications.py`: 414 passed; full UK shard: 5,624 passed, 3 skipped, 4 expected xpasses; source-first `ukpga/2020/17` canary: 722 ops, 2,718 effect rows, 31 boundary observations, 264 replay-bug adjudications, 98.4% replay, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
+
 
 ## 8. Verification and comparison register
 
@@ -382,6 +386,21 @@ physical-boundary/replay/receipt set is 434 passed; the serial full UK shard is
 is status OK with 723 operations, 2,718 effect rows, 96 boundary observations,
 329 replay-bug adjudications, 98.4% score, effect-accounting PASS, and
 guard-liveness PASS.
+
+Body storage-parent checkpoint (`3d32e08f0`): the enacted body can carry a
+source-named section below `part/chapter/(crossheading)/p1group`. When the
+section owns an anonymous nested `pgroup`, the boundary lane declares the
+section prefix; when source-named descendants sit directly under the section,
+copy-on-write reports the transparent chapter and the lane declares the exact
+part/chapter prefix. Both paths are admitted only after the typed helper proves
+the already-selected target or insert-parent suffix; named wrappers, wrong
+roots, and nested `pgroup` variants remain conservative. The focused replay
+adjudication module is 414 passed, the full UK shard is 5,624 passed, 3
+skipped, and 4 expected xpasses, and the source-first `ukpga/2020/17` canary
+is status OK with 722 operations, 2,718 effect rows, 31 boundary observations,
+264 replay-bug adjudications, and 98.4% commenced replay EID. Effect-accounting
+and guard-liveness PASS; targeted Ruff/Ty pass. The affected CI wrapper reaches
+global Ty but remains red on 24 unrelated optional `PIL`/`pypdfium2` imports.
 
 The archive-backed production witness preserves the `Public Order
 Act 2023` predecessor and lets the dependent Employment Rights row resolve;
