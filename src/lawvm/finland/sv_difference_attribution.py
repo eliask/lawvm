@@ -348,11 +348,10 @@ def _cause_from_source_pathology(
         or "UNNUMBERED_" in code
         for code in upper_codes
     )
-    has_source_surface = any(
-        code.startswith("SCAN.XML_INGEST")
-        or "LABEL_EID_DIVERGENCE" in code
-        for code in upper_codes
+    has_positional_label = any(
+        "SCAN.XML_INGEST_POSITIONAL_LABEL" in code for code in upper_codes
     )
+    has_eid_divergence = any("LABEL_EID_DIVERGENCE" in code for code in upper_codes)
     # A source node may carry both an ingest label/eId witness and a later
     # source-normalization witness.  Charge missing-unit structure to the
     # shape repair that explains the lost/duplicated node; charge wording and
@@ -361,7 +360,23 @@ def _cause_from_source_pathology(
     # sorts first.
     if has_shape and event_kind.startswith("unit_missing"):
         return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
-    if has_source_surface:
+    # SCAN.XML_INGEST_POSITIONAL_LABEL says that the XML projection had no
+    # explicit label and the importer supplied a positional witness.  It is a
+    # structural/source-shape fact, not a text typo.  Charging it as OCR made
+    # thousands of missing-unit events look like Swedish spelling defects.
+    if has_positional_label:
+        if event_kind.startswith("unit_missing") or event_kind in {
+            "facet_added",
+            "facet_removed",
+        }:
+            return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+        if event_kind in {"canonical_label_changed", "visible_label_changed"}:
+            return SvDifferenceCause.SV_ADDRESS_PRESENTATION
+        # A positional label does not explain a wording change.  Leave the
+        # event for the exact-text/source-census lanes below.
+        if not has_eid_divergence:
+            return None
+    if has_eid_divergence:
         return SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
     if has_shape:
         return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE

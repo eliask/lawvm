@@ -278,7 +278,7 @@ def test_typed_source_pathology_witness_classifies_payload_shape_gap() -> None:
     )
 
 
-def test_source_ingest_pathology_witness_classifies_source_transcription() -> None:
+def test_source_ingest_positional_label_witness_classifies_shape_gap() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(
             work_id="2002/1000",
@@ -295,7 +295,27 @@ def test_source_ingest_pathology_witness_classifies_source_transcription() -> No
         ),
     )
 
-    assert rows[0].cause is SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
+    assert rows[0].cause is SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+
+
+def test_source_ingest_positional_label_does_not_explain_wording() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2002/1000",
+            address="chapter:1/section:1",
+            source_pathology_codes=("SCAN.XML_INGEST_POSITIONAL_LABEL",),
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["chapter:1", "section:1"],
+                "left_text": "old wording",
+                "right_text": "new wording",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.UNCLASSIFIED
 
 
 def test_abridged_base_witness_classifies_source_incomplete() -> None:
