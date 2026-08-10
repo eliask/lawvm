@@ -535,6 +535,156 @@ def test_source_body_chapter_with_heading_overrides_live_stem_insert_scope() -> 
     )
 
 
+def test_heading_insert_prefers_unique_live_section_over_stale_body_wrapper() -> None:
+    """A heading facet follows the existing typed section identity."""
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="11",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="53"),),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="12",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="55"),),
+                ),
+            ),
+        )
+    )
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body>
+            <chapter>
+              <num>10 luku</num>
+              <section><num>53 §</num><content><p>53</p></content></section>
+              <section><num>55 §</num><heading>Voimaantulo</heading></section>
+            </chapter>
+          </body>
+        </act>
+        """
+    )
+    op = AmendmentOp(
+        op_id="insert_55_heading",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="55",
+        target_chapter="12",
+        target_special="otsikko",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_explicit_chunk",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter="12",
+        ),
+        source_statute="2004/1172",
+        lo=LegalOperation(
+            op_id="insert_55_heading",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(
+                path=(("chapter", "12"), ("section", "55")),
+                special=FacetKind.HEADING,
+            ),
+        ),
+    )
+
+    result = resolve_compile_group_scope_recovery(
+        CompileGroupScopeRecoveryRequest(
+            master=master,
+            target_unit_kind="section",
+            target_norm="55",
+            target_chapter="12",
+            target_part=None,
+            group_ops=[op],
+            inserted_chapter_labels=set(),
+            source_model=AmendmentSourceModel.from_tree(source),
+            strict_profile=None,
+            amendment_group_ops=(op,),
+        )
+    )
+
+    assert result.output.effective_target_chapter == "12"
+    assert result.output.group_ops[0].target_cols.target_chapter == "12"
+    assert result.output.group_ops[0].lo is not None
+    assert result.output.group_ops[0].lo.target.path == (
+        ("chapter", "12"),
+        ("section", "55"),
+    )
+    assert result.findings() == ()
+
+
+def test_heading_insert_does_not_choose_duplicate_live_section_by_sibling_distance() -> None:
+    """Duplicate live labels remain unresolved instead of being hijacked."""
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="11",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="55"),),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="12",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="55"),),
+                ),
+            ),
+        )
+    )
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body><chapter><num>10 luku</num>
+            <section><num>54 §</num><content><p>54</p></content></section>
+            <section><num>55 §</num><heading>Voimaantulo</heading></section>
+          </chapter></body>
+        </act>
+        """
+    )
+    op = AmendmentOp(
+        op_id="insert_55_heading_ambiguous",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="55",
+        target_chapter="12",
+        target_special="otsikko",
+        source_statute="2004/1172",
+        lo=LegalOperation(
+            op_id="insert_55_heading_ambiguous",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(
+                path=(("chapter", "12"), ("section", "55")),
+                special=FacetKind.HEADING,
+            ),
+        ),
+    )
+
+    result = resolve_compile_group_scope_recovery(
+        CompileGroupScopeRecoveryRequest(
+            master=master,
+            target_unit_kind="section",
+            target_norm="55",
+            target_chapter="12",
+            target_part=None,
+            group_ops=[op],
+            inserted_chapter_labels=set(),
+            source_model=AmendmentSourceModel.from_tree(source),
+            strict_profile=None,
+            amendment_group_ops=(op,),
+        )
+    )
+
+    assert result.output.effective_target_chapter == "12"
+    assert result.output.group_ops[0].target_cols.target_chapter == "12"
+    assert result.findings() == ()
+
+
 def test_pseudo_marker_body_chapter_scopes_following_child_section_insert() -> None:
     master = ReplayState(
         ir=IRNode(

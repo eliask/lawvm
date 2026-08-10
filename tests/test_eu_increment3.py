@@ -22,7 +22,6 @@ article is owned by exactly one corpus divergence class (denominator == sum).
 
 from __future__ import annotations
 
-import typing
 from pathlib import Path
 
 import pytest
@@ -49,11 +48,11 @@ from lawvm.eu.pipeline import apply_eu_ops_conserved
 FIXTURES = Path(__file__).parent / "eu" / "fixtures"
 BASE_CELEX = "32016R0044"
 
-_SUBP = typing.cast(IRNodeKind, "subparagraph")
-_ITEM = typing.cast(IRNodeKind, "item")
-_PARAG = typing.cast(IRNodeKind, "paragraph")
-_ANNEX = typing.cast(IRNodeKind, "annex")
-_P = typing.cast(IRNodeKind, "p")
+_SUBP = IRNodeKind.SUBPARAGRAPH
+_ITEM = IRNodeKind.ITEM
+_PARAG = IRNodeKind.PARAGRAPH
+_ANNEX = IRNodeKind.ANNEX
+_P = IRNodeKind.P
 
 
 # --------------------------------------------------------------------------- #
@@ -205,9 +204,9 @@ def test_direct_article_point_list_parses_and_applies(tmp_path) -> None:
     article = base.body.children[0]
     assert article.label == "2"
     assert [(child.kind, child.label) for child in article.children] == [
-        (typing.cast(IRNodeKind, "p"), None),
+        (IRNodeKind.P, None),
         (_ITEM, "104"),
-        (typing.cast(IRNodeKind, "p"), None),
+        (IRNodeKind.P, None),
     ]
     assert (
         tree_ops.find(base.body, "item", "104", scope_kind="section", scope_label="2")

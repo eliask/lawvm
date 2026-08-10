@@ -175,6 +175,40 @@ class TestBuildSectionContextsInputShape:
                 section_bisect=cast(Any, ["section:1"]),
             )
 
+    @pytest.mark.parametrize(
+        "field_name",
+        (
+            "preexisting_before_any_drop",
+            "bisect_available",
+            "blame_trace_available",
+            "blame_source_improved_or_equal",
+            "blame_body_has_section_payload",
+            "blame_only_repeal_without_payload",
+            "blame_payload_prefers_replay",
+            "blame_sparse_elaboration",
+            "first_drop_sparse_elaboration",
+        ),
+    )
+    def test_rejects_stringly_bisect_booleans(self, field_name: str) -> None:
+        row: dict[str, Any] = {"section": "1", field_name: "false"}
+        with pytest.raises(TypeError, match=f"{field_name}.*boolean"):
+            build_section_contexts(
+                section_results=[{"section": "1"}],
+                section_bisect=[row],
+            )
+
+    def test_rejects_stringly_bisect_score_and_count(self) -> None:
+        with pytest.raises(TypeError, match="baseline_score.*finite number"):
+            build_section_contexts(
+                section_results=[{"section": "1"}],
+                section_bisect=[{"section": "1", "baseline_score": "0.9"}],
+            )
+        with pytest.raises(TypeError, match="blame_sparse_leftover_count.*non-negative integer"):
+            build_section_contexts(
+                section_results=[{"section": "1"}],
+                section_bisect=[{"section": "1", "blame_sparse_leftover_count": "1"}],
+            )
+
 
 class TestBisectSupportAttachment:
     """Bisect support is correctly keyed and attached."""

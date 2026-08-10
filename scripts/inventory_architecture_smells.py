@@ -23,9 +23,9 @@ ratchets (mirroring ``scripts/inventory_parser_smells.py`` for the regex ratchet
     member, never a raw string literal. The scan finds ``Compare`` nodes where
     one operand is a scope-related ``.source`` attribute access and the other is
     a str literal (or a set/tuple/list of str literals), and the raw-string
-    ``group_has_scope_source(..., "<literal>")`` calls. The committed baseline is
-    0 in the already-migrated comparison files and N (the residue) in the
-    scope-source PRODUCER files; it is monotone non-increasing.
+    ``group_has_scope_source(..., "<literal>")`` calls. The committed baseline
+    is monotone non-increasing; once a producer is migrated to the enum its
+    zero count is retained as a ratchet against reintroducing authority bleed.
 
 Both baselines live next to the regex ratchet baseline under ``tests/data/`` and
 are regenerated with ``--update-baseline``. See ``tests/test_authority_boundary_ratchet.py``
@@ -344,8 +344,8 @@ def authority_boundary_baseline_snapshot(repo_root: Path | None = None) -> dict[
 # ``ScopeResolutionSource`` enum member, never a raw string. We catch two shapes:
 #   (1) a Compare node where one operand is a scope-related ``.source`` attribute
 #       and the other is a str literal (or a collection of str literals);
-#   (2) a ``group_has_scope_source(..., "<literal>")`` call (the helper takes a
-#       raw ``source: str`` and compares it internally).
+#   (2) a ``group_has_scope_source(..., "<literal>")`` call (the helper boundary
+#       requires ``ScopeResolutionSource`` and compares members internally).
 _SCOPE_SOURCE_ATTR = "source"
 # Receiver names that mark a ``.source`` as scope-related (reasonably inclusive,
 # but excludes the many unrelated ``op.source`` / ``finding.source`` accesses).
@@ -361,9 +361,9 @@ _SCOPE_RECEIVER_HINTS = frozenset(
 _GROUP_SCOPE_SOURCE_HELPER = "group_has_scope_source"
 _SCOPE_SOURCE_SCAN_ROOTS = ("src/lawvm/finland",)
 
-# The D ledger's already-migrated comparison files (must stay at 0) and the
-# scope-source producer files (residue fenced here). Recorded for documentation /
-# the contract test; the scan itself covers all of src/lawvm/finland.
+# The D ledger's migrated comparison files (must stay at 0). Recorded for
+# documentation / the contract test; the scan itself covers all of
+# src/lawvm/finland and the baseline preserves any later producer migration.
 SCOPE_SOURCE_COMPARISON_FILES: tuple[str, ...] = (
     "src/lawvm/finland/apply_structure_ops.py",
     "src/lawvm/finland/frontend_compile.py",
@@ -490,9 +490,9 @@ def scope_source_baseline_snapshot(repo_root: Path | None = None) -> dict[str, A
             "Monotone raw-string scope-source ratchet baseline (Audit D). Counts "
             "scope `.source` comparisons against a str literal / collection of str "
             "literals (and group_has_scope_source raw-string calls) instead of a "
-            "ScopeResolutionSource enum member. The 4 migrated comparison files MUST "
-            "be 0; the producer files carry the fenced residue. Per-file counts may "
-            "only fall, never rise; a fall must be committed (regenerate with "
+            "ScopeResolutionSource enum member. Migrated files are pinned at 0 and "
+            "per-file counts may only fall, never rise; a fall must be committed "
+            "(regenerate with "
             "`uv run python scripts/inventory_architecture_smells.py --ratchet scope "
             "--update-baseline`). See tests/test_scope_source_ratchet.py."
         ),
@@ -792,10 +792,9 @@ def witness_liveness_baseline_snapshot(repo_root: Path | None = None) -> dict[st
             "/ read_oracle_witness on the corpus store. The two witnesses un-severed "
             "by WAIST #1 (read_source_witness, read_amendment_witness) MUST stay "
             ">= 1 (a production consumer reads them; severance cannot regress). "
-            "read_oracle_witness is still severed (its consumer is an oracle-read "
-            "path outside the source-identity locus, a deferred follow-up) so its "
-            "floor is its committed count. ALL per-method counts are monotone: they "
-            "may only rise or hold relative to the committed baseline; regenerate "
+            "read_oracle_witness is consumed by the production drift report, and "
+            "all per-method counts are monotone: they may only rise or hold relative "
+            "to the committed baseline; regenerate "
             "with `uv run python scripts/inventory_architecture_smells.py --ratchet "
             "witness --update-baseline`. See "
             "tests/test_source_witness_liveness_ratchet.py."
@@ -878,8 +877,17 @@ _HIDDEN_KERNEL_FRONTEND_ROOTS: tuple[str, ...] = (
     "src/lawvm/jurisdictions",
 )
 
-# Core PIT/timeline entries a frontend may CALL but must not re-derive.
-_CORE_TIMELINE_ENTRIES = frozenset({"materialize_pit", "compile_timelines"})
+# Core PIT/timeline entries a frontend may CALL but must not re-derive.  The
+# restriction-based IR surface materializer is a shared value-filtering waist,
+# not a second frontend replay kernel.
+_CORE_TIMELINE_ENTRIES = frozenset(
+    {
+        "materialize_pit",
+        "compile_timelines",
+        "materialize_irnode_as_of",
+        "materialize_ir_statute_as_of",
+    }
+)
 # Core legal-state IR mutators a frontend may CALL (an op-effect applier that
 # routes through these is a disciplined adapter, not a kernel).
 _CORE_TREE_OPS_MUTATORS = frozenset(
@@ -1080,6 +1088,28 @@ def hidden_replay_kernel_baseline_snapshot(
     repo_root: Path | None = None,
 ) -> dict[str, Any]:
     state = scan_hidden_replay_kernel(repo_root)
+    findings: dict[str, str] = {}
+    sweden_records = [
+        record
+        for record in state["records"]
+        if record["file"] == "src/lawvm/sweden/grafter.py"
+    ]
+    if sweden_records:
+        remaining_kinds = {record["kind"] for record in sweden_records}
+        if remaining_kinds == {"parallel_mutable_ir_shadow"}:
+            findings["src/lawvm/sweden/grafter.py"] = (
+                "One remaining, benign parallel_mutable_ir_shadow: "
+                "`_SEMutableNode` is a parse-time scratch builder used only during "
+                "forward source parsing (`parse_se_statute` builds a fresh tree "
+                "then `.to_irnode()`); it does not replay LegalOperations over "
+                "itself. The former frontend PIT materializer delegates to the "
+                "shared core restriction-materialization waist."
+            )
+        else:
+            findings["src/lawvm/sweden/grafter.py"] = (
+                "Sweden hidden-kernel signals remain and must carry a specific "
+                "finding reason; inspect the emitted records before ratcheting."
+            )
     return {
         "_doc": (
             "Monotone hidden-replay-kernel-in-a-frontend ratchet baseline (audit "
@@ -1103,22 +1133,7 @@ def hidden_replay_kernel_baseline_snapshot(
         "total_signals": state["total_signals"],
         "kind_counts": state["kind_counts"],
         "signal_counts": state["signal_counts"],
-        "_findings": {
-            "src/lawvm/sweden/grafter.py": (
-                "TWO signals, distinct severities. "
-                "(a) parallel_mutable_ir_shadow `_SEMutableNode`: a parse-time "
-                "scratch builder used ONLY during forward source parsing "
-                "(parse_se_statute builds a fresh tree then .to_irnode()); it does "
-                "NOT replay LegalOperations over itself, so it is a thin parse "
-                "builder, the more benign end of the shadow signal. "
-                "(b) frontend_pit_materialization `_materialize_irnode_as_of` / "
-                "`materialize_se_statute_as_of`: a GENUINE frontend-local PIT "
-                "re-derivation — it date-filters nodes (`_is_node_active_on`) and "
-                "rebuilds the tree, stamping `materialized_as_of`, instead of "
-                "routing through core/timeline.materialize_pit. A real (small) "
-                "hidden kernel; recorded as existing debt for a future wave."
-            ),
-        },
+        "_findings": findings,
     }
 
 

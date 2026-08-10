@@ -647,6 +647,7 @@ def test_finland_bench_evidence_surface_sidecar_writer(tmp_path) -> None:
     assert payload["replay_claims"] is False
     assert payload["summary"]["status_counts"] == {"OK": 1}
     assert payload["summary"]["diagnostic_summary_row_count"] == 1
+    assert payload["filters"]["language"] == "fi"
 
 
 def test_phase_witness_main_writes_json_artifact(monkeypatch, tmp_path, capsys) -> None:

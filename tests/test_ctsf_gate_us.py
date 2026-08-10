@@ -242,27 +242,17 @@ def test_us_excluded_billable_windows_convict():
     convict as billable — proof the fail-red mechanism fires on real bugs, and that they
     are rightly kept OUT of the 0-billable corpus (not frozen green).
 
-    These are ``us_dry_run_lawvm_wrong`` (replay_bug) windows the #205 US metric
-    surfaces: title23:2020->2022 (2, down from 13 after §176's ``non- Federal``
-    hyphen-wrap ``oracle_suspect``, then 12, then 8 after the shared resolver diverted
-    §133/§148/§515's compound-chain empty-materializations to source-truncated
-    oracle_suspect / missing_source, then 7 after §151's quoted strike-at-end,
-    then 6 after §140's sentence-scoped comma insert moved to ``missing_source``,
-    then 5 after §313's insert-after-subsection tail splice, then 4 after
-    §102's structural-payload phrase swap, then 3 after §109's heading/body
-    duplicate-anchor occurrence selector, then 2 after §126's article-variant
-    text-anchor recovery),
-    title50:2022->2023 (8 after §3919's terminal-period-strike courtesy space was
-    materialized and later F3 cleanup). The residual counts are the
-    DEFERRED_ROADMAP F2-F3 backlog; they still convict (billable > 0), which is
-    what this test pins. If a window's replay was fully fixed (0 billable),
-    promote it into REAL_ANCHOR_US_CORPUS_WINDOWS (a preregistered move)."""
+    The formerly excluded ``title23:2020->2022`` window was promoted into the
+    frozen corpus after its remaining differences were typed as editorial,
+    capability, and temporal lanes. The deliberately excluded real billable
+    witness is therefore ``title50:2022->2023`` (the current deferred replay
+    backlog). It must continue to convict (billable > 0), proving the fail-red
+    mechanism on a real window rather than only synthetic injection. If that
+    window's replay is fully fixed (0 billable), promote it into
+    ``REAL_ANCHOR_US_CORPUS_WINDOWS`` as a preregistered move."""
     from lawvm.tools.us_anchor_manifest import attribute_window
 
-    for key in (
-        "title23:2020->2022",
-        "title50:2022->2023",
-    ):
+    for key in ("title50:2022->2023",):
         attr = attribute_window(key)
         assert attr.status == "OK", key
         assert attr.billable_observations, (

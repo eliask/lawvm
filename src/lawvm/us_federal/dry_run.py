@@ -63,29 +63,56 @@ from lawvm.core.comparison_normalization import (
     normalize_inline_comparison_text,
 )
 from lawvm.core.branch_authority import PENDING_CONDITION_STATUS
-from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.mutation_boundary import TreePath, tree_path_from_legal_address
 from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
-from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
+from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
+from lawvm.core.tree_ops import normalized_label_key as _normalized_label_key
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.us_federal.amendatory import (
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
+    EXPLICIT_TEXT_OCCURRENCE_PROVENANCE,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
+    HEADING_REPLACE_FINDING_RULE_ID,
+    HEADING_STRIKE_FINDING_RULE_ID,
+    RULE_INSERT_AFTER,
+    RULE_INSERT_AFTER_QUOTED_CONTENT,
+    RULE_INSERT_AFTER_UNQUOTED_ANCHOR,
+    RULE_INSERT_BEFORE,
+    RULE_INSERT_BEFORE_QUOTED_CONTENT,
+    RULE_INSERT_AFTER_SECTION_HEADING,
     RULE_INSERT_NODE_BEFORE,
+    RULE_INSERT_NODE_BEFORE_PREFIX,
+    RULE_INSERT_NODE_AFTER,
+    RULE_INSERT_PUNCT_WORD_ANCHOR,
     RULE_STRIKE_INSERT_TAIL,
+    RULE_STRIKE_INSERT_TAIL_PUNCT_WORD,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
+    RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT,
+    RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
+    RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
     SENTENCE_STRIKE_FINDING_RULE_ID,
     UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE,
     US_EACH_PLACE_STRIKE_EXCEPTION_DIMENSION,
+    USActSectionReferenceMapping,
+    USAmendatoryFinding,
     USAmendatoryReport,
+    extract_cross_act_effective_date_references,
+    extract_public_law_title_effective_date,
     lower_plaw_amendatory,
 )
 from lawvm.us_federal.label_algebra import US_LABEL_ALGEBRA
-from lawvm.us_federal.us_ordering import order_us_ops
+from lawvm.us_federal.us_ordering import (
+    US_SAME_MOMENT_CONFLICT_KIND,
+    US_SAME_MOMENT_WITHHELD_RULE_ID,
+    order_us_ops,
+)
 from lawvm.us_federal.sources import (
     UsArchiveReader,
     extract_usc_edition_currency,
+    plaw_locator,
     read_plaw_locator,
     read_usc_annual,
 )
@@ -121,6 +148,20 @@ from lawvm.us_federal.us_write_receipts import emit_us_op_receipt
 # so the scanner recognizes the nested marker without treating cross-references
 # such as ``section 761(a)`` as structural children.
 _BOUNDARY_MARKER_RE = re.compile(r"(?<![^\s)])\((?P<token>[0-9A-Za-z]+)\)")
+_HEADING_QUOTED_OPERAND_RE = re.compile(
+    r"[\"\u201c](?P<text>[^\"\u201c\u201d]{1,400})[\"\u201d]"
+)
+# OLRC codification notes sometimes state that an unqualified substitution was
+# executed in multiple structural locations "to reflect the probable intent of
+# Congress."  This is an oracle/editorial witness, not replay authority: the
+# source operation remains source-faithful and the comparison row is classified
+# on the oracle side.  The bounded window keeps the classifier hot-path safe.
+_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RE = compile_classifier_regex(
+    r"\bwas\s+executed\s+by\s+making\s+the\s+substitution\b"
+    r".{0,360}?\bto\s+reflect\s+the\s+probable\s+intent\s+of\s+Congress\b",
+    flags=re.IGNORECASE,
+    classifier_id="us_dry_run_oracle_probable_intent_substitution",
+)
 
 # --- Stable rule-id vocabulary (agreement / residual / refusal). --------------
 
@@ -135,6 +176,15 @@ US_DRY_RUN_SECTION_AGREES_RULE_ID = "us_dry_run_section_materialized_text_matche
 # Our materialized text disagrees with the oracle after-text. Disposition decides
 # whether it is our bug, an oracle pathology, or a missing lowering.
 US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID = "us_dry_run_residual_materialized_text_mismatch_with_oracle"
+# The annual-edition source tree may carry two distinct nodes under one section
+# label (for example, Title 10 §4094 in the 2022 edition).  A plain
+# ``{section: text}`` projection silently selected one by iteration order.  When
+# the source-faithful materialization matches one of the explicitly retained
+# candidates, preserve the ambiguity as an oracle-side residual instead of
+# billing the materialization as a replay bug.
+US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID = (
+    "us_dry_run_residual_oracle_duplicate_section_label"
+)
 # A claimed section that the oracle did not change at all (we touched a section the
 # source did not). Never an agreement.
 US_DRY_RUN_RESIDUAL_CLAIMED_BUT_ORACLE_UNCHANGED_RULE_ID = (
@@ -166,6 +216,13 @@ US_DRY_RUN_RESIDUAL_MATCH_TEXT_NOT_FOUND_RULE_ID = "us_dry_run_residual_match_te
 US_DRY_RUN_RESIDUAL_SUBSECTION_NODE_NOT_LOCATED_RULE_ID = (
     "us_dry_run_residual_subsection_target_node_not_located_in_before_section"
 )
+# A typed heading-only source finding explains the remaining difference, but the
+# section-text waist cannot safely mutate a heading without a heading-owned
+# operation carrier. Preserve the body and classify the exact heading projection
+# as a capability/source gap rather than billing the landed body edits as wrong.
+US_DRY_RUN_RESIDUAL_HEADING_NOT_SECTION_REPRESENTABLE_RULE_ID = (
+    "us_dry_run_residual_heading_not_section_representable"
+)
 # A compound amendment chain (insert+replace+renumber+repeal, source order) carried
 # ONE mid-chain op whose sub-section target could not be located against the running
 # composition — typically because an earlier RENUMBER/strike that would have
@@ -181,6 +238,18 @@ US_DRY_RUN_RESIDUAL_SUBSECTION_NODE_NOT_LOCATED_RULE_ID = (
 # ``lawvm_wrong`` empty. We never repair to the oracle and never discard composed text.
 US_DRY_RUN_RESIDUAL_PARTIAL_COMPOSITION_MID_CHAIN_GAP_RULE_ID = (
     "us_dry_run_residual_partial_composition_mid_chain_target_unresolved"
+)
+# A text-patch anchor was refused because the source names text absent from the
+# before edition, while another operation still composed a changed section.  The
+# refusal is already preserved as a typed receipt; when the surviving composition
+# disagrees with the changed oracle, the section is a source-footing capability gap,
+# not evidence that the landed sibling replay is wrong.  Keep this residual distinct
+# from the per-op refusal and from the generic mid-chain gap so the comparison ledger
+# can explain why the section is non-billable.  A refusal caused by an earlier sibling
+# consuming an anchor that *was* present in the before edition is deliberately not in
+# this family: that remains a replay/order residual.
+US_DRY_RUN_RESIDUAL_TEXT_TARGET_NODE_ABSENT_RULE_ID = (
+    "us_dry_run_residual_text_target_node_absent_in_before_edition"
 )
 # A structural-redesignation payload introduced a clause whose body is a bare
 # prefix in the source XML (e.g., USLM quotedContent ended after "(i) any member"),
@@ -206,6 +275,105 @@ US_DRY_RUN_RESIDUAL_OLRC_GRAMMAR_CLEANUP_RULE_ID = (
 # fanned title-scope op id for this exact section.
 US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_TITLE_SCOPE_STRIKE_RULE_ID = (
     "us_dry_run_residual_oracle_retained_title_scope_strike"
+)
+# A source-owned conforming amendment explicitly rekeys a USC section reference
+# (for example ``section 2432`` -> ``section 4351``).  When the same active window
+# leaves that old reference in a source-faithful section while the OLRC after-edition
+# carries the rekeyed reference, classify the comparison gap as an oracle editorial
+# cross-reference projection.  The projection is comparison-only: it never rewrites
+# materialized text or grants replay authority.
+US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID = (
+    "us_dry_run_residual_oracle_cross_reference_rekey"
+)
+# A typed amendatory chapeau may map an Act-relative reference such as
+# ``section 6(a)(5)`` to a codified section such as ``section 98e(a)(5) of this
+# title``.  The mapping is source evidence carried by ``USAmendatoryReport``;
+# this rule classifies only a complete OLRC comparison projection.
+US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID = (
+    "us_dry_run_residual_oracle_act_section_reference_rekey"
+)
+# An inserted typed subsection can carry both an Act-relative reference and its
+# enacted catchline, while the OLRC body surface drops the catchline and rekeys
+# the reference.  This rule admits only that composed comparison projection;
+# replay keeps both source-faithful pieces intact.
+US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_INSERT_CATCHLINE_REKEY_RULE_ID = (
+    "us_dry_run_residual_oracle_act_section_insert_catchline_rekey"
+)
+# A typed inserted/replacement payload may carry the full prose citation
+# ``section N of title T, United States Code`` while the OLRC surface drops the
+# courtesy ``United States Code`` suffix.  This is a comparison-only projection:
+# the enacted payload remains the legal-state text, and the suffix is admitted
+# only when a unique source payload citation plus the complete after-edition
+# comparison prove that it is the sole difference.
+US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID = (
+    "us_dry_run_residual_oracle_citation_suffix_cleanup"
+)
+# A whole-subsection payload can carry its enacted ``(a) Heading.—`` catchline,
+# while the section-text oracle starts at the first typed paragraph body.  This
+# projection is admitted only from a typed subsection child + paragraph boundary
+# and a complete comparison proof; the heading remains in source-faithful
+# materialization.
+US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID = (
+    "us_dry_run_residual_oracle_subsection_heading_projection"
+)
+# Explicit source text patches can change unique phrases while the after-edition
+# retains the exact before text (for example, 10 U.S.C. §1410's ``paragraph
+# (3)`` -> ``paragraph (3) or (4)`` correction).  This comparison projection is
+# admitted only when the typed patches uniquely reproduce the materialized text;
+# ambiguous/mis-routed patches remain lawvm_wrong.
+US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID = (
+    "us_dry_run_residual_oracle_retained_source_text_patch"
+)
+# The OLRC after-edition may remove one comma immediately following a
+# source-backed replacement boundary (for example, §429's ``(50 U.S.C. 3024),``
+# rendered as ``(50 U.S.C. 3024)``).  The projection is admitted only when that
+# exact one-comma deletion closes the full comparison gap.
+US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID = (
+    "us_dry_run_residual_oracle_punctuation_after_source_patch"
+)
+# The OLRC may restore one missing word-boundary space at a source replacement
+# boundary (for example, striking ``, as a participant`` and inserting ``as a
+# participant`` mechanically leaves ``titleas``).  The projection is admitted
+# only when the exact source-backed patch is unique and adding that one space
+# closes the complete comparison gap; it never edits the materialized text.
+US_DRY_RUN_RESIDUAL_ORACLE_BOUNDARY_SPACE_AFTER_SOURCE_PATCH_RULE_ID = (
+    "us_dry_run_residual_oracle_boundary_space_after_source_patch"
+)
+# The OLRC may resolve a source phrase such as ``the date of the enactment of the
+# Intelligence Authorization Act for Fiscal Year 2024`` to the enacted calendar
+# date in the after-edition.  The typed source date is the witness; this rule only
+# explains that exact oracle projection and never rewrites the materialization.
+US_DRY_RUN_RESIDUAL_ORACLE_ENACTED_DATE_EXPANSION_AFTER_SOURCE_PATCH_RULE_ID = (
+    "us_dry_run_residual_oracle_enacted_date_expansion_after_source_patch"
+)
+# The OLRC notes can explicitly record that a source substitution was applied in
+# multiple locations to reflect Congress's probable intent.  The enacted source
+# operation remains the legal-state witness; this rule classifies the comparison
+# gap as oracle editorial projection and never broadens the source operation.
+US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID = (
+    "us_dry_run_residual_oracle_probable_intent_substitution"
+)
+# A same-wave RENUMBER may temporarily relabel a node into an occupied address
+# (for example ``(a)->(b)`` while the original ``(b)`` is about to move to
+# ``(c)``).  The section-text index cannot hold two nodes under one address, so
+# the displaced identity is carried in a typed pending crosswalk until the
+# incumbent destination is moved.  These are evidence rules, never a fallback
+# that grants replay authority.
+US_DRY_RUN_RENUMBER_PENDING_DESTINATION_RULE_ID = (
+    "us_dry_run_renumber_occupied_destination_pending_crosswalk"
+)
+US_DRY_RUN_RENUMBER_PENDING_DESTINATION_ACTIVATED_RULE_ID = (
+    "us_dry_run_renumber_pending_destination_crosswalk_activated"
+)
+# A section-level redesignation may vacate its native label before the same
+# amendatory wave inserts a new section under that label (for example,
+# ``section 2419 as section 2420`` followed by a new ``section 2419``).  The
+# section-text surface cannot represent the move as an in-place string edit, so
+# this source-witnessed projection carries the old body to the vacant
+# destination and starts the reinserted source label from an empty base.  It is
+# evidence only; replay remains behind the dry-run authorization boundary.
+US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID = (
+    "us_dry_run_section_renumber_vacated_destination"
 )
 # The USC annual edition's source tree does not expose the structural level the
 # amendment names: the target level is absent from the parsed section (e.g. a
@@ -244,6 +412,12 @@ US_DRY_RUN_REFUSED_INSERT_DESTINATION_OCCUPIED_RULE_ID = (
     "us_dry_run_refused_insert_destination_occupied"
 )
 US_DRY_RUN_REFUSED_NO_TEXT_PATCH_RULE_ID = "us_dry_run_refused_text_op_missing_text_patch"
+# APPEND is a typed text-patch kind, but the US materializer only admits its
+# explicit ``TEXT_END`` selector.  Any other selector shape is refused rather
+# than silently treating APPEND as an empty replacement.
+US_DRY_RUN_REFUSED_APPEND_SELECTOR_RULE_ID = (
+    "us_dry_run_refused_append_selector_shape"
+)
 # A text-patch (TEXT_REPLACE / TEXT_REPEAL) or RENUMBER op whose target node — or,
 # for a whole-section text strike, whose match anchor — is not present in the
 # before/running edition of this window. The node was introduced by an un-lowered
@@ -278,6 +452,15 @@ US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID = (
 US_DRY_RUN_REFUSED_INSERT_CATCHLINE_MISMATCH_RULE_ID = (
     "us_dry_run_refused_insert_payload_catchline_section_mismatch"
 )
+# Two source-owned whole-section INSERT candidates may carry the same USC
+# catchline while supplying incompatible bodies.  This is not an orderable
+# sequence: choosing one (or concatenating both) would turn a source ambiguity
+# into legal state.  Refuse every member before Phase 1a seeds a synthetic
+# section, retaining the candidate ops and a bounded payload witness on each
+# typed refusal (AGENTS.md §1.7/§1.8).
+US_DRY_RUN_REFUSED_CONFLICTING_WHOLE_SECTION_INSERTS_RULE_ID = (
+    "us_dry_run_refused_conflicting_whole_section_inserts_same_target"
+)
 # A container-scope (whole-title / whole-chapter) each-place text patch whose
 # structured exception list is unusable: the lowerer poisoned it (``unparsed``)
 # or a per-section exception unit could not be located in the running text.
@@ -285,6 +468,14 @@ US_DRY_RUN_REFUSED_INSERT_CATCHLINE_MISMATCH_RULE_ID = (
 # so the op (or its per-section application) is refused as typed instead.
 US_DRY_RUN_REFUSED_EACH_PLACE_EXCEPTIONS_UNUSABLE_RULE_ID = (
     "us_dry_run_refused_each_place_strike_exceptions_unusable"
+)
+# An owned container-scope each-place patch whose before-edition container has no
+# applicable section carrying the quoted anchor (including the case where every
+# candidate section is explicitly exempted).  Treating this as a successful
+# empty fan-out would silently drop the operation from the dry-run account; the
+# typed refusal keeps the source claim visible without inventing a target.
+US_DRY_RUN_REFUSED_EACH_PLACE_NO_APPLICABLE_SECTION_RULE_ID = (
+    "us_dry_run_refused_each_place_no_applicable_section"
 )
 
 # Residual dispositions (AGENTS.md §0/§9). The oracle is a witness; a residual
@@ -364,8 +555,61 @@ US_DRY_RUN_SECTION_PARTITION_OVERLAP_RULE_ID = "us_dry_run_section_partition_ove
 US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID = (
     "us_dry_run_recovered_bare_leaf_target_via_unique_suffix_match"
 )
+# A typed source-tree node can carry the same USC structural label with a
+# different case from the lowerer's canonical LegalAddress (e.g. ``(J)`` in the
+# annual edition versus ``subparagraph:j`` in a lowered operation).  Case-only
+# identity normalization is safe only when the normalized path is unique; it is
+# observable and never authorizes replay by itself.
+US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID = (
+    "us_dry_run_recovered_subsection_target_via_case_normalized_label"
+)
+# A source edition can expose a run-in child under an intermediate container
+# (for example ``subsection:d/paragraph:1/subparagraph:A``) while the amendatory
+# citation names that child directly under the subsection (``subsection:d/
+# subparagraph:A``).  Admit this shape only when the target's ordered segments
+# map to exactly one source node with source-owned intermediate containers; the
+# ambiguity firewall remains the same as the other target recoveries.
+US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID = (
+    "us_dry_run_recovered_subsection_target_via_intervening_source_container"
+)
 US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID = (
     "us_dry_run_recovered_text_anchor_article_variant"
+)
+US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID = (
+    "us_dry_run_recovered_text_anchor_apostrophe_variant"
+)
+# A typed insert-after/before operation can be replayed against text that already
+# contains its exact inserted operand.  This occurs when one Public Law creates a
+# section with the final phrase and a later conforming/clerical Public Law repeats
+# the same insertion instruction (PL 112-29 §83 + PL 112-274's §123(a) patch).  The
+# source witness is the typed insert-family rule plus the exact anchor/suffix in the
+# already-resolved target node.  The materializer records a no-op observation rather
+# than duplicating the suffix; this is evidence only and never replay authorization.
+US_DRY_RUN_IDEMPOTENT_TEXT_INSERT_ALREADY_PRESENT_RULE_ID = (
+    "us_dry_run_idempotent_text_insert_already_present"
+)
+# A lowered structural insert-after whose typed source-tree anchor is followed
+# by an unlabeled flush node must splice the new sibling before that flush text.
+# The ordinary direct-call path intentionally keeps its historical "after the
+# full subtree" behavior; this rule is admitted only for the lowerer's explicit
+# INSERT_NODE_AFTER witness and emits the preserved flush span for audit.
+US_DRY_RUN_INSERT_AFTER_NODE_BEFORE_UNLABELED_TAIL_RULE_ID = (
+    "us_dry_run_insert_after_node_before_unlabeled_tail"
+)
+# A run-in annual-edition node may carry its ancestor marker in the same source
+# span as the targeted child (``(b)(1) ...``).  A child REPLACE payload repeats
+# only its own marker (``(1)(A) ...``); preserve the source-owned ancestor prefix
+# instead of deleting the subsection designation from the section surface.
+US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID = (
+    "us_dry_run_preserved_run_in_parent_marker"
+)
+# A cross-level RENUMBER may move a source node whose source-tree span owns the
+# complete run-in marker path (``(b)(1)``) to a new destination root
+# (``subsection (a)``).  The section-text projection must rebuild only that
+# source-owned marker run; the typed migration remains the authority and this
+# observation is audit evidence for the surface projection.
+US_DRY_RUN_RENUMBER_RUN_IN_MARKER_PROJECTION_RULE_ID = (
+    "us_dry_run_renumber_run_in_marker_projection"
 )
 
 
@@ -413,10 +657,13 @@ _EDITORIAL_PUNCT_PAREN_MARKER_SPACE_RE = re.compile(r"([.;])\s+(\([A-Za-z0-9]+[)
 # The quotedText literal carries NO leading space (verified against the source
 # bytes), so the materialization is faithful and the space is oracle editorial.
 # Collapse a single space the oracle adds after a closing ``)`` or a ``,`` that is
-# followed by a word/quote character. Applied to BOTH sides symmetrically: it only
-# erases the difference when that anchor-adjacent space is the SOLE divergence — it
-# never invents agreement between texts that differ in any other character.
-_EDITORIAL_INSERT_AFTER_ANCHOR_SPACE_RE = re.compile(r"([),])\s+(?=[\w“”‘’\"'])")
+# followed by a word/quote character or the next structural marker. Applied to
+# BOTH sides symmetrically: it only erases the difference when that anchor-adjacent
+# space is the SOLE divergence — it never invents agreement between texts that
+# differ in any other character.
+_EDITORIAL_INSERT_AFTER_ANCHOR_SPACE_RE = re.compile(
+    r"([),])\s+(?=[\w“”‘’\"'(])"
+)
 # Same insert-after courtesy family for semicolon anchors, witnessed by AIA §25:
 # ``inserting "and" after the semicolon`` faithfully yields ``;and`` while OLRC
 # prints ``; and``. Keep this narrow to the conjunction token.
@@ -449,6 +696,29 @@ _SECTION_CATCHLINE_RE = re.compile(
 def _payload_section_number(payload_text: str) -> str | None:
     m = _SECTION_CATCHLINE_RE.match(payload_text or "")
     return m.group("num") if m is not None else None
+
+
+def _structured_section_payload_body(
+    payload: IRNode | None, section_number: str
+) -> str | None:
+    """Return a source-owned body for a single structured section payload.
+
+    ``amendatory._quoted_content_node`` retains this child carrier when USLM's
+    ``<num>`` and ``<content>`` flatten without a quote boundary. The text field
+    remains the raw payload witness; this helper only consumes the typed child at
+    the materialization waist, so the dry-run never re-derives a heading/body cut
+    by scanning raw prose.
+    """
+    if payload is None:
+        return None
+    matches = tuple(
+        child
+        for child in payload.children
+        if child.kind is IRNodeKind.SECTION and child.label == section_number
+    )
+    if len(matches) != 1:
+        return None
+    return matches[0].text
 
 
 # Statutes-at-Large-style section catchline: ``SEC. <num>. <heading>`` (no ``§``).
@@ -489,6 +759,101 @@ def _insert_payload_catchline_section_number(payload_text: str) -> str | None:
     return m.group("num") if m is not None else None
 
 
+@dataclass(frozen=True, slots=True)
+class _WholeSectionInsertCandidate:
+    """Typed identity/body witness for one whole-section INSERT candidate."""
+
+    target_key: str
+    section: str
+    payload_signature: str
+
+
+def _whole_section_insert_target_key(
+    operation: LegalOperation, *, title: int
+) -> _WholeSectionInsertCandidate | None:
+    """Return a typed target/body witness for a whole-section INSERT candidate.
+
+    This is deliberately a typed-operation validator, not a replay fallback:
+    the operation already owns the ``INSERT`` action, the bare section address,
+    and the payload carrier.  The leading catchline is used only as a structural
+    identity prefilter (the same source-owned helper used by the INSERT
+    materializer); the payload text is then compared as the candidate's typed
+    body witness.  A body-less or non-catchline insert is outside this guard and
+    remains on the existing lowering/refusal lanes.
+    """
+    if operation.action is not StructuralAction.INSERT:
+        return None
+    path = operation.target.path
+    if (
+        len(path) != 2
+        or path[0][0] != "title"
+        or path[0][1] != str(title)
+        or path[1][0] != "section"
+    ):
+        return None
+    payload = operation.payload
+    if payload is None or not payload.text:
+        return None
+    section = path[1][1]
+    payload_section = _insert_payload_catchline_section_number(payload.text)
+    if payload_section is None:
+        return None
+    # Catchline/target identity is owned by the US label algebra.  Do not group
+    # a payload that names a different section here; that is the separate
+    # catchline-mismatch refusal and must retain its more specific diagnosis.
+    if not US_LABEL_ALGEBRA.collides(
+        US_LABEL_ALGEBRA.parse(payload_section),
+        (US_LABEL_ALGEBRA.parse(section),),
+    ):
+        return None
+    target_key = f"{path[0][1]}:{US_LABEL_ALGEBRA.parse(section).collision_key}"
+    # Keep the complete typed payload as the comparison witness.  Whitespace
+    # normalization only prevents line wrapping from manufacturing a conflict;
+    # quotation/punctuation/content differences remain incompatible.
+    return _WholeSectionInsertCandidate(
+        target_key=target_key,
+        section=section,
+        payload_signature=_normalize_text(payload.text),
+    )
+
+
+def _conflicting_whole_section_insert_groups(
+    operations: Iterable[LegalOperation], *, title: int
+) -> dict[str, tuple[LegalOperation, ...]]:
+    """Find same-target whole-section INSERT groups with incompatible bodies.
+
+    The result is evidence only: no winner is selected and no operation is
+    removed here.  The caller emits one refusal for *every* member before
+    materialization, so the source candidates stay conserved and strict mode can
+    reject the unresolved branch.
+    """
+    grouped: dict[str, list[tuple[LegalOperation, _WholeSectionInsertCandidate]]] = {}
+    for operation in operations:
+        candidate = _whole_section_insert_target_key(operation, title=title)
+        if candidate is None:
+            continue
+        grouped.setdefault(candidate.target_key, []).append((operation, candidate))
+
+    conflicts: dict[str, tuple[LegalOperation, ...]] = {}
+    for target_key, entries in grouped.items():
+        if len({candidate.payload_signature for _operation, candidate in entries}) < 2:
+            continue
+        ordered = tuple(
+            operation
+            for operation, _candidate in sorted(
+                entries,
+                key=lambda entry: (
+                    entry[0].source.enacted if entry[0].source else "",
+                    entry[0].source.statute_id if entry[0].source else "",
+                    entry[0].sequence,
+                    entry[0].op_id,
+                ),
+            )
+        )
+        conflicts[target_key] = ordered
+    return conflicts
+
+
 def _norm_editorial(text: str) -> str:
     """Comparison projection that additionally undoes OLRC editorial splicing.
 
@@ -520,6 +885,997 @@ def _norm_olrc_grammar_cleanup(text: str) -> str:
         "issue a certificate correcting such error",
     )
     return _norm_editorial(respaced)
+
+
+def _heading_projection_operands(raw_text: str) -> tuple[str, str] | None:
+    """Extract the two quoted operands from a typed heading finding witness."""
+    operands = tuple(
+        match.group("text")
+        for match in _HEADING_QUOTED_OPERAND_RE.finditer(raw_text)
+    )
+    if len(operands) < 2:
+        return None
+    return operands[0], operands[1]
+
+
+def _heading_projection_matches(
+    materialized: str,
+    oracle_text: str,
+    projections: Iterable[USDryRunHeadingProjection],
+) -> bool:
+    """Prove a mismatch is exactly a held-out heading projection.
+
+    The candidate substitution is made only from the quoted operands carried by
+    the typed heading finding, and is used for comparison classification—not to
+    mutate or authorize the materialized text.
+    """
+    for projection in projections:
+        if not projection.old_text or projection.old_text not in materialized:
+            continue
+        projected = materialized.replace(projection.old_text, projection.new_text, 1)
+        if _norm_editorial(projected) == _norm_editorial(oracle_text):
+            return True
+    return False
+
+
+def _probable_intent_oracle_finding(
+    *,
+    section_key: str,
+    after_section: UscSection | None,
+    operations: Sequence[LegalOperation],
+) -> USDryRunOracleEditorialFinding | None:
+    """Return a typed OLRC note witness for a probable-intent substitution.
+
+    The note is admitted only when its quoted old/new terms match a whole-section
+    typed text patch in the source operation stream.  This is a comparison-side
+    classification: it never changes the operation's selector or materialized
+    text, and a subsection-scoped or unrelated patch cannot acquire the finding.
+    """
+    if after_section is None:
+        return None
+    if not any(
+        operation.action is StructuralAction.TEXT_PATCH
+        and len(operation.target.path) == 2
+        and operation.target.path[0][0] == "title"
+        and operation.target.path[1][0] == "section"
+        and operation.text_patch is not None
+        and bool(operation.text_patch.replacement)
+        for operation in operations
+    ):
+        return None
+
+    for note in after_section.notes:
+        if _ORACLE_PROBABLE_INTENT_SUBSTITUTION_RE.search(note.text) is None:
+            continue
+        body = _norm(note.text).casefold()
+        matching_ids = tuple(
+            operation.op_id
+            for operation in operations
+            if operation.action is StructuralAction.TEXT_PATCH
+            and len(operation.target.path) == 2
+            and operation.target.path[0][0] == "title"
+            and operation.target.path[1][0] == "section"
+            and operation.text_patch is not None
+            and operation.text_patch.replacement
+            and _norm(operation.text_patch.selector.match_text).casefold() in body
+            and _norm(operation.text_patch.replacement).casefold() in body
+        )
+        if matching_ids:
+            return USDryRunOracleEditorialFinding(
+                section_key=section_key,
+                operation_ids=matching_ids,
+                note_head=note.head,
+                note_text=note.text[:400],
+            )
+    return None
+
+
+_SECTION_REFERENCE_REKEY_RE = re.compile(
+    r"\bsection\s+(?P<label>\d+[A-Za-z]?)\b",
+    re.IGNORECASE,
+)
+
+# A bounded source/reference surface parser for Act-relative section citations.
+# It is only a candidate extractor; the typed lowerer mapping and full-text
+# equality proof below are required before a comparison residual is classified.
+_ACT_SECTION_REFERENCE_SURFACE_RE = compile_classifier_regex(
+    r"\bsection\s{1,3}(?P<section>"
+    r"(?:[0-9]{1,5}[A-Za-z]{0,4}|"
+    r"[0-9]{1,5}[A-Za-z]{0,4}[-‐‑‒–][0-9]{1,5}[A-Za-z]{0,4})"
+    r")"
+    r"(?![A-Za-z0-9])",
+    re.IGNORECASE,
+    classifier_id="us.dry_run.act_section_reference_projection",
+)
+_ACT_SECTION_REFERENCE_SEGMENT_RE = re.compile(
+    r"\s{0,3}\([A-Za-z0-9]{1,8}\)"
+)
+
+
+# A complete U.S.C. citation is a source-language object here, not a raw
+# substring predicate.  The bounded grammar deliberately excludes prose such
+# as ``Section 102A ... (50 U.S.C. 403-1)``: only a text patch whose complete
+# selector/replacement operands are citations can witness a comparison-only
+# codification rekey.
+_USC_REFERENCE_RE = re.compile(
+    r"(?<![A-Za-z0-9])"
+    r"(?P<title>\d{1,3})[ \t]{1,3}U\.S\.C\.[ \t]{0,3}"
+    r"(?P<section>\d{1,5}[A-Za-z]?"
+    r"(?:[ \t]{0,3}[-\u2010-\u2015][ \t]{0,3}\d{1,5}[A-Za-z]?)?)"
+    r"(?P<subsections>(?:\([A-Za-z0-9]{1,4}\)){0,8})"
+    r"(?P<qualifier>[ \t]{1,3}(?:et[ \t]{1,3}seq\.?|note))?"
+    r"(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+_USC_SECTION_DASH_SPACE_RE = re.compile(r"[ \t]{0,3}[-\u2010-\u2015][ \t]{0,3}")
+# Complete prose-form citation whose OLRC projection may drop the trailing
+# ``United States Code`` courtesy suffix.  This recognizer is a bounded source
+# predicate only; the typed operation payload and full-text equality proof below
+# authorize the comparison classification.
+_PROSE_USC_CITATION_SUFFIX_RE = compile_classifier_regex(
+    r"(?P<prefix>\bsection[ ]+[0-9A-Za-z()]{1,40}[ ]+of[ ]+title[ ]+[0-9]{1,3})"
+    r"(?P<suffix>,[ ]+United[ ]+States[ ]+Code)\b",
+    re.IGNORECASE,
+    classifier_id="us.dry_run.prose_usc_citation_suffix",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _USCReferenceIdentity:
+    """Canonical semantic identity of one complete U.S.C. citation."""
+
+    title: str
+    section: str
+    subsections: str
+    qualifier: str
+
+
+@dataclass(frozen=True, slots=True)
+class _USCReference:
+    """One parsed citation, retaining its source surface for projection."""
+
+    identity: _USCReferenceIdentity
+    surface: str
+
+
+@dataclass(frozen=True, slots=True)
+class _USCReferenceRekey:
+    """A source-witnessed old-to-new U.S.C. citation mapping."""
+
+    old: _USCReference
+    new: _USCReference
+
+
+@dataclass(frozen=True, slots=True)
+class _ActSectionReferenceSurfaceMatch:
+    """One bounded Act-relative citation surface extracted from typed text."""
+
+    section: str
+    segments: str
+    surface: str
+    start: int
+    end: int
+
+
+def _act_section_reference_surface_matches(
+    text: str,
+) -> tuple[_ActSectionReferenceSurfaceMatch, ...]:
+    """Extract complete bounded section-label surfaces from one typed string."""
+    matches: list[_ActSectionReferenceSurfaceMatch] = []
+    for match in _ACT_SECTION_REFERENCE_SURFACE_RE.finditer(text):
+        cursor = match.end()
+        segment_parts: list[str] = []
+        for _ in range(8):
+            segment = _ACT_SECTION_REFERENCE_SEGMENT_RE.match(text, cursor)
+            if segment is None:
+                break
+            segment_parts.append(segment.group(0))
+            cursor = segment.end()
+        surface = text[match.start() : cursor].strip()
+        matches.append(
+            _ActSectionReferenceSurfaceMatch(
+                section=match.group("section"),
+                segments="".join(segment_parts),
+                surface=surface,
+                start=match.start(),
+                end=cursor,
+            )
+        )
+    return tuple(matches)
+
+
+def _usc_reference_from_match(match: re.Match[str]) -> _USCReference:
+    section = _USC_SECTION_DASH_SPACE_RE.sub("-", match.group("section"))
+    qualifier = (match.group("qualifier") or "").strip()
+    return _USCReference(
+        identity=_USCReferenceIdentity(
+            title=match.group("title").casefold(),
+            section=section.casefold(),
+            subsections=match.group("subsections").casefold(),
+            qualifier=qualifier.casefold(),
+        ),
+        surface=match.group(0).strip(),
+    )
+
+
+def _parse_usc_reference_operand(text: str) -> _USCReference | None:
+    """Parse a complete citation operand, allowing one enclosing pair."""
+    candidate = text.strip().replace("\u00a0", " ")
+    for _ in range(2):
+        match = _USC_REFERENCE_RE.fullmatch(candidate)
+        if match is not None:
+            return _usc_reference_from_match(match)
+        if not (candidate.startswith("(") and candidate.endswith(")")):
+            break
+        candidate = candidate[1:-1].strip()
+    return None
+
+
+def _usc_reference_rekey_pairs(
+    operations: Iterable[LegalOperation],
+) -> tuple[_USCReferenceRekey, ...]:
+    """Collect complete source-witnessed U.S.C. citation rekeys.
+
+    The pair is evidence for an OLRC comparison projection only.  It is not a
+    replay operation and cannot turn a failed source patch into an authorized
+    mutation.  Same-title mappings are the conservative codification family;
+    cross-title citation edits remain ordinary text mismatches until separately
+    owned by a typed rule.
+    """
+    pairs: list[_USCReferenceRekey] = []
+    for operation in operations:
+        patch = operation.text_patch
+        if patch is None or patch.replacement is None:
+            continue
+        old = _parse_usc_reference_operand(patch.selector.match_text)
+        new = _parse_usc_reference_operand(patch.replacement)
+        if old is None or new is None:
+            continue
+        if old.identity.title != new.identity.title:
+            continue
+        if old.identity == new.identity:
+            continue
+        pair = _USCReferenceRekey(old=old, new=new)
+        if pair not in pairs:
+            pairs.append(pair)
+    return tuple(pairs)
+
+
+def _replace_usc_reference(
+    text: str,
+    old: _USCReference,
+    new: _USCReference,
+) -> tuple[str, bool]:
+    """Replace complete citations matching ``old`` with ``new``'s surface."""
+    matches = [
+        match
+        for match in _USC_REFERENCE_RE.finditer(text)
+        if _usc_reference_from_match(match).identity == old.identity
+    ]
+    if not matches:
+        return text, False
+    pieces: list[str] = []
+    cursor = 0
+    for match in matches:
+        pieces.append(text[cursor : match.start()])
+        pieces.append(new.surface)
+        cursor = match.end()
+    pieces.append(text[cursor:])
+    return "".join(pieces), True
+
+
+def _has_oracle_usc_reference_rekey(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    pairs: tuple[_USCReferenceRekey, ...],
+) -> bool:
+    """Prove an oracle-only complete U.S.C. citation rekey projection."""
+    if not before_text or not materialized or not oracle_text or not pairs:
+        return False
+    projected = materialized
+    witnessed = False
+    for pair in pairs:
+        if not any(
+            _usc_reference_from_match(match).identity == pair.new.identity
+            for match in _USC_REFERENCE_RE.finditer(oracle_text)
+        ):
+            continue
+        before_projected, before_has_old = _replace_usc_reference(
+            before_text, pair.old, pair.new
+        )
+        projected, materialized_has_old = _replace_usc_reference(
+            projected, pair.old, pair.new
+        )
+        if before_has_old and materialized_has_old and before_projected != before_text:
+            witnessed = True
+    if not witnessed or projected == materialized:
+        return False
+    return _norm_editorial(projected) == _norm_editorial(oracle_text)
+
+
+def _has_oracle_citation_suffix_cleanup(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove an OLRC-only ``United States Code`` citation suffix cleanup.
+
+    The source witness must be a typed operation payload or text-patch
+    replacement that carries the complete prose-form citation.  The exact
+    citation must be absent from the before text, occur once in the materialized
+    text, and leave one matching prefix in the oracle after removing only the
+    suffix.  This keeps a raw phrase from becoming comparison authority and
+    rejects ambiguous/repeated citations conservatively.
+    """
+    if not before_text or not materialized or not oracle_text:
+        return False
+    source_citations: list[tuple[str, str]] = []
+    for operation in operations:
+        payload_texts: list[str] = []
+        if operation.payload is not None and operation.payload.text:
+            payload_texts.append(operation.payload.text)
+        if operation.text_patch is not None and operation.text_patch.replacement:
+            payload_texts.append(operation.text_patch.replacement)
+        for payload_text in payload_texts:
+            for match in _PROSE_USC_CITATION_SUFFIX_RE.finditer(payload_text):
+                pair = (
+                    match.group(0).casefold(),
+                    match.group("prefix").casefold(),
+                )
+                if pair not in source_citations:
+                    source_citations.append(pair)
+    if not source_citations:
+        return False
+
+    projected = materialized
+    projected_any = False
+    for full_folded, prefix_folded in source_citations:
+        if any(
+            match.group(0).casefold() == full_folded
+            for match in _PROSE_USC_CITATION_SUFFIX_RE.finditer(before_text)
+        ):
+            continue
+        materialized_matches = tuple(
+            match
+            for match in _PROSE_USC_CITATION_SUFFIX_RE.finditer(projected)
+            if match.group(0).casefold() == full_folded
+        )
+        if len(materialized_matches) != 1:
+            continue
+        if oracle_text.casefold().count(prefix_folded) != 1:
+            continue
+        match = materialized_matches[0]
+        replacement = match.group("prefix")
+        projected = (
+            projected[: match.start()]
+            + replacement
+            + projected[match.end() :]
+        )
+        projected_any = True
+    if not projected_any or projected == materialized:
+        return False
+    return _norm_editorial(projected) == _norm_editorial(oracle_text)
+
+
+def _has_oracle_subsection_heading_projection(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove that a typed subsection catchline is outside the oracle body.
+
+    The payload must carry exactly one subsection child matching the operation's
+    target and at least one typed paragraph child.  The first paragraph's source
+    text is the body boundary; it must be unique in the materialized text, absent
+    from the before edition, and preceded only by the matching typed subsection
+    prefix.  Removing that prefix is a comparison projection, never a replay
+    rewrite.
+    """
+    if not before_text or not materialized or not oracle_text:
+        return False
+    for operation in operations:
+        if (
+            operation.action is not StructuralAction.REPLACE
+            or operation.source is None
+            or operation.payload is None
+            or operation.target.leaf_kind() != "subsection"
+        ):
+            continue
+        target_label = _normalized_label_key(operation.target.leaf_label())
+        subsection_children = tuple(
+            child
+            for child in operation.payload.children
+            if child.kind is IRNodeKind.SUBSECTION
+            and child.label
+            and _normalized_label_key(child.label) == target_label
+        )
+        if len(subsection_children) != 1:
+            continue
+        subsection = subsection_children[0]
+        paragraphs = tuple(
+            child
+            for child in subsection.children
+            if child.kind is IRNodeKind.PARAGRAPH and child.text
+        )
+        if not paragraphs:
+            continue
+        body = paragraphs[0].text
+        body_start = subsection.text.find(body)
+        if len(body) < 40 or body_start <= 0:
+            continue
+        source_prefix = subsection.text[:body_start]
+        if body in before_text:
+            continue
+        hits: list[int] = []
+        search_start = 0
+        while True:
+            hit = materialized.find(body, search_start)
+            if hit < 0:
+                break
+            hits.append(hit)
+            search_start = hit + 1
+        if len(hits) != 1:
+            continue
+        body_position = hits[0]
+        if _norm_editorial(materialized[:body_position]) != _norm_editorial(source_prefix):
+            continue
+        projected = materialized[body_position:]
+        if _norm_editorial(projected) == _norm_editorial(oracle_text):
+            return True
+    return False
+
+
+def _has_oracle_retained_source_text_patch(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove that explicit unique source patches were retained by the oracle.
+
+    This is deliberately narrower than a generic ``before == oracle`` check:
+    each admitted operation must be a source-backed, section-scoped REPLACE with
+    one unique anchor, and composing those typed patches onto the before text
+    must reproduce the materialization.  The oracle is classified as stale only
+    after those independent witnesses agree; replay text is never changed.
+    """
+    if not before_text or not materialized or not oracle_text:
+        return False
+    if _norm_editorial(before_text) != _norm_editorial(oracle_text):
+        return False
+    if _norm(before_text) == _norm(materialized):
+        return False
+    projected = before_text
+    applied = False
+    for operation in operations:
+        patch = operation.text_patch
+        if (
+            operation.action is not StructuralAction.TEXT_PATCH
+            or operation.source is None
+            or patch is None
+            or patch.kind is not TextPatchKindEnum.REPLACE
+            or patch.replacement is None
+            or patch.selector.occurrence != 0
+            or patch.selector.occurrence_mode != "Auto"
+            or patch.selector.end_match_text is not None
+        ):
+            continue
+        match_text = patch.selector.match_text
+        if projected.count(match_text) != 1:
+            continue
+        candidate = _replace_token_in_text(
+            projected,
+            match_text,
+            patch.replacement,
+            1,
+        )
+        if candidate == projected:
+            continue
+        projected = candidate
+        applied = True
+    return applied and _norm_editorial(projected) == _norm_editorial(materialized)
+
+
+def _has_oracle_punctuation_after_source_patch(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove a one-character oracle punctuation projection at a source boundary.
+
+    The source-faithful materialization may carry one comma/period that the OLRC
+    projection omits, or the projection may add that one punctuation character
+    after the typed replacement.  Either direction is admitted only when removing
+    exactly that adjacent character makes the two surfaces agree; punctuation
+    elsewhere remains an ordinary replay mismatch.
+    """
+    if not before_text or not materialized or not oracle_text:
+        return False
+    if _norm_editorial(materialized) == _norm_editorial(oracle_text):
+        return False
+    for operation in operations:
+        patch = operation.text_patch
+        if (
+            operation.action is not StructuralAction.TEXT_PATCH
+            or operation.source is None
+            or patch is None
+            or patch.kind is not TextPatchKindEnum.REPLACE
+            or patch.replacement is None
+            or patch.selector.occurrence != 0
+            or patch.selector.occurrence_mode != "Auto"
+            or patch.selector.end_match_text is not None
+        ):
+            continue
+        match_text = patch.selector.match_text
+        replacement = patch.replacement
+        if before_text.count(match_text) != 1 or materialized.count(replacement) != 1:
+            continue
+        replacement_start = materialized.find(replacement)
+        if replacement_start < 0:
+            continue
+        comma_position = replacement_start + len(replacement)
+        materialized_punctuation = materialized[comma_position : comma_position + 1]
+        if materialized_punctuation in {",", "."}:
+            projected = (
+                materialized[:comma_position]
+                + materialized[comma_position + 1 :]
+            )
+            if _norm_editorial(projected) == _norm_editorial(oracle_text):
+                return True
+        oracle_start = oracle_text.find(replacement)
+        if oracle_start < 0:
+            continue
+        oracle_position = oracle_start + len(replacement)
+        oracle_punctuation = oracle_text[oracle_position : oracle_position + 1]
+        if oracle_punctuation not in {",", "."}:
+            continue
+        projected = (
+            oracle_text[:oracle_position] + oracle_text[oracle_position + 1 :]
+        )
+        if _norm_editorial(projected) == _norm_editorial(materialized):
+            return True
+    return False
+
+
+def _has_oracle_boundary_space_after_source_patch(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove one OLRC courtesy space at a source replacement boundary.
+
+    The source patch is the authority for the replacement operands; this helper
+    only explains a comparison residual.  It admits exactly one projection shape:
+    a unique replacement whose source match begins with punctuation + whitespace,
+    whose materialized replacement now touches a preceding word, and whose one-space
+    insertion makes the complete materialized/oracle comparison agree.  A missing
+    space elsewhere, an ambiguous replacement, or any second text difference stays
+    a normal replay residual.
+    """
+    if not before_text or not materialized or not oracle_text:
+        return False
+    if _norm_editorial(materialized) == _norm_editorial(oracle_text):
+        return False
+    for operation in operations:
+        patch = operation.text_patch
+        if (
+            operation.action is not StructuralAction.TEXT_PATCH
+            or operation.source is None
+            or patch is None
+            or patch.kind is not TextPatchKindEnum.REPLACE
+            or patch.replacement is None
+            or patch.selector.occurrence != 0
+            or patch.selector.occurrence_mode != "Auto"
+            or patch.selector.end_match_text is not None
+        ):
+            continue
+        match_text = patch.selector.match_text
+        replacement = patch.replacement
+        if (
+            before_text.count(match_text) < 1
+            or len(match_text) < 2
+            or match_text[0] not in ",;:"
+            or not match_text[1].isspace()
+            or not replacement
+            or replacement[0].isspace()
+        ):
+            continue
+        matching_projections = 0
+        search_start = 0
+        while True:
+            replacement_start = materialized.find(replacement, search_start)
+            if replacement_start < 0:
+                break
+            search_start = replacement_start + 1
+            if replacement_start <= 0 or not materialized[replacement_start - 1].isalnum():
+                continue
+            projected = (
+                materialized[:replacement_start]
+                + " "
+                + materialized[replacement_start:]
+            )
+            if _norm_editorial(projected) == _norm_editorial(oracle_text):
+                matching_projections += 1
+        if matching_projections == 1:
+            return True
+    return False
+
+
+def _has_oracle_enacted_date_expansion_after_source_patch(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove an OLRC calendar-date expansion at a source patch boundary.
+
+    A source-backed replacement that names a future enactment date may be
+    rendered by the OLRC as the concrete enacted date.  Admit exactly one
+    replacement whose typed ``OperationSource.enacted`` date formats to an
+    oracle replacement and whose one-for-one projection closes the complete
+    comparison gap.  Ambiguous occurrences, an unparseable source date, or any
+    second text difference stays a normal replay residual.
+    """
+    if not before_text or not materialized or not oracle_text:
+        return False
+    if _norm_editorial(materialized) == _norm_editorial(oracle_text):
+        return False
+    for operation in operations:
+        patch = operation.text_patch
+        source = operation.source
+        if (
+            operation.action is not StructuralAction.TEXT_PATCH
+            or source is None
+            or patch is None
+            or patch.kind is not TextPatchKindEnum.REPLACE
+            or patch.replacement is None
+            or patch.selector.occurrence != 0
+            or patch.selector.occurrence_mode != "Auto"
+            or patch.selector.end_match_text is not None
+            or "date of the enactment" not in patch.replacement.casefold()
+        ):
+            continue
+        try:
+            enacted = date.fromisoformat(source.enacted)
+        except ValueError:
+            continue
+        match_text = patch.selector.match_text
+        replacement = patch.replacement
+        if before_text.count(match_text) != 1:
+            continue
+        date_phrase_start = replacement.casefold().find("the date of the enactment")
+        if date_phrase_start < 0:
+            continue
+        oracle_date = f"{enacted.strftime('%B')} {enacted.day}, {enacted.year}"
+        oracle_replacement = replacement[:date_phrase_start] + oracle_date
+        if oracle_text.count(oracle_replacement) != 1:
+            continue
+        matching_projections = 0
+        search_start = 0
+        while True:
+            replacement_start = materialized.find(replacement, search_start)
+            if replacement_start < 0:
+                break
+            search_start = replacement_start + 1
+            projected = (
+                materialized[:replacement_start]
+                + oracle_replacement
+                + materialized[replacement_start + len(replacement) :]
+            )
+            if _norm_editorial(projected) == _norm_editorial(oracle_text):
+                matching_projections += 1
+        if matching_projections == 1:
+            return True
+    return False
+
+
+def _cross_reference_rekey_pairs(
+    operations: Iterable[LegalOperation],
+) -> tuple[tuple[str, str], ...]:
+    """Collect exact source-witnessed ``section N`` -> ``section M`` rekeys.
+
+    Only a typed text-patch selector/replacement whose COMPLETE operands are one
+    section reference is admitted.  A broad payload containing references is not a
+    mapping witness and stays out of this comparison projection.
+    """
+    pairs: list[tuple[str, str]] = []
+    for operation in operations:
+        patch = operation.text_patch
+        if patch is None or patch.replacement is None:
+            continue
+        old_match = _SECTION_REFERENCE_REKEY_RE.fullmatch(
+            patch.selector.match_text.strip()
+        )
+        new_match = _SECTION_REFERENCE_REKEY_RE.fullmatch(patch.replacement.strip())
+        if old_match is None or new_match is None:
+            continue
+        old_ref = old_match.group(0)
+        new_ref = new_match.group(0)
+        if old_ref.casefold() == new_ref.casefold():
+            continue
+        pair = (old_ref, new_ref)
+        if pair not in pairs:
+            pairs.append(pair)
+    return tuple(pairs)
+
+
+def _has_oracle_act_section_reference_rekey(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+    mappings: Sequence[USActSectionReferenceMapping],
+) -> bool:
+    """Prove an OLRC projection of a typed Act-relative section mapping.
+
+    The source mapping comes from an amendatory chapeau and its own USC ref;
+    the operation payload/replacement is a second typed witness that the mapped
+    Act label was actually introduced in this section.  The materialization is
+    never changed.  A candidate is admitted only when the exact one-reference
+    projection closes the complete oracle comparison and the old reference was
+    absent from the before edition.
+    """
+    if not before_text or not materialized or not oracle_text or not mappings:
+        return False
+    matching_projections = 0
+    source_statute_ids = {
+        operation.source.statute_id
+        for operation in operations
+        if operation.source is not None
+    }
+    for mapping in mappings:
+        if mapping.source_statute_id not in source_statute_ids:
+            continue
+        target_section = mapping.target.path[-1][1]
+        for operation in operations:
+            source = operation.source
+            if source is None or source.statute_id != mapping.source_statute_id:
+                continue
+            source_payloads: list[str] = []
+            if operation.payload is not None and operation.payload.text:
+                source_payloads.append(operation.payload.text)
+            if (
+                operation.text_patch is not None
+                and operation.text_patch.replacement
+                and operation.text_patch.replacement not in source_payloads
+            ):
+                source_payloads.append(operation.text_patch.replacement)
+            for source_payload in source_payloads:
+                for source_match in _act_section_reference_surface_matches(
+                    source_payload
+                ):
+                    if (
+                        source_match.section.casefold()
+                        != mapping.act_section.casefold()
+                    ):
+                        continue
+                    old_ref = source_match.surface
+                    segments = source_match.segments
+                    new_ref = f"section {target_section}{segments} of this title"
+                    before_matches = tuple(
+                        match
+                        for match in _act_section_reference_surface_matches(before_text)
+                        if match.surface.casefold() == old_ref.casefold()
+                    )
+                    if before_matches:
+                        continue
+                    materialized_matches = tuple(
+                        match
+                        for match in _act_section_reference_surface_matches(materialized)
+                        if match.surface.casefold() == old_ref.casefold()
+                    )
+                    if len(materialized_matches) != 1:
+                        continue
+                    if oracle_text.casefold().count(new_ref.casefold()) != 1:
+                        continue
+                    match = materialized_matches[0]
+                    projected = (
+                        materialized[: match.start]
+                        + new_ref
+                        + materialized[match.end :]
+                    )
+                    if _norm_editorial(projected) == _norm_editorial(oracle_text):
+                        matching_projections += 1
+    return matching_projections == 1
+
+
+def _has_oracle_act_section_insert_catchline_rekey(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+    mappings: Sequence[USActSectionReferenceMapping],
+) -> bool:
+    """Prove a typed INSERT's Act-reference rekey plus omitted catchline.
+
+    PL 118-31 §7310(a) is the motivating shape: the inserted subsection ``(d)``
+    is source-owned, but the OLRC section body starts at its first sentence and
+    rekeys the Act-relative ``section 103K`` to ``section 3034b``.  Both changes
+    must be witnessed by the typed payload/mapping, and one composed projection
+    must close the complete comparison before the residual is admitted.
+    """
+    if not before_text or not materialized or not oracle_text or not mappings:
+        return False
+    matching_projections = 0
+    source_statute_ids = {
+        operation.source.statute_id
+        for operation in operations
+        if operation.source is not None
+    }
+    for operation in operations:
+        if (
+            operation.action is not StructuralAction.INSERT
+            or operation.source is None
+            or operation.payload is None
+            or operation.target.leaf_kind() != "section"
+        ):
+            continue
+        subsection_children = tuple(
+            child
+            for child in operation.payload.children
+            if child.kind is IRNodeKind.SUBSECTION and child.label and child.text
+        )
+        if len(subsection_children) != 1:
+            continue
+        subsection = subsection_children[0]
+        child_text = subsection.text.strip()
+        marker = f"({subsection.label})"
+        marker_start = child_text.find(marker)
+        if marker_start < 0:
+            continue
+        dash_start = child_text.find("—", marker_start + len(marker), marker_start + 320)
+        if dash_start < 0:
+            continue
+        source_prefix = child_text[marker_start : dash_start + 1]
+        body = child_text[dash_start + 1 :].lstrip(" \t\r\n\"“‘")
+        if len(body) < 40 or _norm_editorial(body) in _norm_editorial(before_text):
+            continue
+        body_variants = tuple(
+            variant
+            for variant in dict.fromkeys(
+                (
+                    body,
+                    body.rstrip("\"“”‘’' "),
+                    body[:160],
+                    body[:160].rstrip("\"“”‘’' "),
+                )
+            )
+            if variant
+        )
+        body_hits: list[tuple[int, str]] = []
+        for variant in body_variants:
+            search_start = 0
+            while True:
+                hit = materialized.find(variant, search_start)
+                if hit < 0:
+                    break
+                body_hits.append((hit, variant))
+                search_start = hit + 1
+        if not body_hits:
+            continue
+        distinct_hits = {hit for hit, _variant in body_hits}
+        if len(distinct_hits) != 1:
+            continue
+        body_start = next(iter(distinct_hits))
+        marker_start_materialized = materialized.rfind(marker, 0, body_start)
+        if marker_start_materialized < 0:
+            continue
+        catchline = materialized[marker_start_materialized:body_start]
+        if _norm_editorial(catchline) != _norm_editorial(source_prefix):
+            continue
+        projected_without_catchline = (
+            materialized[:marker_start_materialized] + materialized[body_start:]
+        )
+        for mapping in mappings:
+            if mapping.source_statute_id not in source_statute_ids:
+                continue
+            if mapping.source_statute_id != operation.source.statute_id:
+                continue
+            target_section = mapping.target.path[-1][1]
+            for source_match in _act_section_reference_surface_matches(
+                operation.payload.text
+            ):
+                if source_match.section.casefold() != mapping.act_section.casefold():
+                    continue
+                old_ref = source_match.surface
+                new_ref = f"section {target_section}{source_match.segments} of this title"
+                if any(
+                    match.surface.casefold() == old_ref.casefold()
+                    for match in _act_section_reference_surface_matches(before_text)
+                ):
+                    continue
+                materialized_matches = tuple(
+                    match
+                    for match in _act_section_reference_surface_matches(
+                        projected_without_catchline
+                    )
+                    if match.surface.casefold() == old_ref.casefold()
+                )
+                if len(materialized_matches) != 1:
+                    continue
+                if oracle_text.casefold().count(new_ref.casefold()) != 1:
+                    continue
+                match = materialized_matches[0]
+                projected = (
+                    projected_without_catchline[: match.start]
+                    + new_ref
+                    + projected_without_catchline[match.end :]
+                )
+                if _norm_editorial(projected) == _norm_editorial(oracle_text):
+                    matching_projections += 1
+    return matching_projections == 1
+
+
+def _replace_case_insensitive_section_reference(
+    text: str,
+    old: str,
+    new: str,
+) -> tuple[str, bool]:
+    """Replace exact section-reference tokens without per-row regex compilation.
+
+    Matching through the shared bounded recognizer prevents ``section 2432`` from
+    being treated as a prefix of ``section 2432a``.  Only case differences are
+    tolerated; the source witness and projection must otherwise carry the same
+    reference surface.
+    """
+    old_folded = old.casefold()
+    matches = [
+        match
+        for match in _SECTION_REFERENCE_REKEY_RE.finditer(text)
+        if match.group(0).casefold() == old_folded
+    ]
+    if not matches:
+        return text, False
+    pieces: list[str] = []
+    cursor = 0
+    for match in matches:
+        pieces.append(text[cursor : match.start()])
+        pieces.append(new)
+        cursor = match.end()
+    pieces.append(text[cursor:])
+    return "".join(pieces), True
+
+
+def _has_oracle_cross_reference_rekey(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    pairs: tuple[tuple[str, str], ...],
+) -> bool:
+    """True when a live source mapping explains an oracle-only reference rekey."""
+    if not before_text or not materialized or not oracle_text or not pairs:
+        return False
+    projected = materialized
+    witnessed = False
+    for old_ref, new_ref in pairs:
+        if new_ref.casefold() not in oracle_text.casefold():
+            continue
+        before_projected, before_has_old = _replace_case_insensitive_section_reference(
+            before_text, old_ref, new_ref
+        )
+        projected, materialized_has_old = _replace_case_insensitive_section_reference(
+            projected, old_ref, new_ref
+        )
+        if before_has_old and materialized_has_old and before_projected != before_text:
+            witnessed = True
+    if not witnessed or projected == materialized:
+        return False
+    return _norm_editorial(projected) == _norm_editorial(oracle_text)
 
 
 def _has_olrc_grammar_cleanup(
@@ -602,6 +1958,103 @@ def _subsection_segments(address: LegalAddress) -> tuple[tuple[str, str], ...]:
     return tuple(out)
 
 
+def _normalized_subsection_segments(
+    segments: tuple[tuple[str, str], ...],
+) -> tuple[tuple[str, str], ...]:
+    """Return the canonical identity path for sub-section segments.
+
+    USC structural marker spelling is presentation-level: the source tree may
+    preserve ``(J)`` while the typed lowerer carries ``subparagraph:j``.  The
+    shared label algebra's normalizer is deliberately used here so identity
+    comparisons have the same case/punctuation contract as core tree lookups.
+    Kind remains part of the identity; a paragraph and a subparagraph with the
+    same label never collide.
+    """
+    return tuple((kind, _normalized_label_key(label)) for kind, label in segments)
+
+
+def _subsection_segments_equal(
+    left: tuple[tuple[str, str], ...], right: tuple[tuple[str, str], ...]
+) -> bool:
+    return _normalized_subsection_segments(left) == _normalized_subsection_segments(
+        right
+    )
+
+
+def _ordered_intervening_subsection_path_matches(
+    source_segments: tuple[tuple[str, str], ...],
+    target_segments: tuple[tuple[str, str], ...],
+) -> bool:
+    """Whether ``target_segments`` survives in order inside a source path.
+
+    The source-only container recovery may admit extra structural levels, but it
+    must not turn an unordered set of labels into a legal path.  The cited first
+    and last segments remain the explicit scope boundary; any cited intermediate
+    segments must occur as an ordered subsequence between them.
+    """
+    if len(source_segments) <= len(target_segments):
+        return False
+    if not _subsection_segments_equal(source_segments[:1], target_segments[:1]):
+        return False
+    if not _subsection_segments_equal(source_segments[-1:], target_segments[-1:]):
+        return False
+    source_cursor = 1
+    source_end = len(source_segments) - 1
+    for target_segment in target_segments[1:-1]:
+        while source_cursor < source_end and not _subsection_segments_equal(
+            (source_segments[source_cursor],), (target_segment,)
+        ):
+            source_cursor += 1
+        if source_cursor >= source_end:
+            return False
+        source_cursor += 1
+    return True
+
+
+def _subsection_segments_prefix(
+    value: tuple[tuple[str, str], ...],
+    prefix: tuple[tuple[str, str], ...],
+) -> bool:
+    return len(value) >= len(prefix) and _subsection_segments_equal(
+        value[: len(prefix)], prefix
+    )
+
+
+def _address_path_prefix(
+    value: tuple[tuple[str, str], ...],
+    prefix: tuple[tuple[str, str], ...],
+) -> bool:
+    """Compare a full LegalAddress path by kind plus normalized labels."""
+    return len(value) >= len(prefix) and all(
+        value_kind == prefix_kind
+        and _normalized_label_key(value_label)
+        == _normalized_label_key(prefix_label)
+        for (value_kind, value_label), (prefix_kind, prefix_label) in zip(
+            value[: len(prefix)], prefix, strict=True
+        )
+    )
+
+
+def _node_override_key(
+    node_overrides: NodeOverrides,
+    segments: tuple[tuple[str, str], ...],
+) -> tuple[tuple[str, str], ...] | None:
+    """Resolve one live node override by exact or unique normalized identity.
+
+    Exact keys retain precedence.  A case-normalized lookup is admitted only for
+    one candidate; duplicate normalized keys remain unresolved rather than
+    selecting whichever dictionary entry happened to be visited first.
+    """
+    if segments in node_overrides:
+        return segments
+    candidates = tuple(
+        key
+        for key in node_overrides
+        if _subsection_segments_equal(key, segments)
+    )
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def _source_tree_resolution_state(
     section: UscSection, address: LegalAddress
 ) -> tuple[bool, bool, bool]:
@@ -620,7 +2073,11 @@ def _source_tree_resolution_state(
         return False, False, False
     target_level = target_segments[-1][0]
     nodes, findings = split_statutory_subsections(section)
-    node_segment_sets = {_subsection_segments(node.address) for node in nodes}
+    node_segment_sets = {
+        _normalized_subsection_segments(_subsection_segments(node.address))
+        for node in nodes
+    }
+    normalized_target_segments = _normalized_subsection_segments(target_segments)
     has_target_level = any(
         _subsection_segments(node.address)[-1][0] == target_level
         for node in nodes
@@ -629,7 +2086,7 @@ def _source_tree_resolution_state(
     # target level exists elsewhere, the specific address anchor is absent.
     target_ancestor_absent = False
     for i in range(1, len(target_segments)):
-        prefix = target_segments[:i]
+        prefix = normalized_target_segments[:i]
         if prefix not in node_segment_sets:
             target_ancestor_absent = True
             break
@@ -667,6 +2124,13 @@ def _source_tree_gap_rule_for_address(
 # words).  The oracle may show the same words plus a longer completing phrase.
 _SOURCE_TRUNCATED_CLAUSE_RE = re.compile(
     r"(?P<intro>[—–:])\s*\((?P<label>[a-z]+)\)\s*(?P<body>(?:[^\s()]+\s*){1,3})"
+)
+_STATUTORY_BODY_UNIT_RE = re.compile(r"^\s*\([A-Za-z0-9]+(?:[)\.])")
+_SOURCE_BODY_MARKER_RE = re.compile(r"[\"“]\s*\([A-Za-z0-9]+(?:[)\.])")
+_HEADINGLESS_SUBSECTION_PAYLOAD_RE = re.compile(
+    r"^\s*(?P<parent>\([A-Za-z0-9]+\))\s*"
+    r"(?P<child>\([A-Za-z0-9]+\))\s+(?P<body>.+)$",
+    re.DOTALL,
 )
 
 
@@ -709,6 +2173,143 @@ def _has_source_truncated_clause_payload(materialized: str, oracle: str) -> bool
                     return True
     return False
 
+
+def _has_source_truncated_section_insert_payload(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Detect a typed whole-section INSERT whose source ends at its catchline.
+
+    A small number of USLM amendments introduce a new USC section but the source
+    clause carries only the section catchline: the typed payload has no structural
+    child and the source witness ends after ``§ <num>. <heading>``.  When the
+    after-edition has a substantial statutory body, that mismatch belongs to the
+    source/oracle surface.  This is deliberately an evidence-only classifier: it
+    does not synthesize the missing body or grant replay authority.
+
+    The operation and raw-source witnesses are required so an oracle body cannot,
+    by itself, turn an ordinary failed INSERT into an ``oracle_suspect`` residual.
+    Requiring exactly one active section INSERT and an empty before body keeps the
+    rule conservative around compound same-window compositions.
+    """
+    if before_text.strip() or len(operations) != 1:
+        return False
+    operation = operations[0]
+    if operation.action is not StructuralAction.INSERT:
+        return False
+    target_path = operation.target.path
+    if (
+        len(target_path) != 2
+        or target_path[0][0] != "title"
+        or target_path[1][0] != "section"
+    ):
+        return False
+    payload = operation.payload
+    if payload is None or not payload.text or payload.children:
+        return False
+    if _SOURCE_BODY_MARKER_RE.search(payload.text) is not None:
+        return False
+    payload_section = _insert_payload_catchline_section_number(payload.text)
+    if payload_section is None or not US_LABEL_ALGEBRA.collides(
+        US_LABEL_ALGEBRA.parse(payload_section),
+        (US_LABEL_ALGEBRA.parse(target_path[1][1]),),
+    ):
+        return False
+    # The materialized section must still be the catchline-only payload.  A
+    # later body-bearing operation would make this rule inapplicable rather than
+    # laundering that composition failure into a source residual.
+    if len(materialized.strip()) > len(payload.text.strip()) + 16:
+        return False
+    if _STATUTORY_BODY_UNIT_RE.match(materialized) is not None:
+        return False
+    source = operation.source
+    if source is None or not source.raw_text:
+        return False
+    payload_start = source.raw_text.find(payload.text)
+    if payload_start < 0:
+        return False
+    source_tail = source.raw_text[payload_start + len(payload.text) :]
+    if _SOURCE_BODY_MARKER_RE.search(source_tail) is not None:
+        return False
+    # A body-shaped oracle with enough continuation is required; a short heading
+    # or formatting-only difference is not a source-truncated section payload.
+    return (
+        len(oracle.strip()) >= 128
+        and _STATUTORY_BODY_UNIT_RE.match(oracle) is not None
+    )
+
+
+def _has_source_truncated_headingless_subsection_payload(
+    *,
+    materialized: str,
+    oracle: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Detect a source-owned subsection replacement that omits its catchline.
+
+    A source ``amended to read as follows`` payload can begin with the parent
+    marker immediately followed by its first child marker (``(e) (1) ...``), while
+    the consolidated oracle retains a heading between them (``(e) Heading.—(1)``).
+    Admit this residual only when a typed subsection ``REPLACE`` carries that
+    headingless payload, its raw clause has the quoted body marker, the payload's
+    body is present in our materialization, and the oracle has the same body after
+    the inserted heading.  This is comparison evidence, never a heading repair.
+    """
+    materialized_norm = _norm_editorial(materialized)
+    for operation in operations:
+        if operation.action is not StructuralAction.REPLACE:
+            continue
+        target_path = operation.target.path
+        if (
+            len(target_path) != 3
+            or target_path[0][0] != "title"
+            or target_path[1][0] != "section"
+            or target_path[2][0] != "subsection"
+        ):
+            continue
+        payload = operation.payload
+        source = operation.source
+        if (
+            payload is None
+            or not payload.text
+            or payload.children
+            or source is None
+            or not source.raw_text
+            or "amended to read as follows" not in source.raw_text.casefold()
+            or _SOURCE_BODY_MARKER_RE.search(source.raw_text) is None
+        ):
+            continue
+        match = _HEADINGLESS_SUBSECTION_PAYLOAD_RE.match(payload.text)
+        if match is None or match.group("parent")[1:-1].casefold() != target_path[2][1].casefold():
+            continue
+        source_body = match.group("body").strip()
+        if len(source_body) < 40:
+            continue
+        body_probe = source_body[:160]
+        payload_norm = _norm_editorial(payload.text)
+        if payload_norm not in materialized_norm:
+            continue
+        parent = re.escape(match.group("parent"))
+        child = re.escape(match.group("child"))
+        for oracle_parent in re.finditer(rf"(?<!\w){parent}\s+", oracle):
+            remainder = oracle[oracle_parent.end() :]
+            oracle_child = re.search(rf"(?<!\w){child}\s+", remainder)
+            if oracle_child is None or oracle_child.start() == 0:
+                continue
+            heading = remainder[: oracle_child.start()].strip()
+            if "—" not in heading and not re.search(r"[.-]\s*$", heading):
+                continue
+            oracle_body = remainder[oracle_child.end() :]
+            if _norm_editorial(oracle_body[: len(body_probe) + 20]).startswith(
+                _norm_editorial(body_probe)
+            ):
+                return True
+    return False
+
+
 def _locate_subsection_text(
     section: UscSection | None, address: LegalAddress
 ) -> str | None:
@@ -737,14 +2338,18 @@ class _ResolvedSubsectionNode:
     """Located sub-section node text plus the segments it actually resolved to.
 
     ``resolved_segments`` equals ``_subsection_segments(address)`` on a strict-
-    equality match. When the suffix-match recovery fired, it carries the full
-    segments of the resolved source-tree node (the recovered ancestor included),
-    so callers can detect the recovery (``resolved_segments != target_segments``)
-    and surface a witness (:class:`USDryRunTargetRecovery`).
+    equality match. When a normalized-label or suffix-match recovery fired, it
+    carries the source-tree segments actually resolved (the recovered ancestor
+    included for suffix matches), so callers can surface a witness
+    (:class:`USDryRunTargetRecovery`).
     """
 
     text: str
     resolved_segments: tuple[tuple[str, str], ...]
+    # Empty for an exact path match.  Non-empty values name the owned recovery
+    # rule that made a normalized/suffix match possible and are copied onto the
+    # public target-recovery observation by the materializer.
+    recovery_rule_id: str = ""
 
 
 def _locate_subsection_text_resolved(
@@ -767,6 +2372,48 @@ def _locate_subsection_text_resolved(
         node_segments = _subsection_segments(node.address)
         if node_segments == target_segments:
             return _ResolvedSubsectionNode(text=node.text, resolved_segments=node_segments)
+    # The lowerer canonicalizes labels, while the source tree preserves the
+    # publisher's marker case.  Admit one exact structural path whose labels
+    # differ only under the shared identity normalizer; duplicate normalized
+    # paths remain unresolved (§1.1, no silent target hijacking).
+    normalized_target_segments = _normalized_subsection_segments(target_segments)
+    normalized_matches = [
+        _ResolvedSubsectionNode(
+            text=node.text,
+            resolved_segments=_subsection_segments(node.address),
+            recovery_rule_id=(
+                US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID
+            ),
+        )
+        for node in nodes
+        if _normalized_subsection_segments(_subsection_segments(node.address))
+        == normalized_target_segments
+    ]
+    if len(normalized_matches) == 1:
+        return normalized_matches[0]
+    # Some annual-edition run-in shapes retain a publisher container that is
+    # absent from the amendatory citation: the cited ``subsection:d /
+    # subparagraph:A`` is rendered by the source tree as
+    # ``subsection:d / paragraph:1 / subparagraph:A``.  This is not the bare-leaf
+    # suffix case: the citation's parent is explicit and must remain the scope
+    # boundary.  Recover only an ordered, same-parent path with exactly one
+    # source node; duplicate children under the same parent stay unresolved.
+    if target_segments:
+        intervening_matches = [
+            _ResolvedSubsectionNode(
+                text=node.text,
+                resolved_segments=_subsection_segments(node.address),
+                recovery_rule_id=(
+                    US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID
+                ),
+            )
+            for node in nodes
+            if _ordered_intervening_subsection_path_matches(
+                _subsection_segments(node.address), target_segments
+            )
+        ]
+        if len(intervening_matches) == 1:
+            return intervening_matches[0]
     # Suffix-match fallback (AGENTS.md §0 owned heuristic, family
     # ``target_resolution_recovery``). When the lowerer emitted a bare-leaf
     # address (no parent subsection prefix) and exactly one source-tree node ends
@@ -778,10 +2425,18 @@ def _locate_subsection_text_resolved(
         node_segments = _subsection_segments(node.address)
         if (
             len(node_segments) >= len(target_segments)
-            and node_segments[-len(target_segments) :] == target_segments
+            and _subsection_segments_equal(
+                node_segments[-len(target_segments) :], target_segments
+            )
         ):
             suffix_matches.append(
-                _ResolvedSubsectionNode(text=node.text, resolved_segments=node_segments)
+                _ResolvedSubsectionNode(
+                    text=node.text,
+                    resolved_segments=node_segments,
+                    recovery_rule_id=(
+                        US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID
+                    ),
+                )
             )
     if len(suffix_matches) == 1:
         return suffix_matches[0]
@@ -856,6 +2511,8 @@ class _ContainerScopeFanout:
     """A container-scope each-place patch resolved to its per-section fan-out."""
 
     sections: tuple[str, ...]
+    considered_sections: tuple[str, ...] = ()
+    exempted_sections: tuple[str, ...] = ()
     poisoned: bool = False
 
 
@@ -891,10 +2548,11 @@ def _container_scope_fanout(
         # it would strike a period in EVERY section of the container (a real
         # mis-resolved chapter-target op did exactly that in PL 113-291 §901(h)).
         return None
-    if "each place" not in (operation.source.raw_text if operation.source else "").lower():
+    source_text = (operation.source.raw_text if operation.source else "").lower()
+    if "each place" not in source_text and "both places" not in source_text:
         # A container-wide text patch is only enacted through the explicit
-        # "each place (it appears / that term appears)" drafting form; without
-        # that witness the op is a mis-resolved single-target patch.
+        # all-occurrence witness ("each place" or the equivalent "both places");
+        # without that witness the op is a mis-resolved single-target patch.
         return None
     path = operation.target.path
     if not path or path[0] != ("title", str(title)):
@@ -928,23 +2586,155 @@ def _container_scope_fanout(
     }
     match_text = patch.selector.match_text
     sections: list[str] = []
+    considered_sections: list[str] = []
+    exempted_sections: list[str] = []
     for source_section in before_doc.sections:
         if chapter and source_section.chapter != chapter:
             continue
-        if source_section.section in whole_section_exempt:
-            continue
         if source_section.repealed:
+            continue
+        considered_sections.append(source_section.section)
+        if source_section.section in whole_section_exempt:
+            exempted_sections.append(source_section.section)
             continue
         if not _token_in_text(source_section.statutory_text, match_text):
             continue
         sections.append(source_section.section)
-    return _ContainerScopeFanout(sections=tuple(sections))
+    return _ContainerScopeFanout(
+        sections=tuple(sections),
+        considered_sections=tuple(considered_sections),
+        exempted_sections=tuple(exempted_sections),
+    )
 
 
 def _section_target_number(address: LegalAddress) -> str | None:
     """Return the ``section`` label of a pinned USC address (``"2196"``), or None."""
     key = _section_key_from_address(address)
     return key[1] if key is not None else None
+
+
+def _exact_title_section_target(address: LegalAddress, *, title: int) -> str | None:
+    """Return a section label only for an exact title→section address."""
+    path = address.path
+    if (
+        len(path) != 2
+        or path[0][0] != "title"
+        or path[0][1] != str(title)
+        or path[1][0] != "section"
+    ):
+        return None
+    return path[1][1]
+
+
+def _section_renumber_reinsert_plans(
+    operations: Sequence[LegalOperation],
+    *,
+    title: int,
+    before_section_by_number: Mapping[str, UscSection],
+) -> tuple[_SectionRenumberReinsertPlan, ...]:
+    """Find explicit section rekeys whose old label is immediately recreated.
+
+    This recognizer is deliberately narrower than a general section migration:
+    it requires all of the source witnesses needed by the section-text surface:
+
+    * an exact title/section ``RENUMBER`` with a distinct exact destination;
+    * the source section exists in the before edition, while the destination is
+      vacant there;
+    * no earlier operation touched the source and no other operation names the
+      destination (so a prior running mutation or a migration chain cannot be
+      guessed); and
+    * exactly one later whole-section ``INSERT`` targets the old label and its
+      typed payload catchline names that same section.
+
+    Anything outside that proof stays on the existing structural-refusal lane.
+    The returned plan is a comparison/materialization carrier, not replay
+    authority (§0/§2.10).
+    """
+    plans: list[_SectionRenumberReinsertPlan] = []
+    planned_sources: set[str] = set()
+    planned_destinations: set[str] = set()
+    for index, operation in enumerate(operations):
+        if operation.action is not StructuralAction.RENUMBER:
+            continue
+        if operation.destination is None:
+            continue
+        source_section = _exact_title_section_target(operation.target, title=title)
+        destination_section = _exact_title_section_target(
+            operation.destination, title=title
+        )
+        if (
+            source_section is None
+            or destination_section is None
+            or _normalized_label_key(source_section)
+            == _normalized_label_key(destination_section)
+        ):
+            continue
+        source_node = before_section_by_number.get(source_section)
+        if source_node is None or destination_section in before_section_by_number:
+            continue
+        if (
+            source_section in planned_sources
+            or destination_section in planned_destinations
+        ):
+            continue
+        # A source already touched earlier in the same ordered stream would need
+        # the running text, not the pristine before body.  Keep that more general
+        # composition explicit until a typed section-level carrier owns it.
+        if any(
+            _exact_title_section_target(previous.target, title=title)
+            == source_section
+            for previous in operations[:index]
+        ):
+            continue
+        # A destination named anywhere else would make this vacant-destination
+        # projection compete with another typed operation.  Preserve the
+        # ambiguity instead of selecting by dictionary/list order.
+        if any(
+            _exact_title_section_target(other.target, title=title)
+            == destination_section
+            or (
+                other.destination is not None
+                and _exact_title_section_target(
+                    other.destination, title=title
+                )
+                == destination_section
+            )
+            for other_index, other in enumerate(operations)
+            if other_index != index
+        ):
+            continue
+        reinserts: list[LegalOperation] = []
+        for later in operations[index + 1 :]:
+            if later.action is not StructuralAction.INSERT:
+                continue
+            if _exact_title_section_target(later.target, title=title) != source_section:
+                continue
+            payload = later.payload
+            payload_section = (
+                _insert_payload_catchline_section_number(payload.text)
+                if payload is not None
+                else None
+            )
+            if payload_section is None or not US_LABEL_ALGEBRA.collides(
+                US_LABEL_ALGEBRA.parse(payload_section),
+                (US_LABEL_ALGEBRA.parse(source_section),),
+            ):
+                continue
+            reinserts.append(later)
+        if len(reinserts) != 1:
+            continue
+        plans.append(
+            _SectionRenumberReinsertPlan(
+                operation=operation,
+                source_section=source_section,
+                destination_section=destination_section,
+                source_text=source_node.statutory_text,
+                source_heading=source_node.heading,
+            )
+        )
+        planned_sources.add(source_section)
+        planned_destinations.add(destination_section)
+    return tuple(plans)
 
 
 def _section_tree_path(title: str, section: str) -> TreePath:
@@ -1010,6 +2800,35 @@ class USDryRunSectionRow:
             "materialized_text_len": len(self.materialized_text),
             "oracle_text_len": len(self.oracle_text),
             "oracle_changed": self.oracle_changed,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class USDryRunDuplicateSectionWitness:
+    """Typed source-shape witness for one duplicate annual-edition label.
+
+    Duplicate labels are retained as evidence rather than collapsed into one
+    dictionary entry.  ``edition_year`` identifies the source document carrying
+    the ambiguity and ``candidate_text_lengths`` preserves a bounded, re-runnable
+    witness without copying the full oracle bodies into every report row.
+    """
+
+    section_key: str
+    edition_year: str
+    candidate_text_lengths: tuple[int, ...]
+    rule_id: str = US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID
+
+    @property
+    def candidate_count(self) -> int:
+        return len(self.candidate_text_lengths)
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "section_key": self.section_key,
+            "edition_year": self.edition_year,
+            "candidate_count": self.candidate_count,
+            "candidate_text_lengths": list(self.candidate_text_lengths),
+            "rule_id": self.rule_id,
         }
 
 
@@ -1081,35 +2900,63 @@ class USDryRunRefusal:
 class USDryRunTargetRecovery:
     """One target-resolution recovery observation (AGENTS.md §0 typed emission).
 
-    Witness-anchored audit row for the suffix-match fallback in
-    :func:`_locate_subsection_text_resolved`/``_locate_subsection_text``: when the
-    amendatory lowerer emitted a bare-leaf sub-section target (e.g.
-    ``title:10/section:2432/paragraph:1`` WITHOUT the parent ``subsection:b``
-    segment) and exactly one source-tree node ended with the target's segments,
-    the materializer resolved to that node. The recovery is non-blocking
-    (materialization proceeds) and non-authoritative (the dry-run is
-    ``effect_execution_authorization=False`` always); this row only makes the heuristic visible
-    so a reviewer can audit any agreement that depended on a recovery.
+    Witness-anchored audit row for a target-resolution recovery in
+    :func:`_locate_subsection_text_resolved`: either a bare-leaf target resolved
+    by a unique suffix, or a unique source path matched after label identity
+    normalization (for example source ``(J)`` vs typed ``subparagraph:j``).
+    The recovery is non-blocking (materialization proceeds) and non-authoritative
+    (the dry-run is ``effect_execution_authorization=False`` always); this row
+    only makes the heuristic visible so a reviewer can audit any agreement that
+    depended on a recovery.
 
-    ``target_segments`` is what the lowerer emitted (carries the family witness:
-    a sub-section segment with no parent subsection prefix). ``resolved_node_segments``
-    is the source-tree node the materializer resolved to (carries the recovered
-    ancestor).
+    ``target_segments`` is what the lowerer emitted. ``resolved_node_segments``
+    is the source-tree node the materializer resolved to (including any recovered
+    ancestor or source marker spelling).
     """
 
     op_id: str
     target_address: str
     target_segments: tuple[tuple[str, str], ...]
     resolved_node_segments: tuple[tuple[str, str], ...]
+    rule_id: str = US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID
     family: str = "target_resolution_recovery"
 
     def to_jsonable(self) -> dict[str, Any]:
         return {
             "op_id": self.op_id,
-            "rule_id": US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID,
+            "rule_id": self.rule_id,
             "target_address": self.target_address,
             "target_segments": [[k, v] for k, v in self.target_segments],
             "resolved_node_segments": [[k, v] for k, v in self.resolved_node_segments],
+            "family": self.family,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class USDryRunMigrationObservation:
+    """One typed same-wave renumber crosswalk observation.
+
+    The section-text materializer has no duplicate-address slot. When a
+    redesignation temporarily lands on an occupied destination, the source
+    identity is carried as a pending crosswalk until the incumbent destination
+    moves. This row makes that carrier visible; it never authorizes replay or
+    resolves an ambiguous target by itself.
+    """
+
+    op_id: str
+    from_address: str
+    to_address: str
+    state: str
+    rule_id: str
+    family: str = "migration"
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "op_id": self.op_id,
+            "from_address": self.from_address,
+            "to_address": self.to_address,
+            "state": self.state,
+            "rule_id": self.rule_id,
             "family": self.family,
         }
 
@@ -1124,15 +2971,163 @@ class USDryRunTextAnchorRecovery:
     recovered_match_text: str
     reason_code: str
     family: str = "text_anchor_recovery"
+    rule_id: str = US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID
 
     def to_jsonable(self) -> dict[str, Any]:
         return {
             "op_id": self.op_id,
-            "rule_id": US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID,
+            "rule_id": self.rule_id,
             "target_address": self.target_address,
             "original_match_text": self.original_match_text,
             "recovered_match_text": self.recovered_match_text,
             "reason_code": self.reason_code,
+            "family": self.family,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class USDryRunIdempotentTextInsertObservation:
+    """One typed no-op observation for an already-present text insertion.
+
+    This carrier is emitted only when the lowerer has already classified the op as
+    one of the bounded insert-after/before families and the resolved target node
+    contains the exact inserted suffix/prefix at the unique anchor.  It does not
+    broaden target scope or repair arbitrary text; it keeps a source-faithful
+    duplicate instruction visible while preventing a second copy from being
+    composed.
+    """
+
+    op_id: str
+    target_address: str
+    anchor_text: str
+    inserted_text: str
+    direction: str
+    family: str = "idempotent_text_insert"
+    rule_id: str = US_DRY_RUN_IDEMPOTENT_TEXT_INSERT_ALREADY_PRESENT_RULE_ID
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "op_id": self.op_id,
+            "rule_id": self.rule_id,
+            "target_address": self.target_address,
+            "anchor_text": self.anchor_text,
+            "inserted_text": self.inserted_text,
+            "direction": self.direction,
+            "family": self.family,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class USDryRunInsertAfterUnlabeledTailObservation:
+    """One typed structural splice before a source-tree flush node.
+
+    The boundary is derived from the typed before-edition split: the anchor's
+    structural span ends before one or more unlabeled flush descendants, whose
+    exact live text is carried as a witness.  This is an evidence lane only; it
+    never grants replay authority or broadens the named anchor.
+    """
+
+    op_id: str
+    target_address: str
+    anchor_address: str
+    inserted_text: str
+    preserved_tail: str
+    family: str = "structural_insert_after_unlabeled_tail"
+    rule_id: str = US_DRY_RUN_INSERT_AFTER_NODE_BEFORE_UNLABELED_TAIL_RULE_ID
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "op_id": self.op_id,
+            "rule_id": self.rule_id,
+            "target_address": self.target_address,
+            "anchor_address": self.anchor_address,
+            "inserted_text": self.inserted_text,
+            "preserved_tail": self.preserved_tail,
+            "family": self.family,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class USDryRunStructuralProjection:
+    """One source-owned structural projection observation.
+
+    The section-text surface preserves a run-in ancestor marker that is present
+    in the before-edition node span but omitted from a child replacement payload.
+    This is a projection observation only; it never changes the typed operation
+    or authorizes legal-state replay.
+    """
+
+    op_id: str
+    target_address: str
+    preserved_prefix: str
+    payload_marker: str
+    family: str = "structural_projection"
+    rule_id: str = US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "op_id": self.op_id,
+            "rule_id": self.rule_id,
+            "target_address": self.target_address,
+            "preserved_prefix": self.preserved_prefix,
+            "payload_marker": self.payload_marker,
+            "family": self.family,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class USDryRunHeadingProjection:
+    """One typed heading-only finding carried to the comparison surface.
+
+    The lowerer deliberately withholds heading-only surgery from the body-text
+    operation waist.  This witness keeps the source finding and its exact quoted
+    operands visible, and lets the row classifier distinguish that capability gap
+    from a wrong materialization of the body operations that did land.
+    """
+
+    section_key: str
+    source_instruction_id: str
+    source_rule_id: str
+    old_text: str
+    new_text: str
+    raw_text: str
+    family: str = "heading_projection"
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "section_key": self.section_key,
+            "source_instruction_id": self.source_instruction_id,
+            "source_rule_id": self.source_rule_id,
+            "old_text": self.old_text,
+            "new_text": self.new_text,
+            "raw_text": self.raw_text,
+            "family": self.family,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class USDryRunOracleEditorialFinding:
+    """One source-note witness for an oracle-side probable-intent projection.
+
+    The finding carries the bounded note snippet and the typed source operation
+    ids that the note matches.  It is comparison evidence only: the dry-run gate
+    remains closed and no additional text replacement is admitted.
+    """
+
+    section_key: str
+    operation_ids: tuple[str, ...]
+    note_head: str
+    note_text: str
+    rule_id: str = US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID
+    family: str = "oracle_editorial_projection"
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "section_key": self.section_key,
+            "operation_ids": list(self.operation_ids),
+            "note_head": self.note_head,
+            "note_text": self.note_text,
+            "rule_id": self.rule_id,
             "family": self.family,
         }
 
@@ -1155,7 +3150,16 @@ class USDryRunReport:
     oracle_changed_sections: tuple[str, ...]
     claimed_sections: tuple[str, ...]
     boundary_proof: MutationBoundaryProof
-    # F2: temporal sunset reclassification of otherwise-missing_source sections.
+    # Every lowering-stage amendatory finding remains visible even when it does
+    # not belong to one of the dry-run's specialized comparison lanes below.
+    # This is evidence only; an ordinary finding never grants replay authority.
+    lowering_findings: tuple[USAmendatoryFinding, ...] = ()
+    # Typed source chapeau mappings used by the Act-relative codification
+    # projection lane. Keep them at the dry-run waist so the row rule remains
+    # auditable without re-running lowering or consulting leaf raw text.
+    act_section_reference_mappings: tuple[USActSectionReferenceMapping, ...] = ()
+    # F2: temporal sunset reclassification of otherwise-missing_source sections
+    # and source-proven claimed temporary overlays.
     # ``sunset_reversions`` maps a section_key ("11:109") to its temporal witness;
     # ``sunset_findings`` carries ambiguous temporal residuals (no reversion claim).
     sunset_reversions: tuple[SunsetClassification, ...] = ()
@@ -1167,21 +3171,44 @@ class USDryRunReport:
     # segments). Non-blocking and non-authoritative (the dry-run surface stays
     # ``effect_execution_authorization=False``); surfaced for audit only.
     target_recoveries: tuple[USDryRunTargetRecovery, ...] = ()
+    # Typed same-wave RENUMBER crosswalk observations. A pending destination is
+    # activated only after its incumbent address is moved; this lane is evidence
+    # and remains non-authoritative while the dry-run gate is closed.
+    migration_observations: tuple[USDryRunMigrationObservation, ...] = ()
     # Owned text-anchor recoveries (AGENTS.md §0 typed emission): one row per op
     # whose quoted anchor was absent exactly but had a unique, witnessed
     # source-text variant in the located target node. Non-authoritative; surfaced
     # for audit only.
     text_anchor_recoveries: tuple[USDryRunTextAnchorRecovery, ...] = ()
+    # Typed source-witnessed no-op observations for insert-family operations whose
+    # exact inserted operand is already present at the unique anchor.  This is an
+    # evidence lane only; the dry-run gate remains closed.
+    idempotent_text_insertions: tuple[USDryRunIdempotentTextInsertObservation, ...] = ()
+    # Typed source-tree boundary observations for structural INSERT_NODE_AFTER ops
+    # whose anchor is followed by an unlabeled flush node.  Evidence only; the
+    # dry-run gate remains closed.
+    insert_after_tail_observations: tuple[USDryRunInsertAfterUnlabeledTailObservation, ...] = ()
+    # Source-owned run-in marker projections used by child structural replaces.
+    structural_projections: tuple[USDryRunStructuralProjection, ...] = ()
+    # Typed heading-only findings held out by the body-text waist.  These are
+    # comparison witnesses only; they never authorize heading mutation.
+    heading_projections: tuple[USDryRunHeadingProjection, ...] = ()
+    # Typed OLRC note witnesses for probable-intent substitutions.  These are
+    # comparison-only oracle projections; they never authorize source mutation.
+    oracle_editorial_findings: tuple[USDryRunOracleEditorialFinding, ...] = ()
+    # Source-shape witnesses for duplicate annual-edition section labels.  The
+    # section-text maps retain their historical comparison projection, but every
+    # duplicate candidate is surfaced here so no label disappears silently.
+    duplicate_section_witnesses: tuple[USDryRunDuplicateSectionWitness, ...] = ()
     # task #105: same-moment cross-act conflict findings from the unified ordering
     # kernel. A blocking ``CompileAdjudication`` (kind
     # ``us_same_moment_cross_act_incompatible_payload_ambiguous``) is emitted
     # whenever two affecting acts change the SAME section at the SAME applied
     # moment (``effective or enacted``) with incompatible whole-target payloads —
     # a collision the prior ``(enacted_date, statute_id)`` application order
-    # silently resolved by iteration with zero finding. ADDITIVE: empty for a
-    # collision-free window (the common case). Unresolved conflict participants
-    # are withheld with per-op findings and typed refusals; no sequence/iteration
-    # order is permitted to select a winner.
+    # silently resolved by iteration with zero finding. The finding is retained
+    # as evidence, while unresolved participants are also conserved as blocking
+    # refusals before they reach the section materializer.
     same_moment_findings: tuple[CompileAdjudication, ...] = ()
     # F3 (lowering-time deferral): section keys ("35:103") whose future-effective
     # whole-section/whole-chapter "amended to read as follows" rewrite was WITHHELD
@@ -1591,14 +3618,41 @@ class USDryRunReport:
             "residual_row_disposition_counts": _counts(r.disposition for r in residual),
             "section_partition": partition.to_jsonable(),
             "refusal_rule_counts": _counts(r.rule_id for r in self.refusals),
+            "lowering_finding_count": len(self.lowering_findings),
+            "lowering_finding_rule_counts": _counts(
+                finding.rule_id for finding in self.lowering_findings
+            ),
+            "act_section_reference_mapping_count": len(
+                self.act_section_reference_mappings
+            ),
+            "act_section_reference_mappings": [
+                mapping.to_jsonable()
+                for mapping in self.act_section_reference_mappings
+            ],
             "sunset_reversion_count": len(self.sunset_reversions),
             "sunset_reversion_sections": [
                 f"{self.title}:{c.section}" for c in self.sunset_reversions
             ],
             "sunset_finding_count": len(self.sunset_findings),
+            "sunset_finding_rule_counts": _counts(
+                finding.rule_id for finding in self.sunset_findings
+            ),
             "same_moment_finding_count": len(self.same_moment_findings),
+            "same_moment_finding_kind_counts": _counts(
+                finding.kind for finding in self.same_moment_findings
+            ),
             "target_recovery_count": len(self.target_recoveries),
+            "migration_observation_count": len(self.migration_observations),
             "text_anchor_recovery_count": len(self.text_anchor_recoveries),
+            "idempotent_text_insert_count": len(self.idempotent_text_insertions),
+            "insert_after_tail_observation_count": len(self.insert_after_tail_observations),
+            "structural_projection_count": len(self.structural_projections),
+            "heading_projection_count": len(self.heading_projections),
+            "oracle_editorial_finding_count": len(self.oracle_editorial_findings),
+            "duplicate_section_witness_count": len(self.duplicate_section_witnesses),
+            "duplicate_section_witnesses": [
+                witness.to_jsonable() for witness in self.duplicate_section_witnesses
+            ],
             "lowering_sentence_strike_sections": list(
                 self.lowering_sentence_strike_sections
             ),
@@ -1625,13 +3679,43 @@ class USDryRunReport:
             return payload
         payload["rows"] = [row.to_jsonable() for row in self.rows]
         payload["refusals"] = [refusal.to_jsonable() for refusal in self.refusals]
+        payload["lowering_findings"] = [
+            finding.to_jsonable() for finding in self.lowering_findings
+        ]
+        payload["act_section_reference_mappings"] = [
+            mapping.to_jsonable()
+            for mapping in self.act_section_reference_mappings
+        ]
         payload["mutation_boundary_proof"] = self.boundary_proof.to_dict()
         payload["agreement_surface"] = self.agreement_surface()
         payload["sunset_reversions"] = [c.to_jsonable() for c in self.sunset_reversions]
         payload["sunset_findings"] = [f.to_jsonable() for f in self.sunset_findings]
         payload["target_recoveries"] = [r.to_jsonable() for r in self.target_recoveries]
+        payload["migration_observations"] = [
+            observation.to_jsonable() for observation in self.migration_observations
+        ]
         payload["text_anchor_recoveries"] = [
             r.to_jsonable() for r in self.text_anchor_recoveries
+        ]
+        payload["idempotent_text_insertions"] = [
+            observation.to_jsonable()
+            for observation in self.idempotent_text_insertions
+        ]
+        payload["insert_after_tail_observations"] = [
+            observation.to_jsonable()
+            for observation in self.insert_after_tail_observations
+        ]
+        payload["structural_projections"] = [
+            projection.to_jsonable() for projection in self.structural_projections
+        ]
+        payload["heading_projections"] = [
+            projection.to_jsonable() for projection in self.heading_projections
+        ]
+        payload["oracle_editorial_findings"] = [
+            finding.to_jsonable() for finding in self.oracle_editorial_findings
+        ]
+        payload["duplicate_section_witnesses"] = [
+            witness.to_jsonable() for witness in self.duplicate_section_witnesses
         ]
         payload["same_moment_findings"] = [
             {
@@ -1662,6 +3746,10 @@ class USDryRunConservedAccount:
     refused_ops: tuple[USDryRunRefusal, ...]
     agreement_surface_residuals: tuple[Mapping[str, Any], ...]
     effect_execution_authorization: bool
+    lowering_findings: tuple[USAmendatoryFinding, ...] = ()
+    act_section_reference_mappings: tuple[USActSectionReferenceMapping, ...] = ()
+    sunset_findings: tuple[SunsetFinding, ...] = ()
+    same_moment_findings: tuple[CompileAdjudication, ...] = ()
 
     @property
     def row_count(self) -> int:
@@ -1674,6 +3762,18 @@ class USDryRunConservedAccount:
     @property
     def residual_count(self) -> int:
         return len(self.agreement_surface_residuals)
+
+    @property
+    def lowering_finding_count(self) -> int:
+        return len(self.lowering_findings)
+
+    @property
+    def sunset_finding_count(self) -> int:
+        return len(self.sunset_findings)
+
+    @property
+    def same_moment_finding_count(self) -> int:
+        return len(self.same_moment_findings)
 
     @property
     def has_accounting_surface(self) -> bool:
@@ -1691,6 +3791,10 @@ def build_us_dry_run_conserved_account(report: USDryRunReport) -> USDryRunConser
         refused_ops=report.refusals,
         agreement_surface_residuals=residuals,
         effect_execution_authorization=report.effect_execution_authorization,
+        lowering_findings=report.lowering_findings,
+        act_section_reference_mappings=report.act_section_reference_mappings,
+        sunset_findings=report.sunset_findings,
+        same_moment_findings=report.same_moment_findings,
     )
 
 
@@ -1753,6 +3857,171 @@ def _refuse_absent_text_target(
         ),
         target_address=str(operation.target),
     )
+
+
+_LEADING_STRUCTURAL_MARKER_RE = re.compile(
+    r"^\s*\((?P<label>[0-9A-Za-z]+)\)"
+)
+_LEADING_STRUCTURAL_MARKER_RUN_RE = re.compile(
+    r"^\s*(?P<run>(?:\([0-9A-Za-z]+\)\s*)+)"
+)
+_STRUCTURAL_MARKER_TOKEN_RE = re.compile(r"\((?P<label>[0-9A-Za-z]+)\)")
+
+
+def _leading_structural_marker_label(text: str) -> str | None:
+    """Return the source-spelled leading marker of one typed node."""
+    match = _LEADING_STRUCTURAL_MARKER_RE.match(text)
+    return match.group("label") if match is not None else None
+
+
+def _preserve_run_in_parent_marker(
+    node_text: str,
+    payload_text: str,
+    target: LegalAddress,
+) -> tuple[str, str, str] | None:
+    """Prefix a child replacement with its source-owned run-in ancestors.
+
+    Annual USC editions may flatten a subsection and its first paragraph into
+    one statutory-body span, so the paragraph node text starts ``(b)(1)`` even
+    though a typed paragraph replacement payload starts ``(1)``.  The payload
+    owns the child; the existing node span owns the ancestor marker.  Preserve
+    only the exact leading marker prefix proven by the target path and return a
+    witness for the projection ledger.  If either side does not expose the
+    expected marker chain, leave the payload untouched.
+    """
+    target_segments = _subsection_segments(target)
+    if not target_segments or not node_text or not payload_text:
+        return None
+    node_match = _LEADING_STRUCTURAL_MARKER_RUN_RE.match(node_text)
+    payload_leading = payload_text.lstrip()
+    payload_match = _LEADING_STRUCTURAL_MARKER_RUN_RE.match(payload_leading)
+    if node_match is None or payload_match is None:
+        return None
+
+    node_markers = tuple(
+        _STRUCTURAL_MARKER_TOKEN_RE.finditer(node_match.group("run"))
+    )
+    payload_markers = tuple(
+        _STRUCTURAL_MARKER_TOKEN_RE.finditer(payload_match.group("run"))
+    )
+    target_depth = len(target_segments)
+    if len(node_markers) < target_depth or not payload_markers:
+        return None
+    # The source node's marker at the typed leaf depth and the payload's first
+    # marker must identify the same child.  A same-label marker at another level
+    # is not enough evidence to manufacture a parent prefix.
+    node_leaf = node_markers[target_depth - 1].group("label")
+    payload_root = payload_markers[0].group("label")
+    target_leaf = target_segments[-1][1]
+    if (
+        node_leaf.casefold() != target_leaf.casefold()
+        or payload_root.casefold() != target_leaf.casefold()
+    ):
+        return None
+    # A payload that already carries the complete run-in chain needs no prefix.
+    if len(payload_markers) >= target_depth and all(
+        payload_markers[index].group("label").casefold()
+        == node_markers[index].group("label").casefold()
+        for index in range(target_depth)
+    ):
+        return None
+    if target_depth == 1:
+        return None
+
+    prefix_end = node_match.start("run") + node_markers[target_depth - 1].start()
+    prefix = node_text[:prefix_end]
+    if not prefix.strip():
+        return None
+    return (
+        prefix + payload_leading,
+        prefix.strip(),
+        f"({payload_root})",
+    )
+
+
+def _preserve_marker_label_case(source_label: str, destination_label: str) -> str:
+    """Render a destination label in the source marker's alpha-case style."""
+    source_alpha = "".join(char for char in source_label if char.isalpha())
+    if source_alpha and source_alpha.isupper():
+        return destination_label.upper()
+    if source_alpha and source_alpha.islower():
+        return destination_label.lower()
+    return destination_label
+
+
+def _project_renumbered_node_markers(
+    node_text: str,
+    target_segments: tuple[tuple[str, str], ...],
+    destination_segments: tuple[tuple[str, str], ...],
+    from_label: str,
+    to_label: str,
+) -> tuple[str, bool] | None:
+    """Project a typed RENUMBER over the node's owned leading marker span.
+
+    Source-tree splits preserve run-in ancestors in a node span when the
+    publisher flattened the XML (``(b)(1) ...``), while a child node exposed
+    from that span may carry only its own marker (``(A) ...``).  A RENUMBER must
+    therefore rewrite the complete marker run only when the span proves the
+    complete source path; otherwise it rewrites the leaf marker exactly as the
+    historical single-node lane did.  Returning ``True`` identifies the
+    cross-level/full-run projection so the caller can emit its typed audit
+    observation.
+    """
+    if not node_text or not target_segments or not destination_segments:
+        return None
+    run_match = _LEADING_STRUCTURAL_MARKER_RUN_RE.match(node_text)
+    if run_match is None:
+        return None
+    run_text = run_match.group("run")
+    markers = tuple(_STRUCTURAL_MARKER_TOKEN_RE.finditer(run_text))
+    if not markers:
+        return None
+
+    target_depth = len(target_segments)
+    # A full run-in span is admissible only when every source marker agrees with
+    # the typed path.  The path check keeps a prose parenthetical from becoming
+    # a structural marker by coincidence.
+    owns_full_source_path = len(markers) >= target_depth and all(
+        markers[index].group("label").casefold()
+        == target_segments[index][1].casefold()
+        for index in range(target_depth)
+    )
+    if owns_full_source_path:
+        rendered_destination: list[str] = []
+        for index, (_kind, label) in enumerate(destination_segments):
+            style_source = markers[min(index, len(markers) - 1)].group("label")
+            rendered_destination.append(
+                f"({_preserve_marker_label_case(style_source, label)})"
+            )
+        # A source span may carry an immediately nested child marker as part of
+        # the same run (``(b)(1)(A)``).  The child remains inside the moved node;
+        # only the source path itself is replaced.
+        rendered_destination.extend(
+            f"({marker.group('label')})" for marker in markers[target_depth:]
+        )
+        trailing_ws = run_text[len(run_text.rstrip()) :]
+        destination_run = "".join(rendered_destination) + trailing_ws
+        projected = (
+            node_text[: run_match.start("run")]
+            + destination_run
+            + node_text[run_match.end("run") :]
+        )
+        return projected, True
+
+    # Child spans commonly carry only their own leading marker even though the
+    # typed address has an explicit parent.  Preserve the parent outside this
+    # span and replace the one proved leaf marker.
+    leaf_match = markers[0]
+    if leaf_match.group("label").casefold() != from_label.casefold():
+        return None
+    source_label = leaf_match.group("label")
+    replacement = f"({_preserve_marker_label_case(source_label, to_label)})"
+    projected = (
+        node_text[: run_match.start("run")]
+        + replacement
+        + node_text[run_match.start("run") + leaf_match.end() :]
+    )
+    return projected, False
 
 
 def _index_node_text(
@@ -1927,7 +4196,297 @@ def _index_node_text(
     return intended_root
 
 
+_TYPED_PAYLOAD_INDEX_KINDS = frozenset(
+    {
+        IRNodeKind.SECTION,
+        IRNodeKind.SUBSECTION,
+        IRNodeKind.PARAGRAPH,
+        IRNodeKind.SUBPARAGRAPH,
+        IRNodeKind.BLOCK,
+        IRNodeKind.ITEM,
+    }
+)
+
+
+def _index_typed_payload_nodes(
+    payload: IRNode,
+    target_segments: tuple[tuple[str, str], ...],
+    node_overrides: NodeOverrides,
+) -> tuple[tuple[str, str], ...] | None:
+    """Index source-owned structural descendants carried by an IR payload.
+
+    A quoted amendment payload is already a typed source tree.  Prefer that tree
+    when admitting a replacement into the running section index; reparsing its
+    flattened text would let prose cross-references such as ``paragraph (1)``
+    masquerade as structural children (AGENTS.md §1.12).  The payload root must
+    have the same typed kind/label as the named target, otherwise this helper
+    declines and the caller keeps the existing, witnessed text-index path.
+    """
+    if not target_segments:
+        return None
+
+    if payload.kind in _TYPED_PAYLOAD_INDEX_KINDS and payload.label:
+        roots = (payload,)
+    else:
+        roots = tuple(
+            child
+            for child in payload.children
+            if child.kind in _TYPED_PAYLOAD_INDEX_KINDS and child.label
+        )
+    if not roots:
+        return None
+
+    def address_kind(node: IRNode) -> str:
+        source_kind = node.attrs.get("source_kind")
+        return source_kind if isinstance(source_kind, str) else node.kind.value
+
+    target_kind, target_label = target_segments[-1]
+    matching_roots = tuple(
+        root
+        for root in roots
+        if address_kind(root) == target_kind
+        and _normalized_label_key(root.label or "")
+        == _normalized_label_key(target_label)
+    )
+    if len(matching_roots) != 1:
+        return None
+
+    def walk(node: IRNode, path: tuple[tuple[str, str], ...]) -> None:
+        node_overrides[path] = _normalize_text(node.text)
+        for child in node.children:
+            if child.kind not in _TYPED_PAYLOAD_INDEX_KINDS or not child.label:
+                continue
+            walk(child, path + ((address_kind(child), child.label),))
+
+    walk(matching_roots[0], target_segments)
+    return target_segments
+
+
+def _index_section_payload_nodes(
+    payload_text: str,
+    *,
+    title: int,
+    section_number: str,
+    node_overrides: NodeOverrides,
+) -> None:
+    """Index each top-level child carried by a whole-section INSERT payload.
+
+    A section INSERT payload may contain several sibling subsections.  Indexing
+    the flattened block as one node would give the first subsection the entire
+    section span; a later child REPLACE would then replace every sibling while
+    appearing to target only that first node.  Build the same typed synthetic
+    source tree used by Phase 1a, then admit each top-level node independently.
+    This keeps the mutation boundary at the named subsection and leaves the
+    payload's raw text as a witness rather than a second semantic parser.
+
+    If the payload does not expose a top-level structural marker, retain the
+    existing leaf indexing behavior so plain body inserts remain unchanged.
+    """
+    if not payload_text:
+        return
+    synthetic = synthetic_usc_section(
+        title=title,
+        section=section_number,
+        text=payload_text,
+    )
+    nodes, _findings = split_statutory_subsections(synthetic)
+    top_level = tuple(
+        node
+        for node in nodes
+        if len(_subsection_segments(node.address)) == 1
+    )
+    if not top_level:
+        _index_node_text(payload_text, (), node_overrides, as_root=False)
+        return
+    seen: set[tuple[tuple[str, str], ...]] = set()
+    for node in top_level:
+        key = _subsection_segments(node.address)
+        if key in seen:
+            continue
+        seen.add(key)
+        _index_node_text(node.text, (), node_overrides, as_root=False)
+
+
+def _refresh_structural_text_patch_index(
+    operation: LegalOperation,
+    materialized: str,
+    node_overrides: NodeOverrides | None,
+    *,
+    before_section: UscSection | None = None,
+) -> None:
+    """Expose typed structural markers introduced by a section text patch.
+
+    Some USLM amendments encode a new subsection heading as a phrase insertion
+    before the section's first unlabelled sentence.  The resulting TEXT_PATCH is
+    authoritative; this helper only updates the running node index so a following
+    typed operation such as ``insert after subsection (a)`` can resolve the node
+    that the preceding patch just introduced.  It never creates an operation or
+    chooses a target from raw prose.
+    """
+    if node_overrides is None or not materialized:
+        return
+    if operation.target.leaf_kind() != "section":
+        return
+    patch = operation.text_patch
+    if patch is None or patch.kind is not TextPatchKindEnum.REPLACE:
+        return
+    replacement = (patch.replacement or "").lstrip()
+    if not replacement:
+        return
+    # A section-level each-place phrase patch can change the lengths of every
+    # descendant span without introducing a new marker (the §949m ``members`` →
+    # ``primary members`` patch is the witness).  Re-apply that typed patch to
+    # each source-tree node so a later child append sees live spans; do not infer
+    # structure from the flattened text, and do not run this lane when a protected
+    # exception list makes occurrence ownership non-local.
+    if (
+        before_section is not None
+        and patch.selector.occurrence == -1
+        and _each_place_exception_entries(operation) is None
+    ):
+        for node in split_statutory_subsections(before_section)[0]:
+            key = _subsection_segments(node.address)
+            if not key:
+                continue
+            current = node_overrides.get(key, node.text)
+            if not _token_in_text(current, patch.selector.match_text):
+                continue
+            updated = _apply_text_patch_with_tail_dispatch(
+                operation,
+                current,
+                match_text=patch.selector.match_text,
+                replacement=replacement,
+                count=-1,
+            )
+            if updated is not None:
+                node_overrides[key] = updated
+
+    # A structural replacement may introduce a new marker.  Index the composed
+    # surface only for that source-owned shape; ordinary phrase patches use the
+    # typed node refresh above and must not be re-parsed as a second compiler.
+    scan_surface = (
+        replacement.replace('"', " ")
+        .replace("“", " ")
+        .replace("”", " ")
+        .replace("‘", " ")
+        .replace("’", " ")
+    )
+    if _BOUNDARY_MARKER_RE.match(scan_surface) is None:
+        return
+    # ``materialized`` is the typed patch result.  Indexing it is bookkeeping for
+    # later typed target resolution, not semantic re-derivation from a lossy
+    # representation (§1.12).  Use the typed USC section splitter when the
+    # address supplies a title/section so same-level labels such as ``(a)`` and
+    # ``(c)`` remain siblings; the generic marker index deliberately treats an
+    # ambiguous ``(c)`` as unresolved without that section context.
+    title_labels = tuple(
+        label for kind, label in operation.target.path if kind == "title"
+    )
+    section_number = _section_target_number(operation.target)
+    # Index the composed section so a newly introduced marker gets its full live
+    # span (a heading-prefix patch must make a later ``insert after subsection
+    # (a)`` land after the complete subsection body). Existing overrides are
+    # execution state, however: preserve any path already rewritten by an earlier
+    # typed operation instead of letting a structural scan of a later payload
+    # clobber it with a stale/cross-reference-derived sibling span.
+    additions: NodeOverrides = {}
+    if (
+        len(title_labels) == 1
+        and title_labels[0].isdigit()
+        and section_number is not None
+    ):
+        _index_section_payload_nodes(
+            materialized,
+            title=int(title_labels[0]),
+            section_number=section_number,
+            node_overrides=additions,
+        )
+    else:
+        _index_node_text(materialized, (), additions, as_root=False)
+    for key, value in additions.items():
+        # A prior section-level patch may have indexed a provisional span before
+        # a later sibling patch split that span (the §846 ``(a)`` prefix is the
+        # witness).  Replace only an override that is no longer an exact live
+        # substring; an override still present in the composed text is the typed
+        # result of an earlier node-local operation and must remain authoritative.
+        if key not in node_overrides or node_overrides[key] not in materialized:
+            node_overrides[key] = value
+
+
 NodeOverrides = dict[tuple[tuple[str, str], ...], str]
+
+
+@dataclass(frozen=True, slots=True)
+class _PendingNodeRekey:
+    """A typed same-wave rekey waiting for an occupied destination to clear."""
+
+    op_id: str
+    from_address: str
+    to_address: str
+    destination_segments: tuple[tuple[str, str], ...]
+    node_text: str
+
+
+@dataclass(frozen=True, slots=True)
+class _SectionRenumberReinsertPlan:
+    """A source-witnessed section rekey followed by a new section at the old label."""
+
+    operation: LegalOperation
+    source_section: str
+    destination_section: str
+    source_text: str
+    source_heading: str
+
+
+def _activate_pending_node_rekeys(
+    node_overrides: NodeOverrides,
+    pending_rekeys: list[_PendingNodeRekey],
+    *,
+    running: str,
+    observations: list[USDryRunMigrationObservation] | None,
+) -> None:
+    """Index pending same-wave renames whose destination is now unoccupied.
+
+    A pending node is activated only when no live override owns the exact
+    destination path (including descendants). A duplicate normalized destination
+    remains pending; dictionary iteration never selects an occupant by accident.
+    """
+    remaining: list[_PendingNodeRekey] = []
+    for pending in pending_rekeys:
+        occupied = any(
+            _subsection_segments_prefix(key, pending.destination_segments)
+            for key in node_overrides
+        )
+        if occupied:
+            remaining.append(pending)
+            continue
+        if pending.node_text not in running:
+            # The text was not retained by the running composition. Keep the
+            # migration witness unresolved rather than indexing a stale copy.
+            remaining.append(pending)
+            continue
+        _index_node_text(
+            pending.node_text,
+            pending.destination_segments,
+            node_overrides,
+            as_root=True,
+        )
+        _refresh_sibling_overrides(
+            node_overrides,
+            pending.destination_segments,
+            running=running,
+        )
+        if observations is not None:
+            observations.append(
+                USDryRunMigrationObservation(
+                    op_id=pending.op_id,
+                    from_address=pending.from_address,
+                    to_address=pending.to_address,
+                    state="activated",
+                    rule_id=US_DRY_RUN_RENUMBER_PENDING_DESTINATION_ACTIVATED_RULE_ID,
+                )
+            )
+    pending_rekeys[:] = remaining
 
 
 def _refresh_ancestor_overrides(
@@ -1952,8 +4511,11 @@ def _refresh_ancestor_overrides(
     current_old = old_text
     current_new = new_text
     for ancestor_len in range(len(changed_key) - 1, 0, -1):
-        ancestor_key = changed_key[:ancestor_len]
-        ancestor_text = node_overrides.get(ancestor_key)
+        ancestor_prefix = changed_key[:ancestor_len]
+        ancestor_key = _node_override_key(node_overrides, ancestor_prefix)
+        if ancestor_key is None:
+            continue
+        ancestor_text = node_overrides[ancestor_key]
         if ancestor_text is None:
             continue
         if current_old not in ancestor_text:
@@ -2003,16 +4565,19 @@ def _refresh_sibling_overrides(
     """
     if not changed_key:
         return
-    parent_prefix = changed_key[:-1]
+    changed_override_key = _node_override_key(node_overrides, changed_key)
+    if changed_override_key is None:
+        return
+    parent_prefix = changed_override_key[:-1]
     parent_len = len(parent_prefix)
     for key in list(node_overrides):
         # Skip ancestors (shorter keys), descendants (longer keys with changed_key
         # as prefix), and the patched node itself.
         if len(key) <= parent_len:
             continue
-        if key[:parent_len] != parent_prefix:
+        if not _subsection_segments_prefix(key, parent_prefix):
             continue
-        if key == changed_key:
+        if _subsection_segments_equal(key, changed_override_key):
             continue
         # Same parent prefix, different leaf → SIBLING or COUSIN.
         # Only refresh direct siblings (same key length as changed_key).
@@ -2038,6 +4603,95 @@ def _refresh_sibling_overrides(
             # stale and letting the find() return -1 is the same refusal.
             if len(sibling_text) < 200:
                 del node_overrides[key]
+
+
+def _running_structural_boundary(
+    before_section: UscSection | None,
+    target_segments: tuple[tuple[str, str], ...],
+    running: str,
+    node_overrides: NodeOverrides | None,
+    *,
+    start: int,
+    include_descendants: bool,
+    own_text: str,
+) -> int | None:
+    """Find a typed node boundary after a stale live-node prefix.
+
+    A section-level text patch can grow or shrink a child node while its
+    ``node_overrides`` entry still carries the pre-patch text.  Slicing the live
+    text by that stale length silently truncates a replacement (the PL 117-81
+    §556(a)(2) ``10:2168`` witness).  Use the canonical before-edition source
+    tree to name the next structural node and locate that node's *current* text
+    in the running surface.  This is span bookkeeping only; it does not infer a
+    target or authorize a new operation from rendered prose.
+
+    ``include_descendants`` controls whether descendants belong to the span:
+    ``False`` ends at the next source node (for a node-local text patch), while
+    ``True`` skips all descendants and ends at the next sibling/ancestor node
+    (for a subtree replacement).  If no typed next node is available, the
+    target is the final live node and the running surface itself is the proven
+    boundary.  Without a source section there is no safe length-free fallback.
+    """
+    if before_section is None:
+        return None
+    source_nodes, _findings = split_statutory_subsections(before_section)
+    normalized_target = _normalized_subsection_segments(target_segments)
+    target_index: int | None = None
+    for index, node in enumerate(source_nodes):
+        node_segments = _subsection_segments(node.address)
+        if _normalized_subsection_segments(node_segments) == normalized_target:
+            target_index = index
+            break
+    if target_index is None:
+        return None
+
+    minimum_start = start + min(60, len(own_text))
+    for node in source_nodes[target_index + 1 :]:
+        candidate_segments = _subsection_segments(node.address)
+        if include_descendants and _subsection_segments_prefix(
+            candidate_segments, target_segments
+        ):
+            continue
+        candidate_key = (
+            _node_override_key(node_overrides, candidate_segments)
+            if node_overrides is not None
+            else None
+        )
+        candidate_text = (
+            node_overrides[candidate_key]
+            if node_overrides is not None and candidate_key is not None
+            else node.text
+        )
+        candidate_start = running.find(candidate_text, minimum_start)
+        if candidate_start >= 0:
+            return candidate_start
+        # A prior operation may have changed the candidate's text too.  Its
+        # typed leading marker remains a structural witness, so use a bounded
+        # prefix to locate the live node, never the stale full length.
+        candidate_prefix = candidate_text[: min(60, len(candidate_text))]
+        if candidate_prefix:
+            candidate_start = running.find(candidate_prefix, minimum_start)
+            if candidate_start >= 0:
+                return candidate_start
+    # A prior typed INSERT/RENUMBER may have added a live sibling that is not
+    # present in the pristine source-node list.  Its override is still a typed
+    # structural boundary; prefer the earliest exact live span over extending a
+    # stale target through that newly introduced node.
+    live_starts: list[int] = []
+    if node_overrides is not None:
+        for candidate_segments, candidate_text in node_overrides.items():
+            if _subsection_segments_equal(candidate_segments, target_segments):
+                continue
+            if include_descendants and _subsection_segments_prefix(
+                candidate_segments, target_segments
+            ):
+                continue
+            candidate_start = running.find(candidate_text, minimum_start)
+            if candidate_start >= 0:
+                live_starts.append(candidate_start)
+    if live_starts:
+        return min(live_starts)
+    return len(running)
 
 
 def _running_node_text(
@@ -2076,8 +4730,26 @@ def _running_node_text(
     emission, family ``target_resolution_recovery``).
     """
     segments = _subsection_segments(address)
-    if node_overrides is not None and segments in node_overrides:
-        current = node_overrides[segments]
+    case_recovery_emitted = False
+    if node_overrides is not None:
+        override_key = _node_override_key(node_overrides, segments)
+    else:
+        override_key = None
+    if node_overrides is not None and override_key is not None:
+        current = node_overrides[override_key]
+        if override_key != segments and recoveries is not None:
+            recoveries.append(
+                USDryRunTargetRecovery(
+                    op_id=op_id,
+                    target_address=str(address),
+                    target_segments=segments,
+                    resolved_node_segments=override_key,
+                    rule_id=(
+                        US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID
+                    ),
+                )
+            )
+            case_recovery_emitted = True
         if current in running:
             return current
         # Stale override: the stored text isn't an exact substring of the
@@ -2090,18 +4762,22 @@ def _running_node_text(
         prefix = current[:prefix_len]
         start = running.find(prefix)
         if start != -1:
-            # Find the end of the node: scan forward to the next structural
-            # marker at the same or shallower depth, or to the end of running.
-            # For now, use the stored text's length as the upper bound (the
-            # node's text length shouldn't change drastically from a sibling).
-            end = min(start + len(current), len(running))
-            return running[start:end]
+            end = _running_structural_boundary(
+                before_section,
+                override_key or segments,
+                running,
+                node_overrides,
+                start=start,
+                include_descendants=False,
+                own_text=current,
+            )
+            if end is not None:
+                return running[start:end].rstrip()
         # Prefix also not found → fall through to pristine re-split
     resolved = _locate_subsection_text_resolved(before_section, address)
     if resolved is None:
         return None
-    recovered = resolved.resolved_segments != segments
-    if recovered:
+    if resolved.recovery_rule_id and not case_recovery_emitted:
         if recoveries is not None:
             recoveries.append(
                 USDryRunTargetRecovery(
@@ -2109,6 +4785,7 @@ def _running_node_text(
                     target_address=str(address),
                     target_segments=segments,
                     resolved_node_segments=resolved.resolved_segments,
+                    rule_id=resolved.recovery_rule_id,
                 )
             )
         # An earlier op against the same resolved node from a different address
@@ -2117,10 +4794,14 @@ def _running_node_text(
         # would be stale in the running composition).
         if (
             node_overrides is not None
-            and resolved.resolved_segments in node_overrides
         ):
-            candidate = node_overrides[resolved.resolved_segments]
-            if candidate in running:
+            resolved_key = _node_override_key(
+                node_overrides, resolved.resolved_segments
+            )
+            candidate = (
+                node_overrides[resolved_key] if resolved_key is not None else None
+            )
+            if candidate is not None and candidate in running:
                 return candidate
     return resolved.text if resolved.text in running else None
 
@@ -2154,13 +4835,31 @@ def _running_subtree_text(
             recoveries=recoveries,
         )
     own: str | None = None
-    if node_overrides is not None and segments in node_overrides:
-        own = node_overrides[segments]
+    own_segments = segments
+    case_recovery_emitted = False
+    if node_overrides is not None:
+        own_key = _node_override_key(node_overrides, segments)
+        if own_key is not None:
+            own = node_overrides[own_key]
+            own_segments = own_key
+            if own_key != segments and recoveries is not None:
+                recoveries.append(
+                    USDryRunTargetRecovery(
+                        op_id=op_id,
+                        target_address=str(address),
+                        target_segments=segments,
+                        resolved_node_segments=own_key,
+                        rule_id=(
+                            US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID
+                        ),
+                    )
+                )
+                case_recovery_emitted = True
     if own is None:
         resolved = _locate_subsection_text_resolved(before_section, address)
         if resolved is not None:
             own = resolved.text
-            if resolved.resolved_segments != segments:
+            if resolved.recovery_rule_id and not case_recovery_emitted:
                 # Suffix-match recovery fired for the anchor. An earlier op may have
                 # seeded the override under the resolved (full) segments key; use
                 # that live text when present, and emit the recovery observation.
@@ -2171,14 +4870,21 @@ def _running_subtree_text(
                             target_address=str(address),
                             target_segments=segments,
                             resolved_node_segments=resolved.resolved_segments,
+                            rule_id=resolved.recovery_rule_id,
                         )
                     )
                 if (
                     node_overrides is not None
-                    and resolved.resolved_segments in node_overrides
                 ):
-                    candidate = node_overrides[resolved.resolved_segments]
-                    if candidate in running:
+                    resolved_key = _node_override_key(
+                        node_overrides, resolved.resolved_segments
+                    )
+                    candidate = (
+                        node_overrides[resolved_key]
+                        if resolved_key is not None
+                        else None
+                    )
+                    if candidate is not None and candidate in running:
                         own = candidate
     if own is None or own not in running:
         # Prefix-match fallback for stale parent text (composition drift):
@@ -2190,17 +4896,33 @@ def _running_subtree_text(
             prefix = own[:prefix_len]
             start = running.find(prefix)
             if start != -1:
-                end = min(start + len(own), len(running))
-                own = running[start:end]
+                end = _running_structural_boundary(
+                    before_section,
+                    own_segments,
+                    running,
+                    node_overrides,
+                    start=start,
+                    include_descendants=True,
+                    own_text=own,
+                )
+                if end is None:
+                    return None
+                own = running[start:end].rstrip()
             else:
                 return None
         else:
             return None
-    spans: list[tuple[int, int]] = [(running.find(own), running.find(own) + len(own))]
+    own_start = running.find(own)
+    if own_start < 0:
+        return None
+    own_end = own_start + len(own)
+    spans: list[tuple[int, int]] = [(own_start, own_end)]
     descendant_texts: set[str] = set()
     if node_overrides is not None:
         for key, text in node_overrides.items():
-            if key == segments or key[: len(segments)] != segments:
+            if _subsection_segments_equal(key, segments) or not _subsection_segments_prefix(
+                key, segments
+            ):
                 continue
             # Synthetic flush-block nodes have an empty label; they are structural
             # siblings, not descendants of the anchor node, so they must not be
@@ -2213,12 +4935,19 @@ def _running_subtree_text(
     # When the node overrides are empty or stale (e.g. a direct unit test calling
     # ``_materialize_one`` without pre-seeding ``node_overrides``), fall back to
     # the before-edition split to discover the anchor's current descendants.
+    # A live override is authoritative for its typed path, however.  Do not
+    # re-admit the pristine source span when that path already has a live entry:
+    # a prior patch may have changed the text so the old witness survives only in
+    # an identically worded sibling (the PL 114-22 / 18 U.S.C. §3014 ``(B)`` and
+    # ``(C)`` list is the regression).  Searching that stale representation would
+    # widen the anchor across the mutation boundary and append a child in the
+    # wrong subsection (AGENTS.md §1.12: no semantic reach-back).
     if before_section is not None:
         for node in split_statutory_subsections(before_section)[0]:
             node_segments = _subsection_segments(node.address)
             if (
                 len(node_segments) > len(segments)
-                and node_segments[: len(segments)] == segments
+                and _subsection_segments_prefix(node_segments, segments)
                 and (
                     not any(
                         label == "" for _kind, label in node_segments[len(segments):]
@@ -2229,6 +4958,11 @@ def _running_subtree_text(
                     )
                 )
             ):
+                if node_overrides is not None and any(
+                    _subsection_segments_equal(node_segments, live_key)
+                    for live_key in node_overrides
+                ):
+                    continue
                 descendant_texts.add(node.text)
     for text in descendant_texts:
         if text not in running:
@@ -2236,13 +4970,26 @@ def _running_subtree_text(
             # drift): same approach as the parent-node fallback above.
             prefix_len = min(60, len(text))
             prefix = text[:prefix_len]
-            start = running.find(prefix)
+            # Search after the typed parent span.  A repeated flush-tail phrase
+            # in an earlier sibling is not the descendant of this anchor; using
+            # the first raw-text occurrence would widen the replacement across
+            # that sibling (the §2243 ``or attempts to do so`` witness).
+            start = running.find(prefix, own_end)
             if start == -1:
                 continue
             end = min(start + len(text), len(running))
             spans.append((start, end))
             continue
-        start = running.find(text)
+        # Descendant identity comes from the typed source tree, while this
+        # lookup only locates its current live span.  Bound it to the region
+        # after the typed parent occurrence so identical text in a preceding
+        # sibling cannot be selected by ``str.find``'s first-match behavior.
+        start = running.find(text, own_end)
+        if start < 0:
+            # A prior operation may have folded the descendant into the parent
+            # override.  The parent span already owns that text; do not search
+            # backwards and accidentally capture a sibling's equal tail.
+            continue
         spans.append((start, start + len(text)))
     if not spans:
         return None
@@ -2251,20 +4998,122 @@ def _running_subtree_text(
     return running[start:end]
 
 
+@dataclass(frozen=True, slots=True)
+class _USDryRunInsertAfterTailBoundary:
+    """Typed live span split for an INSERT_NODE_AFTER anchor.
+
+    ``structural_text`` is the anchor plus its labeled descendants; the
+    ``preserved_tail`` is the contiguous suffix contributed by one or more
+    unlabeled source-tree flush nodes.  Keeping this carrier private prevents a
+    raw string pair from becoming a semantic operation outside the materializer.
+    """
+
+    full_text: str
+    structural_text: str
+    preserved_tail: str
+
+
+def _insert_after_unlabeled_tail_boundary(
+    operation: LegalOperation,
+    anchor_text: str,
+    running: str,
+    *,
+    before_section: UscSection | None,
+    node_overrides: NodeOverrides | None,
+) -> _USDryRunInsertAfterTailBoundary | None:
+    """Return a witnessed anchor/flush split for a lowered node insert.
+
+    The split is deliberately narrower than the ordinary full-subtree anchor
+    behavior.  It requires the amendatory lowerer's explicit
+    ``RULE_INSERT_NODE_AFTER`` witness, a typed source-tree node with an empty
+    label under the anchor, and a unique live span whose structural-only prefix
+    is contiguous.  Any ambiguity leaves the established full-subtree path in
+    place rather than guessing a new boundary.
+    """
+    if operation.witness_rule_id != RULE_INSERT_NODE_AFTER:
+        return None
+    anchor = operation.anchor
+    if anchor is None or before_section is None:
+        return None
+    anchor_segments = _subsection_segments(anchor)
+    if not anchor_segments:
+        return None
+    # The source witness is the paragraph-level construction at issue here.
+    # Subsection-level inserts intentionally retain the established full-subtree
+    # boundary: their unlabeled tail is part of the subsection's legal body (the
+    # Title 23 §313 regression is the negative witness).
+    if anchor_segments[-1][0] != "paragraph":
+        return None
+
+    # The source split is the authority for whether an unlabeled flush child
+    # exists.  Include live override keys as well because an earlier typed patch
+    # may have changed that child's text while retaining its identity.
+    empty_tail_present = any(
+        _subsection_segments_prefix(_subsection_segments(node.address), anchor_segments)
+        and any(
+            label == ""
+            for _kind, label in _subsection_segments(node.address)[len(anchor_segments) :]
+        )
+        for node in split_statutory_subsections(before_section)[0]
+    )
+    if not empty_tail_present and node_overrides is not None:
+        empty_tail_present = any(
+            _subsection_segments_prefix(key, anchor_segments)
+            and any(label == "" for _kind, label in key[len(anchor_segments) :])
+            for key in node_overrides
+        )
+    if not empty_tail_present:
+        return None
+
+    structural_text = _running_subtree_text(
+        before_section,
+        anchor,
+        running,
+        node_overrides,
+        include_unlabeled_tail_descendants=False,
+    )
+    if structural_text is None or structural_text == anchor_text:
+        return None
+    if not anchor_text.startswith(structural_text):
+        return None
+
+    # Require one exact live occurrence and the same start offset for both
+    # spans.  This keeps repeated prose from becoming an implicit target
+    # resolver and makes the preserved suffix a source-owned witness.
+    if running.count(anchor_text) != 1 or running.count(structural_text) != 1:
+        return None
+    full_start = running.find(anchor_text)
+    structural_start = running.find(structural_text)
+    if full_start < 0 or structural_start != full_start:
+        return None
+    preserved_tail = anchor_text[len(structural_text) :]
+    if not preserved_tail.strip():
+        return None
+    return _USDryRunInsertAfterTailBoundary(
+        full_text=anchor_text,
+        structural_text=structural_text,
+        preserved_tail=preserved_tail,
+    )
+
+
 def _renumber_destination_used_later(
     operation: LegalOperation,
     later_operations: Sequence[LegalOperation],
     before_section: UscSection | None,
+    prior_operations: Sequence[LegalOperation] = (),
 ) -> bool:
-    """Whether a RENUMBER destination is named by a later operation.
+    """Whether a RENUMBER destination is needed by a later operation.
 
     Rekeying an entire live subtree is only needed when a later source instruction
     explicitly addresses a newly named node (or one of its descendants) that is
-    absent from the before-edition source tree. Doing it eagerly for every
-    redesignation lets an unoccupied destination overwrite a source sibling's
-    address and changes otherwise independent replay. The look-ahead is local to
-    one ordered section composition and carries no semantic authority beyond that
-    explicit later target.
+    absent from the before-edition source tree. A later source-owned REPLACE/REPEAL
+    of an ancestor also needs the rekeyed destination: the ancestor operation owns
+    the complete live subtree, and omitting a renamed child from the typed index
+    would leave that child outside the replacement span. A prior typed repeal that
+    frees an otherwise occupied destination is an equivalent witness: the later
+    target must see the live destination created by this operation. The look-ahead
+    is local to one ordered section composition and carries no semantic authority
+    beyond those explicit source operations.
     """
     if operation.destination is None:
         return False
@@ -2273,10 +5122,43 @@ def _renumber_destination_used_later(
         for address in (later.target, later.anchor):
             if address is None:
                 continue
-            if address.path[: len(destination_path)] != destination_path:
+            if not _address_path_prefix(address.path, destination_path):
+                # A later ancestor replacement/repeal owns the complete subtree.
+                # Preserve the renamed destination in the live typed index so the
+                # ancestor's source-owned span includes it; otherwise a same-wave
+                # ``(8) -> (10)`` followed by ``replace subsection (a)`` leaves
+                # paragraph (10) stranded after the replacement.
+                if (
+                    address is later.target
+                    and later.action in (StructuralAction.REPLACE, StructuralAction.REPEAL)
+                    and _address_path_prefix(destination_path, address.path)
+                ):
+                    return True
+                # A later source-owned append/insert anchored at that ancestor
+                # also needs the rekeyed destination in its live subtree.  Without
+                # this witness, a compound ``strike ... and redesignate ...``
+                # followed by ``insert at the end of subsection (a)`` computes the
+                # append boundary from only the still-indexed siblings and inserts
+                # before the newly renamed node (silent sibling reordering).
+                if (
+                    later.action is StructuralAction.INSERT
+                    and later.anchor is not None
+                    and address == later.anchor
+                    and _address_path_prefix(destination_path, address.path)
+                ):
+                    return True
                 continue
             if _locate_subsection_text_resolved(before_section, address) is None:
                 return True
+            # The destination can be present in the pristine tree but be freed by
+            # an earlier source operation in this same composition.  Keep the
+            # rekeyed node addressable for the later typed target; the live
+            # pending-crosswalk carrier still prevents an occupied overwrite.
+            for prior in prior_operations:
+                if prior.action is StructuralAction.REPEAL and _address_path_prefix(
+                    prior.target.path, destination_path
+                ):
+                    return True
     return False
 
 
@@ -2311,6 +5193,102 @@ def _token_count_in_text(text: str, match_text: str) -> int:
     return text.count(match_text)
 
 
+_IDEMPOTENT_TEXT_INSERT_RULES = frozenset(
+    {
+        RULE_INSERT_AFTER,
+        RULE_INSERT_BEFORE,
+        RULE_INSERT_AFTER_QUOTED_CONTENT,
+        RULE_INSERT_AFTER_UNQUOTED_ANCHOR,
+        RULE_INSERT_BEFORE_QUOTED_CONTENT,
+        RULE_INSERT_PUNCT_WORD_ANCHOR,
+    }
+)
+_IDEMPOTENT_TEXT_INSERT_AFTER_RULES = frozenset(
+    {
+        RULE_INSERT_AFTER,
+        RULE_INSERT_AFTER_QUOTED_CONTENT,
+        RULE_INSERT_AFTER_UNQUOTED_ANCHOR,
+        RULE_INSERT_PUNCT_WORD_ANCHOR,
+    }
+)
+_IDEMPOTENT_TEXT_INSERT_BEFORE_RULES = frozenset(
+    {
+        RULE_INSERT_BEFORE,
+        RULE_INSERT_BEFORE_QUOTED_CONTENT,
+        RULE_INSERT_PUNCT_WORD_ANCHOR,
+    }
+)
+
+
+def _idempotent_text_insert_observation(
+    operation: LegalOperation,
+    target_text: str,
+) -> USDryRunIdempotentTextInsertObservation | None:
+    """Witness an already-present typed insert without composing it twice.
+
+    The lowerer has already joined the typed anchor and inserted operand into the
+    replacement.  At this seam we only inspect that typed replacement: a unique
+    anchor plus an exact adjacent suffix/prefix is enough to prove that this
+    particular insert has already been applied.  Each-place and terminal selectors
+    stay out of this lane because one adjacent match cannot prove all targeted
+    occurrences are present.
+    """
+    if operation.witness_rule_id not in _IDEMPOTENT_TEXT_INSERT_RULES:
+        return None
+    patch = operation.text_patch
+    if patch is None:
+        return None
+    selector = patch.selector
+    if selector.occurrence == -1 or selector.occurrence_mode == "Last":
+        return None
+    anchor = selector.match_text
+    if _token_count_in_text(target_text, anchor) != 1:
+        return None
+    replacement = patch.replacement if patch.kind is TextPatchKindEnum.REPLACE else ""
+    if not replacement:
+        return None
+
+    if anchor.isalpha():
+        match = _word_boundary_pattern(anchor).search(target_text)
+        if match is None:
+            return None
+        start, end = match.start(), match.end()
+    else:
+        start = target_text.find(anchor)
+        if start < 0:
+            return None
+        end = start + len(anchor)
+
+    witness_rule_id = operation.witness_rule_id
+    if (
+        witness_rule_id in _IDEMPOTENT_TEXT_INSERT_AFTER_RULES
+        and replacement.startswith(anchor)
+    ):
+        inserted = replacement[len(anchor) :]
+        if inserted and target_text.startswith(inserted, end):
+            return USDryRunIdempotentTextInsertObservation(
+                op_id=operation.op_id,
+                target_address=str(operation.target),
+                anchor_text=anchor,
+                inserted_text=inserted,
+                direction="after",
+            )
+    if (
+        witness_rule_id in _IDEMPOTENT_TEXT_INSERT_BEFORE_RULES
+        and replacement.endswith(anchor)
+    ):
+        inserted = replacement[: -len(anchor)]
+        if inserted and target_text.endswith(inserted, 0, start):
+            return USDryRunIdempotentTextInsertObservation(
+                op_id=operation.op_id,
+                target_address=str(operation.target),
+                anchor_text=anchor,
+                inserted_text=inserted,
+                direction="before",
+            )
+    return None
+
+
 def _article_variant_match_anchor(
     *, node_text: str, match_text: str, replacement: str
 ) -> str | None:
@@ -2328,6 +5306,35 @@ def _article_variant_match_anchor(
         ) == 1:
             return candidate
     return None
+
+
+def _apostrophe_variant_match_anchor(
+    *, node_text: str, match_text: str
+) -> str | None:
+    """Return a unique straight/curly-apostrophe spelling of ``match_text``.
+
+    USLM amendment operands preserve typographic apostrophes while some annual
+    USC source releases carry the same token with an ASCII apostrophe (and the
+    reverse occasionally occurs).  This is a deliberately narrow representation
+    recovery: it only considers apostrophe substitutions, requires exactly one
+    candidate in the already-resolved target node, and never searches siblings or
+    the whole section.  Ambiguous variants remain a typed absent-anchor refusal.
+    """
+    if not any(char in match_text for char in ("'", "‘", "’")):
+        return None
+    candidates: set[str] = set()
+    if "'" in match_text:
+        candidates.update((match_text.replace("'", "‘"), match_text.replace("'", "’")))
+    else:
+        candidates.add(match_text.translate({ord("‘"): "'", ord("’"): "'"}))
+    present = tuple(
+        candidate
+        for candidate in sorted(candidates)
+        if candidate != match_text
+        and _token_in_text(node_text, candidate)
+        and _token_count_in_text(node_text, candidate) == 1
+    )
+    return present[0] if len(present) == 1 else None
 
 
 def _replace_token_in_text(
@@ -2454,13 +5461,18 @@ def _replace_token_through_in_text(
     end_text: str,
     replacement: str,
     count: int,
+    *,
+    terminal_end: bool = False,
 ) -> str | None:
     """Bounded tail strike: delete from ``start_text`` THROUGH ``end_text``.
 
     Mirrors the open-ended tail strike, but stops the deletion at the END
     anchor (inclusive) instead of running to the end of the target node.
     Used for the "striking 'OLD' and all that follows through 'END' [and inserting
-    'NEW']" family: the right-side text after END survives the op.
+    'NEW']" family: the right-side text after END survives the op.  When
+    ``terminal_end`` is true, the typed endpoint is a source-named terminal mark
+    (for example ``the period at the end``); the rightmost mark is selected and
+    any non-whitespace text after it causes a refusal.
 
     The first (leftmost) ``start_text`` locates the deletion start; the
     first ``end_text`` occurrence strictly AFTER that start locates the
@@ -2485,10 +5497,14 @@ def _replace_token_through_in_text(
         if start_pos == -1:
             return None
         after_start = start_pos + len(start_text)
-    end_start = text.find(end_text, after_start)
+    end_start = text.rfind(end_text, after_start) if terminal_end else text.find(
+        end_text, after_start
+    )
     if end_start == -1:
         return None
     end_pos = end_start + len(end_text)
+    if terminal_end and text[end_pos:].strip():
+        return None
     # Delete [start_text..end_text] inclusive, insert the replacement at the
     # START anchor's position, and PRESERVE the right-side text after END. The
     # earlier form dropped ``text[end_pos:]`` — silently destroying every byte
@@ -2519,17 +5535,43 @@ def _apply_text_patch_with_tail_dispatch(
     existing helpers return the input text unchanged when anchors are missing
     (preserving their current behavior at section-level fallback sites).
     """
-    if RULE_STRIKE_INSERT_THROUGH_TAIL in operation.provenance_tags:
+    if (
+        RULE_STRIKE_INSERT_THROUGH_TAIL in operation.provenance_tags
+        or RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD in operation.provenance_tags
+        or RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT in operation.provenance_tags
+    ):
         end_match = (
             operation.text_patch.selector.end_match_text
             if operation.text_patch is not None
             else None
         ) or ""
         return _replace_token_through_in_text(
-            text, match_text, end_match, replacement, count
+            text,
+            match_text,
+            end_match,
+            replacement,
+            count,
+            terminal_end=(
+                RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT
+                in operation.provenance_tags
+            ),
         )
-    if RULE_STRIKE_INSERT_TAIL in operation.provenance_tags:
+    if (
+        RULE_STRIKE_INSERT_TAIL in operation.provenance_tags
+        or RULE_STRIKE_INSERT_TAIL_PUNCT_WORD in operation.provenance_tags
+    ):
         return _replace_token_tail_in_text(text, match_text, replacement, count)
+    if EXPLICIT_TEXT_OCCURRENCE_PROVENANCE in operation.provenance_tags:
+        selector = operation.text_patch.selector if operation.text_patch is not None else None
+        if selector is not None and selector.occurrence >= 0:
+            if _token_count_in_text(text, match_text) <= selector.occurrence:
+                return None
+            return _replace_nth_token_in_text(
+                text,
+                match_text=match_text,
+                replacement=replacement or "",
+                occurrence=selector.occurrence,
+            )
     last_occurrence = (
         operation.text_patch is not None
         and operation.text_patch.selector.occurrence_mode == "Last"
@@ -2653,7 +5695,8 @@ def _subtree_overrides(
     return {
         key: text
         for key, text in node_overrides.items()
-        if len(key) > len(target_segments) and key[: len(target_segments)] == target_segments
+        if len(key) > len(target_segments)
+        and _subsection_segments_prefix(key, target_segments)
     }
 
 
@@ -2758,7 +5801,7 @@ def _apply_text_patch_to_target_subtree(
             for k in list(node_overrides):
                 if (
                     len(k) > len(target_segments)
-                    and k[: len(target_segments)] == target_segments
+                    and _subsection_segments_prefix(k, target_segments)
                     and node_overrides[k] == node_text
                 ):
                     node_overrides[k] = new_node_text
@@ -2778,7 +5821,7 @@ def _apply_text_patch_to_target_subtree(
             for k in list(node_overrides):
                 if (
                     len(k) > len(target_segments)
-                    and k[: len(target_segments)] == target_segments
+                    and _subsection_segments_prefix(k, target_segments)
                     and node_overrides[k] == node_text
                 ):
                     node_overrides[k] = new_node_text
@@ -2805,7 +5848,7 @@ def _apply_text_patch_to_target_subtree(
         for k in list(node_overrides):
             if (
                 len(k) > len(target_segments)
-                and k[: len(target_segments)] == target_segments
+                and _subsection_segments_prefix(k, target_segments)
                 and node_overrides[k] == node_text
             ):
                 node_overrides[k] = new_node_text
@@ -2919,6 +5962,166 @@ def _apply_each_place_patch_protected(
     return "".join(out)
 
 
+def _materialize_structural_end_tail_replace(
+    operation: LegalOperation,
+    before_text: str,
+    *,
+    before_section: UscSection | None,
+    node_overrides: NodeOverrides | None,
+    recoveries: list[USDryRunTargetRecovery] | None,
+) -> tuple[str, str, str] | USDryRunRefusal:
+    """Replace a typed parent prefix through one typed child, preserving siblings.
+
+    The source instruction says ``... all that follows through the end of
+    paragraph (1)`` while its payload carries the *new subsection* (heading plus
+    paragraph (1)).  A generic subsection REPLACE would delete paragraph (2) and
+    violate the mutation boundary.  This seam therefore uses the typed payload's
+    sole direct paragraph as the endpoint, replaces the existing parent prefix
+    through that child, and leaves every later sibling span untouched.
+    """
+    payload = operation.payload
+    target = operation.target
+    if (
+        operation.action is not StructuralAction.REPLACE
+        or target.leaf_kind() != "subsection"
+        or payload is None
+        or payload.kind is not IRNodeKind.SUBSECTION
+        or not payload.label
+        or _normalized_label_key(payload.label)
+        != _normalized_label_key(target.leaf_label())
+    ):
+        return USDryRunRefusal(
+            op_id=operation.op_id,
+            rule_id=US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
+            message=(
+                "structural-end tail replacement lacks a typed subsection payload "
+                "matching its subsection target; refusing rather than replacing a "
+                "broader node"
+            ),
+            target_address=str(target),
+            detail={"payload_preview": payload.text[:400] if payload is not None else ""},
+        )
+
+    direct_paragraphs = tuple(
+        child
+        for child in payload.children
+        if child.kind is IRNodeKind.PARAGRAPH and child.label
+    )
+    if len(direct_paragraphs) != 1:
+        return USDryRunRefusal(
+            op_id=operation.op_id,
+            rule_id=US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
+            message=(
+                "structural-end tail replacement payload must carry exactly one "
+                "typed direct paragraph endpoint"
+            ),
+            target_address=str(target),
+            detail={"payload_preview": payload.text[:400]},
+        )
+    child = direct_paragraphs[0]
+    parent_segments = _subsection_segments(target)
+    child_target = LegalAddress(
+        path=(*target.path, ("paragraph", child.label or ""))
+    )
+    parent_text = _running_subtree_text(
+        before_section,
+        target,
+        before_text,
+        node_overrides,
+        op_id=operation.op_id,
+        recoveries=recoveries,
+        include_unlabeled_tail_descendants=True,
+    )
+    parent_own_text = _running_node_text(
+        before_section,
+        target,
+        before_text,
+        node_overrides,
+        op_id=operation.op_id,
+        recoveries=recoveries,
+    )
+    child_text = _running_subtree_text(
+        before_section,
+        child_target,
+        before_text,
+        node_overrides,
+        op_id=operation.op_id,
+        recoveries=recoveries,
+        include_unlabeled_tail_descendants=True,
+    )
+    if parent_text is None or parent_own_text is None or child_text is None:
+        return (
+            "",
+            US_DRY_RUN_RESIDUAL_SUBSECTION_NODE_NOT_LOCATED_RULE_ID,
+            DISPOSITION_LAWVM_WRONG,
+        )
+    if before_text.count(parent_text) != 1 or parent_text.count(child_text) != 1:
+        return (
+            "",
+            US_DRY_RUN_RESIDUAL_SUBSECTION_NODE_NOT_LOCATED_RULE_ID,
+            DISPOSITION_LAWVM_WRONG,
+        )
+    child_start = parent_text.find(child_text)
+    child_end = child_start + len(child_text)
+    if child_start < 0 or (
+        child_start > 0 and parent_text[:child_start].strip() != parent_own_text.strip()
+    ):
+        return USDryRunRefusal(
+            op_id=operation.op_id,
+            rule_id=US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
+            message=(
+                "typed structural-end endpoint is not the first direct child of "
+                "the named subsection; refusing rather than deleting an unproved "
+                "sibling"
+            ),
+            target_address=str(target),
+            detail={"parent_preview": parent_text[:400], "child_preview": child_text[:400]},
+        )
+
+    new_parent_text = payload.text + parent_text[child_end:]
+    parent_start = before_text.find(parent_text)
+    parent_end = parent_start + len(parent_text)
+    materialized = before_text[:parent_start] + new_parent_text + before_text[parent_end:]
+
+    if node_overrides is not None:
+        payload_overrides: NodeOverrides = {}
+        indexed_root = _index_typed_payload_nodes(
+            payload,
+            parent_segments,
+            payload_overrides,
+        )
+        if indexed_root is None:
+            return USDryRunRefusal(
+                op_id=operation.op_id,
+                rule_id=US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
+                message=(
+                    "structural-end tail payload could not be indexed at its "
+                    "typed subsection target"
+                ),
+                target_address=str(target),
+                detail={"payload_preview": payload.text[:400]},
+            )
+        child_segments = parent_segments + (("paragraph", child.label or ""),)
+        for key in list(node_overrides):
+            if _subsection_segments_prefix(key, child_segments):
+                del node_overrides[key]
+        parent_key = _node_override_key(node_overrides, parent_segments) or parent_segments
+        for key, value in payload_overrides.items():
+            if _subsection_segments_equal(key, parent_segments):
+                continue
+            node_overrides[key] = value
+        node_overrides[parent_key] = _normalize_text(new_parent_text)
+        _refresh_ancestor_overrides(
+            node_overrides,
+            parent_key,
+            old_text=parent_text,
+            new_text=new_parent_text,
+            running=materialized,
+        )
+        _refresh_sibling_overrides(node_overrides, parent_key, running=materialized)
+    return (materialized, "", "")
+
+
 def _materialize_one(
     operation: LegalOperation,
     before_text: str,
@@ -2927,6 +6130,13 @@ def _materialize_one(
     node_overrides: NodeOverrides | None = None,
     recoveries: list[USDryRunTargetRecovery] | None = None,
     text_anchor_recoveries: list[USDryRunTextAnchorRecovery] | None = None,
+    idempotent_text_insertions: list[USDryRunIdempotentTextInsertObservation]
+    | None = None,
+    insert_after_tail_observations: list[USDryRunInsertAfterUnlabeledTailObservation]
+    | None = None,
+    structural_projections: list[USDryRunStructuralProjection] | None = None,
+    pending_rekeys: list[_PendingNodeRekey] | None = None,
+    migration_observations: list[USDryRunMigrationObservation] | None = None,
     rekey_destination: bool = True,
 ) -> tuple[str, str, str] | USDryRunRefusal:
     """Apply one op to a section's before-text -> (materialized, rule_id, disposition).
@@ -2967,6 +6177,25 @@ def _materialize_one(
     bounded look-ahead over later operations. It keeps a live redesignation
     crosswalk only when a later operation explicitly names that destination;
     direct unit callers retain the eager behavior by default.
+
+    ``pending_rekeys`` carries a same-wave source identity when a redesignation
+    lands on an occupied destination. The composition loop supplies this typed
+    carrier across operations; direct callers may omit it when no later operation
+    needs the newly named node.
+
+    ``structural_projections`` (mutated in place, optional) collects source-owned
+    run-in ancestor-marker observations when a child REPLACE payload is projected
+    onto a flattened annual-edition span.
+
+    ``idempotent_text_insertions`` (mutated in place, optional) collects typed
+    no-op observations when a bounded insert-family operation's exact operand is
+    already present at its unique target anchor.  This is evidence only; the dry-run
+    remains non-authoritative.
+
+    ``insert_after_tail_observations`` (mutated in place, optional) collects typed
+    source-tree boundary observations when a lowered structural INSERT_NODE_AFTER
+    is spliced before an unlabeled flush tail.  This is evidence only; the dry-run
+    remains non-authoritative.
     """
     action = operation.action
     op_id = operation.op_id
@@ -2981,6 +6210,74 @@ def _materialize_one(
                 message="text op carries no text_patch; cannot materialize",
                 target_address=str(operation.target),
             )
+        if patch.kind is TextPatchKindEnum.APPEND:
+            if (
+                patch.selector.match_text != "TEXT_END"
+                or patch.selector.occurrence != 0
+                or patch.selector.occurrence_mode not in {"Auto", "First"}
+                or not patch.replacement
+            ):
+                return USDryRunRefusal(
+                    op_id=op_id,
+                    rule_id=US_DRY_RUN_REFUSED_APPEND_SELECTOR_RULE_ID,
+                    message=(
+                        "US APPEND text patches require a non-empty replacement "
+                        "and the explicit TEXT_END/occurrence=0 selector"
+                    ),
+                    target_address=str(operation.target),
+                )
+            append_text = patch.replacement
+            if is_subsection:
+                node_text = _running_node_text(
+                    before_section,
+                    operation.target,
+                    before_text,
+                    node_overrides,
+                    op_id=op_id,
+                    recoveries=recoveries,
+                )
+                if node_text is None:
+                    return _refuse_absent_text_target(
+                        operation,
+                        absent_kind="target node",
+                        absent_text=str(operation.target),
+                    )
+                new_node_text = f"{node_text}{append_text}"
+                materialized = before_text.replace(node_text, new_node_text, 1)
+                if node_overrides is not None:
+                    target_segments = _subsection_segments(operation.target)
+                    target_index_segments = (
+                        _node_override_key(node_overrides, target_segments)
+                        or target_segments
+                    )
+                    indexed_root = _index_node_text(
+                        new_node_text,
+                        target_index_segments,
+                        node_overrides,
+                        as_root=True,
+                    )
+                    refreshed_key = indexed_root or target_index_segments
+                    _refresh_ancestor_overrides(
+                        node_overrides,
+                        refreshed_key,
+                        old_text=node_text,
+                        new_text=node_overrides[refreshed_key],
+                        running=materialized,
+                    )
+                    _refresh_sibling_overrides(
+                        node_overrides,
+                        refreshed_key,
+                        running=materialized,
+                    )
+                return (materialized, "", "")
+            materialized = f"{before_text}{append_text}"
+            _refresh_structural_text_patch_index(
+                operation,
+                materialized,
+                node_overrides,
+                before_section=before_section,
+            )
+            return (materialized, "", "")
         match_text = patch.selector.match_text
         replacement = patch.replacement if patch.kind is TextPatchKindEnum.REPLACE else ""
         # occurrence: -1 (each place) -> replace all; 0 or 1 -> first occurrence.
@@ -3017,6 +6314,43 @@ def _materialize_one(
                 recoveries=recoveries,
             )
             if node_text is not None:
+                idempotent_insert = _idempotent_text_insert_observation(
+                    operation, node_text
+                )
+                if idempotent_insert is not None:
+                    if idempotent_text_insertions is not None:
+                        idempotent_text_insertions.append(idempotent_insert)
+                    # The typed insert operand is already present in this exact
+                    # source node.  Keep the running section unchanged; returning
+                    # a normal materialization (rather than a refusal) preserves
+                    # the op's accounting while the observation makes the no-op
+                    # explicit and strict-auditable.
+                    return (before_text, "", "")
+                # ``each place`` scopes the complete named subsection subtree,
+                # not only the parent's chapeau.  A flattened annual-edition
+                # payload may expose the first occurrence on the subsection
+                # carrier and later occurrences on paragraph descendants; if we
+                # stop after the parent match, a source-owned conforming change
+                # silently leaves those descendants stale.  Keep FIRST/LAST and
+                # through-tail selectors node-local; widen only the explicit
+                # each-place family to the already-indexed typed subtree.
+                if (
+                    count == -1
+                    and not last_occurrence
+                    and RULE_STRIKE_INSERT_THROUGH_TAIL
+                    not in operation.provenance_tags
+                ):
+                    subtree_text = _running_subtree_text(
+                        before_section,
+                        operation.target,
+                        before_text,
+                        node_overrides,
+                        op_id=op_id,
+                        recoveries=recoveries,
+                        include_unlabeled_tail_descendants=True,
+                    )
+                    if subtree_text is not None and subtree_text != node_text:
+                        node_text = subtree_text
                 effective_match_text = match_text
                 if not _token_in_text(node_text, match_text):
                     recovered_match_text = _article_variant_match_anchor(
@@ -3024,6 +6358,19 @@ def _materialize_one(
                         match_text=match_text,
                         replacement=replacement or "",
                     )
+                    recovery_rule_id = (
+                        US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID
+                    )
+                    recovery_reason_code = "article_variant_a_the_unique"
+                    if recovered_match_text is None:
+                        recovered_match_text = _apostrophe_variant_match_anchor(
+                            node_text=node_text,
+                            match_text=match_text,
+                        )
+                        recovery_rule_id = (
+                            US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID
+                        )
+                        recovery_reason_code = "apostrophe_variant_unique"
                     if recovered_match_text is not None:
                         effective_match_text = recovered_match_text
                         if text_anchor_recoveries is not None:
@@ -3033,7 +6380,8 @@ def _materialize_one(
                                     target_address=str(operation.target),
                                     original_match_text=match_text,
                                     recovered_match_text=recovered_match_text,
-                                    reason_code="article_variant_a_the_unique",
+                                    reason_code=recovery_reason_code,
+                                    rule_id=recovery_rule_id,
                                 )
                             )
                     else:
@@ -3096,6 +6444,71 @@ def _materialize_one(
                         replacement=replacement or "",
                         count=count,
                     )
+                # An open-ended ``all that follows`` strike owns the complete
+                # typed target subtree, not merely the target node's chapeau.
+                # Annual-edition source trees commonly expose paragraph children
+                # as separate nodes (e.g. paragraph (2) followed by (A)/(B)/(C));
+                # applying the tail to the parent alone would retain those
+                # explicitly targeted descendants, while applying it to the whole
+                # section would delete later siblings.  Use the typed subtree span
+                # and keep the replacement bounded to that span.
+                if (
+                    (
+                        RULE_STRIKE_INSERT_TAIL in operation.provenance_tags
+                        or RULE_STRIKE_INSERT_TAIL_PUNCT_WORD
+                        in operation.provenance_tags
+                        or RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT
+                        in operation.provenance_tags
+                    )
+                    and node_text is not None
+                ):
+                    subtree_text = _running_subtree_text(
+                        before_section,
+                        operation.target,
+                        before_text,
+                        node_overrides,
+                        op_id=op_id,
+                        recoveries=recoveries,
+                        include_unlabeled_tail_descendants=True,
+                    )
+                    if (
+                        subtree_text is not None
+                        and subtree_text != node_text
+                        and _token_in_text(subtree_text, effective_match_text)
+                    ):
+                        new_subtree_text = _apply_text_patch_with_tail_dispatch(
+                            operation,
+                            subtree_text,
+                            match_text=effective_match_text,
+                            replacement=replacement or "",
+                            count=count,
+                        )
+                        if new_subtree_text is None:
+                            return _refuse_absent_text_target(
+                                operation,
+                                absent_kind="match anchor in target subtree",
+                                absent_text=effective_match_text,
+                            )
+                        materialized = before_text.replace(
+                            subtree_text, new_subtree_text, 1
+                        )
+                        if node_overrides is not None:
+                            target_segments = _subsection_segments(operation.target)
+                            for key in list(node_overrides):
+                                if _subsection_segments_prefix(key, target_segments):
+                                    del node_overrides[key]
+                            _index_node_text(
+                                new_subtree_text,
+                                target_segments,
+                                node_overrides,
+                                as_root=True,
+                            )
+                            _refresh_sibling_overrides(
+                                node_overrides,
+                                target_segments,
+                                running=materialized,
+                            )
+                        return (materialized, "", "")
                 if new_node_text is None:
                     # Bounded through-tail: refuse when either anchor is absent from
                     # the running node, or when out of order; never fall through to a
@@ -3108,7 +6521,12 @@ def _materialize_one(
                         if operation.text_patch is not None
                         else None
                     ) or match_text
-                    if RULE_STRIKE_INSERT_THROUGH_TAIL in operation.provenance_tags:
+                    if (
+                        RULE_STRIKE_INSERT_THROUGH_TAIL
+                        in operation.provenance_tags
+                        or RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT
+                        in operation.provenance_tags
+                    ):
                         subtree_text = _running_subtree_text(
                             before_section,
                             operation.target,
@@ -3136,10 +6554,8 @@ def _materialize_one(
                                         operation.target
                                     )
                                     for key in list(node_overrides):
-                                        if (
-                                            key == target_segments
-                                            or key[: len(target_segments)]
-                                            == target_segments
+                                        if _subsection_segments_prefix(
+                                            key, target_segments
                                         ):
                                             del node_overrides[key]
                                     _index_node_text(
@@ -3166,22 +6582,27 @@ def _materialize_one(
                     # Re-index the patched node and any children it carries so later
                     # ops can still locate descendants of the mutated node.
                     target_segments = _subsection_segments(operation.target)
-                    _index_node_text(
+                    target_index_segments = (
+                        _node_override_key(node_overrides, target_segments)
+                        or target_segments
+                    )
+                    indexed_root = _index_node_text(
                         new_node_text,
-                        target_segments,
+                        target_index_segments,
                         node_overrides,
                         as_root=True,
                     )
+                    refreshed_key = indexed_root or target_index_segments
                     _refresh_ancestor_overrides(
                         node_overrides,
-                        target_segments,
+                        refreshed_key,
                         old_text=node_text,
-                        new_text=node_overrides[target_segments],
+                        new_text=node_overrides[refreshed_key],
                         running=materialized,
                     )
                     _refresh_sibling_overrides(
                         node_overrides,
-                        target_segments,
+                        refreshed_key,
                         running=materialized,
                     )
                 return (materialized, "", "")
@@ -3193,6 +6614,8 @@ def _materialize_one(
             # whole-section rightmost punctuation is target hijacking (F3 §3505).
             if (
                 not last_occurrence
+                and RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT
+                not in operation.provenance_tags
                 and _token_in_text(before_text, match_text)
                 and (
                     count == -1 or _token_count_in_text(before_text, match_text) == 1
@@ -3251,6 +6674,13 @@ def _materialize_one(
             return _refuse_absent_text_target(
                 operation, absent_kind="match anchor", absent_text=match_text
             )
+        idempotent_insert = _idempotent_text_insert_observation(
+            operation, before_text
+        )
+        if idempotent_insert is not None:
+            if idempotent_text_insertions is not None:
+                idempotent_text_insertions.append(idempotent_insert)
+            return (before_text, "", "")
         exception_entries = _each_place_exception_entries(operation)
         if exception_entries is not None and count == -1:
             # Container-scope each-place strike fanned onto this section (#220):
@@ -3285,6 +6715,12 @@ def _materialize_one(
                         ),
                         target_address=str(operation.target),
                     )
+                _refresh_structural_text_patch_index(
+                    operation,
+                    materialized,
+                    node_overrides,
+                    before_section=before_section,
+                )
                 return (materialized, "", "")
         materialized = _apply_text_patch_with_tail_dispatch(
             operation,
@@ -3302,6 +6738,12 @@ def _materialize_one(
             return _refuse_absent_text_target(
                 operation, absent_kind="through end anchor", absent_text=end_match
             )
+        _refresh_structural_text_patch_index(
+            operation,
+            materialized,
+            node_overrides,
+            before_section=before_section,
+        )
         return (materialized, "", "")
 
     if (
@@ -3351,7 +6793,19 @@ def _materialize_one(
                 rule_id,
                 disposition,
             )
-        is_before = operation.witness_rule_id == RULE_INSERT_NODE_BEFORE
+        is_before = operation.witness_rule_id in {
+            RULE_INSERT_NODE_BEFORE,
+            RULE_INSERT_NODE_BEFORE_PREFIX,
+        }
+        tail_boundary = None
+        if not is_before:
+            tail_boundary = _insert_after_unlabeled_tail_boundary(
+                operation,
+                anchor_text,
+                before_text,
+                before_section=before_section,
+                node_overrides=node_overrides,
+            )
         payload_sibling_overrides: NodeOverrides = {}
         payload_starts_structural = (
             payload_text.lstrip().lstrip('"“').lstrip().startswith("(")
@@ -3373,7 +6827,9 @@ def _materialize_one(
                     for node in split_statutory_subsections(before_section)[0]
                 )
             occupied_payload_keys = sorted(
-                key for key in payload_sibling_overrides if key in occupied_keys
+                key
+                for key in payload_sibling_overrides
+                if any(_subsection_segments_equal(key, occupied) for occupied in occupied_keys)
             )
             if occupied_payload_keys:
                 return USDryRunRefusal(
@@ -3386,20 +6842,67 @@ def _materialize_one(
                     ),
                     target_address=str(operation.anchor),
                 )
-        new_anchor_text = (
-            f"{payload_text} {anchor_text}"
-            if is_before
-            else f"{anchor_text} {payload_text}"
-        ).strip()
-        materialized = before_text.replace(anchor_text, new_anchor_text, 1)
+        if tail_boundary is None:
+            new_anchor_text = (
+                f"{payload_text} {anchor_text}"
+                if is_before
+                else f"{anchor_text} {payload_text}"
+            ).strip()
+            ancestor_new_text = new_anchor_text
+            materialized = before_text.replace(anchor_text, new_anchor_text, 1)
+        else:
+            # The lowerer's paragraph-level witness names the structural anchor,
+            # not the following unlabelled flush continuation.  Keep that tail in
+            # place after the inserted node while retaining the anchor override as
+            # the anchor-plus-payload span for later append-after composition.
+            new_anchor_text = (
+                f"{tail_boundary.structural_text} {payload_text}"
+            ).strip()
+            ancestor_new_text = (
+                f"{new_anchor_text} {tail_boundary.preserved_tail.lstrip()}"
+            ).strip()
+            start = before_text.find(tail_boundary.full_text)
+            if start < 0 or before_text.count(tail_boundary.full_text) != 1:
+                # The helper already proved the running span; this guard keeps a
+                # direct caller from turning a stale source span into a broad
+                # replacement if the section changed between the two checks.
+                return USDryRunRefusal(
+                    op_id=op_id,
+                    rule_id=US_DRY_RUN_RESIDUAL_SUBSECTION_NODE_NOT_LOCATED_RULE_ID,
+                    message=(
+                        "typed insert-after flush boundary became non-unique in the "
+                        "running section; refusing rather than widening the splice"
+                    ),
+                    target_address=str(operation.anchor),
+                )
+            end = start + len(tail_boundary.full_text)
+            materialized = (
+                before_text[:start]
+                + ancestor_new_text
+                + before_text[end:]
+            )
+            if insert_after_tail_observations is not None:
+                insert_after_tail_observations.append(
+                    USDryRunInsertAfterUnlabeledTailObservation(
+                        op_id=op_id,
+                        target_address=str(operation.target),
+                        anchor_address=str(operation.anchor),
+                        inserted_text=payload_text,
+                        preserved_tail=tail_boundary.preserved_tail.strip(),
+                    )
+                )
         if node_overrides is not None:
             anchor_segments = _subsection_segments(operation.anchor)
+            anchor_index_segments = (
+                _node_override_key(node_overrides, anchor_segments)
+                or anchor_segments
+            )
             # For BEFORE, retain the anchor's own span as its live node text: the
             # payload is a sibling before it, not part of the anchor. AFTER retains
             # the historical combined span so later append-after operations remain
             # after the payload already inserted.
             if not is_before:
-                node_overrides[anchor_segments] = new_anchor_text
+                node_overrides[anchor_index_segments] = new_anchor_text
             # When the inserted payload opens with a structural marker it is a new
             # structural unit. If the source adds the payload AT THE END of the
             # anchor node itself (target == anchor), the payload's markers are
@@ -3410,33 +6913,63 @@ def _materialize_one(
                 if is_before:
                     node_overrides.update(payload_sibling_overrides)
                 elif str(operation.target) == str(operation.anchor):
+                    # The anchor already owns a typed live subtree.  Re-indexing
+                    # the entire post-patch parent from surface prose can change
+                    # marker interpretation after an earlier sibling edit (for
+                    # example, removing a paragraph's run-in opener makes its
+                    # ``(A)/(B)`` children look like direct children of the
+                    # subsection).  Preserve those existing paths and admit only
+                    # the newly appended payload under the anchor's known level.
+                    # This keeps later renumber/repeal targets bound to the source
+                    # tree rather than to a lossy re-parse of the mutated text.
                     _index_node_text(
-                        new_anchor_text,
-                        anchor_segments,
+                        payload_text,
+                        anchor_index_segments,
                         node_overrides,
-                        as_root=True,
+                        as_root=False,
                     )
                 else:
                     _index_node_text(
                         payload_text,
-                        anchor_segments[:-1],
+                        anchor_index_segments[:-1],
                         node_overrides,
                         as_root=False,
                     )
             _refresh_ancestor_overrides(
                 node_overrides,
-                anchor_segments,
+                anchor_index_segments,
                 old_text=anchor_text,
-                new_text=new_anchor_text,
+                new_text=ancestor_new_text,
                 running=materialized,
             )
             if is_before:
                 _refresh_sibling_overrides(
                     node_overrides,
-                    anchor_segments,
+                    anchor_index_segments,
                     running=materialized,
                 )
         return (materialized, "", "")
+
+    if action is StructuralAction.REPEAL and not is_subsection:
+        # A whole-section repeal is represented by an absent body on the
+        # section-text surface.  Admit it only when the typed target is the
+        # exact title/section node present in the before source tree; chapter,
+        # title, and source-less direct calls remain typed refusals below.  The
+        # exact source-node witness keeps this from widening a lower-granularity
+        # repeal into a sibling/container deletion (AGENTS.md §1.0/§1.3).
+        section_number = (
+            _exact_title_section_target(operation.target, title=before_section.title)
+            if before_section is not None
+            else None
+        )
+        if (
+            before_section is not None
+            and not before_section.repealed
+            and section_number == before_section.section
+        ):
+            if node_overrides is not None:
+                node_overrides.clear()
+            return ("", "", "")
 
     if action is StructuralAction.REPEAL and is_subsection:
         # "by striking subsection (X)" — remove the node's span from the section
@@ -3444,7 +6977,7 @@ def _materialize_one(
         # (handled below) is not a text edit. The node may have been introduced by an
         # earlier op in this section's composition (e.g. an insert followed by a
         # conforming strike), so resolve against the running node state.
-        node_text = _running_node_text(
+        node_text = _running_subtree_text(
             before_section,
             operation.target,
             before_text,
@@ -3475,9 +7008,82 @@ def _materialize_one(
             # Remove the repealed node and any indexed descendants from the live state.
             target_segments = _subsection_segments(operation.target)
             for key in list(node_overrides.keys()):
-                if key[: len(target_segments)] == target_segments:
+                if _subsection_segments_prefix(key, target_segments):
                     del node_overrides[key]
         return (materialized, "", "")
+
+    if (
+        action is StructuralAction.INSERT
+        and operation.witness_rule_id == RULE_INSERT_AFTER_SECTION_HEADING
+    ):
+        # The section heading is outside ``statutory_text``.  A proven
+        # ``after-the-heading`` insert therefore prefixes the typed subsection
+        # payload to the existing section body.  This is a structural sibling
+        # splice, not a raw-text fallback: the lowerer has already proved the
+        # bare section target and the payload's leading subsection marker.
+        payload_text = operation.payload.text if operation.payload is not None else ""
+        if not payload_text:
+            return USDryRunRefusal(
+                op_id=op_id,
+                rule_id=US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
+                message=(
+                    "section-heading insert carries no typed quotedContent payload; "
+                    "refusing rather than inventing a subsection body"
+                ),
+                target_address=str(operation.target),
+            )
+        if payload_text[0] in {'"', "“"}:
+            payload_text = payload_text[1:].lstrip()
+        if payload_text and payload_text[-1] in {'"', '”'}:
+            payload_text = payload_text[:-1].rstrip()
+        if not payload_text.lstrip().startswith("("):
+            return USDryRunRefusal(
+                op_id=op_id,
+                rule_id=US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
+                message=(
+                    "section-heading insert payload does not open with a structural "
+                    "subsection marker; refusing rather than widening the target"
+                ),
+                target_address=str(operation.target),
+            )
+
+        # The new subsection is inserted at the first-child position.  A live
+        # destination collision is a hard refusal (AGENTS.md §1.0/§1.4); use the
+        # typed running index, not a second scan of the section prose, so prior
+        # redesignations in the same amendment window remain authoritative.
+        payload_overrides: NodeOverrides = {}
+        _index_node_text(payload_text, (), payload_overrides, as_root=False)
+        if node_overrides is not None:
+            occupied_payload_keys = sorted(
+                key
+                for key in payload_overrides
+                if any(_subsection_segments_equal(key, occupied) for occupied in node_overrides)
+            )
+            if occupied_payload_keys:
+                return USDryRunRefusal(
+                    op_id=op_id,
+                    rule_id=US_DRY_RUN_REFUSED_INSERT_DESTINATION_OCCUPIED_RULE_ID,
+                    message=(
+                        "section-heading payload would overwrite an occupied live "
+                        f"subsection ({occupied_payload_keys[0]}); refusing rather "
+                        "than silently replacing existing text"
+                    ),
+                    target_address=str(operation.target),
+                )
+
+        materialized = f"{payload_text} {before_text}".strip()
+        if node_overrides is not None:
+            node_overrides.update(payload_overrides)
+        return (materialized, "", "")
+
+    if operation.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END:
+        return _materialize_structural_end_tail_replace(
+            operation,
+            before_text,
+            before_section=before_section,
+            node_overrides=node_overrides,
+            recoveries=recoveries,
+        )
 
     if action in (StructuralAction.REPLACE, StructuralAction.INSERT):
         # Whole-node replace / add-at-end carry a structured payload node. At the
@@ -3485,8 +7091,8 @@ def _materialize_one(
         # payload is plain text appended/substituted; a structural redesign of the
         # section body is NOT section-text representable -> typed refusal.
         if is_subsection:
-            payload_text = operation.payload.text if operation.payload is not None else ""
-            if not payload_text:
+            payload = operation.payload
+            if payload is None or not payload.text:
                 return USDryRunRefusal(
                     op_id=op_id,
                     rule_id=US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
@@ -3496,6 +7102,7 @@ def _materialize_one(
                     ),
                     target_address=str(operation.target),
                 )
+            payload_text = payload.text
             # Resolve against the RUNNING target. A structural REPLACE owns the
             # complete named unit, including its descendants: ``striking subsection
             # (b) and inserting the following`` replaces the old ``(b)`` subtree,
@@ -3541,6 +7148,22 @@ def _materialize_one(
                 # stale descendant overrides before indexing the new payload so a
                 # later sibling op cannot re-admit children from the before edition.
                 new_node_text = payload_text
+                preserved = _preserve_run_in_parent_marker(
+                    node_text,
+                    new_node_text,
+                    operation.target,
+                )
+                if preserved is not None:
+                    new_node_text, preserved_prefix, payload_marker = preserved
+                    if structural_projections is not None:
+                        structural_projections.append(
+                            USDryRunStructuralProjection(
+                                op_id=op_id,
+                                target_address=str(operation.target),
+                                preserved_prefix=preserved_prefix,
+                                payload_marker=payload_marker,
+                            )
+                        )
             else:  # INSERT after a sub-section node -> append the payload to the node.
                 new_node_text = f"{node_text} {payload_text}".strip()
             materialized = before_text.replace(node_text, new_node_text, 1)
@@ -3549,21 +7172,41 @@ def _materialize_one(
                 # (e.g. a replaced paragraph with subparagraphs) so follow-on ops
                 # targeting children or later inserted siblings can locate them.
                 target_segments = _subsection_segments(operation.target)
+                target_index_segments = (
+                    _node_override_key(node_overrides, target_segments)
+                    or target_segments
+                )
                 if action is StructuralAction.REPLACE:
                     for key in list(node_overrides):
-                        if key[: len(target_segments)] == target_segments:
+                        if _subsection_segments_prefix(key, target_index_segments):
                             del node_overrides[key]
-                _index_node_text(
-                    new_node_text,
-                    target_segments,
-                    node_overrides,
-                    as_root=True,
-                )
+                indexed_root = None
+                if action is StructuralAction.REPLACE:
+                    indexed_root = _index_typed_payload_nodes(
+                        payload,
+                        target_index_segments,
+                        node_overrides,
+                    )
+                if indexed_root is None:
+                    indexed_root = _index_node_text(
+                        new_node_text,
+                        target_index_segments,
+                        node_overrides,
+                        as_root=True,
+                    )
+                elif indexed_root == target_index_segments:
+                    # The typed payload carries the source-owned root text, but
+                    # the running projection may have preserved a proven parent
+                    # marker (or otherwise normalized the replacement boundary).
+                    # Keep that root override aligned with the actual composed
+                    # text while leaving typed descendant spans authoritative.
+                    node_overrides[indexed_root] = _normalize_text(new_node_text)
+                refreshed_key = indexed_root or target_index_segments
                 _refresh_ancestor_overrides(
                     node_overrides,
-                    target_segments,
+                    refreshed_key,
                     old_text=node_text,
-                    new_text=node_overrides[target_segments],
+                    new_text=node_overrides[refreshed_key],
                     running=materialized,
                 )
             return (materialized, "", "")
@@ -3580,6 +7223,9 @@ def _materialize_one(
         if action is StructuralAction.INSERT:
             payload_text = operation.payload.text
             section_number = _section_target_number(operation.target)
+            payload_has_section_catchline = (
+                _insert_payload_catchline_section_number(payload_text) is not None
+            )
             # Guard (AGENTS.md §1.1: no silent target hijacking; §0: declared
             # mutation boundary). When the payload opens with a section-level
             # catchline (USLM ``§ <num>.`` OR Statutes-at-Large ``SEC. <num>.``)
@@ -3646,12 +7292,22 @@ def _materialize_one(
                             "payload_preview": payload_text[:400],
                         },
                     )
-            # A whole-new-section insert payload carries its own catchline. Project it
-            # off the body-only oracle surface. First strip the leading wrapper
-            # smart-quote (the USLM converter precedes "§ <num>." with ""); then
-            # strip_replacement_section_catchline returns the body text starting AT
-            # the body-marker "" (the USLM nested-quote opener the OLRC strips).
-            if section_number is not None:
+            # A structured section payload carries a source-owned body child when
+            # USLM flattened ``<num>`` and ``<content>`` without a nested quote
+            # marker. Consume that typed carrier first; otherwise use the legacy
+            # catchline/body-marker projection for flattened payloads that do carry
+            # the marker.
+            structured_body = _structured_section_payload_body(
+                operation.payload, section_number or ""
+            )
+            if structured_body is not None:
+                payload_text = structured_body
+            elif section_number is not None:
+                # A whole-new-section insert payload carries its own catchline.
+                # Project it off the body-only oracle surface. First strip the
+                # leading wrapper smart-quote (the USLM converter precedes
+                # "§ <num>." with ""); then strip_replacement_section_catchline
+                # returns the body text starting at the nested quote marker.
                 candidate = payload_text
                 if candidate and candidate[0] in "\"“":
                     after_quote = candidate[1:].lstrip()
@@ -3674,11 +7330,35 @@ def _materialize_one(
             materialized = f"{before_text} {payload_text}".strip()
             if node_overrides is not None and payload_text.lstrip().startswith("("):
                 # Index the appended block's top-level units so later sub-section ops on
-                # a freshly inserted section can locate them without re-splitting the
-                # whole running text.
-                _index_node_text(
-                    payload_text, (), node_overrides, as_root=False
+                # a freshly inserted section can locate them without treating the
+                # entire flattened payload as the first subsection's live span.
+                # The typed synthetic source split keeps sibling replacements
+                # confined to their named node (AGENTS.md §1.0/§1.3).
+                title_labels = tuple(
+                    label
+                    for kind, label in operation.target.path
+                    if kind == "title"
                 )
+                target_title = (
+                    int(title_labels[0])
+                    if len(title_labels) == 1 and title_labels[0].isdigit()
+                    else None
+                )
+                if target_title is None or section_number is None:
+                    _index_node_text(payload_text, (), node_overrides, as_root=False)
+                elif payload_has_section_catchline:
+                    _index_section_payload_nodes(
+                        payload_text,
+                        title=target_title,
+                        section_number=section_number,
+                        node_overrides=node_overrides,
+                    )
+                else:
+                    # An existing-section subsection insert is already a typed
+                    # body carrier. Use the marker-aware indexer so references
+                    # such as ``subsection (b)`` inside a new ``(e)`` body stay
+                    # prose and cannot clobber a live sibling override.
+                    _index_node_text(payload_text, (), node_overrides, as_root=False)
         else:  # REPLACE whole node -> the payload IS the new section body.
             # An "amend ... to read as follows" payload opens with the section's
             # own ``§ <num>. <heading>`` catchline before the first quoted body
@@ -3702,6 +7382,11 @@ def _materialize_one(
         # node text as its leading "(N)"; we rewrite that single leading enumerator,
         # never a cross-reference elsewhere in the section. When the node is not
         # cleanly locatable, a typed residual (never an unscoped global relabel).
+        # Resolve against the RUNNING composition, not only the pristine before
+        # edition. A same-window chain may redesignate a node and then address
+        # that newly named node again (for example 10 -> 11 followed by 11 -> 12).
+        # Re-reading ``before_section`` would refuse the second op as absent and
+        # silently leave the old label in the materialized text.
         from_label = operation.target.leaf_label()
         to_label = operation.destination.leaf_label()
         target_segments = _subsection_segments(operation.target)
@@ -3716,18 +7401,24 @@ def _materialize_one(
         # same window).
         resolved = _locate_subsection_text_resolved(before_section, operation.target)
         if resolved is not None:
-            if resolved.resolved_segments != target_segments and recoveries is not None:
+            if resolved.recovery_rule_id and recoveries is not None:
                 recoveries.append(
                     USDryRunTargetRecovery(
                         op_id=op_id,
                         target_address=str(operation.target),
                         target_segments=target_segments,
                         resolved_node_segments=resolved.resolved_segments,
+                        rule_id=resolved.recovery_rule_id,
                     )
                 )
-            node_text = (
-                node_overrides.get(resolved.resolved_segments)
+            resolved_override_key = (
+                _node_override_key(node_overrides, resolved.resolved_segments)
                 if node_overrides is not None
+                else None
+            )
+            node_text = (
+                node_overrides[resolved_override_key]
+                if node_overrides is not None and resolved_override_key is not None
                 else None
             )
             if node_text is None:
@@ -3750,17 +7441,33 @@ def _materialize_one(
             return _refuse_absent_text_target(
                 operation, absent_kind="redesignate-from node", absent_text=f"({from_label})"
             )
-        lead = f"({from_label})"
-        if not node_text.lstrip().startswith(lead):
-            # The located node does not begin with the expected enumerator: refuse
-            # to relabel rather than rewrite the wrong token.
-            return (
-                "",
-                US_DRY_RUN_RESIDUAL_SUBSECTION_NODE_NOT_LOCATED_RULE_ID,
-                DISPOSITION_LAWVM_WRONG,
-            )
-        new_node_text = node_text.replace(lead, f"({to_label})", 1)
+        source_label = _leading_structural_marker_label(node_text)
+        projected = _project_renumbered_node_markers(
+            node_text,
+            target_segments,
+            destination_segments,
+            from_label,
+            to_label,
+        )
+        if projected is None:
+            if source_label is None or _normalized_label_key(source_label) != _normalized_label_key(
+                from_label
+            ):
+                # The located node does not begin with the expected enumerator:
+                # refuse to relabel rather than rewrite the wrong token.
+                return (
+                    "",
+                    US_DRY_RUN_RESIDUAL_SUBSECTION_NODE_NOT_LOCATED_RULE_ID,
+                    DISPOSITION_LAWVM_WRONG,
+                )
+            lead = f"({source_label})"
+            destination_marker = _preserve_marker_label_case(source_label, to_label)
+            new_node_text = node_text.replace(lead, f"({destination_marker})", 1)
+            full_run_projection = False
+        else:
+            new_node_text, full_run_projection = projected
         materialized = before_text.replace(node_text, new_node_text, 1)
+        destination_occupied = False
         if node_overrides is not None:
             # Keep the live source-tree index in step with the relabelled text.
             # When a later operation names an absent destination, rekey the whole
@@ -3768,37 +7475,113 @@ def _materialize_one(
             # without reaching back to the pre-amendment representation. Ancestors
             # retain their physical span; refresh their text before removing the
             # old key, then index the new root under the destination address.
+            target_index_segments = (
+                resolved.resolved_segments
+                if resolved is not None
+                else (_node_override_key(node_overrides, target_segments) or target_segments)
+            )
+            source_subtree_overrides = {
+                key[len(target_index_segments) :]: value
+                for key, value in node_overrides.items()
+                if _subsection_segments_prefix(key, target_index_segments)
+            }
             _refresh_ancestor_overrides(
                 node_overrides,
-                target_segments,
+                target_index_segments,
                 old_text=node_text,
                 new_text=new_node_text,
                 running=materialized,
             )
             destination_occupied = any(
-                key[: len(destination_segments)] == destination_segments
-                and key[: len(target_segments)] != target_segments
+                _subsection_segments_prefix(key, destination_segments)
+                and not _subsection_segments_prefix(key, target_index_segments)
                 for key in node_overrides
             )
+            # A full run-in marker projection is a materialized migration only
+            # when its destination is free. If the destination is occupied, the
+            # source identity is still pending; emitting both states for the same
+            # operation would falsely report a completed canonical rekey before
+            # the incumbent moves.
+            if (
+                full_run_projection
+                and not destination_occupied
+                and migration_observations is not None
+            ):
+                migration_observations.append(
+                    USDryRunMigrationObservation(
+                        op_id=op_id,
+                        from_address=str(operation.target),
+                        to_address=str(operation.destination),
+                        state="materialized",
+                        rule_id=US_DRY_RUN_RENUMBER_RUN_IN_MARKER_PROJECTION_RULE_ID,
+                    )
+                )
+            if destination_occupied and pending_rekeys is not None:
+                # The relabelled source is physically present in ``materialized``
+                # but cannot yet be indexed at its destination because the
+                # incumbent destination still owns that address. Carry the
+                # source identity explicitly until a later same-wave renumber
+                # moves the incumbent; do not overwrite either node in the
+                # address-keyed index.
+                pending_rekeys.append(
+                    _PendingNodeRekey(
+                        op_id=op_id,
+                        from_address=str(operation.target),
+                        to_address=str(operation.destination),
+                        destination_segments=destination_segments,
+                        node_text=new_node_text,
+                    )
+                )
+                if migration_observations is not None:
+                    migration_observations.append(
+                        USDryRunMigrationObservation(
+                            op_id=op_id,
+                            from_address=str(operation.target),
+                            to_address=str(operation.destination),
+                            state="pending",
+                            rule_id=US_DRY_RUN_RENUMBER_PENDING_DESTINATION_RULE_ID,
+                        )
+                    )
             # An occupied destination remains indexed under its original source
             # address so a simultaneous mapping's next operation resolves that
             # source sibling rather than the node just relabelled into its slot.
             for key in tuple(node_overrides):
-                if key[: len(target_segments)] == target_segments:
+                if _subsection_segments_prefix(key, target_index_segments):
                     del node_overrides[key]
             if rekey_destination and not destination_occupied:
-                _index_node_text(
-                    new_node_text,
-                    destination_segments,
-                    node_overrides,
-                    as_root=True,
-                )
+                # RENUMBER carries a typed source subtree.  Rekey its already
+                # indexed descendants by relative path instead of reparsing the
+                # rendered marker text (which would reinterpret ``(A)`` as a
+                # paragraph when the moved subsection is now rooted at ``(a)``).
+                # This is the representation-regression firewall: the source-tree
+                # nodes own child identity; the section surface is only a witness.
+                node_overrides[destination_segments] = _normalize_text(new_node_text)
+                for relative, value in source_subtree_overrides.items():
+                    if relative:
+                        node_overrides[destination_segments + relative] = value
             if rekey_destination and not destination_occupied:
                 _refresh_sibling_overrides(
                     node_overrides,
                     destination_segments,
                     running=materialized,
                 )
+            if pending_rekeys is not None:
+                _activate_pending_node_rekeys(
+                    node_overrides,
+                    pending_rekeys,
+                    running=materialized,
+                    observations=migration_observations,
+                )
+        elif full_run_projection and migration_observations is not None:
+            migration_observations.append(
+                USDryRunMigrationObservation(
+                    op_id=op_id,
+                    from_address=str(operation.target),
+                    to_address=str(operation.destination),
+                    state="materialized",
+                    rule_id=US_DRY_RUN_RENUMBER_RUN_IN_MARKER_PROJECTION_RULE_ID,
+                )
+            )
         return (materialized, "", "")
 
     # REPEAL / RENUMBER / HEADING_* are structural at the section level: a section
@@ -3818,15 +7601,83 @@ def _oracle_changed_section_keys(
 ) -> tuple[str, ...]:
     """The set of section keys whose normalized statutory text changed.
 
-    A fact of the source editions: the witness denominator for the window.
+    A fact of the source editions: the witness denominator for the window.  The
+    established section-text projection remains byte-stable for benchmark
+    consumers; duplicate candidates are carried separately by the typed source
+    witness and never treated as an implicit precedence rule.
     """
-    before_map = {s.section: s.statutory_text for s in before.sections}
-    after_map = {s.section: s.statutory_text for s in after.sections}
+    before_map = _section_text_projection(before)
+    after_map = _section_text_projection(after)
     changed: list[str] = []
     for section in set(before_map) | set(after_map):
         if _norm(before_map.get(section, "")) != _norm(after_map.get(section, "")):
             changed.append(f"{before.title}:{section}")
     return tuple(sorted(changed, key=_section_sort_key))
+
+
+def _section_text_candidates(
+    document: UscSourceDocument,
+) -> dict[str, tuple[str, ...]]:
+    """Group every source-tree statutory body by section label.
+
+    This is deliberately a candidate carrier, not a resolver: duplicate labels
+    remain ordered source candidates and no candidate is granted semantic
+    precedence here.  Callers that need a single comparison projection must keep
+    the duplicate witness alongside that projection.
+    """
+    grouped: dict[str, list[str]] = {}
+    for section in document.sections:
+        grouped.setdefault(section.section, []).append(section.statutory_text)
+    return {label: tuple(texts) for label, texts in grouped.items()}
+
+
+def _section_text_projection(document: UscSourceDocument) -> dict[str, str]:
+    """Return the legacy comparison projection, with duplicate evidence separate.
+
+    The final candidate preserves the historical report bytes for consumers that
+    compare the annual-edition surface.  This is explicitly *not* a legal target
+    resolver: callers must pair it with :func:`_duplicate_section_witnesses`, and
+    claimed rows use the retained candidate set to classify a matching source
+    materialization as an oracle-side ambiguity.
+    """
+    candidates = _section_text_candidates(document)
+    return {label: texts[-1] for label, texts in candidates.items()}
+
+
+def _duplicate_section_witnesses(
+    document: UscSourceDocument,
+) -> tuple[USDryRunDuplicateSectionWitness, ...]:
+    """Return typed witnesses for every duplicate label in one USC edition."""
+    candidates = _section_text_candidates(document)
+    return tuple(
+        USDryRunDuplicateSectionWitness(
+            section_key=f"{document.title}:{section}",
+            edition_year=document.year,
+            candidate_text_lengths=tuple(len(text) for text in texts),
+        )
+        for section, texts in sorted(candidates.items())
+        if len(texts) > 1
+    )
+
+
+def _matches_duplicate_oracle_candidate(
+    materialized: str,
+    candidates: Sequence[str],
+) -> bool:
+    """Whether a materialization matches one retained duplicate oracle body.
+
+    Exact and already-owned editorial normalization are both comparison-only
+    witnesses.  This helper never chooses a candidate or rewrites the
+    materialization; the caller emits the duplicate-label residual when a match
+    proves the disagreement is on the ambiguous oracle surface.
+    """
+    if not candidates or (not materialized and all(not text for text in candidates)):
+        return False
+    return any(
+        _norm(materialized) == _norm(candidate)
+        or _norm_editorial(materialized) == _norm_editorial(candidate)
+        for candidate in candidates
+    )
 
 
 def _section_sort_key(section_key: str) -> tuple[int, str, str]:
@@ -3848,6 +7699,7 @@ def build_us_dry_run(
     classification_index: Any = None,
     write_receipts_out: list[WriteReceipt] | None = None,
     after_laws_enacted_through: str = "",
+    cross_act_effective_dates: Mapping[tuple[str, str], str] | None = None,
 ) -> USDryRunReport:
     """Build the section-level dry-run report for one (before, after, PL) window.
 
@@ -3928,16 +7780,35 @@ def build_us_dry_run(
     prior_docs: dict[str, UscSourceDocument] = {}
     for year, htm in (prior_edition_htms or {}).items():
         prior_docs[year] = parse_usc_title_document(htm, title=title, year=year)
-    before_text_by_section = {s.section: s.statutory_text for s in before_doc.sections}
+    before_text_by_section = _section_text_projection(before_doc)
+    original_before_text_by_section = dict(before_text_by_section)
     before_section_by_number = {s.section: s for s in before_doc.sections}
-    after_text_by_section = {s.section: s.statutory_text for s in after_doc.sections}
+    after_section_by_number = {s.section: s for s in after_doc.sections}
+    original_before_section_by_number = dict(before_section_by_number)
+    after_text_by_section = _section_text_projection(after_doc)
+    # Keep every duplicate oracle candidate for comparison classification.  The
+    # legacy single-text map remains a projection for existing row payloads, but
+    # it is never the sole evidence for a duplicate label.
+    after_text_candidates_by_section = _section_text_candidates(after_doc)
+    duplicate_section_witnesses = (
+        *_duplicate_section_witnesses(before_doc),
+        *_duplicate_section_witnesses(after_doc),
+    )
 
     oracle_changed = _oracle_changed_section_keys(before_doc, after_doc)
 
     rows: list[USDryRunSectionRow] = []
     refusals: list[USDryRunRefusal] = []
     target_recoveries: list[USDryRunTargetRecovery] = []
+    migration_observations: list[USDryRunMigrationObservation] = []
     text_anchor_recoveries: list[USDryRunTextAnchorRecovery] = []
+    idempotent_text_insertions: list[USDryRunIdempotentTextInsertObservation] = []
+    insert_after_tail_observations: list[
+        USDryRunInsertAfterUnlabeledTailObservation
+    ] = []
+    structural_projections: list[USDryRunStructuralProjection] = []
+    heading_projections: list[USDryRunHeadingProjection] = []
+    oracle_editorial_findings: list[USDryRunOracleEditorialFinding] = []
     claimed_sections: set[str] = set()
 
     # Phase 1: lower each Public Law, then route every op to its section's
@@ -3964,13 +7835,41 @@ def build_us_dry_run(
     lowering_sentence_strike_sections: set[str] = set()
     lowering_sentence_surgery_rule_by_section: dict[str, str] = {}
     lowered_reports: list[tuple[str, str, bytes, USAmendatoryReport]] = []
+    act_section_reference_mappings: list[USActSectionReferenceMapping] = []
+    lowering_findings: list[USAmendatoryFinding] = []
     for statute_id, blob in plaw_blobs.items():
-        report = lower_plaw_amendatory(
-            blob, statute_id=statute_id, enacted=enacted, proof_title=str(title),
-            classification_index=classification_index,
-        )
+        if cross_act_effective_dates is None:
+            # Keep the minimal monkeypatch/test adapter contract used by older
+            # callers: the new optional temporal witness is only threaded when
+            # the acquisition layer actually supplied one.
+            report = lower_plaw_amendatory(
+                blob,
+                statute_id=statute_id,
+                enacted=enacted,
+                proof_title=str(title),
+                classification_index=classification_index,
+            )
+        else:
+            report = lower_plaw_amendatory(
+                blob,
+                statute_id=statute_id,
+                enacted=enacted,
+                proof_title=str(title),
+                classification_index=classification_index,
+                cross_act_effective_dates=cross_act_effective_dates,
+            )
         report_enacted = report.enacted or statute_id
         lowered_reports.append((report_enacted, statute_id, blob, report))
+        # Minimal monkeypatched report doubles may omit this optional evidence
+        # carrier; a real lowerer always publishes the typed tuple.
+        act_section_reference_mappings.extend(
+            getattr(report, "reference_mappings", ()) or ()
+        )
+        # Minimal test/adaptor reports may expose only ``operations()`` and
+        # ``instructions``; a real USAmendatoryReport always owns this typed
+        # tuple.  Preserve every ordinary finding at the dry-run waist rather
+        # than retaining only the specialized families interpreted below.
+        lowering_findings.extend(getattr(report, "findings", ()) or ())
         # F3 (lowering-time deferral): a whole-section "amended to read as follows"
         # whose FUTURE-EFFECTIVE language is owned by the temporal layer is WITHHELD
         # at lowering time as a ``deferred_amend_to_read`` finding — it never becomes
@@ -3997,6 +7896,23 @@ def build_us_dry_run(
             if ta is None:
                 continue
             fkey = _section_key_from_address(ta)
+            if f.rule_id in (
+                HEADING_STRIKE_FINDING_RULE_ID,
+                HEADING_REPLACE_FINDING_RULE_ID,
+            ):
+                operands = _heading_projection_operands(f.raw_text)
+                if fkey is not None and operands is not None:
+                    heading_projections.append(
+                        USDryRunHeadingProjection(
+                            section_key=f"{fkey[0]}:{fkey[1]}",
+                            source_instruction_id=f.instruction_id,
+                            source_rule_id=f.rule_id,
+                            old_text=operands[0],
+                            new_text=operands[1],
+                            raw_text=f.raw_text,
+                        )
+                    )
+                continue
             if f.rule_id in (
                 SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
                 SENTENCE_STRIKE_FINDING_RULE_ID,
@@ -4041,33 +7957,103 @@ def build_us_dry_run(
     # sequence, and the sort is STABLE, so ops sharing a sequence (an instruction's
     # primary op + its ``extra_operations``) keep their ``operations()`` input
     # order. The ordered op stream is therefore byte-identical to the old sorted
-    # report × ``operations()`` iteration for non-conflicting ops. A genuine
-    # same-moment incompatible-payload collision (bucketed by ``effective or
-    # enacted`` — US amendments apply at enactment) emits the ``us`` finding and
-    # withholds every participant into typed dry-run refusals, so no list-order
-    # winner reaches the per-section routing below.
+    # report × ``operations()`` iteration for non-colliding inputs. The kernel
+    # emits a ``us``-prefixed same-moment cross-act finding (bucketed by
+    # ``effective or enacted`` — US amendments apply at enactment) for a genuine
+    # incompatible-payload collision. The explicit US admission seam below then
+    # conserves every unresolved participant as a blocking refusal; no sequence
+    # order is allowed to choose a winner.
     flat_ops: list[LegalOperation] = []
     for _enacted, _statute_id, _blob, report in lowered_reports:
         flat_ops.extend(report.operations())
     ordered_result = order_us_ops(flat_ops)
-    same_moment_findings = tuple(ordered_result.findings)
+    # The shared ordering kernel is now the phase-local admission owner: its
+    # ``OrderedOps.dispositions`` already withholds every unresolved participant
+    # and carries one rejection receipt per op.  Keep only the group-level
+    # cross-act row on the report's same-moment evidence plane; the per-op
+    # findings remain conserved as the typed refusal receipts below.  Re-running
+    # the legacy US admission helper here would see an already-withheld stream
+    # and falsely report the participants as absent (representation regression).
+    same_moment_findings = tuple(
+        finding
+        for finding in ordered_result.findings
+        if finding.kind == US_SAME_MOMENT_CONFLICT_KIND and not finding.op_id
+    )
     for rejected in ordered_result.dispositions.rejected_items:
         operation = rejected.item
+        detail = {
+            "blocking": rejected.blocking,
+            "safe_default": "over_retain_until_precedence_claim_is_validated",
+        }
+        if rejected.reason_code == US_SAME_MOMENT_WITHHELD_RULE_ID:
+            detail["conflict_kind"] = US_SAME_MOMENT_CONFLICT_KIND
         refusals.append(
             USDryRunRefusal(
                 op_id=operation.op_id,
                 rule_id=rejected.reason_code,
                 message=rejected.reason,
                 target_address=str(operation.target),
-                detail={
-                    "blocking": rejected.blocking,
-                    "safe_default": "over_retain_until_precedence_claim_is_validated",
-                },
+                detail={**detail, "replay_authorized": False},
             )
         )
+    admitted_ops = ordered_result.ops
+
+    # Same-target whole-section INSERTs are a distinct ambiguity from the
+    # cross-act REPLACE/REPEAL detector above.  The source can contain two
+    # section-creation candidates with one catchline (PL 117-263 §398 is the
+    # real witness), but no precedence rule tells the section materializer to
+    # choose either body.  Detect only candidates that are in force for this
+    # window; a future-effective candidate must remain on the ordinary temporal
+    # refusal lane and must not poison an otherwise active insert.
+    active_ops = tuple(
+        operation
+        for operation in admitted_ops
+        if _op_not_yet_in_force(operation) is None
+    )
+    section_rekey_plans = _section_renumber_reinsert_plans(
+        active_ops,
+        title=title,
+        before_section_by_number=original_before_section_by_number,
+    )
+    section_rekey_by_op_id = {
+        plan.operation.op_id: plan for plan in section_rekey_plans
+    }
+    # Project the explicit source-level migration into the section-text bases:
+    # the old source label is vacated for the later INSERT, while its old body is
+    # carried to the newly named destination.  Both changes are owned by the
+    # typed plan and surfaced through ``migration_observations`` below.
+    for plan in section_rekey_plans:
+        before_text_by_section[plan.source_section] = ""
+        before_section_by_number[plan.source_section] = synthetic_usc_section(
+            title=title,
+            section=plan.source_section,
+            text="",
+        )
+        before_text_by_section[plan.destination_section] = plan.source_text
+        before_section_by_number[plan.destination_section] = synthetic_usc_section(
+            title=title,
+            section=plan.destination_section,
+            text=plan.source_text,
+            heading=plan.source_heading,
+        )
+    # Source-owned conforming rekeys are comparison witnesses only.  Keep the
+    # map limited to active operations so a future-effective mapping cannot
+    # explain an earlier after-edition oracle.
+    cross_reference_rekeys = _cross_reference_rekey_pairs(active_ops)
+    usc_reference_rekeys = _usc_reference_rekey_pairs(active_ops)
+    conflicting_insert_groups = _conflicting_whole_section_insert_groups(
+        active_ops, title=title
+    )
+    conflicting_insert_by_op_id = {
+        operation.op_id: group
+        for group in conflicting_insert_groups.values()
+        for operation in group
+    }
 
     container_fanout_ops: list[LegalOperation] = []
-    for operation in ordered_result.ops:
+    container_fanout_witnesses: dict[str, _ContainerScopeFanout] = {}
+    container_fanout_matched_op_ids: set[str] = set()
+    for operation in admitted_ops:
         # Temporal guard: skip instructions that are not yet in force, or that
         # have already expired, relative to the after-edition snapshot. Both
         # source-side effective and expiry dates travel in OperationSource so the
@@ -4096,6 +8082,42 @@ def build_us_dry_run(
                 and int(deferred_key[0]) == int(title)
             ):
                 deferred_refusal_sections.add(deferred_key[1])
+            continue
+
+        conflict_group = conflicting_insert_by_op_id.get(operation.op_id)
+        if conflict_group is not None:
+            candidate = _whole_section_insert_target_key(operation, title=title)
+            section = candidate.section if candidate is not None else ""
+            conflict_ids = tuple(op.op_id for op in conflict_group)
+            payload_witnesses = tuple(
+                {
+                    "op_id": op.op_id,
+                    "statute_id": op.source.statute_id if op.source else "",
+                    "payload_preview": (
+                        op.payload.text[:400] if op.payload is not None else ""
+                    ),
+                }
+                for op in conflict_group
+            )
+            refusals.append(
+                USDryRunRefusal(
+                    op_id=operation.op_id,
+                    rule_id=US_DRY_RUN_REFUSED_CONFLICTING_WHOLE_SECTION_INSERTS_RULE_ID,
+                    message=(
+                        f"whole-section INSERT candidates for section {section!r} "
+                        "carry incompatible payloads; no source precedence rule "
+                        "proves a winner, so this candidate is refused rather than "
+                        "concatenated or selected by sequence order"
+                    ),
+                    target_address=str(operation.target),
+                    detail={
+                        "section": section,
+                        "conflicting_op_ids": conflict_ids,
+                        "payload_witnesses": payload_witnesses,
+                        "resolution": "same_target_payload_precedence_unproven",
+                    },
+                )
+            )
             continue
 
         key = _section_key_from_address(operation.target)
@@ -4128,7 +8150,9 @@ def build_us_dry_run(
                     )
                     continue
                 container_fanout_ops.append(operation)
+                container_fanout_witnesses[operation.op_id] = fanout
                 for fan_section in fanout.sections:
+                    container_fanout_matched_op_ids.add(operation.op_id)
                     fanned = _dc_replace(
                         operation,
                         op_id=f"{operation.op_id}@s{fan_section}",
@@ -4174,16 +8198,24 @@ def build_us_dry_run(
             if section_number in before_section_by_number:
                 continue
             payload_text = op.payload.text
-            # Apply the same catchline-stripping projection the materializer uses so
-            # the synthetic section's text matches the running text after the insert.
-            candidate = payload_text
-            if candidate and candidate[0] in "\"“":
-                after_quote = candidate[1:].lstrip()
-                if _payload_section_number(after_quote) == section_number:
-                    candidate = after_quote
-            stripped = strip_replacement_section_catchline(candidate, section_number)
-            if stripped is not None:
-                candidate = stripped
+            # Apply the same source-owned body projection the materializer uses so
+            # the synthetic section's text matches the running text after the
+            # insert. Fall back to the legacy catchline/quote projection when the
+            # payload has no typed structured child.
+            structured_body = _structured_section_payload_body(
+                op.payload, section_number
+            )
+            if structured_body is not None:
+                candidate = structured_body
+            else:
+                candidate = payload_text
+                if candidate and candidate[0] in "\"“":
+                    after_quote = candidate[1:].lstrip()
+                    if _payload_section_number(after_quote) == section_number:
+                        candidate = after_quote
+                stripped = strip_replacement_section_catchline(candidate, section_number)
+                if stripped is not None:
+                    candidate = stripped
             # Drop the leading nested-quote marker so structural markers like ``(1)``
             # are recognized by paragraph splitting (the quote is not whitespace and
             # would otherwise hide the first ``(token)`` boundary).
@@ -4233,6 +8265,7 @@ def build_us_dry_run(
                 continue
             if not _token_in_text(source_section.statutory_text, match_text):
                 continue
+            container_fanout_matched_op_ids.add(operation.op_id)
             fanned = _dc_replace(
                 operation,
                 op_id=f"{operation.op_id}@s{section}",
@@ -4244,6 +8277,35 @@ def build_us_dry_run(
                 ),
             )
             section_ops.setdefault(section, []).append(fanned)
+
+    # An owned container fan-out may have no before-edition match because its
+    # anchor appears only in a later same-window INSERT (handled above) or
+    # nowhere in the window.  After the inserted-section pass has had its chance,
+    # retain the latter as a typed refusal instead of silently dropping it.
+    for operation in container_fanout_ops:
+        if operation.op_id in container_fanout_matched_op_ids:
+            continue
+        fanout = container_fanout_witnesses[operation.op_id]
+        patch = operation.text_patch
+        match_text = patch.selector.match_text if patch is not None else ""
+        refusals.append(
+            USDryRunRefusal(
+                op_id=operation.op_id,
+                rule_id=US_DRY_RUN_REFUSED_EACH_PLACE_NO_APPLICABLE_SECTION_RULE_ID,
+                message=(
+                    "container-scope each-place strike has no applicable "
+                    "before-edition or same-window inserted section carrying its "
+                    "quoted anchor; refusing rather than dropping the operation"
+                ),
+                target_address=str(operation.target),
+                detail={
+                    "match_text": match_text,
+                    "considered_sections": list(fanout.considered_sections),
+                    "exempted_sections": list(fanout.exempted_sections),
+                    "resolution": "no_applicable_container_section",
+                },
+            )
+        )
 
     # Phase 1b: Refuse ops on sections still absent from the before edition and not
     # created by a window-level INSERT.
@@ -4274,6 +8336,11 @@ def build_us_dry_run(
         before_section = before_section_by_number.get(section)
         oracle_text = after_text_by_section.get(section, "")
         oracle_changed_here = _norm(before_text) != _norm(oracle_text)
+        oracle_editorial_finding = _probable_intent_oracle_finding(
+            section_key=section_key,
+            after_section=after_section_by_number.get(section),
+            operations=operations,
+        )
 
         running = before_text
         op_ids: list[str] = []
@@ -4299,18 +8366,46 @@ def build_us_dry_run(
         # any residual left by an incidental conforming each-place strike on the (now
         # vestigial) before-body is NOT a wrong materialization.
         refused_structural_repeal = False
+        # A refused text target whose exact source anchor is absent from the initial
+        # before edition is a source-footing witness.  Keep it separate from
+        # ``partial_composition_gap``: a refusal does not return the empty
+        # node-not-located signal, so a later landed sibling can otherwise make the
+        # final mismatch look like a plain replay bug.  We only set this for anchors
+        # absent from the *initial* before text; an anchor consumed by an earlier
+        # sibling remains a replay/order residual.
+        refused_text_target = False
         # Tracks the CURRENT text of each sub-section node a prior op in this
         # section's composition rewrote, so several ops against the SAME node (a
         # multi-patch instruction, or two SAME-anchor patches on different
         # occurrences) act on the running node text, each consuming its own
         # occurrence in source order. See _running_node_text / _materialize_one.
         node_overrides: NodeOverrides = {}
+        pending_rekeys: list[_PendingNodeRekey] = []
         # Seed from the before-edition split for accurate first-op addresses; new
         # windows use the synthetic section created by a window-level INSERT.
         if before_section is not None:
             for node in split_statutory_subsections(before_section)[0]:
                 node_overrides[_subsection_segments(node.address)] = node.text
         for operation_index, operation in enumerate(operations):
+            section_rekey_plan = section_rekey_by_op_id.get(operation.op_id)
+            if section_rekey_plan is not None:
+                # A section-level RENUMBER is structural, but this exact
+                # vacated-destination plan has already moved its source body to
+                # the destination base above.  Account for the operation in the
+                # source section's row and emit the typed crosswalk; do not send
+                # it through the generic section-text refusal path.
+                op_ids.append(operation.op_id)
+                actions.append(operation.action.value)
+                migration_observations.append(
+                    USDryRunMigrationObservation(
+                        op_id=operation.op_id,
+                        from_address=str(operation.target),
+                        to_address=str(operation.destination),
+                        state="materialized",
+                        rule_id=US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID,
+                    )
+                )
+                continue
             outcome = _materialize_one(
                 operation,
                 running,
@@ -4318,15 +8413,29 @@ def build_us_dry_run(
                 node_overrides=node_overrides,
                 recoveries=target_recoveries,
                 text_anchor_recoveries=text_anchor_recoveries,
+                idempotent_text_insertions=idempotent_text_insertions,
+                insert_after_tail_observations=insert_after_tail_observations,
+                structural_projections=structural_projections,
+                pending_rekeys=pending_rekeys,
+                migration_observations=migration_observations,
                 rekey_destination=_renumber_destination_used_later(
                     operation,
                     operations[operation_index + 1 :],
                     before_section,
+                    operations[:operation_index],
                 ),
             )
             if isinstance(outcome, USDryRunRefusal):
                 refusals.append(outcome)
                 composed_refused = True
+                if outcome.rule_id == US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID:
+                    patch = operation.text_patch
+                    refused_text_target = refused_text_target or bool(
+                        patch is not None
+                        and not _token_in_text(
+                            before_text, patch.selector.match_text
+                        )
+                    )
                 if (
                     operation.action is StructuralAction.REPEAL
                     and outcome.rule_id
@@ -4431,11 +8540,97 @@ def build_us_dry_run(
                     oracle_changed=oracle_changed_here,
                 )
             )
+        elif (
+            len(after_text_candidates_by_section.get(section, ())) > 1
+            and _matches_duplicate_oracle_candidate(
+                materialized,
+                after_text_candidates_by_section[section],
+            )
+        ):
+            # The after-edition carries more than one body under this label.  A
+            # source-faithful materialization matches one retained candidate (or
+            # its already-owned editorial projection), but no deterministic rule
+            # proves which duplicate is the legal oracle node.  Preserve the
+            # ambiguity and classify the residual on the oracle/source surface;
+            # never select a candidate by dict/list order or rewrite our text.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _heading_projection_matches(
+            materialized,
+            oracle_text,
+            tuple(
+                projection
+                for projection in heading_projections
+                if projection.section_key == section_key
+            ),
+        ):
+            # A typed heading-only source finding explains the exact remaining
+            # delta. The body-text waist intentionally held that operation out;
+            # classify the capability gap as missing_source and preserve every
+            # source-faithful body edit rather than inventing a heading mutation.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_HEADING_NOT_SECTION_REPRESENTABLE_RULE_ID,
+                    disposition=DISPOSITION_MISSING_SOURCE,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif oracle_editorial_finding is not None:
+            # A probable-intent note is an oracle-side explanation only when no
+            # exact typed heading projection already accounts for the remaining
+            # delta.  Keep the narrower source-owned capability gap authoritative
+            # over the broader editorial note; do not let a note hide a held-out
+            # heading operation.
+            oracle_editorial_findings.append(oracle_editorial_finding)
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
         elif _norm_editorial(materialized) == _norm_editorial(oracle_text):
             # The residual vanishes once the OLRC quote-stripping/spacing editorial
             # projection is applied: our materialization is faithful to the enacted
             # instruction; the gap is on the oracle's editorial side. Disposition
-            # oracle_suspect (generalized F1). We do NOT repair our text to match.
+            # oracle_suspect (generalized F1). Typed heading projections are tested
+            # first, so this broad class cannot hide a known capability gap. We do
+            # NOT repair our text to match.
             rows.append(
                 USDryRunSectionRow(
                     op_id=row_op_id,
@@ -4453,11 +8648,22 @@ def build_us_dry_run(
                     oracle_changed=oracle_changed_here,
                 )
             )
-        elif _has_source_truncated_clause_payload(materialized, oracle_text):
-            # The source XML supplied a truncated structural redesignation payload
-            # (e.g., a clause introduced as "(i) any member"); our materialization
-            # faithfully reproduces that source, while the oracle shows the completed
-            # clause body.  The gap is on the source/oracle surface, not the lowering.
+        elif _has_source_truncated_section_insert_payload(
+            before_text=before_text,
+            materialized=materialized,
+            oracle=oracle_text,
+            operations=operations,
+        ) or _has_source_truncated_headingless_subsection_payload(
+            materialized=materialized,
+            oracle=oracle_text,
+            operations=operations,
+        ) or _has_source_truncated_clause_payload(materialized, oracle_text):
+            # The source XML supplied either a catchline-only whole-section INSERT,
+            # a headingless subsection replacement, or a truncated structural
+            # clause (e.g. "(i) any member"); our materialization faithfully
+            # reproduces that source, while the oracle shows the completed body.
+            # The gap is on the source/oracle surface, not the lowering, and no
+            # body is synthesized here.
             rows.append(
                 USDryRunSectionRow(
                     op_id=row_op_id,
@@ -4520,6 +8726,256 @@ def build_us_dry_run(
                     section_key=section_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_TITLE_SCOPE_STRIKE_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_act_section_insert_catchline_rekey(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+            mappings=act_section_reference_mappings,
+        ):
+            # The typed inserted subsection owns both the catchline and the
+            # Act-relative reference.  OLRC's body projection drops the former
+            # and rekeys the latter; preserve the enacted payload and classify
+            # only this complete, source-witnessed comparison projection.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=(
+                        US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_INSERT_CATCHLINE_REKEY_RULE_ID
+                    ),
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_act_section_reference_rekey(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+            mappings=act_section_reference_mappings,
+        ):
+            # The amendatory lowerer carried an Act-relative section mapping from
+            # its source chapeau.  The OLRC projected that mapped label into this
+            # section's cross-reference; keep the enacted payload untouched and
+            # classify only the complete comparison projection.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_cross_reference_rekey(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            pairs=cross_reference_rekeys,
+        ) or _has_oracle_usc_reference_rekey(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            pairs=usc_reference_rekeys,
+        ):
+            # An active source operation explicitly witnesses a cross-reference
+            # mapping, but this section itself retains the old reference while
+            # the OLRC after-edition applies the mapping editorially.  Keep our
+            # source-faithful materialization and classify the projection only.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_citation_suffix_cleanup(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+        ):
+            # The source payload introduced a complete prose-form citation, but
+            # OLRC dropped only its courtesy ``United States Code`` suffix. Keep
+            # the enacted citation in materialization and classify the exact
+            # oracle projection; no source text is rewritten here.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_subsection_heading_projection(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+        ):
+            # The typed subsection payload owns its ``(a) Heading.—`` prefix,
+            # but the section-text oracle begins at the first typed paragraph.
+            # Preserve the source-faithful heading and classify only this exact
+            # oracle projection.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_retained_source_text_patch(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+        ):
+            # The source-backed, unique text patch landed in the materialization
+            # while the oracle retained the exact before text.  This is an
+            # oracle-retention finding, never a repair-to-oracle mutation.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_punctuation_after_source_patch(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+        ):
+            # The source-backed replacement landed faithfully, but OLRC removed
+            # one comma immediately after its replacement boundary.  Preserve
+            # the enacted punctuation and classify only the oracle projection.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_boundary_space_after_source_patch(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+        ):
+            # A source-backed replacement crossed a word boundary without a
+            # leading space; the OLRC after-edition restores one courtesy space.
+            # Preserve the enacted materialization and classify only this exact
+            # oracle-side projection.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_BOUNDARY_SPACE_AFTER_SOURCE_PATCH_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_enacted_date_expansion_after_source_patch(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+        ):
+            # The typed source patch names an enacted-date phrase; the OLRC
+            # after-edition resolves it to the exact source enactment date.
+            # Preserve the enacted phrase and classify only this oracle-side
+            # projection.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_ENACTED_DATE_EXPANSION_AFTER_SOURCE_PATCH_RULE_ID,
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,
@@ -4631,6 +9087,17 @@ def build_us_dry_run(
                         US_DRY_RUN_RESIDUAL_PARTIAL_COMPOSITION_MID_CHAIN_GAP_RULE_ID
                     )
                 disposition = DISPOSITION_MISSING_SOURCE
+            elif refused_text_target and oracle_changed_here:
+                # A text/RENUMBER target was explicitly refused because the
+                # before/running edition did not expose the source-named node or
+                # anchor, while at least one sibling operation still composed.  The
+                # refusal remains visible above; the surviving source-faithful text
+                # is preserved, but a changed-oracle mismatch cannot be charged as a
+                # replay bug when the section contains this unresolved source lane.
+                # Keep the rule narrower than the generic mid-chain gap so the
+                # comparison ledger records the exact capability frontier.
+                rule_id = US_DRY_RUN_RESIDUAL_TEXT_TARGET_NODE_ABSENT_RULE_ID
+                disposition = DISPOSITION_MISSING_SOURCE
             else:
                 rule_id = US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
                 disposition = DISPOSITION_LAWVM_WRONG
@@ -4652,13 +9119,87 @@ def build_us_dry_run(
                 )
             )
 
+    # A vacated section destination has no ordinary operation queue of its own:
+    # the source RENUMBER is routed under the old label, while the old body is
+    # carried here by the typed migration plan.  Publish one destination row so
+    # the moved state is accounted for and the changed-section boundary does not
+    # hide the rekey behind the source INSERT.
+    for plan in section_rekey_plans:
+        destination_key = f"{title}:{plan.destination_section}"
+        if destination_key in claimed_sections:
+            # The recognizer currently excludes competing destination targets;
+            # retain a defensive ambiguity guard if that contract changes.
+            continue
+        destination_oracle = after_text_by_section.get(plan.destination_section, "")
+        destination_before = original_before_text_by_section.get(
+            plan.destination_section, ""
+        )
+        destination_materialized = plan.source_text
+        destination_changed = _norm(destination_before) != _norm(destination_oracle)
+        destination_op_id = f"{plan.operation.op_id}@destination"
+        if _norm(destination_materialized) == _norm(destination_oracle):
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=destination_op_id,
+                    action=plan.operation.action.value,
+                    target_address=str(plan.operation.destination),
+                    section_key=destination_key,
+                    row_status=USDryRunRowStatus.AGREE,
+                    rule_id=US_DRY_RUN_SECTION_AGREES_RULE_ID,
+                    before_text=destination_before,
+                    materialized_text=destination_materialized,
+                    oracle_text=destination_oracle,
+                    oracle_changed=destination_changed,
+                )
+            )
+        elif _norm_editorial(destination_materialized) == _norm_editorial(
+            destination_oracle
+        ):
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=destination_op_id,
+                    action=plan.operation.action.value,
+                    target_address=str(plan.operation.destination),
+                    section_key=destination_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    before_text=destination_before,
+                    materialized_text=destination_materialized,
+                    oracle_text=destination_oracle,
+                    oracle_changed=destination_changed,
+                )
+            )
+        else:
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=destination_op_id,
+                    action=plan.operation.action.value,
+                    target_address=str(plan.operation.destination),
+                    section_key=destination_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+                    disposition=DISPOSITION_LAWVM_WRONG,
+                    before_text=destination_before,
+                    materialized_text=destination_materialized,
+                    oracle_text=destination_oracle,
+                    oracle_changed=destination_changed,
+                )
+            )
+        claimed_sections.add(destination_key)
+
     claimed_tuple = tuple(sorted(claimed_sections, key=_section_sort_key))
 
-    # F2: for each oracle-changed section the kernel did NOT claim (it would be a
-    # missing_source gap), consult the temporal/sunset detector before settling on
-    # missing_source. A proven reversion reclassifies to sunset_reversion with a
-    # temporal witness; an ambiguous temporal note becomes a typed finding (still
-    # missing_source). The detector never repairs to the oracle.
+    # F2: consult the temporal/sunset detector before settling on a residual. A
+    # proven reversion reclassifies an unclaimed change from missing_source, and
+    # the narrow claimed lane reclassifies only an operation whose whole target
+    # subtree has expired from the after-edition. An ambiguous temporal note stays
+    # a typed finding; the detector never repairs to the oracle.
+    claimed_rows = {row.section_key: row for row in rows}
+    claimed_operations = {
+        f"{title}:{section}": tuple(operations)
+        for section, operations in section_ops.items()
+    }
     sunset_reversions, sunset_findings = _detect_sunsets(
         title=title,
         before_year=before_year,
@@ -4668,7 +9209,25 @@ def build_us_dry_run(
         prior_docs=prior_docs,
         oracle_changed=oracle_changed,
         claimed=set(claimed_tuple),
+        claimed_rows=claimed_rows,
+        claimed_operations=claimed_operations,
     )
+
+    # A claimed sunset row still carries its source operation and materialized
+    # text as evidence, but its residual family is temporal rather than a replay
+    # defect.  Keep the row itself typed so every projection sees the same
+    # disposition; the sunset witness remains on the report carrier.
+    sunset_keys = {f"{title}:{classification.section}" for classification in sunset_reversions}
+    for index, row in enumerate(rows):
+        if row.section_key not in sunset_keys:
+            continue
+        if row.row_status is not USDryRunRowStatus.RESIDUAL:
+            continue
+        rows[index] = _dc_replace(
+            row,
+            rule_id=US_SUNSET_REVERSION_RULE_ID,
+            disposition=DISPOSITION_SUNSET_REVERSION,
+        )
 
     boundary = _build_boundary_proof(
         title=title,
@@ -4686,10 +9245,19 @@ def build_us_dry_run(
         oracle_changed_sections=oracle_changed,
         claimed_sections=claimed_tuple,
         boundary_proof=boundary,
+        lowering_findings=tuple(lowering_findings),
+        act_section_reference_mappings=tuple(act_section_reference_mappings),
         sunset_reversions=sunset_reversions,
         sunset_findings=sunset_findings,
         target_recoveries=tuple(target_recoveries),
+        migration_observations=tuple(migration_observations),
         text_anchor_recoveries=tuple(text_anchor_recoveries),
+        idempotent_text_insertions=tuple(idempotent_text_insertions),
+        insert_after_tail_observations=tuple(insert_after_tail_observations),
+        structural_projections=tuple(structural_projections),
+        heading_projections=tuple(heading_projections),
+        oracle_editorial_findings=tuple(oracle_editorial_findings),
+        duplicate_section_witnesses=duplicate_section_witnesses,
         same_moment_findings=same_moment_findings,
         lowering_deferred_sections=tuple(
             sorted(f"{title}:{s}" for s in lowering_deferred_sections)
@@ -4710,20 +9278,51 @@ def _detect_sunsets(
     prior_docs: Mapping[str, UscSourceDocument],
     oracle_changed: tuple[str, ...],
     claimed: set[str],
+    claimed_rows: Mapping[str, USDryRunSectionRow] | None = None,
+    claimed_operations: Mapping[str, Sequence[LegalOperation]] | None = None,
 ) -> tuple[tuple[SunsetClassification, ...], tuple[SunsetFinding, ...]]:
-    """Run the sunset detector over the unclaimed oracle-changed sections."""
-    before_text_by_section = {s.section: s.statutory_text for s in before_doc.sections}
-    after_by_section = {s.section: s for s in after_doc.sections}
+    """Run the sunset detector over oracle-changed sections.
+
+    The ordinary lane considers only unclaimed sections: a claimed residual is
+    normally a replay/lowering result, not a temporal reversion.  A narrow
+    claimed lane is admitted when every operation targets a structural node that
+    is absent from the after-edition tree and the row is already a residual.  That
+    is the source-owned shape of a temporary overlay whose final text has expired;
+    an ordinary text patch targeting a live node remains billable.
+    """
+    before_candidates = _section_text_candidates(before_doc)
+    after_candidates = _section_text_candidates(after_doc)
 
     reversions: list[SunsetClassification] = []
     findings: list[SunsetFinding] = []
     for section_key in oracle_changed:
-        if section_key in claimed:
-            continue
         _t, _, section = section_key.partition(":")
-        after_section = after_by_section.get(section)
+        if section_key in claimed:
+            row = (claimed_rows or {}).get(section_key)
+            operations = (claimed_operations or {}).get(section_key, ())
+            after_section = after_doc.section_by_number(section)
+            if (
+                row is None
+                or row.row_status is not USDryRunRowStatus.RESIDUAL
+                or after_section is None
+                or not _claimed_sunset_targets_are_absent(
+                    operations,
+                    after_section=after_section,
+                )
+            ):
+                continue
+        before_texts = before_candidates.get(section, ())
+        after_texts = after_candidates.get(section, ())
+        # Sunset classification needs one before/after body as its temporal
+        # witness.  Duplicate labels are source-shape ambiguity, not a license to
+        # pick a body by dict order; leave that section on the ordinary residual
+        # surface where the duplicate witness remains visible.
+        if len(before_texts) != 1 or len(after_texts) != 1:
+            # The section is absent or structurally ambiguous: not a proven text
+            # reversion.
+            continue
+        after_section = after_doc.section_by_number(section)
         if after_section is None:
-            # The section vanished from the after edition: not a text reversion.
             continue
         prior_texts: dict[str, str] = {}
         for year, doc in prior_docs.items():
@@ -4735,8 +9334,8 @@ def _detect_sunsets(
             section=section,
             before_year=before_year,
             after_year=after_year,
-            before_text=before_text_by_section.get(section, ""),
-            after_text=after_section.statutory_text,
+            before_text=before_texts[0],
+            after_text=after_texts[0],
             after_section=after_section,
             prior_edition_texts=prior_texts,
         )
@@ -4745,6 +9344,35 @@ def _detect_sunsets(
         elif result.finding is not None:
             findings.append(result.finding)
     return tuple(reversions), tuple(findings)
+
+
+def _claimed_sunset_targets_are_absent(
+    operations: Sequence[LegalOperation],
+    *,
+    after_section: UscSection,
+) -> bool:
+    """Prove that a claimed row only touched an expired structural overlay.
+
+    This is deliberately stricter than comparing text: every operation must name
+    a sub-section path, and no exact path may survive in the after-edition source
+    tree.  A section-level operation, a live target, or an empty operation list
+    therefore cannot acquire sunset classification from an oracle resemblance.
+    """
+    if not operations:
+        return False
+    after_nodes, _findings = split_statutory_subsections(after_section)
+    live_paths = tuple(
+        _normalized_subsection_segments(_subsection_segments(node.address))
+        for node in after_nodes
+    )
+    for operation in operations:
+        target_segments = _subsection_segments(operation.target)
+        if not target_segments:
+            return False
+        normalized_target = _normalized_subsection_segments(target_segments)
+        if any(path == normalized_target for path in live_paths):
+            return False
+    return True
 
 
 def _build_boundary_proof(
@@ -4827,6 +9455,55 @@ class USDryRunWindowError(ValueError):
         self.rule_id = rule_id
 
 
+_PUBLIC_LAW_ID_RE = re.compile(r"^PL\s+(?P<congress>\d+)-(?P<number>\d+)$")
+
+
+def _archive_cross_act_effective_dates(
+    archive: UsArchiveReader,
+    plaw_blobs: Mapping[str, bytes],
+) -> dict[tuple[str, str], str]:
+    """Resolve explicit cross-Act commencement witnesses from the archive.
+
+    The amendatory parser returns a typed Public Law/title dependency. This
+    adapter supplies replay with a date only when the cited Public Law is
+    present and its named title contains one unambiguous title-level effective
+    date. Missing or conflicting witnesses stay unresolved, so the ordinary
+    pending-condition refusal remains visible to the dry-run report.
+    """
+    resolved: dict[tuple[str, str], str] = {}
+    ambiguous: set[tuple[str, str]] = set()
+    cited_blobs: dict[str, bytes | None] = {}
+    for blob in plaw_blobs.values():
+        for statute_id, title_token in extract_cross_act_effective_date_references(blob):
+            key = (statute_id, title_token)
+            if key in ambiguous:
+                continue
+            match = _PUBLIC_LAW_ID_RE.fullmatch(statute_id)
+            if match is None:
+                continue
+            if statute_id not in cited_blobs:
+                cited_blobs[statute_id] = read_plaw_locator(
+                    archive,
+                    plaw_locator(int(match.group("congress")), int(match.group("number"))),
+                )
+            cited_blob = cited_blobs[statute_id]
+            if cited_blob is None:
+                continue
+            effective = extract_public_law_title_effective_date(
+                cited_blob,
+                title_token=title_token,
+            )
+            if not effective:
+                continue
+            prior = resolved.get(key)
+            if prior is not None and prior != effective:
+                ambiguous.add(key)
+                resolved.pop(key, None)
+            elif key not in ambiguous:
+                resolved[key] = effective
+    return resolved
+
+
 def build_us_dry_run_from_archive(
     archive: UsArchiveReader,
     *,
@@ -4887,6 +9564,10 @@ def build_us_dry_run_from_archive(
     # window cutoff (see the ``after_laws_enacted_through`` note in
     # :func:`build_us_dry_run`); absence falls back to the December-31 heuristic.
     currency = extract_usc_edition_currency(after)
+    cross_act_effective_dates = _archive_cross_act_effective_dates(
+        archive,
+        plaw_blobs,
+    )
 
     return build_us_dry_run(
         before_htm=before,
@@ -4899,4 +9580,5 @@ def build_us_dry_run_from_archive(
         prior_edition_htms=prior_edition_htms,
         classification_index=classification_index,
         after_laws_enacted_through=currency.get("laws_enacted_through", ""),
+        cross_act_effective_dates=cross_act_effective_dates,
     )

@@ -32,6 +32,9 @@ if TYPE_CHECKING:
     from lawvm.finland.ops import FailedOp, ResolvedOp
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.source_group_binding import FiSourceGroupBinding
+    from lawvm.finland.promotion_apply_occurrence import (
+        FiPromotionApplyOccurrence,
+    )
 
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -108,6 +111,9 @@ class ReplayXmlSinks:
     source_witness_projections_out: Optional[
         list["FiSourceWitnessProjection"]
     ] = None
+    promotion_apply_occurrences_out: Optional[
+        list["FiPromotionApplyOccurrence"]
+    ] = None
     pilot_timeline_pit_inclusions_out: Optional[
         list["FiPilotReplayEntrypointInclusionResult"]
     ] = None
@@ -156,6 +162,9 @@ class ResolvedReplayXmlCall:
     ]
     source_witness_projections_out: Optional[
         list["FiSourceWitnessProjection"]
+    ]
+    promotion_apply_occurrences_out: Optional[
+        list["FiPromotionApplyOccurrence"]
     ]
     pilot_timeline_pit_inclusions_out: Optional[
         list["FiPilotReplayEntrypointInclusionResult"]
@@ -222,6 +231,7 @@ def _call_replay_xml_unsuppressed(
         or sinks.canonical_op_stages_out is not None
         or sinks.source_group_binding_results_out is not None
         or sinks.source_witness_projections_out is not None
+        or sinks.promotion_apply_occurrences_out is not None
     ):
         raise TypeError(
             "canonical replay evidence requires the typed replay_xml boundary; "
@@ -320,6 +330,7 @@ def resolve_replay_xml_request(
             sinks.source_group_binding_results_out
         ),
         source_witness_projections_out=sinks.source_witness_projections_out,
+        promotion_apply_occurrences_out=sinks.promotion_apply_occurrences_out,
         pilot_timeline_pit_inclusions_out=(
             sinks.pilot_timeline_pit_inclusions_out
         ),

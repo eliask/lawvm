@@ -7,6 +7,7 @@ import json
 import tarfile
 from typing import cast
 
+from lxml import etree
 import pytest
 
 
@@ -23,6 +24,8 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKin
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.norway.grafter import (
     _normalize_no_chapter_scoped_section_lead,
+    NO_FALLBACK_PAYLOAD_UNMAPPED_TARGET_KIND,
+    _fallback_payload,
     _no_unstructured_lead_looks_operative,
     _split_no_sentences,
     apply_no_heading_groups,
@@ -50,6 +53,36 @@ def _action_value(action: object) -> object:
     if isinstance(action, StructuralAction):
         return action.value
     return action
+
+
+def test_no_fallback_payload_emits_typed_target_kind() -> None:
+    change = etree.fromstring(
+        '<change><article class="legalP">Nytt ledd.</article></change>'
+    )
+
+    payload = _fallback_payload(
+        change,
+        StructuralAction.REPLACE,
+        LegalAddress(path=(("subsection", "2"),)),
+    )
+
+    assert payload is not None
+    assert payload.kind is IRNodeKind.SUBSECTION
+    assert payload.label == "2"
+    assert payload.text == "Nytt ledd."
+
+
+def test_no_fallback_payload_rejects_unmapped_target_kind() -> None:
+    change = etree.fromstring(
+        '<change><article class="legalP">Nytt ledd.</article></change>'
+    )
+
+    with pytest.raises(ValueError, match=NO_FALLBACK_PAYLOAD_UNMAPPED_TARGET_KIND):
+        _fallback_payload(
+            change,
+            StructuralAction.REPLACE,
+            LegalAddress(path=(("frontend_only_kind", "2"),)),
+        )
 
 
 _STATUTE_XML = """<?xml version="1.0" encoding="utf-8"?>

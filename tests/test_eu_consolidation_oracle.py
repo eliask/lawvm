@@ -26,14 +26,13 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import cast
 
 import pytest
 
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 
-_ANNEX_KIND = cast(IRNodeKind, "annex")  # grafter vocabulary (see grafter.py)
+_ANNEX_KIND = IRNodeKind.ANNEX
 from lawvm.eu.eu_consolidation_oracle import (
     ConsolidationAcquisitionFailure,
     build_consolidation_oracle,

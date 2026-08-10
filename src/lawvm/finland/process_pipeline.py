@@ -110,6 +110,7 @@ from lawvm.finland.pilot_validation_traversal import validation_traversal_bounda
 from lawvm.finland.payload_realization_audit import payload_realization_findings
 from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
+from lawvm.finland.replay_cache_scope import fi_amendment_cache_scope
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.source_group_binding import (
     FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID,
@@ -355,9 +356,10 @@ def process_muutoslaki(
 ) -> PhaseResult[ReplayState]:
     """Process one amendment through the typed amendment-processing boundary."""
 
-    return process_muutoslaki_resolved(
-        resolve_process_amendment_call(request, sinks)
-    )
+    with fi_amendment_cache_scope():
+        return process_muutoslaki_resolved(
+            resolve_process_amendment_call(request, sinks)
+        )
 
 
 # Pilot proof carriers are immutable and may be visited repeatedly by the
@@ -422,6 +424,9 @@ def process_muutoslaki_resolved(
     )
     pilot_main_fold_publications_out = (
         process_call.pilot_main_fold_publications_out
+    )
+    promotion_apply_occurrences_out = (
+        process_call.promotion_apply_occurrences_out
     )
     pilot_repeated_shadows_out: (
         list[FiPilotDryRunTransitionVerificationResult] | None
@@ -1819,6 +1824,9 @@ def process_muutoslaki_resolved(
                 pilot_main_fold_publications_out=(
                     pilot_main_fold_publications
                 ),
+                promotion_apply_occurrences_out=(
+                    promotion_apply_occurrences_out
+                ),
             ),
         )
         if pilot_main_fold_publications is not None:
@@ -2188,6 +2196,7 @@ def process_muutoslaki_resolved(
                 strict_profile=strict_profile,
                 replay_history_ops=lo_ops_out,
                 replay_history_temporal_events=process_call.temporal_events_out,
+                source_anchor=amendment_tree_metadata.source_anchor,
             ).run(),
             process_findings=process_findings,
             parent_id=parent_id,

@@ -35,21 +35,35 @@ from lawvm.core.ctsf import (
     CTSFResidual,
     collect_elisions,
     ctsf_normalize_wording,
-    ctsf_normalize_event_text,
     to_ctsf,
 )
 from lawvm.core.agreement_residual import AgreementResidualFamily
 from lawvm.core.ctsf_residual_report import CTSFResidualReport, residual_set_report
 from lawvm.core.ctsf_state_index import StateIndex, StateIndexResidual
-from lawvm.core.ir import LegalOperation
-from lawvm.core.provenance import MigrationEvent
+from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.core.provenance import MigrationEvent, SourceAnchor
 from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.semantic_event_account import (
+    SemanticEventAccount,
+    account_semantic_event,
+)
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.table_model import TableBody, TableRow
 from lawvm.core.timeline_results import TombstoneRecord
+from lawvm.core.timeline_selection import VersionSelectionAmbiguityError
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.oracle_comparison import strip_promulgation_closure_tail
 from lawvm.finland.process_acquisition import FiSourceWitnessProjection
+from lawvm.finland.ops import LawLevelTextPatchApplyObservation
+from lawvm.finland.no_write_observation import (
+    FI_NORMAL_NO_WRITE_OBSERVATION_KIND,
+    FiNormalNoWriteObservation,
+)
+from lawvm.finland.promotion_apply_occurrence import (
+    FiPromotionApplyOccurrence,
+    FiPromotionApplyTerminalStatus,
+)
 from lawvm.replay_adjudication import (
     OracleCommensurability,
     OracleCommensurabilityStatus,
@@ -69,11 +83,29 @@ FI_SOURCE_FOOTING_GAP_RULE_ID = "fi.fi.source_footing_gap.v1"
 FI_SOURCE_FURNITURE_RULE_ID = "fi.source_furniture.promulgation_closure.v1"
 FI_TABLE_PROJECTION_RULE_ID = "fi.table_projection.comparison.v1"
 FI_TABLE_ANCHOR_INTRO_ELISION_RULE_ID = "fi.table_projection.anchor_intro_elision.v1"
+FI_TABLE_SELECTOR_RULE_ID = "fi.fi.table_selector.v1"
+FI_TABLE_ROW_CELL_MATCH_RULE_ID = "fi.fi.table_row_cell_match.v1"
+FI_TABLE_ROW_CELL_RESIDUAL_RULE_ID = "fi.fi.table_row_cell_residual.v1"
 FI_EVENT_CTSF_EQUALITY_RULE_ID = "fi.fi.event_ctsf_equality.v1"
 FI_TEMPORAL_CHECKPOINT_RULE_ID = "fi.fi.temporal_checkpoint_noncommensurate.v1"
 FI_REPEAL_TOMBSTONE_RULE_ID = "fi.fi.repeal_tombstone_account.v1"
 FI_EXACT_TEXT_PATCH_RULE_ID = "fi.fi.exact_text_patch_account.v1"
 FI_PARAMETER_UPDATE_RULE_ID = "fi.fi.parameter_update_account.v1"
+FI_PARAMETER_SOURCE_JOIN_RULE_ID = "fi.fi.parameter_source_join.v1"
+FI_FIRST_DIVERGENT_TRANSITION_RULE_ID = "fi.fi.first_divergent_transition.v1"
+FI_FIRST_TRANSITION_CAPTURE_RULE_ID = "fi.fi.first_divergent_transition_capture.v1"
+FI_IDEMPOTENT_REPEAT_RULE_ID = "fi.fi.idempotent_repeat.v1"
+FI_TEXT_PATCH_MATCH_RULE_ID = "fi.fi.text_patch_match.v1"
+FI_RECEIPT_SOURCE_ANCHOR_JOIN_RULE_ID = "fi.fi.receipt_source_anchor_join.v1"
+FI_SOURCE_TEXT_QUALITY_RULE_ID = "fi.fi.source_text_quality_candidate.v1"
+FI_ALIGNMENT_ORDINAL_RULE_ID = "fi.fi.alignment_ordinal_residual.v1"
+FI_VERSION_SELECTION_RESIDUAL_RULE_ID = "fi.fi.version_selection_precedence_unproved.v1"
+# ``WriteReceipt`` permits the explicit root path ``()`` when an immutable
+# tree replacement is the only observable footprint (for example a relabel
+# whose sibling identity keys are ambiguous).  It is still a typed footprint,
+# not a LegalAddress target.  Keep it visible in the evidence carrier rather
+# than rejecting the whole statute comparison or manufacturing a child path.
+FI_FI_ROOT_FOOTPRINT_RULE_ID = "fi.fi.operation_occurrence.root_footprint.v1"
 
 _NEGATION_SALIENCE_RE = compile_classifier_regex(
     r"\b(?:ei|eikä|ainoastaan|vain|kielletty|kielletään|ilman)\b",
@@ -91,6 +123,25 @@ _MODALITY_SALIENCE_RE = compile_classifier_regex(
     r"\b(?:saa|on oikeus|tulee|on velvollinen|voidaan|on noudatettava)\b",
     flags=re.IGNORECASE,
     classifier_id="fi.fi.salience.modality_prefilter",
+)
+_SOURCE_TEXT_TOKEN_RE = compile_classifier_regex(
+    r"\b[^\W\d_][\w]*\b",
+    classifier_id="fi.fi.source_text_quality.token_prefilter",
+)
+_SOURCE_TEXT_PROTECTED_TOKENS = frozenset(
+    {
+        "ainoastaan",
+        "eikä",
+        "ei",
+        "ilman",
+        "kielletty",
+        "kielletään",
+        "on",
+        "saa",
+        "tulee",
+        "vain",
+        "voidaan",
+    }
 )
 
 
@@ -122,6 +173,8 @@ class FiFiEvidenceReason(StrEnum):
     SOURCE_FURNITURE_CANDIDATE = "source_furniture_candidate"
     TABLE_PROJECTION_CANDIDATE = "table_projection_candidate"
     EVENT_CTSF_EQUAL = "event_ctsf_equal"
+    SOURCE_TEXT_QUALITY_CANDIDATE = "source_text_quality_candidate"
+    TABLE_ROW_CELL_UNPROVED = "table_row_cell_unproved"
     TEMPORAL_CHECKPOINT_NONCOMMENSURATE = "temporal_checkpoint_noncommensurate"
     ALIGNMENT_ORDINAL_UNPROVED = "alignment_ordinal_unproved"
     STRUCTURAL_OCCUPANCY_UNJOINED = "structural_occupancy_unjoined"
@@ -179,6 +232,49 @@ class FiFiStateCoordinate:
 
 
 @dataclass(frozen=True, slots=True)
+class FiFiStatuteResidual:
+    """Typed statute-level residual when comparison cannot start.
+
+    A blocking amendment-selection pathology is not a Python comparison error
+    and must not be flattened into ``FiFiStatuteStatus.ERROR``.  The residual
+    carries the bounded source witness and remains comparison/evidence-plane
+    data; it never supplies a replay operation or authority.
+    """
+
+    rule_id: str
+    family: str
+    phase: str
+    source_statute: str
+    reason: str
+    source_snippet: str = ""
+    blocking: bool = True
+    safe_default: str = "preserve_residual_without_replay_mutation"
+
+    def __post_init__(self) -> None:
+        for field_name in ("rule_id", "family", "phase", "source_statute", "reason"):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"FI-FI statute residual {field_name} is required")
+        if type(self.source_snippet) is not str or len(self.source_snippet) > 400:
+            raise ValueError("FI-FI statute residual source snippet must be bounded text")
+        if type(self.blocking) is not bool:
+            raise TypeError("FI-FI statute residual blocking must be bool")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "family": self.family,
+            "phase": self.phase,
+            "source_statute": self.source_statute,
+            "reason": self.reason,
+            "source_snippet": self.source_snippet,
+            "blocking": self.blocking,
+            "safe_default": self.safe_default,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class FiFiRepealWitness:
     """Evidence-only D5 account for a repeal or editorial repeal notice.
 
@@ -226,6 +322,268 @@ class FiFiRepealWitness:
             "mutation_footprint_status": self.mutation_footprint_status,
             "missing_proofs": list(self.missing_proofs),
             "safe_default": self.safe_default,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiFiIdempotentRepeatProof:
+    """Typed proof that a repeated repeal produced an exact no-write state.
+
+    This carrier is intentionally narrower than a generic no-op claim: both
+    executions must bind the same FI operation occurrence and the immutable
+    state root must remain unchanged.  It is evidence only and cannot turn a
+    repeat into an executable mutation.
+    """
+
+    rule_id: str
+    operation_occurrence_id: str
+    target_path: tuple[tuple[str, str], ...]
+    before_state_root: str
+    after_state_root: str
+    repeat_operation_id: str
+    noop_code: str
+    no_write_observed: bool = True
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_IDEMPOTENT_REPEAT_RULE_ID:
+            raise ValueError("unexpected FI idempotent-repeat proof rule")
+        for field_name in (
+            "operation_occurrence_id",
+            "repeat_operation_id",
+            "noop_code",
+            "before_state_root",
+            "after_state_root",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"idempotent-repeat {field_name} is required")
+        if type(self.target_path) is not tuple or not self.target_path:
+            raise TypeError("idempotent-repeat target_path must be non-empty")
+        if any(
+            type(step) is not tuple
+            or len(step) != 2
+            or type(step[0]) is not str
+            or not step[0]
+            or type(step[1]) is not str
+            for step in self.target_path
+        ):
+            raise TypeError("idempotent-repeat target_path must be typed")
+        if type(self.no_write_observed) is not bool or not self.no_write_observed:
+            raise ValueError("idempotent-repeat proof requires no_write_observed=True")
+        if self.before_state_root != self.after_state_root:
+            raise ValueError("idempotent-repeat proof requires unchanged state root")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "operation_occurrence_id": self.operation_occurrence_id,
+            "target_path": list(self.target_path),
+            "before_state_root": self.before_state_root,
+            "after_state_root": self.after_state_root,
+            "repeat_operation_id": self.repeat_operation_id,
+            "noop_code": self.noop_code,
+            "no_write_observed": self.no_write_observed,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiFiTextPatchMatchProof:
+    """Typed selector cardinality and footprint proof for D6."""
+
+    rule_id: str
+    operation_occurrence_id: str
+    match_count: int
+    expected_match_count: int
+    matched_paths: tuple[tuple[tuple[str, str], ...], ...]
+    preimage_hashes: tuple[tuple[str, str], ...]
+    postimage_hashes: tuple[tuple[str, str], ...]
+    source_anchor_present: bool
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_TEXT_PATCH_MATCH_RULE_ID:
+            raise ValueError("unexpected FI text-patch match proof rule")
+        if type(self.operation_occurrence_id) is not str or not self.operation_occurrence_id:
+            raise ValueError("text-patch match proof operation occurrence is required")
+        for field_name in ("match_count", "expected_match_count"):
+            value = getattr(self, field_name)
+            if type(value) is not int or value < 0:
+                raise ValueError(f"text-patch match proof {field_name} must be non-negative")
+        if type(self.matched_paths) is not tuple or any(
+            type(path) is not tuple
+            or any(
+                type(step) is not tuple
+                or len(step) != 2
+                or type(step[0]) is not str
+                or type(step[1]) is not str
+                for step in path
+            )
+            for path in self.matched_paths
+        ):
+            raise TypeError("text-patch match proof paths must be typed")
+        for field_name in ("preimage_hashes", "postimage_hashes"):
+            values = getattr(self, field_name)
+            if type(values) is not tuple or any(
+                type(pair) is not tuple
+                or len(pair) != 2
+                or type(pair[0]) is not str
+                or type(pair[1]) is not str
+                for pair in values
+            ):
+                raise TypeError(f"text-patch match proof {field_name} must be string pairs")
+        if type(self.source_anchor_present) is not bool:
+            raise TypeError("text-patch match proof source anchor must be bool")
+        if self.match_count != self.expected_match_count:
+            raise ValueError("proved text-patch match proof requires exact cardinality")
+        if not self.matched_paths or not self.preimage_hashes or not self.postimage_hashes:
+            raise ValueError("proved text-patch match proof requires mutation footprint")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "operation_occurrence_id": self.operation_occurrence_id,
+            "match_count": self.match_count,
+            "expected_match_count": self.expected_match_count,
+            "matched_paths": [list(path) for path in self.matched_paths],
+            "preimage_hashes": [list(pair) for pair in self.preimage_hashes],
+            "postimage_hashes": [list(pair) for pair in self.postimage_hashes],
+            "source_anchor_present": self.source_anchor_present,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiFiFirstTransitionWitness:
+    """Proof that one typed transition is the first replay/oracle mismatch."""
+
+    rule_id: str
+    transition_id: str
+    source_statute: str
+    sequence: int
+    operation_occurrence_id: str
+    event_ids: tuple[str, ...]
+    replay_before_state_root: str
+    oracle_before_state_root: str
+    replay_after_state_root: str
+    oracle_after_state_root: str
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_FIRST_DIVERGENT_TRANSITION_RULE_ID:
+            raise ValueError("unexpected FI first-transition proof rule")
+        for field_name in (
+            "transition_id",
+            "source_statute",
+            "operation_occurrence_id",
+            "replay_before_state_root",
+            "oracle_before_state_root",
+            "replay_after_state_root",
+            "oracle_after_state_root",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"first-transition {field_name} is required")
+        if type(self.sequence) is not int or self.sequence < 0:
+            raise ValueError("first-transition sequence must be non-negative")
+        if type(self.event_ids) is not tuple or not self.event_ids or any(
+            type(event_id) is not str or not event_id.strip() for event_id in self.event_ids
+        ):
+            raise ValueError("first-transition proof requires event ids")
+        if self.replay_before_state_root != self.oracle_before_state_root:
+            raise ValueError("first-transition proof requires equal pre-state roots")
+        if self.replay_after_state_root == self.oracle_after_state_root:
+            raise ValueError("first-transition proof requires divergent post-state roots")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "transition_id": self.transition_id,
+            "source_statute": self.source_statute,
+            "sequence": self.sequence,
+            "operation_occurrence_id": self.operation_occurrence_id,
+            "event_ids": list(self.event_ids),
+            "replay_before_state_root": self.replay_before_state_root,
+            "oracle_before_state_root": self.oracle_before_state_root,
+            "replay_after_state_root": self.replay_after_state_root,
+            "oracle_after_state_root": self.oracle_after_state_root,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiFiFirstTransitionCapture:
+    """Raw typed before/after capture awaiting first-transition validation.
+
+    A capture is produced by a replay/oracle checkpoint runner, not by the
+    comparison renderer.  It carries both sides' state roots at one operation
+    boundary.  Calling :meth:`prove` is the explicit proof boundary: it accepts
+    only equal pre-state roots and divergent post-state roots and then returns
+    the existing evidence-only ``FiFiFirstTransitionWitness``.  No latest-state
+    similarity or checkpoint ordinal can be promoted through this carrier.
+    """
+
+    rule_id: str
+    transition_id: str
+    source_statute: str
+    sequence: int
+    operation_occurrence_id: str
+    event_ids: tuple[str, ...]
+    replay_before_state_root: str
+    oracle_before_state_root: str
+    replay_after_state_root: str
+    oracle_after_state_root: str
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_FIRST_TRANSITION_CAPTURE_RULE_ID:
+            raise ValueError("unexpected FI first-transition capture rule")
+        for field_name in (
+            "transition_id",
+            "source_statute",
+            "operation_occurrence_id",
+            "replay_before_state_root",
+            "oracle_before_state_root",
+            "replay_after_state_root",
+            "oracle_after_state_root",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"first-transition capture {field_name} is required")
+        if type(self.sequence) is not int or self.sequence < 0:
+            raise ValueError("first-transition capture sequence must be non-negative")
+        if type(self.event_ids) is not tuple or not self.event_ids or any(
+            type(event_id) is not str or not event_id.strip()
+            for event_id in self.event_ids
+        ):
+            raise ValueError("first-transition capture requires event ids")
+
+    def prove(self) -> FiFiFirstTransitionWitness:
+        """Validate the capture and cross the explicit D9 proof boundary."""
+
+        return FiFiFirstTransitionWitness(
+            rule_id=FI_FIRST_DIVERGENT_TRANSITION_RULE_ID,
+            transition_id=self.transition_id,
+            source_statute=self.source_statute,
+            sequence=self.sequence,
+            operation_occurrence_id=self.operation_occurrence_id,
+            event_ids=self.event_ids,
+            replay_before_state_root=self.replay_before_state_root,
+            oracle_before_state_root=self.oracle_before_state_root,
+            replay_after_state_root=self.replay_after_state_root,
+            oracle_after_state_root=self.oracle_after_state_root,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "transition_id": self.transition_id,
+            "source_statute": self.source_statute,
+            "sequence": self.sequence,
+            "operation_occurrence_id": self.operation_occurrence_id,
+            "event_ids": list(self.event_ids),
+            "replay_before_state_root": self.replay_before_state_root,
+            "oracle_before_state_root": self.oracle_before_state_root,
+            "replay_after_state_root": self.replay_after_state_root,
+            "oracle_after_state_root": self.oracle_after_state_root,
             "replay_authorized": False,
         }
 
@@ -332,6 +690,53 @@ class FiFiParameterUpdateWitness:
 
 
 @dataclass(frozen=True, slots=True)
+class FiFiParameterSourceProof:
+    """Typed source/operation join for one salient parameter update.
+
+    Numeric or modal surface text is only a prioritisation hint.  This proof
+    requires the source parser to identify the parameter family and bind it to
+    one operation occurrence and one anchored source manifestation.
+    """
+
+    rule_id: str
+    operation_occurrence_id: str
+    source_statute: str
+    source_manifestation_id: str
+    parameter_kind: Literal["quantity", "date", "modality"]
+    source_anchor_present: bool
+    source_clause_digest: str
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_PARAMETER_SOURCE_JOIN_RULE_ID:
+            raise ValueError("unexpected FI parameter source-join proof rule")
+        for field_name in (
+            "operation_occurrence_id",
+            "source_statute",
+            "source_manifestation_id",
+            "source_clause_digest",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"parameter source proof {field_name} is required")
+        if self.parameter_kind not in {"quantity", "date", "modality"}:
+            raise ValueError("unsupported parameter source proof kind")
+        if type(self.source_anchor_present) is not bool or not self.source_anchor_present:
+            raise ValueError("parameter source proof requires a source anchor")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "operation_occurrence_id": self.operation_occurrence_id,
+            "source_statute": self.source_statute,
+            "source_manifestation_id": self.source_manifestation_id,
+            "parameter_kind": self.parameter_kind,
+            "source_anchor_present": self.source_anchor_present,
+            "source_clause_digest": self.source_clause_digest,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class FiFiCheckpointWitness:
     """Typed D9 checkpoint coordinates for one comparison event."""
 
@@ -407,6 +812,7 @@ class FiFiOperationOccurrence:
     text_patch_replacement: str = ""
     expected_apply_count: int = 0
     source_anchor_present: bool = False
+    typed_table_payload: bool = False
 
     def __post_init__(self) -> None:
         if not self.operation_occurrence_id or not self.operation_id:
@@ -432,8 +838,23 @@ class FiFiOperationOccurrence:
             "placeholder_created_paths",
         ):
             values = getattr(self, field_name)
-            if any(type(path) is not tuple or not path for path in values):
+            if any(type(path) is not tuple for path in values):
                 raise TypeError(f"FI-FI occurrence {field_name} must contain typed paths")
+            for path in values:
+                # The empty tuple is the explicit, typed tree root accepted by
+                # the core receipt boundary.  It is allowed only for landed
+                # footprint fields; operation target_paths remain non-empty
+                # LegalAddress projections above.
+                if any(
+                    type(step) is not tuple
+                    or len(step) != 2
+                    or type(step[0]) is not str
+                    or type(step[1]) is not str
+                    for step in path
+                ):
+                    raise TypeError(
+                        f"FI-FI occurrence {field_name} must contain typed paths"
+                    )
         for field_name in ("pre_hashes", "post_hashes"):
             values = getattr(self, field_name)
             if any(
@@ -450,6 +871,8 @@ class FiFiOperationOccurrence:
             raise ValueError("FI-FI text-patch occurrence selector/count is invalid")
         if type(self.source_anchor_present) is not bool:
             raise TypeError("FI-FI occurrence source_anchor_present must be bool")
+        if type(self.typed_table_payload) is not bool:
+            raise TypeError("FI-FI occurrence typed_table_payload must be bool")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -465,6 +888,19 @@ class FiFiOperationOccurrence:
             "removed_paths": [list(path) for path in self.removed_paths],
             "replaced_paths": [list(path) for path in self.replaced_paths],
             "placeholder_created_paths": [list(path) for path in self.placeholder_created_paths],
+            "root_footprint_rule_id": (
+                FI_FI_ROOT_FOOTPRINT_RULE_ID
+                if any(
+                    not path
+                    for paths in (
+                        self.removed_paths,
+                        self.replaced_paths,
+                        self.placeholder_created_paths,
+                    )
+                    for path in paths
+                )
+                else ""
+            ),
             "pre_hashes": [list(pair) for pair in self.pre_hashes],
             "post_hashes": [list(pair) for pair in self.post_hashes],
             "text_patch_kind": self.text_patch_kind,
@@ -473,6 +909,7 @@ class FiFiOperationOccurrence:
             "text_patch_replacement": self.text_patch_replacement,
             "expected_apply_count": self.expected_apply_count,
             "source_anchor_present": self.source_anchor_present,
+            "typed_table_payload": self.typed_table_payload,
         }
 
 
@@ -480,11 +917,11 @@ class FiFiOperationOccurrence:
 class FiFiReplayEvidence:
     """Typed replay evidence available to the FI-FI comparison ledger.
 
-    This carrier deliberately stops before first-transition adjudication.  A
-    unique operation/receipt join is useful evidence; it is not authority to
-    classify a semantic disagreement as a replay defect.  Migration events are
-    carried separately so lineage can be attached without re-deriving it from
-    rendered/oracle text.
+    A unique operation/receipt join is useful evidence; it is not authority to
+    classify a semantic disagreement as a replay defect.  Optional proof
+    carriers close exact D5/D6/D7/table/first-transition joins only after their
+    own typed invariants pass.  Migration events are carried separately so
+    lineage can be attached without re-deriving it from rendered/oracle text.
     """
 
     operation_occurrences: tuple[FiFiOperationOccurrence, ...] = ()
@@ -492,6 +929,16 @@ class FiFiReplayEvidence:
     source_manifestation_ids: tuple[tuple[str, str], ...] = ()
     commensurability: OracleCommensurability | None = None
     tombstones: tuple[TombstoneRecord, ...] = ()
+    idempotent_repeat_proofs: tuple[FiFiIdempotentRepeatProof, ...] = ()
+    text_patch_match_proofs: tuple[FiFiTextPatchMatchProof, ...] = ()
+    parameter_source_proofs: tuple[FiFiParameterSourceProof, ...] = ()
+    table_selector_proofs: tuple[FiFiTableSelectorProof, ...] = ()
+    first_transition_witnesses: tuple[FiFiFirstTransitionWitness, ...] = ()
+    law_level_text_patch_observations: tuple[
+        LawLevelTextPatchApplyObservation, ...
+    ] = ()
+    table_row_cell_match_proofs: tuple[FiFiTableRowCellMatchProof, ...] = ()
+    normal_no_write_observations: tuple[FiNormalNoWriteObservation, ...] = ()
 
     def __post_init__(self) -> None:
         if not all(
@@ -519,6 +966,46 @@ class FiFiReplayEvidence:
             raise TypeError("FI-FI source manifestation joins must be non-empty string pairs")
         if not all(isinstance(item, TombstoneRecord) for item in self.tombstones):
             raise TypeError("FI-FI replay tombstones must be TombstoneRecord values")
+        if not all(
+            isinstance(item, FiFiIdempotentRepeatProof)
+            for item in self.idempotent_repeat_proofs
+        ):
+            raise TypeError("FI-FI idempotent repeat proofs must be typed records")
+        if not all(
+            isinstance(item, FiFiTextPatchMatchProof)
+            for item in self.text_patch_match_proofs
+        ):
+            raise TypeError("FI-FI text patch match proofs must be typed records")
+        if not all(
+            isinstance(item, FiFiParameterSourceProof)
+            for item in self.parameter_source_proofs
+        ):
+            raise TypeError("FI-FI parameter source proofs must be typed records")
+        if not all(
+            isinstance(item, FiFiTableSelectorProof)
+            for item in self.table_selector_proofs
+        ):
+            raise TypeError("FI-FI table selector proofs must be typed records")
+        if not all(
+            isinstance(item, FiFiTableRowCellMatchProof)
+            for item in self.table_row_cell_match_proofs
+        ):
+            raise TypeError("FI-FI table row/cell proofs must be typed records")
+        if not all(
+            isinstance(item, FiFiFirstTransitionWitness)
+            for item in self.first_transition_witnesses
+        ):
+            raise TypeError("FI-FI first-transition witnesses must be typed records")
+        if not all(
+            isinstance(item, LawLevelTextPatchApplyObservation)
+            for item in self.law_level_text_patch_observations
+        ):
+            raise TypeError("FI-FI text patch observations must be typed records")
+        if not all(
+            isinstance(item, FiNormalNoWriteObservation)
+            for item in self.normal_no_write_observations
+        ):
+            raise TypeError("FI-FI normal no-write observations must be typed records")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -542,6 +1029,31 @@ class FiFiReplayEvidence:
                     "disposition": item.disposition,
                 }
                 for item in self.tombstones
+            ],
+            "idempotent_repeat_proofs": [
+                item.to_dict() for item in self.idempotent_repeat_proofs
+            ],
+            "text_patch_match_proofs": [
+                item.to_dict() for item in self.text_patch_match_proofs
+            ],
+            "parameter_source_proofs": [
+                item.to_dict() for item in self.parameter_source_proofs
+            ],
+            "table_selector_proofs": [
+                item.to_dict() for item in self.table_selector_proofs
+            ],
+            "table_row_cell_match_proofs": [
+                item.to_dict() for item in self.table_row_cell_match_proofs
+            ],
+            "first_transition_witnesses": [
+                item.to_dict() for item in self.first_transition_witnesses
+            ],
+            "law_level_text_patch_observations": [
+                item.to_dict() for item in self.law_level_text_patch_observations
+            ],
+            "normal_no_write_observations": [
+                item.to_observation()
+                for item in self.normal_no_write_observations
             ],
             "safe_default": "preserve_residual_without_replay_mutation",
         }
@@ -633,6 +1145,352 @@ class FiFiEventCTSFEqualityWitness:
 
 
 @dataclass(frozen=True, slots=True)
+class FiFiSourceTextQualityWitness:
+    """Conservative source-quality candidate for one long one-edit wording span.
+
+    A single alphabetic substitution in a long, digit-preserving span is useful
+    triage evidence for OCR/transcription/keeper review, but it is not proof that
+    either side is authoritative.  The witness therefore carries digests and the
+    changed token, keeps the source-unit/correction joins explicitly open, and
+    never changes a comparison cause or supplies a replay operation.
+    """
+
+    rule_id: str
+    semantic_path: tuple[str, ...]
+    event_kind: str
+    candidate_kind: Literal["single_alphabetic_substitution"]
+    left_text_digest: str
+    right_text_digest: str
+    changed_left_token: str
+    changed_right_token: str
+    source_manifestation_id: str = ""
+    missing_proofs: tuple[str, ...] = (
+        "source_unit_join",
+        "keeper_or_corrigendum_witness",
+    )
+    safe_default: str = "preserve_residual_without_replay_mutation"
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_SOURCE_TEXT_QUALITY_RULE_ID:
+            raise ValueError("unexpected FI source-text-quality witness rule")
+        if not self.semantic_path or any(
+            type(part) is not str or not part.strip() for part in self.semantic_path
+        ):
+            raise ValueError("source-text-quality witness requires a semantic path")
+        if not self.event_kind.strip():
+            raise ValueError("source-text-quality witness requires an event kind")
+        if self.candidate_kind != "single_alphabetic_substitution":
+            raise ValueError("unsupported FI source-text-quality candidate kind")
+        for field_name in (
+            "left_text_digest",
+            "right_text_digest",
+            "changed_left_token",
+            "changed_right_token",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"source-text-quality {field_name} is required")
+        if self.source_manifestation_id and not self.source_manifestation_id.strip():
+            raise ValueError("source-text-quality manifestation id cannot be whitespace")
+        if not self.missing_proofs or any(
+            type(item) is not str or not item.strip() for item in self.missing_proofs
+        ):
+            raise ValueError("source-text-quality witness must preserve missing proofs")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "semantic_path": list(self.semantic_path),
+            "event_kind": self.event_kind,
+            "candidate_kind": self.candidate_kind,
+            "left_text_digest": self.left_text_digest,
+            "right_text_digest": self.right_text_digest,
+            "changed_left_token": self.changed_left_token,
+            "changed_right_token": self.changed_right_token,
+            "source_manifestation_id": self.source_manifestation_id,
+            "missing_proofs": list(self.missing_proofs),
+            "safe_default": self.safe_default,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiFiAlignmentOrdinalWitness:
+    """Typed owner for an ordinal-fallback alignment residual.
+
+    Ordinal alignment is a comparison pairing, not a legal identity.  This
+    witness records the bounded text evidence and a conservative surface
+    profile so external review can distinguish punctuation, citation digits,
+    and source-quality candidates without promoting any of them to replay.
+    """
+
+    rule_id: str
+    semantic_path: tuple[str, ...]
+    event_kind: str
+    match_basis: Literal["ordinal_fallback"]
+    change_profile: Literal[
+        "single_token_source_quality_candidate",
+        "punctuation_or_spacing",
+        "citation_digit_discrepancy",
+        "mixed_surface",
+    ]
+    left_text_digest: str
+    right_text_digest: str
+    left_preview: str
+    right_preview: str
+    left_digit_sequence: str
+    right_digit_sequence: str
+    source_manifestation_id: str = ""
+    related_source_quality_rule_id: str = ""
+    missing_proofs: tuple[str, ...] = (
+        "alignment_source_join",
+        "oracle_edition_join",
+    )
+    safe_default: str = "preserve_residual_without_replay_mutation"
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_ALIGNMENT_ORDINAL_RULE_ID:
+            raise ValueError("unexpected FI ordinal-alignment witness rule")
+        if not self.semantic_path or not self.event_kind.strip():
+            raise ValueError("ordinal-alignment witness lacks its typed subject")
+        if self.match_basis != "ordinal_fallback":
+            raise ValueError("ordinal-alignment witness requires ordinal_fallback")
+        if self.change_profile not in {
+            "single_token_source_quality_candidate",
+            "punctuation_or_spacing",
+            "citation_digit_discrepancy",
+            "mixed_surface",
+        }:
+            raise ValueError("unsupported ordinal-alignment change profile")
+        for field_name in ("left_text_digest", "right_text_digest"):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.startswith("sha256:") or len(value) != 71:
+                raise ValueError(f"ordinal-alignment {field_name} must be sha256")
+        for field_name in ("left_preview", "right_preview"):
+            value = getattr(self, field_name)
+            if type(value) is not str or len(value) > 400:
+                raise ValueError(f"ordinal-alignment {field_name} must be bounded text")
+        if any(
+            type(value) is not str or not value.strip() for value in self.missing_proofs
+        ):
+            raise ValueError("ordinal-alignment witness must preserve missing proofs")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "semantic_path": list(self.semantic_path),
+            "event_kind": self.event_kind,
+            "match_basis": self.match_basis,
+            "change_profile": self.change_profile,
+            "left_text_digest": self.left_text_digest,
+            "right_text_digest": self.right_text_digest,
+            "left_preview": self.left_preview,
+            "right_preview": self.right_preview,
+            "left_digit_sequence": self.left_digit_sequence,
+            "right_digit_sequence": self.right_digit_sequence,
+            "source_manifestation_id": self.source_manifestation_id,
+            "related_source_quality_rule_id": self.related_source_quality_rule_id,
+            "missing_proofs": list(self.missing_proofs),
+            "safe_default": self.safe_default,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiFiTableRowCellResidual:
+    """Bounded evidence for a non-exact table/list row or cell comparison.
+
+    The residual names the typed table witness, the content-addressed row
+    differences, and the cell selectors that still need a source-backed join.
+    It is deliberately comparison-only: row/cell digest agreement is not a
+    legal operation and this carrier never authorizes replay.
+    """
+
+    rule_id: str
+    table_witness_id: str
+    semantic_path: tuple[str, ...]
+    table_side: Literal["replay", "oracle"]
+    mismatch_kind: Literal["row_count", "row_content", "row_count_and_content"]
+    table_row_count: int
+    counterpart_row_count: int
+    unmatched_table_rows: tuple[tuple[str, str], ...]
+    unmatched_counterpart_rows: tuple[tuple[str, str], ...]
+    unmatched_table_cells: tuple[tuple[str, str, str], ...] = ()
+    cell_selector_keys: tuple[str, ...] = ()
+    selector_proof_ids: tuple[str, ...] = ()
+    row_cell_proof_ids: tuple[str, ...] = ()
+    missing_proofs: tuple[str, ...] = (
+        "table_row_or_cell_match",
+        "typed_table_selector",
+    )
+    safe_default: str = "preserve_residual_without_replay_mutation"
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_TABLE_ROW_CELL_RESIDUAL_RULE_ID:
+            raise ValueError("unexpected FI table row/cell residual rule")
+        if not self.table_witness_id.strip() or not self.semantic_path:
+            raise ValueError("table row/cell residual lacks its typed subject")
+        if self.table_side not in {"replay", "oracle"}:
+            raise ValueError("table row/cell residual has an invalid side")
+        if self.mismatch_kind not in {
+            "row_count",
+            "row_content",
+            "row_count_and_content",
+        }:
+            raise ValueError("unsupported table row/cell mismatch kind")
+        if self.table_row_count < 1 or self.counterpart_row_count < 0:
+            raise ValueError("table row/cell residual row counts must be non-negative")
+        for field_name in (
+            "unmatched_table_rows",
+            "unmatched_counterpart_rows",
+        ):
+            values = getattr(self, field_name)
+            if type(values) is not tuple:
+                raise TypeError(f"{field_name} must be a tuple")
+            if any(
+                type(pair) is not tuple
+                or len(pair) != 2
+                or type(pair[0]) is not str
+                or not pair[0].strip()
+                or type(pair[1]) is not str
+                or len(pair[1]) != 64
+                for pair in values
+            ):
+                raise ValueError(f"{field_name} must contain selector/sha256 pairs")
+        if any(
+            type(entry) is not tuple
+            or len(entry) != 3
+            or type(entry[0]) is not str
+            or not entry[0].strip()
+            or type(entry[1]) is not str
+            or not entry[1].strip()
+            or type(entry[2]) is not str
+            or len(entry[2]) != 64
+            for entry in self.unmatched_table_cells
+        ):
+            raise ValueError("unmatched table cells must be row/column/sha256 triples")
+        for field_name in (
+            "cell_selector_keys",
+            "selector_proof_ids",
+            "row_cell_proof_ids",
+            "missing_proofs",
+        ):
+            values = getattr(self, field_name)
+            if type(values) is not tuple or any(
+                type(value) is not str or not value.strip() for value in values
+            ):
+                raise TypeError(f"{field_name} must contain non-empty strings")
+        if not self.missing_proofs and self.mismatch_kind != "row_count":
+            raise ValueError("table row/cell residual must preserve missing proofs")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "table_witness_id": self.table_witness_id,
+            "semantic_path": list(self.semantic_path),
+            "table_side": self.table_side,
+            "mismatch_kind": self.mismatch_kind,
+            "table_row_count": self.table_row_count,
+            "counterpart_row_count": self.counterpart_row_count,
+            "unmatched_table_rows": [list(item) for item in self.unmatched_table_rows],
+            "unmatched_counterpart_rows": [
+                list(item) for item in self.unmatched_counterpart_rows
+            ],
+            "unmatched_table_cells": [
+                list(item) for item in self.unmatched_table_cells
+            ],
+            "cell_selector_keys": list(self.cell_selector_keys),
+            "selector_proof_ids": list(self.selector_proof_ids),
+            "row_cell_proof_ids": list(self.row_cell_proof_ids),
+            "missing_proofs": list(self.missing_proofs),
+            "safe_default": self.safe_default,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiFiTableRowCellMatchProof:
+    """Source-anchored proof that one table's rows match its flat counterpart.
+
+    The proof is intentionally stricter than selector ownership: it requires
+    equal ordered row digests on both typed sides.  A source anchor and
+    manifestation are still required, so a caller cannot manufacture a proof
+    from the comparison projection alone.
+    """
+
+    rule_id: str
+    table_witness_id: str
+    row_selector_keys: tuple[str, ...]
+    cell_selector_keys: tuple[str, ...]
+    table_row_digests: tuple[tuple[str, str], ...]
+    counterpart_row_digests: tuple[tuple[str, str], ...]
+    source_manifestation_id: str
+    source_anchor_present: bool
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_TABLE_ROW_CELL_MATCH_RULE_ID:
+            raise ValueError("unexpected FI table row/cell match proof rule")
+        if not self.table_witness_id.strip() or not self.source_manifestation_id.strip():
+            raise ValueError("table row/cell match proof requires typed identities")
+        if type(self.source_anchor_present) is not bool or not self.source_anchor_present:
+            raise ValueError("table row/cell match proof requires a source anchor")
+        for field_name in ("row_selector_keys", "cell_selector_keys"):
+            values = getattr(self, field_name)
+            if type(values) is not tuple or any(
+                type(value) is not str or not value.strip() for value in values
+            ):
+                raise TypeError(f"{field_name} must contain non-empty strings")
+        if not self.table_row_digests or not self.counterpart_row_digests:
+            raise ValueError("table row/cell match proof requires row digests")
+        for field_name in ("table_row_digests", "counterpart_row_digests"):
+            values = getattr(self, field_name)
+            if type(values) is not tuple or any(
+                type(pair) is not tuple
+                or len(pair) != 2
+                or type(pair[0]) is not str
+                or not pair[0].strip()
+                or type(pair[1]) is not str
+                or len(pair[1]) != 64
+                for pair in values
+            ):
+                raise ValueError(f"{field_name} must contain selector/sha256 pairs")
+        if tuple(digest for _key, digest in self.table_row_digests) != tuple(
+            digest for _key, digest in self.counterpart_row_digests
+        ):
+            raise ValueError("table row/cell match proof requires equal row digests")
+
+    @property
+    def proof_id(self) -> str:
+        payload = "|".join(
+            (
+                self.rule_id,
+                self.table_witness_id,
+                *self.row_selector_keys,
+                *self.cell_selector_keys,
+                *(f"{key}:{digest}" for key, digest in self.table_row_digests),
+                self.source_manifestation_id,
+            )
+        )
+        return f"fi-fi-table-row-cell:{hashlib.sha256(payload.encode('utf-8')).hexdigest()[:24]}"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "proof_id": self.proof_id,
+            "rule_id": self.rule_id,
+            "table_witness_id": self.table_witness_id,
+            "row_selector_keys": list(self.row_selector_keys),
+            "cell_selector_keys": list(self.cell_selector_keys),
+            "table_row_digests": [list(item) for item in self.table_row_digests],
+            "counterpart_row_digests": [
+                list(item) for item in self.counterpart_row_digests
+            ],
+            "source_manifestation_id": self.source_manifestation_id,
+            "source_anchor_present": self.source_anchor_present,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class FiFiTableProjectionWitness:
     """Comparison-only witness for one typed table versus a flat list run.
 
@@ -659,6 +1517,11 @@ class FiFiTableProjectionWitness:
     normalization_rule_ids: tuple[str, ...] = ()
     row_selector_keys: tuple[str, ...] = ()
     cell_selector_keys: tuple[str, ...] = ()
+    selector_proof_ids: tuple[str, ...] = ()
+    row_entry_digests: tuple[tuple[str, str], ...] = ()
+    counterpart_entry_digests: tuple[tuple[str, str], ...] = ()
+    cell_entry_digests: tuple[tuple[str, str, str], ...] = ()
+    row_cell_proof_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.rule_id != FI_TABLE_PROJECTION_RULE_ID:
@@ -685,6 +1548,39 @@ class FiFiTableProjectionWitness:
             raise TypeError("table row selector keys must be non-empty strings")
         if any(type(key) is not str or not key.strip() for key in self.cell_selector_keys):
             raise TypeError("table cell selector keys must be non-empty strings")
+        if any(type(proof_id) is not str or not proof_id.strip() for proof_id in self.selector_proof_ids):
+            raise TypeError("table selector proof ids must be non-empty strings")
+        for field_name in ("row_entry_digests", "counterpart_entry_digests"):
+            values = getattr(self, field_name)
+            if type(values) is not tuple or any(
+                type(pair) is not tuple
+                or len(pair) != 2
+                or type(pair[0]) is not str
+                or not pair[0].strip()
+                or type(pair[1]) is not str
+                or len(pair[1]) != 64
+                for pair in values
+            ):
+                raise ValueError(f"{field_name} must contain selector/sha256 pairs")
+        if self.row_entry_digests and len(self.row_entry_digests) != self.row_count:
+            raise ValueError("table row entry digests must cover every table row")
+        if any(
+            type(entry) is not tuple
+            or len(entry) != 3
+            or type(entry[0]) is not str
+            or not entry[0].strip()
+            or type(entry[1]) is not str
+            or not entry[1].strip()
+            or type(entry[2]) is not str
+            or len(entry[2]) != 64
+            for entry in self.cell_entry_digests
+        ):
+            raise ValueError("table cell entry digests must be row/column/sha256 triples")
+        if any(
+            type(proof_id) is not str or not proof_id.strip()
+            for proof_id in self.row_cell_proof_ids
+        ):
+            raise TypeError("table row/cell proof ids must be non-empty strings")
 
     @property
     def witness_id(self) -> str:
@@ -715,8 +1611,68 @@ class FiFiTableProjectionWitness:
         if self.coverage == "exact_sequence":
             return ()
         if self.coverage == "counterpart_absent":
-            return ("table_counterpart_join", "typed_table_selector")
-        return ("table_row_or_cell_match", "typed_table_selector")
+            return (
+                "table_counterpart_join",
+                *(() if self.selector_proof_ids else ("typed_table_selector",)),
+            )
+        return (
+            *(() if self.row_cell_proof_ids else ("table_row_or_cell_match",)),
+            *(() if self.selector_proof_ids else ("typed_table_selector",)),
+        )
+
+    @property
+    def row_cell_residual(self) -> FiFiTableRowCellResidual | None:
+        """Return bounded unmatched row/cell evidence for a content mismatch."""
+
+        if self.coverage != "content_mismatch":
+            return None
+        if not self.row_entry_digests or not self.counterpart_entry_digests:
+            return None
+        unmatched_table, unmatched_counterpart = _unmatched_digest_pairs(
+            self.row_entry_digests,
+            self.counterpart_entry_digests,
+        )
+        count_mismatch = self.row_count != len(self.counterpart_entry_digests)
+        content_mismatch = bool(unmatched_table or unmatched_counterpart)
+        if not count_mismatch and not content_mismatch:
+            return None
+        if count_mismatch and content_mismatch:
+            mismatch_kind: Literal[
+                "row_count", "row_content", "row_count_and_content"
+            ] = "row_count_and_content"
+        elif count_mismatch:
+            mismatch_kind = "row_count"
+        else:
+            mismatch_kind = "row_content"
+        unmatched_row_keys = {key for key, _digest in unmatched_table}
+        unmatched_cells = tuple(
+            entry
+            for entry in self.cell_entry_digests
+            if entry[0] in unmatched_row_keys
+        )
+        missing = tuple(
+            proof
+            for proof in (
+                *(() if self.row_cell_proof_ids else ("table_row_or_cell_match",)),
+                *(() if self.selector_proof_ids else ("typed_table_selector",)),
+            )
+        )
+        return FiFiTableRowCellResidual(
+            rule_id=FI_TABLE_ROW_CELL_RESIDUAL_RULE_ID,
+            table_witness_id=self.witness_id,
+            semantic_path=self.semantic_path,
+            table_side=self.table_side,
+            mismatch_kind=mismatch_kind,
+            table_row_count=self.row_count,
+            counterpart_row_count=len(self.counterpart_entry_digests),
+            unmatched_table_rows=unmatched_table,
+            unmatched_counterpart_rows=unmatched_counterpart,
+            unmatched_table_cells=unmatched_cells,
+            cell_selector_keys=self.cell_selector_keys,
+            selector_proof_ids=self.selector_proof_ids,
+            row_cell_proof_ids=self.row_cell_proof_ids,
+            missing_proofs=missing,
+        )
 
     def applies_to(self, semantic_path: tuple[str, ...]) -> bool:
         """Return whether this witness covers an event path or its facet."""
@@ -747,7 +1703,72 @@ class FiFiTableProjectionWitness:
             "missing_proofs": list(self.missing_proofs),
             "row_selector_keys": list(self.row_selector_keys),
             "cell_selector_keys": list(self.cell_selector_keys),
+            "selector_proof_ids": list(self.selector_proof_ids),
+            "row_entry_digests": [list(item) for item in self.row_entry_digests],
+            "counterpart_entry_digests": [
+                list(item) for item in self.counterpart_entry_digests
+            ],
+            "cell_entry_digests": [list(item) for item in self.cell_entry_digests],
+            "row_cell_proof_ids": list(self.row_cell_proof_ids),
+            "row_cell_residual": (
+                self.row_cell_residual.to_dict()
+                if self.row_cell_residual is not None
+                else None
+            ),
             "safe_default": "preserve_residual_without_replay_mutation",
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiFiTableSelectorProof:
+    """Typed row/cell selector ownership for a table projection witness."""
+
+    rule_id: str
+    table_witness_id: str
+    selector_kind: Literal["row", "cell", "schedule_entry"]
+    selector_keys: tuple[str, ...]
+    source_manifestation_id: str
+    source_anchor_present: bool
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_TABLE_SELECTOR_RULE_ID:
+            raise ValueError("unexpected FI table selector proof rule")
+        for field_name in ("table_witness_id", "source_manifestation_id"):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"table selector proof {field_name} is required")
+        if self.selector_kind not in {"row", "cell", "schedule_entry"}:
+            raise ValueError("unsupported FI table selector kind")
+        if type(self.selector_keys) is not tuple or not self.selector_keys or any(
+            type(key) is not str or not key.strip() for key in self.selector_keys
+        ):
+            raise ValueError("table selector proof requires non-empty selector keys")
+        if type(self.source_anchor_present) is not bool or not self.source_anchor_present:
+            raise ValueError("table selector proof requires a source anchor")
+
+    @property
+    def proof_id(self) -> str:
+        payload = "|".join(
+            (
+                self.rule_id,
+                self.table_witness_id,
+                self.selector_kind,
+                *self.selector_keys,
+                self.source_manifestation_id,
+            )
+        )
+        return f"fi-fi-table-selector:{hashlib.sha256(payload.encode('utf-8')).hexdigest()[:24]}"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "proof_id": self.proof_id,
+            "rule_id": self.rule_id,
+            "table_witness_id": self.table_witness_id,
+            "selector_kind": self.selector_kind,
+            "selector_keys": list(self.selector_keys),
+            "source_manifestation_id": self.source_manifestation_id,
+            "source_anchor_present": self.source_anchor_present,
+            "replay_authorized": False,
         }
 
 
@@ -808,11 +1829,17 @@ class FiFiEventRow:
     evidence_reason: FiFiEvidenceReason = FiFiEvidenceReason.TYPED_EVENT_CAUSE_UNJOINED
     source_furniture_witness: FiFiSourceFurnitureWitness | None = None
     event_ctsf_witness: FiFiEventCTSFEqualityWitness | None = None
+    source_text_quality_witness: FiFiSourceTextQualityWitness | None = None
+    alignment_ordinal_witness: FiFiAlignmentOrdinalWitness | None = None
     table_projection_witness_ids: tuple[str, ...] = ()
     repeal_witness: FiFiRepealWitness | None = None
+    idempotent_repeat_proof: FiFiIdempotentRepeatProof | None = None
     text_patch_witness: FiFiExactTextPatchWitness | None = None
+    text_patch_match_proof: FiFiTextPatchMatchProof | None = None
     parameter_witness: FiFiParameterUpdateWitness | None = None
+    parameter_source_proof: FiFiParameterSourceProof | None = None
     checkpoint_witness: FiFiCheckpointWitness | None = None
+    first_transition_witness: FiFiFirstTransitionWitness | None = None
     missing_proofs: tuple[str, ...] = (
         "source_manifestation_join",
         "operation_receipt_join",
@@ -852,13 +1879,33 @@ class FiFiEventRow:
             and not isinstance(self.event_ctsf_witness, FiFiEventCTSFEqualityWitness)
         ):
             raise TypeError("event_ctsf_witness must be FiFiEventCTSFEqualityWitness")
+        if (
+            self.source_text_quality_witness is not None
+            and not isinstance(
+                self.source_text_quality_witness, FiFiSourceTextQualityWitness
+            )
+        ):
+            raise TypeError(
+                "source_text_quality_witness must be FiFiSourceTextQualityWitness"
+            )
+        if (
+            self.alignment_ordinal_witness is not None
+            and not isinstance(self.alignment_ordinal_witness, FiFiAlignmentOrdinalWitness)
+        ):
+            raise TypeError(
+                "alignment_ordinal_witness must be FiFiAlignmentOrdinalWitness"
+            )
         if not all(isinstance(item, str) and item for item in self.table_projection_witness_ids):
             raise TypeError("table_projection_witness_ids must contain non-empty strings")
         for field_name, expected_type in (
             ("repeal_witness", FiFiRepealWitness),
+            ("idempotent_repeat_proof", FiFiIdempotentRepeatProof),
             ("text_patch_witness", FiFiExactTextPatchWitness),
+            ("text_patch_match_proof", FiFiTextPatchMatchProof),
             ("parameter_witness", FiFiParameterUpdateWitness),
+            ("parameter_source_proof", FiFiParameterSourceProof),
             ("checkpoint_witness", FiFiCheckpointWitness),
+            ("first_transition_witness", FiFiFirstTransitionWitness),
         ):
             value = getattr(self, field_name)
             if value is not None and not isinstance(value, expected_type):
@@ -937,13 +1984,33 @@ class FiFiEventRow:
                 if self.event_ctsf_witness is not None
                 else None
             ),
+            "source_text_quality_witness": (
+                self.source_text_quality_witness.to_dict()
+                if self.source_text_quality_witness is not None
+                else None
+            ),
+            "alignment_ordinal_witness": (
+                self.alignment_ordinal_witness.to_dict()
+                if self.alignment_ordinal_witness is not None
+                else None
+            ),
             "table_projection_witness_ids": list(self.table_projection_witness_ids),
             "repeal_witness": (
                 self.repeal_witness.to_dict() if self.repeal_witness is not None else None
             ),
+            "idempotent_repeat_proof": (
+                self.idempotent_repeat_proof.to_dict()
+                if self.idempotent_repeat_proof is not None
+                else None
+            ),
             "text_patch_witness": (
                 self.text_patch_witness.to_dict()
                 if self.text_patch_witness is not None
+                else None
+            ),
+            "text_patch_match_proof": (
+                self.text_patch_match_proof.to_dict()
+                if self.text_patch_match_proof is not None
                 else None
             ),
             "parameter_witness": (
@@ -951,9 +2018,19 @@ class FiFiEventRow:
                 if self.parameter_witness is not None
                 else None
             ),
+            "parameter_source_proof": (
+                self.parameter_source_proof.to_dict()
+                if self.parameter_source_proof is not None
+                else None
+            ),
             "checkpoint_witness": (
                 self.checkpoint_witness.to_dict()
                 if self.checkpoint_witness is not None
+                else None
+            ),
+            "first_transition_witness": (
+                self.first_transition_witness.to_dict()
+                if self.first_transition_witness is not None
                 else None
             ),
             "missing_proofs": list(self.missing_proofs),
@@ -977,6 +2054,7 @@ class FiFiStatuteRow:
     event_count: int
     coordinate: FiFiStateCoordinate
     table_projection_witnesses: tuple[FiFiTableProjectionWitness, ...] = ()
+    residuals: tuple[FiFiStatuteResidual, ...] = ()
     error_code: str = ""
     error_detail: str = ""
 
@@ -996,6 +2074,8 @@ class FiFiStatuteRow:
             raise TypeError(
                 "table_projection_witnesses must contain FiFiTableProjectionWitness records"
             )
+        if not all(isinstance(residual, FiFiStatuteResidual) for residual in self.residuals):
+            raise TypeError("residuals must contain FiFiStatuteResidual records")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -1009,6 +2089,7 @@ class FiFiStatuteRow:
             "table_projection_witnesses": [
                 witness.to_dict() for witness in self.table_projection_witnesses
             ],
+            "residuals": [residual.to_dict() for residual in self.residuals],
             "error_code": self.error_code,
             "error_detail": self.error_detail,
         }
@@ -1057,6 +2138,28 @@ class FiFiCorpusLedger:
         unknown_events = sorted({row.statute_id for row in self.event_rows} - known)
         if unknown_events:
             raise ValueError(f"FI-FI event rows reference unknown statutes: {unknown_events[:5]}")
+        missing_alignment_witnesses = tuple(
+            event.event_id
+            for event in self.event_rows
+            if event.evidence_reason is FiFiEvidenceReason.ALIGNMENT_ORDINAL_UNPROVED
+            and event.alignment_ordinal_witness is None
+        )
+        if missing_alignment_witnesses:
+            raise ValueError(
+                "FI-FI ordinal-alignment ownership failure: "
+                f"missing={missing_alignment_witnesses[:5]}"
+            )
+        missing_source_quality_witnesses = tuple(
+            event.event_id
+            for event in self.event_rows
+            if event.evidence_reason is FiFiEvidenceReason.SOURCE_TEXT_QUALITY_CANDIDATE
+            and event.source_text_quality_witness is None
+        )
+        if missing_source_quality_witnesses:
+            raise ValueError(
+                "FI-FI source-quality ownership failure: "
+                f"missing={missing_source_quality_witnesses[:5]}"
+            )
         table_witness_ids = {
             row.statute_id: {witness.witness_id for witness in row.table_projection_witnesses}
             for row in self.statute_rows
@@ -1122,6 +2225,34 @@ class FiFiCorpusLedger:
             "table_projection_mismatch_count": sum(
                 sum(not witness.exact for witness in row.table_projection_witnesses)
                 for row in self.statute_rows
+            ),
+            "table_row_cell_residual_count": sum(
+                sum(witness.row_cell_residual is not None for witness in row.table_projection_witnesses)
+                for row in self.statute_rows
+            ),
+            "alignment_ordinal_witness_count": sum(
+                event.occurrence_count
+                for event in self.event_rows
+                if event.alignment_ordinal_witness is not None
+            ),
+            "source_text_quality_witness_count": sum(
+                event.occurrence_count
+                for event in self.event_rows
+                if event.source_text_quality_witness is not None
+            ),
+            "statute_residual_count": sum(
+                len(row.residuals) for row in self.statute_rows
+            ),
+            "statute_blocking_residual_count": sum(
+                sum(residual.blocking for residual in row.residuals)
+                for row in self.statute_rows
+            ),
+            "statute_residual_rule_counts": dict(
+                Counter(
+                    residual.rule_id
+                    for row in self.statute_rows
+                    for residual in row.residuals
+                )
             ),
             "statute_status_counts": dict(
                 Counter(row.status.value for row in self.statute_rows)
@@ -1363,11 +2494,6 @@ def merge_fi_fi_ledgers(
     return merged
 
 
-def _event_value(event: SemanticDiffEvent, field: str) -> str:
-    value = getattr(event, field, "")
-    return str(value) if value is not None else ""
-
-
 def _event_path(event: SemanticDiffEvent) -> tuple[str, ...]:
     path = event.semantic_path
     if isinstance(path, SemanticPath):
@@ -1396,6 +2522,84 @@ def _canonical_join_path(
         for kind, label in path
         if kind != "special"
     )
+
+
+def _typed_table_payload_present(payload: IRNode | None) -> bool:
+    """Return whether a canonical operation payload owns a table node.
+
+    This is deliberately restricted to the typed IR payload.  It is an
+    evidence-side fact used by the D8 selector join; it never scans source,
+    rendered, or oracle text and therefore cannot acquire replay authority.
+    """
+
+    if payload is None:
+        return False
+    if payload.kind is IRNodeKind.TABLE:
+        return True
+    return any(_typed_table_payload_present(child) for child in payload.children)
+
+
+def _source_anchored_receipt_join(
+    operation: LegalOperation,
+    *,
+    receipts: tuple[WriteReceipt, ...],
+    operation_key_counts: Mapping[
+        tuple[SourceAnchor, str, tuple[tuple[str, str], ...]], int
+    ],
+) -> tuple[WriteReceipt, ...]:
+    """Join a normalized operation to one receipt through exact source footing.
+
+    The FI apply fold uses local ``op_0``/``op_1`` ids while the later timeline
+    projection gives the same operation a source-qualified id.  Reusing the
+    local id would either leave every landed write unjoined or, worse, attach a
+    receipt from another amendment.  A receipt may cross this seam only when
+    the typed source anchor, action, and target footprint identify exactly one
+    canonical operation.  Missing anchors and repeated candidates remain
+    unjoined residuals; no address or source text is inferred here.
+    """
+
+    source = operation.source
+    if source is None or source.source_anchor is None:
+        return ()
+    primary_path = tuple(operation.target.path)
+    key = (source.source_anchor, operation.action.value.casefold(), primary_path)
+    if operation_key_counts.get(key, 0) != 1:
+        return ()
+    matches = tuple(
+        receipt
+        for receipt in receipts
+        if receipt.source_anchor == source.source_anchor
+        and receipt.action.casefold() == operation.action.value.casefold()
+        and primary_path
+        in tuple(
+            path
+            for path in (
+                receipt.bound_target_path,
+                receipt.landed_primary_path,
+                *receipt.declared_footprint,
+            )
+            if path is not None
+        )
+    )
+    return matches if len(matches) == 1 else ()
+
+
+def _semantic_structural_path(
+    semantic_path: tuple[str, ...],
+) -> tuple[tuple[str, str], ...] | None:
+    """Parse a semantic witness path into the typed structural join shape."""
+
+    structural: list[tuple[str, str]] = []
+    for token in semantic_path:
+        kind, separator, label = token.partition(":")
+        if not separator or not kind or not label:
+            if token in {"heading", "intro", "wrapUp", "wording"}:
+                continue
+            return None
+        if kind in {"heading", "intro", "wrapUp", "wording"}:
+            continue
+        structural.append((kind, label))
+    return tuple(structural) if structural else None
 
 
 def _operation_covers_event_path(
@@ -1467,6 +2671,137 @@ def _stable_operation_occurrence_id(
     return f"fi-fi-operation:{digest[:32]}"
 
 
+def _derive_idempotent_repeat_proofs(
+    *,
+    apply_occurrences: Iterable[FiPromotionApplyOccurrence],
+    operation_occurrences: Mapping[str, FiFiOperationOccurrence],
+) -> tuple[FiFiIdempotentRepeatProof, ...]:
+    """Join apply-bound exact no-write observations to source operations.
+
+    The apply boundary is the sole owner of the no-write fact.  This helper
+    only transports an already validated observation into the FI-FI evidence
+    waist; it never infers a repeat from a missing receipt or from comparison
+    text.  An occurrence that cannot join its source-backed operation is a
+    broken evidence seam and fails loudly rather than minting an orphan proof.
+    """
+
+    derived: list[FiFiIdempotentRepeatProof] = []
+    for apply_occurrence in apply_occurrences:
+        if type(apply_occurrence) is not FiPromotionApplyOccurrence:
+            raise TypeError(
+                "FI-FI promotion apply occurrences must be typed records"
+            )
+        observation = apply_occurrence.idempotent_no_write_observation
+        if observation is None:
+            continue
+        operation = apply_occurrence.operation_frame.legal_operation
+        source_statute = apply_occurrence.resolved_op.resolved_source_statute
+        if not source_statute:
+            raise ValueError(
+                "FI-FI idempotent no-write observation lacks a source statute"
+            )
+        occurrence_id = _stable_operation_occurrence_id(
+            operation_id=operation.op_id,
+            source_statute=source_statute,
+            sequence=operation.sequence,
+            action=operation.action.value,
+            target_path=tuple(operation.target.path),
+        )
+        operation_occurrence = operation_occurrences.get(occurrence_id)
+        if operation_occurrence is None:
+            raise ValueError(
+                "FI-FI idempotent no-write observation has no source operation "
+                f"occurrence: {operation.op_id}"
+            )
+        if operation_occurrence.source_statute != source_statute:
+            raise ValueError(
+                "FI-FI idempotent no-write source statute disagrees with its "
+                f"operation occurrence: {operation.op_id}"
+            )
+        derived.append(
+            FiFiIdempotentRepeatProof(
+                rule_id=FI_IDEMPOTENT_REPEAT_RULE_ID,
+                operation_occurrence_id=occurrence_id,
+                target_path=tuple(observation.target_path),
+                before_state_root=observation.before_state_root,
+                after_state_root=observation.after_state_root,
+                repeat_operation_id=operation.op_id,
+                noop_code=observation.noop_code,
+            )
+        )
+    return tuple(derived)
+
+
+def _derive_normal_no_write_repeat_proofs(
+    *,
+    observations: Iterable[FiNormalNoWriteObservation],
+    operation_occurrences: Mapping[str, FiFiOperationOccurrence],
+) -> tuple[FiFiIdempotentRepeatProof, ...]:
+    """Promote only source-joined normal-fold repeat observations.
+
+    The normal fold does not own an execution-subject member, so its narrower
+    no-write carrier is accepted here only after it has independently proved a
+    prior same-target repeal and the source operation occurrence is present.
+    Equal state roots alone remain a D5 residual and never mint a repeat proof.
+    """
+
+    derived: list[FiFiIdempotentRepeatProof] = []
+    for observation in observations:
+        if type(observation) is not FiNormalNoWriteObservation:
+            raise TypeError("FI-FI normal no-write observations must be typed records")
+        if not observation.repeat_proven:
+            continue
+        matches = tuple(
+            item
+            for item in operation_occurrences.values()
+            if item.operation_id == observation.operation_id
+            and item.source_statute == observation.source_statute
+        )
+        if len(matches) != 1:
+            if not matches:
+                raise ValueError(
+                    "FI-FI normal no-write observation has no source operation "
+                    f"occurrence: {observation.operation_id}"
+                )
+            raise ValueError(
+                "FI-FI normal no-write observation has ambiguous source operation "
+                f"occurrence: {observation.operation_id}"
+            )
+        occurrence = matches[0]
+        if occurrence.terminal_status not in {"compiled_unlanded", "applied"}:
+            raise ValueError(
+                "FI-FI normal no-write observation has unsupported operation "
+                f"terminal status: {observation.operation_id}"
+            )
+        if occurrence.action != "repeal":
+            raise ValueError(
+                "FI-FI normal no-write observation is not joined to a repeal "
+                f"operation: {observation.operation_id}"
+            )
+        if observation.target_path not in occurrence.target_paths:
+            raise ValueError(
+                "FI-FI normal no-write observation target disagrees with its "
+                f"operation occurrence: {observation.operation_id}"
+            )
+        if observation.operation_id in observation.prior_repeal_operation_ids:
+            raise ValueError(
+                "FI-FI normal no-write observation lists itself as a prior repeal: "
+                f"{observation.operation_id}"
+            )
+        derived.append(
+            FiFiIdempotentRepeatProof(
+                rule_id=FI_IDEMPOTENT_REPEAT_RULE_ID,
+                operation_occurrence_id=occurrence.operation_occurrence_id,
+                target_path=observation.target_path,
+                before_state_root=observation.before_state_root,
+                after_state_root=observation.after_state_root,
+                repeat_operation_id=observation.operation_id,
+                noop_code="FI.REPEAL.TARGET_ABSENT_IDEMPOTENT",
+            )
+        )
+    return tuple(derived)
+
+
 def build_fi_fi_replay_evidence(
     operations: Iterable[LegalOperation],
     write_receipts: Iterable[WriteReceipt],
@@ -1474,6 +2809,18 @@ def build_fi_fi_replay_evidence(
     source_witnesses: Iterable[FiSourceWitnessProjection] = (),
     commensurability: OracleCommensurability | None = None,
     tombstones: Iterable[TombstoneRecord] = (),
+    idempotent_repeat_proofs: Iterable[FiFiIdempotentRepeatProof] = (),
+    text_patch_match_proofs: Iterable[FiFiTextPatchMatchProof] = (),
+    parameter_source_proofs: Iterable[FiFiParameterSourceProof] = (),
+    table_selector_proofs: Iterable[FiFiTableSelectorProof] = (),
+    first_transition_witnesses: Iterable[FiFiFirstTransitionWitness] = (),
+    first_transition_captures: Iterable[FiFiFirstTransitionCapture] = (),
+    law_level_text_patch_observations: Iterable[
+        LawLevelTextPatchApplyObservation
+    ] = (),
+    promotion_apply_occurrences: Iterable[FiPromotionApplyOccurrence] = (),
+    table_row_cell_match_proofs: Iterable[FiFiTableRowCellMatchProof] = (),
+    normal_no_write_observations: Iterable[FiNormalNoWriteObservation] = (),
 ) -> FiFiReplayEvidence:
     """Project typed replay captures into a conservative FI-FI join index.
 
@@ -1484,11 +2831,50 @@ def build_fi_fi_replay_evidence(
     operation id exists; otherwise it remains ``compiled_unlanded`` evidence.
     """
 
+    operation_rows = tuple(operations)
+    receipt_rows = tuple(write_receipts)
+
     receipts_by_operation: dict[str, list[WriteReceipt]] = {}
-    for receipt in write_receipts:
+    for receipt in receipt_rows:
         if not isinstance(receipt, WriteReceipt):
             raise TypeError("FI-FI replay receipts must be WriteReceipt records")
         receipts_by_operation.setdefault(receipt.op_id, []).append(receipt)
+
+    # The promotion apply boundary owns an exact landed receipt even when a
+    # replay sink did not copy that receipt into its aggregate product.  Join
+    # that typed carrier before projecting operation occurrences; otherwise an
+    # operation that demonstrably landed is downgraded to
+    # ``compiled_unlanded`` and D5 cannot distinguish a sink omission from a
+    # failed write.  Only the normal APPLIED arm is eligible here.  Exception
+    # and failed arms retain their own typed terminal evidence and must not be
+    # promoted into a write receipt.
+    apply_occurrences = tuple(promotion_apply_occurrences)
+    for apply_occurrence in apply_occurrences:
+        if type(apply_occurrence) is not FiPromotionApplyOccurrence:
+            raise TypeError(
+                "FI-FI promotion apply occurrences must be typed records"
+            )
+        if (
+            apply_occurrence.terminal_status
+            is not FiPromotionApplyTerminalStatus.APPLIED
+            or apply_occurrence.landed_write_evidence is None
+        ):
+            continue
+        landed_receipt = apply_occurrence.landed_write_evidence.receipt
+        operation = apply_occurrence.operation_frame.legal_operation
+        if landed_receipt.op_id != operation.op_id:
+            raise ValueError(
+                "FI-FI landed promotion receipt disagrees with its typed "
+                f"operation frame: {operation.op_id}"
+            )
+        existing_receipts = receipts_by_operation.get(landed_receipt.op_id, ())
+        if existing_receipts and landed_receipt not in existing_receipts:
+            raise ValueError(
+                "FI-FI replay receipt conflicts with the exact landed "
+                f"promotion receipt: {landed_receipt.op_id}"
+            )
+        if not existing_receipts:
+            receipts_by_operation[landed_receipt.op_id] = [landed_receipt]
 
     source_manifestations: dict[str, set[str]] = {}
     for projection in source_witnesses:
@@ -1512,8 +2898,27 @@ def build_fi_fi_replay_evidence(
     )
     source_manifestation_by_statute = dict(source_manifestation_pairs)
 
+    # Canonical timeline ids are minted after the apply fold, while receipts
+    # retain the local per-amendment id.  Pre-compute the exact source-anchor
+    # operation keys so a shared receipt can never be credited to two repeated
+    # writes at the same target.  Ambiguous keys intentionally stay residual.
+    operation_key_counts: Counter[
+        tuple[SourceAnchor, str, tuple[tuple[str, str], ...]]
+    ] = Counter()
+    for operation in operation_rows:
+        source = operation.source
+        if source is None or source.source_anchor is None:
+            continue
+        operation_key_counts[
+            (
+                source.source_anchor,
+                operation.action.value.casefold(),
+                tuple(operation.target.path),
+            )
+        ] += 1
+
     occurrences: list[FiFiOperationOccurrence] = []
-    for operation in operations:
+    for operation in operation_rows:
         if not isinstance(operation, LegalOperation):
             raise TypeError("FI-FI replay operations must be LegalOperation records")
         source = operation.source
@@ -1524,6 +2929,14 @@ def build_fi_fi_replay_evidence(
         target_paths: list[tuple[tuple[str, str], ...]] = [tuple(operation.target.path)]
         receipt_rule_ids: list[str] = []
         matched_receipts = receipts_by_operation.get(operation.op_id, ())
+        if not matched_receipts:
+            matched_receipts = _source_anchored_receipt_join(
+                operation,
+                receipts=receipt_rows,
+                operation_key_counts=operation_key_counts,
+            )
+            if matched_receipts:
+                receipt_rule_ids.append(FI_RECEIPT_SOURCE_ANCHOR_JOIN_RULE_ID)
         for receipt in matched_receipts:
             for candidate in (
                 receipt.bound_target_path,
@@ -1580,6 +2993,17 @@ def build_fi_fi_replay_evidence(
         source_anchor_present = bool(
             operation.source is not None and operation.source.source_anchor is not None
         )
+        # The apply boundary is an independent typed owner of the source
+        # anchor.  Some recovery/legacy operation producers do not copy the
+        # anchor back onto ``LegalOperation.source``; a landed receipt with an
+        # exact source anchor still proves the operation's source footing.  Do
+        # not infer an anchor from raw text or an operation id: only the typed
+        # receipt carrier may widen this boolean.
+        if not source_anchor_present:
+            source_anchor_present = any(
+                receipt.source_anchor is not None for receipt in matched_receipts
+            )
+        typed_table_payload = _typed_table_payload_present(operation.payload)
         occurrences.append(
             FiFiOperationOccurrence(
                 operation_occurrence_id=_stable_operation_occurrence_id(
@@ -1610,6 +3034,7 @@ def build_fi_fi_replay_evidence(
                 text_patch_replacement=text_patch_replacement,
                 expected_apply_count=expected_apply_count,
                 source_anchor_present=source_anchor_present,
+                typed_table_payload=typed_table_payload,
             )
         )
     migrations = tuple(migration_events)
@@ -1618,12 +3043,164 @@ def build_fi_fi_replay_evidence(
     tombstone_rows = tuple(tombstones)
     if not all(isinstance(item, TombstoneRecord) for item in tombstone_rows):
         raise TypeError("FI-FI replay tombstones must be TombstoneRecord records")
+    supplied_repeat_proofs = tuple(idempotent_repeat_proofs)
+    if not all(
+        isinstance(item, FiFiIdempotentRepeatProof)
+        for item in supplied_repeat_proofs
+    ):
+        raise TypeError("FI-FI idempotent repeat proofs must be typed records")
+    transition_captures = tuple(first_transition_captures)
+    if not all(
+        isinstance(item, FiFiFirstTransitionCapture)
+        for item in transition_captures
+    ):
+        raise TypeError("FI-FI first-transition captures must be typed records")
+    captured_transition_witnesses = tuple(
+        capture.prove() for capture in transition_captures
+    )
+    transition_witnesses = tuple(
+        (*first_transition_witnesses, *captured_transition_witnesses)
+    )
+    if not all(
+        isinstance(item, FiFiFirstTransitionWitness) for item in transition_witnesses
+    ):
+        raise TypeError("FI-FI first-transition witnesses must be typed records")
+    supplied_match_proofs = tuple(text_patch_match_proofs)
+    if not all(
+        isinstance(item, FiFiTextPatchMatchProof) for item in supplied_match_proofs
+    ):
+        raise TypeError("FI-FI text patch match proofs must be typed records")
+    supplied_parameter_proofs = tuple(parameter_source_proofs)
+    if not all(
+        isinstance(item, FiFiParameterSourceProof)
+        for item in supplied_parameter_proofs
+    ):
+        raise TypeError("FI-FI parameter source proofs must be typed records")
+    supplied_table_selector_proofs = tuple(table_selector_proofs)
+    if not all(
+        isinstance(item, FiFiTableSelectorProof)
+        for item in supplied_table_selector_proofs
+    ):
+        raise TypeError("FI-FI table selector proofs must be typed records")
+    supplied_table_row_cell_proofs = tuple(table_row_cell_match_proofs)
+    if not all(
+        isinstance(item, FiFiTableRowCellMatchProof)
+        for item in supplied_table_row_cell_proofs
+    ):
+        raise TypeError("FI-FI table row/cell proofs must be typed records")
+    observations = tuple(law_level_text_patch_observations)
+    if not all(
+        isinstance(item, LawLevelTextPatchApplyObservation) for item in observations
+    ):
+        raise TypeError("FI-FI text patch observations must be typed records")
+    normal_no_write_rows = tuple(normal_no_write_observations)
+    if not all(
+        isinstance(item, FiNormalNoWriteObservation)
+        for item in normal_no_write_rows
+    ):
+        raise TypeError("FI-FI normal no-write observations must be typed records")
+    occurrence_by_operation = {item.operation_id: item for item in occurrences}
+    occurrence_by_id = {
+        item.operation_occurrence_id: item for item in occurrences
+    }
+    # The FI clause parser owns the parameter-family carrier.  Promote it to a
+    # source/operation proof only when the same operation has a unique source
+    # manifestation and an independently typed source anchor (operation or
+    # landed receipt).  A generic text patch, numeric-looking rendered text, or
+    # missing anchor remains a D7 residual.
+    derived_parameter_proofs: list[FiFiParameterSourceProof] = []
+    for operation in operation_rows:
+        parameter_update = operation.parameter_update
+        if parameter_update is None or operation.source is None:
+            continue
+        occurrence = occurrence_by_operation.get(operation.op_id)
+        if occurrence is None:
+            continue
+        if not occurrence.source_manifestation_id or not occurrence.source_anchor_present:
+            continue
+        derived_parameter_proofs.append(
+            FiFiParameterSourceProof(
+                rule_id=FI_PARAMETER_SOURCE_JOIN_RULE_ID,
+                operation_occurrence_id=occurrence.operation_occurrence_id,
+                source_statute=occurrence.source_statute,
+                source_manifestation_id=occurrence.source_manifestation_id,
+                parameter_kind=parameter_update.kind,
+                source_anchor_present=True,
+                source_clause_digest=parameter_update.source_clause_digest,
+            )
+        )
+    parameter_proof_by_occurrence: dict[str, FiFiParameterSourceProof] = {}
+    for proof in (*supplied_parameter_proofs, *derived_parameter_proofs):
+        prior = parameter_proof_by_occurrence.get(proof.operation_occurrence_id)
+        if prior is not None and prior != proof:
+            raise ValueError(
+                "FI-FI parameter source proofs conflict for operation occurrence "
+                f"{proof.operation_occurrence_id}"
+            )
+        parameter_proof_by_occurrence[proof.operation_occurrence_id] = proof
+    derived_repeat_proofs = _derive_idempotent_repeat_proofs(
+        apply_occurrences=apply_occurrences,
+        operation_occurrences=occurrence_by_id,
+    )
+    derived_normal_repeat_proofs = _derive_normal_no_write_repeat_proofs(
+        observations=normal_no_write_rows,
+        operation_occurrences=occurrence_by_id,
+    )
+    repeat_proofs: list[FiFiIdempotentRepeatProof] = []
+    repeat_proof_by_occurrence: dict[str, FiFiIdempotentRepeatProof] = {}
+    for proof in (
+        *supplied_repeat_proofs,
+        *derived_repeat_proofs,
+        *derived_normal_repeat_proofs,
+    ):
+        prior = repeat_proof_by_occurrence.get(proof.operation_occurrence_id)
+        if prior is not None:
+            if prior != proof:
+                raise ValueError(
+                    "FI-FI idempotent repeat proofs conflict for operation "
+                    f"occurrence {proof.operation_occurrence_id}"
+                )
+            continue
+        repeat_proof_by_occurrence[proof.operation_occurrence_id] = proof
+        repeat_proofs.append(proof)
+    observation_proofs: list[FiFiTextPatchMatchProof] = []
+    for observation in observations:
+        occurrence = occurrence_by_operation.get(observation.op_id)
+        if occurrence is None:
+            raise ValueError(
+                "FI-FI text patch observation has no source operation occurrence: "
+                f"{observation.op_id}"
+            )
+        if not observation.exact_match:
+            # Preserve the typed observation as a residual, but do not mint a
+            # proof carrier from a zero/ambiguous selector.
+            continue
+        observation_proofs.append(
+            FiFiTextPatchMatchProof(
+                rule_id=FI_TEXT_PATCH_MATCH_RULE_ID,
+                operation_occurrence_id=occurrence.operation_occurrence_id,
+                match_count=observation.match_count,
+                expected_match_count=observation.expected_match_count,
+                matched_paths=observation.matched_paths,
+                preimage_hashes=observation.preimage_hashes,
+                postimage_hashes=observation.postimage_hashes,
+                source_anchor_present=observation.source_anchor_present,
+            )
+        )
     return FiFiReplayEvidence(
         operation_occurrences=tuple(occurrences),
         migration_events=migrations,
         source_manifestation_ids=source_manifestation_pairs,
         commensurability=commensurability,
         tombstones=tombstone_rows,
+        idempotent_repeat_proofs=tuple(repeat_proofs),
+        text_patch_match_proofs=tuple((*supplied_match_proofs, *observation_proofs)),
+        parameter_source_proofs=tuple(parameter_proof_by_occurrence.values()),
+        table_selector_proofs=supplied_table_selector_proofs,
+        table_row_cell_match_proofs=supplied_table_row_cell_proofs,
+        first_transition_witnesses=transition_witnesses,
+        law_level_text_patch_observations=observations,
+        normal_no_write_observations=normal_no_write_rows,
     )
 
 
@@ -1711,12 +3288,76 @@ def _occurrence_for_id(
     )
 
 
+def _idempotent_repeat_for_occurrence(
+    replay_evidence: FiFiReplayEvidence | None,
+    occurrence: FiFiOperationOccurrence | None,
+) -> FiFiIdempotentRepeatProof | None:
+    if replay_evidence is None or occurrence is None:
+        return None
+    matches = tuple(
+        proof
+        for proof in replay_evidence.idempotent_repeat_proofs
+        if proof.operation_occurrence_id == occurrence.operation_occurrence_id
+        and proof.target_path in occurrence.target_paths
+    )
+    return matches[0] if len(matches) == 1 else None
+
+
+def _text_patch_match_for_occurrence(
+    replay_evidence: FiFiReplayEvidence | None,
+    occurrence: FiFiOperationOccurrence | None,
+) -> FiFiTextPatchMatchProof | None:
+    if replay_evidence is None or occurrence is None:
+        return None
+    matches = tuple(
+        proof
+        for proof in replay_evidence.text_patch_match_proofs
+        if proof.operation_occurrence_id == occurrence.operation_occurrence_id
+    )
+    return matches[0] if len(matches) == 1 else None
+
+
+def _parameter_source_for_occurrence(
+    replay_evidence: FiFiReplayEvidence | None,
+    occurrence: FiFiOperationOccurrence | None,
+) -> FiFiParameterSourceProof | None:
+    if replay_evidence is None or occurrence is None:
+        return None
+    matches = tuple(
+        proof
+        for proof in replay_evidence.parameter_source_proofs
+        if proof.operation_occurrence_id == occurrence.operation_occurrence_id
+    )
+    return matches[0] if len(matches) == 1 else None
+
+
+def _first_transition_for_event(
+    replay_evidence: FiFiReplayEvidence | None,
+    *,
+    event_id: str,
+    occurrence: FiFiOperationOccurrence | None,
+) -> FiFiFirstTransitionWitness | None:
+    if replay_evidence is None:
+        return None
+    matches = tuple(
+        witness
+        for witness in replay_evidence.first_transition_witnesses
+        if event_id in witness.event_ids
+        and (
+            occurrence is None
+            or witness.operation_occurrence_id == occurrence.operation_occurrence_id
+        )
+    )
+    return matches[0] if len(matches) == 1 else None
+
+
 def _repeal_witness(
     event: SemanticDiffEvent,
     *,
     structural_path: tuple[tuple[str, str], ...] | None,
     occurrence: FiFiOperationOccurrence | None,
     replay_evidence: FiFiReplayEvidence | None,
+    idempotent_repeat_proof: FiFiIdempotentRepeatProof | None = None,
 ) -> FiFiRepealWitness | None:
     """Build the D5 receipt/tombstone account from typed replay carriers."""
 
@@ -1747,9 +3388,15 @@ def _repeal_witness(
         missing.append("mutation_receipt")
     if not matched_tombstones:
         missing.append("tombstone_or_lineage")
-    # The comparison stream does not contain a second execution, so repeat
-    # idempotence is explicitly unproved rather than inferred from one receipt.
-    missing.append("idempotent_repeat")
+    if idempotent_repeat_proof is None:
+        # The comparison stream does not contain a second execution, so repeat
+        # idempotence is explicitly unproved rather than inferred from one receipt.
+        missing.append("idempotent_repeat")
+    elif occurrence is None or (
+        idempotent_repeat_proof.operation_occurrence_id
+        != occurrence.operation_occurrence_id
+    ):
+        missing.append("idempotent_repeat_join")
     footprint = (
         "proved"
         if occurrence is not None
@@ -1768,7 +3415,16 @@ def _repeal_witness(
         removed_paths=occurrence.removed_paths if occurrence else (),
         placeholder_created_paths=(occurrence.placeholder_created_paths if occurrence else ()),
         tombstone_addresses=tuple(str(item.address) for item in matched_tombstones),
-        repeat_status="unproved" if occurrence_is_repeal else "not_observed",
+        repeat_status=(
+            "proved"
+            if idempotent_repeat_proof is not None
+            and occurrence is not None
+            and idempotent_repeat_proof.operation_occurrence_id
+            == occurrence.operation_occurrence_id
+            else "unproved"
+            if occurrence_is_repeal
+            else "not_observed"
+        ),
         mutation_footprint_status=footprint,
         missing_proofs=tuple(dict.fromkeys(missing)),
     )
@@ -1777,17 +3433,33 @@ def _repeal_witness(
 def _text_patch_witness(
     *,
     occurrence: FiFiOperationOccurrence | None,
+    match_proof: FiFiTextPatchMatchProof | None = None,
 ) -> FiFiExactTextPatchWitness | None:
     """Build the D6 exact-selector account without rescanning target text."""
 
     if occurrence is None or not occurrence.text_patch_kind:
         return None
-    missing = ["exact_match_count"]
+    missing: list[str] = []
+    exact_match_status: Literal["proved", "unproved", "not_observed"] = "unproved"
+    expected_match_count = occurrence.expected_apply_count
+    preimage_hashes = occurrence.pre_hashes
+    postimage_hashes = occurrence.post_hashes
+    source_anchor_present = occurrence.source_anchor_present
+    if match_proof is None:
+        missing.append("exact_match_count")
+    elif match_proof.operation_occurrence_id != occurrence.operation_occurrence_id:
+        missing.append("exact_match_proof_join")
+    else:
+        exact_match_status = "proved"
+        expected_match_count = match_proof.expected_match_count
+        preimage_hashes = match_proof.preimage_hashes
+        postimage_hashes = match_proof.postimage_hashes
+        source_anchor_present = match_proof.source_anchor_present
     if occurrence.terminal_status != "applied":
         missing.append("mutation_receipt")
-    if not occurrence.source_anchor_present:
+    if not source_anchor_present:
         missing.append("source_anchor")
-    if not occurrence.pre_hashes or not occurrence.post_hashes:
+    if not preimage_hashes or not postimage_hashes:
         missing.append("preimage_postimage_hash")
     return FiFiExactTextPatchWitness(
         rule_id=FI_EXACT_TEXT_PATCH_RULE_ID,
@@ -1795,11 +3467,11 @@ def _text_patch_witness(
         selector_text=occurrence.text_selector_text,
         replacement_text=occurrence.text_patch_replacement,
         selector_occurrence=occurrence.text_selector_occurrence,
-        expected_match_count=occurrence.expected_apply_count,
-        exact_match_status="unproved",
-        source_anchor_present=occurrence.source_anchor_present,
-        preimage_hashes=occurrence.pre_hashes,
-        postimage_hashes=occurrence.post_hashes,
+        expected_match_count=expected_match_count,
+        exact_match_status=exact_match_status,
+        source_anchor_present=source_anchor_present,
+        preimage_hashes=preimage_hashes,
+        postimage_hashes=postimage_hashes,
         missing_proofs=tuple(dict.fromkeys(missing)),
     )
 
@@ -1809,12 +3481,11 @@ def _parameter_witness(
     *,
     statute_id: str,
     occurrence: FiFiOperationOccurrence | None,
+    source_proof: FiFiParameterSourceProof | None = None,
 ) -> FiFiParameterUpdateWitness | None:
     """Build the D7 salience/source-join account as a non-authorizing lint."""
 
-    flags = _surface_salience_flags(
-        _event_value(event, "left_text"), _event_value(event, "right_text")
-    )
+    flags = _surface_salience_flags(event.left_text, event.right_text)
     if not flags or event.kind not in {
         "wording_text_changed",
         "heading_text_changed",
@@ -1823,23 +3494,42 @@ def _parameter_witness(
     }:
         return None
     missing: list[str] = []
-    typed_operation = occurrence is not None and occurrence.action in {"replace", "text_patch"}
+    typed_operation = source_proof is not None
     if not typed_operation:
         missing.append("typed_parameter_operation")
-    source_manifestation = occurrence.source_manifestation_id if occurrence else ""
+    source_manifestation = (
+        source_proof.source_manifestation_id
+        if source_proof is not None
+        else occurrence.source_manifestation_id
+        if occurrence
+        else ""
+    )
     if not source_manifestation:
         missing.append("source_manifestation_join")
-    source_anchor_present = occurrence.source_anchor_present if occurrence else False
+    source_anchor_present = (
+        source_proof.source_anchor_present
+        if source_proof is not None
+        else occurrence.source_anchor_present
+        if occurrence
+        else False
+    )
     if not source_anchor_present:
         missing.append("source_anchor")
     # A quantity/date/modal surface flag is only a prioritisation hint.  The
     # source parser still has to emit a parameter-specific operation.
-    missing.append("parameter_source_join")
+    if source_proof is None:
+        missing.append("parameter_source_join")
     return FiFiParameterUpdateWitness(
         rule_id=FI_PARAMETER_UPDATE_RULE_ID,
         salience_flags=flags,
         operation_occurrence_id=(occurrence.operation_occurrence_id if occurrence else ""),
-        source_statute=occurrence.source_statute if occurrence else statute_id,
+        source_statute=(
+            source_proof.source_statute
+            if source_proof is not None
+            else occurrence.source_statute
+            if occurrence
+            else statute_id
+        ),
         source_manifestation_id=source_manifestation,
         source_anchor_present=source_anchor_present,
         typed_parameter_operation=typed_operation,
@@ -1892,14 +3582,14 @@ def _event_id(statute_id: str, section_key: str, event: SemanticDiffEvent) -> st
         "rule_id": FI_FI_ATTRIBUTION_RULE_ID,
         "statute_id": statute_id,
         "section_key": section_key,
-        "kind": _event_value(event, "kind"),
+        "kind": event.kind,
         "path": list(_event_path(event)),
-        "match_basis": _event_value(event, "match_basis"),
-        "unit_kind": _event_value(event, "unit_kind"),
-        "unit_label": _event_value(event, "unit_label"),
-        "facet_kind": _event_value(event, "facet_kind"),
-        "left_text": _event_value(event, "left_text"),
-        "right_text": _event_value(event, "right_text"),
+        "match_basis": event.match_basis,
+        "unit_kind": event.unit_kind,
+        "unit_label": event.unit_label,
+        "facet_kind": event.facet_kind,
+        "left_text": event.left_text,
+        "right_text": event.right_text,
     }
     digest = hashlib.sha256(
         json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
@@ -1969,6 +3659,69 @@ def _table_row_value(row: TableRow) -> str:
 
 def _table_row_entries(table: TableBody) -> tuple[tuple[str, str], ...]:
     return tuple((row.row_key.value, _table_row_value(row)) for row in table.rows)
+
+
+def _digest_text(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _digest_entries(
+    entries: tuple[tuple[str, str], ...],
+) -> tuple[tuple[str, str], ...]:
+    return tuple((key, _digest_text(value)) for key, value in entries)
+
+
+def _unmatched_digest_pairs(
+    left: tuple[tuple[str, str], ...],
+    right: tuple[tuple[str, str], ...],
+) -> tuple[tuple[tuple[str, str], ...], tuple[tuple[str, str], ...]]:
+    """Return content-addressed unmatched entries without treating keys as identity."""
+
+    remaining = Counter(digest for _key, digest in right)
+    unmatched_left: list[tuple[str, str]] = []
+    for entry in left:
+        digest = entry[1]
+        if remaining[digest]:
+            remaining[digest] -= 1
+        else:
+            unmatched_left.append(entry)
+    unmatched_right: list[tuple[str, str]] = []
+    consumed: Counter[str] = Counter()
+    for entry in right:
+        digest = entry[1]
+        if consumed[digest] < remaining[digest]:
+            consumed[digest] += 1
+            unmatched_right.append(entry)
+    # ``remaining`` counts unmatched occurrences after the left-side pass;
+    # the second pass above emits exactly those occurrences in right order.
+    return tuple(unmatched_left), tuple(unmatched_right)
+
+
+def _table_cell_entry_digests(
+    table: TableBody,
+) -> tuple[tuple[str, str, str], ...]:
+    return tuple(
+        (
+            row.row_key.value,
+            cell.column_key,
+            _digest_text(ctsf_normalize_wording(cell.text)),
+        )
+        for row in table.rows
+        for cell in row.cells
+    )
+
+
+def _counterpart_entry_digests(
+    paths: tuple[tuple[str, ...], ...],
+    values: tuple[str, ...],
+) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        (
+            "/".join(path) if path else f"counterpart:{index}",
+            _digest_text(value),
+        )
+        for index, (path, value) in enumerate(zip(paths, values, strict=False))
+    )
 
 
 def _table_digest(entries: tuple[tuple[str, str], ...]) -> str:
@@ -2146,6 +3899,11 @@ def _table_projection_witnesses(
                             }
                         )
                     )
+                    row_entry_digests = _digest_entries(table_entries)
+                    counterpart_entry_digests = _counterpart_entry_digests(
+                        counterpart_paths,
+                        counterpart_values,
+                    )
                     covered_paths = (path,) + counterpart_paths
                     witnesses.append(
                         FiFiTableProjectionWitness(
@@ -2169,6 +3927,9 @@ def _table_projection_witnesses(
                             normalization_rule_ids=normalization_rule_ids,
                             row_selector_keys=row_keys,
                             cell_selector_keys=cell_selector_keys,
+                            row_entry_digests=row_entry_digests,
+                            counterpart_entry_digests=counterpart_entry_digests,
+                            cell_entry_digests=_table_cell_entry_digests(table),
                         )
                     )
             for child in reversed(node.children):
@@ -2184,6 +3945,185 @@ def _table_witnesses_for_event(
     return tuple(witness for witness in witnesses if witness.applies_to(event_path))
 
 
+def _derive_table_selector_proofs(
+    witnesses: tuple[FiFiTableProjectionWitness, ...],
+    replay_evidence: FiFiReplayEvidence | None,
+) -> tuple[FiFiTableSelectorProof, ...]:
+    """Promote uniquely joined typed table payloads into D8 selector proofs.
+
+    The join is intentionally narrow: only a replay-side witness with a
+    non-empty row selector can be owned by exactly one *applied*,
+    source-anchored operation whose canonical payload contains a table and
+    whose typed target covers the witness path.  Missing anchors, source
+    manifestations, payload ownership, or uniqueness leave the residual in
+    place.  No comparison text or oracle rendering participates in this
+    promotion.
+    """
+
+    if replay_evidence is None:
+        return ()
+    derived: list[FiFiTableSelectorProof] = []
+    for witness in witnesses:
+        if witness.table_side != "replay" or not witness.row_selector_keys:
+            continue
+        structural_path = _semantic_structural_path(witness.semantic_path)
+        if structural_path is None:
+            continue
+        matches = tuple(
+            occurrence
+            for occurrence in replay_evidence.operation_occurrences
+            if occurrence.terminal_status == "applied"
+            and occurrence.typed_table_payload
+            and occurrence.source_manifestation_id
+            and occurrence.source_anchor_present
+            and any(
+                _operation_covers_event_path(path, structural_path)
+                for path in occurrence.target_paths
+            )
+        )
+        if len(matches) != 1:
+            continue
+        occurrence = matches[0]
+        derived.append(
+            FiFiTableSelectorProof(
+                rule_id=FI_TABLE_SELECTOR_RULE_ID,
+                table_witness_id=witness.witness_id,
+                selector_kind="row",
+                selector_keys=witness.row_selector_keys,
+                source_manifestation_id=occurrence.source_manifestation_id,
+                source_anchor_present=True,
+            )
+        )
+    return tuple(derived)
+
+
+def _derive_table_row_cell_match_proofs(
+    witnesses: tuple[FiFiTableProjectionWitness, ...],
+    replay_evidence: FiFiReplayEvidence | None,
+) -> tuple[FiFiTableRowCellMatchProof, ...]:
+    """Promote exact typed table/list row digests into D8 match proofs.
+
+    This is narrower than the selector join: both typed projections must
+    already have an exact ordered row sequence, and one applied, source-
+    anchored operation must own the replay table payload.  A content mismatch
+    cannot be repaired by this producer; it remains a row/cell residual for
+    adjudication.  No rendered/oracle text is inspected here.
+    """
+
+    if replay_evidence is None:
+        return ()
+    derived: list[FiFiTableRowCellMatchProof] = []
+    for witness in witnesses:
+        if (
+            witness.table_side != "replay"
+            or witness.coverage != "exact_sequence"
+            or not witness.row_entry_digests
+            or not witness.counterpart_entry_digests
+            or tuple(digest for _key, digest in witness.row_entry_digests)
+            != tuple(digest for _key, digest in witness.counterpart_entry_digests)
+        ):
+            continue
+        structural_path = _semantic_structural_path(witness.semantic_path)
+        if structural_path is None:
+            continue
+        matches = tuple(
+            occurrence
+            for occurrence in replay_evidence.operation_occurrences
+            if occurrence.terminal_status == "applied"
+            and occurrence.typed_table_payload
+            and occurrence.source_manifestation_id
+            and occurrence.source_anchor_present
+            and any(
+                _operation_covers_event_path(path, structural_path)
+                for path in occurrence.target_paths
+            )
+        )
+        if len(matches) != 1:
+            continue
+        occurrence = matches[0]
+        derived.append(
+            FiFiTableRowCellMatchProof(
+                rule_id=FI_TABLE_ROW_CELL_MATCH_RULE_ID,
+                table_witness_id=witness.witness_id,
+                row_selector_keys=witness.row_selector_keys,
+                cell_selector_keys=witness.cell_selector_keys,
+                table_row_digests=witness.row_entry_digests,
+                counterpart_row_digests=witness.counterpart_entry_digests,
+                source_manifestation_id=occurrence.source_manifestation_id,
+                source_anchor_present=True,
+            )
+        )
+    return tuple(derived)
+
+
+def _attach_table_selector_proofs(
+    witnesses: tuple[FiFiTableProjectionWitness, ...],
+    proofs: tuple[FiFiTableSelectorProof, ...],
+) -> tuple[FiFiTableProjectionWitness, ...]:
+    """Attach only exact witness-id/key selector proofs.
+
+    A proof for a different table, or keys not owned by the typed table
+    witness, remains unjoined evidence and cannot clear ``typed_table_selector``.
+    """
+
+    attached: list[FiFiTableProjectionWitness] = []
+    for witness in witnesses:
+        selector_ids: list[str] = []
+        for proof in proofs:
+            if proof.table_witness_id != witness.witness_id:
+                continue
+            owned_keys = (
+                set(witness.row_selector_keys)
+                if proof.selector_kind in {"row", "schedule_entry"}
+                else set(witness.cell_selector_keys)
+            )
+            if set(proof.selector_keys).issubset(owned_keys):
+                selector_ids.append(proof.proof_id)
+        attached.append(
+            replace(
+                witness,
+                selector_proof_ids=tuple(dict.fromkeys(selector_ids)),
+            )
+        )
+    return tuple(attached)
+
+
+def _attach_table_row_cell_match_proofs(
+    witnesses: tuple[FiFiTableProjectionWitness, ...],
+    proofs: tuple[FiFiTableRowCellMatchProof, ...],
+) -> tuple[FiFiTableProjectionWitness, ...]:
+    """Attach only source-anchored exact row/cell digest proofs."""
+
+    attached: list[FiFiTableProjectionWitness] = []
+    for witness in witnesses:
+        proof_ids: list[str] = []
+        for proof in proofs:
+            if proof.table_witness_id != witness.witness_id:
+                continue
+            if not witness.row_entry_digests or not witness.counterpart_entry_digests:
+                continue
+            if tuple(digest for _key, digest in proof.table_row_digests) != tuple(
+                digest for _key, digest in witness.row_entry_digests
+            ):
+                continue
+            if tuple(digest for _key, digest in proof.counterpart_row_digests) != tuple(
+                digest for _key, digest in witness.counterpart_entry_digests
+            ):
+                continue
+            if not set(proof.row_selector_keys).issubset(set(witness.row_selector_keys)):
+                continue
+            if not set(proof.cell_selector_keys).issubset(set(witness.cell_selector_keys)):
+                continue
+            proof_ids.append(proof.proof_id)
+        attached.append(
+            replace(
+                witness,
+                row_cell_proof_ids=tuple(dict.fromkeys(proof_ids)),
+            )
+        )
+    return tuple(attached)
+
+
 def _source_furniture_witness(
     event: SemanticDiffEvent,
     *,
@@ -2197,11 +4137,11 @@ def _source_furniture_witness(
     suffix whose removal produces the exact oracle-side wording.
     """
 
-    event_kind = _event_value(event, "kind")
+    event_kind = event.kind
     if event_kind not in {"unit_missing_right", "wording_text_changed"}:
         return None
-    left_text = _event_value(event, "left_text")
-    right_text = _event_value(event, "right_text")
+    left_text = event.left_text
+    right_text = event.right_text
     stripped_left = strip_promulgation_closure_tail(left_text)
     if stripped_left == left_text:
         return None
@@ -2215,9 +4155,9 @@ def _source_furniture_witness(
     parent, node = _semantic_child_for_path(comparison.replay, path)
     if parent is None or node is None:
         return None
-    if node.kind != _event_value(event, "unit_kind"):
+    if node.kind != event.unit_kind:
         return None
-    if node.label != _event_value(event, "unit_label"):
+    if node.label != event.unit_label:
         return None
     addressable_children = tuple(
         child
@@ -2236,6 +4176,8 @@ def _source_furniture_witness(
 
 def _event_ctsf_equality_witness(
     event: SemanticDiffEvent,
+    *,
+    account: SemanticEventAccount,
 ) -> FiFiEventCTSFEqualityWitness | None:
     """Prove event-local CTSF equality without weakening section accounting.
 
@@ -2247,7 +4189,7 @@ def _event_ctsf_equality_witness(
     structural events and genuine wording changes remain unresolved.
     """
 
-    event_kind = _event_value(event, "kind")
+    event_kind = event.kind
     if event_kind not in {
         "wording_text_changed",
         "heading_text_changed",
@@ -2255,23 +4197,15 @@ def _event_ctsf_equality_witness(
         "wrapup_text_changed",
     }:
         return None
-    left_text = _event_value(event, "left_text")
-    right_text = _event_value(event, "right_text")
+    left_text = account.left_text
+    right_text = account.right_text
     if not left_text or not right_text or left_text == right_text:
         return None
-    heading = event_kind == "heading_text_changed" or _event_value(event, "facet_kind") == "heading"
-    label = _event_value(event, "unit_label")
-    left_normalized = ctsf_normalize_event_text(
-        left_text,
-        heading=heading,
-        label=label,
-    )
-    right_normalized = ctsf_normalize_event_text(
-        right_text,
-        heading=heading,
-        label=label,
-    )
-    if not left_normalized or left_normalized != right_normalized:
+    heading = event_kind == "heading_text_changed" or event.facet_kind == "heading"
+    label = event.unit_label
+    left_normalized = account.left_ctsf_text
+    right_normalized = account.right_ctsf_text
+    if not left_normalized or not account.ctsf_equal:
         return None
     return FiFiEventCTSFEqualityWitness(
         rule_id=FI_EVENT_CTSF_EQUALITY_RULE_ID,
@@ -2281,6 +4215,130 @@ def _event_ctsf_equality_witness(
         heading=heading,
         left_normalized_text=left_normalized,
         right_normalized_text=right_normalized,
+    )
+
+
+def _source_text_quality_witness(
+    event: SemanticDiffEvent,
+    *,
+    source_manifestation_id: str = "",
+) -> FiFiSourceTextQualityWitness | None:
+    """Recognize a narrow source-quality candidate without classifying it.
+
+    The candidate is deliberately stricter than a character-distance hint:
+    both spans must be long, preserve their digit sequence, have the same word
+    population/order except for one alphabetic token, and that token must differ
+    by exactly one character.  Legal cue words are excluded because a one-word
+    negation/modality change is legally salient even when its edit mass is tiny.
+    This helper consumes the typed event only; it never scans source bytes or
+    chooses a replay operation.
+    """
+
+    event_kind = event.kind
+    if event_kind not in {
+        "wording_text_changed",
+        "heading_text_changed",
+        "intro_text_changed",
+        "wrapup_text_changed",
+    }:
+        return None
+    left_text = event.left_text
+    right_text = event.right_text
+    if min(len(left_text), len(right_text)) < 80:
+        return None
+    if tuple(character for character in left_text if character.isdigit()) != tuple(
+        character for character in right_text if character.isdigit()
+    ):
+        return None
+    left_tokens = _SOURCE_TEXT_TOKEN_RE.findall(left_text)
+    right_tokens = _SOURCE_TEXT_TOKEN_RE.findall(right_text)
+    if len(left_tokens) != len(right_tokens):
+        return None
+    differing = [
+        (left_token, right_token)
+        for left_token, right_token in zip(left_tokens, right_tokens, strict=True)
+        if left_token != right_token
+    ]
+    if len(differing) != 1:
+        return None
+    left_token, right_token = differing[0]
+    if (
+        len(left_token) < 4
+        or len(left_token) != len(right_token)
+        or left_token.casefold() in _SOURCE_TEXT_PROTECTED_TOKENS
+        or right_token.casefold() in _SOURCE_TEXT_PROTECTED_TOKENS
+    ):
+        return None
+    if (
+        sum(
+            left_char != right_char
+            for left_char, right_char in zip(left_token, right_token, strict=True)
+        )
+        != 1
+    ):
+        return None
+    return FiFiSourceTextQualityWitness(
+        rule_id=FI_SOURCE_TEXT_QUALITY_RULE_ID,
+        semantic_path=_event_path(event),
+        event_kind=event_kind,
+        candidate_kind="single_alphabetic_substitution",
+        left_text_digest="sha256:" + hashlib.sha256(left_text.encode("utf-8")).hexdigest(),
+        right_text_digest="sha256:" + hashlib.sha256(right_text.encode("utf-8")).hexdigest(),
+        changed_left_token=left_token,
+        changed_right_token=right_token,
+        source_manifestation_id=source_manifestation_id,
+    )
+
+
+def _alignment_ordinal_witness(
+    event: SemanticDiffEvent,
+    *,
+    source_manifestation_id: str = "",
+    source_text_quality_witness: FiFiSourceTextQualityWitness | None = None,
+) -> FiFiAlignmentOrdinalWitness | None:
+    """Own ordinal-fallback pairings as bounded, unresolved evidence."""
+
+    if event.match_basis != "ordinal_fallback":
+        return None
+    left_text = event.left_text
+    right_text = event.right_text
+    left_alphanumeric = "".join(character.casefold() for character in left_text if character.isalnum())
+    right_alphanumeric = "".join(character.casefold() for character in right_text if character.isalnum())
+    left_digits = "".join(character for character in left_text if character.isdigit())
+    right_digits = "".join(character for character in right_text if character.isdigit())
+    left_letters = "".join(character.casefold() for character in left_text if character.isalpha())
+    right_letters = "".join(character.casefold() for character in right_text if character.isalpha())
+    if source_text_quality_witness is not None:
+        profile: Literal[
+            "single_token_source_quality_candidate",
+            "punctuation_or_spacing",
+            "citation_digit_discrepancy",
+            "mixed_surface",
+        ] = "single_token_source_quality_candidate"
+    elif left_alphanumeric == right_alphanumeric:
+        profile = "punctuation_or_spacing"
+    elif left_digits != right_digits and left_letters == right_letters:
+        profile = "citation_digit_discrepancy"
+    else:
+        profile = "mixed_surface"
+    return FiFiAlignmentOrdinalWitness(
+        rule_id=FI_ALIGNMENT_ORDINAL_RULE_ID,
+        semantic_path=_event_path(event),
+        event_kind=event.kind,
+        match_basis="ordinal_fallback",
+        change_profile=profile,
+        left_text_digest="sha256:" + hashlib.sha256(left_text.encode("utf-8")).hexdigest(),
+        right_text_digest="sha256:" + hashlib.sha256(right_text.encode("utf-8")).hexdigest(),
+        left_preview=left_text[:400],
+        right_preview=right_text[:400],
+        left_digit_sequence=left_digits,
+        right_digit_sequence=right_digits,
+        source_manifestation_id=source_manifestation_id,
+        related_source_quality_rule_id=(
+            source_text_quality_witness.rule_id
+            if source_text_quality_witness is not None
+            else ""
+        ),
     )
 
 
@@ -2383,6 +4441,7 @@ def _evidence_reason(
     report: CTSFResidualReport,
     source_furniture_witness: FiFiSourceFurnitureWitness | None = None,
     event_ctsf_witness: FiFiEventCTSFEqualityWitness | None = None,
+    source_text_quality_witness: FiFiSourceTextQualityWitness | None = None,
     table_projection_witnesses: tuple[FiFiTableProjectionWitness, ...] = (),
     commensurability: OracleCommensurability | None = None,
 ) -> FiFiEvidenceReason:
@@ -2396,12 +4455,16 @@ def _evidence_reason(
         return FiFiEvidenceReason.TABLE_PROJECTION_CANDIDATE
     if event_ctsf_witness is not None:
         return FiFiEvidenceReason.EVENT_CTSF_EQUAL
+    if source_text_quality_witness is not None:
+        return FiFiEvidenceReason.SOURCE_TEXT_QUALITY_CANDIDATE
     if comparison.exact_text_relayout:
         return FiFiEvidenceReason.EXACT_TEXT_RELAYOUT
     if comparison.seg_displacement_match:
         return FiFiEvidenceReason.SEGMENTATION_DISPLACEMENT
     if comparison.amb_alternate_match:
         return FiFiEvidenceReason.AMBIGUOUS_ORACLE_MATCH
+    if any(witness.row_cell_residual is not None for witness in table_projection_witnesses):
+        return FiFiEvidenceReason.TABLE_ROW_CELL_UNPROVED
     if report.verdict.get("cnf_unsupported", 0):
         return FiFiEvidenceReason.CTSF_UNSUPPORTED
     if report.ctsf_equal is True:
@@ -2414,11 +4477,11 @@ def _evidence_reason(
         is not OracleCommensurabilityStatus.EXACT_COMMENSURATE
     ):
         return FiFiEvidenceReason.TEMPORAL_CHECKPOINT_NONCOMMENSURATE
-    if _event_value(event, "oracle_diagnosis"):
+    if event.oracle_diagnosis:
         return FiFiEvidenceReason.ORACLE_DIAGNOSIS_UNPROMOTED
-    if _event_value(event, "match_basis") == "ordinal_fallback":
+    if event.match_basis == "ordinal_fallback":
         return FiFiEvidenceReason.ALIGNMENT_ORDINAL_UNPROVED
-    if _event_value(event, "kind") in {
+    if event.kind in {
         "unit_missing_left",
         "unit_missing_right",
         "facet_added",
@@ -2426,7 +4489,7 @@ def _evidence_reason(
         "empty_oracle_shell",
     }:
         return FiFiEvidenceReason.STRUCTURAL_OCCUPANCY_UNJOINED
-    if _event_value(event, "kind") in {
+    if event.kind in {
         "wording_text_changed",
         "heading_text_changed",
         "intro_text_changed",
@@ -2450,6 +4513,41 @@ def attribute_fi_fi_comparisons(
         for comparison in comparisons.values()
         for witness in _table_projection_witnesses(comparison, statute_id=statute_id)
     )
+    derived_table_selector_proofs = _derive_table_selector_proofs(
+        table_projection_witnesses,
+        replay_evidence,
+    )
+    derived_table_row_cell_match_proofs = _derive_table_row_cell_match_proofs(
+        table_projection_witnesses,
+        replay_evidence,
+    )
+    table_selector_proofs = (
+        tuple(replay_evidence.table_selector_proofs)
+        if replay_evidence is not None
+        else ()
+    )
+    table_selector_proofs = tuple(
+        dict.fromkeys((*table_selector_proofs, *derived_table_selector_proofs))
+    )
+    if table_selector_proofs:
+        table_projection_witnesses = _attach_table_selector_proofs(
+            table_projection_witnesses,
+            table_selector_proofs,
+        )
+    if replay_evidence is not None and replay_evidence.table_row_cell_match_proofs:
+        supplied_row_cell_match_proofs = replay_evidence.table_row_cell_match_proofs
+    else:
+        supplied_row_cell_match_proofs = ()
+    row_cell_match_proofs = tuple(
+        dict.fromkeys(
+            (*supplied_row_cell_match_proofs, *derived_table_row_cell_match_proofs)
+        )
+    )
+    if row_cell_match_proofs:
+        table_projection_witnesses = _attach_table_row_cell_match_proofs(
+            table_projection_witnesses,
+            row_cell_match_proofs,
+        )
     for section_key in sorted(comparisons):
         comparison = comparisons[section_key]
         replay_ctsf = to_ctsf(comparison.replay) if comparison.replay is not None else None
@@ -2480,8 +4578,9 @@ def attribute_fi_fi_comparisons(
             else:
                 event_groups[fingerprint] = (prior[0], prior[1] + 1)
         for fingerprint, (event, occurrence_count) in event_groups.items():
-            left_text = _event_value(event, "left_text")
-            right_text = _event_value(event, "right_text")
+            event_account = account_semantic_event(event)
+            left_text = event_account.left_text
+            right_text = event_account.right_text
             (
                 operation_occurrence_id,
                 operation_terminal_status,
@@ -2495,21 +4594,33 @@ def attribute_fi_fi_comparisons(
             )
             structural_path = _section_event_structural_path(section_key, event)
             occurrence = _occurrence_for_id(replay_evidence, operation_occurrence_id)
-            missing_proofs = ("first_divergent_transition",)
+            first_transition_witness = _first_transition_for_event(
+                replay_evidence,
+                event_id=fingerprint,
+                occurrence=occurrence,
+            )
+            missing_proofs = (
+                ()
+                if first_transition_witness is not None
+                else ("first_divergent_transition",)
+            )
             if not replay_manifestation_id:
                 missing_proofs = ("source_manifestation_join", *missing_proofs)
             if not operation_occurrence_id:
                 missing_proofs = (
                     "source_manifestation_join",
                     "operation_receipt_join",
-                    "first_divergent_transition",
+                    *(() if first_transition_witness is not None else ("first_divergent_transition",)),
                     *join_residuals,
                 )
             source_furniture_witness = _source_furniture_witness(
                 event,
                 comparison=comparison,
             )
-            event_ctsf_witness = _event_ctsf_equality_witness(event)
+            event_ctsf_witness = _event_ctsf_equality_witness(
+                event,
+                account=event_account,
+            )
             commensurability = (
                 replay_evidence.commensurability
                 if replay_evidence is not None
@@ -2524,17 +4635,34 @@ def attribute_fi_fi_comparisons(
                 table_projection_witnesses,
                 _event_path(event),
             )
+            idempotent_repeat_proof = _idempotent_repeat_for_occurrence(
+                replay_evidence,
+                occurrence,
+            )
+            text_patch_match_proof = _text_patch_match_for_occurrence(
+                replay_evidence,
+                occurrence,
+            )
+            parameter_source_proof = _parameter_source_for_occurrence(
+                replay_evidence,
+                occurrence,
+            )
             repeal_witness = _repeal_witness(
                 event,
                 structural_path=structural_path,
                 occurrence=occurrence,
                 replay_evidence=replay_evidence,
+                idempotent_repeat_proof=idempotent_repeat_proof,
             )
-            text_patch_witness = _text_patch_witness(occurrence=occurrence)
+            text_patch_witness = _text_patch_witness(
+                occurrence=occurrence,
+                match_proof=text_patch_match_proof,
+            )
             parameter_witness = _parameter_witness(
                 event,
                 statute_id=statute_id,
                 occurrence=occurrence,
+                source_proof=parameter_source_proof,
             )
             checkpoint_witness = _checkpoint_witness(commensurability)
             witness_missing_proofs = tuple(
@@ -2567,21 +4695,40 @@ def attribute_fi_fi_comparisons(
                 table_projection_witnesses=event_table_witnesses,
                 commensurability=commensurability,
             )
+            source_text_quality_witness = (
+                _source_text_quality_witness(
+                    event,
+                    source_manifestation_id=replay_manifestation_id,
+                )
+                if cause is FiFiCause.SOURCE_FOOTING_GAP and commensurable
+                else None
+            )
+            alignment_ordinal_witness = _alignment_ordinal_witness(
+                event,
+                source_manifestation_id=replay_manifestation_id,
+                source_text_quality_witness=source_text_quality_witness,
+            )
+            if alignment_ordinal_witness is not None:
+                missing_proofs = tuple(
+                    dict.fromkeys(
+                        (*missing_proofs, *alignment_ordinal_witness.missing_proofs)
+                    )
+                )
             events.append(
                 FiFiEventRow(
                     event_id=fingerprint,
                     statute_id=statute_id,
                     section_key=section_key,
-                    event_kind=_event_value(event, "kind") or "unknown",
-                    oracle_diagnosis=_event_value(event, "oracle_diagnosis"),
+                    event_kind=event.kind or "unknown",
+                    oracle_diagnosis=event.oracle_diagnosis,
                     semantic_path=_event_path(event),
-                    match_basis=_event_value(event, "match_basis"),
-                    unit_kind=_event_value(event, "unit_kind"),
-                    unit_label=_event_value(event, "unit_label"),
-                    facet_kind=_event_value(event, "facet_kind"),
+                    match_basis=event.match_basis,
+                    unit_kind=event.unit_kind,
+                    unit_label=event.unit_label,
+                    facet_kind=event.facet_kind,
                     left_text=left_text,
                     right_text=right_text,
-                    raw_edit_mass=int(Indel.distance(left_text, right_text)),
+                    raw_edit_mass=event_account.raw_edit_mass,
                     ctsf_edit_mass=ctsf_mass,
                     section_ctsf_equal=report.ctsf_equal,
                     commensurable=commensurable,
@@ -2604,18 +4751,25 @@ def attribute_fi_fi_comparisons(
                         report=report,
                         source_furniture_witness=source_furniture_witness,
                         event_ctsf_witness=event_ctsf_witness,
+                        source_text_quality_witness=source_text_quality_witness,
                         table_projection_witnesses=event_table_witnesses,
                         commensurability=commensurability,
                     ),
                     source_furniture_witness=source_furniture_witness,
                     event_ctsf_witness=event_ctsf_witness,
+                    source_text_quality_witness=source_text_quality_witness,
+                    alignment_ordinal_witness=alignment_ordinal_witness,
                     table_projection_witness_ids=tuple(
                         witness.witness_id for witness in event_table_witnesses
                     ),
                     repeal_witness=repeal_witness,
                     text_patch_witness=text_patch_witness,
                     parameter_witness=parameter_witness,
+                    parameter_source_proof=parameter_source_proof,
                     checkpoint_witness=checkpoint_witness,
+                    first_transition_witness=first_transition_witness,
+                    idempotent_repeat_proof=idempotent_repeat_proof,
+                    text_patch_match_proof=text_patch_match_proof,
                     replay_manifestation_id=replay_manifestation_id,
                     oracle_manifestation_id=coordinate.oracle_manifestation_id,
                     source_bundle_version_id=(
@@ -2647,6 +4801,11 @@ def attribute_fi_fi_comparisons(
                         else ""
                     ),
                     migration_ids=migration_ids,
+                    first_divergent_transition_id=(
+                        first_transition_witness.transition_id
+                        if first_transition_witness is not None
+                        else ""
+                    ),
                     missing_proofs=missing_proofs,
                     owner_phase=(
                         "fi.fi.compare.source_footing_gap"
@@ -2755,8 +4914,14 @@ def _build_fi_fi_statute_result(
     )
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+    from lawvm.finland.replay_pipeline import BlockingAmendmentSelectionResiduals
 
     selector = _selector_from_mode(oracle_selector_mode)
+    coordinate = _coordinate(
+        mode=mode,
+        selector_mode=selector.mode.value,
+        as_of=as_of,
+    )
     try:
         # The comparator resolves the selected oracle internally.  Its cached
         # inspection is cheap to reuse here and gives every row the actual
@@ -2780,6 +4945,8 @@ def _build_fi_fi_statute_result(
         canonical_operations: list[LegalOperation] = []
         failed_operations: list[Any] = []
         source_witnesses: list[FiSourceWitnessProjection] = []
+        promotion_apply_occurrences: list[FiPromotionApplyOccurrence] = []
+        replay_observations: list[Any] = []
         replay_master = replay_xml(
             request=ReplayXmlRequest(
                 parent_id=statute_id,
@@ -2794,6 +4961,8 @@ def _build_fi_fi_statute_result(
                 lo_ops_out=canonical_operations,
                 failed_ops_out=failed_operations,
                 source_witness_projections_out=source_witnesses,
+                promotion_apply_occurrences_out=promotion_apply_occurrences,
+                observations_out=replay_observations,
             ),
         )
         comparisons, oracle_content_absent = compute_statute_section_comparisons(
@@ -2838,6 +5007,17 @@ def _build_fi_fi_statute_result(
                 coordinate,
                 source_bundle_version_id=commensurability.source_account_head,
             )
+        normal_no_write_observations: list[FiNormalNoWriteObservation] = []
+        for observation in replay_observations:
+            if type(observation) is not dict:
+                raise TypeError(
+                    "FI-FI replay observations must remain typed projection dicts"
+                )
+            if observation.get("kind") != FI_NORMAL_NO_WRITE_OBSERVATION_KIND:
+                continue
+            normal_no_write_observations.append(
+                FiNormalNoWriteObservation.from_observation(observation)
+            )
         row, event_rows = attribute_fi_fi_comparisons(
             statute_id,
             comparisons,
@@ -2849,9 +5029,84 @@ def _build_fi_fi_statute_result(
                 source_witnesses,
                 commensurability=commensurability,
                 tombstones=replay_master.products.tombstones,
+                law_level_text_patch_observations=(
+                    replay_master.products.law_level_text_patch_observations
+                ),
+                promotion_apply_occurrences=promotion_apply_occurrences,
+                normal_no_write_observations=normal_no_write_observations,
             ),
         )
         return _FiFiStatuteWorkResult(statute_row=row, event_rows=event_rows)
+    except BlockingAmendmentSelectionResiduals as exc:
+        # A source-qualified selection blocker is a typed statute residual,
+        # not a failed comparison implementation.  Preserve every residual's
+        # bounded source snippet and keep the blocker visible to closure.
+        residuals = tuple(
+            FiFiStatuteResidual(
+                rule_id=residual.rule_id,
+                family=residual.family,
+                phase=residual.phase,
+                source_statute=residual.amendment_id,
+                reason=residual.reason,
+                source_snippet=residual.source_snippet,
+                blocking=residual.blocking,
+            )
+            for residual in exc.residuals
+        )
+        return _FiFiStatuteWorkResult(
+            statute_row=FiFiStatuteRow(
+                statute_id=statute_id,
+                status=FiFiStatuteStatus.DIVERGENCE,
+                section_count=0,
+                event_count=0,
+                coordinate=coordinate,
+                residuals=residuals,
+            ),
+            event_rows=(),
+        )
+    except VersionSelectionAmbiguityError as exc:
+        # Timeline selection already owns the typed conflict.  Preserve it as
+        # a statute-level evidence residual instead of flattening a deliberate
+        # precedence refusal into ``ERROR`` or (worse) choosing one candidate.
+        # The bounded JSON witness gives external review the exact competing
+        # source/effective coordinates without re-scanning source or oracle
+        # text and remains non-authorizing.
+        conflict_witness = [
+            {
+                "address": str(conflict.address),
+                "conflict_kind": conflict.conflict_kind,
+                "effective": conflict.effective,
+                "enacted": conflict.enacted,
+                "variant_kind": conflict.variant_kind,
+                "source_statutes": list(conflict.source_statutes),
+                "operation_sequences": list(conflict.operation_sequences),
+            }
+            for conflict in exc.conflicts
+        ]
+        residual = FiFiStatuteResidual(
+            rule_id=FI_VERSION_SELECTION_RESIDUAL_RULE_ID,
+            family="temporal_selection",
+            phase="compile_timelines",
+            source_statute=statute_id,
+            reason=str(exc),
+            source_snippet=json.dumps(
+                {"conflicts": conflict_witness},
+                ensure_ascii=False,
+                sort_keys=True,
+            )[:400],
+            blocking=True,
+        )
+        return _FiFiStatuteWorkResult(
+            statute_row=FiFiStatuteRow(
+                statute_id=statute_id,
+                status=FiFiStatuteStatus.DIVERGENCE,
+                section_count=0,
+                event_count=0,
+                coordinate=coordinate,
+                residuals=(residual,),
+            ),
+            event_rows=(),
+        )
     except (OSError, RuntimeError, ValueError, LookupError, TypeError) as exc:
         # This is a typed total-accounting residual, not a silent continue.
         # Strict mode turns it into a blocking failure after the ledger is
@@ -2987,6 +5242,12 @@ def build_fi_fi_ledger(
     failures = [
         row for row in statute_rows if row.status is FiFiStatuteStatus.ERROR
     ]
+    blocking_residuals = [
+        residual
+        for row in statute_rows
+        for residual in row.residuals
+        if residual.blocking
+    ]
     ledger = FiFiCorpusLedger(
         statute_rows=tuple(statute_rows),
         event_rows=tuple(event_rows),
@@ -2995,10 +5256,11 @@ def build_fi_fi_ledger(
     ledger.validate()
     if strict:
         unclassified = [row for row in event_rows if row.cause is FiFiCause.UNCLASSIFIED]
-        if failures or unclassified:
+        if failures or blocking_residuals or unclassified:
             raise ValueError(
                 "FI-FI strict export blocked: "
-                f"errors={len(failures)} unclassified_events={len(unclassified)}"
+                f"errors={len(failures)} blocking_statute_residuals="
+                f"{len(blocking_residuals)} unclassified_events={len(unclassified)}"
             )
     return ledger
 
@@ -3058,28 +5320,51 @@ __all__ = [
     "FI_FI_EXPORT_VERSION",
     "FI_EVENT_CTSF_EQUALITY_RULE_ID",
     "FI_EXACT_TEXT_PATCH_RULE_ID",
+    "FI_FIRST_DIVERGENT_TRANSITION_RULE_ID",
+    "FI_FIRST_TRANSITION_CAPTURE_RULE_ID",
+    "FI_IDEMPOTENT_REPEAT_RULE_ID",
+    "FI_RECEIPT_SOURCE_ANCHOR_JOIN_RULE_ID",
     "FI_PARAMETER_UPDATE_RULE_ID",
+    "FI_PARAMETER_SOURCE_JOIN_RULE_ID",
     "FI_REPEAL_TOMBSTONE_RULE_ID",
+    "FI_TEXT_PATCH_MATCH_RULE_ID",
     "FI_SOURCE_FOOTING_GAP_RULE_ID",
+    "FI_SOURCE_TEXT_QUALITY_RULE_ID",
+    "FI_ALIGNMENT_ORDINAL_RULE_ID",
+    "FI_VERSION_SELECTION_RESIDUAL_RULE_ID",
     "FI_SOURCE_FURNITURE_RULE_ID",
     "FI_TABLE_PROJECTION_RULE_ID",
     "FI_TABLE_ANCHOR_INTRO_ELISION_RULE_ID",
+    "FI_TABLE_SELECTOR_RULE_ID",
+    "FI_TABLE_ROW_CELL_MATCH_RULE_ID",
+    "FI_TABLE_ROW_CELL_RESIDUAL_RULE_ID",
     "FI_TEMPORAL_CHECKPOINT_RULE_ID",
     "FiFiCause",
     "FiFiEvidenceReason",
     "FiFiEventCTSFEqualityWitness",
+    "FiFiAlignmentOrdinalWitness",
     "FiFiCheckpointWitness",
     "FiFiCorpusLedger",
     "FiFiEventRow",
     "FiFiExactTextPatchWitness",
+    "FiFiFirstTransitionCapture",
+    "FiFiFirstTransitionWitness",
+    "FiFiIdempotentRepeatProof",
     "FiFiOperationOccurrence",
     "FiFiParameterUpdateWitness",
+    "FiFiParameterSourceProof",
     "FiFiRepealWitness",
     "FiFiReplayEvidence",
+    "FiFiTextPatchMatchProof",
     "FiFiShardManifest",
     "FiFiSourceFurnitureWitness",
+    "FiFiSourceTextQualityWitness",
     "FiFiTableProjectionWitness",
+    "FiFiTableSelectorProof",
+    "FiFiTableRowCellMatchProof",
+    "FiFiTableRowCellResidual",
     "FiFiStateCoordinate",
+    "FiFiStatuteResidual",
     "FiFiStatuteRow",
     "FiFiStatuteStatus",
     "attribute_fi_fi_comparisons",

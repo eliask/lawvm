@@ -47,6 +47,7 @@ _VERSION_SELECTION_RAILS = frozenset(
 _QUERY_TYPES = frozenset({"governing", "in_force"})
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _BASE_SENTINEL_DATE = "0000-00-00"
+VERSION_SELECTION_COVERAGE_RULE_ID = "core.version_selection_coverage.carrier_shape_v1"
 _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR = (
     "lawvm_materialize_as_absent_under_detached_horizon"
 )
@@ -80,6 +81,24 @@ def _validate_selection_query(
     _validate_query_type(query_type)
 
 
+def _validate_coverage_query(*, as_of: str, query_type: str) -> None:
+    try:
+        _validate_selection_query(as_of=as_of, query_type=query_type)
+    except ValueError as exc:
+        raise ValueError(
+            f"{VERSION_SELECTION_COVERAGE_RULE_ID}: invalid selection query: {exc}"
+        ) from exc
+
+
+def _validate_coverage_date(value: str, *, field: str) -> None:
+    if not value:
+        return
+    try:
+        _validate_query_date(value, field=field)
+    except ValueError as exc:
+        raise ValueError(f"{VERSION_SELECTION_COVERAGE_RULE_ID}: {exc}") from exc
+
+
 @dataclass(frozen=True, slots=True)
 class VersionSelectionCoverage:
     """Positive certificate explaining one version-selection decision."""
@@ -101,6 +120,7 @@ class VersionSelectionCoverage:
             raise ValueError("VersionSelectionCoverage.as_of must be a non-empty string")
         if not isinstance(self.query_type, str) or not self.query_type:
             raise ValueError("VersionSelectionCoverage.query_type must be a non-empty string")
+        _validate_coverage_query(as_of=self.as_of, query_type=self.query_type)
         if self.territory is not None and not isinstance(self.territory, str):
             raise TypeError("VersionSelectionCoverage.territory must be a string or None")
         if self.selected_rail not in _VERSION_SELECTION_RAILS:
@@ -116,6 +136,8 @@ class VersionSelectionCoverage:
             raise TypeError("VersionSelectionCoverage.selected_effective must be a string")
         if not isinstance(self.selected_enacted, str):
             raise TypeError("VersionSelectionCoverage.selected_enacted must be a string")
+        _validate_coverage_date(self.selected_effective, field="selected_effective")
+        _validate_coverage_date(self.selected_enacted, field="selected_enacted")
         if isinstance(self.required_dimensions, str):
             raise TypeError(
                 "VersionSelectionCoverage.required_dimensions must be an iterable of strings, "
@@ -126,10 +148,54 @@ class VersionSelectionCoverage:
             raise ValueError(
                 "VersionSelectionCoverage.required_dimensions must contain non-empty strings"
             )
-        if self.selected_rail in {"overlay", "background"} and not self.selected_effective:
-            raise ValueError(
-                "VersionSelectionCoverage.selected_effective is required for selected rails"
-            )
+        if self.selected_rail in {"overlay", "background"}:
+            if self.candidate_count < 1:
+                raise ValueError(
+                    "VersionSelectionCoverage selected rails require at least one candidate"
+                )
+            if not self.selected_effective:
+                raise ValueError(
+                    "VersionSelectionCoverage.selected_effective is required for selected rails"
+                )
+            if self.required_dimensions:
+                raise ValueError(
+                    "VersionSelectionCoverage selected rails cannot carry required_dimensions"
+                )
+        elif self.selected_rail == "ambiguous_missing_scope":
+            if self.candidate_count < 1:
+                raise ValueError(
+                    "VersionSelectionCoverage ambiguous_missing_scope requires candidates"
+                )
+            if not self.required_dimensions:
+                raise ValueError(
+                    "VersionSelectionCoverage ambiguous_missing_scope requires required_dimensions"
+                )
+            if self.selected_effective or self.selected_enacted:
+                raise ValueError(
+                    "VersionSelectionCoverage ambiguous_missing_scope cannot carry selected dates"
+                )
+        elif self.selected_rail == "ambiguous_equal_rank":
+            if self.candidate_count < 2:
+                raise ValueError(
+                    "VersionSelectionCoverage ambiguous_equal_rank requires at least two candidates"
+                )
+            if self.required_dimensions:
+                raise ValueError(
+                    "VersionSelectionCoverage ambiguous_equal_rank cannot carry required_dimensions"
+                )
+            if self.selected_effective or self.selected_enacted:
+                raise ValueError(
+                    "VersionSelectionCoverage ambiguous_equal_rank cannot carry selected dates"
+                )
+        else:  # absent
+            if self.required_dimensions:
+                raise ValueError(
+                    "VersionSelectionCoverage absent rail cannot carry required_dimensions"
+                )
+            if self.selected_effective or self.selected_enacted:
+                raise ValueError(
+                    "VersionSelectionCoverage absent rail cannot carry selected dates"
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +226,11 @@ class VersionSelectionResult:
         if any(not isinstance(dimension, str) or not dimension for dimension in self.required_dimensions):
             raise ValueError(
                 "VersionSelectionResult.required_dimensions must contain non-empty strings"
+            )
+        if self.selection_status != "ambiguous_missing_scope" and self.required_dimensions:
+            raise ValueError(
+                "VersionSelectionResult required_dimensions require "
+                "ambiguous_missing_scope"
             )
         if self.certificate is not None and not isinstance(
             self.certificate, VersionSelectionCoverage
@@ -211,6 +282,13 @@ class VersionSelectionResult:
         if self.certificate is not None and self.certificate.selected_rail != self.selection_status:
             raise ValueError(
                 "VersionSelectionResult non-selected certificate rail must match result status"
+            )
+        if (
+            self.certificate is not None
+            and self.certificate.required_dimensions != self.required_dimensions
+        ):
+            raise ValueError(
+                "VersionSelectionResult certificate required_dimensions must match result"
             )
 
     @property
@@ -378,19 +456,42 @@ def _projects_as_absent_under_detached_horizon(content: IRNode | None) -> bool:
     return content.attrs.get(_MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR) == "1"
 
 
-def eligible(
+def _eligible_prevalidated(
     v: ProvisionVersion,
     as_of: str,
     query_type: str,
     expires_as_of: str = "",
 ) -> bool:
-    """Check if a version is temporally eligible at as_of."""
+    """Check temporal eligibility after the caller validated the query boundary."""
     expiry_horizon = expires_as_of or as_of
     return (
         v.effective <= as_of
         and (query_type != "in_force" or not v.enacted or v.enacted <= as_of)
         and (not v.expires or v.expires > expiry_horizon)
     )
+
+
+def eligible(
+    v: ProvisionVersion,
+    as_of: str,
+    query_type: str,
+    expires_as_of: str = "",
+) -> bool:
+    """Check whether a version is eligible, validating direct callers first.
+
+    Higher-level selectors use the prevalidated fast path below after their
+    query boundary has been checked.  Keeping this public helper fail-loud is
+    important: an unknown query type must not silently take the governing rail,
+    and a malformed date must not be compared lexically as if it were legal
+    time.  This is the temporal-selection boundary rule
+    ``timeline_selection.eligible_query_validation_v1``.
+    """
+    _validate_selection_query(
+        as_of=as_of,
+        query_type=query_type,
+        expires_as_of=expires_as_of,
+    )
+    return _eligible_prevalidated(v, as_of, query_type, expires_as_of=expires_as_of)
 
 
 def _latest_candidates(versions: list[ProvisionVersion]) -> list[ProvisionVersion]:
@@ -641,7 +742,7 @@ def equal_rank_same_source_conflicts_prevalidated(
         version
         for version in timeline.versions
         if (
-            eligible(version, as_of, query_type, expires_as_of=expires_as_of)
+            _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of)
             and applicability_matches(version, territory=territory)
         )
     ]
@@ -692,7 +793,7 @@ def required_scope_dimensions(
     )
     dims: set[str] = set()
     for version in timeline.versions:
-        if not eligible(version, as_of, query_type, expires_as_of=expires_as_of):
+        if not _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of):
             continue
         if any(pred.dimension == "territory" for pred in version.applicability):
             dims.add("territory")
@@ -836,7 +937,7 @@ def _select_single_active_version(
     expires_as_of: str,
 ) -> VersionSelectionResult | None:
     """Fast path for one-version timelines, preserving selector certificates."""
-    if not eligible(version, as_of, query_type, expires_as_of=expires_as_of):
+    if not _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of):
         return VersionSelectionResult(
             selection_status="absent",
             certificate=VersionSelectionCoverage(
@@ -945,7 +1046,7 @@ def select_background_version(
     eligible_versions = [
         version
         for version in timeline.versions
-        if eligible(version, as_of, query_type, expires_as_of=expires_as_of)
+        if _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of)
     ]
     candidates = _background_candidates_from_eligible(
         eligible_versions,
@@ -975,7 +1076,7 @@ def select_temporary_version(
     eligible_versions = [
         version
         for version in timeline.versions
-        if eligible(version, as_of, query_type, expires_as_of=expires_as_of)
+        if _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of)
     ]
     candidates = _temporary_candidates_from_eligible(
         eligible_versions,
@@ -1033,7 +1134,7 @@ def select_active_version_ex_prevalidated(
     eligible_versions = [
         version
         for version in timeline.versions
-        if eligible(version, as_of, query_type, expires_as_of=expires_as_of)
+        if _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of)
     ]
     required_dimensions = _required_scope_dimensions_from_eligible(eligible_versions)
     if territory is None and required_dimensions:

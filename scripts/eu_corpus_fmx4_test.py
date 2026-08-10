@@ -2,6 +2,8 @@ import asyncio
 import json
 import subprocess
 from pathlib import Path
+from lawvm.core.ir import IRNode
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.eu.grafter import parse_eu_regulation_ir
 
 # Subset for structural validation
@@ -17,6 +19,18 @@ CORPUS_SUBSET = [
     "32023R2411", # Craft GI
     "32022R0868", # Data Governance Act
 ]
+
+
+def _count_sections(node: IRNode) -> int:
+    """Count article/section nodes in an EU IR tree."""
+    return int(node.kind is IRNodeKind.SECTION) + sum(
+        _count_sections(child) for child in node.children
+    )
+
+
+def _has_preamble(node: IRNode) -> bool:
+    """Return whether the body has a typed preamble child."""
+    return any(child.kind is IRNodeKind.PREAMBLE for child in node.children)
 
 async def run_fmx4_corpus_validation():
     cache_dir = Path(".cache/eu_fmx4")
@@ -53,15 +67,8 @@ async def run_fmx4_corpus_validation():
                 res["parse"] = "OK"
                 res["title"] = statute.title[:100]
 
-                # Recursive article count
-                def count_sections(node):
-                    count = 1 if node.kind == "section" else 0
-                    for child in node.children:
-                        count += count_sections(child)
-                    return count
-
-                res["articles"] = count_sections(statute.body)
-                res["has_preamble"] = any(n.kind == 'preamble' for n in statute.body.children)
+                res["articles"] = _count_sections(statute.body)
+                res["has_preamble"] = _has_preamble(statute.body)
 
         except Exception as e:
             res["error"] = str(e)

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dA/tXVIII/stB/s1811">
+      <num value="1811">SEC. 1811. </num>
+      <paragraph identifier="/us/pl/116/283/dA/tXVIII/stB/s1811/e/4">
+        <num value="4">(4) </num>
+        <chapeau>Subsection (b) of
+          <ref href="/us/usc/t10/s3206">section 3206 of title 10, United States Code</ref>,
+          as redesignated by paragraph (2), is amended—</chapeau>
+        <subparagraph identifier="/us/pl/116/283/dA/tXVIII/stB/s1811/e/4/C">
+          <num value="C">(C) </num>
+          <content>by <amendingAction type="redesignate">redesignating</amendingAction> clauses (i) and (ii) of paragraphs (1) and (2) (as so redesignated) as subparagraphs (A) and (B), respectively; and</content>
+        </subparagraph>
+      </paragraph>
+    </section>
+  </main>
+</pLaw>

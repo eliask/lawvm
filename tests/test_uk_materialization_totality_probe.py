@@ -55,10 +55,10 @@ def _statute(body: IRNode, *, statute_id: str) -> IRStatute:
         title="",
         body=body,
         supplements=(),
-        # The shared materialization universe now requires an explicit PIT
-        # carrier. Keep the probe fixture source-shaped while supplying the
-        # deterministic date that production replay metadata normally owns.
-        metadata={"materialize_as_of": "1970-01-01"},
+        # UniverseSpec requires a non-empty PIT identity; this fixture is a
+        # real probe witness, so provide the date instead of masking the
+        # check as an unexpected-error skip.
+        metadata={"pit_date": "2020-01-01"},
     )
 
 
@@ -82,7 +82,7 @@ def test_probe_fires_adjudication_for_silent_drop() -> None:
         title="",
         body=_body(_chapter(_section("1"), _section("3"))),
         supplements=(),
-        metadata={"materialize_as_of": "1970-01-01"},
+        metadata={},
     )
     adjudications: list[CompileAdjudication] = []
     probe_uk_materialization_totality(
@@ -120,7 +120,7 @@ def test_probe_disabled_by_default(monkeypatch) -> None:
         title="",
         body=_body(_chapter(_section("1"), _section("3"))),
         supplements=(),
-        metadata={"materialize_as_of": "1970-01-01"},
+        metadata={},
     )
     adjudications: list[CompileAdjudication] = []
     probe_uk_materialization_totality(

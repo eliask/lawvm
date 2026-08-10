@@ -5,11 +5,13 @@ that **nothing is silently dropped** from an amendment's coverage partition:
 every source unit the frontend extracted is either *claimed by an op* (covered),
 *classified as a typed gap* (the injected ``classify`` disposition —
 ``supplemental_candidate`` / ``ignore_nonoperative`` / ``covered_by_broad_scope``
-/ an obligation disposition), or *recorded as a rejected claim*. Symmetrically,
-every base-IR ``target_unit`` an op could land on is either *touched* by a claim
-or *asserted untouched*. A unit that is neither covered nor classified is the
-residue this audit surfaces — a unit that fell out of the partition with no
-owner. It gets one typed ``COVERAGE.UNIT_UNCLASSIFIED``
+/ an obligation disposition), or *recorded as a rejected claim*. Every claim
+reference must in turn resolve to a source or target unit (or be surfaced as a
+typed residual); a claim that matches neither universe must not disappear inside
+the covered-set calculation. Symmetrically, every base-IR ``target_unit`` an op
+could land on is either *touched* by a claim or *asserted untouched*. A unit that
+is neither covered nor classified is the residue this audit surfaces — a unit
+that fell out of the partition with no owner. It gets one typed ``COVERAGE.UNIT_UNCLASSIFIED``
 :class:`~lawvm.core.phase_result.Observation`.
 
 This is the universal half of coverage. The ``core/coverage.py`` carriers
@@ -52,6 +54,17 @@ finding). The audit records the touched/untouched split in the report's
 diagnostics but emits no finding for an untouched target: a base unit no op
 addresses is the normal case, not a gap.
 
+CLAIM-REFERENCE TOTALITY. ``covered_unit_ids`` is a semantic ledger, not an
+unbounded bag of strings. For each claim, every referenced id must match either
+an observed source unit or a target unit under the same direct-id / chapter-free
+label algebra used by the partition. A claim with no references, or with a
+reference that matches neither universe, emits one
+``COVERAGE.CLAIM_UNMATCHED`` observation per unaccounted claim/reference. The
+claim remains in ``CoverageReport.claims`` so the original evidence is retained;
+the observation is the typed owner of the residual and the caller decides
+whether strict mode blocks it. This deliberately does not reject a report or
+reinterpret broad scope from raw text.
+
 PLANE & DISCIPLINE (AGENTS.md §0, §2.10). Evidence-plane audit lane: it inspects
 passed coverage carriers + the op stream, returns
 :class:`~lawvm.core.phase_result.Observation` tuples and a
@@ -87,15 +100,18 @@ from lawvm.core.coverage import CoverageClaim
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Observation
 
-# Public finding code, registered in
+# Public finding codes, registered in
 # :data:`lawvm.core.observation_registry.FINDING_REGISTRY`.
 COVERAGE_UNIT_UNCLASSIFIED = "COVERAGE.UNIT_UNCLASSIFIED"
+COVERAGE_CLAIM_UNMATCHED = "COVERAGE.CLAIM_UNMATCHED"
 
 # Audit-stage / owner stamped into the emitted Observations. Mirror the registry
 # row's phase/owner so the wire point and the registry agree.
 _COVERAGE_AUDIT_STAGE = "coverage-totality"
 _COVERAGE_AUDIT_OWNER = "coverage_totality_audit"
 _COVERAGE_AUDIT_REASON = "source_unit_neither_covered_nor_classified"
+_COVERAGE_CLAIM_REASON = "claim_reference_matches_neither_source_nor_target_unit"
+_COVERAGE_EMPTY_CLAIM_REASON = "claim_has_no_covered_unit_references"
 
 # An unclassified unit is still recorded in the report (so the report partitions
 # totally) under this disposition — it is, definitionally, an uncovered unit the
@@ -179,6 +195,38 @@ def _unit_is_covered(
     return label_only_id in directly_covered or label_only_id in label_only_covered
 
 
+def _claim_reference_keys(
+    units: Sequence[CoverageUnit],
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Return direct and chapter-free reference keys for an observed universe.
+
+    The covered-set matcher deliberately permits a chapter-free claim such as
+    ``section_17`` to cover ``section_2_17``.  Keep the residual audit on that
+    exact algebra instead of treating a bare string as an independently
+    authoritative address.  Unlabelled units do not contribute a synthetic
+    ``kind_None`` key.
+    """
+    direct = frozenset(unit.unit_id for unit in units)
+    label_only = frozenset(
+        f"{unit.kind}_{unit.observed_label}"
+        for unit in units
+        if unit.observed_label is not None
+    )
+    return direct, label_only
+
+
+def _claim_reference_is_accounted(
+    unit_id: str,
+    *,
+    direct_keys: frozenset[str],
+    label_only_keys: frozenset[str],
+) -> bool:
+    """Whether one claim reference resolves in an observed unit universe."""
+    if unit_id in direct_keys:
+        return True
+    return len(unit_id.split("_")) == 2 and unit_id in label_only_keys
+
+
 def _format_address(target: object) -> str:
     """Best-effort human-readable target string for the observation surface.
 
@@ -214,6 +262,41 @@ def _build_observation(unit: CoverageUnit, source_statute: str) -> Observation:
     }
     return Observation(
         kind=COVERAGE_UNIT_UNCLASSIFIED,
+        stage=_COVERAGE_AUDIT_STAGE,
+        detail=detail,
+        source_statute=source_statute,
+    )
+
+
+def _build_claim_observation(
+    claim: CoverageClaim,
+    *,
+    covered_unit_id: Optional[str],
+    source_statute: str,
+) -> Observation:
+    """Build the typed claim-reference residual observation.
+
+    The claim's original evidence and all of its references stay on the detail
+    surface so triage does not require rerunning extraction.  ``covered_unit_id``
+    is ``None`` for a shape-valid but empty claim; no positional claim index is
+    used as identity.
+    """
+    reason = (
+        _COVERAGE_EMPTY_CLAIM_REASON
+        if covered_unit_id is None
+        else _COVERAGE_CLAIM_REASON
+    )
+    detail: dict[str, Any] = {
+        "claim_kind": claim.claim_kind,
+        "covered_unit_id": covered_unit_id,
+        "covered_unit_ids": tuple(sorted(claim.covered_unit_ids)),
+        "target": _format_address(claim.target),
+        "evidence": claim.evidence,
+        "reason": reason,
+        "owner": _COVERAGE_AUDIT_OWNER,
+    }
+    return Observation(
+        kind=COVERAGE_CLAIM_UNMATCHED,
         stage=_COVERAGE_AUDIT_STAGE,
         detail=detail,
         source_statute=source_statute,
@@ -288,7 +371,39 @@ def assert_coverage_totality(
     """
     directly_covered, label_only_covered = _covered_sets(ledger)
 
-    observations: list[Observation] = []
+    # A claim is not accounted merely because its string was added to the
+    # covered set. Prove each reference against the source/target universes,
+    # retaining the claim in the report while surfacing any unowned reference.
+    source_direct, source_labels = _claim_reference_keys(source_units)
+    target_direct, target_labels = _claim_reference_keys(target_units)
+    direct_reference_keys = source_direct | target_direct
+    label_reference_keys = source_labels | target_labels
+    claim_observations: list[Observation] = []
+    for claim in ledger:
+        if not claim.covered_unit_ids:
+            claim_observations.append(
+                _build_claim_observation(
+                    claim,
+                    covered_unit_id=None,
+                    source_statute=source_statute,
+                )
+            )
+            continue
+        for unit_id in sorted(claim.covered_unit_ids):
+            if not _claim_reference_is_accounted(
+                unit_id,
+                direct_keys=direct_reference_keys,
+                label_only_keys=label_reference_keys,
+            ):
+                claim_observations.append(
+                    _build_claim_observation(
+                        claim,
+                        covered_unit_id=unit_id,
+                        source_statute=source_statute,
+                    )
+                )
+
+    observations: list[Observation] = claim_observations
     gaps: list[CoverageGap] = []
     for unit in source_units:
         if _unit_is_covered(unit, directly_covered, label_only_covered):
@@ -353,6 +468,7 @@ def target_touch_partition(
 
 
 __all__ = [
+    "COVERAGE_CLAIM_UNMATCHED",
     "COVERAGE_UNIT_UNCLASSIFIED",
     "GapClassifier",
     "assert_coverage_totality",

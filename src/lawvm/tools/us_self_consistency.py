@@ -78,6 +78,7 @@ from lawvm.us_federal.amendatory import (
     INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
     NON_TITLE_TARGET_RULE_ID,
     PUNCT_WORD_UNRECOGNIZED_FINDING_RULE_ID,
+    STRIKE_PUNCT_WORD_ANCHOR_COMPOUND_FINDING_RULE_ID,
     STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID,
     STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID,
     TABLE_REDESIGNATE_AMBIGUOUS_TITLE_FINDING_RULE_ID,
@@ -123,6 +124,7 @@ _AMENDATORY_FINDING_SIGNAL: Dict[str, str] = {
     END_PUNCT_INSERT_NO_QUOTED_CAPTURE_FINDING_RULE_ID: "unhandled_op",
     END_PUNCT_STRIKE_INSERT_REGEX_MISS_FINDING_RULE_ID: "unhandled_op",
     PUNCT_WORD_UNRECOGNIZED_FINDING_RULE_ID: "unhandled_op",
+    STRIKE_PUNCT_WORD_ANCHOR_COMPOUND_FINDING_RULE_ID: "unhandled_op",
     TABLE_REDESIGNATE_AMBIGUOUS_TITLE_FINDING_RULE_ID: "unhandled_op",
     FORMATTING_ONLY_FINDING_RULE_ID: "unhandled_op",
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID: "unhandled_op",
@@ -219,6 +221,7 @@ def _nonpositive_holdouts(data: bytes) -> List[Tuple[str, str, str]]:
             _effective,
             _expires,
             _via_class,
+            _via_sibling_title,
             _scope_text,
         ) in _iter_instruction_units(section):
             if not _amending_actions(unit):

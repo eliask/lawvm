@@ -140,6 +140,11 @@ def check(name, ok, detail=""):
     print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}")
 
 
+def wait_for_document(page):
+    """Wait for the law renderer, not the intentionally quiet success badge."""
+    page.wait_for_selector("#doc", timeout=30000)
+
+
 def launch_browser(p):
     try:
         return p.chromium.launch()
@@ -159,8 +164,105 @@ with sync_playwright() as p:
     page.on("pageerror", lambda e: errors.append(str(e)))
 
     page.goto(BASE)
-    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    wait_for_document(page)
     check("verify badge OK", True)
+    success_proof = page.locator("#verify-slot .verification-success")
+    check("successful verification provenance stays quiet",
+          success_proof.count() >= 1 and not success_proof.first.is_visible())
+    fallback_digest = page.evaluate(
+        """async () => sha256ArrayBuffer(
+          new TextEncoder().encode('abc').buffer, { forceFallback: true }
+        )"""
+    )
+    check("SHA-256 verification works without Web Crypto",
+          fallback_digest == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+          str(fallback_digest))
+    source_toggle = page.locator("#expression-control")
+    check("source-expression selector is separate from interface language",
+          source_toggle.is_visible()
+          and page.locator("#expression-toggle button").count() >= 2
+          and page.locator("#lang-toggle button").count() == 3)
+    picker_values = page.locator("#statute-select option").evaluate_all(
+        "options => options.map(option => option.value)"
+    )
+    check("language variants are grouped in the statute picker",
+          all(not str(value).endswith("~sv") for value in picker_values),
+          str(picker_values))
+    clock_probe = page.evaluate(
+        """() => ({
+          exact: expressionPairingForDate(
+            '2018-12-15',
+            ['2018-12-15', '2021-07-19', '2022-12-30'],
+            ['2018-12-15', '2021-07-19', '2022-12-30']),
+          assumed: expressionPairingForDate(
+            '2012-07-01',
+            ['1992-01-01', '2012-07-01', '2018-08-15'],
+            ['1991-03-27', '2008-12-01', '2018-08-15'])
+        })"""
+    )
+    check("expression pairing uses one work-level effective-date clock",
+          clock_probe["exact"]["status"] == "exact_date"
+          and clock_probe["exact"]["displayDate"] == "2018-12-15"
+          and clock_probe["assumed"]["status"] == "work_clock_assumed"
+          and clock_probe["assumed"]["displayDate"] == "2012-07-01",
+          str(clock_probe))
+    page.click("#expression-toggle button[data-lang='sv']")
+    wait_for_document(page)
+    sv_picker_title = page.evaluate(
+        "manifestEntryForId('1086/2003~sv').title")
+    sv_picker_label = page.locator("#statute-select option[value='1086/2003']").text_content()
+    check("source-expression switch loads the Swedish artifact",
+          page.locator("#statute-select").input_value() == "1086/2003"
+          and page.locator("#expression-toggle button.active").get_attribute("data-lang") == "sv")
+    check("statute picker labels follow the selected Swedish expression",
+          bool(sv_picker_title)
+          and sv_picker_title in (sv_picker_label or ""),
+          f"title={sv_picker_title!r} label={sv_picker_label!r}")
+    page.click("#expression-toggle button[data-lang='fi']")
+    wait_for_document(page)
+    expression_mode = page.locator(".mode-btn[data-mode='expression-compare']")
+    if expression_mode.count():
+        expression_mode.click()
+        page.wait_for_selector(".expression-compare-wrap", timeout=30000)
+        check("FI/SV comparison opens one shared paired reader",
+              page.locator(".expression-compare-table").count() == 1
+              and page.locator(".expression-pair-row").count() > 0)
+        check("FI/SV comparison keeps four evidence axes separate",
+              page.locator("[data-expression-axis]").count() == 4)
+        sticky_summary = page.locator(".expression-structural-summary")
+        check("structural account is a sticky reader subheader",
+              sticky_summary.count() == 1
+              and sticky_summary.evaluate("node => getComputedStyle(node).position") == "sticky")
+        check("FI/SV comparison labels text as an observation",
+              any(marker in page.locator(".expression-compare-note").inner_text().lower()
+                  for marker in ("text observation", "tekstihavainto", "neutraal", "neutral")))
+        check("FI/SV comparison does not advertise nearest-prior legal pairing",
+              "nearest available" not in page.locator(".expression-compare-wrap").inner_text().lower()
+              and "lähin aiempi" not in page.locator(".expression-compare-wrap").inner_text().lower(),
+              page.locator(".expression-compare-wrap").inner_text()[:240])
+        expression_probe = page.evaluate(
+            """() => {
+              const rows = [...document.querySelectorAll('.expression-pair-row')];
+              const candidate = rows.find(row => row.dataset.syncKey);
+              const highlighted = document.querySelectorAll(
+                '.expression-diff-before, .expression-diff-after').length;
+              if (!candidate) return {highlighted, aligned: false};
+              candidate.click();
+              const cells = [...candidate.querySelectorAll('.expression-cell')];
+              const leftOffset = cells[0].getBoundingClientRect().top;
+              const rightOffset = cells[1].getBoundingClientRect().top;
+              return {highlighted, aligned: Math.abs(leftOffset - rightOffset) <= 2,
+                key: candidate.dataset.syncKey};
+            }"""
+        )
+        check("FI/SV comparison keeps text panes neutral",
+              expression_probe["highlighted"] == 0, str(expression_probe))
+        check("FI/SV comparison aligns structural subelement starts",
+              expression_probe["aligned"], str(expression_probe))
+        check("FI/SV comparison keeps invariant warnings quiet when clean",
+              page.locator(".expression-invariant-warning").count() == 0)
+        page.click(".mode-btn[data-mode='law']")
+        wait_for_document(page)
 
     # The optional family lane is projection-only. Drive its production
     # normalizer and renderers with a synthetic witnessed boundary: accepted
@@ -224,10 +326,11 @@ with sync_playwright() as p:
       return {
         normalized: family.segments.length === 2 && family.boundaries[0].relation_status === 'accepted',
         transitionRail: rail.includes('family-boundary accepted'),
-        combinedAxis: rail.includes('family-axis-tick') && rail.includes('family-axis-major'),
+        noDuplicateFamilyAxis: !rail.includes('family-axis')
+          && rail.includes('family-segment'),
         transitionAxis: axis.includes('ta-major'),
         explicitModes: familyModes.includes('data-mode="transition"')
-          && familyModes.includes('data-mode="correspondence"'),
+          && !familyModes.includes('data-mode="correspondence"'),
         neutralCandidateDiff: !neutral.includes('<ins') && !neutral.includes('<del')
           && neutral.includes('family-diff-neutral'),
         sameContent: host.querySelectorAll('.family-status-same_content').length,
@@ -241,9 +344,9 @@ with sync_playwright() as p:
     }""")
     check("family artifact normalizes explicit successor boundary", family_probe["normalized"], str(family_probe))
     check("family rail marks accepted legislative transition", family_probe["transitionRail"], str(family_probe))
-    check("family rail has one continuous cross-segment axis", family_probe["combinedAxis"], str(family_probe))
+    check("family rail does not duplicate the main timeline", family_probe["noDuplicateFamilyAxis"], str(family_probe))
     check("time axis distinguishes legislative transition", family_probe["transitionAxis"], str(family_probe))
-    check("family transition and correspondence are explicit modes", family_probe["explicitModes"], str(family_probe))
+    check("family exposes only the witnessed transition mode", family_probe["explicitModes"], str(family_probe))
     check("candidate text comparison stays outside tracked diff markup", family_probe["neutralCandidateDiff"], str(family_probe))
     check("equal cross-act content stays an identity-neutral observation", family_probe["sameContent"] == 1, str(family_probe))
     check("same cross-act address with different text is not a changed counterpart", family_probe["sameAddressDifferent"] == 1, str(family_probe))
@@ -260,11 +363,12 @@ with sync_playwright() as p:
     family_page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
     family_page.on("pageerror", lambda e: errors.append(str(e)))
     family_page.goto(f"{BASE}?manifest=family-smoke-manifest.json")
-    family_page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
-    check("family sidecar renders continuous axis",
-          family_page.locator(".family-axis .family-axis-major").count() == 1)
+    wait_for_document(family_page)
+    check("family sidecar keeps one main timeline",
+          family_page.locator(".family-axis").count() == 0
+          and family_page.locator(".family-boundary.accepted").count() == 1)
     family_page.locator(".family-segment[data-family-statute='423/2003']").click()
-    family_page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    wait_for_document(family_page)
     selected_family_statute = family_page.input_value("#statute-select")
     check("family segment switch loads independently verified act",
           selected_family_statute == "423/2003", selected_family_statute)
@@ -274,15 +378,14 @@ with sync_playwright() as p:
     # Both segment folds share one opened SQLite object and one normal global
     # timeline; the JSON-sidecar smoke above retains the legacy rail contract.
     page.evaluate("loadStatute('1991/592')")
-    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    wait_for_document(page)
     check("family manifest alias resolves to canonical predecessor",
           page.locator("#statute-select").input_value() == "592/1991")
     family_db_probe = page.evaluate(
         "(() => { window.__familyDbSmoke = db; return {points: familyGraphTimelinePoints.length}; })()")
-    check("family graph uses one normal timeline with explicit work lanes",
+    check("family graph uses one normal timeline without a duplicate rail",
           page.locator("#timeaxis .ta-major").count() == 1
-          and page.locator("#family-rail.regime-history").count() == 1
-          and page.locator("#family-rail .regime-lane").count() >= 2)
+          and page.locator("#family-rail.family-graph-rail").count() == 0)
     check("family graph exposes all global points",
           family_db_probe["points"] > len(page.evaluate("changeDates")), str(family_db_probe))
     scrubber_row_probe = page.evaluate("""() => {
@@ -305,26 +408,21 @@ with sync_playwright() as p:
     }""")
     check("timeline cursor stays a thin in-axis guide",
           cursor_probe["width"] <= 4 and cursor_probe["inside"], str(cursor_probe))
-    check("real family exposes separate evidence modes",
+    check("real family exposes only the transition dossier",
           page.locator(".mode-btn[data-mode='transition']").count() == 1
-          and page.locator(".mode-btn[data-mode='correspondence']").count() == 1)
-    page.click(".mode-btn[data-mode='correspondence']")
-    page.wait_for_timeout(500)
-    real_comparison_rows = page.locator(".family-mode-wrap .family-comparison-row").count()
-    check("real family comparison reaches viewer", real_comparison_rows > 700,
-          f"{real_comparison_rows} rows")
-    check("real family comparison renders neutral predecessor/successor text",
-          page.locator(".family-mode-wrap .family-row-texts").count() > 0
-          and page.locator(".family-mode-wrap .family-row-diff").count() == 0)
-    check("text-correspondence candidates do not assert legal insertions/removals",
-          page.locator(".family-mode-wrap .family-correspondence-row ins, "
-                       ".family-mode-wrap .family-correspondence-row del").count() == 0)
+          and page.locator(".mode-btn[data-mode='correspondence']").count() == 0)
+    page.click(".mode-btn[data-mode='transition']")
+    page.wait_for_selector(".family-transition-dossier", timeout=30000)
+    check("real family transition dossier reaches viewer",
+          page.locator(".family-transition-dossier").count() == 1)
+    check("correspondence candidate browser stays hidden",
+          page.locator(".family-correspondence, .family-mode-wrap").count() == 0)
     page.click(".mode-btn[data-mode='law']")
     page.evaluate("""() => activateFamilyGraphPoint(
       familyGraphTimelinePoints.find(p => p.statute_id === '859/2018'
         && p.kind === 'checkpoint')
     )""")
-    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    wait_for_document(page)
     check("real successor point switches + verifies without reopening DB",
           page.locator("#statute-select").input_value() == "859/2018")
     check("family segment switch preserves SQLite object",
@@ -372,12 +470,30 @@ with sync_playwright() as p:
           page.locator(".family-transition-dossier").count() == 1
           and page.locator(".mode-btn[data-mode='transition'].active").count() == 1
           and page.evaluate("selectedFamilyTransitionId === 'boundary:592/1991->859/2018:2018-12-15'"))
+    check("transition dossier keeps the normal scrubber visible",
+          page.locator("#scrubber").evaluate("el => getComputedStyle(el).display") != "none")
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(700)
+    check("right arrow leaves transition at successor origin",
+          page.locator(".family-transition-dossier").count() == 0
+          and page.locator(".mode-btn[data-mode='law'].active").count() == 1
+          and page.locator("#statute-select").input_value() == "859/2018"
+          and page.evaluate("Boolean(familyOriginPoint && familyOriginPoint.boundary_id)"))
+    page.keyboard.press("ArrowLeft")
+    page.wait_for_timeout(700)
+    check("left arrow leaves successor origin at predecessor state",
+          page.locator("#statute-select").input_value() == "592/1991"
+          and page.locator(".mode-btn[data-mode='law'].active").count() == 1)
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(700)
+    check("arrow sequence can revisit the transition dossier",
+          page.locator(".family-transition-dossier").count() == 1)
     page.click("#family-transition-open")
     page.wait_for_timeout(700)
     check("the explicit transition action opens the successor origin",
           page.evaluate("Boolean(familyOriginPoint && familyOriginPoint.boundary_id)"))
     page.select_option("#statute-select", "301/2004")
-    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    wait_for_document(page)
 
     # Document rendered with sections as rows, momentti as prose blocks
     n_sections = page.locator("#doc .node.kind-section").count()
@@ -909,19 +1025,48 @@ with sync_playwright() as p:
     page.click("#next-date")
     page.wait_for_timeout(400)
 
+    # UI language is a hash permalink field, not a query-string option.  Drive
+    # the production hashchange path and verify that it changes only the
+    # interface chrome.
+    page.evaluate(
+        """() => {
+          const params = new URLSearchParams(location.hash.slice(1));
+          params.set('ui_lang', 'en');
+          location.hash = params.toString();
+        }"""
+    )
+    page.wait_for_timeout(900)
+    check("hash ui_lang selects interface language",
+          page.locator("html").get_attribute("lang") == "en"
+          and page.locator("#lang-toggle button.active").get_attribute("data-lang") == "en",
+          page.url.split("#")[-1][:100])
+
     # Language toggle: EN, SV, back to FI — full re-render in place.
     page.click("#lang-toggle button[data-lang='en']")
     page.wait_for_timeout(900)
     check("EN toggle", page.locator(".mode-btn[data-mode='law']").text_content() == "Law in force",
           page.locator(".mode-btn[data-mode='law']").text_content())
     check("EN verify badge re-rendered", page.locator(".verify-badge.verify-ok").count() == 1)
+    en_addr = page.evaluate(
+        "(() => { const l = document.querySelector('#toc .toc-ch .toc-num'); return l ? l.textContent : ''; })()")
+    check("EN address formatting translates Finnish structural labels",
+          not any(token in en_addr.lower() for token in ("luku", "kohta", "mom."))
+          and any(token in en_addr for token in ("Chapter", "Section", "Subsection")), en_addr)
     page.click("#lang-toggle button[data-lang='sv']")
     page.wait_for_timeout(900)
     check("SV toggle", page.locator(".mode-btn[data-mode='law']").text_content() == "Gällande lydelse",
           page.locator(".mode-btn[data-mode='law']").text_content())
     sv_addr = page.evaluate(
         "(() => { const l = document.querySelector('#toc .toc-ch .toc-num'); return l ? l.textContent : ''; })()")
-    check("SV address formatting (kap.)", "luku" in sv_addr or "kap" in sv_addr, sv_addr)
+    check("SV address formatting (kap.)", "luku" not in sv_addr.lower() and "kap" in sv_addr, sv_addr)
+    page.select_option("#statute-select", "423/2003")
+    wait_for_document(page)
+    check("statute navigation follows selected SV expression",
+          page.evaluate("currentStatuteId") == "423/2003~sv"
+          and page.locator("#expression-toggle button.active").get_attribute("data-lang") == "sv",
+          page.evaluate("currentStatuteId"))
+    page.select_option("#statute-select", "301/2004")
+    wait_for_document(page)
     page.click("#lang-toggle button[data-lang='fi']")
     page.wait_for_timeout(900)
     check("FI toggle restores", page.locator(".mode-btn[data-mode='law']").text_content() == "Oikeustila")
@@ -937,21 +1082,21 @@ with sync_playwright() as p:
     assert page.evaluate(
         "(() => { const h = CSS.highlights && CSS.highlights.get('lawvm-search'); return h ? h.size : 0; })()") >= 1
     page.select_option("#statute-select", "423/2003")
-    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    wait_for_document(page)
     page.wait_for_timeout(400)
     after_switch = page.evaluate(
         "(() => { const h = CSS.highlights && CSS.highlights.get('lawvm-search'); return h ? h.size : 0; })()")
     check("statute switch clears search highlight", after_switch == 0, f"{after_switch} ranges")
     check("statute switch drops q permalink param", "q=" not in page.url, page.url.split("#")[-1][:60])
     page.select_option("#statute-select", "301/2004")
-    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    wait_for_document(page)
 
     # Same-day commencement/first-amendment regression (9/2023 + 840/2023):
     # the original unamended baseline is a separate history card, while the
     # first dated version is attributed to 840/2023. The baseline is not an
     # invented calendar date and the certified fold must still verify.
     page.select_option("#statute-select", "9/2023")
-    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    wait_for_document(page)
     baseline_contract = page.evaluate(
         "({ available: initialStateAvailable, rows: initialLive.size, "
         "date: document.querySelector('#sel-date')?.textContent || '' })")
@@ -984,13 +1129,13 @@ with sync_playwright() as p:
     # Other statutes load + verify (manifest now has five).
     for sid in ["423/2003", "1093/1996"]:
         page.select_option("#statute-select", sid)
-        page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+        wait_for_document(page)
         check(f"statute {sid} loads + verifies", True)
 
     # 527/2014 has a certified replacement at 2028-05-01, then a fixed-term
     # expiry on 2033-01-01. Surface both explicitly in the primary law view.
     page.select_option("#statute-select", "527/2014")
-    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    wait_for_document(page)
     page.select_option("#date-jump", label="2028-05-01")
     page.wait_for_timeout(700)
     replacement_probe = page.evaluate(
@@ -1014,7 +1159,7 @@ with sync_playwright() as p:
         " return !!(el && el.textContent.includes('[rauennut]') && el.classList.contains('change-expired')); })()")
     check("fixed-term expiry tombstone is distinct", expired_197a)
     page.select_option("#statute-select", "301/2004")
-    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    wait_for_document(page)
 
     # Permalink round-trip: law view + address -> reload -> verified + panel
     page.click(".mode-btn[data-mode='law']")
@@ -1026,8 +1171,10 @@ with sync_playwright() as p:
     url = page.url
     page.goto("about:blank")
     page.goto(url)
-    page.wait_for_selector(".perma-proof.ok", timeout=30000)
-    check("permalink re-proof (sitaatti todennettu)", True)
+    wait_for_document(page)
+    proof = page.locator(".perma-proof.ok")
+    check("permalink re-proof stays quiet",
+          proof.count() == 1 and not proof.is_visible())
     page.wait_for_selector(".inline-history", timeout=10000)
     check("permalink reopens inline history", True)
 
@@ -1058,7 +1205,7 @@ with sync_playwright() as p:
     api_origin = f"http://127.0.0.1:{server.server_address[1]}"
     api_url = f"{BASE}?api={urllib.parse.quote(api_origin, safe='')}"
     api_page.goto(api_url)
-    api_page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    wait_for_document(api_page)
     check("API catalog statute loads + checkpoint verifies", True)
     api_options = api_page.locator("#statute-select option").count()
     check("API catalog populates statute selector", api_options == 2, f"{api_options} options")

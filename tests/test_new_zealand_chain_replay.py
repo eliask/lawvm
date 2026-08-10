@@ -271,6 +271,57 @@ def test_evolving_tree_indexes_conserve_every_emitted_node_after_mutations() -> 
     assert_indexes_match_document(tree)
 
 
+def test_unique_insert_patches_indexes_and_collisions_rebuild(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production insert seam skips O(N) rebuilds only for proven-new paths."""
+
+    rebuild_calls = 0
+    original_rebuild_indexes = chain_replay_module._EvolvingTree._rebuild_indexes
+
+    def counted_rebuild(current: _EvolvingTree) -> None:
+        nonlocal rebuild_calls
+        rebuild_calls += 1
+        original_rebuild_indexes(current)
+
+    monkeypatch.setattr(
+        chain_replay_module._EvolvingTree,
+        "_rebuild_indexes",
+        counted_rebuild,
+    )
+    tree = _EvolvingTree(
+        _doc((_node(("prov:1",), text="one"), _node(("prov:2",), text="two")))
+    )
+    assert rebuild_calls == 1
+
+    tree.insert_node(
+        ("prov:2",),
+        "before",
+        ("prov:1A",),
+        _node(("amend",), text="new"),
+        (),
+    )
+    # The exact path and every leading-part suffix are new, so the warm index is
+    # extended directly and no full document scan occurs.
+    assert rebuild_calls == 1
+    assert tree.node_index()[("prov:1A",)].text == "new"
+
+    tree.insert_node(
+        ("prov:2",),
+        "before",
+        ("prov:1",),
+        _node(("amend",), text="duplicate"),
+        (),
+    )
+    # A duplicate path would require document-order first-wins promotion; the
+    # conservative fast path rejects it and the canonical rebuild remains live.
+    assert rebuild_calls == 2
+    assert [node.text for node in tree.target_nodes(("prov:1",))] == [
+        "one",
+        "duplicate",
+    ]
+
+
 def test_apply_transition_emits_write_receipt_for_landed_repeal() -> None:
     tree = _EvolvingTree(
         _doc((_node(("prov:1",), text="alpha"), _node(("prov:2",), text="beta")))
@@ -591,6 +642,73 @@ def test_op_local_divergence_reuses_materialized_path_index(
 
     assert divergence is not None
     assert divergence.target_path == ("prov:1",)
+
+
+def test_op_local_divergence_reuses_similarity_caches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _doc((_node(("prov:1",), text="wrong"),), version_id="m")
+    oracle = _doc((_node(("prov:1",), text="right"),), version_id="o")
+    version = NZArchivedVersion(
+        version_id="o", xml_locator="o", version_date="2011-01-01"
+    )
+    applied = _AppliedOp(
+        family="replace",
+        row_id="row-1",
+        target_path=("prov:1",),
+        amendment_date_iso="2011-01-01",
+    )
+    monkeypatch.setattr(
+        chain_replay_module,
+        "_parse_archived_version",
+        lambda _archive, _version, _cache: oracle,
+    )
+    calls = 0
+    original = chain_replay_module.section_similarity_cleaned
+
+    def count_ratio(lhs: str, rhs: str, *, score_cutoff: float | None = None) -> float:
+        nonlocal calls
+        calls += 1
+        if score_cutoff is None:
+            return original(lhs, rhs)
+        return original(lhs, rhs, score_cutoff=score_cutoff)
+
+    monkeypatch.setattr(chain_replay_module, "section_similarity_cleaned", count_ratio)
+    cleaned_text_cache: dict[tuple[str, str, str], str] = {}
+    ratio_cache: dict[tuple[str, str], float] = {}
+    materialized_index: dict[tuple[str, ...], NZSourceNode] = {
+        ("prov:1",): materialized.nodes[0]
+    }
+    oracle_index_cache: dict[str, dict[tuple[str, ...], NZSourceNode]] = {
+        "o": {("prov:1",): oracle.nodes[0]}
+    }
+
+    first = _op_local_divergence(
+        materialized,
+        applied,
+        (version,),
+        archive=object(),
+        parsed_cache={},
+        materialized_index=materialized_index,
+        oracle_index_cache=oracle_index_cache,
+        cleaned_text_cache=cleaned_text_cache,
+        ratio_cache=ratio_cache,
+    )
+    second = _op_local_divergence(
+        materialized,
+        applied,
+        (version,),
+        archive=object(),
+        parsed_cache={},
+        materialized_index=materialized_index,
+        oracle_index_cache=oracle_index_cache,
+        cleaned_text_cache=cleaned_text_cache,
+        ratio_cache=ratio_cache,
+    )
+
+    assert first is not None
+    assert second == first
+    assert calls == 1
 
 
 def test_similarity_point_penalizes_missing_and_changed_paths() -> None:

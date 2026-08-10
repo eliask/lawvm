@@ -9,6 +9,7 @@ proved (or failed to prove) for every source-backed operation.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -21,7 +22,6 @@ from lawvm.core.stage_result import Residual
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.helpers import (
     canonical_structural_address,
-    canonical_structural_label,
 )
 from lawvm.finland.payload_realization_binding import (
     PayloadRealizationBindingStatus,
@@ -31,6 +31,8 @@ from lawvm.finland.payload_realization_binding import (
 
 FI_SV_EFFECT_TERMINAL_KIND = "APPLY.SV_EFFECT_TERMINAL"
 FI_SV_EFFECT_TERMINAL_RULE_ID = "fi.sv.effect_terminal_account.v1"
+FI_SV_EFFECT_TERMINAL_COVERAGE_KIND = "APPLY.SV_EFFECT_TERMINAL_COVERAGE"
+FI_SV_EFFECT_TERMINAL_COVERAGE_RULE_ID = "fi.sv.effect_terminal_account.coverage.v1"
 
 
 class FiSvEffectTerminalStatus(StrEnum):
@@ -47,6 +49,82 @@ class FiSvEffectTerminalStatus(StrEnum):
     UNSUPPORTED_OPERATION_FAMILY = "UNSUPPORTED_OPERATION_FAMILY"
     TEMPORAL_BINDING_UNRESOLVED = "TEMPORAL_BINDING_UNRESOLVED"
     SOURCE_EXPRESSION_CONTRADICTION = "SOURCE_EXPRESSION_CONTRADICTION"
+
+
+@dataclass(frozen=True, slots=True)
+class FiSvEffectTerminalCoverage:
+    """Proof that the FI→SV effect occurrence inventory was closed exactly once.
+
+    The counts are deliberately split by producer partition.  A bare
+    ``len(rows)`` can look complete while a rejected canonical operation or an
+    orphan apply audit has disappeared; the partition counts and intrinsic
+    source/target keys make those accounting failures visible.
+    """
+
+    expected_occurrence_count: int
+    terminal_row_count: int
+    source_occurrence_count: int
+    rejected_occurrence_count: int
+    orphan_audit_count: int
+    rejected_terminal_count: int
+    orphan_terminal_count: int
+    closed_status_count: int
+    duplicate_source_keys: tuple[str, ...]
+    duplicate_terminal_keys: tuple[str, ...]
+    missing_source_keys: tuple[str, ...]
+    complete: bool
+    rule_id: str = FI_SV_EFFECT_TERMINAL_COVERAGE_RULE_ID
+
+    def __post_init__(self) -> None:
+        for name in (
+            "expected_occurrence_count",
+            "terminal_row_count",
+            "source_occurrence_count",
+            "rejected_occurrence_count",
+            "orphan_audit_count",
+            "rejected_terminal_count",
+            "orphan_terminal_count",
+            "closed_status_count",
+        ):
+            value = getattr(self, name)
+            if type(value) is not int or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer")
+        if type(self.complete) is not bool:
+            raise TypeError("complete must be bool")
+        if type(self.rule_id) is not str or not self.rule_id.strip():
+            raise ValueError("rule_id must be non-empty text")
+
+    def to_observation(self, *, source_statute: str) -> dict[str, object]:
+        """Project the proof into the evidence observation plane."""
+
+        return {
+            "kind": FI_SV_EFFECT_TERMINAL_COVERAGE_KIND,
+            "source_statute": source_statute,
+            "detail": {
+                "rule_id": self.rule_id,
+                "expected_occurrence_count": self.expected_occurrence_count,
+                "terminal_row_count": self.terminal_row_count,
+                "source_occurrence_count": self.source_occurrence_count,
+                "rejected_occurrence_count": self.rejected_occurrence_count,
+                "orphan_audit_count": self.orphan_audit_count,
+                "rejected_terminal_count": self.rejected_terminal_count,
+                "orphan_terminal_count": self.orphan_terminal_count,
+                "closed_status_count": self.closed_status_count,
+                "duplicate_source_keys": self.duplicate_source_keys,
+                "duplicate_terminal_keys": self.duplicate_terminal_keys,
+                "missing_source_keys": self.missing_source_keys,
+                "complete": self.complete,
+            },
+        }
+
+
+class PayloadBindingJoinMode(StrEnum):
+    """How the typed payload witness was joined to the FI target occurrence."""
+
+    EXACT_TARGET = "EXACT_TARGET"
+    UNSCOPED_SOURCE_CONTAINER = "UNSCOPED_SOURCE_CONTAINER"
+    SOURCE_SCOPE_RECONCILED = "SOURCE_SCOPE_RECONCILED"
+    AMBIGUOUS = "AMBIGUOUS"
 
 
 _PAYLOAD_ACTIONS = frozenset({"insert", "replace"})
@@ -76,6 +154,7 @@ class FiSvEffectTerminal:
     payload_binding_relation: PayloadRealizationRelation | None = None
     payload_source_address: LegalAddress | None = None
     payload_binding_ref: str = ""
+    payload_binding_join_mode: PayloadBindingJoinMode | None = None
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -115,6 +194,12 @@ class FiSvEffectTerminal:
             )
         if type(self.payload_binding_ref) is not str:
             raise TypeError("payload_binding_ref must be str")
+        if self.payload_binding_join_mode is not None and type(
+            self.payload_binding_join_mode
+        ) is not PayloadBindingJoinMode:
+            raise TypeError(
+                "payload_binding_join_mode must be PayloadBindingJoinMode or None"
+            )
         if len(self.reason) > 400:
             raise ValueError("reason must be at most 400 characters")
 
@@ -152,6 +237,11 @@ class FiSvEffectTerminal:
                     else ""
                 ),
                 "payload_binding_ref": self.payload_binding_ref,
+                "payload_binding_join_mode": (
+                    self.payload_binding_join_mode.value
+                    if self.payload_binding_join_mode is not None
+                    else ""
+                ),
             },
         }
 
@@ -188,6 +278,52 @@ class _PayloadBindingEvidence:
     relation: PayloadRealizationRelation
     source_address: LegalAddress | None
     binding_ref: str
+    join_mode: PayloadBindingJoinMode
+
+
+_UNIQUE_SECTION_SCOPE_REWRITE_TAG = "chapter_scope_stripped_unique_section"
+
+
+def _scope_reconciled_source_alias(
+    *,
+    source_address: LegalAddress | None,
+    target_address: LegalAddress,
+    resolved_operation: ResolvedOp | None,
+) -> bool:
+    """Prove one source-surface scope alias from the typed FI lowering witness.
+
+    FI's ClauseAST can own a source-body section under one chapter while the
+    live target resolver places the same unique section under another chapter.
+    The payload binding remains source-shaped; this helper only joins that
+    evidence to the already-resolved operation.  It deliberately accepts the
+    one named unique-section rewrite, not arbitrary chapter relabels or a
+    rendered-label suffix.
+    """
+
+    if source_address is None or resolved_operation is None:
+        return False
+    scope = resolved_operation.resolved_scope_confidence
+    if scope is None or scope.tag != _UNIQUE_SECTION_SCOPE_REWRITE_TAG:
+        return False
+    if len(source_address.path) != len(target_address.path):
+        return False
+    differing_scope_kinds: list[str] = []
+    for source_step, target_step in zip(
+        source_address.path, target_address.path, strict=True
+    ):
+        source_kind, source_label = source_step
+        target_kind, target_label = target_step
+        if source_kind != target_kind:
+            return False
+        if source_label == target_label:
+            continue
+        if source_kind not in {"part", "chapter"}:
+            return False
+        differing_scope_kinds.append(source_kind)
+    # The current FI scope rewrite is specifically a unique chapter-section
+    # crosswalk.  Keep part/chapter identity intact except for that chapter;
+    # a future broader crosswalk must earn its own rule and witness.
+    return differing_scope_kinds == ["chapter"]
 
 
 def _detail_address(value: object) -> LegalAddress | None:
@@ -217,6 +353,7 @@ def _payload_binding_evidence(
     *,
     source_statute: str,
     target_address: LegalAddress | None,
+    resolved_operation: ResolvedOp | None = None,
 ) -> _PayloadBindingEvidence | None:
     """Join one binding observation to one typed operation target.
 
@@ -226,7 +363,7 @@ def _payload_binding_evidence(
 
     if target_address is None:
         return None
-    candidates: list[_PayloadBindingEvidence] = []
+    candidates: list[tuple[LegalAddress, _PayloadBindingEvidence]] = []
     for finding in findings:
         if (
             finding.kind != "SOURCE.EXPRESSION_PAYLOAD_BINDING"
@@ -235,10 +372,37 @@ def _payload_binding_evidence(
             continue
         detail = finding.detail
         legal_target = _detail_address(detail.get("legal_target_path"))
-        if legal_target is None or not (
+        if legal_target is None:
+            continue
+        source_address = _detail_address(detail.get("payload_source_address_path"))
+        exact_or_prefix = (
             legal_target.has_path_prefix(target_address)
             or target_address.has_path_prefix(legal_target)
-        ):
+        )
+        # The FI ClauseAST intentionally keeps a bare section leaf when the
+        # enclosing chapter is supplied by the parsed source-body wrapper or
+        # by the live target resolver.  A unique, already-typed binding for
+        # that unscoped source container may therefore witness a scoped replay
+        # occurrence, but only as a suffix match.  Do not broaden a scoped
+        # source binding or search rendered labels: duplicate unscoped
+        # containers remain ambiguous below.
+        unscoped_container = (
+            not any(kind in {"part", "chapter"} for kind, _label in legal_target.path)
+            and any(kind in {"part", "chapter"} for kind, _label in target_address.path)
+            and any(
+                target_address.path[index : index + len(legal_target.path)]
+                == legal_target.path
+                for index in range(
+                    len(target_address.path) - len(legal_target.path) + 1
+                )
+            )
+        )
+        source_scope_reconciled = _scope_reconciled_source_alias(
+            source_address=legal_target,
+            target_address=target_address,
+            resolved_operation=resolved_operation,
+        )
+        if not exact_or_prefix and not unscoped_container and not source_scope_reconciled:
             continue
         status_raw = detail.get("binding_status")
         relation_raw = detail.get("relation")
@@ -255,23 +419,90 @@ def _payload_binding_evidence(
             )
         except StopIteration:
             continue
-        source_address = _detail_address(detail.get("payload_source_address_path"))
         candidates.append(
-            _PayloadBindingEvidence(
-                status=status,
-                relation=relation,
-                source_address=source_address,
-                binding_ref=str(detail.get("binding_ref") or "").strip(),
+            (
+                legal_target,
+                _PayloadBindingEvidence(
+                    status=status,
+                    relation=relation,
+                    source_address=source_address,
+                    binding_ref=str(detail.get("binding_ref") or "").strip(),
+                    join_mode=(
+                        PayloadBindingJoinMode.SOURCE_SCOPE_RECONCILED
+                        if source_scope_reconciled
+                        else (
+                            PayloadBindingJoinMode.UNSCOPED_SOURCE_CONTAINER
+                            if unscoped_container and not exact_or_prefix
+                            else PayloadBindingJoinMode.EXACT_TARGET
+                        )
+                    ),
+                ),
             )
         )
-    if len(candidates) == 1:
-        return candidates[0]
-    if len(candidates) > 1:
+
+    # A container binding is valid evidence for a container-only projection
+    # (notably a heading operation), but it must not shadow a more specific
+    # binding owned by the exact operation target.  The previous prefix-only
+    # join made a section operation ambiguous whenever its source model also
+    # emitted the containing chapter binding.  This is an evidence-plane join,
+    # not a target resolver: exact subject wins; an ancestor/descendant prefix
+    # is considered only when no exact subject exists, and multiplicity stays
+    # visible as ambiguity.
+    exact = [evidence for address, evidence in candidates if address == target_address]
+    if len(exact) == 1:
+        return exact[0]
+    if len(exact) > 1:
         return _PayloadBindingEvidence(
             status=PayloadRealizationBindingStatus.AMBIGUOUS,
             relation=PayloadRealizationRelation.AMBIGUOUS,
             source_address=None,
             binding_ref="",
+            join_mode=PayloadBindingJoinMode.AMBIGUOUS,
+        )
+    reconciled = [
+        evidence
+        for _address, evidence in candidates
+        if evidence.join_mode is PayloadBindingJoinMode.SOURCE_SCOPE_RECONCILED
+    ]
+    if len(reconciled) == 1:
+        return reconciled[0]
+    if len(reconciled) > 1:
+        return _PayloadBindingEvidence(
+            status=PayloadRealizationBindingStatus.AMBIGUOUS,
+            relation=PayloadRealizationRelation.AMBIGUOUS,
+            source_address=None,
+            binding_ref="",
+            join_mode=PayloadBindingJoinMode.AMBIGUOUS,
+        )
+    unscoped = [
+        evidence
+        for _address, evidence in candidates
+        if evidence.join_mode is PayloadBindingJoinMode.UNSCOPED_SOURCE_CONTAINER
+    ]
+    if len(unscoped) == 1:
+        # A unique unscoped leaf is a more specific source subject than a
+        # generic chapter/container binding.  This is the same exact-subject
+        # precedence used above, expressed for the source body's suffix
+        # coordinate; duplicate unscoped leaves remain ambiguous.
+        return unscoped[0]
+    if len(unscoped) > 1:
+        return _PayloadBindingEvidence(
+            status=PayloadRealizationBindingStatus.AMBIGUOUS,
+            relation=PayloadRealizationRelation.AMBIGUOUS,
+            source_address=None,
+            binding_ref="",
+            join_mode=PayloadBindingJoinMode.AMBIGUOUS,
+        )
+    prefix = [evidence for _address, evidence in candidates]
+    if len(prefix) == 1:
+        return prefix[0]
+    if len(prefix) > 1:
+        return _PayloadBindingEvidence(
+            status=PayloadRealizationBindingStatus.AMBIGUOUS,
+            relation=PayloadRealizationRelation.AMBIGUOUS,
+            source_address=None,
+            binding_ref="",
+            join_mode=PayloadBindingJoinMode.AMBIGUOUS,
         )
     return None
 
@@ -454,11 +685,202 @@ def _audit_target_identity(detail: Mapping[str, object]) -> str:
     if target_norm:
         unit_kind = str(detail.get("target_unit_kind") or "section").strip().lower()
         if unit_kind in {"section", "chapter", "part"}:
-            label = target_norm
-            if unit_kind in {"chapter", "part"}:
-                label = canonical_structural_label(unit_kind, label)
-            return f"{unit_kind}:{label}"
+            # A legacy audit without a typed path may still be joined only
+            # when its scalar target is already at the canonical waist.  Do
+            # not normalize ``chapter:7kap`` here: this helper is downstream
+            # of FI target ownership, and a source-shaped scalar must remain
+            # an unmatched/contradictory audit witness.
+            candidate = LegalAddress(path=((unit_kind, target_norm),))
+            if canonical_structural_address(candidate) != candidate:
+                return "<unbound-target>"
+            return str(candidate)
     return "<unbound-target>"
+
+
+def _source_occurrence_keys(
+    *,
+    legal_operations: Sequence[LegalOperation],
+    resolved_operations: Sequence[ResolvedOp],
+) -> tuple[str, ...]:
+    """Return intrinsic keys for the producer-owned source occurrence stream."""
+
+    keys: list[str] = []
+    if resolved_operations:
+        for operation in resolved_operations:
+            source_ref = operation.resolved_op_source
+            source_statute = (
+                operation.resolved_source_statute
+                or (source_ref.statute_id if source_ref is not None else "")
+                or "<unbound-source>"
+            )
+            op_id = str(operation.op_id or "").strip() or "<unbound-op>"
+            target = _canonical_target_address(operation.resolved_target_address)
+            operation_target = (
+                str(target)
+                if target is not None
+                else operation.target_norm or "<unbound-target>"
+            )
+            keys.append("\x1f".join((source_statute, op_id, operation_target)))
+        return tuple(keys)
+
+    for operation in legal_operations:
+        if operation.op_id.startswith("snapshot_"):
+            continue
+        source = operation.source
+        source_statute = (
+            source.statute_id if source is not None and source.statute_id else "<unbound-source>"
+        )
+        op_id = str(operation.op_id or "").strip() or "<unbound-op>"
+        target = _canonical_target_address(operation.target)
+        operation_target = str(target) if target is not None else "<unbound-target>"
+        keys.append("\x1f".join((source_statute, op_id, operation_target)))
+    return tuple(keys)
+
+
+def _strict_rejection_partition_counts(
+    *,
+    canonical_op_residuals: Sequence[Residual],
+    findings: Sequence[Finding],
+) -> tuple[int, int]:
+    """Count residual rows and strict findings the builder must close.
+
+    The match is intentionally the same typed-field join used by the row
+    builder.  It does not use finding order as legal precedence; order only
+    controls which evidence row is consumed after exact source/section fields
+    have identified the candidate.
+    """
+
+    strict_findings = [
+        finding
+        for finding in findings
+        if finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+    ]
+    used: set[int] = set()
+    for residual in canonical_op_residuals:
+        for index, finding in enumerate(strict_findings):
+            if index in used:
+                continue
+            detail = finding.detail
+            source = str(
+                detail.get("amendment_id") or finding.source_statute or ""
+            ).strip()
+            if residual.source_unit_id and source != residual.source_unit_id:
+                continue
+            if residual.scope and finding.kind != residual.scope:
+                continue
+            residual_section = str(residual.text or "").strip()
+            finding_section = str(detail.get("target_section") or "").strip()
+            if residual_section and finding_section and residual_section != finding_section:
+                continue
+            used.add(index)
+            break
+    return len(canonical_op_residuals), len(strict_findings) - len(used)
+
+
+def assess_fi_sv_effect_terminal_coverage(
+    *,
+    legal_operations: Sequence[LegalOperation],
+    resolved_operations: Sequence[ResolvedOp] = (),
+    canonical_op_residuals: Sequence[Residual] = (),
+    observations: Sequence[Mapping[str, object]],
+    findings: Sequence[Finding],
+    terminals: Sequence[FiSvEffectTerminal],
+) -> FiSvEffectTerminalCoverage:
+    """Check that every producer partition has exactly one terminal result.
+
+    This is an evidence-plane check.  It never authorizes an operation and it
+    treats duplicate intrinsic source keys as incomplete rather than silently
+    selecting an occurrence by ordinal.
+    """
+
+    source_keys = _source_occurrence_keys(
+        legal_operations=legal_operations,
+        resolved_operations=resolved_operations,
+    )
+    source_key_counts = Counter(source_keys)
+    expected_source_keys = set(source_keys)
+    audits: dict[tuple[str, str], list[Mapping[str, object]]] = {}
+    for observation in observations:
+        if str(observation.get("kind") or "") != "APPLY.RESOLVED_OP_AUDIT":
+            continue
+        detail = _observation_detail(observation)
+        source = str(observation.get("source_statute") or "").strip()
+        op_id = str(detail.get("op_id") or "").strip()
+        if source and op_id:
+            audits.setdefault((source, op_id), []).append(detail)
+    orphan_audit_count = sum(
+        1
+        for (source, op_id), details in audits.items()
+        for detail in details
+        if "\x1f".join((source, op_id, _audit_target_identity(detail)))
+        not in expected_source_keys
+    )
+    residual_count, unpartitioned_strict_count = _strict_rejection_partition_counts(
+        canonical_op_residuals=canonical_op_residuals,
+        findings=findings,
+    )
+    rejected_occurrence_count = residual_count + unpartitioned_strict_count
+    rejected_terminal_count = sum(
+        1 for row in terminals if row.disposition == "CANONICAL_OP_REJECTED"
+    )
+    source_terminal_rows = [
+        row for row in terminals if row.disposition != "CANONICAL_OP_REJECTED"
+    ]
+    source_terminal_keys = tuple(
+        "\x1f".join(
+            (
+                row.source_statute,
+                row.op_id,
+                str(row.target_address)
+                if row.target_address is not None
+                else row.target_norm,
+            )
+        )
+        for row in source_terminal_rows
+    )
+    terminal_key_counts = Counter(source_terminal_keys)
+    duplicate_source_keys = tuple(
+        sorted(key for key, count in source_key_counts.items() if count > 1)
+    )
+    duplicate_terminal_keys = tuple(
+        sorted(key for key, count in terminal_key_counts.items() if count > 1)
+    )
+    missing_source_keys = tuple(
+        sorted(key for key in expected_source_keys if not terminal_key_counts.get(key))
+    )
+    orphan_terminal_count = sum(
+        1 for key in source_terminal_keys if key not in expected_source_keys
+    )
+    closed_status_count = sum(
+        1 for row in terminals if type(row.status) is FiSvEffectTerminalStatus
+    )
+    expected_occurrence_count = (
+        len(source_keys) + rejected_occurrence_count + orphan_audit_count
+    )
+    complete = (
+        expected_occurrence_count == len(terminals)
+        and len(source_terminal_rows) - orphan_terminal_count == len(source_keys)
+        and rejected_terminal_count == rejected_occurrence_count
+        and orphan_terminal_count == orphan_audit_count
+        and closed_status_count == len(terminals)
+        and not duplicate_source_keys
+        and not duplicate_terminal_keys
+        and not missing_source_keys
+    )
+    return FiSvEffectTerminalCoverage(
+        expected_occurrence_count=expected_occurrence_count,
+        terminal_row_count=len(terminals),
+        source_occurrence_count=len(source_keys),
+        rejected_occurrence_count=rejected_occurrence_count,
+        orphan_audit_count=orphan_audit_count,
+        rejected_terminal_count=rejected_terminal_count,
+        orphan_terminal_count=orphan_terminal_count,
+        closed_status_count=closed_status_count,
+        duplicate_source_keys=duplicate_source_keys,
+        duplicate_terminal_keys=duplicate_terminal_keys,
+        missing_source_keys=missing_source_keys,
+        complete=complete,
+    )
 
 
 def _rejected_occurrence_id(
@@ -707,10 +1129,14 @@ def _status_for_audit(
         )
     if disposition == "APPLIED":
         if action in _PAYLOAD_ACTIONS and payload_present:
-            if (
-                payload_binding is not None
-                and payload_binding.status is not PayloadRealizationBindingStatus.PROVED
-            ):
+            if payload_binding is None:
+                return (
+                    FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS,
+                    "apply landed a payload-bearing operation without a typed "
+                    "payload-realization binding witness",
+                    "ambiguous",
+                )
+            if payload_binding.status is not PayloadRealizationBindingStatus.PROVED:
                 return _binding_terminal_status(payload_binding)
             return (
                 FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD,
@@ -739,6 +1165,13 @@ def _status_for_audit(
             return (
                 FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS,
                 "typed findings mark the Swedish payload binding ambiguous",
+                "ambiguous",
+            )
+        if action in _PAYLOAD_ACTIONS and payload_present and payload_binding is None:
+            return (
+                FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS,
+                "apply failed for a payload-bearing operation without a typed "
+                "payload-realization binding witness",
                 "ambiguous",
             )
         if action in _PAYLOAD_ACTIONS and not payload_present:
@@ -795,6 +1228,7 @@ def build_fi_sv_effect_terminal_account(
     # it is the source-backed occurrence owner; fall back to LegalOperation
     # only for callers that do not expose that stage yet.
     occurrence_rows: list[tuple[str, str, str, bool, str, LegalAddress | None]] = []
+    resolved_operation_by_occurrence: dict[tuple[str, str, str], ResolvedOp] = {}
     if resolved_operations:
         for operation in resolved_operations:
             source_ref = operation.resolved_op_source
@@ -815,6 +1249,11 @@ def build_fi_sv_effect_terminal_account(
                     target,
                 )
             )
+            resolved_operation_by_occurrence[(
+                source_statute,
+                op_id,
+                str(target) if target is not None else operation.target_norm or "<unbound-target>",
+            )] = operation
     else:
         for operation in legal_operations:
             source = operation.source
@@ -1007,7 +1446,11 @@ def build_fi_sv_effect_terminal_account(
         # Older callers may expose an audit without typed target columns.  A
         # single candidate is still a safe exact join; two or more candidates
         # remain ambiguous rather than falling back to list order.
-        if not matching and len(audit_candidates) == 1:
+        if (
+            not matching
+            and len(audit_candidates) == 1
+            and _audit_target_identity(audit_candidates[0]) != "<unbound-target>"
+        ):
             matching = audit_candidates
         if len(matching) != 1:
             status = (
@@ -1039,6 +1482,7 @@ def build_fi_sv_effect_terminal_account(
             findings,
             source_statute=source_statute,
             target_address=target_address,
+            resolved_operation=resolved_operation_by_occurrence.get(occurrence_key),
         )
         status, reason, payload_mode = _status_for_audit(
             action=action,
@@ -1074,6 +1518,9 @@ def build_fi_sv_effect_terminal_account(
                 payload_binding_ref=(
                     payload_binding.binding_ref if payload_binding is not None else ""
                 ),
+                payload_binding_join_mode=(
+                    payload_binding.join_mode if payload_binding is not None else None
+                ),
             )
         )
 
@@ -1108,22 +1555,20 @@ def build_fi_sv_effect_terminal_account(
             for detail in matching
             if (key[0], key[1], _audit_target_identity(detail)) not in expected
         ]
-        if not unmatched:
-            continue
-        detail = unmatched[0]
-        rows.append(
-            FiSvEffectTerminal(
-                source_statute=key[0],
-                op_id=key[1],
-                action_type=str(detail.get("action_type") or "unknown").strip().lower(),
-                target_norm=str(detail.get("target_norm") or "unknown"),
-                disposition=str(detail.get("disposition") or "UNKNOWN"),
-                status=FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION,
-                payload_mode="unknown",
-                reason="apply audit has no matching source-backed legal operation",
-                target_address=None,
+        for detail in unmatched:
+            rows.append(
+                FiSvEffectTerminal(
+                    source_statute=key[0],
+                    op_id=key[1],
+                    action_type=str(detail.get("action_type") or "unknown").strip().lower(),
+                    target_norm=str(detail.get("target_norm") or "unknown"),
+                    disposition=str(detail.get("disposition") or "UNKNOWN"),
+                    status=FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION,
+                    payload_mode="unknown",
+                    reason="apply audit has no matching source-backed legal operation",
+                    target_address=None,
+                )
             )
-        )
     return tuple(rows)
 
 
@@ -1132,5 +1577,6 @@ __all__ = [
     "FI_SV_EFFECT_TERMINAL_RULE_ID",
     "FiSvEffectTerminal",
     "FiSvEffectTerminalStatus",
+    "PayloadBindingJoinMode",
     "build_fi_sv_effect_terminal_account",
 ]

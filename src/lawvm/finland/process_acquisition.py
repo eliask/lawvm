@@ -9,6 +9,7 @@ from typing import Callable, Sequence
 import lxml.etree as etree
 
 from lawvm.core.compile_result import StrictProfile
+from lawvm.core.expression_account import LanguageTag
 from lawvm.core.phase_result import Finding
 from lawvm.core.promotion_chain_carriers.hashing import content_address
 from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessRecord
@@ -410,9 +411,10 @@ class ProcessAcquisitionContext:
                 payload_pre_correction_bytes
             )
             payload_source_bytes = payload_correction_application.source_bytes
-            payload_tree = FinlandExpressionLane.fi_johtolause_sv_body().normalized_payload_tree(
-                payload_source_bytes
+            payload_lane = FinlandExpressionLane.fi_johtolause_payload_body(
+                payload_language=self.expression_source_pair.payload_language,
             )
+            payload_tree = payload_lane.normalized_payload_tree(payload_source_bytes)
             expression_citation_witness = self.expression_source_pair.citation_witness(
                 operation_bytes=xml_bytes,
                 payload_bytes=payload_source_bytes,
@@ -425,6 +427,11 @@ class ProcessAcquisitionContext:
             metadata_seed=self.selection_metadata,
             payload_tree=payload_tree,
             payload_source_bytes=payload_source_bytes,
+            payload_language=LanguageTag(
+                value=self.expression_source_pair.payload_language.value
+            )
+            if self.expression_source_pair is not None
+            else None,
             payload_pre_correction_bytes=payload_pre_correction_bytes,
         )
         source_witness_projection = project_fi_source_witness(
@@ -524,7 +531,7 @@ class ProcessAcquisitionContext:
         self,
         source_model: AmendmentSourceModel,
     ) -> None:
-        """Account for the FI-johto/SV-body seam without granting authority."""
+        """Account for the FI-johto/payload seam without granting authority."""
         pair = self.expression_source_pair
         if pair is None:
             return
@@ -552,8 +559,8 @@ class ProcessAcquisitionContext:
                 "ordinary frontend compiler/apply pipeline."
                 if pair_kind == "SOURCE.EXPRESSION_PAIR_BOUND"
                 else "Paired expressions disagree on typed section coverage; "
-                "the Swedish payload is retained as evidence but is not a "
-                "proved realization of the Finnish operation source."
+                "the payload expression is retained as evidence but is not a "
+                "proved realization of the operation source."
             ),
             source_statute=self.amendment_id,
             detail=detail,
@@ -637,7 +644,7 @@ class ProcessAcquisitionContext:
         self.record_finding(
             kind="SOURCE.EXPRESSION_PAIR_CITATION_CORRECTION",
             message=(
-                "The Finnish operation citation disagrees with the paired "
+                "The operation-expression citation disagrees with the paired "
                 "payload citation; the exact single-citation pair validated "
                 "the routed parent without rewriting either source artifact."
             ),

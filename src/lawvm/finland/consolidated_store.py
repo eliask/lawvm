@@ -27,6 +27,7 @@ from lawvm.finland.metadata import (
     _amendment_expiry_date,
     _statute_issue_date,
 )
+from lawvm.finland.language import canonical_finlex_language_code
 
 log = logging.getLogger(__name__)
 _SEEN_COLLAPSED_DATE_WARNINGS: set[tuple[str, str, dt.date | None, dt.date]] = set()
@@ -391,6 +392,7 @@ def list_cached_consolidated_artifacts(
     *,
     lang: str = "fin",
 ) -> list[CachedConsolidatedArtifact]:
+    lang = canonical_finlex_language_code(lang)
     artifacts: list[CachedConsolidatedArtifact] = []
     for locator in archive.locators(
         build_versioned_consolidated_main_glob(sid=sid, lang=lang)
@@ -448,6 +450,7 @@ def select_cached_consolidated_artifact_with_info(
     ``dt.date.today()`` only at this outermost entry when nothing is threaded.
     """
     as_of = _resolve_as_of(as_of)
+    lang = canonical_finlex_language_code(lang)
     records = list_cached_consolidated_artifacts(archive, sid, lang=lang)
     if not records:
         eff_selector = selector or ConsolidatedArtifactSelector.latest_cached_editorial()
@@ -477,6 +480,7 @@ def select_cached_consolidated_path_index(
 ) -> dict[str, str]:
     as_of = _resolve_as_of(as_of)
     selector = selector or ConsolidatedArtifactSelector.latest_cached_editorial()
+    lang = canonical_finlex_language_code(lang)
     candidates: dict[str, list[CachedConsolidatedArtifact]] = {}
     for locator in archive.locators(
         build_versioned_consolidated_main_glob(lang=lang)

@@ -15,7 +15,12 @@ from typing import TYPE_CHECKING, List, Optional, Set, Tuple
 from lawvm.core.named_swallow import build_named_swallow_finding
 from lawvm.core.phase_result import Finding
 from lawvm.finland.op_provenance import representative_scope_tag
-from lawvm.finland.ops import AmendmentOp, OpType, projection_scope_confidence
+from lawvm.finland.ops import (
+    AmendmentOp,
+    OpType,
+    ScopeResolutionSource,
+    projection_scope_confidence,
+)
 from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 from lawvm.finland.johtolause import parse_clause, derive_features
 
@@ -338,13 +343,17 @@ def _scope_anchor_dependence_observations(
             display_tag = representative_scope_tag(op.provenance)
             if display_tag is not None:
                 witness = dc_replace(witness, tag=display_tag)
-        if witness.source == "carry_forward":
+        if witness.source is ScopeResolutionSource.CARRY_FORWARD:
             obs_kind = "LOWER.SCOPE_CARRY_FORWARD"
-        elif witness.source in {"preamble", "grouped_part", "grouped_chapter"}:
+        elif witness.source in {
+            ScopeResolutionSource.PREAMBLE,
+            ScopeResolutionSource.GROUPED_PART,
+            ScopeResolutionSource.GROUPED_CHAPTER,
+        }:
             obs_kind = "LOWER.CONTEXT_DEPENDENT_ANCHOR"
-        elif witness.source == "explicit_chunk":
+        elif witness.source is ScopeResolutionSource.EXPLICIT_CHUNK:
             obs_kind = "LOWER.EXPLICIT_CHUNK_SCOPE"
-        elif witness.source == "explicit_scope_rewrite":
+        elif witness.source is ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE:
             obs_kind = "LOWER.EXPLICIT_SCOPE_REWRITE"
         else:
             continue

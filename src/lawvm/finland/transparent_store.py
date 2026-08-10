@@ -1281,6 +1281,23 @@ class TransparentCorpusStore(CorpusStore):
                 sids.append(m.group(1))
         return sids
 
+    def list_expression_statute_ids(self, language: str = "fi") -> list[str]:
+        """List source works present in the requested Finlex language lane.
+
+        The historical ``list_statute_ids`` API is Finnish-only.  Keep that
+        API stable while giving bilingual corpus enumeration an explicit
+        ``fi``/``sv`` boundary backed by the archive locators themselves.
+        """
+        from lawvm.finland.language import canonical_finlex_language_code
+
+        code = canonical_finlex_language_code(language)
+        sids: list[str] = []
+        for locator in self._archive.locators(f"finlex://sd/%/{code}/main.xml"):
+            match = re.match(rf"finlex://sd/(\d{{4}}/[^/]+)/{re.escape(code)}/main\.xml$", locator)
+            if match:
+                sids.append(match.group(1))
+        return sids
+
     @override
     def oracle_path_index(self, **kwargs: object) -> dict[str, str]:
         """Return {sid -> best oracle identifier}.

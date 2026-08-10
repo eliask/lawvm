@@ -134,6 +134,11 @@ from lawvm.finland.johtolause.totality import (
     PARSE_TOTALITY_SAMPLED,
     ParseTotalityPolicy,
 )
+from lawvm.finland.johtolause.dotted_target_resolution import (
+    DOTTED_SOURCE_PROOF_BLOCKED_FINDING_KIND,
+    DOTTED_SOURCE_PROOF_FINDING_KIND,
+    resolve_dotted_subprovision_operations,
+)
 from lawvm.finland.johtolause_supplements import (
     _NAMED_TABLE_ROW_SINGLE_RECOVERY_RULE_ID,
     _tag_explicit_item_shift_after_repeal_hints,
@@ -2305,6 +2310,59 @@ def _cited_scope_preflight_has_candidate(
     )
 
 
+def _direct_cited_section_scopes_from_parse_result(
+    parse_result: "ClauseParseResult",
+) -> dict[str, tuple[str | None, str | None]] | None:
+    """Project an unambiguous explicit section scope without recursive replay.
+
+    A cited amendment whose typed ClauseAST consists solely of explicitly
+    chapter/part-scoped section operations already owns the exact scope fact
+    needed by the parent selector.  Re-running the whole FI compiler for that
+    fact only repeats source-model enrichment and cited-version recursion.  The
+    fast path is deliberately narrow: parse errors, fallback/residual parses,
+    non-section operations, missing scope, and conflicting duplicate labels all
+    return ``None`` so the ordinary compiler remains the authority.
+    """
+
+    if (
+        parse_result.parse_error is not None
+        or parse_result.used_legacy_fallback
+        or parse_result.residuals
+    ):
+        return None
+    legal_ops = extract_johtolause_legal_ops_from_parse_result(parse_result)
+    if not legal_ops:
+        return None
+    converted: list[AmendmentOp] = []
+    for index, legal_op in enumerate(legal_ops):
+        converted.extend(AmendmentOp.from_lo(legal_op, index))
+    if not converted or any(
+        op.target_cols.target_unit_kind != "section"
+        or not op.target_cols.target_section
+        or not (op.target_cols.target_chapter or op.target_cols.target_part)
+        for op in converted
+    ):
+        return None
+    section_scopes: dict[str, tuple[str | None, str | None]] = {}
+    for op in converted:
+        section_norm = _norm_num_token(op.target_cols.target_section or "")
+        if not section_norm:
+            return None
+        scope = (
+            _norm_num_token(op.target_cols.target_part)
+            if op.target_cols.target_part
+            else None,
+            _norm_num_token(op.target_cols.target_chapter)
+            if op.target_cols.target_chapter
+            else None,
+        )
+        previous = section_scopes.get(section_norm)
+        if previous is not None and previous != scope:
+            return None
+        section_scopes[section_norm] = scope
+    return section_scopes or None
+
+
 def _compiled_cited_section_scopes(
     *,
     cited_id: str,
@@ -2345,8 +2403,6 @@ def _compiled_cited_section_scopes(
         _store_cited_scope_cache(cache_key, {})
         return {}
 
-    cited_tree = etree.fromstring(xml_bytes)
-    cited_title = _tree_title(cited_tree)
     cited_johto = _normalize_fi_parse_text(get_johtolause(xml_bytes))
     cited_parse_result = _cached_cited_parse_result(
         cited_id,
@@ -2354,6 +2410,14 @@ def _compiled_cited_section_scopes(
         cited_johto,
         parse_totality_policy,
     )
+    direct_scopes = _direct_cited_section_scopes_from_parse_result(cited_parse_result)
+    if direct_scopes is not None:
+        _store_cited_scope_cache(cache_key, direct_scopes)
+        if topology_cache is not None and topology_key is not None:
+            topology_cache.put(topology_key, direct_scopes)
+        return direct_scopes
+    cited_tree = etree.fromstring(xml_bytes)
+    cited_title = _tree_title(cited_tree)
     if not _cited_scope_preflight_has_candidate(
         cited_parse_result=cited_parse_result,
         cited_johto=cited_johto,
@@ -2364,6 +2428,13 @@ def _compiled_cited_section_scopes(
         if topology_cache is not None and topology_key is not None:
             topology_cache.put(topology_key, {})
         return {}
+    # The cited operation is compiled through the ordinary FI frontend.  Give
+    # that same compilation the read-only source-model waist instead of making
+    # it fall back to repeated raw-tree scans; the model is call-local and is
+    # never retained by either cited-scope cache.
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    cited_source_model = AmendmentSourceModel.from_tree(cited_tree)
     depth_token = _CITED_SCOPE_COMPILATION_DEPTH.set(
         _CITED_SCOPE_COMPILATION_DEPTH.get() + 1
     )
@@ -2380,6 +2451,7 @@ def _compiled_cited_section_scopes(
             strict_profile=None,
             parse_result=cited_parse_result,
             parse_totality_policy=parse_totality_policy,
+            source_model=cited_source_model,
         )
     finally:
         _CITED_SCOPE_COMPILATION_DEPTH.reset(depth_token)
@@ -2403,9 +2475,6 @@ def _compiled_cited_section_scopes(
     # are context, not authority for every section they happen to contain.
     # This is comparison/lowering evidence attached to the existing cited
     # TargetVersionDependency, never a raw-text late fallback.
-    from lawvm.finland.source_model import AmendmentSourceModel
-
-    cited_source_model = AmendmentSourceModel.from_tree(cited_tree)
     inserted_chapter_scopes = {
         (
             _norm_num_token(cited_op.target_cols.target_part)
@@ -2420,21 +2489,22 @@ def _compiled_cited_section_scopes(
             and cited_op.target_cols.target_section
         )
     }
-    body_scopes: dict[str, set[tuple[str | None, str | None]]] = {}
-    for body_unit in cited_source_model.observed_body_inventory():
-        if body_unit.kind != "section" or not body_unit.chapter_label:
-            continue
-        section_norm = _norm_num_token(body_unit.label)
-        chapter_norm = _norm_num_token(body_unit.chapter_label)
-        if not section_norm or not chapter_norm:
-            continue
-        part_norm = _norm_num_token(body_unit.part_label) if body_unit.part_label else None
-        if (part_norm, chapter_norm) not in inserted_chapter_scopes:
-            continue
-        body_scopes.setdefault(section_norm, set()).add((part_norm, chapter_norm))
-    for section_norm, candidates in body_scopes.items():
-        if len(candidates) == 1:
-            section_scopes.setdefault(section_norm, next(iter(candidates)))
+    if inserted_chapter_scopes:
+        body_scopes: dict[str, set[tuple[str | None, str | None]]] = {}
+        for body_unit in cited_source_model.observed_body_inventory():
+            if body_unit.kind != "section" or not body_unit.chapter_label:
+                continue
+            section_norm = _norm_num_token(body_unit.label)
+            chapter_norm = _norm_num_token(body_unit.chapter_label)
+            if not section_norm or not chapter_norm:
+                continue
+            part_norm = _norm_num_token(body_unit.part_label) if body_unit.part_label else None
+            if (part_norm, chapter_norm) not in inserted_chapter_scopes:
+                continue
+            body_scopes.setdefault(section_norm, set()).add((part_norm, chapter_norm))
+        for section_norm, candidates in body_scopes.items():
+            if len(candidates) == 1:
+                section_scopes.setdefault(section_norm, next(iter(candidates)))
     _store_cited_scope_cache(cache_key, section_scopes)
     if topology_cache is not None and topology_key is not None:
         topology_cache.put(topology_key, section_scopes)
@@ -2451,6 +2521,20 @@ def _store_cited_scope_cache(
     _cited_scope_cache.move_to_end(cache_key)
     while len(_cited_scope_cache) > _CITED_SCOPE_CACHE_MAX:
         _cited_scope_cache.popitem(last=False)
+
+
+def clear_cited_scope_caches() -> None:
+    """Release maps tied to the current live replay snapshot.
+
+    The key contains ``id(master.ir)`` because a cited amendment's inferred
+    scope is valid only for that snapshot.  The value is small and does not
+    retain the tree, but a process-wide cache with an object-id key can still
+    return a stale map after object-id reuse and accumulates one entry per
+    amended snapshot.  Keep the reusable cited effective-date and parse
+    caches separate; this one is cleared at the amendment boundary.
+    """
+
+    _cited_scope_cache.clear()
 
 
 def _cited_repealed_section_scope_for_replacement(
@@ -4037,7 +4121,21 @@ def _retarget_letter_suffix_inserts_from_same_amendment_stem_scope(
     stem_scopes: dict[str, tuple[str | None, str, ScopeConfidence]] = {}
     conflicted_stems: set[str] = set()
     for op in ops:
-        if op.target_cols.target_unit_kind != "section" or not op.target_cols.target_section or not op.target_cols.target_chapter:
+        # A descendant edit carries the host section label for addressing, but
+        # its chapter is not a same-amendment stem owner.  Using e.g. ``5 §:n
+        # 1 momentti`` as the owner for a new ``5 a §`` silently reroutes the
+        # whole-section insert away from the chapter proved by its own source
+        # clause.  Only a whole-section target can establish this narrow
+        # same-stem scope witness; the payload/action family is otherwise
+        # unchanged.
+        if (
+            op.target_cols.target_unit_kind != "section"
+            or not op.target_cols.target_section
+            or not op.target_cols.target_chapter
+            or op.target_cols.target_paragraph is not None
+            or op.target_cols.target_item
+            or op.target_cols.target_special
+        ):
             continue
         section_label = _norm_num_token(op.target_cols.target_section)
         if not section_label.isdigit():
@@ -6425,6 +6523,17 @@ def normalize_and_compile_ops(
         amendment_id=amendment_id,
         muutos_tree=muutos_tree,
     )
+    # A paired expression has two source planes: the FI operation/metadata
+    # witness above and the exact payload-language body carried by
+    # ``source_model``.  Body-only recovery may inspect the latter for
+    # source-owned structure, but it must never receive a synthetic hybrid
+    # document.  All legal effects and operation metadata remain anchored to
+    # ``muutos_tree``/``johto``.
+    payload_body_tree = (
+        source_model.payload_tree
+        if source_model is not None and source_model.payload_tree is not None
+        else muutos_tree
+    )
     frontend_findings_out: List[Finding] = []
 
     def extend_target_version_findings(
@@ -6587,6 +6696,45 @@ def normalize_and_compile_ops(
         # violation must not vanish while a fallback-recovered op replays in
         # its place.
         frontend_findings_out.extend(parse_result_local.findings)
+
+    # Dotted ``kohta`` descriptors are intentionally not lowered by the
+    # generic ClauseAST bridge: their meaning belongs to the cited statute's
+    # structural source, not to surface punctuation alone.  Promote only the
+    # exact source-IR match and keep every other verdict as a typed residual.
+    dotted_batch = resolve_dotted_subprovision_operations(
+        parse_result_local.resolved if parse_result_local is not None else None,
+        source_ir=master.ir,
+        sequence_start=len(legal_ops),
+        operation_prefix=f"fi_dotted_subprovision_{amendment_id.replace('/', '_')}",
+    )
+    if dotted_batch.resolutions:
+        for resolution in dotted_batch.resolutions:
+            proved = resolution.proved
+            frontend_findings_out.append(
+                Finding(
+                    kind=(
+                        DOTTED_SOURCE_PROOF_FINDING_KIND
+                        if proved
+                        else DOTTED_SOURCE_PROOF_BLOCKED_FINDING_KIND
+                    ),
+                    role="observation" if proved else "obligation",
+                    stage="frontend_compile",
+                    detail=resolution.as_detail(source_excerpt=johto),
+                    source_statute=amendment_id,
+                    blocking=not proved,
+                )
+            )
+    if dotted_batch.operations:
+        existing_operation_keys = {
+            (operation.action, operation.target.path)
+            for operation in legal_ops
+        }
+        for operation in dotted_batch.operations:
+            operation_key = (operation.action, operation.target.path)
+            if operation_key in existing_operation_keys:
+                continue
+            legal_ops.append(operation)
+            existing_operation_keys.add(operation_key)
     if peg_skip_for_sec1_repeal_list:
         frontend_findings_out.append(
             Finding(
@@ -6800,7 +6948,7 @@ def normalize_and_compile_ops(
     ops, historical_kohta_findings = _normalize_historical_top_level_kohta_subsection_ops(
         ops,
         johto=johto,
-        muutos_tree=muutos_tree,
+        muutos_tree=payload_body_tree,
         master=master,
         amendment_id=amendment_id,
     )
@@ -7068,7 +7216,7 @@ def normalize_and_compile_ops(
                 enriched_fallback_ops,
                 amendment_id=amendment_id,
                 johto=johto,
-                muutos_tree=muutos_tree,
+                muutos_tree=payload_body_tree,
             )
             frontend_findings_out.extend(additive_admission.findings)
             for op in additive_admission.partition.accepted_items:
@@ -7090,7 +7238,9 @@ def normalize_and_compile_ops(
             )
         )
     if not ops:
-        body_replace_ops = _extract_root_replace_ops_from_body_fallback(johto, muutos_tree)
+        body_replace_ops = _extract_root_replace_ops_from_body_fallback(
+            johto, payload_body_tree
+        )
         if body_replace_ops:
             if _allows_fallback:
                 logger.debug(
@@ -7141,7 +7291,9 @@ def normalize_and_compile_ops(
                     )
                 )
     if not ops:
-        ef_replace_ops = _extract_enacting_formula_body_replace_ops_fallback(johto, muutos_tree, master)
+        ef_replace_ops = _extract_enacting_formula_body_replace_ops_fallback(
+            johto, payload_body_tree, master
+        )
         if ef_replace_ops:
             if _allows_fallback:
                 logger.debug(
@@ -7202,7 +7354,9 @@ def normalize_and_compile_ops(
                 )
 
     if not ops:
-        ceremonial_body_ops = _extract_ceremonial_body_only_ops_fallback(johto, source_title, muutos_tree, master)
+        ceremonial_body_ops = _extract_ceremonial_body_only_ops_fallback(
+            johto, source_title, payload_body_tree, master
+        )
         if ceremonial_body_ops:
             if _allows_fallback:
                 logger.debug(
@@ -7250,7 +7404,7 @@ def normalize_and_compile_ops(
         act_wide_body_replace_ops = _extract_act_wide_body_section_replace_ops_fallback(
             johto,
             source_title,
-            muutos_tree,
+            payload_body_tree,
             master,
         )
         if act_wide_body_replace_ops:
@@ -7344,12 +7498,14 @@ def normalize_and_compile_ops(
                 )
 
     if not ops:
-        ef_insert_ops = _extract_enacting_formula_body_insert_ops_fallback(johto, muutos_tree, master)
+        ef_insert_ops = _extract_enacting_formula_body_insert_ops_fallback(
+            johto, payload_body_tree, master
+        )
         if ef_insert_ops:
             frontend_findings_out.extend(
                 _enacting_formula_body_insert_unowned_section_findings(
                     johto,
-                    muutos_tree,
+                    payload_body_tree,
                     master,
                     accepted_ops=ef_insert_ops,
                     amendment_id=amendment_id,

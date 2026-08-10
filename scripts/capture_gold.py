@@ -19,6 +19,28 @@ from pathlib import Path
 LAWVM_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(LAWVM_DIR / "src"))
 
+from lawvm.core.ir import IRNode
+from lawvm.core.semantic_types import IRNodeKind
+
+
+def _collect_body_sections(node: IRNode) -> dict[str, IRNode]:
+    """Collect section payloads from the structural containers in an amendment body."""
+    sections: dict[str, IRNode] = {}
+
+    def visit(current: IRNode) -> None:
+        for child in current.children:
+            if child.kind is IRNodeKind.SECTION and child.label:
+                sections[child.label] = child
+            elif child.kind in (
+                IRNodeKind.CHAPTER,
+                IRNodeKind.PART,
+                IRNodeKind.HCONTAINER,
+            ):
+                visit(child)
+
+    visit(node)
+    return sections
+
 
 def _capture_one(statute_id: str) -> list:
     """Capture intermediates for one statute using existing pipeline."""
@@ -107,14 +129,7 @@ def _capture_one(statute_id: str) -> list:
         body = tree.find(".//{*}body")
         if body is not None:
             body_ir = xml_to_ir_node(body, _fi_label_postprocessor)
-            def _collect_secs(node, out):
-                for child in node.children:
-                    if child.kind == 'section' and child.label:
-                        out[child.label] = child
-                    elif child.kind in ('chapter', 'part', 'hcontainer'):
-                        _collect_secs(child, out)
-            secs = {}
-            _collect_secs(body_ir, secs)
+            secs = _collect_body_sections(body_ir)
             cap.body_section_labels = sorted(secs.keys())
             cap.body_has_omissions = {
                 label: any(_is_omission_ir(c) for c in sec.children)

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import re
-from typing import TYPE_CHECKING, Any
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from lawvm.core.table_model import TableBody
@@ -276,6 +277,69 @@ class SemanticDiffEvent:
     left_badge: str = ""
     right_badge: str = ""
     oracle_diagnosis: str = ""
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, object]) -> "SemanticDiffEvent":
+        """Rehydrate a serialized event at the projection boundary.
+
+        Semantic comparison consumers operate on this typed carrier, never on
+        a raw JSON mapping.  The mapping form is intentionally accepted only
+        here, where the semantic contract is decoded; malformed fields fail
+        loudly instead of being interpreted through ``getattr``/string
+        fallbacks in an attribution or replay phase.
+        """
+
+        if not isinstance(value, Mapping):
+            raise TypeError("SemanticDiffEvent.from_mapping expects a mapping")
+
+        def required_text(name: str) -> str:
+            raw = value.get(name)
+            if type(raw) is not str or not raw.strip():
+                raise TypeError(f"semantic event field {name!r} must be non-empty text")
+            return raw
+
+        def optional_text(name: str) -> str:
+            raw = value.get(name, "")
+            if type(raw) is not str:
+                raise TypeError(f"semantic event field {name!r} must be text")
+            return raw
+
+        raw_path = value.get("semantic_path")
+        if isinstance(raw_path, (tuple, list)) and all(
+            type(token) is str for token in raw_path
+        ):
+            path = SemanticPath.from_tokens(
+                tuple(cast(str, token) for token in raw_path)
+            )
+        else:
+            raw_parts = value.get("semantic_path_parts")
+            if not isinstance(raw_parts, (tuple, list)):
+                raise TypeError("semantic event semantic_path must be a string sequence")
+            tokens: list[str] = []
+            for part in raw_parts:
+                if not isinstance(part, Mapping):
+                    raise TypeError("semantic event path parts must be mappings")
+                part_mapping = cast(Mapping[str, object], part)
+                kind = part_mapping.get("kind", "")
+                label = part_mapping.get("label", "")
+                if type(kind) is not str or type(label) is not str:
+                    raise TypeError("semantic event path parts must contain text")
+                tokens.append(f"{kind}:{label}" if label else kind)
+            path = SemanticPath.from_tokens(tuple(tokens))
+
+        return cls(
+            kind=required_text("kind"),
+            semantic_path=path,
+            match_basis=required_text("match_basis"),
+            unit_kind=required_text("unit_kind"),
+            unit_label=optional_text("unit_label"),
+            facet_kind=optional_text("facet_kind"),
+            left_text=optional_text("left_text"),
+            right_text=optional_text("right_text"),
+            left_badge=optional_text("left_badge"),
+            right_badge=optional_text("right_badge"),
+            oracle_diagnosis=optional_text("oracle_diagnosis"),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         semantic_path_obj = (

@@ -228,6 +228,26 @@ def evaluate_fi_fi_closure(
                 event_ids=tuple(row.statute_id for row in errors[:20]),
             )
         )
+    blocking_statute_residuals = tuple(
+        (row, residual)
+        for row in ledger.statute_rows
+        for residual in row.residuals
+        if residual.blocking
+    )
+    if blocking_statute_residuals:
+        blockers.append(
+            FiFiClosureBlocker(
+                code="STATUTE_RESIDUAL_BLOCKER",
+                detail=(
+                    "one or more statutes retain a typed blocking source or "
+                    "selection residual"
+                ),
+                count=len(blocking_statute_residuals),
+                event_ids=tuple(
+                    row.statute_id for row, _residual in blocking_statute_residuals[:20]
+                ),
+            )
+        )
     summary = ledger.summary()
     operation_joined = tuple(
         event for event in selected if event.operation_occurrence_id
@@ -279,6 +299,11 @@ def evaluate_fi_fi_closure(
             for event in selected
             if "first_divergent_transition" in event.missing_proofs
         ),
+        "first_transition_proved_event_count": sum(
+            event.occurrence_count
+            for event in selected
+            if event.first_transition_witness is not None
+        ),
         "temporal_terminal_event_count": sum(
             event.occurrence_count
             for event in selected
@@ -302,6 +327,11 @@ def evaluate_fi_fi_closure(
             for event in selected
             if event.repeal_witness is not None
         ),
+        "d5_idempotent_repeat_proved_event_count": sum(
+            event.occurrence_count
+            for event in selected
+            if event.idempotent_repeat_proof is not None
+        ),
         "d6_text_patch_owner_event_count": sum(
             event.occurrence_count for event in selected if event.text_patch_witness is not None
         ),
@@ -309,6 +339,19 @@ def evaluate_fi_fi_closure(
             len(event.text_patch_witness.missing_proofs) * event.occurrence_count
             for event in selected
             if event.text_patch_witness is not None
+        ),
+        "d6_exact_match_proved_event_count": sum(
+            event.occurrence_count
+            for event in selected
+            if event.text_patch_match_proof is not None
+        ),
+        "d6_exact_match_footprint_entry_count": sum(
+            len(
+                event.text_patch_match_proof.preimage_hashes
+                if event.text_patch_match_proof is not None
+                else ()
+            )
+            for event in selected
         ),
         "d7_parameter_owner_event_count": sum(
             event.occurrence_count for event in selected if event.parameter_witness is not None
@@ -321,6 +364,10 @@ def evaluate_fi_fi_closure(
         "d8_table_residual_witness_count": len(table_witnesses),
         "d8_table_residual_missing_proof_count": sum(
             len(witness.missing_proofs) for witness in table_witnesses
+        ),
+        "d8_table_selector_proved_count": sum(
+            len(witness.selector_proof_ids)
+            for witness in table_witnesses
         ),
         "d9_checkpoint_owner_event_count": sum(
             event.occurrence_count for event in selected if event.checkpoint_witness is not None

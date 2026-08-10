@@ -10,12 +10,14 @@ disposition/rule_id/offending text comes verbatim from
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from lawvm.core.evidence_contracts import (
     validate_corpus_finding_evidence_row,
     validate_corpus_operation_evidence_row,
 )
+from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.tools.cli import _build_parser
 from lawvm.tools.report_query import load_report_query_records
 from lawvm.us_federal.dry_run import (
@@ -23,15 +25,26 @@ from lawvm.us_federal.dry_run import (
     DISPOSITION_MISSING_SOURCE,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
     US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+    USDryRunDuplicateSectionWitness,
+    USDryRunHeadingProjection,
+    USDryRunIdempotentTextInsertObservation,
+    USDryRunInsertAfterUnlabeledTailObservation,
+    USDryRunMigrationObservation,
+    USDryRunOracleEditorialFinding,
     USDryRunReport,
+    USDryRunStructuralProjection,
+    USDryRunTargetRecovery,
+    USDryRunTextAnchorRecovery,
     build_us_dry_run,
 )
+from lawvm.us_federal.amendatory import USAmendatoryFinding
 from lawvm.us_federal.evidence_pack import (
     USEvidencePackReport,
     build_evidence_pack_report,
     build_single_window_evidence_pack,
     write_evidence_pack_jsonl,
 )
+from lawvm.us_federal.sunset import US_SUNSET_AMBIGUOUS_RULE_ID, SunsetFinding
 
 FIXTURES = Path(__file__).parent / "fixtures" / "us_federal"
 BEFORE_HTM = (FIXTURES / "usc-dryrun-before.htm").read_bytes()
@@ -78,10 +91,15 @@ def test_pack_projects_agreement_and_missing_source_gap_without_replay_claim() -
     assert summary["window_count"] == 1
     assert summary["windows"] == ["title99:2023->2024"]
     # The agreeing section 10 -> one operation row; section 30 changed-but-unclaimed
-    # -> one missing_source finding row.
-    assert summary["row_kind_counts"] == {"finding": 1, "operation": 1}
-    assert summary["disposition_counts"] == {"agreement": 1, DISPOSITION_MISSING_SOURCE: 1}
-    assert summary["title_counts"] == {"99": 2}
+    # -> one missing_source finding row; and the unresolved changed-section
+    # mutation-boundary proof -> one blocking finding row.
+    assert summary["row_kind_counts"] == {"finding": 2, "operation": 1}
+    assert summary["disposition_counts"] == {
+        "agreement": 1,
+        DISPOSITION_MISSING_SOURCE: 1,
+        "mutation_boundary_proof": 1,
+    }
+    assert summary["title_counts"] == {"99": 3}
     assert summary["rule_id_counts"][US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID] == 1
 
     rows = pack.evidence_rows()
@@ -103,6 +121,16 @@ def test_pack_projects_agreement_and_missing_source_gap_without_replay_claim() -
     assert miss["rule_id"] == US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID
     assert miss["evidence"]["section_key"] == "99:30"
     assert miss["evidence"]["disposition"] == DISPOSITION_MISSING_SOURCE
+
+    boundary = next(
+        r for r in by_id.values() if r.get("family") == "mutation_boundary_proof"
+    )
+    assert boundary["blocking"] is True
+    assert boundary["strict_disposition"] == "block"
+    assert boundary["evidence"]["status"] == "unresolved"
+    assert boundary["evidence"]["unexplained_changed_path_count"] == 1
+    assert boundary["evidence"]["detail"]["boundary_proof_status"] == "unresolved"
+    assert validate_corpus_finding_evidence_row(boundary) == ()
 
 
 def test_lawvm_wrong_residual_row_carries_offending_text_verbatim() -> None:
@@ -132,8 +160,8 @@ def test_jsonl_round_trip_validates_as_report_query_rows(tmp_path) -> None:
     count = write_evidence_pack_jsonl(pack, path)
 
     records = load_report_query_records((path,), validate=True)
-    assert count == 2
-    assert len(records) == 2
+    assert count == 3
+    assert len(records) == 3
     for record in records:
         assert record.validation_issues == ()
         row = record.evidence_row
@@ -160,7 +188,7 @@ def test_row_kind_and_rule_id_filters() -> None:
     operations = pack.filtered_evidence_rows(row_kind="operation")
     findings = pack.filtered_evidence_rows(row_kind="finding")
     assert len(operations) == 1
-    assert len(findings) == 1
+    assert len(findings) == 2
 
     by_rule = pack.filtered_evidence_rows(rule_id=US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID)
     assert len(by_rule) == 1
@@ -171,9 +199,9 @@ def test_to_jsonable_truncates_and_reports_filters() -> None:
     pack = build_single_window_evidence_pack(_build_report())
     payload = pack.to_jsonable(row_limit=1)
     assert payload["replay_claims"] is False
-    assert payload["filtered_evidence_rows"] == 2
+    assert payload["filtered_evidence_rows"] == 3
     assert payload["rows_truncated"] is True
-    assert payload["rows_omitted"] == 1
+    assert payload["rows_omitted"] == 2
     assert len(payload["evidence_rows"]) == 1
 
     filtered = pack.to_jsonable(disposition=DISPOSITION_MISSING_SOURCE)
@@ -196,15 +224,274 @@ def test_typed_refusal_is_a_finding_row_not_counted_as_agreement() -> None:
     assert any(r.to_dict().get("family") == "refusal" for r in refusals)
 
 
+def test_ordinary_lowering_finding_is_a_typed_evidence_row() -> None:
+    """Lowering residuals remain queryable even without a section materialization row."""
+    finding = USAmendatoryFinding(
+        rule_id="us_amendatory_unlowered",
+        message="synthetic unsupported source form",
+        statute_id="PL 99-905",
+        instruction_id="i1",
+        target_phrase="Section 10 of title 99, United States Code",
+        raw_text="Section 10 is amended by an unsupported source form.",
+    )
+    report = replace(_build_report(), lowering_findings=(finding,))
+    pack = build_single_window_evidence_pack(report)
+
+    rows = [row.to_dict() for row in pack.filtered_evidence_rows(rule_id=finding.rule_id)]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["family"] == "lowering"
+    assert row["source_artifact_id"] == "PL 99-905"
+    assert row["source_unit_id"] == "i1"
+    assert row["evidence"]["target_phrase"] == finding.target_phrase
+    assert row["evidence"]["raw_text"] == finding.raw_text
+    assert validate_corpus_finding_evidence_row(row) == ()
+    assert pack.summary()["total_evidence_rows"] == 4
+
+
+def test_oracle_editorial_note_finding_is_a_typed_evidence_row() -> None:
+    """Bounded OLRC note witnesses remain queryable without an oracle repair."""
+    finding = USDryRunOracleEditorialFinding(
+        section_key="99:10",
+        operation_ids=("op-1",),
+        note_head="Probable intent of Congress",
+        note_text="The note says the amendment likely intended a substitution.",
+    )
+    report = replace(_build_report(), oracle_editorial_findings=(finding,))
+    pack = build_single_window_evidence_pack(report)
+
+    rows = [
+        row.to_dict()
+        for row in pack.filtered_evidence_rows(rule_id=finding.rule_id)
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["family"] == "oracle_editorial_projection"
+    assert row["source_artifact_id"] == "99:10"
+    assert row["source_unit_id"] == "99:10"
+    assert list(row["evidence"]["operation_ids"]) == ["op-1"]
+    assert row["evidence"]["note_head"] == finding.note_head
+    assert row["evidence"]["note_text"] == finding.note_text
+    assert row["evidence"]["detail"]["section_key"] == "99:10"
+    assert validate_corpus_finding_evidence_row(row) == ()
+    assert pack.summary()["total_evidence_rows"] == 4
+
+
+def test_heading_projection_is_a_typed_evidence_row() -> None:
+    """Held-out heading operands remain queryable without body-text mutation."""
+    projection = USDryRunHeadingProjection(
+        section_key="99:10",
+        source_instruction_id="heading-1",
+        source_rule_id="us_amendatory_heading_replace_not_section_representable",
+        old_text="Old heading",
+        new_text="New heading",
+        raw_text="Section 10 heading is amended by striking Old heading and inserting New heading.",
+    )
+    report = replace(_build_report(), heading_projections=(projection,))
+    pack = build_single_window_evidence_pack(report)
+
+    rows = [
+        row.to_dict()
+        for row in pack.filtered_evidence_rows(rule_id=projection.source_rule_id)
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["family"] == "heading_projection"
+    assert row["source_artifact_id"] == "heading-1"
+    assert row["source_unit_id"] == "99:10"
+    assert row["evidence"]["old_text"] == projection.old_text
+    assert row["evidence"]["new_text"] == projection.new_text
+    assert row["evidence"]["raw_text"] == projection.raw_text
+    assert row["evidence"]["detail"]["source_instruction_id"] == "heading-1"
+    assert validate_corpus_finding_evidence_row(row) == ()
+    assert pack.summary()["total_evidence_rows"] == 4
+
+
+def test_duplicate_section_witness_is_a_typed_evidence_row() -> None:
+    """Duplicate annual-edition candidates remain inspectable in the pack."""
+    witness = USDryRunDuplicateSectionWitness(
+        section_key="99:10",
+        edition_year="2024",
+        candidate_text_lengths=(120, 135),
+    )
+    report = replace(_build_report(), duplicate_section_witnesses=(witness,))
+    pack = build_single_window_evidence_pack(report)
+
+    rows = [
+        row.to_dict()
+        for row in pack.filtered_evidence_rows(rule_id=witness.rule_id)
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["family"] == "source_shape_ambiguity"
+    assert row["source_artifact_id"] == "99:10@2024"
+    assert row["source_unit_id"] == "99:10"
+    assert row["evidence"]["candidate_count"] == 2
+    assert list(row["evidence"]["candidate_text_lengths"]) == [120, 135]
+    assert row["evidence"]["detail"]["edition_year"] == "2024"
+    assert validate_corpus_finding_evidence_row(row) == ()
+    assert pack.summary()["total_evidence_rows"] == 4
+
+
+def test_typed_dry_run_observations_are_evidence_rows() -> None:
+    """Recovery and migration witnesses stay queryable without replay authority."""
+    target = USDryRunTargetRecovery(
+        op_id="recover-1",
+        target_address="title:99/section:10/subsection:a",
+        target_segments=(("subsection", "a"),),
+        resolved_node_segments=(("subsection", "a"),),
+    )
+    migration = USDryRunMigrationObservation(
+        op_id="move-1",
+        from_address="title:99/section:10/subsection:a",
+        to_address="title:99/section:10/subsection:b",
+        state="pending",
+        rule_id="us_dry_run_renumber_occupied_destination_pending_crosswalk",
+    )
+    anchor = USDryRunTextAnchorRecovery(
+        op_id="anchor-1",
+        target_address="title:99/section:10",
+        original_match_text="an article",
+        recovered_match_text="a article",
+        reason_code="article_variant_a_the_unique",
+    )
+    idempotent = USDryRunIdempotentTextInsertObservation(
+        op_id="insert-1",
+        target_address="title:99/section:10",
+        anchor_text="before",
+        inserted_text="already present",
+        direction="after",
+    )
+    tail = USDryRunInsertAfterUnlabeledTailObservation(
+        op_id="tail-1",
+        target_address="title:99/section:10",
+        anchor_address="title:99/section:10/subsection:a",
+        inserted_text="new text",
+        preserved_tail="flush text",
+    )
+    structural = USDryRunStructuralProjection(
+        op_id="projection-1",
+        target_address="title:99/section:10/subsection:a",
+        preserved_prefix="(a) Intro.—",
+        payload_marker="Intro.—",
+    )
+    report = replace(
+        _build_report(),
+        target_recoveries=(target,),
+        migration_observations=(migration,),
+        text_anchor_recoveries=(anchor,),
+        idempotent_text_insertions=(idempotent,),
+        insert_after_tail_observations=(tail,),
+        structural_projections=(structural,),
+    )
+    pack = build_single_window_evidence_pack(report)
+
+    expected = {
+        target.family: target,
+        migration.family: migration,
+        anchor.family: anchor,
+        idempotent.family: idempotent,
+        tail.family: tail,
+        structural.family: structural,
+    }
+    rows = [
+        row.to_dict()
+        for row in pack.filtered_evidence_rows(row_kind="finding")
+        if row.to_dict().get("family") in expected
+    ]
+    assert {row["family"] for row in rows} == set(expected)
+    assert len(rows) == len(expected)
+    for row in rows:
+        observation = expected[row["family"]]
+        assert row["source_artifact_id"] == observation.op_id
+        detail = row["evidence"]["detail"]
+        assert detail["op_id"] == observation.op_id
+        assert detail["family"] == observation.family
+        assert detail["rule_id"] == observation.rule_id
+        assert validate_corpus_finding_evidence_row(row) == ()
+    assert pack.summary()["total_evidence_rows"] == 9
+
+
+def test_same_moment_adjudication_is_a_blocking_evidence_row() -> None:
+    """Cross-act ambiguity remains strict-visible in the evidence pack."""
+    finding = CompileAdjudication(
+        kind="us_same_moment_cross_act_incompatible_payload_ambiguous",
+        message="same-moment payload conflict",
+        source_statute="",
+        blocking=True,
+        phase="apply",
+        detail={
+            "rule_id": "us_same_moment_cross_act_incompatible_payload_ambiguous",
+            "family": "temporal_recovery",
+            "phase": "apply",
+            "blocking": True,
+            "detail": {
+                "effective_date": "2024-01-01",
+                "affected_target": "title:99/section:10",
+                "conflicting_affecting_acts": ("PL 99-100", "PL 99-101"),
+                "conflicting_ops": (
+                    {"op_id": "PL 99-100#replace-10"},
+                    {"op_id": "PL 99-101#replace-10"},
+                ),
+            },
+        },
+    )
+    report = replace(_build_report(), same_moment_findings=(finding,))
+    pack = build_single_window_evidence_pack(report)
+
+    rows = [
+        row.to_dict()
+        for row in pack.filtered_evidence_rows(rule_id=finding.kind)
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["family"] == finding.kind
+    assert row["blocking"] is True
+    assert row["strict_disposition"] == "block"
+    assert row["source_unit_id"] == "title:99/section:10"
+    assert row["evidence"]["window"]["key"] == "title99:2023->2024"
+    assert row["evidence"]["detail"]["detail"]["effective_date"] == "2024-01-01"
+    assert validate_corpus_finding_evidence_row(row) == ()
+    assert pack.summary()["total_evidence_rows"] == 4
+
+
+def test_ambiguous_sunset_finding_is_a_temporal_evidence_row() -> None:
+    """An unproven sunset note remains inspectable rather than disappearing."""
+    finding = SunsetFinding(
+        title=99,
+        section="40",
+        rule_id=US_SUNSET_AMBIGUOUS_RULE_ID,
+        reason="temporal note does not prove reversion",
+        note_head="Effective Date",
+        note_text="This temporary provision may cease to have effect.",
+        detail={"in_window_sunset_date": "", "reversion_language": True},
+    )
+    report = replace(_build_report(), sunset_findings=(finding,))
+    pack = build_single_window_evidence_pack(report)
+
+    rows = [
+        row.to_dict()
+        for row in pack.filtered_evidence_rows(rule_id=finding.rule_id)
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["family"] == "temporal_mismatch"
+    assert row["source_unit_id"] == "99:40"
+    assert row["evidence"]["disposition"] == "sunset_note_unproven"
+    assert row["evidence"]["note_text"] == finding.note_text
+    assert validate_corpus_finding_evidence_row(row) == ()
+    assert pack.summary()["total_evidence_rows"] == 4
+
+
 def test_multi_window_pack_aggregates_rows() -> None:
     report = _build_report()
     pack = build_evidence_pack_report(window_reports=(report, report))
     assert isinstance(pack, USEvidencePackReport)
     summary = pack.summary()
     assert summary["window_count"] == 2
-    # Each window contributes the same 2 rows (1 op + 1 finding).
-    assert summary["total_evidence_rows"] == 4
-    assert summary["row_kind_counts"] == {"finding": 2, "operation": 2}
+    # Each window contributes the same 3 rows (1 op + 2 findings).
+    assert summary["total_evidence_rows"] == 6
+    assert summary["row_kind_counts"] == {"finding": 4, "operation": 2}
 
 
 # ---------------------------------------------------------------------------

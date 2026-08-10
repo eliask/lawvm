@@ -100,7 +100,8 @@ def test_mutated_row_emits_one_drift_with_audited_fields() -> None:
     assert detail["row_id"]["address"] == "section:1"
     assert detail["row_id"]["interval_from"] == "2024-07-22"
     assert detail["row_id"]["interval_to"] == "2025-07-01"
-    assert detail["row_id"]["row_index"] == 0
+    assert detail["row_id"]["projection_hash"] == committed
+    assert detail["row_index"] == 0
     assert detail["expected_hash"] == committed
     assert detail["actual_hash"] != committed
     assert detail["actual_hash"] == projection_payload_hash(
@@ -123,7 +124,7 @@ def test_only_mutated_row_drifts_among_clean_rows_deterministic_order() -> None:
     )
     assert len(findings) == 1
     assert findings[0].detail["row_id"]["address"] == "section:2"
-    assert findings[0].detail["row_id"]["row_index"] == 1
+    assert findings[0].detail["row_index"] == 1
 
 
 def test_multiple_drifts_preserve_committed_row_order() -> None:
@@ -143,6 +144,23 @@ def test_multiple_drifts_preserve_committed_row_order() -> None:
         rows, hash_excluded_members=_EXCLUDED, source_statute="482/2024"
     )
     assert [f.detail for f in findings] == [f.detail for f in again]
+
+
+def test_drift_row_identity_is_stable_across_committed_row_order() -> None:
+    first = _row("selected", "section:1", ("2024-07-22", "2025-07-01"))
+    second = _row("selected", "section:2", ("2024-07-22", "2025-07-01"))
+    first["projection_payload"]["provision_status"] = "OPAQUE_A"
+
+    first_finding = assert_projection_rows_rederivable(
+        [first, second], hash_excluded_members=_EXCLUDED
+    )[0]
+    reordered_finding = assert_projection_rows_rederivable(
+        [second, first], hash_excluded_members=_EXCLUDED
+    )[0]
+
+    assert first_finding.detail["row_id"] == reordered_finding.detail["row_id"]
+    assert first_finding.detail["row_index"] == 0
+    assert reordered_finding.detail["row_index"] == 1
 
 
 def test_empty_input_empty_output() -> None:

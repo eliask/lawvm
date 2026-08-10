@@ -162,6 +162,12 @@ class WindowResult:
     sunset_reversion: int = 0
     deferred_op: int = 0
     refusals: int = 0
+    lowering_finding_count: int = 0
+    lowering_finding_rule_counts: tuple[tuple[str, int], ...] = ()
+    sunset_finding_count: int = 0
+    sunset_finding_rule_counts: tuple[tuple[str, int], ...] = ()
+    same_moment_finding_count: int = 0
+    same_moment_finding_kind_counts: tuple[tuple[str, int], ...] = ()
     coverage_fraction: float | None = None
     # Typed observations from the report's disjoint section partition.  They do
     # not add population counts: shadowed/overlapping lanes remain auditable
@@ -199,6 +205,14 @@ class WindowResult:
                 "sunset_reversion": self.sunset_reversion,
                 "deferred_op": self.deferred_op,
                 "refusals": self.refusals,
+                "lowering_finding_count": self.lowering_finding_count,
+                "lowering_finding_rule_counts": dict(self.lowering_finding_rule_counts),
+                "sunset_finding_count": self.sunset_finding_count,
+                "sunset_finding_rule_counts": dict(self.sunset_finding_rule_counts),
+                "same_moment_finding_count": self.same_moment_finding_count,
+                "same_moment_finding_kind_counts": dict(
+                    self.same_moment_finding_kind_counts
+                ),
                 "partition_shadowed_sections": list(self.partition_shadowed_sections),
                 "partition_overlap_sections": list(self.partition_overlap_sections),
                 "partition_unclassified_sections": list(
@@ -343,6 +357,27 @@ class BenchReport:
         n_oracle_suspect = sum(r.oracle_suspect for r in ev)
         n_sunset_reversion = sum(r.sunset_reversion for r in ev)
         n_deferred_op = sum(r.deferred_op for r in ev)
+        n_lowering_findings = sum(r.lowering_finding_count for r in ev)
+        lowering_finding_rule_counts: dict[str, int] = {}
+        for result in ev:
+            for rule_id, count in result.lowering_finding_rule_counts:
+                lowering_finding_rule_counts[rule_id] = (
+                    lowering_finding_rule_counts.get(rule_id, 0) + count
+                )
+        n_sunset_findings = sum(r.sunset_finding_count for r in ev)
+        sunset_finding_rule_counts: dict[str, int] = {}
+        for result in ev:
+            for rule_id, count in result.sunset_finding_rule_counts:
+                sunset_finding_rule_counts[rule_id] = (
+                    sunset_finding_rule_counts.get(rule_id, 0) + count
+                )
+        n_same_moment_findings = sum(r.same_moment_finding_count for r in ev)
+        same_moment_finding_kind_counts: dict[str, int] = {}
+        for result in ev:
+            for kind, count in result.same_moment_finding_kind_counts:
+                same_moment_finding_kind_counts[kind] = (
+                    same_moment_finding_kind_counts.get(kind, 0) + count
+                )
         n_lawvm_wrong = sum(r.lawvm_wrong for r in ev)
         n_missing_source = sum(r.missing_source for r in ev)
         n_unclassified = sum(len(r.partition_unclassified_sections) for r in ev)
@@ -442,6 +477,14 @@ class BenchReport:
                 ),
             },
             "refusals_total": sum(r.refusals for r in ev),
+            "lowering_finding_count": n_lowering_findings,
+            "lowering_finding_rule_counts": dict(sorted(lowering_finding_rule_counts.items())),
+            "sunset_finding_count": n_sunset_findings,
+            "sunset_finding_rule_counts": dict(sorted(sunset_finding_rule_counts.items())),
+            "same_moment_finding_count": n_same_moment_findings,
+            "same_moment_finding_kind_counts": dict(
+                sorted(same_moment_finding_kind_counts.items())
+            ),
         }
 
     def to_jsonable(self) -> dict[str, Any]:
@@ -611,6 +654,18 @@ def evaluate_window(archive: UsArchiveReader, window: BenchWindow) -> WindowResu
         sunset_reversion=ns["sunset_reversion_section_count"],
         deferred_op=ns.get("deferred_op_section_count", 0),
         refusals=summary["sections_refused"],
+        lowering_finding_count=summary["lowering_finding_count"],
+        lowering_finding_rule_counts=tuple(
+            sorted(summary["lowering_finding_rule_counts"].items())
+        ),
+        sunset_finding_count=summary["sunset_finding_count"],
+        sunset_finding_rule_counts=tuple(
+            sorted(summary["sunset_finding_rule_counts"].items())
+        ),
+        same_moment_finding_count=summary["same_moment_finding_count"],
+        same_moment_finding_kind_counts=tuple(
+            sorted(summary["same_moment_finding_kind_counts"].items())
+        ),
         coverage_fraction=ns["coverage_fraction"],
         partition_shadowed_sections=shadowed,
         partition_overlap_sections=tuple(

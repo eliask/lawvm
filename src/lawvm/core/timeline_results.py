@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal, Optional, get_args
@@ -53,6 +53,20 @@ def _require_choice(value: object, allowed: frozenset[str], name: str) -> str:
     if typed_value not in allowed:
         raise ValueError(f"unsupported {name}: {typed_value!r}")
     return typed_value
+
+
+def _normalize_string_tuple(field_name: str, value: object, *, dedupe: bool = False) -> tuple[str, ...]:
+    """Normalize witness collections without splitting scalar strings."""
+    if isinstance(value, str) or not isinstance(value, Iterable):
+        raise TypeError(
+            f"{field_name} must be an iterable of strings, not a string or scalar"
+        )
+    values = tuple(value)
+    if any(not isinstance(item, str) for item in values):
+        raise TypeError(f"{field_name} must contain strings")
+    if dedupe:
+        return tuple(sorted(set(values)))
+    return tuple(sorted(values))
 
 
 def _normalize_timelines(timelines: Mapping[LegalAddress, ProvisionTimeline]) -> Mapping[LegalAddress, ProvisionTimeline]:
@@ -235,6 +249,7 @@ TimelineIssueKind = Literal[
     "ambiguous_missing_scope",
     "equal_rank_same_source_selection_conflict",
     "cross_source_same_moment_selection_conflict",
+    "ambiguous_migration_branch",
     "ambiguous_projection_collision",
     "empty_same_day_interval",
     "missing_operation_date",
@@ -267,6 +282,8 @@ TimelineIssueKind = Literal[
     "duplicate_base_address_descendant_overlay",
     "duplicate_selected_address_descendant_overlay",
     "duplicate_selected_child_replaced_by_exact_child_overlay",
+    "duplicate_sparse_overlay_child_ambiguous",
+    "duplicate_sparse_overlay_unlabeled_child_ambiguous",
     "duplicate_same_label_child_valid_temporal_overlay",
     "duplicate_same_label_child_migration_collision",
     "duplicate_same_label_child_carried_continuity",
@@ -372,34 +389,31 @@ class TimelineIssue:
             raise TypeError("TimelineIssue.address must be LegalAddress or None")
         if not isinstance(self.source_statute, str):
             raise TypeError("TimelineIssue.source_statute must be a string")
-        if any(not isinstance(value, str) for value in self.witness_event_ids):
-            raise TypeError("TimelineIssue.witness_event_ids must contain strings")
-        if any(
-            not isinstance(value, str) for value in self.witness_source_statutes
-        ):
-            raise TypeError(
-                "TimelineIssue.witness_source_statutes must contain strings"
-            )
-        if any(
-            not isinstance(value, str) for value in self.witness_execution_dates
-        ):
-            raise TypeError(
-                "TimelineIssue.witness_execution_dates must contain strings"
-            )
         object.__setattr__(
             self,
             "witness_event_ids",
-            tuple(sorted(self.witness_event_ids)),
+            _normalize_string_tuple(
+                "TimelineIssue.witness_event_ids",
+                self.witness_event_ids,
+            ),
         )
         object.__setattr__(
             self,
             "witness_source_statutes",
-            tuple(sorted(set(self.witness_source_statutes))),
+            _normalize_string_tuple(
+                "TimelineIssue.witness_source_statutes",
+                self.witness_source_statutes,
+                dedupe=True,
+            ),
         )
         object.__setattr__(
             self,
             "witness_execution_dates",
-            tuple(sorted(set(self.witness_execution_dates))),
+            _normalize_string_tuple(
+                "TimelineIssue.witness_execution_dates",
+                self.witness_execution_dates,
+                dedupe=True,
+            ),
         )
 
     @property

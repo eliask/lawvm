@@ -19,10 +19,14 @@ from lawvm.finland.effect_lifecycle_projection import (
     build_finland_effect_lifecycle,
 )
 from lawvm.finland.effect_terminal_account import (
+    assess_fi_sv_effect_terminal_coverage,
     build_fi_sv_effect_terminal_account,
 )
 from lawvm.finland.effect_lifecycle_signals import EffectLifecycleOverride
-from lawvm.finland.ops import AmendmentOp, _apply_law_level_text_patches
+from lawvm.finland.ops import (
+    AmendmentOp,
+    _apply_law_level_text_patches_with_observations,
+)
 from lawvm.finland.corpus import (
     get_consolidated_oracle_inspection,
     get_consolidated_oracle_absent_repeal_target_versions,
@@ -53,9 +57,8 @@ from lawvm.finland.replay_timeline_diagnostics import (
 )
 from lawvm.finland.replay_tree_normalize import hoist_trailing_wrapup_ir
 from lawvm.finland.source_adjudication import (
-    build_oracle_checkpoint_proof,
+    assess_oracle_checkpoint,
     build_source_adjudication,
-    classify_oracle_commensurability,
 )
 from lawvm.finland.post_process import _consolidate_kumottu_range
 from lawvm.finland.temporal_rewrites import _base_chapter_expiry_temporal_events
@@ -109,15 +112,21 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
     observed_manifestation_id = (
         oracle_inspection.locator or oracle_inspection.version_tag
     )
-    checkpoint_proof = build_oracle_checkpoint_proof(
+    effect_event_id = (
+        oracle_inspection.oracle_version_amendment_id
+        or plan.oracle_version_amendment_id
+        or ""
+    )
+    pairing_policy = (
+        plan.expression_lane.rule_id
+        if plan.expression_lane is not None
+        else "fi_native_expression"
+    )
+    checkpoint = assess_oracle_checkpoint(
         work_id=request.parent_id,
         language=expression_language,
         legal_as_of=plan.cutoff_date.isoformat() if plan.cutoff_date else "",
-        effect_event_id=(
-            oracle_inspection.oracle_version_amendment_id
-            or plan.oracle_version_amendment_id
-            or ""
-        ),
+        effect_event_id=effect_event_id,
         source_account_head=source_head,
         included_amendment_root=request.parent_id,
         observed_manifestation_id=observed_manifestation_id,
@@ -128,40 +137,12 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             if oracle_inspection.cutoff_date
             else ""
         ),
-        pairing_policy=(
-            plan.expression_lane.rule_id
-            if plan.expression_lane is not None
-            else "fi_native_expression"
-        ),
+        pairing_policy=pairing_policy,
+        oracle_suspect=plan.oracle_suspect or "",
         lineage=plan.amendment_records,
         selection_residuals=plan.amendment_selection_residuals,
     )
-    commensurability = classify_oracle_commensurability(
-        work_id=request.parent_id,
-        language=expression_language,
-        legal_as_of=plan.cutoff_date.isoformat() if plan.cutoff_date else "",
-        effect_event_id=(
-            oracle_inspection.oracle_version_amendment_id
-            or plan.oracle_version_amendment_id
-            or ""
-        ),
-        source_account_head=source_head,
-        included_amendment_root=request.parent_id,
-        observed_manifestation_id=observed_manifestation_id,
-        keeper_version_tag=oracle_inspection.version_tag,
-        keeper_date_consolidated=(
-            oracle_inspection.cutoff_date.isoformat()
-            if oracle_inspection.cutoff_date
-            else ""
-        ),
-        pairing_policy=(
-            plan.expression_lane.rule_id
-            if plan.expression_lane is not None
-            else "fi_native_expression"
-        ),
-        oracle_suspect=plan.oracle_suspect or "",
-        checkpoint_proof=checkpoint_proof,
-    )
+    commensurability = checkpoint.commensurability
     source_adjudication = build_source_adjudication(
         request.parent_id,
         request.mode,
@@ -222,7 +203,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         }
 
     base_chapter_expiries = _base_chapter_expiries_from_base(
-        plan.ctx.base_xml_bytes,
+        plan.ctx.operative_body_xml_bytes,
         request.replay_print,
     )
     request.signals.temporal_events.extend(
@@ -321,12 +302,28 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             observations=tuple(request.signals.elaboration_observations),
             findings=tuple(request.signals.findings),
         )
+        terminal_coverage = assess_fi_sv_effect_terminal_coverage(
+            legal_operations=tuple(request.capture_sinks.legal_operations or ()),
+            resolved_operations=resolved_operations,
+            canonical_op_residuals=tuple(
+                residual
+                for stage in request.signals.canonical_op_stages
+                for residual in stage.residuals
+            ),
+            observations=tuple(request.signals.elaboration_observations),
+            findings=tuple(request.signals.findings),
+            terminals=terminal_account,
+        )
         request.signals.elaboration_observations.extend(
             row.to_observation() for row in terminal_account
+        )
+        request.signals.elaboration_observations.append(
+            terminal_coverage.to_observation(source_statute=request.parent_id)
         )
         products = replace(
             products,
             fi_sv_effect_terminal_account=terminal_account,
+            fi_sv_effect_terminal_coverage=terminal_coverage,
         )
     return products
 
@@ -484,9 +481,17 @@ def _apply_law_level_patches_if_needed(
     request.replay_print(
         f"  Applying {len(law_level_patches)} law-level text replacement(s)"
     )
-    patched_ir = _apply_law_level_text_patches(
+    patched_ir, observations = _apply_law_level_text_patches_with_observations(
         products.materialized_state.ir,
         law_level_patches,
     )
+    if request.capture_sinks.text_patch_observations is not None:
+        request.capture_sinks.text_patch_observations.extend(observations)
     products.materialized_state = products.materialized_state.with_ir(patched_ir)
+    products = replace(
+        products,
+        law_level_text_patch_observations=tuple(
+            request.capture_sinks.text_patch_observations or ()
+        ),
+    )
     return products

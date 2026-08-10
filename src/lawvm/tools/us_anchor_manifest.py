@@ -4,7 +4,7 @@ replay-attribution engine (#205, the EIGHTH jurisdiction).
 This is the US analogue of :mod:`lawvm.tools.eu_anchor_manifest` (European Union),
 :mod:`lawvm.tools.se_anchor_manifest` (Sweden), :mod:`lawvm.tools.no_anchor_manifest`
 (Norway) and the FI/EE/UK/NZ manifests, extending the drift-robust #183 CTSF metric
-(``notes_internal/FABLE_CORRECTNESS_METRIC.md`` §3 / §5.4) to the US federal frontend.
+ to the US federal frontend.
 It is ADDITIVE: it never mutates the US corpus, the US dry-run replay pipeline, or the
 existing ``us_bench_unit_result`` scoring path; the US frontend stays byte-identical.
 
@@ -405,16 +405,17 @@ REAL_ANCHOR_US_CORPUS_WINDOWS: tuple[str, ...] = (
     "title20:2018->2020",  # pure clean (0 residual) — education (non-positive)
     "title21:2023->2024",  # clean (agr=1) + oracle_editorial(1) + cnf_unsupported(9) — food/drugs
     "title23:2016->2018",  # clean (agr=1) + oracle_editorial_pathology(3) — highways
-    "title28:2014->2016",  # clean (agr=3) + oracle_editorial(2) + cnf_unsupported(1) + temporal(deferred=1) — judiciary
+    "title23:2020->2022",  # clean (agr=17) + oracle_editorial(60) + cnf_unsupported(7) + temporal(deferred=1) — highways
+    "title28:2014->2016",  # clean (agr=3) + oracle_editorial(1) + cnf_unsupported(1) + temporal(deferred=1) — judiciary
     "title28:2016->2018",  # clean (agr=4) + oracle_editorial(1) + cnf_unsupported(1) — judiciary
-    "title35:2010->2012",  # clean (agr=33) + oracle_editorial(16) + cnf_unsupported(17) + temporal(deferred=42) — patents/AIA
+    "title35:2010->2012",  # clean (agr=36) + oracle_editorial(6) + cnf_unsupported(23) + temporal(deferred=40) — patents/AIA
     "title35:2020->2022",  # clean (agr=3) + oracle_editorial_pathology(1) — patents
     "title39:2022->2023",  # pure clean (0 residual) — postal service
     "title40:2018->2020",  # clean (agr=4) + oracle_editorial(1) + cnf_unsupported(4) — public buildings
     "title40:2022->2023",  # pure clean (agr=1, 0 residual) — public buildings
     "title47:2023->2024",  # pure clean (agr=1, 0 residual) — telecommunications (non-positive)
     "title48:2022->2023",  # clean (agr=1) + cnf_unsupported(1) — territories (non-positive)
-    "title8:2016->2018",   # clean (agr=2) + oracle_editorial(2) + cnf_unsupported(3) + temporal(deferred=2) — aliens
+    "title8:2016->2018",   # clean (agr=2) + oracle_editorial(1) + cnf_unsupported(4) + temporal(deferred=2) — aliens
 )
 
 # The committed US baseline artifact (frozen, sibling of the FI/EE/UK/EU/NZ/SE/NO ones).

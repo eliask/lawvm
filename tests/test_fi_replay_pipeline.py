@@ -8,6 +8,7 @@ import pytest
 from lawvm.core.effect_lifecycle import EffectRef, SourceInstrumentRef
 from lawvm.core.ir import IRNode
 from lawvm.core.ir import OperationSource
+from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.tree_ops import check_invariants
@@ -29,6 +30,8 @@ from lawvm.finland.replay_pipeline import (
     prepare_replay_plan,
     _truncate_amendment_records_before_source,
 )
+from lawvm.finland.expression_lane import FinlandExpressionLane
+from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.corpus_store import CorpusStore
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.vts import (
@@ -51,6 +54,80 @@ def _base_source_xml(statute_id: str) -> bytes:
         + f"{number}/{year}".encode()
         + b"</docNumber><docTitle>Test</docTitle></preface><body/></act></akomaNtoso>"
     )
+
+
+def test_sv_gap_mode_records_missing_payload_and_continues() -> None:
+    """Viewer gap mode must not turn one absent SV act into a worker crash."""
+
+    class ExpressionStore:
+        def read_source_expression(self, ref):
+            if ref.work.canonical_id == "fi:act:1/2010":
+                if ref.language.value == "fin":
+                    return b"<akomaNtoso><act><body/></act></akomaNtoso>"
+                return None
+            if ref.language.value == "fin":
+                return b"<akomaNtoso><act><body/></act></akomaNtoso>"
+            return b"<akomaNtoso><act><body/></act></akomaNtoso>"
+
+    plan = ReplayPlan(
+        parent_id="2009/1",
+        replay_mode="legal_pit",
+        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        ctx=StatuteContext(
+            id="2009/1",
+            title="Test",
+            base_ir=IRNode(kind=IRNodeKind.BODY),
+            base_xml_bytes=b"<body/>",
+        ),
+        initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
+        amendment_records=[
+            {"statute_id": "2010/1", "effective_date": "2010-01-01"},
+            {"statute_id": "2011/1", "effective_date": "2011-01-01"},
+        ],
+        amendment_ids=["2010/1", "2011/1"],
+        cutoff_date=None,
+        oracle_version_amendment_id="",
+        oracle_suspect="",
+        expression_lane=FinlandExpressionLane.fi_johtolause_payload_body(
+            payload_language=FinlandExpressionLanguage.SV,
+            allow_missing_payload_source=True,
+        ),
+    )
+    findings: list[Finding] = []
+    source_pathologies: list[object] = []
+    processed: list[str] = []
+
+    def fake_process_muutoslaki(
+        request: ProcessAmendmentRequest,
+        _sinks: ProcessAmendmentSinks,
+    ) -> PhaseResult[ReplayState]:
+        processed.append(request.amendment_id)
+        return PhaseResult(output=request.state)
+
+    execute_replay_plan(
+        plan,
+        corpus=cast(CorpusStore, ExpressionStore()),
+        process_muutoslaki=fake_process_muutoslaki,
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        pre_scan_repeal_targets=lambda request, sinks=None: [],
+        future_repeals_for_index=lambda schedule: [set() for _ in schedule],
+        post_process_tree=lambda ir, normalize: ir,
+        check_tree_invariants=lambda ir: [],
+        findings_out=findings,
+        source_pathologies_out=source_pathologies,
+    )
+
+    assert processed == ["2011/1"]
+    gap_rows = [
+        pathology
+        for pathology in source_pathologies
+        if getattr(pathology, "code", "")
+        == "fi.expression_lane.amendment_payload_source_gap"
+    ]
+    assert len(gap_rows) == 1
+    assert gap_rows[0].source_statute == "2010/1"
+    assert gap_rows[0].detail["language"] == "sv"
+    assert findings == []
 
 
 def test_build_stop_before_replay_notice_normalizes_and_reports_found_cutoff() -> None:
@@ -133,6 +210,57 @@ def test_prepare_replay_plan_carries_base_source_body_patch_ids(monkeypatch) -> 
     )
 
     assert plan.base_source_correction_op_ids == ("body_patch/1989/354/0",)
+
+
+def test_prepare_replay_plan_keeps_paired_base_sources_separate(monkeypatch) -> None:
+    """The production SV plan must not call the hybrid XML compatibility adapter."""
+
+    fi = b"""
+    <akomaNtoso><act><meta><docNumber>1/2099</docNumber>
+      <docTitle>FI metadata</docTitle>
+    </meta><body><section><num>1</num><content><p>finsk base</p></content></section></body></act></akomaNtoso>
+    """
+    sv = b"""
+    <akomaNtoso><act><body><section><num>1</num>
+      <content><p>svensk base</p></content></section></body></act></akomaNtoso>
+    """
+
+    class ExpressionCorpus:
+        def read_source(self, _sid: str) -> bytes:
+            return fi
+
+        def read_source_expression(self, ref):
+            return sv if ref.language.value == "sv" else fi
+
+        def load_spine_base_ir(self, _sid, _base_ir, _xml_bytes):
+            return None
+
+    monkeypatch.setattr(
+        FinlandExpressionLane,
+        "compose_document_bytes",
+        lambda *_args, **_kwargs: pytest.fail(
+            "replay planning must not use the hybrid compatibility projection"
+        ),
+    )
+    plan = prepare_replay_plan(
+        "2099/1",
+        mode="legal_pit",
+        strict_profile=None,
+        corpus=cast(CorpusStore, ExpressionCorpus()),
+        stop_before="",
+        label_postprocessor=lambda _kind, label: label,
+        expression_lane=FinlandExpressionLane.fi_johtolause_sv_body(),
+        get_replay_profile=lambda _mode: SimpleNamespace(normalize_replay_text=False),
+        resolve_applicable_amendment_records=lambda _sid, _mode, corpus=None, residuals_out=None, apply_source_corrections=True: ([], None, ""),
+        get_consolidated_oracle_suspect=lambda *_args, **_kwargs: None,
+        extract_inline_corrections=lambda xml_bytes, _sid: ([], xml_bytes),
+    )
+
+    assert plan.ctx.base_xml_bytes == fi
+    assert plan.ctx.base_body_xml_bytes is not None
+    assert b"svensk base" in plan.ctx.base_body_xml_bytes
+    assert "svensk base" in irnode_to_text(plan.ctx.base_ir)
+    assert "finsk base" not in irnode_to_text(plan.ctx.base_ir)
 
 
 def test_prepare_replay_plan_can_exclude_non_loadbearing_attachment_projection(

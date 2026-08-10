@@ -703,3 +703,86 @@ def test_renumber_vacate_groups_by_renumber_group_key() -> None:
     # Each act-group is independently topologically ordered (vacate-first), and
     # the 2026 group precedes the 2027 group.
     assert [op.op_id for op in result.ops] == ["a2", "a1", "b2", "b1"]
+
+
+def test_duplicate_renumber_source_target_is_withheld_with_conserved_receipts() -> None:
+    """A duplicate source address must not be selected by dict order.
+
+    Before the typed ambiguity lane, the dependency map overwrote one op and
+    ``order_ops`` failed its conservation check after silently losing it.  The
+    production ordering path now withholds both candidates, emits one blocking
+    finding per op, and preserves exact-instance conservation.
+    """
+    ops = [
+        _renumber_op(
+            op_id="first",
+            sequence=1,
+            frm="5",
+            to="6",
+            source_id="act-a",
+            effective="2026-01-01",
+        ),
+        _renumber_op(
+            op_id="second",
+            sequence=2,
+            frm="5",
+            to="7",
+            source_id="act-a",
+            effective="2026-01-01",
+        ),
+    ]
+
+    result = order_ops(ops, _se_profile(renumber_vacate=True))
+
+    assert result.ops == ()
+    assert {op.op_id for op in result.dispositions.rejected_payloads} == {
+        "first",
+        "second",
+    }
+    assert [finding.kind for finding in result.findings] == [
+        "se_duplicate_renumber_target_ambiguous",
+        "se_duplicate_renumber_target_ambiguous",
+    ]
+    assert all(finding.blocking for finding in result.findings)
+    assert result.invariant_account.conservation_report.is_conserved
+
+
+def test_renumber_vacate_keeps_duplicate_labels_distinct_when_ordinals_prove_targets() -> None:
+    """Full typed addresses, not label-only paths, prove renumber dependencies."""
+    first = LegalOperation(
+        op_id="ordinal-first",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(path=(("section", "5"),), ordinals=((0, 1),)),
+        destination=LegalAddress(path=(("section", "6"),), ordinals=((0, 1),)),
+        source=OperationSource(statute_id="act-a", effective="2026-01-01"),
+    )
+    vacate = LegalOperation(
+        op_id="ordinal-vacate",
+        sequence=2,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(path=(("section", "6"),), ordinals=((0, 1),)),
+        destination=LegalAddress(path=(("section", "7"),), ordinals=((0, 1),)),
+        source=OperationSource(statute_id="act-a", effective="2026-01-01"),
+    )
+    sibling = LegalOperation(
+        op_id="ordinal-sibling",
+        sequence=3,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(path=(("section", "6"),), ordinals=((0, 2),)),
+        destination=LegalAddress(path=(("section", "8"),), ordinals=((0, 2),)),
+        source=OperationSource(statute_id="act-a", effective="2026-01-01"),
+    )
+
+    result = order_ops((first, vacate, sibling), _se_profile(renumber_vacate=True))
+
+    assert {op.op_id for op in result.ops} == {
+        "ordinal-first",
+        "ordinal-vacate",
+        "ordinal-sibling",
+    }
+    assert [op.op_id for op in result.ops].index("ordinal-vacate") < [
+        op.op_id for op in result.ops
+    ].index("ordinal-first")
+    assert result.dispositions.rejected_items == ()
+    assert result.findings == ()

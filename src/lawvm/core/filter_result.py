@@ -76,7 +76,16 @@ class FilterConservationReport:
         )
         if any(type(count) is not int or count < 0 for count in counts):
             raise ValueError("FilterConservationReport counts must be non-negative ints")
+        if self.missing_count > self.input_count:
+            raise ValueError(
+                "FilterConservationReport missing_count cannot exceed input_count"
+            )
         output_count = self.accepted_count + self.rejected_count + self.pending_count
+        if self.duplicated_or_foreign_count > output_count:
+            raise ValueError(
+                "FilterConservationReport duplicated_or_foreign_count cannot exceed "
+                "the output lane count"
+            )
         expected_output_count = (
             self.input_count - self.missing_count + self.duplicated_or_foreign_count
         )

@@ -10,24 +10,20 @@ there is no ordinal or text-similarity fallback.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, cast
-import re
+from typing import Literal
 
 from lawvm.core.ir import LegalAddress
-from lawvm.core.regex_safety import compile_classifier_regex
-from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
+from lawvm.finland.helpers import (
+    _norm_num_token,
+    canonical_structural_label,
+)
+from lawvm.finland.source_coordinate_lexer import (
+    FinlexSourceToken,
+    lex_finlex_source_coordinates,
+)
 
 
 SWEDISH_SOURCE_REFERENCE_RULE_ID = "fi.sv.source_reference.recognizer.v1"
-
-
-_SWEDISH_SOURCE_TOKEN_RE = compile_classifier_regex(
-    r"(?P<number>\d+[a-z]?)|(?P<section>§)|"
-    r"(?P<word>[^\W\d_]+)|(?P<slash>/)|(?P<punct>[.,:;()])",
-    flags=re.IGNORECASE | re.UNICODE,
-    classifier_id="fi.sv.source_reference.tokenizer",
-)
-
 
 @dataclass(frozen=True, slots=True)
 class SwedishSourceReference:
@@ -88,27 +84,11 @@ class SwedishSourceReferenceParse:
         }
 
 
-@dataclass(frozen=True, slots=True)
-class _Token:
-    kind: Literal["number", "section", "word", "slash", "punct"]
-    text: str
-    start: int
-    end: int
+_Token = FinlexSourceToken
 
 
 def _tokens(text: str) -> tuple[_Token, ...]:
-    return tuple(
-        _Token(
-            kind=cast(
-                Literal["number", "section", "word", "slash", "punct"],
-                match.lastgroup or "punct",
-            ),
-            text=match.group(0),
-            start=match.start(),
-            end=match.end(),
-        )
-        for match in _SWEDISH_SOURCE_TOKEN_RE.finditer(text)
-    )
+    return lex_finlex_source_coordinates(text)
 
 
 def _next_meaningful(tokens: tuple[_Token, ...], index: int) -> int | None:
@@ -121,6 +101,65 @@ def _next_meaningful(tokens: tuple[_Token, ...], index: int) -> int | None:
 
 def _label(token: str, *, kind: Literal["section", "chapter"]) -> str:
     return canonical_structural_label(kind, _norm_num_token(token))
+
+
+_LIST_CONNECTORS = frozenset({"och", "eller", "samt"})
+_MAX_SOURCE_RANGE_WIDTH = 1000
+
+
+def _numeric_range_labels(
+    start: str,
+    end: str,
+) -> tuple[str, ...] | None:
+    """Expand one bounded numeric section range into typed labels.
+
+    Swedish amendment formulas commonly use ``1–7 §`` to state the source
+    body span.  This recognizer only expands bare numeric endpoints and keeps
+    the expansion bounded; it never treats a range as a legal effect.
+    """
+
+    if not start.isdecimal() or not end.isdecimal():
+        return None
+    first = int(start)
+    last = int(end)
+    if first < 0 or last < first or last - first + 1 > _MAX_SOURCE_RANGE_WIDTH:
+        return None
+    return tuple(_label(str(value), kind="section") for value in range(first, last + 1))
+
+
+def _list_prefix_indices(tokens: tuple[_Token, ...], index: int) -> tuple[int, ...]:
+    """Return a contiguous comma/conjunction list ending at ``index``.
+
+    Only a short coordinate list immediately before one ``§`` marker is
+    admitted.  A citation, chapter marker, or arbitrary prose word terminates
+    the walk, so the source recognizer cannot turn nearby prose into a payload
+    selector.
+    """
+
+    indices = [index]
+    cursor = index - 1
+    while cursor >= 0:
+        while cursor >= 0 and tokens[cursor].kind == "punct" and tokens[cursor].text in {
+            ",",
+            ";",
+        }:
+            cursor -= 1
+        if cursor >= 0 and tokens[cursor].kind == "word":
+            if tokens[cursor].text.casefold() not in _LIST_CONNECTORS:
+                break
+            cursor -= 1
+            while cursor >= 0 and tokens[cursor].kind == "punct" and tokens[cursor].text in {
+                ",",
+                ";",
+            }:
+                cursor -= 1
+        if cursor < 0 or tokens[cursor].kind != "number":
+            break
+        if _looks_like_citation(tokens, cursor):
+            break
+        indices.append(cursor)
+        cursor -= 1
+    return tuple(sorted(indices))
 
 
 def _looks_like_citation(tokens: tuple[_Token, ...], index: int) -> bool:
@@ -148,6 +187,7 @@ def parse_swedish_source_references(text: str) -> SwedishSourceReferenceParse:
 
     tokens = _tokens(text)
     references: list[SwedishSourceReference] = []
+    residual_fragments: list[str] = []
     index = 0
     while index < len(tokens):
         token = tokens[index]
@@ -160,6 +200,51 @@ def parse_swedish_source_references(text: str) -> SwedishSourceReferenceParse:
             index += 1
             continue
         marker = tokens[after_number]
+
+        # A bare ``1–7 §`` source span owns all seven source coordinates.  The
+        # old endpoint-only scan silently reduced this to ``7 §``, which made
+        # every earlier target appear to have an ambiguous Swedish payload even
+        # when the body inventory was unique.  Expansion is source-selector
+        # evidence only; FI ClauseAST still owns the legal target.
+        if marker.kind == "range":
+            range_end_index = _next_meaningful(tokens, after_number + 1)
+            section_marker_index = (
+                _next_meaningful(tokens, range_end_index + 1)
+                if range_end_index is not None
+                else None
+            )
+            if (
+                range_end_index is not None
+                and section_marker_index is not None
+                and tokens[range_end_index].kind == "number"
+                and tokens[section_marker_index].kind == "section"
+            ):
+                labels = _numeric_range_labels(
+                    token.text,
+                    tokens[range_end_index].text,
+                )
+                if labels is not None:
+                    source_span = text[token.start : tokens[section_marker_index].end].strip()
+                    references.extend(
+                        SwedishSourceReference(
+                            address=LegalAddress(path=(("section", label),)),
+                            source_span=source_span,
+                            start=token.start,
+                            end=tokens[section_marker_index].end,
+                        )
+                        for label in labels
+                    )
+                    index = section_marker_index + 1
+                    continue
+                residual_fragments.append(
+                    text[token.start : tokens[section_marker_index].end].strip()
+                )
+                # A malformed/oversized range is a typed source residual; do
+                # not fall through and reinterpret only its endpoint as a
+                # valid source coordinate.
+                index = section_marker_index + 1
+                continue
+
         base_kind: Literal["section", "chapter"] | None = None
         cursor = after_number
         if marker.kind == "section":
@@ -177,6 +262,7 @@ def parse_swedish_source_references(text: str) -> SwedishSourceReferenceParse:
         path: list[tuple[str, str]] = [(base_kind, base_label)]
         end = marker.end
         next_index = _next_meaningful(tokens, cursor + 1)
+        descendant_consumed = False
 
         # ``1 kap. 2 §`` has a chapter prefix followed by a section.
         if base_kind == "chapter" and next_index is not None:
@@ -211,21 +297,44 @@ def parse_swedish_source_references(text: str) -> SwedishSourceReferenceParse:
                 if descendant_word in {"punkt", "punkten", "punktet"}:
                     path.append(("item", _norm_num_token(descendant_number.text)))
                     end = tokens[descendant_marker_index].end
+                    descendant_consumed = True
                 elif descendant_word in {"mom", "moment", "momentet", "stycke", "stycket"}:
                     path.append(("subsection", _norm_num_token(descendant_number.text)))
                     end = tokens[descendant_marker_index].end
+                    descendant_consumed = True
 
-        references.append(
+        reference_indices = (
+            _list_prefix_indices(tokens, index)
+            if base_kind == "section"
+            and not descendant_consumed
+            else (index,)
+        )
+        source_start = tokens[reference_indices[0]].start
+        source_span = text[source_start:end].strip()
+        reference_paths = (
+            tuple(
+                (("section", _label(tokens[reference_index].text, kind="section")),)
+                for reference_index in reference_indices
+            )
+            if base_kind == "section" and not descendant_consumed
+            else (tuple(path),)
+        )
+        references.extend(
             SwedishSourceReference(
-                address=LegalAddress(path=tuple(path)),
-                source_span=text[token.start:end].strip(),
-                start=token.start,
+                address=LegalAddress(path=reference_path),
+                source_span=source_span,
+                start=source_start,
                 end=end,
             )
+            for reference_path in reference_paths
         )
         index = max(index + 1, next_index or index + 1)
 
-    residual = "" if references else text[:400]
+    residual = (
+        " ".join(fragment for fragment in residual_fragments if fragment)[:400]
+        if residual_fragments
+        else ("" if references else text[:400])
+    )
     return SwedishSourceReferenceParse(
         references=tuple(references),
         residual_text=residual,

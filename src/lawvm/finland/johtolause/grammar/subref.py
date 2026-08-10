@@ -27,6 +27,7 @@ from typing import Optional
 from lawvm.core.reference_mention import ProvisionRef
 from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.johtolause.grammar.combinators import Cursor
+from lawvm.finland.johtolause.dotted_coordinate import DottedProvisionCoordinate
 from lawvm.finland.johtolause.grammar.sections import (
     _DASH,
     _Scan,
@@ -78,6 +79,7 @@ class SubRef:
     subitem: str = ""  # alakohta label (letter-or-number, mirrors ``item``)
     facet: Optional[FacetKind] = None
     special: str = ""  # free-text named-sub-provision descriptor
+    dotted_coordinate: DottedProvisionCoordinate | None = None
 
     def to_provision_ref(self, statute_id: str, section_label: str) -> ProvisionRef:
         """Lift this sub-reference to a core ``ProvisionRef``.
@@ -352,6 +354,34 @@ _DESCRIPTOR_STOPWORDS = frozenset(
 )
 
 
+def _dotted_coordinate_subref(scan: _Scan) -> Optional[list[SubRef]]:
+    """Recognize one source-written ``N.N[.N]. kohta`` coordinate.
+
+    This is a lexical arm only.  It produces a typed coordinate carrier and
+    intentionally does not claim that the live statute has a matching node;
+    source-aware elaboration owns that proof later.
+    """
+
+    saved = scan.pos
+    token = scan.peek()
+    terminal = scan.peek(1)
+    if token is None or token.cat != "WORD" or terminal is None or terminal.cat != "KOHTA":
+        return None
+    raw = (token.text or "").strip()
+    parts_text = raw.rstrip(".").split(".")
+    if not (2 <= len(parts_text) <= 6) or not all(part.isdigit() for part in parts_text):
+        scan.goto(saved)
+        return None
+    scan.advance(2)
+    return [
+        SubRef(
+            dotted_coordinate=DottedProvisionCoordinate(
+                tuple(int(part) for part in parts_text)
+            )
+        )
+    ]
+
+
 def _named_descriptor_subref(scan: _Scan) -> Optional[list[SubRef]]:
     """Recognize a content-named ``<descriptor> kohta`` sub-provision.
 
@@ -564,6 +594,10 @@ def _sub_ref(scan: _Scan, allow_descriptor: bool = False) -> Optional[list[SubRe
     result = _parse_descendant_coordination(scan)
     if result is not None:
         return result
+
+    dotted = _dotted_coordinate_subref(scan)
+    if dotted is not None:
+        return dotted
 
     # Letter + KOHTA: "H kohta" (no number prefix)
     let = _letter(scan)

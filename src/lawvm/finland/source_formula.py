@@ -1,0 +1,55 @@
+"""Shared Finlex enacting-formula surface classifiers.
+
+Finlex publishes the same AKN formula shape in both authentic expressions.
+Before a language-owned recognizer runs, the metadata seam needs one cheap
+answer to a structural question: does the text outside a named formula block
+contain an operative-action cue, or is it only presentation prose?  This
+module owns that lexical prefilter for the Finland frontend.
+
+The predicate is deliberately not a legal-language parser.  It does not
+identify an action, resolve a target, or authorize replay; callers must still
+pass the retained formula text to the owning typed recognizer.  Keeping the
+cue vocabulary here prevents each FI-* expression lane from growing a
+language-specific copy of the same source-extraction rule.
+"""
+
+from __future__ import annotations
+
+import re
+
+from lawvm.core.regex_safety import compile_classifier_regex
+
+
+FINLEX_FORMULA_CUE_RULE_ID = "fi.finlex.source_formula.operative_cue.v1"
+
+# These are surface forms used in the two authentic Finlex expressions.  The
+# list is intentionally limited to action-word cues, not generic enactment
+# verbs such as ``säädetään``/``stadgas``: presentation text may contain the
+# latter while a named block carries the actual amendment clause.  This regex
+# is a single-string predicate, not a substitute for the FI ClauseAST or a
+# Swedish source-reference recognizer.
+_FINLEX_OPERATIVE_FORMULA_CUE_RE = compile_classifier_regex(
+    r"\b(?:"
+    r"kumotaan|muutetaan|lisätään|poistetaan|siirretään|korvataan|otetaan|"
+    r"upphävs|upphävas|upphäves|ändras|fogas|foga|"
+    r"avlägsnas|flyttas|ersätts|införs"
+    r")\b",
+    flags=re.IGNORECASE | re.UNICODE,
+    classifier_id=FINLEX_FORMULA_CUE_RULE_ID,
+)
+
+
+def finlex_formula_has_operative_cue(text: str) -> bool:
+    """Return whether *text* has a known Finlex operative-action cue.
+
+    This is an extraction prefilter only.  A ``True`` result means that a
+    caller should retain the formula's surrounding source text for its typed
+    parser; it never proves that a legal operation exists.
+    """
+
+    if type(text) is not str:
+        raise TypeError("Finlex formula text must be str")
+    return _FINLEX_OPERATIVE_FORMULA_CUE_RE.search(text) is not None
+
+
+__all__ = ["FINLEX_FORMULA_CUE_RULE_ID", "finlex_formula_has_operative_cue"]

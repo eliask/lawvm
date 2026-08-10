@@ -149,6 +149,32 @@ def _make_indexes(
     return ai, att_i
 
 
+def _authorize_expr(expr: PolicyExpr):
+    """Run one expression through the production authorization boundary."""
+    assertion = _make_assertion()
+    graph = _build_graph([assertion], [])
+    ai, att_i = _make_indexes([assertion], [])
+    subject = ArtifactRef(
+        artifact_type="assertion",
+        artifact_id=assertion.assertion_id,
+        content_hash=assertion.assertion_id,
+    )
+    policy = EvidenceGraphPredicate(
+        predicate_id="test.operator-arguments",
+        claim_kind="fi.v1.TEST",
+        required=(expr,),
+    )
+    return authorize(
+        subject=subject,
+        profile=StrictProfile(name="test"),
+        policy=policy,
+        graph=graph,
+        assertion_index=ai,
+        attestation_index=att_i,
+        at=datetime.now(tz=timezone.utc),
+    )
+
+
 # ---------------------------------------------------------------------------
 # test_no_arbitrary_python_in_policy (required)
 # ---------------------------------------------------------------------------
@@ -180,6 +206,52 @@ def test_no_arbitrary_python_in_policy():
             attestation_index=att_i,
             at=datetime.now(tz=timezone.utc),
         )
+
+
+def test_all_unknown_suboperation_fails_closed_through_authorize():
+    """An unknown ``all`` sub-op may not silently satisfy a required clause."""
+    expr = PolicyExpr(op="all", args={"sub_op": "unregistered"})
+    with pytest.raises(ValueError, match="rule_id=evidence_kernel.operator_arguments"):
+        _authorize_expr(expr)
+
+
+def test_all_materials_suboperation_remains_admitted():
+    result = _authorize_expr(
+        PolicyExpr(op="all", args={"sub_op": "materials_match_dependencies"})
+    )
+    assert result.authorized is True
+
+
+@pytest.mark.parametrize(
+    "expr",
+    (
+        PolicyExpr(
+            op="exists",
+            args={"attestation_kind": False},
+        ),
+        PolicyExpr(
+            op="count_distinct_at_least",
+            args={
+                "attestation_kind": "reviewed",
+                "path": "producer.producer_id",
+                "n": "2",
+            },
+        ),
+        PolicyExpr(
+            op="reachable",
+            args={"subject": "target", "edge_types": "validates"},
+        ),
+        PolicyExpr(
+            op="independent",
+            args={"attestation_kind": "reviewed", "by": ["unregistered"]},
+        ),
+        PolicyExpr(op="within_time", args={"interval_start": 2026}),
+    ),
+)
+def test_operator_argument_coercions_fail_closed_through_authorize(expr: PolicyExpr):
+    """String/bool/scalar coercions cannot change policy authorization."""
+    with pytest.raises((TypeError, ValueError), match="rule_id=evidence_kernel.operator_arguments"):
+        _authorize_expr(expr)
 
 
 # ---------------------------------------------------------------------------

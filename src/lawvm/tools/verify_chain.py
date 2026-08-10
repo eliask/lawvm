@@ -42,6 +42,7 @@ from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.statute import StatuteContext, ReplayState
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.oracle_comparison import normalize_finlex_oracle_comparison_text
+from lawvm.core.semantic_types import IRNodeKind
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -176,7 +177,7 @@ def _extract_sections_from_ir(ir: "IRNode") -> Dict[str, str]:
     from lawvm.core.ir_helpers import irnode_to_text
     result: Dict[str, str] = {}
     def _walk(node: IRNode):
-        if node.kind == 'section' and node.label:
+        if node.kind == IRNodeKind.SECTION and node.label:
             eid = node.attrs.get('eId', '') or f"sec_{node.label}"
             canonical = _strip_version_suffix(eid)
             if canonical not in result:

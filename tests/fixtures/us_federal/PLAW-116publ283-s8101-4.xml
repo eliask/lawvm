@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dG/tLVXXXI/s8101">
+      <num value="8101">SEC. 8101. </num>
+      <chapeau>
+        <ref href="/us/usc/t14/s4902">Section 4902 of title 14, United States Code</ref>,
+        <amendingAction type="amend">is amended</amendingAction>—
+      </chapeau>
+      <paragraph identifier="/us/pl/116/283/dG/tLVXXXI/s8101/4">
+        <num value="4">(4) </num>
+        <content>by <amendingAction type="delete">striking</amendingAction> clauses (i) and (ii) of paragraph (1)(B);</content>
+      </paragraph>
+    </section>
+  </main>
+</pLaw>

@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
 
+from lawvm.core.semantic_types import IRNodeKind
+
 if TYPE_CHECKING:
     import argparse
     from lawvm.core.phase_result import PhaseResult
@@ -181,7 +183,7 @@ def _sections_from_ir(ir_node) -> Dict[str, object]:
 
     result: Dict[str, object] = {}
     for addr, node in _iter_nodes_with_address(body):
-        if node.kind == "section":
+        if node.kind == IRNodeKind.SECTION:
             key = _addr_str(addr.path)
             if key not in result:
                 result[key] = node

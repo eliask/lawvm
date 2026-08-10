@@ -63,6 +63,7 @@ _COVERAGE_CLAIM_KINDS: FrozenSet[CoverageClaimKind] = frozenset(
 _COVERAGE_DISPOSITIONS: FrozenSet[CoverageDisposition] = (
     ACTIONABLE_GAP_DISPOSITIONS | NON_ACTIONABLE_GAP_DISPOSITIONS | OBLIGATION_GAP_DISPOSITIONS
 )
+COVERAGE_STRING_SEQUENCE_RULE_ID = "coverage.string_sequence"
 
 
 class CoveragePayloadRef(Protocol):
@@ -80,10 +81,22 @@ class CoveragePayloadRef(Protocol):
 
 def _string_tuple(values: Tuple[str, ...], *, field_name: str) -> tuple[str, ...]:
     if isinstance(values, str):
-        raise TypeError(f"{field_name} must be an iterable of strings, not a string")
+        raise TypeError(
+            f"{field_name} must be an iterable of strings, not a string; "
+            f"rule_id={COVERAGE_STRING_SEQUENCE_RULE_ID}"
+        )
     result = tuple(values)
-    if not all(isinstance(value, str) for value in result):
-        raise ValueError(f"{field_name} must contain strings")
+    for index, value in enumerate(result):
+        if not isinstance(value, str):
+            raise ValueError(
+                f"{field_name} must contain strings; invalid index={index}; "
+                f"rule_id={COVERAGE_STRING_SEQUENCE_RULE_ID}"
+            )
+        if not value.strip():
+            raise ValueError(
+                f"{field_name}[{index}] must be non-blank; "
+                f"rule_id={COVERAGE_STRING_SEQUENCE_RULE_ID}"
+            )
     return result
 
 
@@ -181,8 +194,11 @@ class CoverageClaim:
                 "not a string"
             )
         covered_unit_ids = frozenset(self.covered_unit_ids)
-        if not all(isinstance(unit_id, str) and unit_id for unit_id in covered_unit_ids):
-            raise ValueError("CoverageClaim.covered_unit_ids must contain non-empty strings")
+        if not all(isinstance(unit_id, str) and unit_id.strip() for unit_id in covered_unit_ids):
+            raise ValueError(
+                "CoverageClaim.covered_unit_ids must contain non-empty strings; "
+                f"rule_id={COVERAGE_STRING_SEQUENCE_RULE_ID}"
+            )
         object.__setattr__(self, "covered_unit_ids", covered_unit_ids)
         object.__setattr__(
             self,
@@ -242,10 +258,16 @@ class CoverageIgnoredUnit:
     evidence: Tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        if not self.unit_kind:
-            raise ValueError("CoverageIgnoredUnit.unit_kind must be non-empty")
-        if not self.reason:
-            raise ValueError("CoverageIgnoredUnit.reason must be non-empty")
+        if not isinstance(self.unit_kind, str) or not self.unit_kind.strip():
+            raise ValueError(
+                "CoverageIgnoredUnit.unit_kind must be non-empty; "
+                f"rule_id={COVERAGE_STRING_SEQUENCE_RULE_ID}"
+            )
+        if not isinstance(self.reason, str) or not self.reason.strip():
+            raise ValueError(
+                "CoverageIgnoredUnit.reason must be non-empty; "
+                f"rule_id={COVERAGE_STRING_SEQUENCE_RULE_ID}"
+            )
         object.__setattr__(
             self,
             "evidence",
@@ -262,8 +284,11 @@ class CoverageRejectedClaim:
     evidence: Tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        if not self.reason:
-            raise ValueError("CoverageRejectedClaim.reason must be non-empty")
+        if not isinstance(self.reason, str) or not self.reason.strip():
+            raise ValueError(
+                "CoverageRejectedClaim.reason must be non-empty; "
+                f"rule_id={COVERAGE_STRING_SEQUENCE_RULE_ID}"
+            )
         object.__setattr__(
             self,
             "evidence",

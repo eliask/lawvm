@@ -14,6 +14,7 @@ import lxml.etree as etree
 import pytest
 
 from lawvm.core.phase_result import Finding
+from lawvm.core.expression_account import LanguageTag
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.finland.process_acquisition import (
     AmendmentSourceCorrectionApplication,
@@ -127,6 +128,7 @@ def test_applied_payload_patch_finding_keeps_obligation_role() -> None:
         source_bytes=_POST_XML,
         payload_tree=etree.fromstring(payload_post),
         payload_source_bytes=payload_post,
+        payload_language=LanguageTag(value="sv"),
         payload_pre_correction_bytes=payload_pre,
     )
     assert model.payload_source_digest is not None

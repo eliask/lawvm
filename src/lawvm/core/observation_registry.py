@@ -470,7 +470,7 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 ("provenance", "preservation", "comparative"), role="observation"),
     FindingSpec("SOURCE.EXPRESSION_PAIR_CITATION_CORRECTION", "process_acquisition",
                 "source_pathology", "info", "expression_lane",
-                "a single Finnish operation citation disagreed with the exact paired payload citation and was admitted only after exact-parent proof",
+                "one operation-expression citation disagreed with the exact paired payload citation and was admitted only after exact-parent proof",
                 ("provenance", "preservation", "strictness"), role="observation"),
     FindingSpec("SOURCE.EXPRESSION_PAIR_CONTRADICTION", "process_acquisition",
                 "source_pathology", "strict_fail", "expression_lane",
@@ -719,6 +719,14 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "audit", "warn", "frontend_compile",
                 "all frontend extraction paths produced no operations",
                 ("parse_witness",), role="observation"),
+    FindingSpec("FI.DOTTED_SUBPROVISION_SOURCE_PROOF", "frontend_compile",
+                "recovery", "info", "frontend_compile",
+                "a Finnish dotted sub-provision target was proved by one unique source-IR structure",
+                ("parse_witness", "preservation", "provenance"), role="observation"),
+    FindingSpec("FI.DOTTED_SUBPROVISION_SOURCE_PROOF_BLOCKED", "frontend_compile",
+                "source_pathology", "strict_fail", "frontend_compile",
+                "a Finnish dotted sub-provision target stayed residual because source structure was missing, ambiguous, or unsupported",
+                ("parse_witness", "preservation", "strictness"), role="obligation"),
     FindingSpec("PARSE.UNOWNED_BODY_SECTION", "frontend_compile",
                 "recovery", "strict_fail", "frontend_compile",
                 "an enacting-formula body fallback accepted some body sections while leaving sibling body sections unowned",
@@ -921,6 +929,10 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
     FindingSpec("ELAB.REGISTRY_STAGE", "run_registered_elaboration_stage",
                 "audit", "info", "audit",
                 "one registry-owned elaboration stage executed",
+                ("strictness", "preservation"), role="observation"),
+    FindingSpec("ELAB.TARGETED_INNER_OMISSION_RESOLUTION", "merge_section_with_invariants",
+                "audit", "info", "merge",
+                "targeted section merge resolved a direct subsection omission against its exact live slot",
                 ("strictness", "preservation"), role="observation"),
     FindingSpec("REPLAY.TRANSITION_DETECTOR", "project_transition_detector_findings",
                 "audit", "warn", "audit",
@@ -1706,6 +1718,10 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "audit", "info", "fi_sv_effect_terminal",
                 "FI→SV replay accounted for the terminal disposition of every source-backed operation",
                 ("preservation", "provenance"), role="observation"),
+    FindingSpec("APPLY.SV_EFFECT_TERMINAL_COVERAGE", "replay_apply",
+                "audit", "info", "fi_sv_effect_terminal",
+                "FI→SV replay proved the source-occurrence, rejection, and orphan-audit partitions closed exactly once",
+                ("preservation", "provenance"), role="observation"),
     FindingSpec("APPLY.UNCOVERED_BODY_DUPLICATE_CANDIDATE", "grafter_uncovered",
                 "recovery", "warn", "grafter_uncovered",
                 "uncovered-body recovery skipped a duplicate recovered section candidate",
@@ -2085,6 +2101,19 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "A source unit was neither claimed by an op (covered) nor "
                 "classified as a typed gap by the coverage disposition: it fell "
                 "out of the coverage partition with no owner (a silent drop).",
+                ("preservation", "strictness"), role="observation"),
+    # The dual claim-reference arm of coverage totality. A CoverageClaim can
+    # otherwise remain in the report while every covered_unit_id matches neither
+    # the extracted source universe nor the target universe, making an accepted
+    # claim look accounted for while touching no unit. The residual retains the
+    # original claim and reference in Observation.detail; it never grants replay
+    # authority and the caller decides observe-vs-strict handling.
+    FindingSpec("COVERAGE.CLAIM_UNMATCHED", "coverage-totality",
+                "audit", "strict_fail", "coverage_totality_audit",
+                "A coverage claim has no covered unit reference, or a referenced "
+                "unit id matches neither the source-unit nor target-unit universe; "
+                "the claim remains in the report and the unaccounted reference is "
+                "surfaced as a typed residual.",
                 ("preservation", "strictness"), role="observation"),
     # D9 / §B5 PROJECTION.REDERIVABLE_FROM_DOSSIER (roadmap §B5): every committed
     # projection row (seam/dump/viewer row, parquet/SQLite export, review packet)

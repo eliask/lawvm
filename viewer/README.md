@@ -163,6 +163,18 @@ as `statute-timeline-manifest-uk.json`:
 # open http://localhost:8000/statute-timeline.html?manifest=statute-timeline-manifest-uk.json
 ```
 
+The WYSIWYG interface language is a hash permalink field: append
+`&ui_lang=fi`, `&ui_lang=sv`, or `&ui_lang=en` to the viewer's existing `#…`
+state (regional spellings such as `fi-FI` and `fi-SE` are normalized). This
+changes only the viewer chrome and structural labels; it does not select or
+translate the statute expression. The hash value takes precedence over the
+remembered language-toggle preference.
+
+When the current source expression is Swedish (or another available language),
+ordinary statute/family navigation follows that expression automatically. An
+explicit language-qualified target such as `301/2004~sv` remains explicit; if a
+target has no matching expression, its available default is used.
+
 The same viewer can discover every served transition graph from the LawVM HTTP
 API instead of maintaining a duplicate statute manifest. Point `?api=` at an
 API started with a transition-export directory:
@@ -202,20 +214,19 @@ the manifest with a named diagnostic; array order never selects an owner.
 
 ### Statute families and legislative transitions
 
-The viewer can place independently certified acts on one explicit
-**regime-history view**. This is navigation and comparison metadata, not a
-merged replay: switching a lane opens that act's own transition state and keeps
-its checkpoint verification separate. Each work has its own compact lane and
-amendment ticks; a narrow amber transition band means “a separately enacted
-successor act begins.” Clicking the band first opens its witnessed transition
-dossier, and opening the successor origin is a separate action. The shared date
-axis is chronological navigation only; the detailed scrubber remains the
-selected work's independently verified timeline.
+The viewer places independently certified acts on one main chronological
+scrubber. A compact work rail labels the segments, while a narrow amber marker
+means “a separately enacted successor act begins.” This is navigation and
+comparison metadata, not a merged replay: switching a segment opens that act's
+own transition state and keeps its checkpoint verification separate. Clicking
+the marker first opens its witnessed transition dossier, and opening the
+successor origin is a separate action.
 
 The same boundary stop is used by the keyboard and Previous/Next controls: the
-first step lands on the transition dossier, and the next step (or the explicit
-button) opens the successor's origin state. This keeps a replacement event
-distinct from an ordinary amendment checkpoint.
+first step lands on the transition dossier, the next step opens the successor's
+origin state, and the reverse step returns to the predecessor's last state.
+The dossier leaves the normal scrubber visible, so it cannot become a dead-end
+view.
 
 Generate the family sidecar only from reviewed successor edges:
 
@@ -256,8 +267,9 @@ The sidecar keeps each boundary’s comparison once in the top-level
 work IDs (older nested-row descriptors are still read for compatibility).
 
 The **Compare** mode is reserved for tracked changes between two dates of one
-act. A separate **Correspondence** mode shows neutral observations across an
-act boundary, so candidates cannot be mistaken for amendments. Equal address
+act. Cross-work correspondence remains a neutral evidence projection in the
+artifact, but is not exposed as a reading mode in the demo viewer; the
+**Transition** dossier is the single public boundary view. Equal address
 plus
 equal certified content hash is labelled “same content at the same address”; it
 is not called unchanged and does not establish provision identity. Equal
@@ -268,11 +280,11 @@ insertions, removals, or repeals. Same-address different text is shown in
 neutral predecessor/successor columns. The optional
 `family_correspondence_candidates` projection also ranks deterministic
 text-similarity candidates across addresses and shows a neutral before/after
-diff for inspection. These are review aids only: they never establish identity
-or a legal cross-work mapping. Only an explicit witnessed correspondence on
-an accepted boundary may produce a tracked cross-work diff. The separate
-**Transition** mode shows the boundary witness and any independently evidenced
-legal effects before the successor origin is opened.
+diff for inspection in internal/review tooling. These are review aids only: they
+never establish identity or a legal cross-work mapping. Only an explicit
+witnessed correspondence on an accepted boundary may produce a tracked
+cross-work diff. The **Transition** mode shows the boundary witness and any
+independently evidenced legal effects before the successor origin is opened.
 
 A storage-efficient family may instead use one `statute-family-graph.v1`
 SQLite artifact. The manifest declares its exact segment identities; the
@@ -324,25 +336,81 @@ does not close the entire work lane. The UI displays calendar-inclusive ranges
 when the witnessed whole-work repeal commences on `2018-12-15`).
 Legacy JSON sidecars and separate per-act databases remain supported.
 
-### Export the Finnish viewer corpus
+### Export a viewer corpus
 
 The reproducible corpus command exports one certified SQLite graph per work and
-expression and writes a complete searchable manifest. Finnish (`fi`) entries
-use the raw work id; Swedish-expression (`sv`) entries use a language-qualified
-selector such as `2018/859~sv`, with `2018/859@sv` and `2018/859:sv` aliases.
-Successful exports carry their byte size and SHA-256; failed jobs remain in
-`failures[]` instead of being silently omitted.
+expression and writes a complete searchable manifest. The manifest exposes one
+canonical selector row per work (the registered default language); other
+expressions are nested under that row's `expressions` array. Their internal
+language-qualified ids (for example `2018/859~sv`, with
+`2018/859@sv`/`2018/859:sv` aliases) remain addressable for source-expression
+switching, but do not create duplicate `~sv` rows in the picker. Successful
+exports carry their byte size and SHA-256; failed jobs remain in `failures[]`
+instead of being silently omitted.
+
+Each row's `title` is a display heading, not a guessed short-name alias. When
+the jurisdiction adapter exposes structured source metadata, the exporter
+reads the requested expression's own title (Finlex AKN `docTitle` for FI/SV)
+and records `title_source: "finlex_source_expression"` plus its source locator.
+If that exact expression is absent, the manifest keeps the replay-bundle title
+and records an explicit `title_status` such as
+`finlex_source_expression_unavailable`; it never borrows the other language's
+heading. Other jurisdictions can provide the same typed title resolver or
+leave the status as `source_resolver_not_registered`.
+
+Finlex also maintains a separate bilingual common-name registry (the names
+used in everyday language). Those names are not the legal expression's AKN
+`docTitle`, so a corpus export must carry them as separately sourced aliases
+with their own provenance rather than silently replacing the localized title.
 
 ```sh
 # All FI source works + the witnessed FI→SV parallel universe where available.
-uv run lawvm export-fi-viewer-corpus \
+uv run lawvm export-viewer-corpus \
   --out-dir viewer/data \
   --manifest viewer/statute-timeline-manifest-fi-all.json \
   --languages fi-FI,fi-SE \
   --skip-existing
 
+# The checked-in ten-act bilingual sample set (always rebuild the bytes).
+# After the segment-input command below has refreshed the witnessed family
+# inputs, compose the family DB with this command:
+uv run lawvm export-viewer-corpus \
+  --out-dir viewer/data \
+  --manifest viewer/statute-timeline-manifest.json \
+  --work-list viewer/statute-timeline-fi-sample-and-family-work-list.json \
+  --languages fi-FI,fi-SE \
+  --family-db viewer/data/fi-family-592-1991-859-2018.db \
+  --workers 2 --max-tasks-per-worker 1
+
+# Build the Swedish counterpart from the exported Swedish segment graphs, then
+# compose both language-family containers into one manifest entry.
+uv run lawvm export-statute-family-db \
+  --family-id sv-family/592-1991-859-2018 \
+  --segment 592/1991=viewer/data/sv-592-1991.db \
+  --segment 859/2018=viewer/data/sv-859-2018.db \
+  --successor-edges viewer/data/fi-family-592-1991-859-2018-edges.jsonl \
+  --out viewer/data/sv-family-592-1991-859-2018.db
+uv run lawvm export-viewer-corpus \
+  --out-dir viewer/data \
+  --manifest viewer/statute-timeline-manifest.json \
+  --work-list viewer/statute-timeline-fi-sample-and-family-work-list.json \
+  --languages fi-FI,fi-SE \
+  --family-db viewer/data/fi-family-592-1991-859-2018.db \
+  --family-db viewer/data/sv-family-592-1991-859-2018.db \
+  --skip-existing
+
+# Rebuild the independently certified segments used by the witnessed
+# 592/1991 → 859/2018 successor-chain containers before composing those DBs.
+uv run lawvm export-viewer-corpus \
+  --out-dir viewer/data \
+  --manifest /tmp/lawvm-family-segments-manifest.json \
+  --work-list viewer/statute-timeline-family-segment-work-list.json \
+  --languages fi-FI,fi-SE \
+  --no-family-discovery \
+  --workers 2 --max-tasks-per-worker 1
+
 # A bounded bilingual run (useful before a full corpus export).
-uv run lawvm export-fi-viewer-corpus --scope sv-bench --limit 25 \
+uv run lawvm export-viewer-corpus --scope bench --limit 25 \
   --out-dir viewer/data --manifest viewer/statute-timeline-manifest-fi-sv.json
 ```
 
@@ -355,12 +423,29 @@ invalid existing files are failures, never both. The timeline picker is a
 free-text search over ids, titles, work ids, and aliases, so the resulting large
 manifest does not require a long native dropdown.
 
+For Finland `--scope all`, work ids are enumerated independently from the
+archive's `fin` and `swe` source-expression locators. A work may therefore be
+present in the Finnish lane but absent from the Swedish lane; that absence is
+kept as a failed/gap disposition rather than borrowing the other expression.
+A missing Swedish amendment source inside an otherwise usable chain is
+recorded in the transition graph's `source_gaps` metadata and remains visible
+on that date in the viewer.
+
+Exports use separate worker processes because source/replay caches can retain
+large trees. `--workers` defaults to two and is admitted against both
+`--memory-budget-mib` (8 GiB) and `--worker-memory-mib` (4 GiB); the scheduler
+keeps at most two batches per worker resident. Workers are recycled after one
+export by default (`--max-tasks-per-worker`) so a long corpus run cannot grow a
+single process's cache without bound. Lower the per-worker reservation or use
+`--workers 1` on a memory-constrained machine; the manifest records the
+requested and effective settings under `parallelism`.
+
 Locale aliases `fi-FI` and `fi-SE` normalize to the Finnish and Swedish
 expressions (`fi` and `sv`). A reviewed `statute-family-graph.v1` artifact can
 be composed into the same manifest without duplicating its segment databases:
 
 ```sh
-uv run lawvm export-fi-viewer-corpus \
+uv run lawvm export-viewer-corpus \
   --languages fi-FI,fi-SE \
   --family-db viewer/data/fi-family-592-1991-859-2018.db \
   --out-dir viewer/data \
@@ -374,6 +459,38 @@ namespaced segment states in memory, and keeps each segment's checkpoint
 verification independent. When a family DB is supplied, its segment works are
 owned by that family entry and are not duplicated as standalone manifest
 entries; the requested/export/reuse accounting therefore stays disjoint.
+When both FI and SV entries are present for a work (or for the same family
+segment), the **Source text** control beside the separate interface-language
+control switches expressions without treating them as one legal identity.
+The **FI/SV comparison** mode is the complementary inspection view: it uses
+one work-level commencement/effective-date clock for both expressions and
+folds the paired export at that selected date. Publication and acquisition
+dates are never used or shown as legal dates. If an older paired artifact lacks
+that exact checkpoint, the pane is still folded at the shared work date but its
+own checkpoint badge remains unavailable; the UI does not expose a date-skew
+diagnostic. The two texts render in one shared scroll surface with
+CSS-equalized paired rows, and the structural account stays visible while the
+reader scrolls.
+Address anchors are used when
+available and ordinal position is only a visual fallback; neutral word
+highlighting is a text observation, never a cross-language mutation or
+provision-identity claim. The paired checkpoint hash is checked separately.
+When a generated pair has the optional `parallel_findings` projection, the
+gutter stays empty for matching invariant sets and shows a small warning only
+for a one-sided statute reference, number, date, decimal, or context-typed
+symbol. Comparison is set-based, so order and punctuation-only date formatting
+do not warn; the browser renders these Python-produced observations and does
+not run its own semantic linter.
+The checked-in sample has paired FI and SV successor-chain containers
+(`592/1991 → 859/2018`) composed under one manifest entry. Each language still
+has independently certified segment state and checkpoint hashes; the shared
+family row is a navigation/projection surface, not a cross-language identity
+claim. Other sample SV exports remain standalone bilingual counterparts. When
+an amendment's Swedish source XML is absent, the corresponding graph carries a
+`source_gaps` row and the viewer leaves that date explicitly unavailable; it
+never substitutes Finnish source. The timeline badge is a localized
+`source gap`/`källucka`/`lähdeaukko` label; source IDs and diagnostic codes are
+available in its accessible tooltip rather than being shown as raw primary UI.
 With `?api=https://…`, the read-only API catalog
 supplies family entries and `/v1/regimes/{id}` supplies segment metadata before
 the artifact is downloaded.

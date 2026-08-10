@@ -2332,6 +2332,13 @@ def capture_observed_write_audit_account_record(
     _require_hash(record.subject_leaf_hash, "subject_leaf_hash")
     _preflight_observed_audit_capture_bounds(record.audit)
     live_leaf = record.recompute_leaf_hash()
+    if (
+        type(record.observed_write_audit_account_leaf_hash) is not str
+        or record.observed_write_audit_account_leaf_hash != live_leaf
+    ):
+        raise LandedWriteAccountRecordIdentityStale(
+            "observed-write-audit account envelope cached identity is stale"
+        )
     audit = record.audit
     owned_audit = ObservedWriteAudit(
         op_id=audit.op_id,
@@ -2362,11 +2369,7 @@ def capture_observed_write_audit_account_record(
         subject_leaf_hash=record.subject_leaf_hash,
         audit=owned_audit,
     )
-    if (
-        type(record.observed_write_audit_account_leaf_hash) is not str
-        or record.observed_write_audit_account_leaf_hash != live_leaf
-        or owned_record.observed_write_audit_account_leaf_hash != live_leaf
-    ):
+    if owned_record.observed_write_audit_account_leaf_hash != live_leaf:
         raise LandedWriteAccountRecordIdentityStale(
             "observed-write-audit account envelope cached identity is stale"
         )

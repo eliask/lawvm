@@ -30,9 +30,11 @@ from lawvm.core.temporal import (
 from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
 from lawvm.core.timeline_results import TimelineIssue, timeline_issue_to_finding
 from lawvm.core.timeline_selection import (
+    VERSION_SELECTION_COVERAGE_RULE_ID,
     VersionSelectionCoverage,
     VersionSelectionCandidateState,
     VersionSelectionConflict,
+    VersionSelectionRail,
     VersionSelectionResult,
     select_active_version_ex,
 )
@@ -99,6 +101,44 @@ def test_version_selection_coverage_rejects_invalid_rail() -> None:
         )
 
 
+@pytest.mark.parametrize("as_of", ["not-a-date", "2024-2-1", "2024-02-30"])
+def test_version_selection_coverage_rejects_invalid_query_date(as_of: str) -> None:
+    with pytest.raises(ValueError, match=VERSION_SELECTION_COVERAGE_RULE_ID):
+        VersionSelectionCoverage(
+            address=_address(),
+            as_of=as_of,
+            query_type="governing",
+        )
+
+
+def test_version_selection_coverage_rejects_unknown_query_type() -> None:
+    with pytest.raises(ValueError, match=VERSION_SELECTION_COVERAGE_RULE_ID):
+        VersionSelectionCoverage(
+            address=_address(),
+            as_of="2024-06-01",
+            query_type="unknown",
+        )
+
+
+@pytest.mark.parametrize(
+    ("selected_effective", "selected_enacted"),
+    [("2024-2-1", "2023-12-01"), ("2024-01-01", "2023-02-30")],
+)
+def test_version_selection_coverage_rejects_invalid_selected_dates(
+    selected_effective: str, selected_enacted: str
+) -> None:
+    with pytest.raises(ValueError, match=VERSION_SELECTION_COVERAGE_RULE_ID):
+        VersionSelectionCoverage(
+            address=_address(),
+            as_of="2024-06-01",
+            query_type="governing",
+            selected_rail="background",
+            candidate_count=1,
+            selected_effective=selected_effective,
+            selected_enacted=selected_enacted,
+        )
+
+
 def test_version_selection_coverage_rejects_negative_candidate_count() -> None:
     with pytest.raises(ValueError, match="candidate_count"):
         VersionSelectionCoverage(
@@ -109,9 +149,107 @@ def test_version_selection_coverage_rejects_negative_candidate_count() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("selected_rail", "candidate_count", "required_dimensions", "match"),
+    [
+        (
+            "background",
+            0,
+            (),
+            "selected rails require at least one candidate",
+        ),
+        (
+            "ambiguous_missing_scope",
+            1,
+            (),
+            "ambiguous_missing_scope requires required_dimensions",
+        ),
+        (
+            "ambiguous_equal_rank",
+            1,
+            (),
+            "ambiguous_equal_rank requires at least two candidates",
+        ),
+        (
+            "absent",
+            1,
+            ("territory",),
+            "absent rail cannot carry required_dimensions",
+        ),
+    ],
+)
+def test_version_selection_coverage_rejects_incomplete_rail_account(
+    selected_rail: VersionSelectionRail,
+    candidate_count: int,
+    required_dimensions: tuple[str, ...],
+    match: str,
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        VersionSelectionCoverage(
+            address=_address(),
+            as_of="2024-06-01",
+            query_type="governing",
+            selected_rail=selected_rail,
+            candidate_count=candidate_count,
+            required_dimensions=required_dimensions,
+            selected_effective=(
+                "2024-01-01" if selected_rail == "background" and candidate_count == 0 else ""
+            ),
+        )
+
+
+def test_version_selection_coverage_rejects_ambiguity_with_selected_dates() -> None:
+    with pytest.raises(ValueError, match="cannot carry selected dates"):
+        VersionSelectionCoverage(
+            address=_address(),
+            as_of="2024-06-01",
+            query_type="governing",
+            selected_rail="ambiguous_equal_rank",
+            candidate_count=2,
+            selected_effective="2024-01-01",
+        )
+
+
 def test_version_selection_result_rejects_selected_without_version() -> None:
     with pytest.raises(ValueError, match="requires a version"):
         VersionSelectionResult(selection_status="selected")
+
+
+def test_version_selection_result_rejects_scope_dimensions_on_selected_result() -> None:
+    with pytest.raises(ValueError, match="require ambiguous_missing_scope"):
+        VersionSelectionResult(
+            selection_status="selected",
+            version=_version(),
+            required_dimensions=("territory",),
+        )
+
+
+@pytest.mark.parametrize("selection_status", ("absent", "ambiguous_equal_rank"))
+def test_version_selection_result_rejects_scope_dimensions_outside_missing_scope(
+    selection_status: str,
+) -> None:
+    kwargs: dict[str, Any] = {
+        "selection_status": selection_status,
+        "required_dimensions": ("territory",),
+    }
+    with pytest.raises(ValueError, match="require ambiguous_missing_scope"):
+        VersionSelectionResult(**cast(Any, kwargs))
+
+
+def test_version_selection_result_rejects_certificate_scope_drift() -> None:
+    with pytest.raises(ValueError, match="certificate required_dimensions"):
+        VersionSelectionResult(
+            selection_status="ambiguous_missing_scope",
+            required_dimensions=("territory",),
+            certificate=VersionSelectionCoverage(
+                address=_address(),
+                as_of="2024-06-01",
+                query_type="governing",
+                selected_rail="ambiguous_missing_scope",
+                candidate_count=1,
+                required_dimensions=("region",),
+            ),
+        )
 
 
 def test_version_selection_result_rejects_certificate_version_drift() -> None:

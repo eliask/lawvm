@@ -1,0 +1,194 @@
+"""Typed, evidence-only semantic diff rows for benchmark run exports.
+
+The semantic comparison producer owns the event.  This module only provides a
+small projection carrier and a JSONL writer for persisted benchmark evidence;
+rows never authorize replay or alter a benchmark score.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+import hashlib
+import json
+from pathlib import Path
+from typing import Any, Iterable
+
+
+_SCHEMA = "lawvm.semantic_bench_event.v1"
+_RULE_ID = "bench.semantic_event_export.v1"
+
+
+def _safe_path_token(token: str) -> str:
+    """Hide internal synthetic labels from the projection surface."""
+
+    kind, separator, label = str(token).partition(":")
+    if separator and label.startswith("__"):
+        return kind
+    return str(token)
+
+
+@dataclass(frozen=True, slots=True)
+class BenchSemanticDiffEventRow:
+    """One comparison event with explicit evidence/projection coordinates."""
+
+    work_id: str
+    language: str
+    state_coordinate: str
+    section_key: str
+    event_id: str
+    left_root_digest: str
+    right_root_digest: str
+    kind: str
+    semantic_path: tuple[str, ...]
+    match_basis: str
+    unit_kind: str
+    unit_label: str
+    facet_kind: str
+    left_text: str
+    right_text: str
+    left_badge: str
+    right_badge: str
+    oracle_diagnosis: str
+    comparison_disposition: str
+    attribution_causes: tuple[str, ...] = ()
+    source_pathology_codes: tuple[str, ...] = ()
+    terminal_evidence: tuple[tuple[str, str], ...] = ()
+    raw_edit_mass: int | None = None
+    cnf_edit_mass: int | None = None
+    producer_event_id: str = ""
+    event_multiplicity: int = 1
+    identity_collision: bool = False
+
+    def __post_init__(self) -> None:
+        for name in (
+            "work_id",
+            "language",
+            "state_coordinate",
+            "section_key",
+            "event_id",
+            "left_root_digest",
+            "right_root_digest",
+            "kind",
+            "match_basis",
+            "unit_kind",
+            "comparison_disposition",
+        ):
+            value = getattr(self, name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"{name} must be non-empty text")
+        if self.raw_edit_mass is not None and self.raw_edit_mass < 0:
+            raise ValueError("raw_edit_mass must be non-negative or None")
+        if self.cnf_edit_mass is not None and self.cnf_edit_mass < 0:
+            raise ValueError("cnf_edit_mass must be non-negative or None")
+        if self.event_multiplicity < 1:
+            raise ValueError("event_multiplicity must be positive")
+        if self.producer_event_id and not self.producer_event_id.strip():
+            raise ValueError("producer_event_id must be non-empty when supplied")
+        if self.identity_collision and not self.producer_event_id:
+            raise ValueError("identity_collision requires producer_event_id")
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "schema": _SCHEMA,
+            "rule_id": _RULE_ID,
+            "work_id": self.work_id,
+            "language": self.language,
+            "state_coordinate": self.state_coordinate,
+            "section_key": self.section_key,
+            "event_id": self.event_id,
+            "left_root_digest": self.left_root_digest,
+            "right_root_digest": self.right_root_digest,
+            "kind": self.kind,
+            "semantic_path": [_safe_path_token(token) for token in self.semantic_path],
+            "match_basis": self.match_basis,
+            "unit_kind": self.unit_kind,
+            "comparison_disposition": self.comparison_disposition,
+        }
+        optional_text = {
+            "unit_label": self.unit_label,
+            "facet_kind": self.facet_kind,
+            "left_text": self.left_text,
+            "right_text": self.right_text,
+            "left_badge": self.left_badge,
+            "right_badge": self.right_badge,
+            "oracle_diagnosis": self.oracle_diagnosis,
+        }
+        payload.update({key: value for key, value in optional_text.items() if value})
+        if self.attribution_causes:
+            payload["attribution_causes"] = list(self.attribution_causes)
+        if self.source_pathology_codes:
+            payload["source_pathology_codes"] = list(self.source_pathology_codes)
+        if self.terminal_evidence:
+            payload["terminal_evidence"] = dict(self.terminal_evidence)
+        if self.raw_edit_mass is not None:
+            payload["raw_edit_mass"] = self.raw_edit_mass
+        if self.cnf_edit_mass is not None:
+            payload["cnf_edit_mass"] = self.cnf_edit_mass
+        if self.producer_event_id:
+            payload["producer_event_id"] = self.producer_event_id
+        if self.event_multiplicity != 1:
+            payload["event_multiplicity"] = self.event_multiplicity
+        if self.identity_collision:
+            payload["identity_collision"] = True
+        return payload
+
+
+def write_bench_semantic_event_rows(
+    path: Path,
+    rows: Iterable[BenchSemanticDiffEventRow],
+) -> int:
+    """Write rows in deterministic order while preserving identity collisions.
+
+    Equal duplicate observations are represented once with an explicit
+    multiplicity.  Distinct rows sharing a producer ID receive a stable
+    content-derived projection ID and retain the colliding producer ID.  No
+    ordinal or worker-order identity is introduced, and the collision remains
+    visible to downstream adjudication.
+    """
+
+    grouped: dict[str, list[BenchSemanticDiffEventRow]] = {}
+    for row in rows:
+        grouped.setdefault(row.event_id, []).append(row)
+    projected: list[BenchSemanticDiffEventRow] = []
+    for producer_id, group in grouped.items():
+        fingerprints: dict[str, list[BenchSemanticDiffEventRow]] = {}
+        for row in group:
+            payload = row.to_dict()
+            payload.pop("event_id", None)
+            payload.pop("producer_event_id", None)
+            payload.pop("event_multiplicity", None)
+            payload.pop("identity_collision", None)
+            encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            fingerprint = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+            fingerprints.setdefault(fingerprint, []).append(row)
+        if len(fingerprints) == 1:
+            representative = next(iter(fingerprints.values()))[0]
+            projected.append(replace(representative, event_multiplicity=len(group)))
+            continue
+        for fingerprint, fingerprint_rows in sorted(fingerprints.items()):
+            projection_id = hashlib.sha256(
+                f"{producer_id}:{fingerprint}".encode("ascii")
+            ).hexdigest()
+            representative = fingerprint_rows[0]
+            projected.append(
+                replace(
+                    representative,
+                    event_id=projection_id,
+                    producer_event_id=producer_id,
+                    event_multiplicity=len(fingerprint_rows),
+                    identity_collision=True,
+                )
+            )
+    ordered = sorted(projected, key=lambda row: (row.work_id, row.section_key, row.event_id))
+    if not ordered:
+        if path.exists():
+            path.unlink()
+        return 0
+    with path.open("w", encoding="utf-8") as handle:
+        for row in ordered:
+            handle.write(json.dumps(row.to_dict(), ensure_ascii=False, sort_keys=True))
+            handle.write("\n")
+    return len(ordered)
+
+
+__all__ = ("BenchSemanticDiffEventRow", "write_bench_semantic_event_rows")

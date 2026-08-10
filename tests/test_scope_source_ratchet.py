@@ -11,12 +11,11 @@ How it works:
     literal (or a set/tuple/list of str literals), plus
     ``group_has_scope_source(..., "<literal>")`` raw-string helper calls.
   - The committed baseline (``tests/data/scope_source_ratchet_baseline.json``)
-    records the per-file count. It is 0 in the already-migrated comparison files
-    (apply_structure_ops / frontend_compile / scope / standalone_targets) and N
-    (the residue) in the scope-source PRODUCER files. This test FAILS if any
-    file's count INCREASES (a reintroduced raw-string compare) and also FAILS —
-    with an instruction to commit the lowered baseline — if any count DROPS (a
-    producer migrated to the enum).
+    records the per-file count. All current scope-source producers are migrated
+    and therefore pinned at zero. This test FAILS if any file's count INCREASES
+    (a reintroduced raw-string compare) and also FAILS — with an instruction to
+    commit the lowered baseline — if any count DROPS (a producer migrated to the
+    enum without ratcheting its evidence snapshot).
   - The four comparison files are additionally PINNED at 0: any raw-string
     scope-source compare reappearing there fails CI regardless of the baseline.
 """
@@ -82,12 +81,7 @@ class TestScopeSourceRatchet:
                 "\n[SCOPE SOURCE RATCHET] NEW raw-string scope-source compare(s) "
                 "added:\n"
                 + "\n".join(increases)
-                + "\n\nCompare a scope witness `.source` against a "
-                "ScopeResolutionSource enum member, not a string literal:\n"
-                "  witness.source is ScopeResolutionSource.CARRY_FORWARD\n"
-                "  witness.source in {ScopeResolutionSource.PREAMBLE, ...}\n"
-                "See src/lawvm/finland/ops.py (ScopeResolutionSource) and "
-                "notes_internal/STAGERESULT_ENDGAME.md (Audit D)."
+                + '\n\nCompare a scope witness `.source` against a ScopeResolutionSource enum member, not a string literal:\n  witness.source is ScopeResolutionSource.CARRY_FORWARD\n  witness.source in {ScopeResolutionSource.PREAMBLE, ...}\nSee src/lawvm/finland/ops.py (ScopeResolutionSource) and  (Audit D).'
             )
 
     def test_comparison_files_are_pinned_at_zero(self) -> None:

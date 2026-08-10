@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from lawvm.finland.amendment_selection import AmendmentSourcePathology
 from lawvm.finland.source_adjudication import (
+    assess_oracle_checkpoint,
     build_oracle_checkpoint_proof,
     classify_oracle_commensurability,
 )
@@ -87,6 +88,26 @@ def test_manifestation_date_mismatch_is_not_exact_without_free_text_marker() -> 
     row = _classify(keeper_date_consolidated="2024-01-01")
     assert row.status is OracleCommensurabilityStatus.SV_ORACLE_OLDER
     assert "dateConsolidated" in row.reason
+
+
+def test_older_keeper_checkpoint_is_typed_when_dates_match() -> None:
+    row = _classify(
+        effect_event_id="2015/147",
+        source_account_head="2024/1011",
+    )
+
+    assert row.status is OracleCommensurabilityStatus.SV_ORACLE_OLDER
+    assert "2015/147 < 2024/1011" in row.reason
+
+
+def test_newer_keeper_checkpoint_is_typed_when_dates_match() -> None:
+    row = _classify(
+        effect_event_id="2025/1",
+        source_account_head="2024/1011",
+    )
+
+    assert row.status is OracleCommensurabilityStatus.SV_ORACLE_NEWER
+    assert "2025/1 > 2024/1011" in row.reason
 
 
 def test_matching_identity_without_proof_is_an_honest_non_score() -> None:
@@ -245,3 +266,49 @@ def test_checkpoint_proof_rejects_nominal_head_not_at_lineage_boundary() -> None
     )
     assert proof is not None
     assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
+
+
+def test_checkpoint_proof_does_not_coerce_untyped_lineage_fields() -> None:
+    fields = _checkpoint_fields()
+    malformed = list(_valid_lineage())
+    malformed[0] = {**malformed[0], "statute_id": 2015}
+    proof = build_oracle_checkpoint_proof(
+        **fields,
+        lineage=tuple(malformed),
+        selection_residuals=(),
+    )
+
+    assert proof is not None
+    assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
+
+
+def test_checkpoint_assessment_uses_one_shared_identity_snapshot() -> None:
+    fields = _checkpoint_fields()
+    assessment = assess_oracle_checkpoint(
+        **fields,
+        lineage=_valid_lineage(),
+        selection_residuals=(),
+    )
+
+    assert assessment.proof is not None
+    assert assessment.commensurability.checkpoint_proof is assessment.proof
+    assert (
+        assessment.commensurability.status
+        is OracleCommensurabilityStatus.EXACT_COMMENSURATE
+    )
+
+
+def test_checkpoint_assessment_rejects_non_text_identity_before_proof() -> None:
+    fields = _checkpoint_fields()
+    fields["effect_event_id"] = 2024  # type: ignore[assignment]
+
+    try:
+        assess_oracle_checkpoint(
+            **fields,
+            lineage=_valid_lineage(),
+            selection_residuals=(),
+        )
+    except TypeError as exc:
+        assert "effect_event_id" in str(exc)
+    else:
+        raise AssertionError("non-text checkpoint identity was silently coerced")

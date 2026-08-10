@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+from dataclasses import dataclass
 from typing import Any, Iterable
 
 from lawvm.replay_adjudication import (
@@ -21,6 +22,106 @@ from lawvm.finland.amendment_selection import AmendmentSourcePathology
 
 
 CHECKPOINT_PROOF_RULE_ID = "fi.oracle_checkpoint.proof.v1"
+
+
+@dataclass(frozen=True, slots=True)
+class OracleCheckpointAssessment:
+    """One evidence-plane assessment built from one checkpoint identity.
+
+    Proof construction and disposition classification must consume the same
+    lineage/residual snapshot.  Keeping the pair in one carrier prevents
+    product assembly from accidentally proving one identity and classifying a
+    subtly different one.  Neither field authorizes replay.
+    """
+
+    proof: OracleCheckpointProof | None
+    commensurability: OracleCommensurability
+
+    def __post_init__(self) -> None:
+        if self.proof is not None and type(self.proof) is not OracleCheckpointProof:
+            raise TypeError("proof must be OracleCheckpointProof or None")
+        if type(self.commensurability) is not OracleCommensurability:
+            raise TypeError("commensurability must be OracleCommensurability")
+
+
+def assess_oracle_checkpoint(
+    *,
+    work_id: str,
+    language: str,
+    legal_as_of: str,
+    effect_event_id: str,
+    source_account_head: str,
+    included_amendment_root: str,
+    observed_manifestation_id: str,
+    observed_manifestation_digest: str,
+    keeper_version_tag: str,
+    keeper_date_consolidated: str,
+    pairing_policy: str,
+    oracle_suspect: str = "",
+    lineage: Iterable[dict[str, Any]] = (),
+    selection_residuals: Iterable[AmendmentSourcePathology] = (),
+) -> OracleCheckpointAssessment:
+    """Build proof and disposition from one immutable checkpoint snapshot.
+
+    The replay product seam previously assembled the long identity argument
+    twice, once for proof construction and once for classification.  This
+    helper snapshots the iterable evidence once and threads the resulting
+    proof into the classifier, making mismatched proof/classification fields a
+    construction error rather than a silent benchmark disposition.
+    """
+
+    identity_fields = (
+        ("work_id", work_id),
+        ("language", language),
+        ("legal_as_of", legal_as_of),
+        ("effect_event_id", effect_event_id),
+        ("source_account_head", source_account_head),
+        ("included_amendment_root", included_amendment_root),
+        ("observed_manifestation_id", observed_manifestation_id),
+        ("observed_manifestation_digest", observed_manifestation_digest),
+        ("keeper_version_tag", keeper_version_tag),
+        ("keeper_date_consolidated", keeper_date_consolidated),
+        ("pairing_policy", pairing_policy),
+        ("oracle_suspect", oracle_suspect),
+    )
+    for field_name, value in identity_fields:
+        if type(value) is not str:
+            raise TypeError(f"{field_name} must be text")
+    lineage_rows = tuple(lineage)
+    residual_rows = tuple(selection_residuals)
+    proof = build_oracle_checkpoint_proof(
+        work_id=work_id,
+        language=language,
+        legal_as_of=legal_as_of,
+        effect_event_id=effect_event_id,
+        source_account_head=source_account_head,
+        included_amendment_root=included_amendment_root,
+        observed_manifestation_id=observed_manifestation_id,
+        observed_manifestation_digest=observed_manifestation_digest,
+        keeper_version_tag=keeper_version_tag,
+        keeper_date_consolidated=keeper_date_consolidated,
+        pairing_policy=pairing_policy,
+        lineage=lineage_rows,
+        selection_residuals=residual_rows,
+    )
+    commensurability = classify_oracle_commensurability(
+        work_id=work_id,
+        language=language,
+        legal_as_of=legal_as_of,
+        effect_event_id=effect_event_id,
+        source_account_head=source_account_head,
+        included_amendment_root=included_amendment_root,
+        observed_manifestation_id=observed_manifestation_id,
+        keeper_version_tag=keeper_version_tag,
+        keeper_date_consolidated=keeper_date_consolidated,
+        pairing_policy=pairing_policy,
+        oracle_suspect=oracle_suspect,
+        checkpoint_proof=proof,
+    )
+    return OracleCheckpointAssessment(
+        proof=proof,
+        commensurability=commensurability,
+    )
 
 
 def classify_oracle_commensurability(
@@ -84,6 +185,29 @@ def classify_oracle_commensurability(
             "selected manifestation dateConsolidated follows replay legal_as_of: "
             f"{keeper_date_consolidated} > {legal_as_of}"
         )
+    elif effect_event_id != source_account_head:
+        version_relation = _checkpoint_event_relation(
+            effect_event_id,
+            source_account_head,
+        )
+        if version_relation == "older":
+            status = OracleCommensurabilityStatus.SV_ORACLE_OLDER
+            reason = (
+                "selected manifestation checkpoint precedes the replay source "
+                f"account head: {effect_event_id} < {source_account_head}"
+            )
+        elif version_relation == "newer":
+            status = OracleCommensurabilityStatus.SV_ORACLE_NEWER
+            reason = (
+                "selected manifestation checkpoint follows the replay source "
+                f"account head: {effect_event_id} > {source_account_head}"
+            )
+        else:
+            status = OracleCommensurabilityStatus.KEEPER_VERSION_SKEW
+            reason = (
+                "selected manifestation and replay source account identify "
+                "different unorderable checkpoints"
+            )
     elif "eff " in lowered and "> cutoff" in lowered:
         status = OracleCommensurabilityStatus.SV_ORACLE_NEWER
         reason = suspect
@@ -128,6 +252,34 @@ def classify_oracle_commensurability(
         reason=reason,
         checkpoint_proof=checkpoint_proof,
     )
+
+
+def _checkpoint_event_relation(
+    manifestation_event_id: str,
+    source_account_head: str,
+) -> str | None:
+    """Order two canonical Finland statute IDs when both are parseable.
+
+    The embedded keeper version is a checkpoint identity, not an execution
+    event.  This small comparison only classifies an evidence-plane mismatch;
+    it never changes amendment selection or replay state.
+    """
+
+    def key(value: str) -> tuple[int, int] | None:
+        year_text, separator, number_text = value.partition("/")
+        if not separator or not year_text.isdigit() or not number_text.isdigit():
+            return None
+        return int(year_text), int(number_text)
+
+    manifestation_key = key(manifestation_event_id)
+    source_key = key(source_account_head)
+    if manifestation_key is None or source_key is None:
+        return None
+    if manifestation_key < source_key:
+        return "older"
+    if manifestation_key > source_key:
+        return "newer"
+    return "same"
 
 
 def _parse_checkpoint_date(value: str) -> dt.date | None:
@@ -186,17 +338,46 @@ def build_oracle_checkpoint_proof(
         if not isinstance(row, dict):
             valid = False
             continue
-        statute_id = str(row.get("statute_id") or "").strip()
-        sequence = str(row.get("sequence") or "").strip()
+        raw_statute_id = row.get("statute_id")
+        raw_sequence = row.get("sequence")
+        raw_effective_date = row.get("effective_date")
+        raw_issue_date = row.get("issue_date")
+        raw_selection_basis = row.get("selection_basis")
+        if any(
+            type(value) is not str
+            for value in (
+                raw_statute_id,
+                raw_effective_date,
+                raw_issue_date,
+                raw_selection_basis,
+            )
+        ) or type(raw_sequence) is not int:
+            # A serialized selection account is allowed to contain empty
+            # optional date/basis strings, but never a value that needs
+            # ``str(...)`` coercion.  Coercion would turn an untyped row into a
+            # plausible checkpoint identity.
+            valid = False
+        statute_id = raw_statute_id.strip() if type(raw_statute_id) is str else ""
+        sequence = str(raw_sequence) if type(raw_sequence) is int else ""
         if not statute_id or not sequence:
             valid = False
         identities.append(
             {
                 "sequence": sequence,
                 "statute_id": statute_id,
-                "effective_date": str(row.get("effective_date") or ""),
-                "issue_date": str(row.get("issue_date") or ""),
-                "selection_basis": str(row.get("selection_basis") or ""),
+                "effective_date": (
+                    raw_effective_date.strip()
+                    if type(raw_effective_date) is str
+                    else ""
+                ),
+                "issue_date": (
+                    raw_issue_date.strip() if type(raw_issue_date) is str else ""
+                ),
+                "selection_basis": (
+                    raw_selection_basis.strip()
+                    if type(raw_selection_basis) is str
+                    else ""
+                ),
             }
         )
     statute_ids = [row["statute_id"] for row in identities]
@@ -211,10 +392,11 @@ def build_oracle_checkpoint_proof(
         sequence_values: list[int] = []
         for row in rows:
             raw_sequence = row.get("sequence") if isinstance(row, dict) else None
-            try:
-                sequence_values.append(int(str(raw_sequence or "")))
-            except (TypeError, ValueError):
+            if type(raw_sequence) is not int:
+                sequence_values.append(-1)
                 valid = False
+            else:
+                sequence_values.append(raw_sequence)
         if sequence_values != list(range(1, len(sequence_values) + 1)):
             valid = False
         if source_account_head != statute_ids[-1]:
@@ -360,6 +542,8 @@ def build_source_adjudication(
 
 __all__ = [
     "CHECKPOINT_PROOF_RULE_ID",
+    "OracleCheckpointAssessment",
+    "assess_oracle_checkpoint",
     "build_oracle_checkpoint_proof",
     "build_source_adjudication",
     "classify_oracle_commensurability",

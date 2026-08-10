@@ -2,6 +2,7 @@ from __future__ import annotations
 from typing_extensions import override
 
 import datetime as dt
+import fnmatch
 from typing import Any, cast
 
 import lxml.etree as etree
@@ -45,6 +46,12 @@ class _FakeCorpus:
         return self._archive.get(corpus.statute_url(statute_id))
 
 
+class _ExpressionCorpus(_FakeCorpus):
+    def read_oracle_expression(self, ref: Any, selector: Any = None) -> bytes:
+        self.expression_language = ref.language.value
+        return b"sv-oracle"
+
+
 class _FakeArchiveStore:
     def __init__(self, locator_map: dict[str, list[str]], blobs: dict[str, bytes]) -> None:
         self._locator_map = locator_map
@@ -61,6 +68,23 @@ class _FakeArchiveStore:
 
     def close(self) -> None:
         return None
+
+
+class _LanguageArchive:
+    """Minimal locator archive for language-isolated artifact selection."""
+
+    def __init__(self, blobs: dict[str, bytes]) -> None:
+        self._blobs = blobs
+
+    def get(self, locator: str) -> bytes | None:
+        return self._blobs.get(locator)
+
+    def locators(self, pattern: str = "%") -> list[str]:
+        return sorted(
+            locator
+            for locator in self._blobs
+            if fnmatch.fnmatch(locator, pattern.replace("%", "*"))
+        )
 
 
 def test_transparent_corpus_store_close_tolerates_archive_without_close() -> None:
@@ -1031,3 +1055,54 @@ def test_get_consolidated_oracle_inspection_includes_selector_mode() -> None:
     assert inspection.cutoff_date == dt.date(2024, 12, 19)
     assert inspection.oracle_version_amendment_id == "2019/112"
     assert inspection.selector_mode == "exact_embedded_version"
+
+
+def test_sv_oracle_context_adapts_expression_tag_to_swe_archive_code() -> None:
+    sid = "2015/147"
+    locator = "finlex://sd-cons/2015/147/swe@20150147/main.xml"
+    oracle_xml = b"""
+    <akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+      <meta>
+        <identification source="">
+          <FRBRWork>
+            <FRBRthis value="/akn/fi/act/statute-consolidated/2015/147/swe@20150147/!main"/>
+          </FRBRWork>
+          <FRBRManifestation>
+            <FRBRdate date="2015-02-12" name="dateConsolidated"/>
+          </FRBRManifestation>
+        </identification>
+      </meta>
+      <body><section><num>1</num><p>sv</p></section></body>
+    </akn>
+    """
+    fake = _FakeCorpus({}, {})
+    fake._archive = _LanguageArchive({locator: oracle_xml})
+
+    context = corpus.get_consolidated_oracle_context(
+        sid,
+        cast(Any, fake),
+        selector=ConsolidatedArtifactSelector.latest_cached_editorial(),
+        lang="sv",
+    )
+
+    assert context.language == "sv"
+    assert context.locator == locator
+    assert context.oracle_version_amendment_id == sid
+    assert context.version_tag == "20150147"
+    assert context.cutoff_date == dt.date(2015, 2, 12)
+    assert context.manifestation_digest
+
+
+def test_swe_oracle_fallback_adapts_archive_code_to_expression_tag() -> None:
+    fake = _ExpressionCorpus({}, {})
+
+    oracle = corpus._read_oracle_bytes_for_language(
+        "2015/147",
+        cast(Any, fake),
+        pit_version="",
+        selector=None,
+        lang="swe",
+    )
+
+    assert oracle == b"sv-oracle"
+    assert fake.expression_language == "sv"

@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import cast
 
 import pytest
 
@@ -38,7 +37,7 @@ from lawvm.eu.eu_ordering import order_eu_ops
 from lawvm.eu.fmx4_amendment_grammar import LoweringResult, lower_amending_act
 from lawvm.eu.pipeline import apply_eu_ops_conserved
 
-_ANNEX_KIND = cast(IRNodeKind, "annex")  # grafter vocabulary (see grafter.py)
+_ANNEX_KIND = IRNodeKind.ANNEX
 
 FIXTURES = Path(__file__).parent / "eu" / "fixtures"
 BASE_CELEX = "32016R0044"

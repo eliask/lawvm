@@ -32,14 +32,17 @@ from lawvm.core.ir import (
     IRNode,
     IRStatute,
     LegalAddress,
+    ProvisionTimeline,
     OperationSource,
     ProvisionVersion,
 )
+from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.stage_result import StageResult
 from lawvm.core.timeline import (
     compile_timelines,
     materialize_pit,
+    materialize_pit_ex,
     materialize_pit_staged,
 )
 from lawvm.core.timeline_results import (
@@ -50,6 +53,7 @@ from lawvm.core.timeline_results import (
 from lawvm.core.timeline_materialization import (
     MaterializationSelectionState,
     collect_tombstones,
+    project_materialization_selection_states,
 )
 from lawvm.tools.certificate_bundle import (
     STAGE_TIMELINE_MATERIALIZATION,
@@ -340,6 +344,87 @@ def test_ambiguous_addresses_are_nonblocking_typed_residue() -> None:
     assert not staged.has_blocking_residual
     typed = [r for r in staged.residuals if r.kind == "typed_residual"]
     assert typed and typed[0].reason == "ambiguous_address"
+
+
+def test_lineage_branch_is_withheld_as_typed_materialization_residual() -> None:
+    address = LegalAddress(path=(("section", "5"), ("subsection", "1")))
+    version = ProvisionVersion(
+        effective="2020-01-01",
+        content=IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="branch"),
+    )
+    events = (
+        MigrationEvent(
+            event_id="mig:test:5-to-5a",
+            kind="renumber",
+            from_address=address,
+            to_address=LegalAddress(path=(("section", "5a"), ("subsection", "1"))),
+            effective="2021-01-01",
+        ),
+        MigrationEvent(
+            event_id="mig:test:5-to-5b",
+            kind="renumber",
+            from_address=address,
+            to_address=LegalAddress(path=(("section", "5b"), ("subsection", "1"))),
+            effective="2021-01-01",
+        ),
+    )
+    issues = []
+    active, active_versions, ambiguous = project_materialization_selection_states(
+        (
+            MaterializationSelectionState(
+                address=address,
+                materialization_status="selected",
+                version=version,
+            ),
+        ),
+        events,
+        as_of="2022-01-01",
+        timeline_issue_sink=issues,
+    )
+
+    assert active[address] is None
+    assert address not in active_versions
+    assert ambiguous == (address,)
+    assert len(issues) == 1
+    assert issues[0].kind == "ambiguous_migration_branch"
+    assert "LINEAGE.BRANCH_AMBIGUITY" in issues[0].message
+
+
+def test_materialize_pit_ex_surfaces_lineage_branch_without_abort() -> None:
+    address = LegalAddress(path=(("section", "5"), ("subsection", "1")))
+    version = ProvisionVersion(
+        effective="2020-01-01",
+        content=IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="branch"),
+    )
+    events = (
+        MigrationEvent(
+            event_id="mig:test:5-to-5a",
+            kind="renumber",
+            from_address=address,
+            to_address=LegalAddress(path=(("section", "5a"), ("subsection", "1"))),
+            effective="2021-01-01",
+        ),
+        MigrationEvent(
+            event_id="mig:test:5-to-5b",
+            kind="renumber",
+            from_address=address,
+            to_address=LegalAddress(path=(("section", "5b"), ("subsection", "1"))),
+            effective="2021-01-01",
+        ),
+    )
+    result = materialize_pit_ex(
+        {
+            address: ProvisionTimeline(address=address, versions=(version,)),
+        },
+        "2022-01-01",
+        migration_events=events,
+    )
+
+    assert result.materialization_status == "degraded_timeline_issues"
+    assert address in result.ambiguous_addresses
+    assert [issue.kind for issue in result.issues] == [
+        "ambiguous_migration_branch"
+    ]
 
 
 # ---------------------------------------------------------------------------

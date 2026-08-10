@@ -1213,6 +1213,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # observations lane (its STAGED strict twin APPLY.RECEIPT_TOTALITY_REQUIRED
         # registered but unrouted). Synthetic-profile mechanism coverage.
         "test_receipt_totality.py",
+        "test_write_receipt_hash_contract.py",
         # XP-06 cross-jurisdiction invariant-parity audit: the read-mostly
         # analysis that builds the invariant x frontend parity matrix from the
         # real ApplyProfile registrations (AST-scanned) + the FI reference upper
@@ -1530,7 +1531,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_certificate_stage_roots.py",
         "test_fi_export_sql.py",
         "test_fi_export_transition_graph.py",
-        "test_export_fi_viewer_corpus.py",
+        "test_export_viewer_corpus.py",
+        "test_parallel_lint.py",
         "test_statute_family.py",
         "test_export_regime_history.py",
         "test_regime_history.py",
@@ -1895,6 +1897,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/audit_fi_document_invariants.py": ("core_compile_projection",),
     # The viewer manifest is a re-derivable projection surface, not legal state.
     "viewer/statute-timeline-manifest.json": ("api", "core_compile_projection"),
+    "viewer/statute-timeline-sample-work-list.json": ("api",),
+    "viewer/statute-timeline-family-segment-work-list.json": ("api",),
+    "viewer/statute-timeline-fi-sample-and-family-work-list.json": ("api",),
     # The statute timeline viewer consumes the read-only export catalog and
     # transition-graph projection; keep its JS/i18n/CSS/docs/smoke lane on the
     # same bounded API shard so a viewer change cannot bypass its contract.
@@ -2182,7 +2187,8 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/_parallel_corpus.py",
         "src/lawvm/tools/_worker_pool.py",
         "src/lawvm/tools/corpus_sweep.py",
-        "src/lawvm/tools/export_fi_viewer_corpus.py",
+        "src/lawvm/tools/export_viewer_corpus.py",
+        "src/lawvm/tools/parallel_lint.py",
         "src/lawvm/tools/export_statute_family.py",
         "src/lawvm/tools/export_regime_history.py",
         "src/lawvm/tools/rebuild_indexes.py",

@@ -8,18 +8,30 @@ from lawvm.finland.fi_fi_attribution import (
     FiFiCause,
     FiFiCorpusLedger,
     FiFiEvidenceReason,
+    FiFiFirstTransitionWitness,
+    FiFiIdempotentRepeatProof,
     FiFiOperationOccurrence,
+    FiFiParameterSourceProof,
     FiFiReplayEvidence,
     FiFiShardManifest,
     FI_EVENT_CTSF_EQUALITY_RULE_ID,
     FI_EXACT_TEXT_PATCH_RULE_ID,
+    FI_FIRST_DIVERGENT_TRANSITION_RULE_ID,
+    FI_IDEMPOTENT_REPEAT_RULE_ID,
+    FI_PARAMETER_SOURCE_JOIN_RULE_ID,
+    FI_RECEIPT_SOURCE_ANCHOR_JOIN_RULE_ID,
     FI_REPEAL_TOMBSTONE_RULE_ID,
     FI_SOURCE_FURNITURE_RULE_ID,
     FiFiTableProjectionWitness,
     FiFiStateCoordinate,
     FiFiStatuteRow,
+    FiFiStatuteResidual,
     FiFiStatuteStatus,
     FI_SOURCE_FOOTING_GAP_RULE_ID,
+    FI_TEXT_PATCH_MATCH_RULE_ID,
+    FI_TABLE_SELECTOR_RULE_ID,
+    FiFiTextPatchMatchProof,
+    FiFiTableSelectorProof,
     attribute_fi_fi_comparisons,
     build_fi_fi_replay_evidence,
     build_fi_fi_ledger,
@@ -27,13 +39,13 @@ from lawvm.finland.fi_fi_attribution import (
     merge_fi_fi_ledgers,
     partition_fi_fi_statute_ids,
 )
-from lawvm.core.ir import LegalAddress, LegalOperation
-from lawvm.core.provenance import OperationSource
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.timeline_results import TombstoneRecord
 from lawvm.core.ir import TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import TextPatchKindEnum
 from lawvm.core.table_model import RowKey, TableBody, TableCell, TableRow
-from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.fi_fi_dossiers import build_first_divergence_dossiers
 from lawvm.finland.fi_fi_closure import evaluate_fi_fi_closure
@@ -164,6 +176,77 @@ def test_event_join_records_unique_typed_operation_receipt_without_promoting_bug
     assert events[0].cause is FiFiCause.SOURCE_FOOTING_GAP
 
 
+def test_receipt_source_anchor_join_recovers_normalized_operation_identity() -> None:
+    target = LegalAddress(path=(("section", "2"),))
+    anchor = SourceAnchor(
+        source_artifact_id="2006/395",
+        byte_offset=10,
+        byte_len=4,
+        quote_hash="sha256:" + "1" * 64,
+    )
+    operation = LegalOperation(
+        op_id="landed_exact_timeline_op_0",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=target,
+        source=OperationSource(statute_id="2006/395", source_anchor=anchor),
+    )
+    receipt = WriteReceipt(
+        op_id="op_0",
+        helper="synthetic",
+        action="replace",
+        bound_target_path=target.path,
+        landed_primary_path=target.path,
+        source_anchor=anchor,
+    )
+
+    evidence = build_fi_fi_replay_evidence((operation,), (receipt,))
+
+    occurrence = evidence.operation_occurrences[0]
+    assert occurrence.terminal_status == "applied"
+    assert occurrence.receipt_rule_ids == (FI_RECEIPT_SOURCE_ANCHOR_JOIN_RULE_ID,)
+    assert occurrence.source_anchor_present is True
+
+
+def test_receipt_source_anchor_join_refuses_repeated_target_candidates() -> None:
+    target = LegalAddress(path=(("section", "2"),))
+    anchor = SourceAnchor(
+        source_artifact_id="2006/395",
+        byte_offset=10,
+        byte_len=4,
+        quote_hash="sha256:" + "2" * 64,
+    )
+    operations = tuple(
+        LegalOperation(
+            op_id=f"landed_exact_timeline_op_{index}",
+            sequence=index,
+            action=StructuralAction.REPLACE,
+            target=target,
+            source=OperationSource(statute_id="2006/395", source_anchor=anchor),
+        )
+        for index in (0, 1)
+    )
+    receipt = WriteReceipt(
+        op_id="op_0",
+        helper="synthetic",
+        action="replace",
+        bound_target_path=target.path,
+        landed_primary_path=target.path,
+        source_anchor=anchor,
+    )
+
+    evidence = build_fi_fi_replay_evidence(operations, (receipt,))
+
+    assert all(
+        occurrence.terminal_status == "compiled_unlanded"
+        for occurrence in evidence.operation_occurrences
+    )
+    assert all(
+        FI_RECEIPT_SOURCE_ANCHOR_JOIN_RULE_ID not in occurrence.receipt_rule_ids
+        for occurrence in evidence.operation_occurrences
+    )
+
+
 def test_d5_repeal_witness_requires_receipt_tombstone_and_repeat_proof() -> None:
     target = LegalAddress(path=(("section", "3"), ("subsection", "2")))
     operation = LegalOperation(
@@ -220,6 +303,233 @@ def test_d5_repeal_witness_requires_receipt_tombstone_and_repeat_proof() -> None
     assert witness.mutation_footprint_status == "proved"
     assert "idempotent_repeat" in witness.missing_proofs
     assert events[0].safe_default == "preserve_residual_without_replay_mutation"
+
+
+def test_d5_idempotent_repeat_proof_closes_repeat_join_only() -> None:
+    target = LegalAddress(path=(("section", "3"), ("subsection", "2")))
+    operation = LegalOperation(
+        op_id="repeal-op-repeat",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=target,
+        source=OperationSource(statute_id="1985/694"),
+    )
+    receipt = WriteReceipt(
+        op_id="repeal-op-repeat",
+        helper="synthetic-repeal",
+        action="repeal",
+        bound_target_path=target.path,
+        landed_primary_path=target.path,
+        replaced_paths=(target.path,),
+        pre_hashes={"section:3/subsection:2": "before"},
+        post_hashes={"section:3/subsection:2": "after"},
+    )
+    tombstone = TombstoneRecord(
+        address=target,
+        kind="subsection",
+        label="2",
+        source_statute="1985/694",
+    )
+    evidence = build_fi_fi_replay_evidence(
+        (operation,),
+        (receipt,),
+        tombstones=(tombstone,),
+    )
+    occurrence = evidence.operation_occurrences[0]
+    repeat = FiFiIdempotentRepeatProof(
+        rule_id=FI_IDEMPOTENT_REPEAT_RULE_ID,
+        operation_occurrence_id=occurrence.operation_occurrence_id,
+        target_path=target.path,
+        before_state_root="state:same",
+        after_state_root="state:same",
+        repeat_operation_id="repeal-op-repeat-2",
+        noop_code="FI.REPEAL.TARGET_ABSENT_IDEMPOTENT",
+    )
+    evidence = replace(evidence, idempotent_repeat_proofs=(repeat,))
+    comparison = _comparison(_section("old"), _section("new"), key="section:3")
+    event = SemanticDiffEvent(
+        kind="editorial_repeal_notice",
+        semantic_path=("section:3", "subsection:2"),
+        match_basis="exact_label",
+        unit_kind="subsection",
+        unit_label="2",
+        left_text="",
+        right_text="2 momentti on kumottu.",
+    )
+    _, events = attribute_fi_fi_comparisons(
+        "1975/701",
+        {"section:3": replace(comparison, events=(event,))},
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+        replay_evidence=evidence,
+    )
+    witness = events[0].repeal_witness
+    assert witness is not None
+    assert witness.repeat_status == "proved"
+    assert "idempotent_repeat" not in witness.missing_proofs
+    assert events[0].idempotent_repeat_proof == repeat
+
+
+def test_d6_exact_match_proof_closes_cardinality_residual() -> None:
+    target = LegalAddress(path=(("section", "1"),))
+    operation = LegalOperation(
+        op_id="patch-op-proof",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=target,
+        source=OperationSource(
+            statute_id="2006/395",
+            source_anchor=None,
+            expected_apply_count=1,
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="vanha"),
+            replacement="uusi",
+        ),
+    )
+    receipt = WriteReceipt(
+        op_id="patch-op-proof",
+        helper="synthetic-patch",
+        action="text_patch",
+        bound_target_path=target.path,
+        landed_primary_path=target.path,
+        replaced_paths=(target.path,),
+        pre_hashes={"section:1": "before"},
+        post_hashes={"section:1": "after"},
+    )
+    evidence = build_fi_fi_replay_evidence((operation,), (receipt,))
+    occurrence = evidence.operation_occurrences[0]
+    proof = FiFiTextPatchMatchProof(
+        rule_id=FI_TEXT_PATCH_MATCH_RULE_ID,
+        operation_occurrence_id=occurrence.operation_occurrence_id,
+        match_count=1,
+        expected_match_count=1,
+        matched_paths=(target.path,),
+        preimage_hashes=(("section:1", "before"),),
+        postimage_hashes=(("section:1", "after"),),
+        source_anchor_present=False,
+    )
+    evidence = replace(evidence, text_patch_match_proofs=(proof,))
+    _, events = attribute_fi_fi_comparisons(
+        "2006/395",
+        {"section:1": _comparison(_section("vanha"), _section("uusi"), key="section:1")},
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+        replay_evidence=evidence,
+    )
+    witness = events[0].text_patch_witness
+    assert witness is not None
+    assert witness.exact_match_status == "proved"
+    assert "exact_match_count" not in witness.missing_proofs
+    assert events[0].text_patch_match_proof == proof
+
+
+def test_d7_parameter_source_proof_is_required_for_parameter_owner() -> None:
+    target = LegalAddress(path=(("section", "1"),))
+    operation = LegalOperation(
+        op_id="parameter-op-proof",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        source=OperationSource(statute_id="2006/395"),
+    )
+    receipt = WriteReceipt(
+        op_id="parameter-op-proof",
+        helper="synthetic",
+        action="replace",
+        bound_target_path=target.path,
+        landed_primary_path=target.path,
+    )
+    evidence = build_fi_fi_replay_evidence((operation,), (receipt,))
+    occurrence = evidence.operation_occurrences[0]
+    proof = FiFiParameterSourceProof(
+        rule_id=FI_PARAMETER_SOURCE_JOIN_RULE_ID,
+        operation_occurrence_id=occurrence.operation_occurrence_id,
+        source_statute="2006/395",
+        source_manifestation_id="sha256:parameter-source",
+        parameter_kind="quantity",
+        source_anchor_present=True,
+        source_clause_digest="sha256:parameter-clause",
+    )
+    evidence = replace(evidence, parameter_source_proofs=(proof,))
+    _, events = attribute_fi_fi_comparisons(
+        "2006/395",
+        {"section:1": _comparison(_section("2 500 000"), _section("2 700 000"), key="section:1")},
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+        replay_evidence=evidence,
+    )
+    witness = events[0].parameter_witness
+    assert witness is not None
+    assert witness.typed_parameter_operation is True
+    assert witness.source_manifestation_id == "sha256:parameter-source"
+    assert "parameter_source_join" not in witness.missing_proofs
+    assert "typed_parameter_operation" not in witness.missing_proofs
+    assert events[0].parameter_source_proof == proof
+
+
+def test_first_transition_proof_requires_equal_pre_and_divergent_post_state() -> None:
+    target = LegalAddress(path=(("chapter", "1"), ("section", "1")))
+    operation = LegalOperation(
+        op_id="first-op",
+        sequence=2,
+        action=StructuralAction.REPLACE,
+        target=target,
+        source=OperationSource(statute_id="2006/395"),
+    )
+    receipt = WriteReceipt(
+        op_id="first-op",
+        helper="synthetic",
+        action="replace",
+        bound_target_path=target.path,
+        landed_primary_path=target.path,
+    )
+    evidence = build_fi_fi_replay_evidence((operation,), (receipt,))
+    _, initial_events = attribute_fi_fi_comparisons(
+        "2006/395",
+        {
+            "chapter:1/section:1": _comparison(
+                _section("old"), _section("new"), key="chapter:1/section:1"
+            )
+        },
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+        replay_evidence=evidence,
+    )
+    occurrence = evidence.operation_occurrences[0]
+    proof = FiFiFirstTransitionWitness(
+        rule_id=FI_FIRST_DIVERGENT_TRANSITION_RULE_ID,
+        transition_id="transition:first-op",
+        source_statute="2006/395",
+        sequence=occurrence.sequence,
+        operation_occurrence_id=occurrence.operation_occurrence_id,
+        event_ids=(initial_events[0].event_id,),
+        replay_before_state_root="state:before",
+        oracle_before_state_root="state:before",
+        replay_after_state_root="state:replay-after",
+        oracle_after_state_root="state:oracle-after",
+    )
+    evidence = replace(evidence, first_transition_witnesses=(proof,))
+    _, events = attribute_fi_fi_comparisons(
+        "2006/395",
+        {
+            "chapter:1/section:1": _comparison(
+                _section("old"), _section("new"), key="chapter:1/section:1"
+            )
+        },
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+        replay_evidence=evidence,
+    )
+    assert events[0].first_divergent_transition_id == "transition:first-op"
+    assert "first_divergent_transition" not in events[0].missing_proofs
+    assert events[0].first_transition_witness == proof
 
 
 def test_d6_text_patch_witness_keeps_exact_match_unproved_without_source_anchor() -> None:
@@ -596,6 +906,181 @@ def test_exact_table_to_flat_list_is_evidence_only_representation() -> None:
         event.safe_default == "preserve_residual_without_replay_mutation"
         for event in projected
     )
+
+
+def test_table_selector_proof_closes_only_selector_residual() -> None:
+    left, right = _table_fixture(counterpart_suffix=" (changed)")
+    initial_statute, _events = attribute_fi_fi_comparisons(
+        "synthetic/table-selector",
+        {"section:2": _comparison(left, right, key="section:2")},
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+    )
+    witness = initial_statute.table_projection_witnesses[0]
+    assert witness.coverage == "content_mismatch"
+    selector_proof = FiFiTableSelectorProof(
+        rule_id=FI_TABLE_SELECTOR_RULE_ID,
+        table_witness_id=witness.witness_id,
+        selector_kind="row",
+        selector_keys=witness.row_selector_keys,
+        source_manifestation_id="sha256:table-source",
+        source_anchor_present=True,
+    )
+    evidence = FiFiReplayEvidence(table_selector_proofs=(selector_proof,))
+    statute, events = attribute_fi_fi_comparisons(
+        "synthetic/table-selector",
+        {"section:2": _comparison(left, right, key="section:2")},
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+        replay_evidence=evidence,
+    )
+    attached = statute.table_projection_witnesses[0]
+    assert attached.selector_proof_ids == (selector_proof.proof_id,)
+    assert "typed_table_selector" not in attached.missing_proofs
+    assert "table_row_or_cell_match" in attached.missing_proofs
+    assert any(attached.witness_id in event.table_projection_witness_ids for event in events)
+
+
+def _typed_table_replay_evidence(*, source_anchor: bool = True, duplicate: bool = False) -> FiFiReplayEvidence:
+    target = LegalAddress(path=(("section", "2"), ("subsection", "1")))
+    anchor = (
+        SourceAnchor(
+            source_artifact_id="synthetic-table-source",
+            byte_offset=0,
+            byte_len=1,
+            quote_hash="sha256:" + "0" * 64,
+        )
+        if source_anchor
+        else None
+    )
+    operations = tuple(
+        LegalOperation(
+            op_id=f"table-op-{index}",
+            sequence=index,
+            action=StructuralAction.REPLACE,
+            target=target,
+            payload=IRNode(kind=IRNodeKind.TABLE),
+            source=OperationSource(statute_id="2006/395", source_anchor=anchor),
+        )
+        for index in ((1, 2) if duplicate else (1,))
+    )
+    receipts = tuple(
+        WriteReceipt(
+            op_id=operation.op_id,
+            helper="synthetic-table",
+            action="replace",
+            bound_target_path=target.path,
+            landed_primary_path=target.path,
+        )
+        for operation in operations
+    )
+    evidence = build_fi_fi_replay_evidence(operations, receipts)
+    return replace(
+        evidence,
+        operation_occurrences=tuple(
+            replace(
+                occurrence,
+                source_manifestation_id="sha256:table-source",
+            )
+            for occurrence in evidence.operation_occurrences
+        ),
+    )
+
+
+def test_landed_receipt_anchor_promotes_source_footing_without_operation_copy() -> None:
+    target = LegalAddress(path=(("section", "2"),))
+    operation = LegalOperation(
+        op_id="receipt-anchor-op",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=target,
+        source=OperationSource(statute_id="2006/395"),
+    )
+    receipt = WriteReceipt(
+        op_id=operation.op_id,
+        helper="synthetic-anchor",
+        action="replace",
+        bound_target_path=target.path,
+        landed_primary_path=target.path,
+        source_anchor=SourceAnchor(
+            source_artifact_id="synthetic-receipt-source",
+            byte_offset=0,
+            byte_len=1,
+            quote_hash="sha256:" + "0" * 64,
+        ),
+    )
+
+    evidence = build_fi_fi_replay_evidence((operation,), (receipt,))
+
+    assert evidence.operation_occurrences[0].source_anchor_present is True
+
+
+def test_typed_table_payload_produces_d8_selector_proof_on_unique_applied_join() -> None:
+    left, right = _table_fixture(counterpart_suffix=" (changed)")
+    evidence = _typed_table_replay_evidence()
+    assert evidence.operation_occurrences[0].typed_table_payload is True
+
+    statute, _events = attribute_fi_fi_comparisons(
+        "synthetic/table-typed-payload",
+        {"section:2": _comparison(left, right, key="section:2")},
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+        replay_evidence=evidence,
+    )
+
+    witness = next(
+        item for item in statute.table_projection_witnesses if item.table_side == "replay"
+    )
+    assert witness.selector_proof_ids
+    assert "typed_table_selector" not in witness.missing_proofs
+    assert "table_row_or_cell_match" in witness.missing_proofs
+
+
+def test_typed_table_payload_produces_d8_row_cell_match_proof_for_exact_rows() -> None:
+    left, right = _table_fixture()
+    evidence = _typed_table_replay_evidence()
+
+    statute, _events = attribute_fi_fi_comparisons(
+        "synthetic/table-typed-row-match",
+        {"section:2": _comparison(left, right, key="section:2")},
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+        replay_evidence=evidence,
+    )
+
+    witness = next(
+        item for item in statute.table_projection_witnesses if item.table_side == "replay"
+    )
+    assert witness.coverage == "exact_sequence"
+    assert witness.row_cell_proof_ids
+    assert witness.missing_proofs == ()
+
+
+def test_typed_table_selector_join_stays_unproved_without_anchor_or_unique_operation() -> None:
+    left, right = _table_fixture(counterpart_suffix=" (changed)")
+    for evidence in (
+        _typed_table_replay_evidence(source_anchor=False),
+        _typed_table_replay_evidence(duplicate=True),
+    ):
+        statute, _events = attribute_fi_fi_comparisons(
+            "synthetic/table-typed-payload-negative",
+            {"section:2": _comparison(left, right, key="section:2")},
+            coordinate=FiFiStateCoordinate(
+                mode="official_consolidation", selector_mode="bench_comparable"
+            ),
+            replay_evidence=evidence,
+        )
+        witness = next(
+            item
+            for item in statute.table_projection_witnesses
+            if item.table_side == "replay"
+        )
+        assert witness.selector_proof_ids == ()
+        assert "typed_table_selector" in witness.missing_proofs
 
 
 def test_table_projection_can_include_anchor_subsection_and_following_rows() -> None:
@@ -1058,6 +1543,60 @@ def test_ledger_requires_total_statute_and_event_accounting() -> None:
     )
     with pytest.raises(ValueError, match="statute conservation"):
         bad.validate()
+
+
+def test_statute_selection_blocker_is_typed_residual_not_generic_error() -> None:
+    coordinate = FiFiStateCoordinate(
+        mode="official_consolidation", selector_mode="bench_comparable"
+    )
+    residual = FiFiStatuteResidual(
+        rule_id="fi_cross_act_commencement_target_unqualified",
+        family="temporal_recovery",
+        phase="acquisition",
+        source_statute="2000/588",
+        reason="affected provision is not source-qualified",
+        source_snippet="muuttanut ... päätöksen (238/1998) ...",
+    )
+    row = FiFiStatuteRow(
+        statute_id="1998/238",
+        status=FiFiStatuteStatus.DIVERGENCE,
+        section_count=0,
+        event_count=0,
+        coordinate=coordinate,
+        residuals=(residual,),
+    )
+    ledger = FiFiCorpusLedger(
+        statute_rows=(row,),
+        event_rows=(),
+        expected_statute_ids=("1998/238",),
+    )
+    report = evaluate_fi_fi_closure(ledger)
+    assert not report.passed
+    assert [blocker.code for blocker in report.blockers] == [
+        "STATUTE_RESIDUAL_BLOCKER"
+    ]
+    record = row.to_dict()
+    assert record["error_code"] == ""
+    assert record["residuals"][0]["replay_authorized"] is False
+
+
+def test_operation_occurrence_preserves_explicit_root_footprint() -> None:
+    occurrence = FiFiOperationOccurrence(
+        operation_occurrence_id="occ-root",
+        operation_id="op-root",
+        source_statute="2020/1256",
+        sequence=1,
+        action="renumber",
+        target_paths=((
+            ("part", "2"),
+            ("chapter", "1"),
+        ),),
+        terminal_status="applied",
+        replaced_paths=((),),
+    )
+    assert occurrence.to_dict()["root_footprint_rule_id"] == (
+        "fi.fi.operation_occurrence.root_footprint.v1"
+    )
 
 
 def test_default_ids_are_the_fi_fi_bench_and_not_sv() -> None:

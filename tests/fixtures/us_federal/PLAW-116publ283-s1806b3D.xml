@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dA/tXVIII/stA/s1806">
+      <num value="1806">SEC. 1806. </num>
+      <heading>DEFINITIONS.</heading>
+      <subsection identifier="/us/pl/116/283/dA/tXVIII/stA/s1806/b">
+        <num value="b">(b) </num>
+        <heading>Conforming Amendments.—</heading>
+        <paragraph identifier="/us/pl/116/283/dA/tXVIII/stA/s1806/b/3">
+          <num value="3">(3) </num>
+          <chapeau>
+            Paragraph (2) of <ref href="/us/usc/t10/s2302">section 2302 of title 10, United States Code</ref>
+            is transferred and amended—
+          </chapeau>
+          <subparagraph identifier="/us/pl/116/283/dA/tXVIII/stA/s1806/b/3/D">
+            <num value="D">(D) </num>
+            <content>by <amendingAction type="redesignate">redesignating</amendingAction>
+              clauses (i) and (ii) of paragraph (3), as so redesignated, as
+              subparagraphs (A) and (B), respectively.
+            </content>
+          </subparagraph>
+        </paragraph>
+      </subsection>
+    </section>
+  </main>
+</pLaw>

@@ -12,7 +12,7 @@ import datetime as dt
 import hashlib
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, Optional
 
 import lxml.etree as etree
@@ -32,7 +32,6 @@ from lawvm.finland.body_coverage import BodyCoveragePayloadRef, extract_body_cov
 from lawvm.finland.body_pairing import (
     ObservedBodyUnit,
     _body_with_orphan_subsections_attached,
-    _part_label_from_cross_heading,
     build_observed_body_inventory,
 )
 from lawvm.finland.effective_date_authority import (
@@ -71,6 +70,12 @@ from lawvm.finland.swedish_source_reference import (
     SwedishSourceReference,
     SwedishSourceReferenceParse,
     parse_swedish_source_references,
+)
+from lawvm.finland.structural_source import finlex_part_label_from_cross_heading
+
+
+FI_PAYLOAD_BINDING_CONTAINER_CONTEXT_RULE_ID = (
+    "fi.payload_binding.container_context.v1"
 )
 
 if TYPE_CHECKING:
@@ -158,6 +163,33 @@ class _PayloadBindingCandidate:
     source_unit: ObservedBodyUnit
     payload_ir: IRNode | None
     cross_heading_ir: IRNode | None
+
+
+@dataclass(frozen=True, slots=True)
+class _FIEffectTargetProof:
+    """Typed proof that the FI ClauseAST owns one payload lookup target."""
+
+    status: Literal["exact", "scope_reconciled", "missing"]
+    matched_targets: tuple[LegalAddress, ...] = ()
+    body_scope_reconciled: bool = False
+
+    @property
+    def proved(self) -> bool:
+        return self.status != "missing"
+
+    @property
+    def proof_refs(self) -> tuple[str, ...]:
+        if self.status == "exact":
+            return ("fi_clause_ast_target",)
+        if self.status == "scope_reconciled":
+            refs = [
+                "fi_clause_ast_target",
+                "fi_clause_ast_target_scope_reconciled",
+            ]
+            if self.body_scope_reconciled:
+                refs.append("fi_operation_body_target_scope_reconciled")
+            return tuple(refs)
+        return ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -668,7 +700,7 @@ def _source_payload_ir_index(muutos_tree: etree._Element) -> SourcePayloadIrInde
         for child in parent:
             kind = _xml_localname(child)
             if kind == "crossHeading":
-                part_label = _part_label_from_cross_heading(child)
+                part_label = finlex_part_label_from_cross_heading(child)
                 if part_label:
                     append_payload(
                         "part",
@@ -781,6 +813,10 @@ class AmendmentSourceModel:
     # indexes and compiler projections read this separate body tree.
     payload_tree: etree._Element | None = None
     payload_source_bytes: bytes | None = None
+    # The payload language is explicit evidence at the paired-expression
+    # seam.  It is not inferred from a lane name and is never used to alter
+    # Finnish effect semantics.
+    payload_language: LanguageTag | None = None
     payload_source_digest: DigestWitness | None = None
     payload_pre_correction_digest: DigestWitness | None = None
     _expression_row_anchor_alias_cache: dict[
@@ -809,7 +845,16 @@ class AmendmentSourceModel:
             self.payload_source_digest = content_digest_witness(
                 self.payload_source_bytes
             )
+        if self.payload_tree is not None and self.payload_language is None:
+            raise ValueError("payload_tree requires an explicit payload_language")
+        if self.payload_tree is None and self.payload_language is not None:
+            raise ValueError("payload_language requires a payload_tree")
     _observed_body_inventory: tuple[ObservedBodyUnit, ...] | None = field(
+        default=None,
+        init=False,
+        repr=False,
+    )
+    _operation_body_inventory: tuple[ObservedBodyUnit, ...] | None = field(
         default=None,
         init=False,
         repr=False,
@@ -932,6 +977,7 @@ class AmendmentSourceModel:
         metadata_seed: SourceMetadataSeed | None = None,
         payload_tree: etree._Element | None = None,
         payload_source_bytes: bytes | None = None,
+        payload_language: LanguageTag | None = None,
         payload_pre_correction_bytes: bytes | None = None,
     ) -> "AmendmentSourceModel":
         """Build a source model and bind intrinsic content digests.
@@ -966,6 +1012,7 @@ class AmendmentSourceModel:
             metadata_seed=metadata_seed,
             payload_tree=payload_tree,
             payload_source_bytes=payload_source_bytes,
+            payload_language=payload_language,
             payload_pre_correction_digest=payload_pre_correction_digest,
         )
 
@@ -975,11 +1022,13 @@ class AmendmentSourceModel:
         return self.payload_tree if self.payload_tree is not None else self.muutos_tree
 
     def compiler_tree(self) -> etree._Element:
-        """Return the read-only FI-johto/SV-body compiler projection.
+        """Return the read-only FI-johto/payload compatibility projection.
 
         The operation tree remains the source/metadata witness.  Only the body
-        subtree is projected from ``payload_tree``; all downstream compilation
-        still runs through the existing Finland structural code.
+        subtree is projected from ``payload_tree``.  This adapter exists for
+        legacy/debug callers that explicitly need one XML view; production
+        operation compilation must use ``muutos_tree`` plus the typed payload
+        lookup methods, and therefore must not call this method.
         """
         if self.payload_tree is None:
             return self.muutos_tree
@@ -987,7 +1036,22 @@ class AmendmentSourceModel:
 
         # The lane's structural projection is intentionally pure and returns a
         # fresh tree, so callers cannot mutate either parsed source witness.
-        lane = FinlandExpressionLane.fi_johtolause_sv_body()
+        from lawvm.finland.language import FinlandExpressionLanguage
+
+        try:
+            payload_language = FinlandExpressionLanguage(
+                self.payload_language.value
+                if self.payload_language is not None
+                else ""
+            )
+        except ValueError as exc:
+            raise ValueError(
+                "FI payload compiler projection requires a registered Finlex "
+                f"payload language, got {self.payload_language!r}"
+            ) from exc
+        lane = FinlandExpressionLane.fi_johtolause_payload_body(
+            payload_language=payload_language,
+        )
         operation_bytes = self.source_xml_bytes()
         payload_bytes = (
             self.payload_source_bytes
@@ -1347,7 +1411,7 @@ class AmendmentSourceModel:
         """Build the explicit FI legal target used by a payload lookup.
 
         This is only a typed coordinate adapter.  It does not resolve a live
-        node and it never becomes the Swedish source selector.
+        node and it never becomes the payload source selector.
         """
 
         path: list[tuple[str, str]] = []
@@ -1436,7 +1500,7 @@ class AmendmentSourceModel:
 
         Payload inventory is indexed by a concrete body container (part,
         chapter, or section).  Descendant targets remain evidence on the FI
-        effect, but they must not be flattened into a guessed Swedish child
+        effect, but they must not be flattened into a guessed payload child
         address at this seam.
         """
 
@@ -1456,6 +1520,158 @@ class AmendmentSourceModel:
         """Expose parser-owned FI effect targets as typed source evidence."""
 
         return self._fi_effect_targets()
+
+    def _operation_body_units(self) -> tuple[ObservedBodyUnit, ...]:
+        """Return the operation-language body inventory, not the payload body.
+
+        In a paired expression the payload inventory is Swedish (or another
+        parallel language), while the FI body remains the structural source for
+        scope recovery.  Keeping this index separate prevents a raw ClauseAST
+        range scope from surviving after the canonical FI compiler has proved a
+        different body container.
+        """
+
+        if self._operation_body_inventory is None:
+            self._operation_body_inventory = tuple(
+                build_observed_body_inventory(self.muutos_tree)
+            )
+        return self._operation_body_inventory
+
+    @staticmethod
+    def _body_target_leaf(address: LegalAddress) -> tuple[str, str] | None:
+        """Return the innermost part/chapter/section leaf of an address."""
+
+        for kind, label in reversed(address.path):
+            if kind in {"part", "chapter", "section"}:
+                return kind, label
+        return None
+
+    @staticmethod
+    def _observed_body_unit_address(unit: ObservedBodyUnit) -> LegalAddress:
+        """Build one canonical address from an operation-body inventory unit."""
+
+        path: list[tuple[str, str]] = []
+        if unit.part_label:
+            path.append(("part", _norm_num_token(unit.part_label)))
+        if unit.chapter_label:
+            path.append(
+                (
+                    "chapter",
+                    canonical_structural_label(
+                        "chapter", _norm_num_token(unit.chapter_label)
+                    ),
+                )
+            )
+        path.append((unit.kind, _norm_num_token(unit.label)))
+        return LegalAddress(path=tuple(path))
+
+    def _unique_operation_body_target(
+        self,
+        legal_target: LegalAddress,
+    ) -> LegalAddress | None:
+        """Resolve one operation-body scope for a requested body leaf.
+
+        This is a source-structure lookup only.  It does not resolve a live
+        target and it does not authorize replay.  A duplicate FI body leaf
+        remains unresolved rather than being selected by order.
+        """
+
+        leaf = self._body_target_leaf(legal_target)
+        if leaf is None:
+            return None
+        kind, label = leaf
+        candidates = tuple(
+            unit
+            for unit in self._operation_body_units()
+            if unit.kind == kind and _norm_num_token(unit.label) == _norm_num_token(label)
+        )
+        if len(candidates) != 1:
+            return None
+        return self._observed_body_unit_address(candidates[0])
+
+    @staticmethod
+    def _unscoped_target_leaf(
+        target: LegalAddress,
+        leaf: tuple[str, str],
+    ) -> LegalAddress | None:
+        """Return one unscoped FI leaf when *target* contains ``leaf``.
+
+        A body wrapper may carry an explicit chapter/part while the FI
+        ClauseAST deliberately represents the same section reference as an
+        unscoped leaf.  Only a source AST path whose prefix contains no
+        enclosing part/chapter is eligible for the named reconciliation; a
+        different explicit scope remains a contradiction.
+        """
+
+        for index, pair in enumerate(target.path):
+            if pair != leaf:
+                continue
+            prefix = target.path[: index + 1]
+            if any(kind in {"part", "chapter"} for kind, _label in prefix):
+                return None
+            return LegalAddress(path=prefix)
+        return None
+
+    def _fi_effect_target_proof(
+        self,
+        legal_target: LegalAddress,
+    ) -> _FIEffectTargetProof:
+        """Prove an FI target, with one explicit mixed-wrapper reconciliation.
+
+        The normal path is exact/prefix matching against the FI ClauseAST.
+        Historical Finlex payload XML sometimes derives a chapter-scoped
+        operation group from its body wrapper even though the FI clause parser
+        owns only the section leaf (``27 §``).  When exactly one unscoped FI
+        leaf has that label, the body scope may be reconciled here as evidence;
+        no payload coordinate or live-text search participates in the proof.
+        """
+
+        fi_targets = self._fi_effect_targets()
+        if any(
+            target.has_path_prefix(legal_target) or legal_target.has_path_prefix(target)
+            for target in fi_targets
+        ):
+            return _FIEffectTargetProof(status="exact", matched_targets=fi_targets)
+
+        if not any(kind in {"part", "chapter"} for kind, _label in legal_target.path):
+            return _FIEffectTargetProof(status="missing")
+
+        leaf = legal_target.path[-1]
+        unscoped: dict[LegalAddress, None] = {}
+        for target in fi_targets:
+            candidate = self._unscoped_target_leaf(target, leaf)
+            if candidate is not None:
+                unscoped[candidate] = None
+        if len(unscoped) == 1:
+            return _FIEffectTargetProof(
+                status="scope_reconciled",
+                matched_targets=tuple(unscoped),
+            )
+
+        # The canonical FI compiler owns body-container scope.  A range such
+        # as ``3 luvun ... 10―21 §`` can leave the raw ClauseAST carrying the
+        # opening chapter for every expanded leaf even though the Finnish
+        # operation body places later leaves under chapter 4 (and the paired
+        # Swedish body mirrors that structure).  When the operation-language
+        # body has exactly one unit for this leaf and its address equals the
+        # requested source scope, retain the FI target proof at that corrected
+        # scope.  This is still source evidence: the live target and replay op
+        # are untouched, and duplicate body leaves remain unresolved.
+        operation_body_target = self._unique_operation_body_target(legal_target)
+        if operation_body_target == legal_target:
+            raw_leaf_targets = {
+                self._effect_container_address(target)
+                for target in fi_targets
+                if self._body_target_leaf(target) == self._body_target_leaf(legal_target)
+            }
+            raw_leaf_targets.discard(None)
+            if len(raw_leaf_targets) == 1:
+                return _FIEffectTargetProof(
+                    status="scope_reconciled",
+                    matched_targets=(legal_target,),
+                    body_scope_reconciled=True,
+                )
+        return _FIEffectTargetProof(status="missing")
 
     def payload_realization_bindings(
         self,
@@ -1493,12 +1709,29 @@ class AmendmentSourceModel:
                 ),
                 None,
             )
+            # The container's own segment is the target, not an enclosing
+            # selector.  Repeating ``chapter:5`` as ``target_chapter`` makes
+            # source-reference lookup treat the exact ``chapter:5`` unit as a
+            # context-qualified query and report it ambiguous.  Preserve
+            # enclosing context only for descendants (section/subsection
+            # effects); chapter/part containers carry no self-enclosing
+            # coordinate.  This is a source-binding evidence fix only — the
+            # FI target and the payload source unit remain independently typed.
+            binding_chapter = chapter if kind != "chapter" else None
+            binding_part = part if kind != "part" else None
+            binding = self.payload_realization_binding(
+                kind,
+                label,
+                target_chapter=binding_chapter,
+                target_part=binding_part,
+            )
             bindings.append(
-                self.payload_realization_binding(
-                    kind,
-                    label,
-                    target_chapter=chapter,
-                    target_part=part,
+                replace(
+                    binding,
+                    proof_refs=(
+                        *binding.proof_refs,
+                        FI_PAYLOAD_BINDING_CONTAINER_CONTEXT_RULE_ID,
+                    ),
                 )
             )
         return tuple(bindings)
@@ -1506,16 +1739,20 @@ class AmendmentSourceModel:
     def _payload_expression_ref(self) -> LegalExpressionRef:
         if not self.source_ref.strip():
             raise ValueError(
-                "FI–SV payload binding requires source_ref to identify the expression"
+                "payload binding requires source_ref to identify the expression"
+            )
+        if self.payload_language is None:
+            raise ValueError(
+                "payload binding requires the explicit payload expression language"
             )
         return LegalExpressionRef(
             work=finland_sid_to_work_ref(self.source_ref),
-            language=LanguageTag(value="sv"),
+            language=self.payload_language,
         )
 
     @staticmethod
     def _reference_base_address(reference: SwedishSourceReference) -> LegalAddress:
-        """Trim a Swedish descendant reference to its body inventory unit."""
+        """Trim a payload descendant reference to its body inventory unit."""
 
         path = reference.address.path
         last_container = max(
@@ -1527,7 +1764,7 @@ class AmendmentSourceModel:
             default=-1,
         )
         if last_container < 0:
-            raise ValueError("Swedish source reference has no body container")
+            raise ValueError("payload source reference has no body container")
         return LegalAddress(path=path[: last_container + 1])
 
     def _payload_binding_candidates(
@@ -1569,6 +1806,82 @@ class AmendmentSourceModel:
             )
         return tuple(candidates)
 
+    @staticmethod
+    def _payload_reference_scope(
+        address: LegalAddress,
+    ) -> tuple[tuple[str, str], ...]:
+        """Return the explicit body scope enclosing one source unit.
+
+        A source reference such as ``16 §`` is intentionally unscoped, while
+        ``4 kap. 16 §`` carries an explicit Swedish chapter.  The distinction
+        matters at the FI→payload seam: an unscoped reference may be joined to
+        the FI ClauseAST target through a proved source-address alias, but an
+        explicit conflicting chapter must remain a contradiction.
+        """
+
+        body_indices = tuple(
+            index
+            for index, (kind, _label) in enumerate(address.path)
+            if kind in {"part", "chapter", "section"}
+        )
+        if not body_indices:
+            return ()
+        return tuple(address.path[index] for index in body_indices[:-1])
+
+    @staticmethod
+    def _payload_reference_matches_target(
+        source_address: LegalAddress,
+        legal_target: LegalAddress,
+    ) -> bool:
+        """Match one payload reference to an FI target without retargeting it.
+
+        The body-unit leaf (for example ``section:16``) is the cross-language
+        discriminator.  An unscoped source reference can realize an explicitly
+        FI-scoped target, but an explicitly scoped source reference may only
+        match the same enclosing part/chapter.  This keeps the source selector
+        distinct from the legal target and prevents a multi-target formula from
+        being reused as every target's payload.
+        """
+
+        source_body = tuple(
+            pair
+            for pair in source_address.path
+            if pair[0] in {"part", "chapter", "section"}
+        )
+        target_body = tuple(
+            pair
+            for pair in legal_target.path
+            if pair[0] in {"part", "chapter", "section"}
+        )
+        if not source_body or not target_body or source_body[-1] != target_body[-1]:
+            return False
+        source_scope = AmendmentSourceModel._payload_reference_scope(source_address)
+        target_scope = AmendmentSourceModel._payload_reference_scope(legal_target)
+        return not source_scope or source_scope == target_scope
+
+    @staticmethod
+    def _payload_reference_scope_conflicts(
+        source_address: LegalAddress,
+        legal_target: LegalAddress,
+    ) -> bool:
+        """Return whether a same-leaf source reference has a wrong scope."""
+
+        source_body = tuple(
+            pair
+            for pair in source_address.path
+            if pair[0] in {"part", "chapter", "section"}
+        )
+        target_body = tuple(
+            pair
+            for pair in legal_target.path
+            if pair[0] in {"part", "chapter", "section"}
+        )
+        if not source_body or not target_body or source_body[-1] != target_body[-1]:
+            return False
+        source_scope = AmendmentSourceModel._payload_reference_scope(source_address)
+        target_scope = AmendmentSourceModel._payload_reference_scope(legal_target)
+        return bool(source_scope and source_scope != target_scope)
+
     def _payload_subtree_digest(self, unit_id: str) -> DigestWitness | None:
         entry = self._source_payload_ir_index().observed_entries_by_unit_id.get(unit_id)
         if entry is None:
@@ -1582,12 +1895,15 @@ class AmendmentSourceModel:
         target_chapter: Optional[str] = None,
         target_part: Optional[str] = None,
     ) -> PayloadRealizationBinding:
-        """Prove the Swedish payload selector for one FI-derived target.
+        """Prove the payload selector for one FI-derived target.
 
-        Exact same-address payloads are admitted directly.  A non-identical
-        source coordinate is admitted only when the FI ClauseAST contains the
-        requested target and the Swedish recognizer yields one unique source
-        unit.  No candidate is broadened by text similarity or list order.
+        Exact same-address payloads are admitted directly.  A paired payload
+        body may therefore prove an exact FI target even when its source
+        johtolause names only a partial source-coordinate subset.  A
+        non-identical source coordinate is admitted only when the FI ClauseAST
+        contains the requested target and the registered payload recognizer yields one
+        unique source unit.  No candidate is broadened by text similarity or
+        list order.
         """
 
         key = SourceUnitLookup(
@@ -1614,7 +1930,7 @@ class AmendmentSourceModel:
         except ValueError as exc:
             # Carrier validation is a typed source residual, not a benchmark
             # crash.  Keep the canonical focus as the evidence subject while
-            # refusing to select any Swedish payload from the contradictory
+            # refusing to select any payload from the contradictory
             # enclosing coordinate.
             focus_kind = key.unit_kind
             focus_label = (
@@ -1678,10 +1994,17 @@ class AmendmentSourceModel:
         from lawvm.finland.metadata import get_johtolause_from_tree
 
         payload_johto = get_johtolause_from_tree(self._payload_muutos_tree).strip()
-        parse_result: SwedishSourceReferenceParse = parse_swedish_source_references(
-            payload_johto
-        )
-        references = parse_result.references
+        payload_expression_ref = self._payload_expression_ref()
+        # The coordinate grammar is language-owned.  Swedish has the one
+        # bounded recognizer currently available; another payload language
+        # may still prove an exact same-address inventory unit, but it cannot
+        # silently borrow Swedish source-coordinate semantics.
+        parse_result: SwedishSourceReferenceParse | None = None
+        if payload_expression_ref.language.value == "sv":
+            parse_result = parse_swedish_source_references(payload_johto)
+            references = parse_result.references
+        else:
+            references = ()
         candidates = self._payload_binding_candidates(references)
         requested_body = self.lookup_body_unit(
             key.unit_kind,
@@ -1726,36 +2049,51 @@ class AmendmentSourceModel:
             return binding
 
         if not references:
-            # A Swedish formula may use a construction outside this narrow
+            # A payload formula may use a construction outside its registered
             # binding recognizer.  That does not invalidate an independently
             # exact source coordinate: when the paired payload inventory has a
             # unique unit at the FI target, consume that identity binding and
             # retain the parser residual as proof metadata.  Cross-coordinate
             # aliases still require the recognizer and FI target proof below.
             if requested_body.lookup_status == "unique" and requested_body.unique_unit is not None:
+                proof_refs = ["payload_inventory_exact"]
+                residual = ""
+                if parse_result is not None:
+                    proof_refs.append("sv_source_reference_parser_residual")
+                    residual = f"source_snippet={parse_result.residual_text!r}"
+                else:
+                    proof_refs.append("payload_language_reference_parser_unavailable")
+                    residual = (
+                        "no coordinate recognizer is registered for payload language "
+                        f"{payload_expression_ref.language.value!r}; "
+                        "exact inventory identity remains the only admitted proof"
+                    )
                 binding = make_binding(
                     status=PayloadRealizationBindingStatus.PROVED,
                     relation=PayloadRealizationRelation.IDENTICAL_ADDRESS,
                     source_address=legal_target,
                     source_unit_id=requested_body.unique_unit.unit_id,
                     digest=self._payload_subtree_digest(requested_body.unique_unit.unit_id),
-                    proof_refs=(
-                        "payload_inventory_exact",
-                        "sv_source_reference_parser_residual",
-                    ),
-                    residual=f"source_snippet={parse_result.residual_text!r}",
+                    proof_refs=tuple(proof_refs),
+                    residual=residual,
                 )
             else:
+                residual = (
+                    "payload operative formula yielded no typed source coordinate; "
+                    f"source_snippet={parse_result.residual_text!r}"
+                    if parse_result is not None
+                    else (
+                        "payload language has no registered source-coordinate "
+                        "recognizer and exact payload inventory lookup did not resolve"
+                    )
+                )
                 binding = make_binding(
                     status=PayloadRealizationBindingStatus.UNRESOLVED,
                     relation=PayloadRealizationRelation.AMBIGUOUS,
                     source_address=legal_target,
                     source_unit_id="<unresolved-source-unit>",
                     digest=None,
-                    residual=(
-                        "Swedish operative formula yielded no typed source coordinate; "
-                        f"source_snippet={parse_result.residual_text!r}"
-                    ),
+                    residual=residual,
                 )
             self._payload_binding_cache[key] = binding
             return binding
@@ -1765,11 +2103,8 @@ class AmendmentSourceModel:
             for candidate in candidates
             if candidate.base_address == legal_target
         )
-        fi_targets = self._fi_effect_targets()
-        fi_target_proved = any(
-            target.has_path_prefix(legal_target) or legal_target.has_path_prefix(target)
-            for target in fi_targets
-        )
+        fi_target_proof = self._fi_effect_target_proof(legal_target)
+        fi_target_proved = fi_target_proof.proved
 
         selected: tuple[_PayloadBindingCandidate, ...]
         relation: PayloadRealizationRelation
@@ -1789,31 +2124,125 @@ class AmendmentSourceModel:
                 digest=None,
                 residual=(
                     f"FI ClauseAST has no target containing {legal_target}; "
-                    "a Swedish source coordinate cannot retarget the effect"
+                    "a payload source coordinate cannot retarget the effect"
                 ),
             )
             self._payload_binding_cache[key] = binding
             return binding
         else:
-            # With no exact source coordinate, every recognized reference is a
-            # candidate for this FI effect.  A missing/ambiguous inventory
-            # lookup remains a blocking binding residual; it may not be hidden
-            # by a different successfully resolved alias.
-            if len(candidates) < len(references):
+            # Finnish ClauseAST owns the effect target.  Historical payload
+            # johtolausees often enumerate only a subset of the amended body
+            # (for example a few introductory references), while the paired
+            # payload body carries a unique payload at every FI target.  When
+            # the exact target is independently present in that typed body
+            # inventory, consume it directly instead of treating the partial
+            # source-reference list as an alias/ambiguity.  This is a strict
+            # identity proof: no text similarity, ordinal fitting, or source
+            # address invention is allowed.  If conversion cannot produce a
+            # payload IR, retain the normal source-reference path and its
+            # residual rather than minting a binding.
+            if requested_body.lookup_status == "unique" and requested_body.unique_unit is not None:
+                payload_ir, _cross_heading_ir = self._source_payload_ir_index().observed_payload(
+                    requested_body.unique_unit.unit_id
+                )
+                exact_digest = self._payload_subtree_digest(
+                    requested_body.unique_unit.unit_id
+                )
+                if payload_ir is not None and exact_digest is not None:
+                    binding = make_binding(
+                        status=PayloadRealizationBindingStatus.PROVED,
+                        relation=PayloadRealizationRelation.IDENTICAL_ADDRESS,
+                        source_address=legal_target,
+                        source_unit_id=requested_body.unique_unit.unit_id,
+                        digest=exact_digest,
+                        proof_refs=(
+                            *fi_target_proof.proof_refs,
+                            "sv_payload_inventory_exact_target",
+                            "sv_source_reference_partial_nonblocking",
+                        ),
+                    )
+                    self._payload_binding_cache[key] = binding
+                    return binding
+            # First restrict the source references to this FI body leaf.  A
+            # multi-target Swedish formula is one source expression, but each
+            # FI effect occurrence still needs its own exact source selector;
+            # using every candidate here made one unresolved section poison
+            # every other target in the same amendment.
+            matching_references = tuple(
+                reference
+                for reference in references
+                if self._payload_reference_matches_target(
+                    self._reference_base_address(reference),
+                    legal_target,
+                )
+            )
+            conflicting_references = tuple(
+                reference
+                for reference in references
+                if self._payload_reference_scope_conflicts(
+                    self._reference_base_address(reference),
+                    legal_target,
+                )
+            )
+            if conflicting_references:
                 binding = make_binding(
-                    status=PayloadRealizationBindingStatus.AMBIGUOUS,
+                    status=PayloadRealizationBindingStatus.CONTRADICTION,
+                    relation=PayloadRealizationRelation.AMBIGUOUS,
+                    source_address=legal_target,
+                    source_unit_id="<conflicting-source-unit>",
+                    digest=None,
+                    residual=(
+                        "payload source reference carries an explicit scope "
+                        "that conflicts with the FI target"
+                    ),
+                )
+                self._payload_binding_cache[key] = binding
+                return binding
+
+            matching_candidates = tuple(
+                candidate
+                for candidate in candidates
+                if self._payload_reference_matches_target(
+                    candidate.base_address,
+                    legal_target,
+                )
+            )
+            # A true source-address alias may have no matching leaf at all
+            # (the 1971/525 witness names Swedish section 8 for FI section 3),
+            # but it is safe only when every recognized source reference points
+            # to one unique payload unit.  Otherwise the selector is ambiguous.
+            if matching_references:
+                selected = matching_candidates
+                if len(selected) < len(matching_references):
+                    binding = make_binding(
+                        status=PayloadRealizationBindingStatus.AMBIGUOUS,
+                        relation=PayloadRealizationRelation.AMBIGUOUS,
+                        source_address=legal_target,
+                        source_unit_id="<ambiguous-source-unit>",
+                        digest=None,
+                        residual=(
+                            "one or more payload source references for the FI "
+                            "target did not resolve to a unique payload unit"
+                        ),
+                    )
+                    self._payload_binding_cache[key] = binding
+                    return binding
+            else:
+                selected = candidates
+
+            if not matching_references and len(selected) == 0:
+                binding = make_binding(
+                    status=PayloadRealizationBindingStatus.UNRESOLVED,
                     relation=PayloadRealizationRelation.AMBIGUOUS,
                     source_address=legal_target,
                     source_unit_id="<ambiguous-source-unit>",
                     digest=None,
                     residual=(
-                        "one or more Swedish source references did not resolve to "
-                        "a unique payload unit"
+                        "payload source references do not identify the FI target"
                     ),
                 )
                 self._payload_binding_cache[key] = binding
                 return binding
-            selected = candidates
             relation = PayloadRealizationRelation.SOURCE_ADDRESS_ALIAS
 
         distinct_units = {candidate.source_unit.unit_id for candidate in selected}
@@ -1831,9 +2260,9 @@ class AmendmentSourceModel:
                 ),
                 digest=None,
                 residual=(
-                    "no Swedish source unit matched the typed coordinate"
+                    "no payload source unit matched the typed coordinate"
                     if not selected
-                    else "more than one Swedish source unit matched the typed coordinate"
+                    else "more than one payload source unit matched the typed coordinate"
                 ),
             )
             self._payload_binding_cache[key] = binding
@@ -1852,7 +2281,7 @@ class AmendmentSourceModel:
             source_unit_id=candidate.source_unit.unit_id,
             digest=self._payload_subtree_digest(candidate.source_unit.unit_id),
             proof_refs=(
-                "fi_clause_ast_target",
+                *fi_target_proof.proof_refs,
                 "sv_source_reference_unique",
                 "sv_payload_inventory_unique",
             ),
@@ -1898,7 +2327,7 @@ class AmendmentSourceModel:
         )
         if self.payload_tree is not None:
             # The paired lane never uses the Finnish effect coordinate as a
-            # Swedish lookup key directly.  First prove a source selector,
+            # payload lookup key directly.  First prove a source selector,
             # then consume that selector at this boundary.
             if key not in self._payload_ir_cache:
                 binding = self.payload_realization_binding(
@@ -1985,6 +2414,28 @@ class AmendmentSourceModel:
             target_chapter=chapter,
             target_part=part,
         )
+
+        def integrity_failure(reason: str) -> SourcePayloadLookupResult:
+            """Keep a stale/misbound selector visible without consuming payload."""
+
+            rejected_binding = replace(
+                binding,
+                relation=PayloadRealizationRelation.AMBIGUOUS,
+                binding_status=PayloadRealizationBindingStatus.UNRESOLVED,
+                proof_refs=(*binding.proof_refs, "payload_binding_integrity_rejected"),
+                blocking_residual=reason[:400],
+            )
+            return SourcePayloadLookupResult(
+                lookup_status="missing",
+                query=body_lookup.query,
+                body_lookup_status=body_lookup.lookup_status,
+                body_candidates=body_lookup.candidates,
+                payload_basis="none",
+                payload_ir=None,
+                cross_heading_ir=None,
+                payload_binding=rejected_binding,
+            )
+
         if binding.binding_status is not PayloadRealizationBindingStatus.PROVED:
             return SourcePayloadLookupResult(
                 lookup_status=(
@@ -2010,6 +2461,25 @@ class AmendmentSourceModel:
                 payload_ir=None,
                 cross_heading_ir=None,
                 payload_binding=binding,
+            )
+        expected_expression = self._payload_expression_ref()
+        if (
+            binding.payload_expression_ref.expression != expected_expression
+            or binding.payload_expression_ref.address != source_address
+        ):
+            return integrity_failure(
+                "proved payload binding does not bind this source expression/address"
+            )
+        if body_lookup.unique_unit.unit_id != binding.payload_source_unit_id:
+            return integrity_failure(
+                "proved payload binding source unit id does not match the observed inventory"
+            )
+        observed_digest = self._payload_subtree_digest(
+            body_lookup.unique_unit.unit_id
+        )
+        if observed_digest is None or observed_digest != binding.payload_subtree_digest:
+            return integrity_failure(
+                "proved payload binding digest does not match the observed payload subtree"
             )
         payload_ir, cross_heading_ir = self._source_payload_ir_index().observed_payload(
             body_lookup.unique_unit.unit_id
@@ -2898,7 +3368,11 @@ class AmendmentSourceModel:
         with muutos_node_lookup_cache_scope():
             return compile_ops(
                 johto=johto,
-                muutos_tree=self.compiler_tree(),
+                # The canonical FI compiler receives the operation/metadata
+                # witness, never the compatibility FI-document/SV-body
+                # projection. Paired payload access is owned by this source
+                # model and is consumed through its typed lookup methods.
+                muutos_tree=self.muutos_tree,
                 master=master,
                 base_ir=base_ir,
                 amendment_id=amendment_id,
@@ -2928,7 +3402,10 @@ class AmendmentSourceModel:
         return enrich_ops(
             ops,
             amendment_id,
-            self.compiler_tree(),
+            # Keep operation metadata and legal-effect enrichment on the
+            # Finnish source tree. A hybrid document is a projection/debug
+            # adapter, not a semantic compiler input.
+            self.muutos_tree,
             master,
             johto,
             base_ir=base_ir,

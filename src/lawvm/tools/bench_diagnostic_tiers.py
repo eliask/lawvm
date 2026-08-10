@@ -123,6 +123,48 @@ def enrich_bench_finding_counts(master: Any) -> Counter[str]:
     source_adjudication = getattr(master, "source_adjudication", None)
     if source_adjudication is not None and getattr(source_adjudication, "oracle_suspect", ""):
         counts["source_adjudication:oracle_suspect"] += 1
+    # The FI→parallel-expression lane closes its source-effect inventory with
+    # a typed terminal-coverage proof.  Surface that proof in the per-row
+    # diagnostic ledger so a scored-looking SV row cannot hide an incomplete
+    # occurrence partition.  Do not infer the language from a terminal-row
+    # shape: the source adjudication carrier owns the expression language.
+    commensurability = getattr(source_adjudication, "commensurability", None)
+    language = str(getattr(commensurability, "language", "") or "").strip().lower()
+    if language == "sv":
+        from lawvm.finland.effect_terminal_account import FiSvEffectTerminalCoverage
+
+        products = getattr(master, "products", None)
+        coverage = (
+            getattr(products, "fi_sv_effect_terminal_coverage", None)
+            if products is not None
+            else None
+        )
+        if coverage is None:
+            counts["fi_sv_terminal_coverage:missing"] += 1
+        elif type(coverage) is not FiSvEffectTerminalCoverage:
+            raise TypeError(
+                "SV replay products carried a non-typed terminal-coverage value"
+            )
+        else:
+            status = "complete" if coverage.complete else "incomplete"
+            counts[f"fi_sv_terminal_coverage:{status}"] += 1
+            if not coverage.complete:
+                for field_name in (
+                    "duplicate_source_keys",
+                    "duplicate_terminal_keys",
+                    "missing_source_keys",
+                ):
+                    count = len(getattr(coverage, field_name))
+                    if count:
+                        counts[f"fi_sv_terminal_coverage_gap:{field_name}"] += count
+                for field_name in (
+                    "orphan_audit_count",
+                    "rejected_terminal_count",
+                    "orphan_terminal_count",
+                ):
+                    count = int(getattr(coverage, field_name))
+                    if count:
+                        counts[f"fi_sv_terminal_coverage_gap:{field_name}"] += count
     return counts
 
 

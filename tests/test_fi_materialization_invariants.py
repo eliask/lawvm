@@ -1346,6 +1346,19 @@ class TestNoDuplicatesInPIT:
         section_1_text = irnode_to_text(section_1)
         assert "osakkeenomistajien oikeudet -direktiivin" in section_1_text
 
+    def test_2012_746_2019_511_luku_insert_chain_stays_under_chapter_8(
+        self,
+        replay_2012_746: ReplayResult,
+    ) -> None:
+        """Anaphoric ``lukuun`` inserts must retain their typed chapter-8 scope."""
+
+        materialized = replay_2012_746.materialized_state
+        assert materialized.find_section("1a", "8") is not None
+        assert materialized.find_section("5a", "8") is not None
+        assert materialized.find_section("10", "8") is not None
+        assert materialized.find_section("1a", "16") is None
+        assert materialized.find_section("5a", "1") is None
+
     def test_2016_768_section_36_keeps_replaced_fifth_subsection_after_same_wave_renumber(self) -> None:
         """2016/768 36 § must keep the 2024/936 replacement on migrated 5 mom."""
         ir = _replay("2016/768", stop_before="2025/383")

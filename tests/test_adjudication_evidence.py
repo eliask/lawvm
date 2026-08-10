@@ -330,3 +330,51 @@ def test_adjudication_finding_rows_expose_raw_and_normalized_details() -> None:
     assert row["evidence"]["detail"] == {"rule_id": "no.replay.missing_amendment_source"}
     assert row["evidence"]["diagnostic_detail"]["rule_id"] == "no.replay.missing_amendment_source"
     assert row["evidence"]["diagnostic_detail"]["blocking"] is True
+
+
+def test_opless_adjudication_finding_identity_is_stable_across_order() -> None:
+    op_less = CompileAdjudication(
+        kind="source_gap",
+        message="source gap",
+        source_statute="base/1",
+        blocking=False,
+        phase="acquisition",
+        detail={"target": "section:1", "tags": {"source", "gap"}},
+    )
+    other = CompileAdjudication(
+        kind="other_gap",
+        message="other gap",
+        source_statute="base/1",
+        blocking=False,
+        phase="acquisition",
+        op_id="op-2",
+    )
+
+    alone = adjudication_finding_evidence_rows(
+        (op_less,), frontend_id="test", base_id="base/1", as_of="2026-01-01"
+    )[0]
+    mixed = adjudication_finding_evidence_rows(
+        (other, op_less), frontend_id="test", base_id="base/1", as_of="2026-01-01"
+    )
+    mixed_row = next(row for row in mixed if row.family == "source_gap")
+
+    assert mixed_row.finding_id == alone.finding_id
+    assert "adjudication-1" not in mixed_row.finding_id
+
+
+def test_duplicate_opless_adjudications_fail_instead_of_using_ordinals() -> None:
+    adjudication = CompileAdjudication(
+        kind="source_gap",
+        message="source gap",
+        source_statute="base/1",
+        blocking=False,
+        phase="acquisition",
+    )
+
+    with pytest.raises(ValueError, match=r"unique finding_id.*finding_identity"):
+        adjudication_finding_evidence_rows(
+            (adjudication, adjudication),
+            frontend_id="test",
+            base_id="base/1",
+            as_of="2026-01-01",
+        )

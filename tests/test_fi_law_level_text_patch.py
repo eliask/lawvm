@@ -20,6 +20,7 @@ from lawvm.finland.johtolause import extract_law_level_text_patch_los
 from lawvm.finland.ops import (
     AmendmentOp,
     LawLevelTextPatch,
+    _apply_law_level_text_patches_with_observations,
     _apply_law_level_text_patches,
     _apply_single_text_patch,
 )
@@ -175,6 +176,36 @@ class TestApplySingleTextPatch:
 
 
 class TestApplyLawLevelTextPatches:
+    def test_observation_records_exact_selector_cardinality_and_paths(self):
+        ir = _mk_body(
+            _mk_section("1", "sana tässä"),
+            _mk_section("2", "ei mitään"),
+        )
+        patch = _mk_law_level_patch("sana", "termi")
+        patched, observations = _apply_law_level_text_patches_with_observations(
+            ir, [patch]
+        )
+        assert patched.children[0].text == "termi tässä"
+        assert observations[0].match_count == 1
+        assert observations[0].expected_match_count == 1
+        assert observations[0].exact_match is True
+        assert observations[0].matched_paths == ((("body", ""), ("section", "1")),)
+        assert observations[0].preimage_hashes
+        assert observations[0].postimage_hashes
+
+    def test_observation_keeps_global_overmatch_as_residual(self):
+        ir = _mk_body(
+            _mk_section("1", "sana tässä"),
+            _mk_section("2", "sana tuossa"),
+        )
+        patch = _mk_law_level_patch("sana", "termi")
+        _patched, observations = _apply_law_level_text_patches_with_observations(
+            ir, [patch]
+        )
+        assert observations[0].match_count == 2
+        assert observations[0].expected_match_count == 1
+        assert observations[0].exact_match is False
+
     def test_multiple_patches_in_sequence(self):
         ir = _mk_body(
             _mk_section("1", "lupaviranomainen päättää"),

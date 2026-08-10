@@ -24,8 +24,11 @@ from lawvm.core.timeline_addresses import (
     legal_address_sort_key,
     legal_address_prefix,
 )
-from lawvm.core.timeline_lineage import current_address_from_migration_events
-from lawvm.core.timeline_results import TombstoneRecord
+from lawvm.core.timeline_lineage import (
+    LineageBranchAmbiguityError,
+    current_address_from_migration_events,
+)
+from lawvm.core.timeline_results import TimelineIssue, TombstoneRecord
 from lawvm.core.timeline_selection import content_is_repeal_placeholder
 
 
@@ -174,27 +177,65 @@ def _node_preserves_unstated_tail(node: IRNode) -> bool:
     return node.attrs.get("lawvm_materialization_policy") == SPARSE_PARENT_OVERLAY_POLICY
 
 
-def _sparse_overlay_child_map(content: IRNode) -> dict[tuple[str, str], IRNode]:
-    return {
-        (_kind_str(child.kind), child.label): child
-        for child in content.children
+@dataclass(frozen=True, slots=True)
+class _SparseOverlayChildSelection:
+    """Classify sparse labeled children without collapsing duplicate candidates."""
+
+    unique: dict[tuple[str, str], IRNode]
+    ambiguous: dict[tuple[str, str], tuple[IRNode, ...]]
+
+
+def _sparse_overlay_child_map(content: IRNode) -> _SparseOverlayChildSelection:
+    candidates: dict[tuple[str, str], list[IRNode]] = {}
+    for child in content.children:
         if (
-            child.label is not None
-            and not is_strip_node(child)
-            and (child.attrs.get("lawvm_repeal_placeholder") == "1" or bool(irnode_to_text(child).strip()))
-        )
-    }
+            child.label is None
+            or is_strip_node(child)
+            or not (
+                child.attrs.get("lawvm_repeal_placeholder") == "1"
+                or bool(irnode_to_text(child).strip())
+            )
+        ):
+            continue
+        key = (_kind_str(child.kind), child.label)
+        candidates.setdefault(key, []).append(child)
+
+    unique: dict[tuple[str, str], IRNode] = {}
+    ambiguous: dict[tuple[str, str], tuple[IRNode, ...]] = {}
+    for key, children in candidates.items():
+        if len(children) == 1:
+            unique[key] = children[0]
+        else:
+            ambiguous[key] = tuple(children)
+    return _SparseOverlayChildSelection(unique=unique, ambiguous=ambiguous)
 
 
-def _sparse_overlay_unlabeled_by_kind(content: IRNode) -> dict[str, IRNode]:
-    replacements: dict[str, IRNode] = {}
+@dataclass(frozen=True, slots=True)
+class _SparseOverlayUnlabeledSelection:
+    """Classify sparse unlabeled children without collapsing same-kind candidates."""
+
+    unique: dict[str, IRNode]
+    ambiguous: dict[str, tuple[IRNode, ...]]
+
+
+def _sparse_overlay_unlabeled_by_kind(
+    content: IRNode,
+) -> _SparseOverlayUnlabeledSelection:
+    candidates: dict[str, list[IRNode]] = {}
     for child in content.children:
         if child.label is not None or is_strip_node(child):
             continue
         kind = _kind_str(child.kind)
-        if kind not in replacements:
-            replacements[kind] = child
-    return replacements
+        candidates.setdefault(kind, []).append(child)
+
+    unique: dict[str, IRNode] = {}
+    ambiguous: dict[str, tuple[IRNode, ...]] = {}
+    for kind, children in candidates.items():
+        if len(children) == 1:
+            unique[kind] = children[0]
+        else:
+            ambiguous[kind] = tuple(children)
+    return _SparseOverlayUnlabeledSelection(unique=unique, ambiguous=ambiguous)
 
 
 def _mark_sparse_preserved_tail(node: IRNode) -> IRNode:
@@ -224,8 +265,50 @@ def _merge_sparse_overlay_over_base(
     active_child_overrides: _ActiveChildOverrides | None,
 ) -> IRNode:
     """Overlay a sparse selected parent snapshot while preserving omitted base children."""
-    labeled_overrides = _sparse_overlay_child_map(sparse_content)
-    unlabeled_overrides = _sparse_overlay_unlabeled_by_kind(sparse_content)
+    sparse_children = _sparse_overlay_child_map(sparse_content)
+    labeled_overrides = sparse_children.unique
+    for key, candidates in sorted(sparse_children.ambiguous.items()):
+        witnesses = "; ".join(
+            repr(irnode_to_text(candidate).strip()[:320]) for candidate in candidates
+        )
+        child_address = _child_address(parent_address, key)
+        record_issue(
+            issue_sink,
+            kind="duplicate_sparse_overlay_child_ambiguous",
+            message=(
+                "sparse overlay duplicate child was rejected under "
+                f"{parent_address}: {key[0]}:{key[1]} has {len(candidates)} "
+                f"candidates; witnesses={witnesses}"
+            ),
+            address=child_address,
+            emit_warnings=emit_warnings,
+        )
+        _record_duplicate_child_classifications(
+            issue_sink,
+            node=sparse_content,
+            parent_address=parent_address,
+            classification_hint="unresolved_duplicate",
+            emit_warnings=emit_warnings,
+            record_issue=record_issue,
+        )
+    unlabeled_selection = _sparse_overlay_unlabeled_by_kind(sparse_content)
+    unlabeled_overrides = unlabeled_selection.unique
+    for kind, candidates in sorted(unlabeled_selection.ambiguous.items()):
+        witnesses = "; ".join(
+            repr(irnode_to_text(candidate).strip()[:320]) for candidate in candidates
+        )
+        child_address = _child_address(parent_address, (kind, ""))
+        record_issue(
+            issue_sink,
+            kind="duplicate_sparse_overlay_unlabeled_child_ambiguous",
+            message=(
+                "sparse overlay duplicate unlabeled child was rejected under "
+                f"{parent_address}: {kind} has {len(candidates)} candidates; "
+                f"witnesses={witnesses}"
+            ),
+            address=child_address,
+            emit_warnings=emit_warnings,
+        )
     active_direct_child_overrides = {
         address.path[-1]: content
         for address, content in (
@@ -295,6 +378,10 @@ def _merge_sparse_overlay_over_base(
             continue
         if child.label is not None:
             key = (_kind_str(child.kind), child.label)
+            if key in sparse_children.ambiguous:
+                # The rejection and both source witnesses were recorded above;
+                # do not let the first/last candidate acquire replay authority.
+                continue
             if key in seen_labeled:
                 continue
             seen_labeled.add(key)
@@ -321,6 +408,10 @@ def _merge_sparse_overlay_over_base(
             continue
 
         kind = _kind_str(child.kind)
+        if kind in unlabeled_selection.ambiguous:
+            # The rejection and all source witnesses were recorded above; do
+            # not let the first/last candidate acquire replay authority.
+            continue
         if kind not in seen_unlabeled:
             children.append(normalize_base_node(child))
             seen_unlabeled.add(kind)
@@ -1469,6 +1560,7 @@ def project_materialization_selection_states(
     *,
     as_of: str,
     source_suppression_events: tuple[MigrationEvent, ...] = (),
+    timeline_issue_sink: list[TimelineIssue] | None = None,
 ) -> tuple[
     dict[LegalAddress, Optional[IRNode]],
     dict[LegalAddress, ProvisionVersion],
@@ -1515,17 +1607,36 @@ def project_materialization_selection_states(
         selected_is_native: bool = False
 
     projected: dict[LegalAddress, _ProjectedBucket] = {}
+    ambiguous_lineage_addresses: set[LegalAddress] = set()
     suppressed_source_addresses: set[LegalAddress] = set()
     for state in sorted(
         selection_states,
         key=lambda item: legal_address_sort_key(item.address),
     ):
-        migrated_address = current_address_from_migration_events(
-            state.address,
-            migration_events,
-            as_of_date=as_of,
-            address_prefix_matches=_address_prefix_matches,
-        )
+        try:
+            migrated_address = current_address_from_migration_events(
+                state.address,
+                migration_events,
+                as_of_date=as_of,
+                address_prefix_matches=_address_prefix_matches,
+            )
+        except LineageBranchAmbiguityError as exc:
+            # The strict lineage query must continue to reject a branch, but
+            # PIT materialization has a typed ambiguity waist: withholding the
+            # source address is safer than aborting the whole statute or letting
+            # Python's event order select one successor.  Keep the diagnostic
+            # attached to the materialization issue sink when one is supplied.
+            if state.address not in ambiguous_lineage_addresses:
+                ambiguous_lineage_addresses.add(state.address)
+                if timeline_issue_sink is not None:
+                    timeline_issue_sink.append(
+                        TimelineIssue(
+                            kind="ambiguous_migration_branch",
+                            message=str(exc),
+                            address=state.address,
+                        )
+                    )
+            continue
         if migrated_address != state.address:
             suppressed_source_addresses.add(state.address)
         bucket = projected.setdefault(migrated_address, _ProjectedBucket())
@@ -1621,6 +1732,12 @@ def project_materialization_selection_states(
             continue
         if bucket.inactive:
             active[address] = None
+    for address in sorted(
+        ambiguous_lineage_addresses,
+        key=legal_address_sort_key,
+    ):
+        active[address] = None
+        ambiguous_addresses.append(address)
     # ``rekeyed_only`` lineage plans have already projected the selected
     # timeline rows onto their destination addresses, so they deliberately do
     # not pass their events as ``migration_events`` (which would re-key the

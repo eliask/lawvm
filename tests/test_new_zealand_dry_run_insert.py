@@ -26,6 +26,7 @@ from lawvm.new_zealand.dry_run import (
     NZ_DRY_RUN_NOT_IN_SCOPE_NON_INSERT_FAMILY,
     NZ_DRY_RUN_REFUSED_INSERT_ANCHOR_NOT_DERIVABLE_RULE_ID,
     NZ_DRY_RUN_REFUSED_INSERT_ANCHOR_NOT_IN_BEFORE_RULE_ID,
+    NZ_DRY_RUN_REFUSED_INSERT_AMENDING_XML_UNREADABLE_RULE_ID,
     NZ_DRY_RUN_REFUSED_INSERT_NESTED_ANCHOR_NOT_DERIVABLE_RULE_ID,
     NZ_DRY_RUN_REFUSED_INSERT_NO_AMENDING_WORK_RULE_ID,
     NZ_DRY_RUN_REFUSED_INSERT_PARENT_NOT_IN_BEFORE_RULE_ID,
@@ -225,6 +226,39 @@ class _FakeSurface:
 def _run(after_xml: bytes, rows: tuple[_FakeWitnessRow, ...], *, amending_xml: bytes = _AMENDING_XML):
     archive = _archive(after_xml, amending_xml=amending_xml)
     return build_dry_run_insert(archive, work_id=_WORK_ID, surface=_FakeSurface(rows))
+
+
+def test_insert_named_swallow_finding_reaches_report_sink(
+    monkeypatch,
+) -> None:
+    """The production insert builder retains archive-boundary swallow evidence."""
+
+    import lawvm.new_zealand.dependencies as dependencies
+
+    def _boom(*_args: object, **_kwargs: object) -> object:
+        raise ValueError("simulated amending-work locator failure")
+
+    monkeypatch.setattr(dependencies, "latest_xml_locator_for_work", _boom)
+    sink = []
+    report = build_dry_run_insert(
+        _archive(_AFTER_XML_AGREES),
+        work_id=_WORK_ID,
+        surface=_FakeSurface((_FakeWitnessRow(),)),
+        findings_out=sink,
+    )
+
+    assert report.proofs == ()
+    assert report.refusals[0].rule_id == NZ_DRY_RUN_REFUSED_INSERT_AMENDING_XML_UNREADABLE_RULE_ID
+    assert len(sink) == 1
+    finding = sink[0]
+    assert finding.kind == "UNEXPECTED_PHASE_FAILURE"
+    assert finding.blocking is True
+    assert finding.detail["rule_id"] == "nz_dry_run_amending_act_root"
+    assert finding.detail["op_id"] == f"nz:{_WORK_ID}:nz-opw-60:insert"
+    assert "amending_work_id=" in finding.detail["clause_text"]
+    assert report.findings == tuple(sink)
+    assert report.summary()["findings"] == 1
+    assert report.to_jsonable()["findings"][0]["detail"]["rule_id"] == "nz_dry_run_amending_act_root"
 
 
 # --- Anchor derivation unit tests. -------------------------------------------

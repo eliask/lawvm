@@ -26,15 +26,13 @@ signals per frontend file:
     (constructs ``IRNode``/``IRStatute`` in its own body) AND does not delegate to
     a core PIT/timeline entry or ``tree_ops`` mutator.
 
-The current baseline is **3 signals across 1 frontend** (mutable_ir Wave N3d
-Sub-PR F deleted ``uk_legislation/mutable_ir.py`` in-tree, ratcheting the count
-4→3 and the file-count 2→1):
-  * ``sweden/grafter.py`` — _SEMutableNode (a benign parse builder) + two genuine
-    hand-rolled PIT-materialization functions.
-Sweden is recorded as existing debt with a stated reason in the baseline
-``_findings``; this wave AUDITS the boundary, it does not refactor it. The
-proposed finding-kind ``XJUR.HIDDEN_REPLAY_KERNEL_IN_FRONTEND`` is carried in
-the failure message; like the other static ratchets it registers no
+The current baseline records one remaining signal across one frontend:
+``sweden/grafter.py`` — ``_SEMutableNode`` is a benign parse-time scratch
+builder. The former Sweden PIT materializer now delegates to the shared core
+restriction-materialization waist, so the genuine frontend replay-kernel debt
+has been removed and the baseline is ratcheted down.
+The proposed finding-kind ``XJUR.HIDDEN_REPLAY_KERNEL_IN_FRONTEND`` is carried
+in the failure message; like the other static ratchets it registers no
 ``observation_registry`` kind — there is no production sink, the gate IS the
 enforcement.
 """
@@ -154,18 +152,12 @@ class TestHiddenReplayKernelBaselineShape:
                 "parse builder)."
             )
 
-    def test_recorded_real_kernels_are_present(self) -> None:
-        """Guards the high-value SE finding against silent baseline laundering:
-        the SE hand-rolled PIT must stay recorded, and the SE shadow class
-        must stay recorded as the residual ``parallel_mutable_ir_shadow``
-        signal. The UK mutable-IR kernel that previously anchored this test
-        was deleted in mutable_ir Wave N3d Sub-PR F (the parallel-mutable-IR
-        signal count fell 2→1; the baseline was ratcheted down)."""
+    def test_remaining_parse_shadow_is_recorded_without_pit_kernel(self) -> None:
+        """The benign SE parse shadow remains visible after PIT debt removal."""
         baseline = _load_baseline()
         counts = baseline["signal_counts"]
-        assert counts.get("src/lawvm/sweden/grafter.py", 0) >= 1
-        assert baseline["kind_counts"].get("frontend_pit_materialization", 0) >= 1
-        assert baseline["kind_counts"].get("parallel_mutable_ir_shadow", 0) >= 1
+        assert counts == {"src/lawvm/sweden/grafter.py": 1}
+        assert baseline["kind_counts"] == {"parallel_mutable_ir_shadow": 1}
 
 
 # ---------------------------------------------------------------------------
@@ -253,6 +245,14 @@ class TestHiddenReplayKernelGuardLiveness:
             "    timelines = compile_timelines(base)\n"
             "    pit = materialize_pit(timelines, as_of=as_of)\n"
             "    return IRStatute(statute_id='x', title='t', body=pit)\n"
+        )
+        assert self._scan(text) == []
+
+    def test_adapter_calling_core_restriction_materializer_is_silent(self) -> None:
+        text = (
+            "from lawvm.core.ir_helpers import materialize_ir_statute_as_of\n"
+            "def materialize_fe_as_of(base, as_of):\n"
+            "    return materialize_ir_statute_as_of(base, as_of)\n"
         )
         assert self._scan(text) == []
 

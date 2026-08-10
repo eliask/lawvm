@@ -47,6 +47,9 @@ if TYPE_CHECKING:
         FiPilotLocalNamespaceHeadOwner,
         FiPilotMainFoldPublicationResult,
     )
+    from lawvm.finland.promotion_apply_occurrence import (
+        FiPromotionApplyOccurrence,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,4 +143,11 @@ class ApplyOpsSinks:
     ] = None
     pilot_main_fold_publications_out: Optional[
         List["FiPilotMainFoldPublicationResult"]
+    ] = None
+    # Evidence-only member-bound terminal apply occurrences.  The apply
+    # boundary already owns these records; carrying the caller's list through
+    # the ordinary replay fold keeps D5 no-write observations joinable without
+    # re-deriving them from receipts or rendered text.
+    promotion_apply_occurrences_out: Optional[
+        List["FiPromotionApplyOccurrence"]
     ] = None

@@ -70,7 +70,7 @@ from lawvm.core.filter_result import (
     assert_filter_conservation_report_matches_result,
     assert_filter_result_conservation,
 )
-from lawvm.core.ir import LegalOperation
+from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.replay_adjudication import CompileAdjudication
 
@@ -90,6 +90,12 @@ __all__ = [
 # A frontend-supplied ``(op, op) -> bool`` incompatible-payload comparator. When
 # ``None`` the shared detector's default conservative predicate is used.
 PayloadPredicate = Callable[[LegalOperation, LegalOperation], bool]
+
+# A structural-vacate group cannot safely choose between two RENUMBER
+# operations naming the same fully-qualified source address.  Keep this code
+# stable across frontend prefixes so receipts and strict-mode inventories can
+# classify the ambiguity without relying on prose.
+DUPLICATE_RENUMBER_TARGET_REASON_CODE = "duplicate_renumber_target_ambiguous"
 
 # The opaque key the temporal sort orders by. It must be a stable, comparable
 # value (any tuple of comparables). The kernel never interprets its internals.
@@ -411,6 +417,18 @@ def order_ops(
             tiebreak_key=profile.renumber_tiebreak_key,
         )
 
+    # A duplicate RENUMBER source address is not a legal ordering tie: applying
+    # either operation first changes which provision the other operation can
+    # reach.  Do not let the topological helper (or a dict overwrite) select a
+    # winner.  Hold the complete duplicate set in a conserved rejection lane
+    # after conflict admission below, so any independent same-moment finding
+    # remains visible and no operation is rejected twice.
+    ambiguous_renumber_targets = (
+        _ambiguous_renumber_targets(ordered, profile.renumber_group_key)
+        if profile.renumber_vacate
+        else ()
+    )
+
     # ── Stage 6: conflict admission is final. ────────────────────────────────
     # Generic sorts happen first; then the validated claim ordering is imposed
     # and unresolved participants are withheld. No later Python tiebreak may
@@ -428,6 +446,23 @@ def order_ops(
     )
     adjudications_out.extend(conflict_findings)
 
+    conflict_rejected_instances = frozenset(
+        id(rejected.item) for rejected in conflict_rejections
+    )
+    structural_rejections, structural_findings = _renumber_ambiguity_receipts(
+        ambiguous_renumber_targets,
+        finder_kind_prefix=profile.finder_kind_prefix,
+        already_rejected_instances=conflict_rejected_instances,
+    )
+    if ambiguous_renumber_targets:
+        ambiguous_instances = frozenset(
+            id(op)
+            for witness in ambiguous_renumber_targets
+            for op in witness.operations
+        )
+        ordered = [op for op in ordered if id(op) not in ambiguous_instances]
+    adjudications_out.extend(structural_findings)
+
     justification = tuple(
         OrderingDecision(
             op_id=op.op_id,
@@ -442,7 +477,11 @@ def order_ops(
     )
     dispositions = FilterResult(
         accepted_items=tuple(ordered),
-        rejected_items=(*dispositions.rejected_items, *conflict_rejections),
+        rejected_items=(
+            *dispositions.rejected_items,
+            *conflict_rejections,
+            *structural_rejections,
+        ),
         pending_items=dispositions.pending_items,
     )
     conservation_report = assert_filter_result_conservation(ops_list, dispositions)
@@ -658,21 +697,35 @@ def _ordered_renumber_group(
         for op in group
         if op.action is StructuralAction.RENUMBER and op.destination is not None
     ]
-    by_target = {op.target.path: op for op in renumbers}
+    target_candidates: dict[LegalAddress, list[LegalOperation]] = {}
+    for op in renumbers:
+        target_candidates.setdefault(op.target, []).append(op)
+    by_target: dict[LegalAddress, tuple[LegalOperation, ...]] = {
+        target: tuple(candidates)
+        for target, candidates in target_candidates.items()
+    }
     ordered: list[LegalOperation] = []
-    visiting: set[tuple[tuple[str, str], ...]] = set()
-    visited: set[tuple[tuple[str, str], ...]] = set()
+    # Object ids are transient traversal tokens only.  They keep two typed
+    # operations with equal-looking labels distinct; they never cross a phase
+    # boundary or become provision identity.
+    visiting: set[int] = set()
+    visited: set[int] = set()
 
     def _visit(op: LegalOperation) -> None:
-        key = op.target.path
+        key = id(op)
         if key in visited:
             return
         if key in visiting:
             return
         visiting.add(key)
-        dep = by_target.get(op.destination.path if op.destination is not None else ())
-        if dep is not None:
-            _visit(dep)
+        dep_candidates = (
+            by_target.get(op.destination, ()) if op.destination is not None else ()
+        )
+        # A unique full-address candidate proves the vacate dependency.  A
+        # duplicate destination is itself ambiguous and is deliberately left
+        # for the typed rejection lane in ``order_ops``.
+        if len(dep_candidates) == 1:
+            _visit(dep_candidates[0])
         visiting.remove(key)
         visited.add(key)
         ordered.append(op)
@@ -680,6 +733,113 @@ def _ordered_renumber_group(
     for op in sorted(renumbers, key=tiebreak_key, reverse=True):
         _visit(op)
     return ordered
+
+
+@dataclass(frozen=True, slots=True)
+class _AmbiguousRenumberTarget:
+    """Evidence witness for one duplicate RENUMBER source address."""
+
+    target: LegalAddress
+    operations: tuple[LegalOperation, ...]
+
+
+def _partition_structural_vacate_groups(
+    ops: Sequence[LegalOperation],
+    group_key: Optional[Callable[[LegalOperation], Any]],
+) -> list[list[LegalOperation]]:
+    """Partition already-temporal ops without changing first-seen group order."""
+
+    if group_key is None:
+        return [list(ops)] if ops else []
+    groups: list[list[LegalOperation]] = []
+    order_of_key: dict[Any, int] = {}
+    for op in ops:
+        k = group_key(op)
+        idx = order_of_key.get(k)
+        if idx is None:
+            order_of_key[k] = len(groups)
+            groups.append([op])
+        else:
+            groups[idx].append(op)
+    return groups
+
+
+def _ambiguous_renumber_targets(
+    ops: Sequence[LegalOperation],
+    group_key: Optional[Callable[[LegalOperation], Any]],
+) -> tuple[_AmbiguousRenumberTarget, ...]:
+    """Find duplicate RENUMBER source addresses within each vacate group."""
+
+    witnesses: list[_AmbiguousRenumberTarget] = []
+    for group in _partition_structural_vacate_groups(ops, group_key):
+        by_target: dict[LegalAddress, list[LegalOperation]] = {}
+        for op in group:
+            if op.action is StructuralAction.RENUMBER and op.destination is not None:
+                by_target.setdefault(op.target, []).append(op)
+        witnesses.extend(
+            _AmbiguousRenumberTarget(target=target, operations=tuple(candidates))
+            for target, candidates in by_target.items()
+            if len(candidates) > 1
+        )
+    return tuple(witnesses)
+
+
+def _renumber_ambiguity_receipts(
+    witnesses: Sequence[_AmbiguousRenumberTarget],
+    *,
+    finder_kind_prefix: str,
+    already_rejected_instances: frozenset[int],
+) -> tuple[tuple[RejectedItem[LegalOperation], ...], tuple[CompileAdjudication, ...]]:
+    """Build conserved blocking receipts for ambiguous RENUMBER targets."""
+
+    if not witnesses:
+        return (), ()
+    rule_id = f"{finder_kind_prefix}_{DUPLICATE_RENUMBER_TARGET_REASON_CODE}"
+    rejected: list[RejectedItem[LegalOperation]] = []
+    findings: list[CompileAdjudication] = []
+    for witness in witnesses:
+        op_ids = tuple(op.op_id for op in witness.operations)
+        reason = (
+            "Multiple RENUMBER operations in one structural-vacate group name "
+            "the same fully-qualified source address; replay is withheld rather "
+            "than choosing an order-dependent source."
+        )
+        for op in witness.operations:
+            if id(op) in already_rejected_instances:
+                continue
+            rejected.append(
+                RejectedItem(
+                    item=op,
+                    reason=reason,
+                    reason_code=rule_id,
+                    blocking=True,
+                )
+            )
+            findings.append(
+                CompileAdjudication(
+                    kind=rule_id,
+                    message=reason,
+                    source_statute=op.source.statute_id if op.source else "",
+                    op_id=op.op_id,
+                    blocking=True,
+                    phase="apply",
+                    detail=diagnostic_detail(
+                        rule_id=rule_id,
+                        family="target_resolution_recovery",
+                        phase="apply",
+                        reason=reason,
+                        blocking=True,
+                        detail={
+                            "target": str(witness.target),
+                            "ambiguous_op_ids": op_ids,
+                            "resolution": "withheld_duplicate_renumber_target",
+                            "replay_authorized": False,
+                            "safe_default": "over_retain_until_source_target_is_unique",
+                        },
+                    ),
+                )
+            )
+    return tuple(rejected), tuple(findings)
 
 
 def _structural_vacate_order(
@@ -707,21 +867,8 @@ def _structural_vacate_order(
     )
     # Partition into contiguous groups preserving the (already temporal) input
     # order between groups. ``itertools.groupby`` would require a pre-sort that
-    # could perturb inter-group order, so accumulate run-length groups by hand
-    # keyed on the *first-seen* group key value.
-    if group_key is None:
-        groups: list[list[LegalOperation]] = [list(ops)] if ops else []
-    else:
-        groups = []
-        order_of_key: dict[Any, int] = {}
-        for op in ops:
-            k = group_key(op)
-            idx = order_of_key.get(k)
-            if idx is None:
-                order_of_key[k] = len(groups)
-                groups.append([op])
-            else:
-                groups[idx].append(op)
+    # could perturb inter-group order, so accumulate first-seen groups once.
+    groups = _partition_structural_vacate_groups(ops, group_key)
 
     out: list[LegalOperation] = []
     for group in groups:
