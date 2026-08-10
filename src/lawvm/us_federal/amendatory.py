@@ -589,6 +589,27 @@ RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED = (
 CROSS_ACT_EFFECTIVE_DATE_RESOLUTION_FINDING_RULE_ID = (
     "us_amendatory_cross_act_effective_date_resolved"
 )
+# A sibling "Effective Date" paragraph may describe applicability to cases
+# pending/on-or-after enactment without deferring the amendment's in-force text.
+# This is a source-language observation, not a general "apply" shortcut: the
+# parser only owns the narrow, date-of-enactment shape and keeps other
+# applicability conditions pending.
+APPLICABILITY_AT_ENACTMENT_RULE_ID = (
+    "us_amendatory_applicability_at_enactment"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _ApplicabilityAtEnactmentScope:
+    """Typed source witness for enactment-time case applicability.
+
+    The classifier below is only a surface prefilter.  This carrier is the
+    parser-owned result that may cross into lowering, so a later phase never
+    treats a bare regex boolean as lifecycle authority.
+    """
+
+    source_text: str
+    scope_kind: Literal["section", "Act"]
 
 # Owned typed findings for families that are detected-but-held-out (not the
 # generic UNLOWERED catch-all). Each names a concrete shape the parser
@@ -1134,6 +1155,24 @@ _EFFECTIVE_ABSOLUTE_RE = re.compile(
     r"(?:effective|take\s+effect)\s+(?:on\s+)?(?P<month>[A-Z][a-z]+)\s+(?P<day>\d{1,2}),?\s+(?P<year>\d{4})",
     re.IGNORECASE,
 )
+# Applicability-only effective-date headings are common in bankruptcy and tax
+# amendments: ``The amendments made by this section shall apply to ... cases
+# pending on the date of enactment ...``.  The heading is temporal metadata, but
+# it does not postpone the statutory text.  Keep the recognizer bounded and
+# module-scoped; the owning parser below adds the structural guards that prevent
+# a future ``take effect``/``effective on`` clause from entering this lane.
+_APPLICABILITY_AT_ENACTMENT_HEAD_RE = compile_classifier_regex(
+    r"\b(?:amendments\s+made\s+by|provisions\s+of)\s+this\s+"
+    r"(?P<scope_kind>section|Act)\s+shall\s+apply\s+to\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.applicability_at_enactment_head",
+)
+_APPLICABILITY_AT_ENACTMENT_DATE_RE = compile_classifier_regex(
+    r"\b(?:date\s+of\s+the\s+enactment\s+of\s+this\s+Act|"
+    r"date\s+of\s+enactment\s+of\s+this\s+Act)\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.applicability_at_enactment_date",
+)
 # Some amendatory branches defer to a date declared by a sibling provision:
 # ``effective on the effective date specified in subsection (a)(1)``.  The
 # referenced declaration is a separate source unit, so this parser can preserve
@@ -1468,6 +1507,39 @@ def _has_effective_date_phrase(text: str) -> bool:
         or _EFFECTIVE_ON_ENACTMENT_WITH_APPLY_RE.search(text) is not None
         or _EFFECTIVE_ABSOLUTE_RE.search(text) is not None
         or _LOCAL_EFFECTIVE_DATE_REFERENCE_RE.search(text) is not None
+    )
+
+
+def _parse_applicability_at_enactment_scope(
+    text: str,
+) -> _ApplicabilityAtEnactmentScope | None:
+    """Parse a typed applicability clause that leaves text in force at enactment.
+
+    ``Effective Date`` is often only a heading for a case/application rule.  A
+    clause that says the amendments ``shall apply`` to matters keyed to the
+    enactment date does not establish a later text-effective date.  This helper
+    is deliberately conservative: an explicit ``take effect`` or parseable
+    future-effective phrase wins and the caller retains the existing pending
+    condition instead of guessing.
+    """
+    lowered = text.lower()
+    if "shall apply" not in lowered:
+        return None
+    if "take effect" in lowered or _has_effective_date_phrase(text):
+        return None
+    head_match = _APPLICABILITY_AT_ENACTMENT_HEAD_RE.search(text)
+    if head_match is None or _APPLICABILITY_AT_ENACTMENT_DATE_RE.search(text) is None:
+        return None
+    scope_kind = head_match.group("scope_kind").lower()
+    if scope_kind == "section":
+        normalized_scope_kind: Literal["section", "Act"] = "section"
+    elif scope_kind == "act":
+        normalized_scope_kind = "Act"
+    else:
+        return None
+    return _ApplicabilityAtEnactmentScope(
+        source_text=text,
+        scope_kind=normalized_scope_kind,
     )
 
 
@@ -1813,6 +1885,13 @@ def _collect_sibling_effective_scopes(
         lowered = shallow.lower()
         if "effective date" not in lowered:
             continue
+        # ``Effective Date`` can be an applicability heading rather than a
+        # delayed commencement rule.  When the typed source says the section's
+        # amendments apply to matters keyed to enactment, leave the amendatory
+        # leaves at their ordinary enacted status.  Other applicability prose
+        # remains on the existing pending path until its date is proven.
+        if _parse_applicability_at_enactment_scope(_text_of(sibling)) is not None:
+            continue
         # Only consider units that themselves contain no amendingAction — true
         # temporal/meta paragraphs like "(f)(1) Effective date".
         if any(_localname(a.tag) == "amendingAction" for a in sibling.iter()):
@@ -1855,6 +1934,36 @@ def _collect_sibling_effective_scopes(
                 if leaf not in scopes:
                     scopes[leaf] = shallow
     return scopes
+
+
+def _section_applicability_at_enactment_scope(
+    section: ET.Element,
+) -> _ApplicabilityAtEnactmentScope | None:
+    """Return whether one non-amendatory sibling owns the enactment applicability rule.
+
+    The section-level form names ``this section``/``this Act`` and therefore
+    covers every amendatory leaf in this PLAW section.  Range-limited clauses
+    are intentionally not admitted here; they stay on the conservative pending
+    path until a typed range carrier is available.
+    """
+    unit_tags = {"subsection", "paragraph", "subparagraph", "clause"}
+    xml_parent_of: dict[ET.Element, ET.Element | None] = {section: None}
+    for parent in section.iter():
+        for child in parent:
+            xml_parent_of[child] = parent
+    for sibling in section.iter():
+        if _localname(sibling.tag) not in unit_tags:
+            continue
+        if _is_inside_quoted_content(sibling, xml_parent_of):
+            continue
+        if any(_localname(a.tag) == "amendingAction" for a in sibling.iter()):
+            continue
+        applicability_scope = _parse_applicability_at_enactment_scope(
+            _text_of(sibling)
+        )
+        if applicability_scope is not None:
+            return applicability_scope
+    return None
 
 
 # Act-structural effective-date scope ("SEC. 103. EFFECTIVE DATE.—The amendments
@@ -7871,6 +7980,7 @@ def _lower_instruction(
     target_href: str,
     raw_text: str,
     effective_text: str = "",
+    applicability_scope: _ApplicabilityAtEnactmentScope | None = None,
     expires_text: str = "",
     quoted: list[str],
     actions: list[str],
@@ -7889,12 +7999,19 @@ def _lower_instruction(
     classification_index: Any = None,
     cross_act_effective_dates: Mapping[tuple[str, str], str] | None = None,
 ) -> USAmendmentInstruction:
-    effective_scope_text = effective_text or raw_text
+    # The section-level applicability recognizer deliberately suppresses the
+    # sibling heading from ``effective_text``.  Keep the ordinary leaf prose as
+    # the parser input, and only expose the observation when no concrete/future
+    # effective date was found on the leaf itself.
+    applicability_scope_applied = applicability_scope is not None and not effective_text
+    effective_scope_text = raw_text if applicability_scope_applied else effective_text or raw_text
     effective = _parse_effective_date(
         effective_scope_text,
         enacted,
         cross_act_effective_dates,
     )
+    if effective:
+        applicability_scope_applied = False
     cross_act_effective_date = _cross_act_effective_date(
         effective_scope_text,
         cross_act_effective_dates,
@@ -8123,6 +8240,8 @@ def _lower_instruction(
             provenance.append(RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING)
         if cross_act_effective_date:
             provenance.append(RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED)
+        if applicability_scope_applied:
+            provenance.append(APPLICABILITY_AT_ENACTMENT_RULE_ID)
         if relative_plural_target:
             provenance.append(RULE_RELATIVE_PLURAL_SECTION_TARGET)
         return LegalOperation(
@@ -11142,6 +11261,17 @@ def _lower_instruction(
                 f"Law/title effective-date witness ({cross_act_effective_date}); "
                 f"scope={effective_scope_text[:400]!r}",
             )
+        elif (
+            applicability_scope is not None
+            and applicability_scope_applied
+            and finding is None
+        ):
+            finding = _finding(
+                APPLICABILITY_AT_ENACTMENT_RULE_ID,
+                "the sibling Effective Date clause governs case applicability at "
+                "enactment; it does not defer the amendatory text's in-force status; "
+                f"witness={applicability_scope.source_text[:400]!r}",
+            )
         elif inherited_via_prior_sibling and finding is None:
             finding = _finding(
                 RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
@@ -12847,6 +12977,7 @@ def _lower_plaw_amendatory_body(
 ) -> USAmendatoryReport:
     """Body of :func:`lower_plaw_amendatory`, run with the raw-source context set."""
     title_targets: set[str] = set()
+    applicability_scopes: dict[ET.Element, _ApplicabilityAtEnactmentScope] = {}
     instructions: list[USAmendmentInstruction] = []
     findings: list[USAmendatoryFinding] = []
     sequence = 0
@@ -12884,6 +13015,9 @@ def _lower_plaw_amendatory_body(
     for section in main.iter():
         if _localname(section.tag) != "section":
             continue
+        applicability_scope = _section_applicability_at_enactment_scope(section)
+        if applicability_scope is not None:
+            applicability_scopes[section] = applicability_scope
         sibling_title_scopes.update(_sibling_title_scopes(section))
         sec_phrase, sec_href = _first_usc_ref(
             section,
@@ -13059,6 +13193,7 @@ def _lower_plaw_amendatory_body(
                     target_href="",
                     raw_text=raw_text,
                     effective_text=effective_text,
+                    applicability_scope=applicability_scopes.get(section),
                     expires_text=expires_text,
                     quoted=quoted,
                     actions=actions,
@@ -13113,6 +13248,7 @@ def _lower_plaw_amendatory_body(
             target_href=target_href,
             raw_text=raw_text,
             effective_text=effective_text,
+            applicability_scope=applicability_scopes.get(section),
             expires_text=expires_text,
             quoted=quoted,
             actions=actions,

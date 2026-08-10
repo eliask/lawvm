@@ -27,6 +27,7 @@ from lawvm.us_federal.amendatory import (
     ADD_AT_END_MISSING_PAYLOAD_FINDING_RULE_ID,
     COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
     CROSS_ACT_EFFECTIVE_DATE_RESOLUTION_FINDING_RULE_ID,
+    APPLICABILITY_AT_ENACTMENT_RULE_ID,
     LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID,
     CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID,
     RULE_COMPOUND_GROUP_ATOMIC,
@@ -7492,6 +7493,67 @@ def test_effective_date_scope_resolves_at_named_kind_and_marks_covered_ops_pendi
     op = ops[0]
     assert op.source is not None
     assert op.source.legal_status is PENDING_CONDITION_STATUS
+
+
+def test_applicability_at_enactment_does_not_defer_amendatory_text() -> None:
+    # PL 115-72 §1005's real shape: an ``Effective Date`` heading describes
+    # which bankruptcy cases the amendment applies to, keyed to enactment, but
+    # does not postpone the text change itself.  The parser must keep the op
+    # commenced and emit the named source observation.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/a" role="instruction">'
+        '<num value="a">(a)</num><content><ref href="/us/usc/t11/s503">Section 503 '
+        'of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new</quotedText>”.</content></subsection>'
+        '<subsection identifier="/us/pl/116/900/s1/b">'
+        '<num value="b">(b)</num><heading>Effective Date.</heading>'
+        '<content>The amendments made by this section shall apply to any case '
+        'pending on the date of enactment of this Act and any case that commences '
+        'on or after the date of enactment of this Act.</content></subsection>'
+        '</section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    assert len(report.operations()) == 1
+    op = report.operations()[0]
+    assert op.source is not None
+    assert op.source.effective == ""
+    assert op.source.legal_status is not PENDING_CONDITION_STATUS
+    assert APPLICABILITY_AT_ENACTMENT_RULE_ID in op.provenance_tags
+    assert any(
+        finding.rule_id == APPLICABILITY_AT_ENACTMENT_RULE_ID
+        for finding in report.findings
+    )
+
+
+def test_future_applicability_without_enactment_witness_stays_pending() -> None:
+    # A future application date is not the enactment rule.  Keep the old
+    # conservative pending disposition until a typed date parser owns it.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/a" role="instruction">'
+        '<num value="a">(a)</num><content><ref href="/us/usc/t11/s503">Section 503 '
+        'of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new</quotedText>”.</content></subsection>'
+        '<subsection identifier="/us/pl/116/900/s1/b">'
+        '<num value="b">(b)</num><heading>Effective Date.</heading>'
+        '<content>The amendments made by this section shall apply to cases '
+        'commenced on or after January 1, 2027.</content></subsection>'
+        '</section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    op = report.operations()[0]
+    assert op.source is not None
+    assert op.source.legal_status is PENDING_CONDITION_STATUS
+    assert APPLICABILITY_AT_ENACTMENT_RULE_ID not in op.provenance_tags
 
 
 def test_local_effective_date_reference_stays_pending_with_typed_provenance():

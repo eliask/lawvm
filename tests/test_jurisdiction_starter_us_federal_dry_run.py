@@ -33,6 +33,7 @@ from lawvm.core.ir import (
 )
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
+    APPLICABILITY_AT_ENACTMENT_RULE_ID,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
     HEADING_REPLACE_FINDING_RULE_ID,
     HEADING_INSERT_FINDING_RULE_ID,
@@ -3656,6 +3657,52 @@ def _usc_editions_present(years: tuple[int, ...], title: int) -> bool:
         return all(read_usc_annual(archive, year, title) is not None for year in years)
     finally:
         archive.close()
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2016, 2018), 11),
+    reason="canonical USC 2016/2018 Title 11 editions not present in the archive",
+)
+def test_real_title11_2016_2018_applicability_at_enactment_is_not_deferred() -> None:
+    """PL 115-72 §1005 stays in the replay claim set at the 2018 edition.
+
+    Its ``Effective Date`` subsection governs bankruptcy-case applicability on
+    enactment.  Before the typed scope distinction, all four changed sections
+    were classified as deferred and the mutation-boundary proof was unresolved.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=11, before_year=2016, after_year=2018
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=11,
+            before_year=2016,
+            after_year=2018,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    assert set(report.claimed_sections) == {
+        "11:1222",
+        "11:1228",
+        "11:1229",
+        "11:1232",
+    }
+    north_star = report.north_star()
+    assert north_star["deferred_op_sections"] == []
+    assert report.boundary_proof.boundary_proof_status == "proved"
+    assert any(
+        finding.rule_id == APPLICABILITY_AT_ENACTMENT_RULE_ID
+        for finding in report.lowering_findings
+    )
 
 
 @pytest.mark.skipif(

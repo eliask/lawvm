@@ -807,6 +807,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "concrete date is carried as typed pending-condition evidence rather than "
         "defaulting the amendment to enactment."
     ),
+    "us_amendatory_applicability_at_enactment": (
+        "A sibling Effective Date clause that says the amendments made by this "
+        "section or Act shall apply to matters keyed to the date of enactment is "
+        "case/applicability metadata, not a later text-effective date; covered "
+        "amendatory operations remain commenced at enactment and carry an "
+        "auditable observation."
+    ),
     "us_amendatory_insert_after_missing_operands": (
         "An 'inserting after <anchor>' instruction matched the insert_after family but "
         "the operand extractor could not surface both the inserted text and the anchor "
@@ -1547,6 +1554,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_section_number_strike": US_CONFIDENCE_HEURISTIC,
     "us_amend_repeal_section_number": US_CONFIDENCE_CERTAIN,
     "us_amend_local_effective_date_reference": US_CONFIDENCE_CERTAIN,
+    "us_amendatory_applicability_at_enactment": US_CONFIDENCE_CERTAIN,
     "us_amend_insert_node_before_unit": US_CONFIDENCE_HEURISTIC,
     "us_amend_normalize_structural_quote_markers": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_structural_quote_marker_normalized": US_CONFIDENCE_HEURISTIC,
