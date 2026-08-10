@@ -24,17 +24,19 @@ public semantic authority layer.
 Note on field naming
 --------------------
 ``preamble_raw`` and ``preamble_normalized`` replace earlier
-frontend-specific field names. ``CaptureStore.load`` transparently migrates
-old DB records that carry those legacy names.
+frontend-specific field names. Persisted rows with an unknown field or
+malformed JSON shape are rejected at this boundary instead of being silently
+filtered into a partial capture.
 """
 from __future__ import annotations
 
 import json
 import os
 import sqlite3
-from dataclasses import dataclass, field, asdict
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 
 @dataclass
@@ -75,6 +77,150 @@ class AmendmentCapture:
     source_title: str = ""
 
 
+PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID = "pipeline_capture.json.shape"
+
+_CAPTURE_FIELD_NAMES = frozenset(AmendmentCapture.__dataclass_fields__)
+_CAPTURE_STRING_FIELDS = frozenset(
+    {
+        "statute_id",
+        "amendment_id",
+        "preamble_raw",
+        "preamble_normalized",
+        "extraction_path",
+        "citation_action",
+        "effective_date",
+        "source_title",
+    }
+)
+_CAPTURE_BOOL_FIELDS = frozenset(
+    {"used_preamble_body_fallback", "citation_match"}
+)
+_CAPTURE_STRING_LIST_FIELDS = frozenset(
+    {
+        "body_section_labels",
+        "sections_modified",
+        "sections_inserted",
+        "sections_repealed",
+    }
+)
+_CAPTURE_MAPPING_LIST_FIELDS = frozenset(
+    {"peg_ops", "resolved_ops", "failed_ops"}
+)
+
+
+def _capture_mapping(value: object, *, owner: str) -> dict[str, Any]:
+    if not isinstance(value, Mapping):
+        raise TypeError(
+            f"{owner} must be a JSON object; got {type(value).__name__}; "
+            f"rule_id={PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID}"
+        )
+    if any(not isinstance(key, str) for key in value):
+        raise TypeError(
+            f"{owner} must use string keys; "
+            f"rule_id={PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID}"
+        )
+    return dict(cast(Mapping[str, Any], value))
+
+
+def _capture_string(value: object, *, owner: str) -> str:
+    if type(value) is not str:
+        raise TypeError(
+            f"{owner} must be a string; got {type(value).__name__}; "
+            f"rule_id={PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID}"
+        )
+    return value
+
+
+def _capture_bool(value: object, *, owner: str) -> bool:
+    if type(value) is not bool:
+        raise TypeError(
+            f"{owner} must be a boolean; got {type(value).__name__}; "
+            f"rule_id={PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID}"
+        )
+    return value
+
+
+def _capture_string_list(value: object, *, owner: str) -> list[str]:
+    if type(value) is not list:
+        raise TypeError(
+            f"{owner} must be a JSON array; got {type(value).__name__}; "
+            f"rule_id={PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID}"
+        )
+    result: list[str] = []
+    for index, item in enumerate(value):
+        result.append(_capture_string(item, owner=f"{owner}[{index}]"))
+    return result
+
+
+def _capture_mapping_list(value: object, *, owner: str) -> list[dict[str, Any]]:
+    if type(value) is not list:
+        raise TypeError(
+            f"{owner} must be a JSON array; got {type(value).__name__}; "
+            f"rule_id={PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID}"
+        )
+    return [
+        _capture_mapping(item, owner=f"{owner}[{index}]")
+        for index, item in enumerate(value)
+    ]
+
+
+def _capture_omission_mapping(value: object, *, owner: str) -> dict[str, bool]:
+    mapping = _capture_mapping(value, owner=owner)
+    result: dict[str, bool] = {}
+    for key, item in mapping.items():
+        result[key] = _capture_bool(item, owner=f"{owner}.{key}")
+    return result
+
+
+def _capture_from_json(data_json: str) -> AmendmentCapture:
+    try:
+        decoded = json.loads(data_json)
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            "pipeline capture row contains invalid JSON; "
+            f"rule_id={PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID}"
+        ) from exc
+    data = _capture_mapping(decoded, owner="pipeline capture row")
+    unknown = sorted(set(data) - _CAPTURE_FIELD_NAMES)
+    if unknown:
+        raise ValueError(
+            "pipeline capture row contains unknown fields "
+            f"{unknown!r}; rule_id={PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID}"
+        )
+    for field_name in ("statute_id", "amendment_id"):
+        if field_name not in data:
+            raise ValueError(
+                f"pipeline capture row is missing required field {field_name!r}; "
+                f"rule_id={PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID}"
+            )
+    for field_name in _CAPTURE_STRING_FIELDS:
+        if field_name in data:
+            data[field_name] = _capture_string(
+                data[field_name], owner=f"pipeline capture field {field_name!r}"
+            )
+    for field_name in _CAPTURE_BOOL_FIELDS:
+        if field_name in data:
+            data[field_name] = _capture_bool(
+                data[field_name], owner=f"pipeline capture field {field_name!r}"
+            )
+    for field_name in _CAPTURE_STRING_LIST_FIELDS:
+        if field_name in data:
+            data[field_name] = _capture_string_list(
+                data[field_name], owner=f"pipeline capture field {field_name!r}"
+            )
+    for field_name in _CAPTURE_MAPPING_LIST_FIELDS:
+        if field_name in data:
+            data[field_name] = _capture_mapping_list(
+                data[field_name], owner=f"pipeline capture field {field_name!r}"
+            )
+    if "body_has_omissions" in data:
+        data["body_has_omissions"] = _capture_omission_mapping(
+            data["body_has_omissions"],
+            owner="pipeline capture field 'body_has_omissions'",
+        )
+    return AmendmentCapture(**data)
+
+
 _CREATE_SQL = """
 CREATE TABLE IF NOT EXISTS pipeline_captures (
     statute_id   TEXT NOT NULL,
@@ -94,10 +240,19 @@ def _amendment_sort_key(amendment_id: str) -> tuple[int, int, int, str]:
     prefer parsed numeric year/number and only fall back to the raw string
     when the id does not match the normal ``YYYY/NNN`` shape.
     """
+    if type(amendment_id) is not str:
+        raise TypeError(
+            "amendment_id must be a string for capture ordering; "
+            f"got {type(amendment_id).__name__}; "
+            f"rule_id={PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID}"
+        )
+    parts = amendment_id.split("/", 1)
+    if len(parts) != 2:
+        return (1, 0, 0, amendment_id)
+    year_s, num_s = parts
     try:
-        year_s, num_s = amendment_id.split("/", 1)
         return (0, int(year_s), int(num_s), amendment_id)
-    except Exception:
+    except ValueError:
         return (1, 0, 0, amendment_id)
 
 
@@ -141,11 +296,7 @@ class CaptureStore:
         ).fetchall()
         result = []
         for (data_json,) in rows:
-            d = json.loads(data_json)
-            result.append(AmendmentCapture(**{
-                k: v for k, v in d.items()
-                if k in AmendmentCapture.__dataclass_fields__
-            }))
+            result.append(_capture_from_json(data_json))
         result.sort(key=lambda capture: _amendment_sort_key(capture.amendment_id))
         return result
 
@@ -156,11 +307,7 @@ class CaptureStore:
         ).fetchone()
         if not row:
             return None
-        d = json.loads(row[0])
-        return AmendmentCapture(**{
-            k: v for k, v in d.items()
-            if k in AmendmentCapture.__dataclass_fields__
-        })
+        return _capture_from_json(row[0])
 
     def statutes(self) -> list[str]:
         return [r[0] for r in self._conn.execute(

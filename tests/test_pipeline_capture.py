@@ -1,6 +1,28 @@
 from __future__ import annotations
 
-from lawvm.core.pipeline_capture import AmendmentCapture, CaptureStore
+import json
+
+import pytest
+
+from lawvm.core.pipeline_capture import (
+    PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID,
+    AmendmentCapture,
+    CaptureStore,
+)
+
+
+def _insert_raw_row(
+    store: CaptureStore,
+    *,
+    statute_id: str = "1958/370",
+    amendment_id: str = "2017/794",
+    payload: object,
+) -> None:
+    store._conn.execute(
+        "INSERT OR REPLACE INTO pipeline_captures VALUES (?, ?, ?, ?)",
+        (statute_id, amendment_id, json.dumps(payload), "test"),
+    )
+    store._conn.commit()
 
 
 def test_capture_store_load_orders_amendments_numerically(tmp_path) -> None:
@@ -19,3 +41,67 @@ def test_capture_store_load_orders_amendments_numerically(tmp_path) -> None:
         "2017/794",
         "2017/1000",
     ]
+
+
+@pytest.mark.parametrize("payload", [[], "not-an-object", None])
+def test_capture_store_rejects_non_mapping_json_rows(tmp_path, payload) -> None:
+    store = CaptureStore(str(tmp_path / "pipeline_gold.db"))
+    _insert_raw_row(store, payload=payload)
+
+    with pytest.raises(TypeError, match=PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID):
+        store.load("1958/370")
+
+
+def test_capture_store_rejects_unknown_fields_instead_of_filtering(tmp_path) -> None:
+    store = CaptureStore(str(tmp_path / "pipeline_gold.db"))
+    _insert_raw_row(
+        store,
+        payload={
+            "statute_id": "1958/370",
+            "amendment_id": "2017/794",
+            "unknown_future_field": "must-not-disappear",
+        },
+    )
+
+    with pytest.raises(ValueError, match=PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID):
+        store.load_amendment("1958/370", "2017/794")
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("citation_match", "true"),
+        ("peg_ops", {"action": "replace"}),
+        ("body_section_labels", [1]),
+        ("body_has_omissions", {"1": "false"}),
+    ],
+)
+def test_capture_store_rejects_malformed_typed_fields(
+    tmp_path, field: str, value: object
+) -> None:
+    store = CaptureStore(str(tmp_path / "pipeline_gold.db"))
+    _insert_raw_row(
+        store,
+        payload={
+            "statute_id": "1958/370",
+            "amendment_id": "2017/794",
+            field: value,
+        },
+    )
+
+    with pytest.raises(TypeError, match=PIPELINE_CAPTURE_JSON_SHAPE_RULE_ID):
+        store.load("1958/370")
+
+
+def test_capture_store_accepts_minimal_canonical_json_row(tmp_path) -> None:
+    store = CaptureStore(str(tmp_path / "pipeline_gold.db"))
+    _insert_raw_row(
+        store,
+        payload={"statute_id": "1958/370", "amendment_id": "2017/794"},
+    )
+
+    loaded = store.load("1958/370")
+
+    assert len(loaded) == 1
+    assert loaded[0].preamble_raw == ""
+    assert loaded[0].citation_match is True
