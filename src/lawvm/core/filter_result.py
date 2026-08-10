@@ -8,8 +8,9 @@ frontend-local rejection policy.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable as IterableABC
 from dataclasses import dataclass
-from typing import Callable, Iterable, Optional
+from typing import Callable, Iterable, Literal, Optional, Sequence
 
 
 #: Witness reason-code stamped on a member that is flipped accepted→rejected by
@@ -35,6 +36,70 @@ GROUP_ATOMIC_MEMBER_REJECTED_CODE: str = "core.group_atomic_member_rejected"
 PENDING_CONDITIONS: frozenset[str] = frozenset({"later_instrument", "computed", "external_event"})
 
 
+# Stable diagnostic for malformed phase-boundary carriers.  Filter lanes may
+# intentionally normalize lists/generators to tuples, but a scalar string or a
+# non-iterable is not a lane: accepting one would split text into individual
+# characters (or fail later with an opaque ``tuple(...)`` error).
+FILTER_RESULT_CARRIER_SHAPE_RULE_ID: str = "filter_result.carrier_shape"
+
+FilterConservationStatus = Literal["proved", "violated"]
+
+
+@dataclass(frozen=True, slots=True)
+class FilterConservationReport:
+    """Exact-instance conservation report for one typed partition.
+
+    This report proves a local transport property only: every input Python
+    carrier appears in exactly one accepted/rejected/pending lane and no foreign
+    carrier appears.  Runtime object identity is used transiently by the checker
+    to distinguish duplicate/equal inputs; it is never serialized or presented
+    as legal/provision identity (AGENTS.md §2.8).  Semantic identity remains the
+    owning phase's separate obligation.
+    """
+
+    input_count: int
+    accepted_count: int
+    rejected_count: int
+    pending_count: int
+    missing_count: int
+    duplicated_or_foreign_count: int
+    conservation_status: FilterConservationStatus
+
+    def __post_init__(self) -> None:
+        counts = (
+            self.input_count,
+            self.accepted_count,
+            self.rejected_count,
+            self.pending_count,
+            self.missing_count,
+            self.duplicated_or_foreign_count,
+        )
+        if any(type(count) is not int or count < 0 for count in counts):
+            raise ValueError("FilterConservationReport counts must be non-negative ints")
+        output_count = self.accepted_count + self.rejected_count + self.pending_count
+        expected_output_count = (
+            self.input_count - self.missing_count + self.duplicated_or_foreign_count
+        )
+        if output_count != expected_output_count:
+            raise ValueError(
+                "FilterConservationReport lane counts contradict its "
+                "missing/duplicate accounting"
+            )
+        expected = (
+            "proved"
+            if self.missing_count == 0 and self.duplicated_or_foreign_count == 0
+            else "violated"
+        )
+        if self.conservation_status != expected:
+            raise ValueError(
+                "FilterConservationReport status contradicts missing/duplicate counts"
+            )
+
+    @property
+    def is_conserved(self) -> bool:
+        return self.conservation_status == "proved"
+
+
 @dataclass(frozen=True, slots=True)
 class RejectedItem[T]:
     item: T
@@ -43,10 +108,26 @@ class RejectedItem[T]:
     blocking: bool = True
 
     def __post_init__(self) -> None:
-        if not str(self.reason or "").strip():
-            raise ValueError("RejectedItem.reason must be non-empty")
+        if not isinstance(self.reason, str):
+            raise TypeError(
+                "RejectedItem.reason must be a string; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
+        if not self.reason.strip():
+            raise ValueError(
+                "RejectedItem.reason must be non-empty; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
+        if not isinstance(self.reason_code, str):
+            raise TypeError(
+                "RejectedItem.reason_code must be a string; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
         if not isinstance(self.blocking, bool):
-            raise ValueError("RejectedItem.blocking must be a boolean")
+            raise ValueError(
+                "RejectedItem.blocking must be a boolean; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,12 +148,43 @@ class PendingItem[T]:
     condition: str = ""
 
     def __post_init__(self) -> None:
-        if not str(self.reason or "").strip():
-            raise ValueError("PendingItem.reason must be non-empty")
+        if not isinstance(self.reason, str):
+            raise TypeError(
+                "PendingItem.reason must be a string; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
+        if not self.reason.strip():
+            raise ValueError(
+                "PendingItem.reason must be non-empty; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
+        if not isinstance(self.reason_code, str):
+            raise TypeError(
+                "PendingItem.reason_code must be a string; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
+        if not isinstance(self.condition, str):
+            raise TypeError(
+                "PendingItem.condition must be a string; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
         if self.condition not in PENDING_CONDITIONS:
             raise ValueError(
-                f"PendingItem.condition must be one of {sorted(PENDING_CONDITIONS)}, got {self.condition!r}"
+                "PendingItem.condition must be one of "
+                f"{sorted(PENDING_CONDITIONS)}, got {self.condition!r}; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
             )
+
+
+def _coerce_lane[T](value: Iterable[T], *, field_name: str) -> tuple[T, ...]:
+    """Normalize a lane while rejecting scalar values at the carrier seam."""
+
+    if isinstance(value, (str, bytes, bytearray)) or not isinstance(value, IterableABC):
+        raise TypeError(
+            f"{field_name} must be an iterable of typed carriers; "
+            f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+        )
+    return tuple(value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,12 +194,22 @@ class FilterResult[T]:
     pending_items: tuple[PendingItem[T], ...] = ()
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "accepted_items", tuple(self.accepted_items))
-        rejected_items = tuple(self.rejected_items)
+        object.__setattr__(
+            self,
+            "accepted_items",
+            _coerce_lane(self.accepted_items, field_name="FilterResult.accepted_items"),
+        )
+        rejected_items = _coerce_lane(
+            self.rejected_items,
+            field_name="FilterResult.rejected_items",
+        )
         if not all(isinstance(rejected, RejectedItem) for rejected in rejected_items):
             raise ValueError("FilterResult.rejected_items must contain RejectedItem records")
         object.__setattr__(self, "rejected_items", rejected_items)
-        pending_items = tuple(self.pending_items)
+        pending_items = _coerce_lane(
+            self.pending_items,
+            field_name="FilterResult.pending_items",
+        )
         if not all(isinstance(pending, PendingItem) for pending in pending_items):
             raise ValueError("FilterResult.pending_items must contain PendingItem records")
         object.__setattr__(self, "pending_items", pending_items)
@@ -107,6 +229,90 @@ class FilterResult[T]:
         return dict(Counter(pending.reason for pending in self.pending_items if pending.reason))
 
 
+class FilterConservationError(ValueError):
+    """A FilterResult dropped, duplicated, or introduced an input carrier."""
+
+
+def check_filter_result_conservation[T](
+    input_items: Sequence[T],
+    result: FilterResult[T],
+) -> FilterConservationReport:
+    """Check exact-instance totality/disjointness of a ``FilterResult``.
+
+    Equal-looking and duplicate inputs are counted independently.  This avoids
+    relying on ``op_id`` (which may itself be blank/duplicated) or equality
+    (which could collapse two distinct source units).  The ``id`` tokens exist
+    only inside this call and never cross the phase boundary.
+    """
+    input_counts = Counter(id(item) for item in input_items)
+    output_items = (
+        *result.accepted_items,
+        *result.rejected_payloads,
+        *result.pending_payloads,
+    )
+    output_counts = Counter(id(item) for item in output_items)
+    missing_count = sum((input_counts - output_counts).values())
+    duplicated_or_foreign_count = sum((output_counts - input_counts).values())
+    return FilterConservationReport(
+        input_count=len(input_items),
+        accepted_count=len(result.accepted_items),
+        rejected_count=len(result.rejected_items),
+        pending_count=len(result.pending_items),
+        missing_count=missing_count,
+        duplicated_or_foreign_count=duplicated_or_foreign_count,
+        conservation_status=(
+            "proved"
+            if missing_count == 0 and duplicated_or_foreign_count == 0
+            else "violated"
+        ),
+    )
+
+
+def assert_filter_result_conservation[T](
+    input_items: Sequence[T],
+    result: FilterResult[T],
+) -> FilterConservationReport:
+    """Return the conservation proof or fail loud with concrete counts."""
+    report = check_filter_result_conservation(input_items, result)
+    if not report.is_conserved:
+        raise FilterConservationError(
+            "FilterResult is not a total disjoint partition of its input: "
+            f"input={report.input_count}, accepted={report.accepted_count}, "
+            f"rejected={report.rejected_count}, pending={report.pending_count}, "
+            f"missing={report.missing_count}, "
+            f"duplicated_or_foreign={report.duplicated_or_foreign_count}"
+        )
+    return report
+
+
+def assert_filter_conservation_report_matches_result[T](
+    result: FilterResult[T],
+    report: FilterConservationReport,
+) -> None:
+    """Fail if a stored conservation proof does not describe ``result``.
+
+    The exact-instance check happens while the input sequence is still in
+    scope.  This boundary check prevents a carrier from later pairing that
+    proof with a different accepted/rejected/pending partition.
+    """
+    actual_counts = (
+        len(result.accepted_items),
+        len(result.rejected_items),
+        len(result.pending_items),
+    )
+    reported_counts = (
+        report.accepted_count,
+        report.rejected_count,
+        report.pending_count,
+    )
+    if not report.is_conserved or actual_counts != reported_counts:
+        raise FilterConservationError(
+            "FilterConservationReport does not prove the attached FilterResult: "
+            f"actual_lanes={actual_counts}, reported_lanes={reported_counts}, "
+            f"status={report.conservation_status}"
+        )
+
+
 def filter_result_from_parts[T](
     *,
     accepted_items: Iterable[T] = (),
@@ -116,10 +322,33 @@ def filter_result_from_parts[T](
     """Build a normalized immutable filter result from iterable parts."""
 
     return FilterResult(
-        accepted_items=tuple(accepted_items),
-        rejected_items=tuple(rejected_items),
-        pending_items=tuple(pending_items),
+        accepted_items=_coerce_lane(accepted_items, field_name="filter_result_from_parts.accepted_items"),
+        rejected_items=_coerce_lane(rejected_items, field_name="filter_result_from_parts.rejected_items"),
+        pending_items=_coerce_lane(pending_items, field_name="filter_result_from_parts.pending_items"),
     )
+
+
+def compose_filter_results[T](
+    input_items: Sequence[T],
+    upstream: FilterResult[T],
+    downstream: FilterResult[T],
+) -> FilterResult[T]:
+    """Compose two forward-only conserved partitions without losing a lane.
+
+    ``downstream`` must partition exactly the upstream accepted lane; it may not
+    revisit or re-admit an upstream rejection/pending item. The returned result
+    retains upstream residual lanes and appends downstream residuals, then proves
+    conservation again against the original input.
+    """
+    assert_filter_result_conservation(input_items, upstream)
+    assert_filter_result_conservation(upstream.accepted_items, downstream)
+    composed = FilterResult(
+        accepted_items=downstream.accepted_items,
+        rejected_items=(*upstream.rejected_items, *downstream.rejected_items),
+        pending_items=(*upstream.pending_items, *downstream.pending_items),
+    )
+    assert_filter_result_conservation(input_items, composed)
+    return composed
 
 
 def enforce_group_atomicity[T](

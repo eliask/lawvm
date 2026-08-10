@@ -25,11 +25,14 @@ TEST_DIR = REPO_ROOT / "tests"
 # Finland source shard contains a real-corpus candidate-account file whose
 # tests are independent but materially more expensive than the rest of the
 # suite; eight workers cut its measured wall time from 1048s to 631s under an
-# 8-core/24 GiB cgroup.  Callers can still set LAWVM_PYTEST_WORKERS explicitly
-# (including 0 for a serial diagnostic run).
+# 8-core/24 GiB cgroup.  The tools CLI debug shard is likewise independent and
+# measured 106s at four workers versus 85s at eight workers under the same
+# cap.  Callers can still set LAWVM_PYTEST_WORKERS explicitly (including 0 for
+# a serial diagnostic run).
 _DEFAULT_PYTEST_WORKERS = "4"
 _SHARD_PYTEST_WORKER_DEFAULTS: dict[str, str] = {
     "finland_sources": "8",
+    "tools_cli_debug": "8",
 }
 
 # LawVM's deterministic compiler does not use BLAS-style numeric kernels.  A
@@ -79,6 +82,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_api_domain.py",
         "test_api_service.py",
         "test_api_http.py",
+        "test_api_regime_artifacts.py",
     ),
     # Distributable-substrate tests (tests/substrate/).
     # These live under the tests/substrate/ subdirectory; their shard patterns
@@ -631,7 +635,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_editorial_adjudication.py",
         "test_fi_replay_base_evidence.py",
         "test_fi_replay_capture.py",
-        "test_fi_replay_findings.py",
         "test_fi_replay_state.py",
         "test_fi_resolution_conformance.py",
         # #186 θ (theta) TotalizationTable extended to Finland. FI is
@@ -725,6 +728,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     "evidence_claims": (
         "test_evidence.py",
         "test_best_section_similarity.py",
+        "test_evidence_support.py",
         # v3 evidence policy + kernel
         "test_evidence_policy.py",
         "test_evidence_kernel.py",
@@ -769,6 +773,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_source_unit_coverage.py",
         "test_source_witness.py",
         "test_proof_surface_metadata.py",
+        # Shared projection-row boundary validators; keep this contract in the
+        # evidence/projection lane with the other typed projection carriers.
+        "test_projection_rows.py",
+        "test_verification_contracts_typed_detail.py",
     ),
     "evidence_reports": (
         "test_fi_explain_facade.py",
@@ -886,6 +894,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # TransitionAccountLeafKind closedness, nested record leaf hashes, deterministic
         # account root, every-vocabulary-key-present. Cross-category invariants deferred.
         "test_promotion_transition_account.py",
+        # Apply-time target binding is also a promotion-chain evidence carrier;
+        # keep its closed detail contract beside the transition-account tests.
+        "test_resolver_binding_contract.py",
         # Private RC0 neutral-account reconstruction comparison: exact decoded
         # value equality with total rejected/unsupported/uncheckable outcomes.
         "test_transition_account_reconstruction_rc0.py",
@@ -1132,6 +1143,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # §2.6 rule-of-three crystallisation).
         "test_named_swallow_totality.py",
         "test_fi_apply_write_receipt_seam.py",
+        "test_write_receipt_hash_contract.py",
         "test_fi_apply_replay_authority.py",
         # Wave N3a PR1 (BOUND_TARGET_PATH_NORMALIZATION_DESIGN): wrapper-strip +
         # kind-alias canonicalization for the op-level WriteReceipt.bound_target_path.
@@ -1176,6 +1188,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # occupancy gate flipped to BLOCK after a clean-corpus measurement (inc 4).
         "test_apply_seam_authorization_gate.py",
         "test_apply_seam_boundary_unification.py",
+        "test_apply_seam_invariant_account.py",
+        "test_apply_seam_phase_local_admission.py",
         "test_apply_seam_occupancy_gate.py",
         "test_apply_seam_provenance_gate.py",
         "test_ee_occupancy_enforcement.py",
@@ -1854,6 +1868,13 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "core_discipline_gates",
         "core_ir_contracts",
         "tools_bench_inventory",
+    ),
+    # The import-graph inventory is shared by the module-role, determinism
+    # firewall, and substrate-boundary ratchets.  Keep edits to its parser on
+    # the two bounded shards that exercise those consumers.
+    "scripts/inventory_module_roles.py": (
+        "core_discipline_gates",
+        "core_ir_contracts",
     ),
     # The broad UK baseline is a UK replay diagnostic producer and its D10
     # classification audit is exercised by the shared Finland guard-liveness

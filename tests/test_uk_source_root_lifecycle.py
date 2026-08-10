@@ -92,8 +92,10 @@ from lawvm.uk_legislation.table_selectors import (
 )
 from lawvm.uk_legislation.table_sources import (
     _REPEAL_EXTENT_TABLE_CACHE,
+    _SOURCE_ID_ELEMENTS_CACHE,
     _UK_FEE_TABLE_INDEX_CACHE,
     _UK_TABLE_ROWSPAN_ROWS_CACHE,
+    _source_elements_by_id,
     _uk_get_fee_table_index,
     _uk_repeal_extent_source_tables,
     _uk_table_rows_with_rowspans,
@@ -138,6 +140,7 @@ _EVICTED_CACHE_NAMES: frozenset[str] = frozenset(
         "_SOURCE_PARENT_EACH_PROVISION_CACHE",
         # table_sources.py — evicted inline by evict_source_root_caches
         "_REPEAL_EXTENT_TABLE_CACHE",
+        "_SOURCE_ID_ELEMENTS_CACHE",
         "_UK_TABLE_ROWSPAN_ROWS_CACHE",
         "_UK_FEE_TABLE_INDEX_CACHE",
         # table_selectors.py — evicted by evict_table_selector_caches
@@ -717,6 +720,37 @@ def test_uk_fee_table_index_cache_evicts_with_source_root() -> None:
 
     evict_source_root_caches(other_root)
     assert other_root not in _UK_FEE_TABLE_INDEX_CACHE
+
+
+def test_uk_source_id_index_preserves_order_duplicates_and_eviction() -> None:
+    """Exact source-id lookup is indexed without weakening duplicate proof."""
+    root = ET.fromstring(
+        """
+        <Legislation>
+          <First id="wanted" eId="shadow"/>
+          <Second eId="wanted"/>
+          <Third id="wanted"/>
+        </Legislation>
+        """
+    )
+    other_root = _make_root(_ANOTHER_XML)
+
+    index = _source_elements_by_id(root)
+    assert tuple(index["wanted"]) == (root[0], root[1], root[2])
+    # ``id`` wins over ``eId`` for an element carrying both attributes.
+    assert index.get("shadow", ()) == ()
+    assert root in _SOURCE_ID_ELEMENTS_CACHE
+
+    # A second lookup reuses the immutable per-root index.
+    assert _source_elements_by_id(root) is index
+    assert "section-10" in _source_elements_by_id(other_root)
+
+    evict_source_root_caches(root)
+    assert root not in _SOURCE_ID_ELEMENTS_CACHE
+    assert other_root in _SOURCE_ID_ELEMENTS_CACHE
+
+    evict_source_root_caches(other_root)
+    assert other_root not in _SOURCE_ID_ELEMENTS_CACHE
 
 
 # ---------------------------------------------------------------------------

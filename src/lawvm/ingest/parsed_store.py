@@ -34,6 +34,7 @@ assurance-tier histogram, source provenance).
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, Optional
@@ -67,6 +68,8 @@ ADJUDICATED_COMPOSE_VERSION = "compose.v1"
 # addressed blob under a NEW path (coexists, exactly like an IR record). Kept in
 # sync with ``page_elements.RASTERIZE_DPI``.
 RASTERIZE_DPI = 200
+
+PARSED_RECORD_JSON_SHAPE_RULE_ID = "ingest.parsed_record_json.shape"
 
 
 def parsed_image_locator(source_digest: str, pipeline_id: str, version: str, blob_name: str) -> str:
@@ -164,6 +167,59 @@ def _serialize_parsed_record(ir_dict: Dict[str, Any], manifest: Dict[str, Any]) 
     return json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
 
 
+def _deserialize_parsed_record(data: bytes, *, locator: str = "") -> Dict[str, Any]:
+    """Decode one persisted parsed record without coercing or dropping fields."""
+
+    try:
+        decoded = json.loads(data.decode("utf-8"))
+    except UnicodeDecodeError as exc:
+        raise ValueError(
+            f"parsed record {locator!r} is not UTF-8; "
+            f"rule_id={PARSED_RECORD_JSON_SHAPE_RULE_ID}"
+        ) from exc
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"parsed record {locator!r} contains invalid JSON; "
+            f"rule_id={PARSED_RECORD_JSON_SHAPE_RULE_ID}"
+        ) from exc
+    if not isinstance(decoded, Mapping):
+        raise TypeError(
+            f"parsed record {locator!r} root must be a JSON object; "
+            f"got {type(decoded).__name__}; "
+            f"rule_id={PARSED_RECORD_JSON_SHAPE_RULE_ID}"
+        )
+    expected_fields = {"ir", "manifest"}
+    unknown_fields = set(decoded) - expected_fields
+    if unknown_fields:
+        raise ValueError(
+            f"parsed record {locator!r} has unknown fields "
+            f"{sorted(unknown_fields)!r}; "
+            f"rule_id={PARSED_RECORD_JSON_SHAPE_RULE_ID}"
+        )
+    missing_fields = expected_fields - set(decoded)
+    if missing_fields:
+        raise ValueError(
+            f"parsed record {locator!r} is missing fields "
+            f"{sorted(missing_fields)!r}; "
+            f"rule_id={PARSED_RECORD_JSON_SHAPE_RULE_ID}"
+        )
+    ir = decoded["ir"]
+    manifest = decoded["manifest"]
+    if not isinstance(ir, Mapping):
+        raise TypeError(
+            f"parsed record {locator!r} field 'ir' must be a JSON object; "
+            f"got {type(ir).__name__}; "
+            f"rule_id={PARSED_RECORD_JSON_SHAPE_RULE_ID}"
+        )
+    if not isinstance(manifest, Mapping):
+        raise TypeError(
+            f"parsed record {locator!r} field 'manifest' must be a JSON object; "
+            f"got {type(manifest).__name__}; "
+            f"rule_id={PARSED_RECORD_JSON_SHAPE_RULE_ID}"
+        )
+    return {"ir": dict(ir), "manifest": dict(manifest)}
+
+
 def _spanref_to_jsonable(ref: "SpanRef") -> Dict[str, Any]:
     return {"page_num": ref.page_num, "node_path": list(ref.node_path)}
 
@@ -197,25 +253,44 @@ def deserialize_defacsimile_ledger(data: bytes) -> "DeFacsimileLedger":
         DeFacsimileClaim,
         DeFacsimileLedger,
         DeFacsimileOp,
+        _json_string_field,
+        _json_int_sequence,
+        _json_mapping,
+        _json_sequence,
+        _json_string_sequence,
     )
     from lawvm.ingest.simulacrum import SpanRef
 
     payload = json.loads(data.decode("utf-8"))
 
     def _ref(d: Dict[str, Any]) -> SpanRef:
-        return SpanRef(page_num=int(d["page_num"]), node_path=tuple(d["node_path"]))
+        return SpanRef(
+            page_num=d["page_num"],
+            node_path=_json_int_sequence(d, "node_path", required=True),
+        )
 
     claims = tuple(
         DeFacsimileClaim(
             op=DeFacsimileOp(c["op"]),
-            targets=tuple(_ref(t) for t in c["targets"]),
+            targets=tuple(
+                _ref(_json_mapping(t, field_name="claims[].targets[]"))
+                for t in _json_sequence(c, "targets", required=True)
+            ),
             tier=AssuranceTier(c["tier"]),
-            corroborating_producers=tuple(c["corroborating_producers"]),
-            absorbed=tuple(_ref(a) for a in c.get("absorbed", ())),
-            method=c.get("method", "model_adjudicated"),
-            rationale=c.get("rationale", ""),
+            corroborating_producers=_json_string_sequence(
+                c, "corroborating_producers", required=True
+            ),
+            absorbed=tuple(
+                _ref(_json_mapping(a, field_name="claims[].absorbed[]"))
+                for a in _json_sequence(c, "absorbed")
+            ),
+            method=_json_string_field(c, "method", default="model_adjudicated"),
+            rationale=_json_string_field(c, "rationale", default=""),
         )
-        for c in payload.get("claims", ())
+        for c in (
+            _json_mapping(item, field_name="claims[]")
+            for item in _json_sequence(payload, "claims")
+        )
     )
     return DeFacsimileLedger(claims=claims)
 
@@ -864,7 +939,7 @@ class ParsedIrStore:
         data = self._fa.read(span.digest)
         if data is None:
             return None
-        return json.loads(data.decode("utf-8"))
+        return _deserialize_parsed_record(data, locator=locator)
 
     def put(self, locator: str, record: ParsedRecord) -> str:
         data = _serialize_parsed_record(record.ir, record.manifest)

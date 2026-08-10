@@ -103,16 +103,21 @@ def _is_schedule_structural_repeal(op: LegalOperation) -> bool:
     """Return whether *op* removes a whole UK schedule target.
 
     A source-owned body provision can be admitted when the source row proves an
-    exact typed repeal. A structural repeal of a schedule is different: the
-    feed's savings reference can preserve all or part of that schedule, while
-    the operation carries no bounded text/scope witness. Keep it on the
-    conservative savings frontier. The address helper owns root routing,
-    including legacy path-only schedule addresses.
+    exact typed repeal. A structural repeal of a *whole* schedule is different:
+    the feed's savings reference can preserve all or part of that schedule,
+    while the operation carries no bounded text/scope witness. Keep that
+    container-level mutation on the conservative savings frontier. A repeal of
+    an explicitly named paragraph/child *inside* a schedule remains bounded by
+    its typed leaf address and may use the same source-owned admission lane as a
+    body provision. The address helper owns root routing, including legacy
+    path-only schedule addresses.
     """
 
     return (
         op.action is StructuralAction.REPEAL
         and uk_addr_container(op.target) == "schedule"
+        and len(op.target.path) == 1
+        and op.target.path[0][0] == "schedule"
     )
 
 

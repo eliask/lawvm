@@ -11,6 +11,7 @@ Covers (per AGENTS.md §15):
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -28,6 +29,7 @@ from lawvm.uk_legislation.appropriate_place_claim import (
     APPROPRIATE_PLACE_INSERT_WITHHELD_RULE_ID,
     APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_CONTAINER_RULE_ID,
     APPROPRIATE_PLACE_POSITION_PROOF_SEMANTIC,
+    CONTAINER_TABLE_ROW,
     CLAIM_REJECTED_POSITION_RULE_ID,
     CLAIM_REJECTED_NUMERIC_WITNESS_RULE_ID,
     CLAIM_REJECTED_SCHEMA_RULE_ID,
@@ -51,6 +53,10 @@ _DEF_SNIPPET = 'At the appropriate place insert "widget" means a small device.'
 _GEN_SNIPPET = "At the appropriate place insert the following entry."
 
 _LIST = ("apple", "banana", "zebra")
+_TABLE_ROWS = (
+    ("Northern Ireland Troubles (Legacy and Reconciliation) Act 2023",),
+    ("section 26", "revocation of immunity under that Act", "making of false statements"),
+)
 
 
 def _alpha_claim(**overrides: Any) -> AppropriatePlaceInsertClaim:
@@ -148,6 +154,68 @@ def test_claim_from_dict_preserves_alphabetical_index_witness_round_trip() -> No
     assert claim.alphabetical_index == -1
     assert claim.alphabetical_index_raw == "NaN"
     assert claim_from_dict(claim.to_dict()) == claim
+
+
+def test_multi_row_table_claim_round_trips_as_json_lists() -> None:
+    claim = replace(
+        _preceding_claim(),
+        claim_kind=APPROPRIATE_PLACE_INDEX_ENTRY_CLAIM_KIND,
+        target_list_eid="section-379",
+        entry_label=_TABLE_ROWS[0][0],
+        entry_text=_TABLE_ROWS[1][0],
+        container_kind=CONTAINER_TABLE_ROW,
+        relating_column_index=1,
+        preceding_sibling_eid="Public Order Act 2023",
+        table_rows=_TABLE_ROWS,
+    )
+
+    encoded = claim.to_dict()
+    assert encoded["table_rows"] == [list(row) for row in _TABLE_ROWS]
+    # The persisted projection must be JSON-safe and restore the immutable
+    # typed carrier without changing any source-owned cell.
+    assert json.loads(json.dumps(encoded))["table_rows"] == encoded["table_rows"]
+    assert claim_from_dict(encoded) == claim
+
+
+@pytest.mark.parametrize(
+    "bad_rows",
+    ["not-a-row-list", [], [[]], [["ok", 3]], [[True]]],
+)
+def test_claim_from_dict_rejects_malformed_multi_row_payload(bad_rows: object) -> None:
+    row: dict[str, object] = {
+        "claim_id": "bad-table-rows",
+        "claim_kind": APPROPRIATE_PLACE_INDEX_ENTRY_CLAIM_KIND,
+        "statute_id": "ukpga/2020/17",
+        "effect_id": "e-table",
+        "target_list_eid": "section-379",
+        "entry_label": "Act",
+        "entry_text": "section 26",
+        "source_snippet": _GEN_SNIPPET,
+        "position_kind": POSITION_PRECEDING_SIBLING,
+        "preceding_sibling_eid": "Public Order Act 2023",
+        "container_kind": CONTAINER_TABLE_ROW,
+        "relating_column_index": 1,
+        "table_rows": bad_rows,
+    }
+    with pytest.raises(ValueError, match="table_rows"):
+        claim_from_dict(row)
+
+
+def test_validator_rejects_non_tuple_multi_row_carrier() -> None:
+    # Direct construction is not the persisted JSON boundary; the schema gate
+    # still rejects a dynamically malformed carrier before it can emit replay.
+    malformed = replace(
+        _preceding_claim(
+            claim_kind=APPROPRIATE_PLACE_INDEX_ENTRY_CLAIM_KIND,
+            target_list_eid="section-379",
+            container_kind=CONTAINER_TABLE_ROW,
+            relating_column_index=1,
+        ),
+        table_rows=[("Act", "section 26")] ,  # type: ignore[arg-type]
+    )
+    validation = validate_appropriate_place_claim(malformed)
+    assert validation.validated is False
+    assert validation.rule_id == CLAIM_REJECTED_SCHEMA_RULE_ID
 
 
 @pytest.mark.parametrize(
@@ -402,6 +470,41 @@ def test_gate_withholds_when_not_validated() -> None:
     assert not g.emitted
     assert g.rule_id == APPROPRIATE_PLACE_INSERT_WITHHELD_RULE_ID
     assert g.operation is None
+
+
+def test_gate_emits_source_owned_multi_row_table_payload() -> None:
+    claim = replace(
+        _preceding_claim(),
+        claim_kind=APPROPRIATE_PLACE_INDEX_ENTRY_CLAIM_KIND,
+        target_list_eid="section-379",
+        entry_label=_TABLE_ROWS[0][0],
+        entry_text=_TABLE_ROWS[1][0],
+        container_kind=CONTAINER_TABLE_ROW,
+        relating_column_index=1,
+        preceding_sibling_eid="Public Order Act 2023",
+        table_rows=_TABLE_ROWS,
+    )
+
+    validation = validate_appropriate_place_claim(claim, target_list=("Public Order Act 2023",))
+    assert validation.validated
+    gate = gate_appropriate_place_insert(claim, sequence=4, validated=True)
+
+    assert gate.emitted is True
+    assert gate.operation is not None
+    assert gate.operation.payload is not None
+    assert str(gate.operation.payload.kind).lower().endswith("table")
+    assert len(gate.operation.payload.children) == 2
+    assert [
+        tuple(cell.text for cell in row.children)
+        for row in gate.operation.payload.children
+    ] == list(_TABLE_ROWS)
+    selector_tag = next(
+        tag
+        for tag in gate.operation.provenance_tags
+        if tag.startswith("table_row_insert_selector:")
+    )
+    selector = json.loads(selector_tag.removeprefix("table_row_insert_selector:"))
+    assert selector["source_payload_mode"] == "table_rows"
 
 
 # ── registry registration ────────────────────────────────────────────────────

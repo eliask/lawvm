@@ -28,7 +28,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping, cast
 
 if TYPE_CHECKING:
     # Forward-only import to resolve the ``Finding`` return-annotation type
@@ -50,6 +50,47 @@ KNOWN_OPS: frozenset[str] = frozenset({
     "independent",
     "materials_match_dependencies",
 })
+
+EVIDENCE_POLICY_JSON_SHAPE_RULE_ID = "evidence_policy.registry_json.shape"
+
+
+def _policy_mapping(value: object, *, field_name: str) -> dict[str, Any]:
+    if not isinstance(value, Mapping) or any(not isinstance(key, str) for key in value):
+        raise TypeError(
+            f"{field_name} must be a string-key mapping; "
+            f"rule_id={EVIDENCE_POLICY_JSON_SHAPE_RULE_ID}"
+        )
+    return dict(cast(Mapping[str, Any], value))
+
+
+def _policy_sequence(
+    payload: Mapping[str, Any], field_name: str
+) -> tuple[object, ...]:
+    if field_name not in payload:
+        raise KeyError(
+            f"{field_name} is required; rule_id={EVIDENCE_POLICY_JSON_SHAPE_RULE_ID}"
+        )
+    value = payload[field_name]
+    if isinstance(value, (str, bytes, bytearray)) or not isinstance(value, Sequence):
+        raise TypeError(
+            f"{field_name} must be a JSON array; "
+            f"rule_id={EVIDENCE_POLICY_JSON_SHAPE_RULE_ID}"
+        )
+    return tuple(value)
+
+
+def _policy_string(payload: Mapping[str, Any], field_name: str) -> str:
+    if field_name not in payload:
+        raise KeyError(
+            f"{field_name} is required; rule_id={EVIDENCE_POLICY_JSON_SHAPE_RULE_ID}"
+        )
+    value = payload[field_name]
+    if type(value) is not str:
+        raise TypeError(
+            f"{field_name} must be a string; got {type(value).__name__}; "
+            f"rule_id={EVIDENCE_POLICY_JSON_SHAPE_RULE_ID}"
+        )
+    return value
 
 
 # ---------------------------------------------------------------------------
@@ -357,11 +398,17 @@ def _expr_to_dict(e: PolicyExpr) -> dict[str, Any]:
 
 
 def registry_from_dict(d: dict[str, Any]) -> EvidencePolicyRegistry:
-    predicates = tuple(_predicate_from_dict(p) for p in d.get("predicates", []))
+    payload = _policy_mapping(d, field_name="registry")
+    predicates = tuple(
+        _predicate_from_dict(
+            _policy_mapping(item, field_name="predicates[]")
+        )
+        for item in _policy_sequence(payload, "predicates")
+    )
     reg = EvidencePolicyRegistry(
-        registry_id=d["registry_id"],
-        registry_version=d["registry_version"],
-        registry_hash=d["registry_hash"],
+        registry_id=_policy_string(payload, "registry_id"),
+        registry_version=_policy_string(payload, "registry_version"),
+        registry_hash=_policy_string(payload, "registry_hash"),
         predicates=predicates,
     )
     reg.verify_hash()
@@ -369,16 +416,27 @@ def registry_from_dict(d: dict[str, Any]) -> EvidencePolicyRegistry:
 
 
 def _predicate_from_dict(d: dict[str, Any]) -> EvidenceGraphPredicate:
+    payload = _policy_mapping(d, field_name="predicate")
     return EvidenceGraphPredicate(
-        predicate_id=d["predicate_id"],
-        claim_kind=d["claim_kind"],
-        required=tuple(_expr_from_dict(e) for e in d.get("required", [])),
-        forbidden=tuple(_expr_from_dict(e) for e in d.get("forbidden", [])),
+        predicate_id=_policy_string(payload, "predicate_id"),
+        claim_kind=_policy_string(payload, "claim_kind"),
+        required=tuple(
+            _expr_from_dict(_policy_mapping(item, field_name="required[]"))
+            for item in _policy_sequence(payload, "required")
+        ),
+        forbidden=tuple(
+            _expr_from_dict(_policy_mapping(item, field_name="forbidden[]"))
+            for item in _policy_sequence(payload, "forbidden")
+        ),
     )
 
 
 def _expr_from_dict(d: dict[str, Any]) -> PolicyExpr:
-    return PolicyExpr(op=d["op"], args=d.get("args", {}))
+    payload = _policy_mapping(d, field_name="expression")
+    return PolicyExpr(
+        op=_policy_string(payload, "op"),
+        args=_policy_mapping(payload["args"], field_name="args"),
+    )
 
 
 # --------------------------------------------------------------------------- #

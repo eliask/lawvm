@@ -79,6 +79,8 @@ class CoveragePayloadRef(Protocol):
 
 
 def _string_tuple(values: Tuple[str, ...], *, field_name: str) -> tuple[str, ...]:
+    if isinstance(values, str):
+        raise TypeError(f"{field_name} must be an iterable of strings, not a string")
     result = tuple(values)
     if not all(isinstance(value, str) for value in result):
         raise ValueError(f"{field_name} must contain strings")
@@ -173,6 +175,11 @@ class CoverageClaim:
     def __post_init__(self) -> None:
         if self.claim_kind not in _COVERAGE_CLAIM_KINDS:
             raise ValueError(f"unsupported CoverageClaim.claim_kind: {self.claim_kind!r}")
+        if isinstance(self.covered_unit_ids, str):
+            raise TypeError(
+                "CoverageClaim.covered_unit_ids must be an iterable of strings, "
+                "not a string"
+            )
         covered_unit_ids = frozenset(self.covered_unit_ids)
         if not all(isinstance(unit_id, str) and unit_id for unit_id in covered_unit_ids):
             raise ValueError("CoverageClaim.covered_unit_ids must contain non-empty strings")
@@ -285,6 +292,11 @@ class CoverageReport:
     ignored_units: Tuple[CoverageIgnoredUnit, ...] = field(default_factory=tuple)
     rejected_claims: Tuple[CoverageRejectedClaim, ...] = field(default_factory=tuple)
 
+    # Distinct gap dispositions for one unit are valid evidence facets and are
+    # preserved.  An identical row, however, is never an additional owner and
+    # would inflate coverage metrics, so the constructor rejects that exact
+    # duplicate below.
+
     def __post_init__(self) -> None:
         object.__setattr__(self, "units", tuple(self.units))
         object.__setattr__(self, "claims", tuple(self.claims))
@@ -322,6 +334,11 @@ class CoverageReport:
                 raise ValueError(
                     "CoverageReport.gap unit must match the observed unit record: "
                     f"{gap.unit.unit_id!r}"
+                )
+        for index, gap in enumerate(self.gaps):
+            if gap in self.gaps[:index]:
+                raise ValueError(
+                    "CoverageReport.gaps must not contain identical duplicate rows"
                 )
 
     @property

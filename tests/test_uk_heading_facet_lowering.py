@@ -134,6 +134,16 @@ def test_existing_crossheading_inline_insert_fragment_is_bounded() -> None:
             "TEXT_BEGINNING",
             "UK Economic Interest Groupings and",
         ),
+        (
+            'In the italic heading before section 218, after “revocation” insert “, termination” .',
+            "revocation",
+            "revocation, termination",
+        ),
+        (
+            'In the italic heading before paragraph 42, at the end insert “: electronic compliance monitoring requirement” .',
+            "TEXT_FROM__TO_END",
+            ": electronic compliance monitoring requirement",
+        ),
     ]
     for text, original, replacement in positives:
         fragment = _crossheading_inline_insert_fragment(text)
@@ -168,6 +178,14 @@ def test_structural_crossheading_insert_fragment_is_source_owned() -> None:
     ) == fragment
     assert _crossheading_structural_insert_fragment(
         'Before section 59G insert— “Managed payment plans”.'
+    ) == fragment
+    assert _crossheading_structural_insert_fragment(
+        'Before section 59G, insert as an italic heading, “Managed payment plans”.'
+    ) == fragment
+    # A heading noun without either the source dash or the explicit italic
+    # heading production remains outside this bounded recognizer.
+    assert _crossheading_structural_insert_fragment(
+        'Before section 59G insert the heading “Managed payment plans”.'
     ) is None
 
 
@@ -415,6 +433,62 @@ def test_real_crossheading_inline_inserts_lower_and_structural_insert_stays_fron
                         "crossheading-before-section-59g"
                     )
                     assert not [row for row in lowering_rejections if row.get("blocking")]
+            finally:
+                evict_source_root_caches(selection.source_context.root)
+
+
+@pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
+def test_real_2020_17_crossheading_insert_variants_lower_from_source() -> None:
+    """The 2020/17 source rows exercise both bounded cross-heading forms."""
+    from farchive import Farchive
+
+    expected = {
+        "key-a1dfdd5cc5ad526653d70a529faefa17": "text_patch",
+        "key-0ed5a2d910ef5316dea34e8a9118a315": "text_patch",
+        "key-4d3b87b804200f9eda5f693dfeb6bb85": "text_patch",
+        "key-2f5ebb04d2b4b50540c4634a81d5d529": "structural",
+    }
+    with Farchive(str(_DB_PATH), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/2020/17", archive)
+        }
+        for effect_id, disposition in expected.items():
+            effect = effects[effect_id]
+            selection = select_source_for_effect(
+                effect=effect,
+                archive=archive,
+                applicability_mode="effective_date_plus_feed_applied",
+                extraction_cache={},
+                enacted_extraction_cache={},
+                effect_diagnostics_out=[],
+            )
+            try:
+                lowering_rejections: list[dict[str, object]] = []
+                ops = compile_effect_to_ir_ops(
+                    effect,
+                    selection.extracted_el,
+                    source_root=selection.source_context.root,
+                    lowering_rejections_out=lowering_rejections,
+                    allow_payload_identity_synthesis=False,
+                )
+                assert not [row for row in lowering_rejections if row.get("blocking")]
+                assert len(ops) == 1
+                op = ops[0]
+                if disposition == "text_patch":
+                    assert str(op.action) == "text_patch"
+                    assert op.target.special is FacetKind.HEADING
+                    assert op.text_patch is not None
+                else:
+                    assert op.target == LegalAddress(path=(("section", "253"),))
+                    assert op.payload is not None
+                    assert op.payload.kind is IRNodeKind.CROSSHEADING
+                    assert op.payload.attrs["source_rule_id"] == (
+                        UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID
+                    )
+                    assert op.payload.attrs["identity_key"] == (
+                        "crossheading-before-section-253"
+                    )
             finally:
                 evict_source_root_caches(selection.source_context.root)
 

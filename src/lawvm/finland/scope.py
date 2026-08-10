@@ -12,7 +12,7 @@ import json
 import re
 import secrets
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from dataclasses import replace as dc_replace
 from enum import StrEnum
 from functools import lru_cache
@@ -47,6 +47,8 @@ from lawvm.finland.ops import (
 )
 
 if TYPE_CHECKING:
+    from lawvm.finland.johtolause.api import ClauseParseResult
+    from lawvm.finland.johtolause.totality import ParseTotalityResidualRow
     from lawvm.finland.statute import ReplayState
 
 
@@ -1278,14 +1280,108 @@ _SUBSECTION_MOMENT_INTRO_TPL = r"\b{target}\s+momentin\s+johdanto\w*"
 _SUBSECTION_PLAIN_MOMENT_TPL = r"\b{target}\s+momentti\b"
 
 
-@dataclass(frozen=True, slots=True)
-class _ParsedDescendantScopeTargets:
-    """Per-section scope ownership projected from the canonical johto parser."""
+_SOURCE_DESCENDANT_SCOPE_PARSE_AUTH_KEY = secrets.token_bytes(32)
 
+
+def _source_descendant_scope_parse_auth_tag(
+    *,
+    source_text_hash: str,
+    authority_blocked: bool,
+    matched: frozenset[LegalAddress],
+    whole_section: frozenset[LegalAddress],
+    unresolved: frozenset[LegalAddress],
+) -> bytes:
+    def address_key(address: LegalAddress) -> tuple[str, str]:
+        return (address.root or "", repr((address.path, address.ordinals, address.special)))
+
+    body = repr(
+        (
+            source_text_hash,
+            authority_blocked,
+            tuple(sorted(matched, key=address_key)),
+            tuple(sorted(whole_section, key=address_key)),
+            tuple(sorted(unresolved, key=address_key)),
+        )
+    ).encode("utf-8")
+    return hmac.digest(_SOURCE_DESCENDANT_SCOPE_PARSE_AUTH_KEY, body, "sha256")
+
+
+@dataclass(frozen=True, slots=True)
+class SourceDescendantScopeParse:
+    """Exact-source scope projection produced by the canonical johto parser."""
+
+    source_text_hash: str
     authority_blocked: bool
     matched: frozenset[LegalAddress]
     whole_section: frozenset[LegalAddress]
     unresolved: frozenset[LegalAddress]
+    _parser_auth_tag: bytes = field(repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.source_text_hash) is not str
+            or not self.source_text_hash.startswith("sha256:")
+            or len(self.source_text_hash) != len("sha256:") + 64
+        ):
+            raise ValueError("source descendant-scope parse needs an exact source hash")
+        if type(self.authority_blocked) is not bool:
+            raise TypeError("source descendant-scope authority_blocked must be bool")
+        for field_name, addresses in (
+            ("matched", self.matched),
+            ("whole_section", self.whole_section),
+            ("unresolved", self.unresolved),
+        ):
+            if type(addresses) is not frozenset or any(
+                type(address) is not LegalAddress
+                for address in addresses
+            ):
+                raise TypeError(
+                    f"source descendant-scope {field_name} must be a frozenset of LegalAddress"
+                )
+        if (
+            (self.matched & self.whole_section)
+            or (self.matched & self.unresolved)
+            or (self.whole_section & self.unresolved)
+        ):
+            raise ValueError("source descendant-scope target partitions must be disjoint")
+        expected_tag = _source_descendant_scope_parse_auth_tag(
+            source_text_hash=self.source_text_hash,
+            authority_blocked=self.authority_blocked,
+            matched=self.matched,
+            whole_section=self.whole_section,
+            unresolved=self.unresolved,
+        )
+        if (
+            type(self._parser_auth_tag) is not bytes
+            or not hmac.compare_digest(self._parser_auth_tag, expected_tag)
+        ):
+            raise ValueError(
+                "source descendant-scope parse must be minted by the canonical projector"
+            )
+
+
+def _source_descendant_scope_parse(
+    *,
+    source_text_hash: str,
+    authority_blocked: bool,
+    matched: frozenset[LegalAddress],
+    whole_section: frozenset[LegalAddress],
+    unresolved: frozenset[LegalAddress],
+) -> SourceDescendantScopeParse:
+    return SourceDescendantScopeParse(
+        source_text_hash=source_text_hash,
+        authority_blocked=authority_blocked,
+        matched=matched,
+        whole_section=whole_section,
+        unresolved=unresolved,
+        _parser_auth_tag=_source_descendant_scope_parse_auth_tag(
+            source_text_hash=source_text_hash,
+            authority_blocked=authority_blocked,
+            matched=matched,
+            whole_section=whole_section,
+            unresolved=unresolved,
+        ),
+    )
 
 
 def normalize_section_host_address(
@@ -1377,26 +1473,25 @@ def _legal_address_identity_is_well_formed(
     )
 
 
-@lru_cache(maxsize=8192)
-def _parse_source_descendant_scope_targets(
-    text: str,
-) -> _ParsedDescendantScopeTargets:
-    """Project target granularity from the one production johtolause parser."""
+def _project_source_descendant_scope_targets(
+    parse_result: "ClauseParseResult",
+    *,
+    source_text: str,
+    full_totality_residuals: tuple["ParseTotalityResidualRow", ...],
+) -> SourceDescendantScopeParse:
+    """Project target granularity from an exact canonical parser result."""
 
     from lawvm.core.clause_ast import clause_ast_to_legal_ops
-    from lawvm.finland.johtolause.api import parse_clause
-    from lawvm.finland.johtolause.totality import PARSE_TOTALITY_FULL
 
     matched: set[LegalAddress] = set()
     whole_section: set[LegalAddress] = set()
     unresolved: set[LegalAddress] = set()
-    parse_result = parse_clause(text, totality_policy=PARSE_TOTALITY_FULL)
     authority_blocked = bool(
         parse_result.used_legacy_fallback
         or parse_result.is_failed
         or parse_result.residuals
         or parse_result.lowering_diagnostics
-        or parse_result.parse_totality_residuals
+        or full_totality_residuals
     )
     for op in clause_ast_to_legal_ops(parse_result.clause_ast):
         host_address = normalize_section_host_address(op.target)
@@ -1428,11 +1523,61 @@ def _parse_source_descendant_scope_targets(
         matched.difference_update(ambiguous_hosts)
         whole_section.difference_update(ambiguous_hosts)
         unresolved.update(ambiguous_hosts)
-    return _ParsedDescendantScopeTargets(
+    return _source_descendant_scope_parse(
+        source_text_hash=_source_descendant_scope_text_hash(source_text),
         authority_blocked=authority_blocked,
         matched=frozenset(matched),
         whole_section=frozenset(whole_section),
         unresolved=frozenset(unresolved),
+    )
+
+
+def source_descendant_scope_parse_from_result(
+    parse_result: "ClauseParseResult",
+    *,
+    source_text: str,
+) -> SourceDescendantScopeParse:
+    """Bind one canonical parse to the exact source and full totality check."""
+
+    from lawvm.finland.johtolause.api import ClauseParseResult
+    from lawvm.finland.johtolause.totality import (
+        PARSE_TOTALITY_FULL,
+        evaluate_parse_totality,
+    )
+
+    if type(parse_result) is not ClauseParseResult:
+        raise TypeError("source descendant-scope projection requires ClauseParseResult")
+    if parse_result.clause_ast.source_text != source_text:
+        raise ValueError(
+            "FI_SOURCE_DESCENDANT_SCOPE_PARSE_SOURCE_MISMATCH: canonical parse "
+            "does not bind the supplied operative formula"
+        )
+    full_totality = evaluate_parse_totality(
+        source_text,
+        PARSE_TOTALITY_FULL,
+        parsed_ops=parse_result.parsed_ops,
+    )
+    return _project_source_descendant_scope_targets(
+        parse_result,
+        source_text=source_text,
+        full_totality_residuals=tuple(full_totality.residuals),
+    )
+
+
+@lru_cache(maxsize=8192)
+def _parse_source_descendant_scope_targets(
+    text: str,
+) -> SourceDescendantScopeParse:
+    """Parse a source not already owned by an upstream canonical result."""
+
+    from lawvm.finland.johtolause.api import parse_clause
+    from lawvm.finland.johtolause.totality import PARSE_TOTALITY_FULL
+
+    parse_result = parse_clause(text, totality_policy=PARSE_TOTALITY_FULL)
+    return _project_source_descendant_scope_targets(
+        parse_result,
+        source_text=text,
+        full_totality_residuals=tuple(parse_result.parse_totality_residuals),
     )
 
 
@@ -1651,7 +1796,10 @@ def _source_descendant_scope_result(
 
 
 def source_names_descendant_scope_below_section(
-    source: OperationSource | None, target_address: LegalAddress
+    source: OperationSource | None,
+    target_address: LegalAddress,
+    *,
+    parsed_scope: SourceDescendantScopeParse | None = None,
 ) -> SourceDescendantScopeResult:
     """Whether source names scope below the exact section-host address.
 
@@ -1683,7 +1831,16 @@ def source_names_descendant_scope_below_section(
             source_text_hash=text_hash,
             cue_text=text,
         )
-    parsed = _parse_source_descendant_scope_targets(text)
+    if parsed_scope is not None and type(parsed_scope) is not SourceDescendantScopeParse:
+        raise TypeError("parsed_scope must be exactly SourceDescendantScopeParse")
+    parsed = (
+        parsed_scope
+        if (
+            parsed_scope is not None
+            and parsed_scope.source_text_hash == text_hash
+        )
+        else _parse_source_descendant_scope_targets(text)
+    )
     if parsed.authority_blocked:
         return _source_descendant_scope_result(
             disposition=SourceDescendantScopeDisposition.UNRESOLVED_CUE,
@@ -2850,7 +3007,9 @@ __all__ = [
     "fi_statute_citation_spans",
     "restrict_sec1_fallback_to_parent",
     "SourceDescendantScopeDisposition",
+    "SourceDescendantScopeParse",
     "SourceDescendantScopeResult",
+    "source_descendant_scope_parse_from_result",
     "source_descendant_scope_result_is_well_formed",
     "source_names_descendant_scope_below_section",
     "source_targets_plain_subsection_moment",

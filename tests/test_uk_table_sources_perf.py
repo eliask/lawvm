@@ -21,9 +21,11 @@ from __future__ import annotations
 
 import time
 from lxml import etree as ET
+import pytest
 
 from lawvm.core.ir import LegalAddress
 from lawvm.uk_legislation.effects import UKEffectRecord
+from lawvm.uk_legislation import table_sources as _table_sources
 from lawvm.uk_legislation.table_sources import (
     _uk_get_fee_table_index,
     _uk_table_driven_fee_substitution,
@@ -344,6 +346,29 @@ def test_fee_target_refinements_no_fee_tables_returns_empty() -> None:
         effect=effect,
         source_root=root,
         target=_target_section_8_1(),
+    )
+    assert result == []
+
+
+def test_fee_target_refinements_skip_non_refinable_address_before_index(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Section-level targets cannot refine and must not scan fee-table rows."""
+    root = ET.fromstring(_FEE_TABLE_XML_WITH_FEE_PAYABLE)
+    effect = _make_fee_effect()
+
+    def _unexpected_fee_index(_source_root: ET._Element) -> object:
+        raise AssertionError("non-refinable target entered fee-table index")
+
+    monkeypatch.setattr(
+        _table_sources,
+        "_uk_get_fee_table_index",
+        _unexpected_fee_index,
+    )
+    result = _uk_table_driven_fee_target_refinements(
+        effect=effect,
+        source_root=root,
+        target=LegalAddress(path=(("section", "8"),)),
     )
     assert result == []
 

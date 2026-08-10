@@ -295,6 +295,11 @@ def test_expiry_override_normalizes_section_labels() -> None:
     assert override.section_labels == frozenset({"1", "2"})
 
 
+def test_expiry_override_rejects_scalar_string_section_labels() -> None:
+    with pytest.raises(TypeError, match="section_labels must be an iterable of strings, not a string"):
+        ExpiryOverride(source_statute_id="2024/1", section_labels=cast(Any, "12"))
+
+
 def test_operation_source_normalizes_expiry_chain() -> None:
     override = ExpiryOverride(source_statute_id="2024/1", section_labels=frozenset({"1"}))
     chain = [override]

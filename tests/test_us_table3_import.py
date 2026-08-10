@@ -117,6 +117,24 @@ def test_index_resolves_agreeing_classification() -> None:
     assert idx.resolve("117-2", "1001") is None
 
 
+def test_lazy_resolver_keeps_typed_resolution_and_record_account() -> None:
+    resolver = Table3Resolver.from_bytes_lazy(_TABLE3_FRAGMENT)
+
+    # The byte-slice index reports the complete source account before any act is
+    # loaded, while the selected blocks still flow through the canonical resolver
+    # and preserve both codified and uncodified outcomes.
+    assert resolver.record_count == 2
+    assert resolver.resolve_address("531", "1902") == LegalAddress(
+        path=(("title", "42"), ("section", "1396a"))
+    )
+    # Older chapter rows keep the same synthetic congress/public-law alias as
+    # the eager resolver (``74-271`` -> chapter ``531``).
+    assert resolver.resolve_address("74-271", "1902") == LegalAddress(
+        path=(("title", "42"), ("section", "1396a"))
+    )
+    assert resolver.resolve_address("117-2", "1001") is None
+
+
 def test_table3_section_root_scanner_preserves_literal_nonnumeric_labels() -> None:
     assert section_root("1902(a)") == "1902"
     assert section_root("78o-10") == "78o"

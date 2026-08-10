@@ -115,7 +115,11 @@ def test_sampled_production_ingress_emits_typed_coverage_and_residual_rows(
 ) -> None:
     from lawvm.finland import frontend_compile
 
-    monkeypatch.setattr(totality, "predicate", lambda text: ([_drop()], 1))
+    monkeypatch.setattr(
+        totality,
+        "_predicate_with_parsed_ops",
+        lambda text, parsed_ops: ([_drop()], len(parsed_ops)),
+    )
     policy = ParseTotalityPolicy(mode=ParseTotalityMode.SAMPLED, sample_rate=1)
     result = frontend_compile._parse_clause_for_frontend_compile(
         _TEXT,
@@ -146,11 +150,15 @@ def test_full_mode_runs_the_current_predicate_on_every_clause(
 ) -> None:
     calls: list[str] = []
 
-    def fake_predicate(text: str) -> tuple[list[FlaggedDrop], int]:
+    def fake_predicate(
+        text: str,
+        parsed_ops: object,
+    ) -> tuple[list[FlaggedDrop], int]:
         calls.append(text)
+        assert parsed_ops
         return [_drop()], 3
 
-    monkeypatch.setattr(totality, "predicate", fake_predicate)
+    monkeypatch.setattr(totality, "_predicate_with_parsed_ops", fake_predicate)
     result = parse_clause(_TEXT, totality_policy=PARSE_TOTALITY_FULL)
     assert calls == [_TEXT]
     assert result.parse_totality_coverage is not None

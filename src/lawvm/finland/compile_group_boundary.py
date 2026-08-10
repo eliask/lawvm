@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Set
+from typing import TYPE_CHECKING, Dict, List, Optional, Set
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.elaboration_context import ReplayLookups, TargetUnitKind
@@ -12,6 +12,9 @@ from lawvm.finland.sparse_tail_claims import SparseOmissionTailClaim
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.statute import ReplayState
+
+if TYPE_CHECKING:
+    from lawvm.finland.scope import SourceDescendantScopeParse
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +40,7 @@ class CompileGroupRequest:
     sparse_omission_tail_claims: tuple[SparseOmissionTailClaim, ...] = ()
     lookups: Optional[ReplayLookups] = None
     amendment_group_ops: tuple[AmendmentOp, ...] = ()
+    source_descendant_scope_parse: "SourceDescendantScopeParse | None" = None
 
 
 @dataclass(frozen=True, slots=True)

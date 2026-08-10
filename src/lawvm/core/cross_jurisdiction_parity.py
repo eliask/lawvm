@@ -13,8 +13,10 @@ production output. It builds a VIEW (the matrix) and a typed finding population
 
 * The per-frontend :class:`~lawvm.core.apply_seam.ApplyProfile` gate fields —
   ``boundary_mode`` (LS-01), the ``authorization_resolver`` (EV-05),
-  ``occupancy_resolver`` + ``occupancy_mode`` (LS-03), and
-  ``provenance_resolver`` (AM-01) — are read directly out of each frontend's
+  ``occupancy_resolver`` + ``occupancy_mode`` (LS-03),
+  ``provenance_resolver`` (AM-01), and the exact-subject/exact-state
+  ``phase_local_admission_validator`` + ``phase_local_admission_mode`` (PL-01)
+  — are read directly out of each frontend's
   ``ApplyProfile(...)`` construction site by a static AST scan (the profiles are
   constructed inside closures over frontend-local materializers, so they cannot
   be imported as module constants without running the whole grafter; the AST
@@ -22,10 +24,12 @@ production output. It builds a VIEW (the matrix) and a typed finding population
   mirroring how ``tests/test_ee_guard_liveness.py`` scans for emit sites).
   NZ has no ``ApplyProfile`` seam today, so its per-unit modes are recorded as
   ``absent`` instead of being collapsed into a sibling ``off``.
-* FI is the reference UPPER BOUND: its per-op apply-authority battery
-  (``finland/apply_resolved_op._enforce_per_op_apply_authority``) blocks on all
-  four gates under strict mode. FI is never edited; it is read-only here as the
-  ceiling every sibling is measured against.
+* FI is the reference UPPER BOUND for its four bespoke legacy gates: its per-op
+  apply-authority battery (``finland/apply_resolved_op._enforce_per_op_apply_authority``)
+  blocks those gates under strict mode. FI is never edited; it is read-only here
+  as the ceiling every sibling is measured against. Its PL-01 row remains
+  ``off`` until the bespoke battery is migrated to the core exact-request
+  admission contract; the audit must not claim those contracts are equivalent.
 * Carrier presence — the conserved-replay wrapper, per-op ``WriteReceipt``
   emission, and the shared cross-act same-moment detector — is derived from the
   actual code surface (``apply_<j>_ops_conserved`` / ``replay_<j>_ops_conserved``
@@ -36,10 +40,12 @@ The real enforcement divergences this surfaces today: **EE flips BOTH LS-03
 occupancy AND LS-01 mutation-boundary to ``block`` — the first two enforcing
 apply-seam gates, each after measuring its corpus clean (occupancy-clean for
 LS-03; boundary-clean after closing a chapter-nesting declaration artifact for
-LS-01) — while every other tree frontend leaves them at the default no-op
-``off``.** An invariant enforced in one frontend and only observed/off in its
-siblings is exactly the silent-divergence object §0 makes first-class;
-``classify_divergences`` lifts those, and the others, into typed
+LS-01) — while the other tree frontends run those gates in observe/off stages.**
+The new PL-01 exact-request validator is wired in observe mode across all six
+ApplyProfile frontends; FI's bespoke battery and NZ's non-ApplyProfile chain
+remain explicit migration gaps. An invariant enforced in one frontend and only
+observed/off in its siblings is exactly the silent-divergence object §0 makes
+first-class; ``classify_divergences`` lifts those, and the others, into typed
 :class:`InvariantCoverageDivergence` rows.
 
 API tier
@@ -83,13 +89,14 @@ SameMomentPathKind = Literal[
     "absent",
 ]
 
-#: The four per-unit apply-seam invariants whose disposition is read from each
+#: The five per-unit apply-seam invariants whose disposition is read from each
 #: ``ApplyProfile`` (registry rows in parentheses).
 PER_UNIT_INVARIANTS: Tuple[str, ...] = (
     "LS-01",  # per-op mutation boundary (boundary_mode)
     "EV-05",  # execution-authorization at apply (authorization_resolver)
     "LS-03",  # occupancy-transition gate (occupancy_resolver + occupancy_mode)
     "AM-01",  # provenance-acceptance gate (provenance_resolver)
+    "PL-01",  # exact-subject/exact-state phase-local admission
 )
 
 #: The carrier presences (not per-unit gates — structural producers). Each is a
@@ -106,6 +113,7 @@ INVARIANT_LABEL: Dict[str, str] = {
     "EV-05": "execution-authorization at apply",
     "LS-03": "occupancy-transition gate",
     "AM-01": "provenance-acceptance gate",
+    "PL-01": "phase-local exact-subject/exact-state admission",
     "conserved_wrapper": "conserved replay wrapper",
     "write_receipt": "per-op WriteReceipt emission",
     "same_moment_detector": "shared cross-act same-moment detector",
@@ -140,7 +148,7 @@ _APPLY_PROFILE_FRONTENDS: Tuple[FrontendId, ...] = ("no", "se", "ee", "eu", "uk"
 
 @dataclass(frozen=True)
 class FrontendGates:
-    """The four per-unit gate dispositions for one frontend (real registrations).
+    """The five per-unit gate dispositions for one frontend (real registrations).
 
     ``modes`` maps each :data:`PER_UNIT_INVARIANTS` id to its :data:`GateMode`.
     ``carriers`` maps each :data:`CARRIER_PRESENCES` id to a present/absent bool.
@@ -245,9 +253,11 @@ class _ProfileLiterals:
 
     boundary_mode: Optional[str] = None
     occupancy_mode: Optional[str] = None
+    phase_local_admission_mode: Optional[str] = None
     has_authorization_resolver: bool = False
     has_occupancy_resolver: bool = False
     has_provenance_resolver: bool = False
+    has_phase_local_admission_validator: bool = False
     keywords_seen: Tuple[str, ...] = field(default_factory=tuple)
 
 
@@ -279,12 +289,19 @@ def _scan_apply_profile_call(source_path: Path) -> _ProfileLiterals:
                 lits.boundary_mode = str(kw.value.value)
             elif kw.arg == "occupancy_mode" and isinstance(kw.value, ast.Constant):
                 lits.occupancy_mode = str(kw.value.value)
+            elif (
+                kw.arg == "phase_local_admission_mode"
+                and isinstance(kw.value, ast.Constant)
+            ):
+                lits.phase_local_admission_mode = str(kw.value.value)
             elif kw.arg == "authorization_resolver":
                 lits.has_authorization_resolver = True
             elif kw.arg == "occupancy_resolver":
                 lits.has_occupancy_resolver = True
             elif kw.arg == "provenance_resolver":
                 lits.has_provenance_resolver = True
+            elif kw.arg == "phase_local_admission_validator":
+                lits.has_phase_local_admission_validator = True
         lits.keywords_seen = tuple(seen)
         if found is not None:
             raise ValueError(
@@ -315,7 +332,7 @@ def _as_mode(raw: Optional[str], default: GateMode) -> GateMode:
 
 
 def _gates_from_literals(frontend: FrontendId, lits: _ProfileLiterals) -> Dict[str, GateMode]:
-    """Map the harvested ``ApplyProfile`` literals to the four per-unit modes.
+    """Map the harvested ``ApplyProfile`` literals to the five per-unit modes.
 
     The defaults mirror :class:`~lawvm.core.apply_seam.ApplyProfile`:
     ``boundary_mode`` defaults to ``"observe"``; the three resolvers default to
@@ -356,11 +373,25 @@ def _gates_from_literals(frontend: FrontendId, lits: _ProfileLiterals) -> Dict[s
     # supplied (no profile supplies one today -> "off").
     provenance: GateMode = "observe" if lits.has_provenance_resolver else "off"
 
+    # PL-01 — an admission disposition has no meaning without an exact-request
+    # validator.  In particular, a profile that merely sets a mode while
+    # retaining ``no_phase_local_admission`` must remain visibly ``off`` rather
+    # than looking enforced.  The default mode is ``off`` until a frontend wires
+    # both halves of this seam and measures its residuals.
+    if lits.has_phase_local_admission_validator:
+        phase_local_admission: GateMode = _as_mode(
+            lits.phase_local_admission_mode,
+            "observe",
+        )
+    else:
+        phase_local_admission = "off"
+
     return {
         "LS-01": boundary,
         "EV-05": authorization,
         "LS-03": occupancy,
         "AM-01": provenance,
+        "PL-01": phase_local_admission,
     }
 
 
@@ -551,7 +582,7 @@ def _carriers_for_frontend(frontend: FrontendId) -> Dict[str, bool]:
 
 
 def _fi_reference_gates() -> Dict[str, GateMode]:
-    """FI's per-op battery blocks on all four gates under strict mode.
+    """FI's per-op battery blocks on the four legacy gates under strict mode.
 
     Read by reference from ``finland/apply_resolved_op._enforce_per_op_apply_authority``
     (LS-01/LS-03/EV-05 strict block + AM-01 provenance-acceptance block); the FI
@@ -574,7 +605,14 @@ def _fi_reference_gates() -> Dict[str, GateMode]:
     ):
         if not _has_def(fi_source, gate_def):
             raise ValueError(f"FI reference battery gate {gate_def} not found")
-    return {inv: "block" for inv in PER_UNIT_INVARIANTS}
+    # FI's bespoke authority battery predates the core exact-request seam.  Do
+    # not label that different contract as PL-01 until FI is migrated to a
+    # ``PhaseLocalAdmissionValidator``; keeping the row ``off`` makes the
+    # migration gap explicit rather than overclaiming equivalence.
+    return {
+        **{inv: "block" for inv in PER_UNIT_INVARIANTS if inv != "PL-01"},
+        "PL-01": "off",
+    }
 
 
 def _absent_apply_seam_gates() -> Dict[str, GateMode]:
@@ -693,6 +731,12 @@ _RATIONALES: Dict[Tuple[str, str], str] = {
         "and routes it to AppliedOp.observations. FI blocks (strict battery); "
         "the staged observe->block promotion is gated on a clean per-frontend "
         "bench — a roadmap step, not a silent divergence."
+    ),
+    ("PL-01", "absent-here"): (
+        "STAGED migration gap: NZ has no ApplyProfile seam, and FI's bespoke "
+        "per-op battery is not the core exact-request contract. The six tree/"
+        "char-span ApplyProfile frontends run the core validator in observe "
+        "mode; each promotion to block requires its own clean residual bench."
     ),
 }
 

@@ -122,6 +122,16 @@ _SOURCE_PARENT_FOLLOWING_PROVISIONS_SUBSTITUTION_REVERSED_RE = re.compile(
     r"for (|the words? )[“\”’’](?P<original>[^”\”’’]{0,500})[“\”’’]",
     flags=re.I,
 )
+_SOURCE_PARENT_EACH_PROVISION_AFTER_ANCHOR_INSERT_RE = re.compile(
+    r"^\s*(?:\d+(?:\([^)]{1,40}\))*|[A-Za-z])?\s*"
+    r"In\s+each\s+of\s+the\s+following\s+provisions\b",
+    flags=re.I,
+)
+_SOURCE_PARENT_LOCAL_AMENDMENT_INSTRUCTION_RE = re.compile(
+    r"\b(?:after|before|for|in|at\s+the\s+end|omit(?:ted)?|repeal(?:ed)?)\b"
+    r".{0,1200}?\b(?:insert(?:ed)?|substitut(?:e|ed)|omit(?:ted)?|repeal(?:ed)?)\b",
+    flags=re.I,
+)
 # BRANCH (|the words? ) replaces nested optional groups.
 _SOURCE_PARENT_TAIL_SUBSTITUTION_RE = re.compile(
     r"\bfor (|the words? )[“\”’’](?P<original>[^”\”’’]{0,500})[“\”’’] "
@@ -159,6 +169,10 @@ _SOURCE_CHILD_FOR_QUOTED_IN_TARGET_RE = re.compile(
     r"^\s*(?:[0-9A-Za-z]+|[ivxlcdm]+) for "
     r"(|the words? )[“\”’’](?P<original>[^”\”’’]{0,500})[“\”’’] in ",
     flags=re.I,
+)
+
+UK_SOURCE_PARENT_EACH_PROVISION_AFTER_ANCHOR_INSERT_RULE_ID = (
+    "uk_effect_source_parent_each_provision_after_anchor_insert_text_patch"
 )
 
 
@@ -433,6 +447,43 @@ def append_source_fragment_context_observations(
                 "source_parent_id": str(parent_prefix_substitution_fragment.get("source_parent_id") or ""),
                 "text_match": op_text_match,
                 "replacement": op_text_replacement,
+            },
+        )
+    for parent_each_provision_after_anchor_fragment in fragment_subs or []:
+        if (
+            str(parent_each_provision_after_anchor_fragment.get("rule_id") or "")
+            != UK_SOURCE_PARENT_EACH_PROVISION_AFTER_ANCHOR_INSERT_RULE_ID
+        ):
+            continue
+        _append_uk_effect_lowering_observation(
+            lowering_rejections_out,
+            rule_id=UK_SOURCE_PARENT_EACH_PROVISION_AFTER_ANCHOR_INSERT_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="text_insert_resolved_from_each_provision_parent",
+            reason=(
+                "UK source child row identifies a target provision while its "
+                "nearest parent carries the quoted after-anchor insertion; "
+                "lowering combines those source-local facts and refuses broader "
+                "ancestor text as a replacement witness."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "target_ref": target_ref,
+                "target": str(target),
+                "source_parent_id": str(
+                    parent_each_provision_after_anchor_fragment.get("source_parent_id") or ""
+                ),
+                "source_parent_instruction": str(
+                    parent_each_provision_after_anchor_fragment.get("source_parent_instruction") or ""
+                ),
+                "text_match": str(
+                    parent_each_provision_after_anchor_fragment.get("original") or ""
+                ),
+                "replacement": str(
+                    parent_each_provision_after_anchor_fragment.get("replacement") or ""
+                ),
             },
         )
     for following_provisions_fragment in fragment_subs or []:
@@ -779,6 +830,88 @@ def _source_parent_each_provision_substitution_payload(
     payload = (originals, replacement)
     _SOURCE_PARENT_EACH_PROVISION_CACHE[ancestor] = payload
     return payload
+
+
+def _source_parent_has_local_amendment_instruction(candidate_text: str) -> bool:
+    """Guard ancestor recovery at the nearest source-owned instruction.
+
+    A broad schedule/part container can contain an unrelated earlier
+    substitution whose wording happens to match a detached child row.  Once
+    the nearest parent carries any explicit amendment verb, that parent owns
+    the child context; a non-matching broader ancestor must not supply a
+    replacement by textual coincidence.
+    """
+    normalized = " ".join((candidate_text or "").split()).strip()
+    return bool(normalized and _SOURCE_PARENT_LOCAL_AMENDMENT_INSTRUCTION_RE.search(normalized))
+
+
+def _fragment_substitution_source_parent_each_provision_after_anchor_insert(
+    *,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+    extracted_text: Optional[str],
+) -> Optional[dict[str, str]]:
+    """Resolve child rows governed by ``In each ... after X insert Y``.
+
+    The child row names only the affected provision; the nearest parent owns
+    the quoted anchor and inserted text.  The source parser already owns this
+    grammar, so the carrier reuses its typed fragment and adds the parent
+    witness without scanning live legal text.
+    """
+    child_text = " ".join((extracted_text or "").split())
+    if not child_text or re.search(
+        r"\b(?:for|substitut(?:e|ed)|insert(?:ed)?|omit(?:ted)?|repeal(?:ed)?)\b",
+        child_text,
+        flags=re.I,
+    ):
+        return None
+    if _SOURCE_CHILD_TARGET_ONLY_RE.match(child_text) is None:
+        return None
+    ancestors = _source_ancestor_chain(source_root, extracted_el)
+    if not ancestors:
+        ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
+    for ancestor_index, ancestor in enumerate(ancestors):
+        candidate_text = " ".join(
+            _source_lead_text_before_subordinate_rows(ancestor).split()
+        ).strip()
+        if not candidate_text:
+            continue
+        if _SOURCE_PARENT_EACH_PROVISION_AFTER_ANCHOR_INSERT_RE.match(candidate_text):
+            fragments = parse_fragment_substitution(candidate_text)
+            matching = [
+                fragment
+                for fragment in fragments
+                if str(fragment.get("rule_id") or "")
+                == "uk_effect_after_quoted_anchor_insert_text_patch"
+            ]
+            if len(matching) != 1:
+                return None
+            fragment = matching[0]
+            original = " ".join(str(fragment.get("original") or "").split()).strip()
+            replacement = " ".join(str(fragment.get("replacement") or "").split()).strip()
+            if not original or not replacement:
+                return None
+            source_parent_id = str(
+                ancestor.get("id")
+                or next(
+                    (
+                        candidate.get("id")
+                        for candidate in ancestors[ancestor_index + 1 :]
+                        if candidate.get("id")
+                    ),
+                    "",
+                )
+            )
+            return {
+                "original": original,
+                "replacement": replacement,
+                "source_parent_id": source_parent_id,
+                "source_parent_instruction": candidate_text,
+                "rule_id": UK_SOURCE_PARENT_EACH_PROVISION_AFTER_ANCHOR_INSERT_RULE_ID,
+            }
+        if _source_parent_has_local_amendment_instruction(candidate_text):
+            return None
+    return None
 
 
 def _source_tail_text_after_subordinate_rows(el: ET._Element) -> str:
@@ -1348,6 +1481,8 @@ def _fragment_substitution_source_parent_following_provisions_substitution(
                 candidate_text
             )
         if match is None:
+            if _source_parent_has_local_amendment_instruction(candidate_text):
+                return None
             continue
         original = " ".join(match.group("original").split()).strip()
         replacement = " ".join(match.group("replacement").split()).strip()

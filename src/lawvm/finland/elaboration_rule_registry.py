@@ -173,7 +173,10 @@ ELABORATION_RULE_REGISTRY: tuple[ElaborationRuleSpec, ...] = (
         rule_id="fi.process.apply_fold",
         module="process_apply_fold",
         owner_phase="process",
-        description="Normalize post-apply replay fold and label-dedup backstop.",
+        description=(
+            "Preserve post-apply duplicate-labelled siblings and emit a "
+            "blocking typed invariant."
+        ),
     ),
     ElaborationRuleSpec(
         rule_id="fi.process.result_builder",

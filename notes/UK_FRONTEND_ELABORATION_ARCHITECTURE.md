@@ -3170,3 +3170,257 @@ validated placement evidence but emit the named
 operation. This preserves the manual frontier until a local-list target and
 payload selector are added together. The claim/realization/replay-gate set
 passes 47 tests, including a compile → replay guard-liveness witness.
+
+### v249 source-bound appropriate-place claims preserve multi-row table payloads (2026-08-10)
+
+The UK ``appropriate_place`` claim carrier now accepts an explicitly authored
+``table_rows`` tuple: each source row and cell survives strict JSON projection
+and is emitted as one typed TABLE payload, while the legacy scalar fields remain
+required as a bounded witness. The real ``ukpga/2020/17`` NI Troubles 2023
+effect is the motivating source: its heading row and three-cell detail row are
+inserted after the reviewed ``Public Order Act 2023`` predecessor, and the
+dependent Employment Rights row can then resolve its source-named anchor.
+
+The compile seam does not treat the persisted claim as a portable permit. After
+the claim validator binds the exact effect and extracted affecting-source text,
+it constructs the ordinary ``UKLoweredOperationWitness`` from that selection,
+subject-checks operation/effect/target/action identity, and attaches the normal
+payload sidecar. Source-first authority therefore admits the opt-in operation
+without widening an untyped provenance lane; the conservative parser rejection
+is retained as evidence and is downgraded only with the named claim witness.
+With no authored claim, lowering and the manual frontier remain unchanged, and
+the persisted row remains ``proposed``. The focused claim/archive/replay set is
+100 passed; the full schedule compiler is 1,464 passed; and the source-first
+canary is status OK (723 operations, zero blocking lowering/authority
+rejections, effect-accounting and guard-liveness PASS).
+
+### v250 direct target diagnostics retain the selected forest root (2026-08-10)
+
+The direct UK target-resolution diagnostic helper can be called by legacy
+adapters without an explicit ``root_selector``. Its recursive walk now carries
+the forest root it is traversing, so a schedule candidate is rendered with the
+typed ``supplements`` compartment instead of falling back to a rootless body
+address. An explicit caller root still wins; ordinal coordinates continue to
+come only from the typed source address. This is an evidence/projection repair,
+not a target-expansion rule: replay authority remains the operation and the
+root-scoped resolver. The direct metadata witness, rooted replay/write-receipt
+set, full UK shard, and post-master source-first canary are green.
+
+### v251 schedule/part physical target boundaries remain rooted (2026-08-10)
+
+Exact UK schedule targets frequently resolve beneath a transparent
+``schedule/part`` wrapper even though the source-named address begins at the
+schedule leaf. The physical target resolver already proves the unique node or
+insert parent, but the mutation-boundary allowance previously recognized only
+body ``part`` wrappers. The same named
+``uk_replay_target_physical_path_bound`` recovery rule now carries the rooted
+``schedule/part`` prefix for replace and insert/recovery writes. This is a
+boundary declaration, not a search broadening or cross-compartment permission;
+unlabelled schedule ``p1group`` and other facet carriers remain on their
+dedicated conservative observations. Rooted schedule replace/insert production
+witnesses and the existing p1group negative contract pass; the full UK shard
+is 5,537 passed, 16 skipped, and 4 expected xpasses. The source-first
+``ukpga/2020/17`` canary remains 98.4% commenced replay EID with effect
+accounting and guard-liveness PASS; per-op boundary observations fall 327 →
+143 and replay-bug adjudications 560 → 376.
+
+### v252 table-entry row writes carry their physical table boundary (2026-08-10)
+
+Typed table-entry row inserts resolve a logical section/subsection target and
+then copy-on-write the containing enacted ``table`` node. The helper now
+captures that table's indexed physical path before the write and declares the
+existing ``uk_effect_table_entry_row_insert`` recovery allowance only after the
+ancestor-chain replacement succeeds. This is a narrow evidence declaration:
+the source-owned row selector still owns target resolution, and an unindexed
+table earns no recovery allowance. A wrapped body table-row production witness
+and the focused boundary/replay/receipt set (430 passed) are green; the full UK
+shard is 5,538 passed, 16 skipped, and 4 expected xpasses.
+
+### v253 heading facets carry their exact physical carrier boundary (2026-08-10)
+
+Explicit heading facets can name a logical section or schedule part while the
+enacted heading text is stored on a transparent physical carrier. The replay
+executor therefore does not declare the logical node's path as a heading
+mutation boundary. After a successful text write, the text-action helper
+captures the indexed carrier path and declares the existing
+``uk_replay_target_physical_path_bound`` recovery rule only for the source-owned
+body ``part``/``p1group`` shape or a rooted ``schedule/part`` wrapper. Body and
+rooted schedule production witnesses prove the exact paths; other heading
+carriers remain conservative and continue to emit their typed residuals. The
+focused physical-boundary/replay/receipt set is 432 passed, the full UK shard is
+5,540 passed, 16 skipped, and 4 expected xpasses, and the source-first canary is
+status OK (723 operations, 2,718 effect rows, 131 boundary observations, 364
+replay-bug adjudications, 98.4% score, effect-accounting PASS, and
+guard-liveness PASS).
+
+### v254 schedule-root child inserts carry their exact parent boundary (2026-08-10)
+
+Schedule-root child INSERTs copy-on-write the physical schedule node even when
+the typed target carries only the schedule segment and child label. The enacted
+root may render as ``SCHEDULE 10`` while the target says ``10``; after the
+root-scoped resolver selects the parent, the insert-boundary helper now uses the
+existing UK kind/label matcher to prove that exact schedule parent and declares
+its physical path with the registered physical-target rule. Nested wrappers,
+other roots, and mismatched labels remain conservative. The direct production
+witness and focused physical-boundary/replay/receipt set (433 passed) are green;
+the full UK shard is 5,541 passed, 16 skipped, and 4 expected xpasses; and the
+source-first canary is status OK (723 operations, 2,718 effect rows, 98 boundary
+observations, 331 replay-bug adjudications, 98.4% score, effect-accounting PASS,
+and guard-liveness PASS).
+
+### v255 schedule-root heading facets carry their exact carrier boundary (2026-08-10)
+
+An explicit schedule-root heading facet can name ``schedule:1/heading`` while
+the enacted heading text is stored directly on the ``SCHEDULE 1`` node. The
+heading text-action lane now captures that single-node physical path and
+declares the registered physical-target rule only after the existing UK
+kind/label matcher proves the target schedule in the supplements compartment.
+Nested schedule wrappers and mismatched roots remain conservative. The direct
+production witness and focused physical-boundary/replay/receipt set (434
+passed) are green; the full UK shard is 5,542 passed, 16 skipped, and 4 expected
+xpasses; and the source-first canary is status OK (723 operations, 2,718 effect
+rows, 96 boundary observations, 329 replay-bug adjudications, 98.4% score,
+effect-accounting PASS, and guard-liveness PASS).
+
+### v256 direct schedule p1group targets carry their exact carrier boundary (2026-08-10)
+
+Some enacted schedules place a source-named paragraph below one direct
+unlabelled ``p1group`` wrapper (``schedule → p1group → paragraph``). The typed
+target resolver already selects the exact paragraph or descendant; the replay
+boundary lane now admits only the wrapper-stripped physical prefix that matches
+the source target, for ordinary writes and insertion parents. It does not walk
+or ordinal-select wrappers, and nested or ambiguous carriers remain on their
+existing residual lanes. A text-target and an insert-parent production witness,
+plus the ambiguous-wrapper negative, are covered by the focused replay/action
+set (1,898 passed). The full UK shard is 5,615 passed, 3 skipped, and 4 expected
+xpasses; the source-first canary is status OK (722 operations, 2,718 effect rows,
+84 boundary observations, 317 replay-bug adjudications, 98.4% score,
+effect-accounting and guard-liveness PASS). The explicit source-closure gate is
+still correctly refusing this archive row because its stored oracle hash is
+stale; the canary metrics above were run without that extra hash gate.
+
+### v257 schedule/part p1group writes carry their storage-parent boundary (2026-08-10)
+
+Some enacted schedules place source-named paragraphs below a transparent
+``schedule → part →`` anonymous ``p1group`` carrier. The typed resolver already
+selects the exact paragraph or the exact insertion parent, but copy-on-write can
+report the enacted ``part`` node as the changed storage path. The replay boundary
+lane now admits this shape only through the typed
+``uk_schedule_part_p1group_wrapper_path_matches_target`` proof: the transparent
+wrappers are stripped only after the source target/anchor suffix matches, and the
+rooted schedule/part prefix is then declared as the named physical storage
+parent. Named wrappers, mismatched suffixes, and other roots remain on the
+conservative residual lanes. Repeal and anchored-insert production witnesses
+plus wrong-wrapper/suffix negatives are covered by 1,901 focused tests; the full
+UK shard is 5,618 passed, 3 skipped, and 4 expected xpasses. The single-statute
+source-first ``ukpga/2020/17`` canary remains 98.4% replay (722 operations,
+2,718 effect rows, 48 boundary observations, 281 replay-bug adjudications), with
+effect-accounting and guard-liveness PASS; committed as ``b77e799fc``.
+
+### v258 body pgroup carriers declare their proven storage owner (2026-08-10)
+
+The enacted body has two closely related transparent-carrier shapes beneath a
+``part/chapter/(crossheading)/p1group/section`` path. When an anonymous nested
+``pgroup`` owns source-named descendants, copy-on-write reports the section
+node; when descendants sit directly below the section, it reports the
+transparent chapter. The replay boundary lane now uses separate typed proofs
+(``uk_body_pgroup_wrapper_path_matches_target`` and
+``uk_body_chapter_p1group_path_matches_target``) that validate the already
+selected target or insert parent, strip only the witnessed anonymous wrappers,
+and reject wrong roots, named carriers, and nested ``pgroup`` paths. It then
+declares only the proven section or part/chapter prefix under the existing
+physical-target recovery rule. Repeal and anchored-insert production witnesses
+cover both shapes; the focused replay-adjudication module is 414 passed, the
+full UK shard is 5,624 passed, 3 skipped, and 4 expected xpasses, and the
+source-first ``ukpga/2020/17`` canary is 98.4% replay with 31 boundary
+observations and 264 replay-bug adjudications. Effect-accounting,
+guard-liveness, and targeted Ruff/Ty pass; committed as ``3d32e08f0``.
+
+### v259 schedule p1group heading facets declare the part storage parent (2026-08-10)
+
+Some schedule heading facets are carried by an anonymous
+``schedule → part → p1group`` whose sole structural child is the source-named
+paragraph. The typed resolver proves that unique paragraph/heading relation,
+but copy-on-write reports the enclosing ``part`` when the p1group text is
+rewritten. The heading text lane now uses
+``uk_schedule_part_p1group_heading_path_matches_target`` to admit only this
+rooted supplements shape, retains the full p1group path as physical evidence,
+and declares the exact schedule/part prefix as the storage boundary. Named
+p1groups, wrong roots, and non-heading targets remain conservative. The
+production-shaped Schedule 6 witness and helper negatives pass; the focused
+physical-boundary set is 16 passed, the full UK shard is 5,626 passed, 3
+skipped, and 4 expected xpasses, and the source-first ``ukpga/2020/17`` canary
+is 98.4% replay with 27 boundary observations and 260 replay-bug
+adjudications. Effect-accounting, guard-liveness, and targeted Ruff/Ty pass;
+committed as ``5e8a531d1``.
+
+### v260 Schedule/Part structured-tail recoveries declare their storage parent (2026-08-10)
+
+Source-carried structured-tail substitutions and empty-descendant text patches
+can name a logical child that is absent from the enacted shape while the
+selected paragraph or subparagraph is physically below one transparent
+``schedule → part`` wrapper. The typed recovery resolver already binds the
+exact parent; the new
+``uk_schedule_part_structured_tail_parent_path_matches_target`` proof admits
+only the rooted ``schedule/part/<logical-parent>`` suffix and declares that
+physical parent for both copy-on-write child insertion and parent-text
+replacement. It never searches for a part or broadens a target. The synthetic
+replacement and empty-descendant production witnesses, helper negatives, and
+the real Sentencing Act 2020 Schedule 20 replay witness pass; the focused
+physical-boundary set is 18 passed, and source-first ``ukpga/2020/17`` canary
+boundary observations fall from 27 to 19 with replay-bug adjudications from
+260 to 252 at unchanged 98.4% replay. Effect-accounting, guard-liveness, and
+targeted Ruff/Ty pass; committed as ``2b723c69b``.
+
+### v261 direct schedule paths normalize only presentation labels (2026-08-10)
+
+Some enacted schedules carry a rendered root such as ``SCHEDULE 26`` while
+the lowered legal address carries ``schedule:26``. The new
+``uk_schedule_direct_path_matches_target`` proof compares only the already
+selected direct schedule path (or selected insert parent), normalizes the
+labels with the existing UK cleaner, and requires the supplements root and
+exact non-root suffix. It does not search for a schedule or admit a different
+descendant. Insert-parent bindings cover direct paragraph/subparagraph/item
+writes; target-side bindings are deliberately limited to renumber operations,
+so existing repeal receipt/adjudication cardinality remains stable. Synthetic
+direct-child and wrong-shape witnesses, the schedule-list repeal regression,
+and the full UK shard (5,631 passed, 3 skipped, 4 expected xpasses) pass; the
+source-first ``ukpga/2020/17`` canary has 11 boundary observations and 244
+replay-bug adjudications at unchanged 98.4% replay. Effect-accounting,
+guard-liveness, and targeted Ruff/Ty pass; committed as ``01b4d6113``.
+
+### v262 body pgroup heading facets declare the section storage parent (2026-08-10)
+
+Some body subsection-heading facets are carried by an anonymous
+``part/chapter/(crossheading)/p1group/section/pgroup``. The typed heading
+resolver already selects that exact source-owned ``pgroup``; copy-on-write,
+however, reports the enclosing section as the changed path. The new
+``uk_body_pgroup_heading_path_matches_target`` proof admits only the body
+wrapper shape and matching selected section label, keeps the full pgroup path
+as physical evidence, and declares the exact section prefix as the storage
+boundary. Named carriers, wrong roots/labels, and unrelated target shapes
+remain conservative. The production-shaped subsection-heading witness and
+helper negatives pass; the focused physical-boundary set is 21 passed, the
+full UK shard is 5,633 passed, 3 skipped, and 4 expected xpasses, and the
+source-first ``ukpga/2020/17`` canary has 10 boundary observations and 243
+replay-bug adjudications at unchanged 98.4% replay. Effect-accounting,
+guard-liveness, and targeted Ruff/Ty pass; committed as ``0745b8e56``.
+
+### v263 schedule partition carriers declare their proven storage owners (2026-08-10)
+
+Schedule partitions can carry a logical paragraph heading on an anonymous
+``schedule/[part|crossheading]`` node, while an implicit first-subparagraph
+parent-text recovery writes the selected paragraph below that same wrapper.
+The typed ``uk_schedule_partition_heading_path_matches_target`` and
+``uk_schedule_partition_paragraph_path_matches_target`` proofs validate only
+the already-selected supplements-root carrier, matching schedule/paragraph
+labels, and the permitted partition-wrapper kinds. The heading lane declares
+the schedule prefix; the recovery lane declares the exact paragraph path;
+both retain the full physical path as evidence and never search or widen a
+sibling. Duplicate body/schedule EID replay is covered to keep explicit roots
+authoritative. Production-shaped witnesses, helper negatives, the focused
+27-test set, and the full UK shard (5,637 passed, 3 skipped, 4 expected
+xpasses) pass; the source-first ``ukpga/2020/17`` canary has 8 boundary
+observations and 241 replay-bug adjudications at unchanged 98.4% replay.
+Effect-accounting, guard-liveness, and targeted Ruff/Ty pass; committed as
+``670e704e1``.

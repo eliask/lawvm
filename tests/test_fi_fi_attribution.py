@@ -1468,3 +1468,26 @@ def test_first_divergence_dossier_links_cascade_without_claiming_transition() ->
     assert all(d.status == "candidate_unresolved" for d in dossiers)
     assert all(not d.first_divergent_transition_id for d in dossiers)
     assert all(d.candidate_root_event_id in d.event_ids for d in dossiers)
+
+
+def test_first_divergence_dossier_weights_duplicate_event_multiplicity() -> None:
+    left = _section("one")
+    right = _section("two")
+    coordinate = FiFiStateCoordinate(mode="official_consolidation", selector_mode="bench_comparable")
+    statute, events = attribute_fi_fi_comparisons(
+        "2006/395",
+        {"1": _comparison(left, right)},
+        coordinate=coordinate,
+    )
+    duplicated_event = replace(events[0], occurrence_count=2)
+    ledger = FiFiCorpusLedger(
+        statute_rows=(replace(statute, event_count=2),),
+        event_rows=(duplicated_event,),
+        expected_statute_ids=("2006/395",),
+    )
+
+    dossier = build_first_divergence_dossiers(ledger)[0]
+
+    assert dossier.event_occurrence_count == 2
+    assert dossier.raw_edit_mass == duplicated_event.raw_edit_mass * 2
+    assert dossier.to_dict()["event_occurrence_count"] == 2

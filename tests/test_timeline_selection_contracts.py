@@ -29,7 +29,13 @@ from lawvm.core.temporal import (
 )
 from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
 from lawvm.core.timeline_results import TimelineIssue, timeline_issue_to_finding
-from lawvm.core.timeline_selection import VersionSelectionCoverage, VersionSelectionResult
+from lawvm.core.timeline_selection import (
+    VersionSelectionCoverage,
+    VersionSelectionCandidateState,
+    VersionSelectionConflict,
+    VersionSelectionResult,
+    select_active_version_ex,
+)
 from lawvm.core.timeline_temporal_events import (
     TemporalAuthorityField,
     TemporalEventSelectionAccount,
@@ -65,13 +71,31 @@ def test_version_selection_coverage_normalizes_required_dimensions() -> None:
     assert cert.required_dimensions == ("territory",)
 
 
+def test_version_selection_coverage_rejects_scalar_string_dimensions() -> None:
+    with pytest.raises(TypeError, match="required_dimensions must be an iterable of strings, not a string"):
+        VersionSelectionCoverage(
+            address=_address(),
+            as_of="2024-06-01",
+            query_type="governing",
+            required_dimensions=cast(Any, "territory"),
+        )
+
+
+def test_version_selection_result_rejects_scalar_string_dimensions() -> None:
+    with pytest.raises(TypeError, match="required_dimensions must be an iterable of strings, not a string"):
+        VersionSelectionResult(
+            selection_status="ambiguous_missing_scope",
+            required_dimensions=cast(Any, "territory"),
+        )
+
+
 def test_version_selection_coverage_rejects_invalid_rail() -> None:
     with pytest.raises(ValueError, match="selected_rail"):
         VersionSelectionCoverage(
             address=_address(),
             as_of="2024-06-01",
             query_type="governing",
-            selected_rail="list_order",
+            selected_rail=cast(Any, "list_order"),
         )
 
 
@@ -109,6 +133,241 @@ def test_version_selection_result_rejects_certificate_version_drift() -> None:
 def test_version_selection_result_rejects_ambiguous_without_scope_dimensions() -> None:
     with pytest.raises(ValueError, match="required_dimensions"):
         VersionSelectionResult(selection_status="ambiguous_missing_scope")
+
+
+def test_version_selection_result_rejects_equal_rank_without_conflict_witness() -> None:
+    with pytest.raises(ValueError, match="precedence_conflicts"):
+        VersionSelectionResult(selection_status="ambiguous_equal_rank")
+
+
+def test_version_selection_result_carries_equal_rank_conflict_witness() -> None:
+    conflict = VersionSelectionConflict(
+        address=_address(),
+        conflict_kind="same_source_equal_rank",
+        effective="2024-01-01",
+        enacted="2023-12-01",
+        variant_kind="permanent",
+        candidate_states=(
+            VersionSelectionCandidateState(
+                source=OperationSource(statute_id="2023/10"),
+                operation_sequence=1,
+                content_hash="first",
+                expires="",
+                applicability=(),
+            ),
+            VersionSelectionCandidateState(
+                source=OperationSource(statute_id="2023/10"),
+                operation_sequence=1,
+                content_hash="second",
+                expires="",
+                applicability=(),
+            ),
+        ),
+    )
+    result = VersionSelectionResult(
+        selection_status="ambiguous_equal_rank",
+        precedence_conflicts=(conflict,),
+        certificate=VersionSelectionCoverage(
+            address=_address(),
+            as_of="2024-06-01",
+            query_type="governing",
+            selected_rail="ambiguous_equal_rank",
+            candidate_count=2,
+        ),
+    )
+
+    assert result.version is None
+    assert result.is_ambiguous
+    assert result.precedence_conflicts == (conflict,)
+
+
+def test_version_selection_conflict_rejects_kind_source_mismatch() -> None:
+    candidates = (
+        VersionSelectionCandidateState(
+            source=OperationSource(statute_id="2023/10"),
+            operation_sequence=1,
+            content_hash="first",
+            expires="",
+            applicability=(),
+        ),
+        VersionSelectionCandidateState(
+            source=OperationSource(statute_id="2023/10"),
+            operation_sequence=1,
+            content_hash="second",
+            expires="",
+            applicability=(),
+        ),
+    )
+
+    with pytest.raises(ValueError, match="at least two source statutes"):
+        VersionSelectionConflict(
+            address=_address(),
+            conflict_kind="cross_source_same_moment",
+            effective="2024-01-01",
+            enacted="2023-12-01",
+            variant_kind="permanent",
+            candidate_states=candidates,
+        )
+
+
+def test_version_selection_conflict_rejects_duplicate_candidate_witness() -> None:
+    candidate = VersionSelectionCandidateState(
+        source=OperationSource(statute_id="2023/10"),
+        operation_sequence=1,
+        content_hash="same",
+        expires="",
+        applicability=(),
+    )
+
+    with pytest.raises(ValueError, match="distinct candidate states"):
+        VersionSelectionConflict(
+            address=_address(),
+            conflict_kind="same_source_equal_rank",
+            effective="2024-01-01",
+            enacted="2023-12-01",
+            variant_kind="permanent",
+            candidate_states=(candidate, candidate),
+        )
+
+
+def test_active_selection_withholds_cross_source_same_moment_in_any_input_order() -> None:
+    address = _address()
+    versions = (
+        ProvisionVersion(
+            effective="2024-01-01",
+            enacted="2023-12-01",
+            content=IRNode(kind=IRNodeKind.SECTION, label="1", text="First act text."),
+            source=OperationSource(statute_id="2023/10"),
+            operation_sequence=4,
+        ),
+        ProvisionVersion(
+            effective="2024-01-01",
+            enacted="2023-12-01",
+            content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Second act text."),
+            source=OperationSource(statute_id="2023/11"),
+            operation_sequence=2,
+        ),
+    )
+
+    for ordering in permutations(versions):
+        result = select_active_version_ex(
+            ProvisionTimeline(address=address, versions=ordering),
+            "2024-06-01",
+        )
+
+        assert result.selection_status == "ambiguous_equal_rank"
+        assert result.version is None
+        assert len(result.precedence_conflicts) == 1
+        conflict = result.precedence_conflicts[0]
+        assert conflict.conflict_kind == "cross_source_same_moment"
+        assert conflict.source_statutes == ("2023/10", "2023/11")
+        assert conflict.operation_sequences == (2, 4)
+
+
+def test_active_selection_ignores_superseded_equal_rank_collision() -> None:
+    address = _address()
+    old_source = OperationSource(statute_id="2020/1")
+    timeline = ProvisionTimeline(
+        address=address,
+        versions=(
+            ProvisionVersion(
+                effective="2020-01-01",
+                enacted="2019-12-01",
+                content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Old A."),
+                source=old_source,
+            ),
+            ProvisionVersion(
+                effective="2020-01-01",
+                enacted="2019-12-01",
+                content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Old B."),
+                source=old_source,
+            ),
+            ProvisionVersion(
+                effective="2022-01-01",
+                enacted="2021-12-01",
+                content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Current."),
+                source=OperationSource(statute_id="2021/99"),
+            ),
+        ),
+    )
+
+    result = select_active_version_ex(timeline, "2024-06-01")
+
+    assert result.selection_status == "selected"
+    assert result.version is timeline.versions[-1]
+    assert result.precedence_conflicts == ()
+
+
+def test_active_selection_withholds_equal_rank_expiry_disagreement() -> None:
+    address = _address()
+    source = OperationSource(statute_id="2023/10")
+    content = IRNode(kind=IRNodeKind.SECTION, label="1", text="Same text.")
+    timeline = ProvisionTimeline(
+        address=address,
+        versions=(
+            ProvisionVersion(
+                effective="2024-01-01",
+                enacted="2023-12-01",
+                expires="2025-01-01",
+                content=content,
+                source=source,
+                operation_sequence=1,
+            ),
+            ProvisionVersion(
+                effective="2024-01-01",
+                enacted="2023-12-01",
+                expires="2026-01-01",
+                content=content,
+                source=source,
+                operation_sequence=1,
+            ),
+        ),
+    )
+
+    result = select_active_version_ex(timeline, "2024-06-01")
+
+    assert result.selection_status == "ambiguous_equal_rank"
+    conflict = result.precedence_conflicts[0]
+    assert conflict.conflict_kind == "same_source_equal_rank"
+    assert {candidate.expires for candidate in conflict.candidate_states} == {
+        "2025-01-01",
+        "2026-01-01",
+    }
+
+
+def test_active_selection_withholds_equal_rank_source_witness_disagreement() -> None:
+    address = _address()
+    content = IRNode(kind=IRNodeKind.SECTION, label="1", text="Same text.")
+    timeline = ProvisionTimeline(
+        address=address,
+        versions=(
+            ProvisionVersion(
+                effective="2024-01-01",
+                enacted="2023-12-01",
+                content=content,
+                source=OperationSource(statute_id="2023/10", raw_text="first witness"),
+                operation_sequence=1,
+            ),
+            ProvisionVersion(
+                effective="2024-01-01",
+                enacted="2023-12-01",
+                content=content,
+                source=OperationSource(statute_id="2023/10", raw_text="second witness"),
+                operation_sequence=1,
+            ),
+        ),
+    )
+
+    result = select_active_version_ex(timeline, "2024-06-01")
+
+    assert result.selection_status == "ambiguous_equal_rank"
+    conflict = result.precedence_conflicts[0]
+    assert conflict.conflict_kind == "same_source_equal_rank"
+    assert {
+        candidate.source.raw_text
+        for candidate in conflict.candidate_states
+        if candidate.source is not None
+    } == {"first witness", "second witness"}
 
 
 def test_version_selection_result_rejects_absent_with_version() -> None:

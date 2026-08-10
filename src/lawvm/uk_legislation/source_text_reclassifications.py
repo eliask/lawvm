@@ -555,9 +555,21 @@ def _child_qualified_final_word_omission_payload_match(
         and len(target.path) >= 2
         and target.path[-2][0] == "section"
     )
+    # UK schedule drafting often calls a lettered item under a numbered
+    # subparagraph a ``paragraph (a)`` in the amendment instruction, while the
+    # enacted IR carries that same node as ``item:a``.  Admit this only when
+    # the parent is an explicit subparagraph and the labels agree; it is a
+    # source-witnessed kind alias, not a broad parent/child fallback.
+    source_target_kind_is_schedule_item_alias = (
+        source_kind == "paragraph"
+        and target_kind == "item"
+        and len(target.path) >= 2
+        and target.path[-2][0] == "subparagraph"
+    )
     if (
         not source_target_kind_matches
         and not source_target_kind_is_refinable
+        and not source_target_kind_is_schedule_item_alias
     ) or not source_label or source_label != target_label:
         return None
     fragment = " ".join(match.group("fragment").split()).strip()
@@ -567,6 +579,9 @@ def _child_qualified_final_word_omission_payload_match(
         "fragment": fragment,
         "source_child_kind": source_kind,
         "source_child_label": source_label,
+        "source_target_kind_alias": (
+            "item" if source_target_kind_is_schedule_item_alias else ""
+        ),
         "matched_instruction": match.group(0),
     }
 
@@ -804,17 +819,31 @@ def lower_quote_only_word_omission(
             omission=child_qualified_final_omission,
         )
         omission_target = refined_target or target
-        if refined_target is not None:
+        source_target_kind_alias = str(
+            child_qualified_final_omission.get("source_target_kind_alias") or ""
+        )
+        if refined_target is not None or source_target_kind_alias:
+            is_schedule_item_alias = source_target_kind_alias == "item"
             _append_uk_effect_lowering_observation(
                 lowering_rejections_out,
                 rule_id=UK_EFFECT_CHILD_QUALIFIED_FINAL_WORD_OMISSION_TARGET_REFINED_RULE_ID,
                 family="target_resolution_recovery",
-                reason_code="source_explicit_paragraph_refines_one_parenthetical_section_target",
+                reason_code=(
+                    "source_explicit_paragraph_matches_schedule_item_target_alias"
+                    if is_schedule_item_alias
+                    else "source_explicit_paragraph_refines_one_parenthetical_section_target"
+                ),
                 reason=(
-                    "UK source explicitly names a paragraph child while the "
-                    "generic citation parser represented the one-parenthetical "
-                    "section target at subsection level; lowering replaces only "
-                    "that leaf kind after exact-label agreement."
+                    (
+                        "UK schedule source calls a lettered item a paragraph; "
+                        "the explicit subparagraph parent and label agreement "
+                        "bind the existing item target without widening scope."
+                        if is_schedule_item_alias
+                        else "UK source explicitly names a paragraph child while the "
+                        "generic citation parser represented the one-parenthetical "
+                        "section target at subsection level; lowering replaces only "
+                        "that leaf kind after exact-label agreement."
+                    )
                 ),
                 effect=effect,
                 extracted_el=extracted_el,

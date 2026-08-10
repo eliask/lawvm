@@ -13,6 +13,7 @@ from typing import Any, cast
 import pytest
 
 from lawvm.core.filter_result import (
+    FILTER_RESULT_CARRIER_SHAPE_RULE_ID,
     PENDING_CONDITIONS,
     FilterResult,
     PendingItem,
@@ -77,6 +78,18 @@ def test_cells_are_disjoint() -> None:
 def test_pending_item_requires_reason() -> None:
     with pytest.raises(ValueError, match="reason"):
         PendingItem(item="op-a", reason="", condition="computed")
+
+
+@pytest.mark.parametrize("field_name", ("reason", "reason_code", "condition"))
+def test_pending_item_rejects_non_string_text_fields(field_name: str) -> None:
+    values: dict[str, Any] = {
+        "reason": "deferred",
+        "reason_code": "pending",
+        "condition": "computed",
+    }
+    values[field_name] = 7
+    with pytest.raises(TypeError, match=FILTER_RESULT_CARRIER_SHAPE_RULE_ID):
+        PendingItem(item="op-a", **cast(Any, values))
 
 
 def test_pending_item_rejects_unknown_condition() -> None:

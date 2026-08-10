@@ -1,8 +1,6 @@
 """Receipt-totality contract for the universal apply seam (B-enforcement inc 5).
 
-Design reference: ``notes/B_ENFORCEMENT_STATUS.md`` §6 (the FI-battery →
-seam-status table; the ``receipt-totality`` row, previously **STAGED**), §6.2
-(second bullet: "Receipt-totality → contract-checked seam output"), and §3(c).
+Design reference: ``notes/APPLY_RESOLUTION_AND_RECEIPT_CONTRACT.md`` §4–§5.
 FI reference: ``finland/apply_resolved_op._collect_op_write_receipt`` (the per-op
 ``WriteReceipt`` producer the seam's ``emit_receipts`` generalizes).
 
@@ -17,13 +15,11 @@ the receipt analogue of coverage-totality
     no receipt without a landed write.
 
 i.e. *landed-writes ↔ receipts is a bijection*. This module is the pure,
-dependency-light contract over an accumulated per-op ledger. It is OBSERVE-FIRST
-(design §5): a violation is surfaced as ONE non-blocking
-``APPLY.RECEIPT_TOTALITY_OBSERVED`` observation routed to the seam's SEPARATE
-``AppliedOp.observations`` lane — NEVER to production ``findings`` — so the six
-byte-identity gates stay green. Its strict-blocking twin
-``APPLY.RECEIPT_TOTALITY_REQUIRED`` is registered but no profile routes to it yet
-(the staged block-promotion path).
+dependency-light contract over an accumulated per-op ledger. The canonical
+apply seam uses ``mode="block"`` by default: a violation emits
+``APPLY.RECEIPT_TOTALITY_REQUIRED`` and rejects the provisional write before it
+can leave the seam. ``mode="observe"`` remains an explicit migration/audit lane
+that emits ``APPLY.RECEIPT_TOTALITY_OBSERVED`` without granting authority.
 
 WHY A LEDGER, NOT A PER-OP CHECK. A receipt is the OUTPUT of one ``apply_op``
 call, but TOTALITY is a multi-op property: the bijection between the set of
@@ -52,7 +48,7 @@ it on the same ``landed`` branch), and the non-emitting profiles set
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Literal, Optional
 
 from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
@@ -60,6 +56,7 @@ from lawvm.core.write_receipt import WriteReceipt
 __all__ = [
     "RECEIPT_TOTALITY_OBSERVED_FINDING_CODE",
     "RECEIPT_TOTALITY_REQUIRED_FINDING_CODE",
+    "ReceiptTotalityMode",
     "ReceiptLedgerEntry",
     "ReceiptTotalityReport",
     "check_receipt_totality",
@@ -68,19 +65,16 @@ __all__ = [
 
 #: The non-blocking observation code the contract emits when the landed-writes ↔
 #: receipts bijection is broken (a landed write with no receipt, or a receipt with
-#: no landed write). Routed to the seam's SEPARATE ``AppliedOp.observations`` lane,
-#: never to production ``findings``. Its strict-blocking twin is
-#: ``APPLY.RECEIPT_TOTALITY_REQUIRED`` (registered, not yet routed to — the staged
-#: block-promotion path; see ``notes/B_ENFORCEMENT_STATUS.md``).
+#: no landed write). In explicit observe mode it is routed to the seam's separate
+#: ``AppliedOp.observations`` lane, never to production ``findings``.
 RECEIPT_TOTALITY_OBSERVED_FINDING_CODE = "APPLY.RECEIPT_TOTALITY_OBSERVED"
 
-#: The strict-blocking violation twin of the observe code above. Registered so the
-#: per-profile block-promotion path has a destination, but NO profile routes to it
-#: yet (observe-first; design §5). When a profile's apply run is MEASURED
-#: receipt-total (zero observations over its corpus), promoting that profile's
-#: contract from the observe code to this block is the EV-04 promote-after-clean-
-#: bench landing — exactly EE's LS-03 occupancy flip template (§7.2).
+#: The strict-blocking violation twin of the observe code above. This is the
+#: universal seam default for receipt-emitting profiles; the candidate state is
+#: rolled back before return when this finding fires.
 RECEIPT_TOTALITY_REQUIRED_FINDING_CODE = "APPLY.RECEIPT_TOTALITY_REQUIRED"
+
+ReceiptTotalityMode = Literal["observe", "block"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,8 +131,8 @@ class ReceiptTotalityReport:
     * ``spurious_receipt_op_ids`` — receipts whose op did NOT land a write (the
       bijection's spurious-RHS arm; a receipt with no landed write is a lie under
       ANY setting).
-    * ``findings`` — one non-blocking ``APPLY.RECEIPT_TOTALITY_OBSERVED``
-      observation per broken arm (the seam routes these to ``observations``).
+    * ``findings`` — one mode-owned finding per broken arm: a nonblocking
+      observation in ``observe`` mode or a blocking violation in ``block`` mode.
     """
 
     landed_writes: int
@@ -159,29 +153,36 @@ def _totality_finding(
     op_id: str,
     source_statute: str,
     jurisdiction: str,
+    mode: ReceiptTotalityMode,
 ) -> Finding:
-    """One non-blocking receipt-totality witness Finding for a broken bijection arm."""
+    """Build one mode-owned receipt-totality finding for a broken arm."""
     if arm == "missing_receipt":
         message = (
             "A state-mutating op landed a write through the universal apply seam "
             "but produced NO WriteReceipt while the profile emits receipts: a "
             "landed write with no receipt breaks the receipt-totality bijection "
-            "(every landed write ⇒ exactly one receipt). Surfaced as a non-blocking "
-            "receipt-totality witness; not promoted to authority."
+            "(every landed write ⇒ exactly one receipt)."
         )
     else:  # spurious_receipt
         message = (
             "A WriteReceipt was synthesized for an op that landed NO write through "
             "the universal apply seam: a receipt with no landed write breaks the "
             "receipt-totality bijection (no receipt without a landed write). "
-            "Surfaced as a non-blocking receipt-totality witness; not promoted to "
-            "authority."
+            "A receipt without a landed write cannot leave the apply seam."
         )
+    if mode == "observe":
+        code = RECEIPT_TOTALITY_OBSERVED_FINDING_CODE
+        role = "observation"
+        blocking = False
+    else:
+        code = RECEIPT_TOTALITY_REQUIRED_FINDING_CODE
+        role = "violation"
+        blocking = True
     return Finding(
-        kind=RECEIPT_TOTALITY_OBSERVED_FINDING_CODE,
-        role="observation",
+        kind=code,
+        role=role,
         stage="apply",
-        blocking=False,
+        blocking=blocking,
         source_statute=source_statute,
         detail={
             "message": message,
@@ -199,6 +200,7 @@ def check_receipt_totality(
     receipts_expected: bool,
     source_statute: str = "",
     jurisdiction: str = "",
+    mode: ReceiptTotalityMode = "observe",
 ) -> ReceiptTotalityReport:
     """Run the receipt-totality contract over an accumulated per-op ledger.
 
@@ -216,11 +218,13 @@ def check_receipt_totality(
       must see, so it is a violation under ANY ``receipts_expected`` setting.
 
     Returns a :class:`ReceiptTotalityReport` carrying the per-arm op-id witnesses
-    and one non-blocking ``APPLY.RECEIPT_TOTALITY_OBSERVED`` observation per broken
-    arm. A receipt-total ledger yields an empty ``findings`` tuple (observe-first:
-    only a broken bijection is the witness). The function is PURE and
-    dependency-light — it never mutates the ledger and never imports a frontend.
+    and one finding per broken arm. ``mode="observe"`` emits the nonblocking
+    audit code; ``mode="block"`` emits the strict violation code consumed by the
+    canonical seam rollback. A receipt-total ledger yields an empty ``findings``
+    tuple. The function is pure and never imports a frontend.
     """
+    if mode not in {"observe", "block"}:
+        raise ValueError("receipt totality mode must be observe or block")
     if type(receipts_expected) is not bool:
         raise TypeError("receipts_expected must be a boolean")
 
@@ -256,6 +260,7 @@ def check_receipt_totality(
                 op_id=op_id,
                 source_statute=source_statute,
                 jurisdiction=jurisdiction,
+                mode=mode,
             )
         )
     for op_id in spurious_receipt_op_ids:
@@ -265,6 +270,7 @@ def check_receipt_totality(
                 op_id=op_id,
                 source_statute=source_statute,
                 jurisdiction=jurisdiction,
+                mode=mode,
             )
         )
 

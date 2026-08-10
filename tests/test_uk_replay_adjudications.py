@@ -9082,7 +9082,8 @@ def test_executor_resolves_unlabeled_schedule_p1group_single_paragraph_child() -
     paragraph = executor.statute.supplements[0].children[3].children[0]
     assert paragraph.children[0].text == "New subparagraph."
     assert [adjudication.kind for adjudication in adjudications] == [
-        "uk_replay_schedule_p1group_paragraph_wrapper_resolved"
+        "uk_replay_schedule_p1group_paragraph_wrapper_resolved",
+        "uk_replay_target_physical_path_bound",
     ]
     assert adjudications[0].detail["blocking"] is False
     assert adjudications[0].detail["strict_disposition"] == "record"
@@ -9094,6 +9095,727 @@ def test_executor_resolves_unlabeled_schedule_p1group_single_paragraph_child() -
     assert target_resolution["selected_target"] == "@supplements schedule:1/paragraph:4/subparagraph:2B"
     assert target_resolution["scope_confidence"] == "explicit_source_with_context"
     assert target_resolution["target_candidates"][0]["wrapper_kind"] == "p1group"
+
+
+def test_executor_binds_direct_schedule_p1group_text_target_carrier() -> None:
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="asp/2010/11",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.P1GROUP,
+                        label=None,
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.PARAGRAPH,
+                                label="4",
+                                attrs={"eId": "schedule-1-paragraph-4"},
+                                children=(
+                                    IRNode(
+                                        kind=IRNodeKind.ITEM,
+                                        label="b",
+                                        text="Old item text.",
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    op = LegalOperation(
+        op_id="uk_test_schedule_p1group_text_carrier_bound",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(("schedule", "1"), ("paragraph", "4"), ("item", "b")),
+            root="supplements",
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Old item text."),
+            replacement="New item text.",
+        ),
+        source=_source(),
+    )
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    item = replayed.supplements[0].children[0].children[0].children[0]
+    assert item.text == "New item text."
+    bound = [
+        adjudication
+        for adjudication in adjudications
+        if adjudication.kind == "uk_replay_target_physical_path_bound"
+    ]
+    assert len(bound) == 1
+    assert bound[0].detail["source_shape"] == (
+        "explicit_target_schedule_p1group_wrapper"
+    )
+    assert bound[0].detail["declared_boundary_path"].endswith(
+        "schedule:SCHEDULE 1/p1group:/paragraph:4/item:b"
+    )
+    assert not any(
+        adjudication.kind == "uk_replay_mutation_boundary_per_op_violation_observed"
+        for adjudication in adjudications
+    )
+
+
+def test_executor_binds_direct_schedule_p1group_insert_parent_carrier() -> None:
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="asp/2010/11",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.P1GROUP,
+                        label=None,
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.PARAGRAPH,
+                                label="4",
+                                attrs={"eId": "schedule-1-paragraph-4"},
+                                children=(
+                                    IRNode(
+                                        kind=IRNodeKind.ITEM,
+                                        label="b",
+                                        text="Existing item.",
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    op = LegalOperation(
+        op_id="uk_test_schedule_p1group_insert_parent_bound",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(("schedule", "1"), ("paragraph", "4"), ("item", "c")),
+            root="supplements",
+        ),
+        payload=IRNode(kind=IRNodeKind.ITEM, label="c", text="Inserted item."),
+        source=_source(),
+    )
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    items = replayed.supplements[0].children[0].children[0].children
+    assert [item.label for item in items] == ["b", "c"]
+    assert [item.text for item in items] == ["Existing item.", "Inserted item."]
+    bound = [
+        adjudication
+        for adjudication in adjudications
+        if adjudication.kind == "uk_replay_target_physical_path_bound"
+    ]
+    assert len(bound) == 1
+    assert bound[0].detail["source_shape"] == (
+        "explicit_insert_parent_schedule_p1group_wrapper"
+    )
+    assert bound[0].detail["declared_boundary_path"].endswith(
+        "schedule:SCHEDULE 1/p1group:/paragraph:4"
+    )
+    assert not any(
+        adjudication.kind == "uk_replay_mutation_boundary_per_op_violation_observed"
+        for adjudication in adjudications
+    )
+
+
+def test_executor_binds_schedule_part_p1group_storage_parent_for_repeal() -> None:
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="asp/2010/11",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PART,
+                        label="PART 1",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.P1GROUP,
+                                label=None,
+                                children=(
+                                    IRNode(
+                                        kind=IRNodeKind.PARAGRAPH,
+                                        label="4",
+                                        text="4 Existing paragraph.",
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    op = LegalOperation(
+        op_id="uk_test_schedule_part_p1group_repeal_storage_parent",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(("schedule", "1"), ("paragraph", "4")),
+            root="supplements",
+        ),
+        source=_source(),
+    )
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    p1group = replayed.supplements[0].children[0].children[0]
+    assert p1group.children == ()
+    bound = [
+        adjudication
+        for adjudication in adjudications
+        if adjudication.kind == "uk_replay_target_physical_path_bound"
+    ]
+    assert len(bound) == 1
+    assert bound[0].detail["source_shape"] == (
+        "explicit_target_schedule_part_p1group_storage_parent"
+    )
+    assert bound[0].detail["declared_boundary_path"].endswith(
+        "schedule:SCHEDULE 1/part:PART 1"
+    )
+    assert not any(
+        adjudication.kind == "uk_replay_mutation_boundary_per_op_violation_observed"
+        for adjudication in adjudications
+    )
+
+
+def test_executor_binds_schedule_part_p1group_storage_parent_for_insert() -> None:
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="asp/2010/11",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PART,
+                        label="PART 1",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.P1GROUP,
+                                label=None,
+                                children=(
+                                    IRNode(
+                                        kind=IRNodeKind.PARAGRAPH,
+                                        label="4",
+                                        attrs={"eId": "schedule-1-paragraph-4"},
+                                        text="4 Existing paragraph.",
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    target = LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "4A")),
+        root="supplements",
+    )
+    op = LegalOperation(
+        op_id="uk_test_schedule_part_p1group_insert_storage_parent",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="4A",
+            text="4A Inserted paragraph.",
+            attrs=_insertion_anchor_witness_attrs(
+                preceding_eid="schedule-1-paragraph-4",
+                target=target,
+            ),
+        ),
+        source=_source(),
+    )
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    paragraphs = replayed.supplements[0].children[0].children[0].children
+    assert [paragraph.label for paragraph in paragraphs] == ["4", "4A"]
+    bound = [
+        adjudication
+        for adjudication in adjudications
+        if adjudication.kind == "uk_replay_target_physical_path_bound"
+    ]
+    assert len(bound) == 1
+    assert bound[0].detail["source_shape"] == (
+        "explicit_insert_parent_schedule_part_p1group_storage_parent"
+    )
+    assert bound[0].detail["declared_boundary_path"].endswith(
+        "schedule:SCHEDULE 1/part:PART 1"
+    )
+    assert not any(
+        adjudication.kind == "uk_replay_mutation_boundary_per_op_violation_observed"
+        for adjudication in adjudications
+    )
+
+
+def test_schedule_part_p1group_storage_helper_rejects_wrong_shape() -> None:
+    from lawvm.uk_legislation.replay_target_lookup import (
+        uk_schedule_part_p1group_wrapper_path_matches_target,
+    )
+
+    target = LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "4")),
+        root="supplements",
+    )
+    assert uk_schedule_part_p1group_wrapper_path_matches_target(
+        (
+            ("schedule", "SCHEDULE 1"),
+            ("part", "PART 1"),
+            ("p1group", ""),
+            ("paragraph", "4"),
+        ),
+        target,
+    )
+    assert not uk_schedule_part_p1group_wrapper_path_matches_target(
+        (
+            ("schedule", "SCHEDULE 1"),
+            ("part", "PART 1"),
+            ("p1group", "named"),
+            ("paragraph", "4"),
+        ),
+        target,
+    )
+    assert not uk_schedule_part_p1group_wrapper_path_matches_target(
+        (
+            ("schedule", "SCHEDULE 1"),
+            ("part", "PART 1"),
+            ("p1group", ""),
+            ("paragraph", "5"),
+        ),
+        target,
+    )
+
+
+def _body_pgroup_storage_statute() -> IRStatute:
+    return IRStatute(
+        statute_id="ukpga/2020/17",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="PART 1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="CHAPTER 1",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.CROSSHEADING,
+                                    label=None,
+                                    children=(
+                                        IRNode(
+                                            kind=IRNodeKind.P1GROUP,
+                                            label=None,
+                                            children=(
+                                                IRNode(
+                                                    kind=IRNodeKind.SECTION,
+                                                    label="61",
+                                                    children=(
+                                                        IRNode(
+                                                            kind=IRNodeKind.PGROUP,
+                                                            label=None,
+                                                            children=(
+                                                                IRNode(
+                                                                    kind=IRNodeKind.SUBSECTION,
+                                                                    label="7",
+                                                                    attrs={"eId": "section-61-7"},
+                                                                    text="(7) Existing subsection.",
+                                                                ),
+                                                                IRNode(
+                                                                    kind=IRNodeKind.SUBSECTION,
+                                                                    label="8",
+                                                                    text="(8) Retained subsection.",
+                                                                ),
+                                                            ),
+                                                        ),
+                                                    ),
+                                                ),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def test_executor_binds_body_pgroup_section_storage_parent_for_repeal() -> None:
+    adjudications: list[CompileAdjudication] = []
+    op = LegalOperation(
+        op_id="uk_test_body_pgroup_section_repeal_storage_parent",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(("section", "61"), ("subsection", "7")),
+        ),
+        source=_source(),
+    )
+
+    replayed = replay_uk_ops(
+        _body_pgroup_storage_statute(),
+        [op],
+        adjudications_out=adjudications,
+    )
+
+    pgroup = replayed.body.children[0].children[0].children[0].children[0].children[0].children[0]
+    assert [child.label for child in pgroup.children] == ["8"]
+    bound = [
+        adjudication
+        for adjudication in adjudications
+        if adjudication.kind == "uk_replay_target_physical_path_bound"
+    ]
+    assert len(bound) == 1
+    assert bound[0].detail["source_shape"] == (
+        "explicit_target_body_pgroup_storage_parent"
+    )
+    assert bound[0].detail["declared_boundary_path"].endswith(
+        "part:PART 1/chapter:CHAPTER 1/crossheading:/p1group:/section:61"
+    )
+    assert not any(
+        adjudication.kind == "uk_replay_mutation_boundary_per_op_violation_observed"
+        for adjudication in adjudications
+    )
+
+
+def test_executor_binds_body_pgroup_section_storage_parent_for_insert() -> None:
+    adjudications: list[CompileAdjudication] = []
+    target = LegalAddress(
+        path=(("section", "61"), ("subsection", "7A")),
+    )
+    op = LegalOperation(
+        op_id="uk_test_body_pgroup_section_insert_storage_parent",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="7A",
+            text="(7A) Inserted subsection.",
+            attrs=_insertion_anchor_witness_attrs(
+                preceding_eid="section-61-7",
+                target=target,
+            ),
+        ),
+        source=_source(),
+    )
+
+    replayed = replay_uk_ops(
+        _body_pgroup_storage_statute(),
+        [op],
+        adjudications_out=adjudications,
+    )
+
+    pgroup = replayed.body.children[0].children[0].children[0].children[0].children[0].children[0]
+    assert [child.label for child in pgroup.children] == ["7", "7A", "8"]
+    bound = [
+        adjudication
+        for adjudication in adjudications
+        if adjudication.kind == "uk_replay_target_physical_path_bound"
+    ]
+    assert len(bound) == 1
+    assert bound[0].detail["source_shape"] == (
+        "explicit_insert_parent_body_pgroup_storage_parent"
+    )
+    assert bound[0].detail["declared_boundary_path"].endswith(
+        "part:PART 1/chapter:CHAPTER 1/crossheading:/p1group:/section:61"
+    )
+    assert not any(
+        adjudication.kind == "uk_replay_mutation_boundary_per_op_violation_observed"
+        for adjudication in adjudications
+    )
+
+
+def test_body_pgroup_storage_helper_rejects_wrong_shape() -> None:
+    from lawvm.uk_legislation.replay_target_lookup import (
+        uk_body_pgroup_wrapper_path_matches_target,
+    )
+
+    target = LegalAddress(
+        path=(("section", "61"), ("subsection", "7")),
+    )
+    assert uk_body_pgroup_wrapper_path_matches_target(
+        (
+            ("part", "PART 1"),
+            ("chapter", "CHAPTER 1"),
+            ("crossheading", ""),
+            ("p1group", ""),
+            ("section", "61"),
+            ("pgroup", ""),
+            ("subsection", "7"),
+        ),
+        target,
+    )
+    assert not uk_body_pgroup_wrapper_path_matches_target(
+        (
+            ("part", "PART 1"),
+            ("chapter", "CHAPTER 1"),
+            ("crossheading", ""),
+            ("p1group", "named"),
+            ("section", "61"),
+            ("pgroup", ""),
+            ("subsection", "7"),
+        ),
+        target,
+    )
+    assert not uk_body_pgroup_wrapper_path_matches_target(
+        (
+            ("part", "PART 1"),
+            ("chapter", "CHAPTER 1"),
+            ("crossheading", ""),
+            ("p1group", ""),
+            ("section", "61"),
+            ("pgroup", ""),
+            ("subsection", "8"),
+        ),
+        target,
+    )
+    assert not uk_body_pgroup_wrapper_path_matches_target(
+        (
+            ("part", "PART 1"),
+            ("chapter", "CHAPTER 1"),
+            ("crossheading", ""),
+            ("p1group", ""),
+            ("section", "61"),
+            ("pgroup", ""),
+            ("subsection", "7"),
+        ),
+        LegalAddress(
+            path=(("section", "61"), ("subsection", "7")),
+            root="supplements",
+        ),
+    )
+
+
+def _body_chapter_p1group_storage_statute() -> IRStatute:
+    return IRStatute(
+        statute_id="ukpga/2020/17",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="PART 1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="CHAPTER 1",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.CROSSHEADING,
+                                    label=None,
+                                    children=(
+                                        IRNode(
+                                            kind=IRNodeKind.P1GROUP,
+                                            label=None,
+                                            children=(
+                                                IRNode(
+                                                    kind=IRNodeKind.SECTION,
+                                                    label="61",
+                                                    children=(
+                                                        IRNode(
+                                                            kind=IRNodeKind.SUBSECTION,
+                                                            label="7",
+                                                            attrs={
+                                                                "eId": "section-61-7",
+                                                            },
+                                                            text="(7) Existing subsection.",
+                                                        ),
+                                                        IRNode(
+                                                            kind=IRNodeKind.SUBSECTION,
+                                                            label="8",
+                                                            text="(8) Retained subsection.",
+                                                        ),
+                                                    ),
+                                                ),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def test_executor_binds_body_chapter_p1group_storage_parent_for_repeal() -> None:
+    adjudications: list[CompileAdjudication] = []
+    op = LegalOperation(
+        op_id="uk_test_body_chapter_p1group_repeal_storage_parent",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "61"), ("subsection", "7"))),
+        source=_source(),
+    )
+
+    replayed = replay_uk_ops(
+        _body_chapter_p1group_storage_statute(),
+        [op],
+        adjudications_out=adjudications,
+    )
+
+    section = replayed.body.children[0].children[0].children[0].children[0].children[0]
+    assert [child.label for child in section.children] == ["8"]
+    bound = [
+        adjudication
+        for adjudication in adjudications
+        if adjudication.kind == "uk_replay_target_physical_path_bound"
+    ]
+    assert len(bound) == 1
+    assert bound[0].detail["source_shape"] == (
+        "explicit_target_body_chapter_p1group_storage_parent"
+    )
+    assert bound[0].detail["declared_boundary_path"].endswith(
+        "part:PART 1/chapter:CHAPTER 1"
+    )
+    assert not any(
+        adjudication.kind == "uk_replay_mutation_boundary_per_op_violation_observed"
+        for adjudication in adjudications
+    )
+
+
+def test_executor_binds_body_chapter_p1group_storage_parent_for_insert() -> None:
+    adjudications: list[CompileAdjudication] = []
+    target = LegalAddress(
+        path=(("section", "61"), ("subsection", "7A")),
+    )
+    op = LegalOperation(
+        op_id="uk_test_body_chapter_p1group_insert_storage_parent",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="7A",
+            text="(7A) Inserted subsection.",
+            attrs=_insertion_anchor_witness_attrs(
+                preceding_eid="section-61-7",
+                target=target,
+            ),
+        ),
+        source=_source(),
+    )
+
+    replayed = replay_uk_ops(
+        _body_chapter_p1group_storage_statute(),
+        [op],
+        adjudications_out=adjudications,
+    )
+
+    section = replayed.body.children[0].children[0].children[0].children[0].children[0]
+    assert [child.label for child in section.children] == ["7", "7A", "8"]
+    bound = [
+        adjudication
+        for adjudication in adjudications
+        if adjudication.kind == "uk_replay_target_physical_path_bound"
+    ]
+    assert len(bound) == 1
+    assert bound[0].detail["source_shape"] == (
+        "explicit_insert_parent_body_chapter_p1group_storage_parent"
+    )
+    assert bound[0].detail["declared_boundary_path"].endswith(
+        "part:PART 1/chapter:CHAPTER 1"
+    )
+    assert not any(
+        adjudication.kind == "uk_replay_mutation_boundary_per_op_violation_observed"
+        for adjudication in adjudications
+    )
+
+
+def test_body_chapter_p1group_storage_helper_rejects_wrong_shape() -> None:
+    from lawvm.uk_legislation.replay_target_lookup import (
+        uk_body_chapter_p1group_path_matches_target,
+    )
+
+    target = LegalAddress(
+        path=(("section", "61"), ("subsection", "7")),
+    )
+    assert uk_body_chapter_p1group_path_matches_target(
+        (
+            ("part", "PART 1"),
+            ("chapter", "CHAPTER 1"),
+            ("crossheading", ""),
+            ("p1group", ""),
+            ("section", "61"),
+            ("subsection", "7"),
+        ),
+        target,
+    )
+    assert not uk_body_chapter_p1group_path_matches_target(
+        (
+            ("part", "PART 1"),
+            ("chapter", "CHAPTER 1"),
+            ("crossheading", ""),
+            ("p1group", "named"),
+            ("section", "61"),
+            ("subsection", "7"),
+        ),
+        target,
+    )
+    assert not uk_body_chapter_p1group_path_matches_target(
+        (
+            ("part", "PART 1"),
+            ("chapter", "CHAPTER 1"),
+            ("crossheading", ""),
+            ("p1group", ""),
+            ("section", "61"),
+            ("pgroup", ""),
+            ("subsection", "7"),
+        ),
+        target,
+    )
+    assert not uk_body_chapter_p1group_path_matches_target(
+        (
+            ("part", "PART 1"),
+            ("chapter", "CHAPTER 1"),
+            ("crossheading", ""),
+            ("p1group", ""),
+            ("section", "61"),
+            ("subsection", "7"),
+        ),
+        LegalAddress(
+            path=(("section", "61"), ("subsection", "7")),
+            root="supplements",
+        ),
+    )
 
 
 def test_executor_keeps_ambiguous_unlabeled_schedule_p1group_blocked() -> None:
@@ -12473,6 +13195,172 @@ def test_executor_applies_definition_child_repeal_to_preserved_ordered_list_chil
     assert adjudications[0].detail["blocking"] is False
     assert adjudications[0].detail["strict_disposition"] == "record"
     assert adjudications[0].detail["source_shape"] == "structured_definition_child_selector"
+
+
+def test_executor_removes_connector_from_preceding_child_before_definition_child_repeal() -> None:
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/2020/17",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="46",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="2",
+                            text="definition carrier",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.PARAGRAPH,
+                                    label="b",
+                                    text="a preceding failure, or",
+                                    attrs={
+                                        "definition_term": "relevant failure",
+                                        "definition_child_label": "b",
+                                        "source_rule_id": "uk_definition_ordered_list_child_preserved",
+                                    },
+                                ),
+                                IRNode(
+                                    kind=IRNodeKind.PARAGRAPH,
+                                    label="c",
+                                    text="a later failure.",
+                                    attrs={
+                                        "definition_term": "relevant failure",
+                                        "definition_child_label": "c",
+                                        "source_rule_id": "uk_definition_ordered_list_child_preserved",
+                                    },
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    target = LegalAddress(path=(("section", "46"), ("subsection", "2")))
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_definition_child_preceding_connector",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.DELETE,
+                selector=TextSelector(
+                    match_text=(
+                        "TEXT_DEFINITION_CHILD_PARAGRAPH_relevant failure"
+                        "\x1fc\x1fBEFORE_FINAL\x1for"
+                    ),
+                    occurrence=0,
+                ),
+            ),
+            source=_source(),
+        )
+    )
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_definition_child_repeal_after_connector",
+            sequence=2,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.DELETE,
+                selector=TextSelector(
+                    match_text="TEXT_DEFINITION_CHILD_PARAGRAPH_relevant failure\x1fc",
+                    occurrence=0,
+                ),
+            ),
+            source=_source(),
+        )
+    )
+
+    subsection = executor.statute.body.children[0].children[0]
+    assert [(child.label, child.text) for child in subsection.children] == [
+        ("b", "a preceding failure,"),
+    ]
+    assert [finding.kind for finding in adjudications] == [
+        "uk_replay_definition_child_preceding_connector_rewrite_applied",
+        "uk_replay_definition_child_structured_text_rewrite_applied",
+    ]
+
+
+def test_executor_rejects_preceding_connector_when_sibling_definition_term_differs() -> None:
+    adjudications: list[CompileAdjudication] = []
+    preceding = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="b",
+        text="an unrelated item, or",
+        attrs={
+            "definition_term": "other term",
+            "definition_child_label": "b",
+        },
+    )
+    deleted = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="c",
+        text="the relevant item.",
+        attrs={
+            "definition_term": "relevant failure",
+            "definition_child_label": "c",
+        },
+    )
+    statute = IRStatute(
+        statute_id="ukpga/2020/17",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="46",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="2",
+                            children=(preceding, deleted),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_definition_child_preceding_connector_wrong_term",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "46"), ("subsection", "2"))),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.DELETE,
+                selector=TextSelector(
+                    match_text=(
+                        "TEXT_DEFINITION_CHILD_PARAGRAPH_relevant failure"
+                        "\x1fc\x1fBEFORE_FINAL\x1for"
+                    ),
+                    occurrence=0,
+                ),
+            ),
+            source=_source(),
+        )
+    )
+
+    children = executor.statute.body.children[0].children[0].children
+    assert [(child.label, child.text) for child in children] == [
+        ("b", "an unrelated item, or"),
+        ("c", "the relevant item."),
+    ]
+    assert "uk_replay_definition_child_preceding_connector_rewrite_applied" not in {
+        finding.kind for finding in adjudications
+    }
 
 
 def test_executor_applies_definition_child_substitution_inside_definition_entry() -> None:

@@ -268,8 +268,8 @@ def evict_source_root_caches(root: Optional[ET._Element]) -> None:
       - _unique_unnumbered_root_schedule_cache: values may be root descendants
       - source-lane predicate caches: keys are root descendant elements
       - source_fragment_context caches: keys are root descendant elements
-      - table_sources caches: fee-table index, rowspan rows, and repeal-extent
-        table hold root
+      - table_sources caches: fee-table index, exact source-id index, rowspan
+        rows, and repeal-extent table hold root
       - table_selectors caches: keys are root descendant elements
       - xml_helpers caches: keys are root descendant elements
     Explicit removal breaks these cycles immediately, making root eligible for
@@ -297,10 +297,12 @@ def evict_source_root_caches(root: Optional[ET._Element]) -> None:
     # does not import source_context, so this is safe.
     from lawvm.uk_legislation.table_sources import (
         _REPEAL_EXTENT_TABLE_CACHE,
+        _SOURCE_ID_ELEMENTS_CACHE,
         _UK_TABLE_ROWSPAN_ROWS_CACHE,
         _UK_FEE_TABLE_INDEX_CACHE,
     )
     _REPEAL_EXTENT_TABLE_CACHE.evict_root(root)
+    _SOURCE_ID_ELEMENTS_CACHE.evict_root(root)
     _UK_FEE_TABLE_INDEX_CACHE.evict_root(root)
     _UK_TABLE_ROWSPAN_ROWS_CACHE.evict_root(root)
     from lawvm.uk_legislation.table_selectors import (

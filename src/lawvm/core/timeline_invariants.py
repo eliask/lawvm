@@ -1225,7 +1225,7 @@ def _active_versions_with_selection_notes(
         selection = select_active_version_ex(tl, pit_date)
         if selection.selection_status == "selected" and selection.version is not None:
             active_versions[address] = selection.version
-        elif selection.selection_status == "ambiguous_missing_scope":
+        elif selection.is_ambiguous:
             selection_notes[address] = _selection_detail(selection)
     return active_versions, selection_notes
 

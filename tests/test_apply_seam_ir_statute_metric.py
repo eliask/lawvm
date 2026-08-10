@@ -23,6 +23,7 @@ from lawvm.core.statute_tree_paths import (
     root_statute_tree_path,
     statute_forest_root_path,
 )
+import lawvm.core.statute_tree_paths as statute_tree_paths
 from lawvm.uk_legislation.canonicalize import uk_is_schedule_address
 from lawvm.uk_legislation.replay_executor import _uk_recovery_allowance_validator
 
@@ -82,6 +83,26 @@ def test_body_and_supplement_equal_relative_labels_are_distinct_paths() -> None:
         ),
     )
     assert root_statute_tree_path((("section", "1"),), root=None) not in changed
+
+
+def test_body_only_diff_does_not_build_unchanged_supplement_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The statute diff must retain the supplements compartment proof."""
+    before = _statute()
+    after = dc_replace(
+        before,
+        body=dc_replace(before.body, children=(_section("1", "changed"),)),
+    )
+    assert before.supplements is after.supplements
+
+    def fail_projection(_statute: IRStatute) -> IRNode:
+        raise AssertionError("unchanged supplements must not be projected")
+
+    monkeypatch.setattr(statute_tree_paths, "_supplements_projection", fail_projection)
+    assert diff_ir_statute_paths_identity_pruned(before, after) == (
+        root_statute_tree_path((("section", "1"),), root=None),
+    )
 
 
 def test_explicit_uk_root_is_not_overridden_by_legacy_schedule_path_sniff() -> None:
@@ -227,7 +248,7 @@ def test_rooted_recovery_covers_only_declared_compartment() -> None:
         profile=_profile(
             supplement_recovery,
             recovery_allowance_validator=(
-                lambda _op, allowance: allowance.rule_id
+                lambda _op, allowance, _before, _candidate: allowance.rule_id
                 == "test_rooted_schedule_recovery"
             ),
         ),
@@ -290,7 +311,7 @@ def test_rooted_recovery_covers_only_declared_compartment() -> None:
     assert any(
         isinstance(finding, Finding)
         and finding.kind == "APPLY.RECOVERY_ALLOWANCE_REJECTED"
-        for finding in unregistered.findings
+        for finding in unregistered.observations
     )
     assert [
         finding
@@ -342,7 +363,7 @@ def test_uk_recovery_validator_rejects_registered_rule_on_wrong_root() -> None:
     assert any(
         isinstance(finding, Finding)
         and finding.kind == "APPLY.RECOVERY_ALLOWANCE_REJECTED"
-        for finding in result.findings
+        for finding in result.observations
     )
     assert any(
         finding.kind == MUTATION_BOUNDARY_FINDING_AT_OP_CODE
@@ -368,7 +389,7 @@ def test_exact_noop_returns_original_statute_and_no_receipt() -> None:
     assert result.write_receipt is None
 
 
-def test_metric_owns_landed_truth_when_materializer_lies_about_applied() -> None:
+def test_metric_rejects_materializer_false_applied_claim() -> None:
     before = _statute()
 
     def lying_materialize(
@@ -392,15 +413,20 @@ def test_metric_owns_landed_truth_when_materializer_lies_about_applied() -> None
         source_statute=before.statute_id,
     )
 
-    assert result.applied is True
-    assert result.new_state is not before
-    assert result.write_receipt is not None
-    assert result.write_receipt.replaced_paths == (
-        root_statute_tree_path(
-            (("schedule", "1"), ("section", "1")),
-            root="supplements",
-        ),
+    assert result.applied is False
+    assert result.new_state is before
+    assert result.write_receipt is None
+    assert any(
+        isinstance(finding, Finding)
+        and finding.kind == "REPLAY_FAILED_OP_MUTATED_TREE"
+        and finding.blocking
+        for finding in result.findings
     )
+    account = result.invariant_account
+    assert account.materializer_claim_status == "contradicted"
+    assert account.candidate_write
+    assert not account.landed_write
+    assert "materializer_claim_contradiction" in account.invariant_rejection_codes
 
 
 def test_whole_act_statute_receipt_records_concrete_roots() -> None:

@@ -166,7 +166,7 @@ def _locate_span_in(blob: str, fragment: str) -> Optional[Span]:
 
 
 def _section_text(value: object, *, operation: str) -> str:
-    """Project a char-span state (or legacy raw text) to its section text.
+    """Project a char-span state (or legacy raw text) to section text.
 
     ``apply_op`` threads the metric's typed state carrier, while the standalone
     char-span audit API historically accepts raw strings.  Keep both entry

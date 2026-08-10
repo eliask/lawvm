@@ -19,7 +19,6 @@ from lawvm.finland.apply_ir_ops import (
     _strip_standalone_subsection_item_prefixes_ir,
 )
 from lawvm.finland.definition_introducer import fi_definition_list_introducer_predicate
-from lawvm.finland.replay_findings import _emit_structural_dedup_warning
 from lawvm.finland.replay_pipeline import build_tree_invariant_finding
 from lawvm.finland.replay_tree_normalize import hoist_trailing_wrapup_ir
 from lawvm.finland.statute import ReplayState
@@ -59,17 +58,6 @@ def project_replay_fold(request: ReplayFoldProjectionRequest) -> ReplayState:
         )
     )
     replay_fold_state = replay_fold_state.with_ir(hoist_trailing_wrapup_ir(replay_fold_state.ir))
-
-    deduped_replay_fold_ir = _tops.dedup_children_by_label(replay_fold_state.ir)
-    deduped_replay_fold_ir = _emit_structural_dedup_warning(
-        phase="replay_fold",
-        before_ir=replay_fold_state.ir,
-        after_ir=deduped_replay_fold_ir,
-        source_statute=request.parent_id,
-        replay_findings=request.replay_findings,
-        replay_meta_out=request.replay_meta_out,
-    )
-    replay_fold_state = replay_fold_state.with_ir(deduped_replay_fold_ir)
 
     project_replay_warning_findings(
         tree=replay_fold_state.ir,

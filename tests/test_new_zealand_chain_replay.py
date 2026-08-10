@@ -6,6 +6,13 @@ from typing import cast
 
 import pytest
 
+from lawvm.core.ir import (
+    LegalAddress,
+    LegalOperation,
+    TextPatchSpec,
+    TextSelector,
+)
+from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.new_zealand.effect_candidates import NZEffectCandidatePreflightReport
 from lawvm.new_zealand import chain_replay as chain_replay_module
@@ -25,10 +32,14 @@ from lawvm.new_zealand.chain_replay import (
     NZChainRepealOp,
     NZChainTransition,
     NZApplyTransitionConservedResult,
+    _AppliedOp,
     _apply_transition,
+    _cached_section_similarity_cleaned,
     _EvolvingTree,
+    _op_local_divergence,
     _similarity_point,
     _stable_path,
+    _is_leading_part_segment,
     apply_nz_transition_conserved,
     build_archived_work_chain_replay,
     build_chain_replay,
@@ -84,7 +95,7 @@ def _op(
     family: str = "repeal",
     amending: str = "amend_act",
     resolution: str = "exact_source_path",
-    operation: object = None,
+    operation: LegalOperation | None = None,
     amending_provision_href: str = "",
 ) -> NZChainRepealOp:
     return NZChainRepealOp(
@@ -173,6 +184,91 @@ def test_apply_transition_tombstones_exact_target_on_evolving_tree() -> None:
     index = {n.path: n for n in tree.document.nodes}
     assert index[("prov:2",)].deletion_status  # tombstoned
     assert not index[("prov:1",)].deletion_status  # untouched neighbour
+
+
+def test_evolving_tree_target_index_preserves_live_and_part_wrapper_resolution() -> None:
+    tree = _EvolvingTree(
+        _doc(
+            (
+                _node(("prov:1",), text="live"),
+                _node(("prov:1",), text="skeleton", source_zone="end_skeleton"),
+                _node(("part:1", "prov:2"), text="wrapped"),
+                _node(("prov:dup",), text="a"),
+                _node(("prov:dup",), text="b"),
+            )
+        )
+    )
+
+    assert [node.text for node in tree.target_nodes(("prov:1",))] == ["live"]
+    assert [node.text for node in tree.target_nodes(("prov:2",))] == ["wrapped"]
+    assert [node.text for node in tree.target_nodes(("prov:dup",))] == ["a", "b"]
+
+
+def test_evolving_tree_indexes_conserve_every_emitted_node_after_mutations() -> None:
+    """The carried-tree index must stay a lossless document index.
+
+    This drives every mutation shape (tombstone, text substitution, subtree
+    replacement, and insertion) and checks the cached first-wins and duplicate
+    buckets against the actual carried tuple after each write.  This is a
+    production-path invariant witness rather than a unit test of a helper in
+    isolation.
+    """
+
+    def assert_indexes_match_document(current: _EvolvingTree) -> None:
+        expected_first: dict[tuple[str, ...], NZSourceNode] = {}
+        expected_duplicates: dict[tuple[str, ...], list[NZSourceNode]] = {}
+        expected_leading: dict[tuple[str, ...], NZSourceNode] = {}
+        expected_leading_duplicates: dict[
+            tuple[str, ...], list[NZSourceNode]
+        ] = {}
+        for node in current.document.nodes:
+            if node.path in expected_first:
+                expected_duplicates.setdefault(node.path, []).append(node)
+            else:
+                expected_first[node.path] = node
+            if node.path and _is_leading_part_segment(node.path[0]):
+                suffix = node.path[1:]
+                if suffix in expected_leading:
+                    expected_leading_duplicates.setdefault(suffix, []).append(node)
+                else:
+                    expected_leading[suffix] = node
+        assert current.node_index() == expected_first
+        assert current._duplicate_nodes_by_path == {
+            path: tuple(nodes) for path, nodes in expected_duplicates.items()
+        }
+        assert current._leading_part_nodes_by_suffix == expected_leading
+        assert current._duplicate_leading_part_nodes_by_suffix == {
+            path: tuple(nodes) for path, nodes in expected_leading_duplicates.items()
+        }
+
+    tree = _EvolvingTree(
+        _doc(
+            (
+                _node(("prov:1",), text="old"),
+                _node(("part:1", "prov:2"), text="first"),
+                _node(("part:1", "prov:2"), text="duplicate"),
+                _node(("prov:3",), text="tail"),
+            )
+        )
+    )
+    assert_indexes_match_document(tree)
+
+    tree.tombstone(("prov:1",))
+    assert_indexes_match_document(tree)
+    # Exercise the same-path delta against a duplicate bucket as well as the
+    # first-wins exact index; both entries must remain discoverable and updated.
+    tree.tombstone(("part:1", "prov:2"))
+    assert_indexes_match_document(tree)
+    tree.substitute_text(("prov:3",), "tail", "new tail")
+    assert_indexes_match_document(tree)
+
+    replacement = _node(("prov:9",), text="replacement")
+    tree.swap_subtree(("prov:1",), replacement, ())
+    assert_indexes_match_document(tree)
+
+    inserted = _node(("prov:8",), text="inserted")
+    tree.insert_node(("prov:3",), "before", ("prov:4",), inserted, ())
+    assert_indexes_match_document(tree)
 
 
 def test_apply_transition_emits_write_receipt_for_landed_repeal() -> None:
@@ -352,6 +448,149 @@ def test_similarity_point_reuses_cleaned_text_cache(monkeypatch: pytest.MonkeyPa
 
     assert first.combined_similarity == second.combined_similarity
     assert calls == 1
+
+
+def test_cached_section_similarity_short_circuits_exact_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+
+    def ratio(_lhs: str, _rhs: str) -> float:
+        nonlocal calls
+        calls += 1
+        return 0.0
+
+    monkeypatch.setattr(chain_replay_module, "section_similarity_cleaned", ratio)
+    cache: dict[tuple[str, str], float] = {}
+
+    assert _cached_section_similarity_cleaned("same", "same", cache) == 1.0
+    assert calls == 0
+    assert _cached_section_similarity_cleaned("left", "right", cache) == 0.0
+    assert calls == 1
+
+
+def test_cached_best_similarity_prunes_without_caching_cutoff_sentinel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, str, float | None]] = []
+    original = chain_replay_module.section_similarity_cleaned
+
+    def record(
+        lhs: str,
+        rhs: str,
+        *,
+        score_cutoff: float | None = None,
+    ) -> float:
+        calls.append((lhs, rhs, score_cutoff))
+        return original(lhs, rhs, score_cutoff=score_cutoff)
+
+    monkeypatch.setattr(chain_replay_module, "section_similarity_cleaned", record)
+    cache: dict[tuple[str, str], float] = {}
+
+    # The first pair establishes a high best score.  The second pair is too
+    # long to beat it and must be skipped before the ratio call.  The final
+    # pair is below the cutoff; its 0.0 sentinel must not poison the exact
+    # ratio cache when the same pair is later scored without a cutoff.
+    got = chain_replay_module._cached_best_section_similarity_cleaned(
+        ["abcdefghij", "same"],
+        ["abcdefghik", "same"],
+        cache,
+    )
+    assert got == 1.0
+    assert ("abcdefghij", "abcdefghik", None) in calls
+    assert ("same", "same", None) not in calls
+
+    cache.clear()
+    assert _cached_section_similarity_cleaned(
+        "abcdefghij",
+        "abcdefghik",
+        cache,
+        score_cutoff=0.99,
+    ) == 0.0
+    assert ("abcdefghij", "abcdefghik") not in cache
+    exact = _cached_section_similarity_cleaned("abcdefghij", "abcdefghik", cache)
+    assert exact == original("abcdefghij", "abcdefghik")
+    assert cache[("abcdefghij", "abcdefghik")] == exact
+
+
+def test_similarity_point_reuses_oracle_path_index(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    nodes = (_node(("prov:1",), text="same body"),)
+    replayed = _doc(nodes, version_id="r")
+    oracle = _doc(nodes, version_id="o")
+    version = NZArchivedVersion(version_id="o", xml_locator="o", version_date="2010-01-01")
+    calls = 0
+    original = chain_replay_module._node_text_index
+
+    def count_indexes(document: NZSourceDocument) -> dict[tuple[str, ...], NZSourceNode]:
+        nonlocal calls
+        calls += 1
+        return original(document)
+
+    monkeypatch.setattr(chain_replay_module, "_node_text_index", count_indexes)
+    oracle_cache: dict[str, dict[tuple[str, ...], NZSourceNode]] = {}
+
+    _similarity_point(
+        replayed,
+        oracle,
+        version,
+        transitions_applied=0,
+        repeals_applied=0,
+        repeals_skipped=0,
+        oracle_index_cache=oracle_cache,
+    )
+    _similarity_point(
+        replayed,
+        oracle,
+        version,
+        transitions_applied=0,
+        repeals_applied=0,
+        repeals_skipped=0,
+        oracle_index_cache=oracle_cache,
+    )
+
+    # Each call still indexes the evolving/replayed document; the immutable
+    # oracle index is built only once for its version id.
+    assert calls == 3
+
+
+def test_op_local_divergence_reuses_materialized_path_index(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    materialized = _doc((_node(("prov:1",), text="wrong"),), version_id="m")
+    oracle = _doc((_node(("prov:1",), text="right"),), version_id="o")
+    version = NZArchivedVersion(
+        version_id="o", xml_locator="o", version_date="2011-01-01"
+    )
+    applied = _AppliedOp(
+        family="replace",
+        row_id="row-1",
+        target_path=("prov:1",),
+        amendment_date_iso="2011-01-01",
+    )
+    monkeypatch.setattr(
+        chain_replay_module,
+        "_parse_archived_version",
+        lambda _archive, _version, _cache: oracle,
+    )
+
+    def unexpected_index(_document: NZSourceDocument) -> dict[tuple[str, ...], NZSourceNode]:
+        raise AssertionError("materialized path index should be supplied by the evolving tree")
+
+    monkeypatch.setattr(chain_replay_module, "_node_text_index", unexpected_index)
+    divergence = _op_local_divergence(
+        materialized,
+        applied,
+        (version,),
+        archive=object(),
+        parsed_cache={},
+        materialized_index={("prov:1",): materialized.nodes[0]},
+        oracle_index_cache={"o": {("prov:1",): oracle.nodes[0]}},
+    )
+
+    assert divergence is not None
+    assert divergence.target_path == ("prov:1",)
 
 
 def test_similarity_point_penalizes_missing_and_changed_paths() -> None:
@@ -698,23 +937,6 @@ def test_chain_replay_all_families_beats_repeal_only_canary() -> None:
 # --- All-families: per-op kernels applied on the evolving tree ---
 
 
-class _FakeTextSelector:
-    def __init__(self, match_text: str, occurrence: int = 1) -> None:
-        self.match_text = match_text
-        self.occurrence = occurrence
-
-
-class _FakeTextPatch:
-    def __init__(self, match_text: str, replacement: str | None, occurrence: int = 1) -> None:
-        self.selector = _FakeTextSelector(match_text, occurrence)
-        self.replacement = replacement
-
-
-class _FakeTextOp:
-    def __init__(self, match_text: str, replacement: str | None, occurrence: int = 1) -> None:
-        self.text_patch = _FakeTextPatch(match_text, replacement, occurrence)
-
-
 def _text_op(
     row_id: str,
     date: str,
@@ -729,7 +951,20 @@ def _text_op(
         date,
         source_path,
         family="text_replace",
-        operation=_FakeTextOp(match_text, replacement, occurrence),
+        operation=LegalOperation(
+            op_id=f"test-{row_id}",
+            sequence=0,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "1"),)),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(
+                    match_text=match_text,
+                    occurrence=occurrence,
+                ),
+                replacement=replacement,
+            ),
+        ),
     )
 
 

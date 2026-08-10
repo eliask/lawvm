@@ -48,6 +48,9 @@ _BODY_CHAPTER_DECLARED_MOVE_RULE_ID = "LOWER.BODY_CHAPTER_DECLARED_MOVE_REPLACE"
 _BODY_CHAPTER_DESCENDANT_SCOPE_RULE_ID = "LOWER.BODY_CHAPTER_DESCENDANT_SCOPE_CORRECTION"
 _ITEM_AS_SUBSECTION_TARGET_REWRITE_RULE_ID = "LOWER.ITEM_AS_SUBSECTION_TARGET_REWRITE"
 _LIVE_SECTION_RETARGET_RULE_ID = "LOWER.CARRY_FORWARD_LIVE_SECTION_RETARGET"
+_RETARGETED_BODY_PAYLOAD_SURFACE_SCOPE_RULE_ID = (
+    "LOWER.RETARGETED_BODY_PAYLOAD_SURFACE_SCOPE"
+)
 _FI_LABEL_TOKEN = r"\d{1,4}\s{0,3}[a-z]?"
 _FI_RANGE_DASH = r"[\-\u2010-\u2015]"
 _COMBINED_ROOT_INSERT_CHAPTER_SECTION_RANGE_RE = re.compile(
@@ -1833,6 +1836,62 @@ def resolve_compile_group_scope_recovery(
         group_ops=request.group_ops,
     )
     findings: tuple[Finding, ...] = ()
+
+    # Frontend scope recovery may have rebound a whole-section operation to the
+    # unique live chapter/part while retaining the source wrapper as a typed
+    # provenance witness.  Keep the legal target on the live path, but resolve
+    # the payload through that witnessed source wrapper so a stale container
+    # cannot turn a source-owned replace into a payload-less rejection.
+    if (
+        request.target_unit_kind == "section"
+        and request.target_chapter
+        and any(
+            op.lo is not None
+            and any(
+                tag.startswith("body_part_retargeted_from:")
+                for tag in op.lo.provenance_tags
+            )
+            for op in request.group_ops
+        )
+    ):
+        source_scope = request.source_model.body_section_wrapper_scope(
+            request.target_norm,
+            target_chapter=request.target_chapter,
+        )
+        if source_scope is not None:
+            source_part, source_chapter = source_scope
+            if (
+                source_part != request.target_part
+                or source_chapter != request.target_chapter
+            ):
+                result = dc_replace(
+                    result,
+                    surface_target_part=source_part,
+                    surface_target_chapter=source_chapter,
+                )
+                findings += (
+                    Finding(
+                        kind=_LIVE_SECTION_RETARGET_RULE_ID,
+                        role="observation",
+                        stage=_STAGE,
+                        detail={
+                            "rule_id": _RETARGETED_BODY_PAYLOAD_SURFACE_SCOPE_RULE_ID,
+                            "target_unit_kind": request.target_unit_kind,
+                            "target_norm": request.target_norm,
+                            "target_part": request.target_part or "",
+                            "target_chapter": request.target_chapter,
+                            "source_body_part": source_part or "",
+                            "source_body_chapter": source_chapter or "",
+                            "reason": (
+                                "live target was retained while source payload lookup "
+                                "used its witnessed body wrapper"
+                            ),
+                            "strict_disposition": "record",
+                        },
+                        source_statute=_source_statute(request.group_ops),
+                        blocking=False,
+                    ),
+                )
     if _body_chapter_insert_correction_candidate(request.group_ops):
         insert_result = _maybe_apply_body_chapter_insert_correction(request, result)
         result = insert_result.output

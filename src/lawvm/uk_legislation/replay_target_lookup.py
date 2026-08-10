@@ -23,6 +23,7 @@ from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.addressing import _action_name, _addr_container, _addr_leaf_kind, _addr_leaf_label, _uk_kind_value
 from lawvm.uk_legislation.canonicalize import (
     UKCanonicalNodeMatch,
+    UK_SUPPLEMENTS_ROOT,
     canonicalize_uk_address,
     uk_compound_subsection_candidate,
     uk_recursive_kind_match,
@@ -293,6 +294,428 @@ def _uk_node_in_target_root(
     return False
 
 
+def uk_schedule_p1group_wrapper_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove one direct anonymous schedule ``p1group`` carrier prefix.
+
+    Some enacted schedules store a source-named paragraph below exactly one
+    unlabeled ``p1group`` (``schedule -> p1group -> paragraph``), while the
+    typed source address omits that presentation wrapper.  This helper only
+    recognizes the path already selected by replay's typed resolver: the
+    wrapper must be the direct child of the schedule root, its next child must
+    be a paragraph, and the wrapper-stripped physical path must be a prefix of
+    the source target.  It never searches, ordinal-selects, or widens a target.
+    """
+
+    if not isinstance(target, LegalAddress) or len(path) < 3 or not target.path:
+        return False
+    if str(path[0][0]).casefold() != "schedule":
+        return False
+    if str(path[1][0]).casefold() != "p1group" or str(path[1][1]).strip():
+        return False
+    if str(path[2][0]).casefold() != "paragraph":
+        return False
+    logical_physical_prefix = (
+        (str(target.path[0][0]), str(target.path[0][1])),
+        tuple((str(kind), str(label)) for kind, label in path[2:]),
+    )
+    flattened_prefix = (logical_physical_prefix[0], *logical_physical_prefix[1])
+    target_prefix = tuple(
+        (str(kind), str(label))
+        for kind, label in target.path[: len(flattened_prefix)]
+    )
+    return flattened_prefix == target_prefix
+
+
+def uk_schedule_part_p1group_wrapper_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove one schedule/part/anonymous-``p1group`` carrier binding.
+
+    A subset of enacted schedules places source-named paragraphs below a
+    transparent ``part`` and one unlabeled ``p1group``.  The typed resolver
+    selects the exact paragraph (or its logical parent for an insertion); this
+    predicate only validates the already-selected physical path.  It accepts
+    the carrier itself for a paragraph insertion whose logical parent is the
+    schedule, and a descendant path when the logical address names that
+    descendant.  It never searches, ordinal-selects, or compares sibling
+    candidates.
+    """
+
+    if not isinstance(target, LegalAddress) or not target.path:
+        return False
+    if str(target.path[0][0]).casefold() != "schedule":
+        return False
+    if len(path) < 3:
+        return False
+    if str(path[0][0]).casefold() != "schedule":
+        return False
+    if str(path[1][0]).casefold() != "part":
+        return False
+    if str(path[2][0]).casefold() != "p1group" or str(path[2][1]).strip():
+        return False
+
+    # ``schedule/part/p1group`` is the exact physical parent for a new
+    # logical schedule paragraph.  Existing descendants must retain the
+    # source-named path after the two transparent wrappers are stripped.
+    if len(path) == 3:
+        return len(target.path) == 1
+    logical_suffix = tuple(
+        (str(kind), str(label)) for kind, label in path[3:]
+    )
+    target_suffix = tuple(
+        (str(kind), str(label)) for kind, label in target.path[1:]
+    )
+    return logical_suffix == target_suffix
+
+
+def uk_schedule_part_p1group_heading_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove a schedule/part/anonymous-``p1group`` heading carrier.
+
+    Some schedule headings are carried by the one anonymous ``p1group``
+    whose sole structural child is the source-named paragraph.  The typed
+    heading target therefore marks ``FacetKind.HEADING`` on a path ending at
+    that paragraph, while the selected physical carrier path ends at the
+    ``p1group``; copy-on-write owns the enclosing schedule ``part``. Target
+    resolution has already proved the unique child/heading relationship before
+    this shape check runs. This predicate only validates the rooted
+    schedule/part wrapper and heading target form; it never searches or chooses
+    a sibling carrier.
+    """
+
+    if (
+        not isinstance(target, LegalAddress)
+        or target.root not in (None, "supplements")
+        or target.special is not FacetKind.HEADING
+    ):
+        return False
+    if len(path) != 3 or len(target.path) < 2:
+        return False
+    if (
+        str(path[0][0]).casefold() != "schedule"
+        or str(path[1][0]).casefold() != "part"
+        or str(path[2][0]).casefold() != "p1group"
+        or str(path[2][1]).strip()
+    ):
+        return False
+    if (
+        str(target.path[0][0]).casefold() != "schedule"
+        or str(target.path[-1][0]).casefold() != "paragraph"
+    ):
+        return False
+    return _clean_num(str(path[0][1])) == _clean_num(str(target.path[0][1]))
+
+
+def uk_schedule_part_structured_tail_parent_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove a Schedule/Part storage parent for a structured-tail child.
+
+    Source-carried structured-tail substitutions name a logical child such as
+    ``schedule/paragraph/item`` while enacted schedules may store its parent
+    below one transparent ``part`` wrapper.  The typed recovery resolver has
+    already selected the exact parent node; this predicate only checks that
+    its physical path is ``schedule/part/<logical-parent>`` and that the
+    target names one child below that parent.  It does not search, choose a
+    part, or widen the target to a sibling.
+    """
+
+    if (
+        not isinstance(target, LegalAddress)
+        or target.root not in (None, "supplements")
+        or len(target.path) < 3
+        or len(path) < 3
+    ):
+        return False
+    if str(target.path[0][0]).casefold() != "schedule":
+        return False
+    if (
+        str(path[0][0]).casefold() != "schedule"
+        or str(path[1][0]).casefold() != "part"
+        or not str(path[1][1]).strip()
+    ):
+        return False
+    logical_parent = tuple(
+        (str(kind), str(label)) for kind, label in target.path[1:-1]
+    )
+    physical_suffix = tuple(
+        (str(kind), str(label)) for kind, label in path[2:]
+    )
+    return bool(logical_parent) and physical_suffix == logical_parent
+
+
+def uk_schedule_direct_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+    *,
+    parent: bool,
+) -> bool:
+    """Prove a direct schedule path whose root label has presentation noise.
+
+    The enacted IR may label its root ``SCHEDULE 26`` while a lowered source
+    address carries ``schedule:26``.  This helper compares only the already
+    selected path (or selected insertion parent) and normalizes labels with
+    the existing UK numeric/alphanumeric cleaner.  It never searches for a
+    schedule or admits a different descendant.
+    """
+
+    if (
+        not isinstance(target, LegalAddress)
+        or target.root not in (None, "supplements")
+        or not target.path
+        or not path
+        or str(path[0][0]).casefold() != "schedule"
+        or str(target.path[0][0]).casefold() != "schedule"
+    ):
+        return False
+    expected = target.path[:-1] if parent else target.path
+    if len(path) != len(expected):
+        return False
+    if _clean_num(str(path[0][1])) != _clean_num(str(expected[0][1])):
+        return False
+    return all(
+        str(path[index][0]).casefold() == str(expected[index][0]).casefold()
+        and _clean_num(str(path[index][1]))
+        == _clean_num(str(expected[index][1]))
+        for index in range(1, len(path))
+    )
+
+
+def uk_schedule_partition_heading_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove a schedule heading carrier below a partition wrapper.
+
+    A source-named paragraph heading can be carried by an anonymous
+    ``schedule/[part]/crossheading`` node while copy-on-write reports the
+    enclosing schedule.  The heading resolver has already selected this exact
+    carrier from the named paragraph; this predicate validates only the
+    supplements root, schedule label, and partition-wrapper shape.  It does
+    not search for a paragraph or choose a sibling carrier.
+    """
+
+    if (
+        not isinstance(target, LegalAddress)
+        or target.root not in (None, "supplements")
+        or target.special is not FacetKind.HEADING
+        or len(target.path) < 2
+        or str(target.path[0][0]).casefold() != "schedule"
+        or str(target.path[1][0]).casefold() != "paragraph"
+        or len(path) < 2
+        or str(path[0][0]).casefold() != "schedule"
+        or str(path[-1][0]).casefold() != "crossheading"
+        or any(
+            str(kind).casefold() not in {"part", "crossheading"}
+            for kind, _label in path[1:]
+        )
+    ):
+        return False
+    return _clean_num(str(path[0][1])) == _clean_num(str(target.path[0][1]))
+
+
+def uk_schedule_partition_paragraph_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove a selected paragraph below schedule partition wrappers.
+
+    The implicit-first-subparagraph recovery mutates the source-named
+    paragraph's intro text when the first subparagraph is represented inline.
+    This shape proof admits only the already-selected
+    ``schedule/[part]/crossheading/paragraph`` path and the exact schedule and
+    paragraph labels from the target.  It never broadens the target or walks
+    another partition.
+    """
+
+    if (
+        not isinstance(target, LegalAddress)
+        or target.root not in (None, "supplements")
+        or len(target.path) < 2
+        or str(target.path[0][0]).casefold() != "schedule"
+        or str(target.path[1][0]).casefold() != "paragraph"
+        or len(path) < 3
+        or str(path[0][0]).casefold() != "schedule"
+        or str(path[-1][0]).casefold() != "paragraph"
+        or any(
+            str(kind).casefold() not in {"part", "crossheading"}
+            for kind, _label in path[1:-1]
+        )
+    ):
+        return False
+    return (
+        _clean_num(str(path[0][1])) == _clean_num(str(target.path[0][1]))
+        and _clean_num(str(path[-1][1])) == _clean_num(str(target.path[1][1]))
+    )
+
+
+def uk_body_pgroup_wrapper_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove one body ``part/.../p1group/section/pgroup`` carrier binding.
+
+    Body provisions in the enacted UK IR may be nested below an optional
+    ``chapter`` and ``crossheading`` before one anonymous ``p1group``; the
+    section then owns an anonymous ``pgroup`` containing the source-named
+    subsection/item descendants.  The typed resolver has already selected the
+    physical node or insertion parent.  This predicate strips only those two
+    transparent carriers and requires the remaining path to equal the logical
+    body target (or its logical parent for an insert).  It never searches or
+    chooses among wrappers.
+    """
+
+    if not isinstance(target, LegalAddress) or not target.path:
+        return False
+    if target.root not in (None, "body"):
+        return False
+    if str(target.path[0][0]).casefold() != "section":
+        return False
+    if len(path) < 4 or str(path[0][0]).casefold() != "part":
+        return False
+
+    cursor = 1
+    if cursor < len(path) and str(path[cursor][0]).casefold() == "chapter":
+        cursor += 1
+    if cursor < len(path) and str(path[cursor][0]).casefold() == "crossheading":
+        cursor += 1
+    if (
+        cursor >= len(path)
+        or str(path[cursor][0]).casefold() != "p1group"
+        or str(path[cursor][1]).strip()
+    ):
+        return False
+    cursor += 1
+    if (
+        cursor + 1 >= len(path)
+        or str(path[cursor][0]).casefold() != "section"
+        or str(path[cursor + 1][0]).casefold() != "pgroup"
+        or str(path[cursor + 1][1]).strip()
+    ):
+        return False
+
+    logical_path = (
+        (str(path[cursor][0]), str(path[cursor][1])),
+        tuple((str(kind), str(label)) for kind, label in path[cursor + 2 :]),
+    )
+    flattened_path = (logical_path[0], *logical_path[1])
+    target_path = tuple(
+        (str(kind), str(label)) for kind, label in target.path
+    )
+    return flattened_path == target_path
+
+
+def uk_body_chapter_p1group_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove a body ``part/chapter/p1group/section`` carrier without ``pgroup``.
+
+    A second enacted shape keeps source-named subsection descendants directly
+    under the section after the anonymous ``p1group``.  It is intentionally
+    separate from :func:`uk_body_pgroup_wrapper_path_matches_target`: the
+    storage owner is the transparent chapter in this shape, while the nested
+    ``pgroup`` shape is owned by the section.  The already-selected physical
+    path must match the logical target after only the named wrappers are
+    removed; no search or sibling selection occurs here.
+    """
+
+    if not isinstance(target, LegalAddress) or not target.path:
+        return False
+    if target.root not in (None, "body"):
+        return False
+    if str(target.path[0][0]).casefold() != "section":
+        return False
+    if len(path) < 4 or str(path[0][0]).casefold() != "part":
+        return False
+
+    cursor = 1
+    if cursor >= len(path) or str(path[cursor][0]).casefold() != "chapter":
+        return False
+    cursor += 1
+    if cursor < len(path) and str(path[cursor][0]).casefold() == "crossheading":
+        cursor += 1
+    if (
+        cursor >= len(path)
+        or str(path[cursor][0]).casefold() != "p1group"
+        or str(path[cursor][1]).strip()
+    ):
+        return False
+    cursor += 1
+    if cursor >= len(path) or str(path[cursor][0]).casefold() != "section":
+        return False
+    if any(
+        str(kind).casefold() == "pgroup"
+        for kind, _label in path[cursor + 1 :]
+    ):
+        return False
+
+    logical_path = (
+        (str(path[cursor][0]), str(path[cursor][1])),
+        tuple((str(kind), str(label)) for kind, label in path[cursor + 1 :]),
+    )
+    flattened_path = (logical_path[0], *logical_path[1])
+    target_path = tuple(
+        (str(kind), str(label)) for kind, label in target.path
+    )
+    return flattened_path == target_path
+
+
+def uk_body_pgroup_heading_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove a body subsection-heading carrier below an anonymous ``pgroup``.
+
+    The heading-facet resolver has already selected the exact ``pgroup`` whose
+    text owns the source-named subsection heading.  In the enacted UK IR that
+    carrier can sit below ``part/[chapter]/[crossheading]/p1group/section``;
+    copy-on-write then owns the enclosing section rather than the pgroup path
+    itself.  This predicate only validates that rooted wrapper shape and the
+    logical section label.  It never searches for, or chooses among, carriers.
+    """
+
+    if (
+        not isinstance(target, LegalAddress)
+        or target.root not in (None, "body")
+        or target.special is not FacetKind.HEADING
+        or len(target.path) < 2
+        or str(target.path[0][0]).casefold() != "section"
+        or len(path) < 4
+        or str(path[0][0]).casefold() != "part"
+    ):
+        return False
+
+    cursor = 1
+    if cursor < len(path) and str(path[cursor][0]).casefold() == "chapter":
+        cursor += 1
+    if cursor < len(path) and str(path[cursor][0]).casefold() == "crossheading":
+        cursor += 1
+    if (
+        cursor >= len(path)
+        or str(path[cursor][0]).casefold() != "p1group"
+        or str(path[cursor][1]).strip()
+    ):
+        return False
+    cursor += 1
+    if (
+        cursor + 1 >= len(path)
+        or str(path[cursor][0]).casefold() != "section"
+        or str(path[cursor + 1][0]).casefold() != "pgroup"
+        or str(path[cursor + 1][1]).strip()
+        or len(path) != cursor + 2
+    ):
+        return False
+    return _clean_num(str(path[cursor][1])) == _clean_num(str(target.path[0][1]))
+
+
 def _uk_statute_metadata_shape_error(statute: IRStatute) -> tuple[str, str] | None:
     """Return a present UK statute metadata field with an invalid shape."""
 
@@ -388,13 +811,21 @@ def _target_resolution_address_for_node(
                 )
             )
 
-    def _walk(node: IRNode, path: tuple[tuple[str, str], ...]) -> str:
+    def _walk(
+        node: IRNode,
+        path: tuple[tuple[str, str], ...],
+        walk_root: str | None,
+    ) -> str:
         if node is target_node:
             return legal_address_identity_token(
                 LegalAddress(
                     path=path,
                     ordinals=_resolved_path_ordinals(path, source_address),
-                    root=root_selector,
+                    # A direct diagnostic caller may omit ``root_selector``.
+                    # The selected forest root is still typed evidence: do not
+                    # render a supplement node as a rootless body address just
+                    # because the caller used the legacy helper signature.
+                    root=root_selector if root_selector is not None else walk_root,
                 )
             )
         for child in node.children:
@@ -402,7 +833,7 @@ def _target_resolution_address_for_node(
             child_kind = _uk_kind_value(child.kind)
             if child_kind.lower() != "body":
                 child_path = (*path, (child_kind, str(child.label or "")))
-            found = _walk(child, child_path)
+            found = _walk(child, child_path, walk_root)
             if found:
                 return found
         return ""
@@ -410,9 +841,12 @@ def _target_resolution_address_for_node(
     for root in (statute.body, *statute.supplements):
         root_kind = _uk_kind_value(root.kind)
         root_path = ()
+        walk_root = root_selector
         if root_kind.lower() != "body":
             root_path = ((root_kind, str(root.label or "")),)
-        found = _walk(root, root_path)
+            if walk_root is None:
+                walk_root = UK_SUPPLEMENTS_ROOT
+        found = _walk(root, root_path, walk_root)
         if found:
             return found
     return ""

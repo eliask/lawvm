@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import re
-from dataclasses import replace as dc_replace
+from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING, Any, Optional
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, StructuralAction, TextPatchSpec
-from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.mutation_boundary import TreePath
+from lawvm.core.mutation_events import MutationEvent, MutationEventCoordinate
 from lawvm.core.semantic_types import FacetKind, TextPatchKindEnum, legacy_text_action_value
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.addressing import _addr_container, _addr_leaf_kind
@@ -26,16 +27,27 @@ from lawvm.uk_legislation.replay_records import (
     _append_uk_replay_adjudication,
     uk_replay_action_target_detail,
     uk_replay_blocking_action_target_detail,
+    uk_replay_recovery_action_target_detail,
 )
 from lawvm.uk_legislation.replay_recovery_observations import uk_replay_recovery_observation
 from lawvm.uk_legislation.replay_table_geometry import (
     resolve_uk_table_entry_inline_cell,
     resolve_unique_uk_table_relating_cells,
     resolve_unique_uk_table_entry_cells,
+    uk_table_selector_tables,
 )
 from lawvm.uk_legislation.replay_target_diagnostics import (
     _UK_REPLAY_SOURCE_CARRIED_LABELED_CHILD_TEXT_SUBSTITUTION_RULE_ID,
 )
+from lawvm.uk_legislation.replay_target_lookup import (
+    UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+    uk_body_pgroup_heading_path_matches_target,
+    uk_schedule_direct_path_matches_target,
+    uk_schedule_p1group_wrapper_path_matches_target,
+    uk_schedule_partition_heading_path_matches_target,
+    uk_schedule_part_p1group_heading_path_matches_target,
+)
+from lawvm.uk_legislation.target_anchors import uk_match_kind_label
 from lawvm.uk_legislation.replay_target_gaps import (
     uk_table_target_shape_gap,
 )
@@ -66,6 +78,19 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 
 _UK_REPLAY_TABLE_ENTRY_INLINE_UNRESOLVED_RULE_ID = "uk_replay_table_entry_inline_text_insertion_unresolved"
 _UK_REPLAY_TABLE_ENTRY_INLINE_PREIMAGE_GAP_RULE_ID = "uk_replay_table_entry_inline_text_preimage_gap"
+
+
+@dataclass(frozen=True, slots=True)
+class _WholeActTextPatchNode:
+    """One text-bearing node plus its rooted top-level snapshot identity."""
+
+    path: TreePath
+    node: IRNode
+    root: str | None
+    top_ordinal: int | None
+    ordinals: tuple[tuple[int, int], ...]
+
+
 def _text_patch_detail(
     op: LegalOperation,
     target: LegalAddress,
@@ -99,6 +124,20 @@ class UKReplayTextActionApplyMixin:
     _applied_text_patch_targets: dict[str, list[str]]
 
     if TYPE_CHECKING:
+
+        def _cached_node_tree_path(
+            self,
+            node: IRNode,
+        ) -> TreePath | None: ...
+
+        def _declare_uk_recovery_path(
+            self,
+            path: TreePath,
+            *,
+            rule_id: str,
+            address: LegalAddress | None = None,
+            root: str | None = None,
+        ) -> bool: ...
 
         def _log(self, message: str) -> None: ...
 
@@ -254,35 +293,96 @@ class UKReplayTextActionApplyMixin:
             new_node: IRNode,
         ) -> IRNode: ...
 
-    def _whole_act_text_patch_nodes(self) -> list[tuple[tuple[tuple[str, str], ...], IRNode]]:
+    def _whole_act_text_patch_nodes(self) -> list[_WholeActTextPatchNode]:
         def _kind_label(node: IRNode) -> tuple[str, str]:
             kind = node.kind.value if hasattr(node.kind, "value") else str(node.kind)
             return kind, node.label or ""
 
         def _walk(
             node: IRNode,
-            path: tuple[tuple[str, str], ...],
-        ) -> list[tuple[tuple[tuple[str, str], ...], IRNode]]:
-            nodes = [(path, node)]
+            path: TreePath,
+            *,
+            root: str | None,
+            top_ordinal: int | None,
+            ordinals: tuple[tuple[int, int], ...],
+        ) -> list[_WholeActTextPatchNode]:
+            nodes = [
+                _WholeActTextPatchNode(
+                    path=path,
+                    node=node,
+                    root=root,
+                    top_ordinal=top_ordinal,
+                    ordinals=ordinals,
+                )
+            ]
+            child_keys = tuple(_kind_label(child) for child in node.children)
+            child_counts = {key: child_keys.count(key) for key in set(child_keys)}
+            seen_child_keys: dict[tuple[str, str], int] = {}
             for child in node.children:
                 child_path = path + (_kind_label(child),)
-                nodes.extend(_walk(child, child_path))
+                child_key = _kind_label(child)
+                seen_child_keys[child_key] = seen_child_keys.get(child_key, 0) + 1
+                child_ordinal = (
+                    ordinals + ((len(path), seen_child_keys[child_key]),)
+                    if child_counts[child_key] > 1
+                    else ordinals
+                )
+                nodes.extend(
+                    _walk(
+                        child,
+                        child_path,
+                        root=root,
+                        top_ordinal=top_ordinal,
+                        ordinals=child_ordinal,
+                    )
+                )
             return nodes
 
-        text_nodes: list[tuple[tuple[tuple[str, str], ...], IRNode]] = []
-        for child in self.statute.body.children:
-            text_nodes.extend(_walk(child, (_kind_label(child),)))
-        for supplement in self.statute.supplements:
-            text_nodes.extend(_walk(supplement, (_kind_label(supplement),)))
+        text_nodes: list[_WholeActTextPatchNode] = []
+        for root, children in (
+            (None, self.statute.body.children),
+            (UK_SUPPLEMENTS_ROOT, self.statute.supplements),
+        ):
+            top_keys = tuple(_kind_label(child) for child in children)
+            key_counts = {key: top_keys.count(key) for key in set(top_keys)}
+            seen_keys: dict[tuple[str, str], int] = {}
+            for child in children:
+                top_key = _kind_label(child)
+                seen_keys[top_key] = seen_keys.get(top_key, 0) + 1
+                top_ordinal = (
+                    seen_keys[top_key] if key_counts[top_key] > 1 else None
+                )
+                text_nodes.extend(
+                    _walk(
+                        child,
+                        (top_key,),
+                        root=root,
+                        top_ordinal=top_ordinal,
+                        ordinals=(
+                            ((0, top_ordinal),)
+                            if top_ordinal is not None
+                            else ()
+                        ),
+                    )
+                )
         return text_nodes
 
     def _record_whole_act_text_patch_mutation_event(
         self,
         op: LegalOperation,
-        replaced_paths: tuple[tuple[tuple[str, str], ...], ...],
+        replaced_nodes: tuple[_WholeActTextPatchNode, ...],
     ) -> None:
-        if self.mutation_events_out is None or not replaced_paths:
+        if self.mutation_events_out is None or not replaced_nodes:
             return
+        replaced_paths = tuple(node.path for node in replaced_nodes)
+        replaced_coordinates = tuple(
+            MutationEventCoordinate(
+                root=node.root,
+                path=node.path,
+                ordinals=node.ordinals,
+            )
+            for node in replaced_nodes
+        )
         source = op.source
         self.mutation_events_out.append(
             MutationEvent(
@@ -294,6 +394,7 @@ class UKReplayTextActionApplyMixin:
                 resolved_target_path=(),
                 parent_path=(),
                 replaced_paths=replaced_paths,
+                replaced_coordinates=replaced_coordinates,
                 reason_code=UK_SIMPLE_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RULE_ID,
             )
         )
@@ -301,40 +402,78 @@ class UKReplayTextActionApplyMixin:
     def _top_node_for_whole_act_snapshot(
         self,
         top_path: tuple[str, str],
+        *,
+        root: str | None,
+        top_ordinal: int | None,
     ) -> IRNode | None:
         top_kind, top_label = top_path
-        for child in self.statute.body.children:
+        children = (
+            self.statute.supplements
+            if root == UK_SUPPLEMENTS_ROOT
+            else self.statute.body.children
+        )
+        matching: list[IRNode] = []
+        for child in children:
             child_kind = child.kind.value if hasattr(child.kind, "value") else str(child.kind)
             if child_kind == top_kind and (child.label or "") == top_label:
-                return child
-        for supplement in self.statute.supplements:
-            supplement_kind = (
-                supplement.kind.value if hasattr(supplement.kind, "value") else str(supplement.kind)
-            )
-            if supplement_kind == top_kind and (supplement.label or "") == top_label:
-                return supplement
+                matching.append(child)
+        if top_ordinal is None:
+            return matching[0] if len(matching) == 1 else None
+        if 1 <= top_ordinal <= len(matching):
+            return matching[top_ordinal - 1]
         return None
 
     def _emit_whole_act_text_patch_snapshots(
         self,
         op: LegalOperation,
-        replaced_paths: tuple[tuple[tuple[str, str], ...], ...],
+        replaced_nodes: tuple[_WholeActTextPatchNode, ...],
     ) -> None:
         if self.lo_ops_out is None:
             return
-        top_paths = sorted({path[0] for path in replaced_paths if path})
-        for top_kind, top_label in top_paths:
-            top_node = self._top_node_for_whole_act_snapshot((top_kind, top_label))
+        top_nodes: dict[
+            tuple[str | None, tuple[str, str], int | None],
+            _WholeActTextPatchNode,
+        ] = {}
+        for replaced in replaced_nodes:
+            if not replaced.path:
+                continue
+            top_path = replaced.path[0]
+            top_nodes.setdefault(
+                (replaced.root, top_path, replaced.top_ordinal),
+                replaced,
+            )
+        for replaced in top_nodes.values():
+            top_kind, top_label = replaced.path[0]
+            top_node = self._top_node_for_whole_act_snapshot(
+                (top_kind, top_label),
+                root=replaced.root,
+                top_ordinal=replaced.top_ordinal,
+            )
             if top_node is None:
                 continue
+            snapshot_ordinals = (
+                ((0, replaced.top_ordinal),)
+                if replaced.top_ordinal is not None
+                else ()
+            )
+            root_token = replaced.root or "body"
+            ordinal_token = (
+                f"_ordinal_{replaced.top_ordinal}"
+                if replaced.top_ordinal is not None
+                else ""
+            )
             self.lo_ops_out.append(
                 LegalOperation(
-                    op_id=f"uk_snapshot_{top_kind}_{top_label}_{op.op_id}",
+                    op_id=(
+                        f"uk_snapshot_{root_token}_{top_kind}_{top_label}"
+                        f"{ordinal_token}_{op.op_id}"
+                    ),
                     sequence=op.sequence,
                     action=StructuralAction.REPLACE,
                     target=LegalAddress(
                         path=((top_kind, top_label),),
-                        root=UK_SUPPLEMENTS_ROOT if top_kind == "schedule" else None,
+                        ordinals=snapshot_ordinals,
+                        root=replaced.root,
                     ),
                     payload=top_node,
                     source=op.source,
@@ -410,23 +549,30 @@ class UKReplayTextActionApplyMixin:
         # per-node events). This avoids inflating the audit trail with N
         # ``replaced_node`` rows for a single whole-Act op whose fan-out is
         # already summarized by ``changed_paths`` on the aggregate row.
-        patched_nodes: list[tuple[IRNode, IRNode]] = []
-        for path, node in self._whole_act_text_patch_nodes():
-            text = node.text or ""
+        patched_nodes: list[tuple[_WholeActTextPatchNode, IRNode]] = []
+        replaced_snapshot_nodes: list[_WholeActTextPatchNode] = []
+        for patch_node in self._whole_act_text_patch_nodes():
+            text = patch_node.node.text or ""
             if not text or prefilter not in text.lower():
                 continue
             new_text, count = pattern.subn(lambda _match: replacement, text)
             if count == 0:
                 continue
-            patched_nodes.append((node, dc_replace(node, text=new_text)))
+            patched_nodes.append(
+                (
+                    patch_node,
+                    dc_replace(patch_node.node, text=new_text),
+                )
+            )
+            replaced_snapshot_nodes.append(patch_node)
             replacement_count += count
-            replaced_paths.append(path)
+            replaced_paths.append(patch_node.path)
 
         saved_mutation_events_out = self.mutation_events_out
         self.mutation_events_out = None
         try:
-            for old_node_v2, new_node_v2 in patched_nodes:
-                self._replace_node_in_statute(old_node_v2, new_node_v2)
+            for patch_node, new_node_v2 in patched_nodes:
+                self._replace_node_in_statute(patch_node.node, new_node_v2)
         finally:
             self.mutation_events_out = saved_mutation_events_out
 
@@ -467,8 +613,14 @@ class UKReplayTextActionApplyMixin:
                 changed_paths=replaced_paths_tuple,
             ),
         )
-        self._record_whole_act_text_patch_mutation_event(op, replaced_paths_tuple)
-        self._emit_whole_act_text_patch_snapshots(op, replaced_paths_tuple)
+        self._record_whole_act_text_patch_mutation_event(
+            op,
+            tuple(replaced_snapshot_nodes),
+        )
+        self._emit_whole_act_text_patch_snapshots(
+            op,
+            tuple(replaced_snapshot_nodes),
+        )
         target_key = str(target)
         if target_key:
             self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)
@@ -524,6 +676,21 @@ class UKReplayTextActionApplyMixin:
                 node,
                 parent,
                 allow_crossheading_parent=allow_crossheading_parent,
+            )
+            heading_carrier_path = (
+                self._cached_node_tree_path(heading_carrier)
+                if heading_carrier is not None
+                else None
+            )
+            target_carrier_path = self._cached_node_tree_path(node)
+            schedule_direct_target_path = (
+                target.special is None
+                and target_carrier_path is not None
+                and uk_schedule_direct_path_matches_target(
+                    target_carrier_path,
+                    target,
+                    parent=False,
+                )
             )
             if target.special is FacetKind.HEADING and heading_carrier is None:
                 _append_uk_replay_adjudication(
@@ -840,6 +1007,15 @@ class UKReplayTextActionApplyMixin:
                     )
                     return
                 table_cell = table_cell_result.cell
+                table_selector_tables = uk_table_selector_tables(
+                    node,
+                    table_cell_selector,
+                )
+                physical_table_path = (
+                    self._cached_node_tree_path(table_selector_tables.tables[0])
+                    if len(table_selector_tables.tables) == 1
+                    else None
+                )
                 resolved_match_text = str(
                     table_cell_result.detail.get("resolved_match_text")
                     or text_patch.selector.match_text
@@ -914,6 +1090,40 @@ class UKReplayTextActionApplyMixin:
                         text_patch.selector.end_occurrence,
                     )
                 if applied:
+                    if (
+                        target.special is FacetKind.HEADING
+                        and physical_table_path is not None
+                        and self._declare_uk_recovery_path(
+                            physical_table_path,
+                            rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                            address=target,
+                        )
+                    ):
+                        _append_uk_replay_adjudication(
+                            self.adjudications_out,
+                            kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                            message=(
+                                "UK replay bound a typed table-cell text patch to "
+                                "its exact physical table before the mutation-"
+                                "boundary audit."
+                            ),
+                            op=op,
+                            detail=uk_replay_recovery_action_target_detail(
+                                op,
+                                target,
+                                family="target_resolution_recovery",
+                                recovery_target=str(target),
+                                source_shape="explicit_table_selector_storage_table",
+                                physical_target_path="/".join(
+                                    f"{kind}:{label}"
+                                    for kind, label in physical_table_path
+                                ),
+                                declared_boundary_path="/".join(
+                                    f"{kind}:{label}"
+                                    for kind, label in physical_table_path
+                                ),
+                            ),
+                        )
                     if symbolic_detail:
                         _append_uk_replay_adjudication(
                             self.adjudications_out,
@@ -1329,6 +1539,191 @@ class UKReplayTextActionApplyMixin:
                         )
                         break
             if applied:
+                if (
+                    target.special is None
+                    and target_carrier_path is not None
+                    and uk_schedule_p1group_wrapper_path_matches_target(
+                        target_carrier_path,
+                        target,
+                    )
+                    and target_carrier_path
+                    != tuple((str(kind), str(label)) for kind, label in target.path)
+                    and self._declare_uk_recovery_path(
+                        target_carrier_path,
+                        rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                        address=target,
+                    )
+                ):
+                    _append_uk_replay_adjudication(
+                        self.adjudications_out,
+                        kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                        message=(
+                            "UK replay bound a source-named target below a direct "
+                            "anonymous schedule p1group to its exact enacted "
+                            "paragraph carrier before the mutation-boundary audit."
+                        ),
+                        op=op,
+                        detail=uk_replay_recovery_action_target_detail(
+                            op,
+                            target,
+                            family="target_resolution_recovery",
+                            recovery_target=str(target),
+                            source_shape="explicit_target_schedule_p1group_wrapper",
+                            physical_target_path="/".join(
+                                f"{kind}:{label}" for kind, label in target_carrier_path
+                            ),
+                            declared_boundary_path="/".join(
+                                f"{kind}:{label}" for kind, label in target_carrier_path
+                            ),
+                        ),
+                    )
+                if (
+                    schedule_direct_target_path
+                    and target_carrier_path is not None
+                    and target_carrier_path
+                    != tuple((str(kind), str(label)) for kind, label in target.path)
+                    and self._declare_uk_recovery_path(
+                        target_carrier_path,
+                        rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                        address=target,
+                    )
+                ):
+                    _append_uk_replay_adjudication(
+                        self.adjudications_out,
+                        kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                        message=(
+                            "UK replay bound a direct schedule target whose "
+                            "presentation labels differ from the typed address."
+                        ),
+                        op=op,
+                        detail=uk_replay_recovery_action_target_detail(
+                            op,
+                            target,
+                            family="target_resolution_recovery",
+                            recovery_target=str(target),
+                            source_shape=(
+                                "explicit_target_schedule_label_normalized_text_path"
+                            ),
+                            physical_target_path="/".join(
+                                f"{kind}:{label}" for kind, label in target_carrier_path
+                            ),
+                            declared_boundary_path="/".join(
+                                f"{kind}:{label}" for kind, label in target_carrier_path
+                            ),
+                        ),
+                    )
+                if (
+                    target.special is FacetKind.HEADING
+                    and table_cell_selector is None
+                    and heading_carrier_path is not None
+                ):
+                    physical_root_kind = str(heading_carrier_path[0][0]).casefold()
+                    schedule_part_wrapper = (
+                        physical_root_kind == "schedule"
+                        and len(heading_carrier_path) > 1
+                        and str(heading_carrier_path[1][0]).casefold() == "part"
+                    )
+                    schedule_root_heading = (
+                        physical_root_kind == "schedule"
+                        and len(heading_carrier_path) == 1
+                        and bool(target.path)
+                        and str(target.path[-1][0]).casefold() == "schedule"
+                        and uk_match_kind_label(
+                            heading_carrier,
+                            "schedule",
+                            str(target.path[-1][1]),
+                        )
+                    )
+                    schedule_part_p1group_heading = (
+                        uk_schedule_part_p1group_heading_path_matches_target(
+                            heading_carrier_path,
+                            target,
+                        )
+                    )
+                    body_pgroup_heading = (
+                        uk_body_pgroup_heading_path_matches_target(
+                            heading_carrier_path,
+                            target,
+                        )
+                    )
+                    schedule_partition_heading = (
+                        uk_schedule_partition_heading_path_matches_target(
+                            heading_carrier_path,
+                            target,
+                        )
+                    )
+                    if (
+                        physical_root_kind == "part"
+                        or schedule_part_wrapper
+                        or schedule_root_heading
+                        or schedule_partition_heading
+                    ):
+                        nominal_path = tuple(
+                            (str(kind), str(label)) for kind, label in target.path
+                        )
+                        if heading_carrier_path != nominal_path:
+                            if schedule_part_p1group_heading:
+                                declared_boundary_path = heading_carrier_path[:2]
+                            elif body_pgroup_heading:
+                                section_index = next(
+                                    index
+                                    for index, (kind, _label)
+                                    in enumerate(heading_carrier_path)
+                                    if str(kind).casefold() == "section"
+                                )
+                                declared_boundary_path = heading_carrier_path[: section_index + 1]
+                            elif schedule_partition_heading:
+                                declared_boundary_path = heading_carrier_path[:1]
+                            else:
+                                declared_boundary_path = heading_carrier_path
+                            if schedule_root_heading:
+                                source_shape = (
+                                    "explicit_heading_facet_physical_schedule_root"
+                                )
+                            elif schedule_part_p1group_heading:
+                                source_shape = (
+                                    "explicit_heading_facet_schedule_part_p1group_storage_parent"
+                                )
+                            elif body_pgroup_heading:
+                                source_shape = (
+                                    "explicit_heading_facet_body_pgroup_storage_parent"
+                                )
+                            elif schedule_partition_heading:
+                                source_shape = (
+                                    "explicit_heading_facet_schedule_partition_storage_parent"
+                                )
+                            else:
+                                source_shape = "explicit_heading_facet_physical_wrapper"
+                            if self._declare_uk_recovery_path(
+                                declared_boundary_path,
+                                rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                                address=target,
+                            ):
+                                _append_uk_replay_adjudication(
+                                    self.adjudications_out,
+                                    kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                                    message=(
+                                        "UK replay bound a source-owned heading facet "
+                                        "to its exact enacted physical carrier before "
+                                        "the mutation-boundary audit."
+                                    ),
+                                    op=op,
+                                    detail=uk_replay_recovery_action_target_detail(
+                                        op,
+                                        target,
+                                        family="target_resolution_recovery",
+                                        recovery_target=str(target),
+                                        source_shape=source_shape,
+                                        physical_target_path="/".join(
+                                            f"{kind}:{label}"
+                                            for kind, label in heading_carrier_path
+                                        ),
+                                        declared_boundary_path="/".join(
+                                            f"{kind}:{label}"
+                                            for kind, label in declared_boundary_path
+                                        ),
+                                    ),
+                                )
                 self._log(
                     f"  EXECUTOR: text_replace in {node.kind} {node.label}: {applied_match!r} -> {applied_replacement!r}"
                 )

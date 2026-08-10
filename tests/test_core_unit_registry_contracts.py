@@ -82,6 +82,11 @@ def test_unit_registry_normalizes_specs_and_facets() -> None:
         cast(Any, registry.unit_specs)["item"] = UnitSpec("item", "Item")
 
 
+def test_unit_registry_rejects_scalar_string_facets() -> None:
+    with pytest.raises(TypeError, match="valid_facets must be an iterable of strings, not a string"):
+        UnitRegistry(valid_facets=cast(Any, "heading"))
+
+
 def test_unit_spec_rejects_invalid_identity_values() -> None:
     with pytest.raises(ValueError, match="identity_class"):
         UnitSpec(

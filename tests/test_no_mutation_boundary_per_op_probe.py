@@ -30,6 +30,7 @@ from lawvm.core.ir import (
     OperationSource,
 )
 from lawvm.core.mutation_boundary_proof import MUTATION_BOUNDARY_FINDING_AT_OP_CODE
+from lawvm.core.mutation_events import DeclaredMutationAllowance
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.norway.mutation_boundary_per_op_probe import (
@@ -312,12 +313,27 @@ def test_drain_true_escape_still_fires_despite_recovery_declaration(monkeypatch)
         # Declare ONLY the section-3 recovery — section 2 is covered by neither
         # the target (section 1) nor this declared recovery.
         return MaterializeResult(
-            new_state=after, declared_recovery_prefixes=((("section", "3"),),)
+            new_state=after,
+            declared_recovery_allowances=(
+                DeclaredMutationAllowance(
+                    kind="recovery_path",
+                    paths=((("section", "3"),),),
+                    rule_id="synthetic_section_3_recovery",
+                ),
+            ),
         )
 
     profile: ApplyProfile[IRNode] = ApplyProfile(
         jurisdiction="no",
         materializer=_land_after,
+        recovery_allowance_validator=(
+            lambda exact_op, allowance, exact_before, exact_candidate:
+            exact_op is op
+            and allowance.rule_id == "synthetic_section_3_recovery"
+            and allowance.paths == ((("section", "3"),),)
+            and exact_before is before
+            and exact_candidate is after
+        ),
         boundary_mode="off",
         emit_receipts=False,
         emit_coverage=False,

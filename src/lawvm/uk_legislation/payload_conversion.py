@@ -12,13 +12,18 @@ frozen boundary.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from lawvm.core.ir import IRNode
+from lawvm.core.ir_helpers import irnode_from_dict
 from lawvm.uk_legislation.apply_rebuild import uk_ir_node_kind
 
 
-def _to_mutable_node(node: Any) -> IRNode:
+UK_PAYLOAD_MAPPING_RULE_ID = "uk.payload_ir.mapping_shape"
+
+
+def _to_mutable_node(node: IRNode | Mapping[str, Any]) -> IRNode:
     """Convert a payload into a frozen ``IRNode`` workspace.
 
     Pre-Wave-N3d this returned a ``UKMutableNode``; it now returns the frozen
@@ -27,21 +32,59 @@ def _to_mutable_node(node: Any) -> IRNode:
     """
     if isinstance(node, IRNode):
         return node
-    if isinstance(node, dict):
+    if isinstance(node, Mapping):
         return _irnode_from_dict(node)
     raise TypeError(
-        f"Unsupported payload type for IRNode conversion: {type(node)!r}"
+        "UK IRNode payload must be a string-key mapping; "
+        f"got {type(node).__name__}; rule_id={UK_PAYLOAD_MAPPING_RULE_ID}"
     )
 
 
-def _irnode_from_dict(data: dict[str, Any]) -> IRNode:
-    """Build a frozen ``IRNode`` tree from a dict payload (recursive)."""
-    return IRNode(
-        kind=uk_ir_node_kind(data.get("kind", "")),
-        label=data.get("label"),
-        text=data.get("text", ""),
-        attrs=dict(data.get("attrs", {}) or {}),
-        children=tuple(
-            _irnode_from_dict(child) for child in data.get("children", []) or []
-        ),
-    )
+def _irnode_from_dict(data: Mapping[str, Any]) -> IRNode:
+    """Build a frozen ``IRNode`` tree, preserving UK kind aliases.
+
+    Core owns the canonical IR JSON shape validation.  This adapter only
+    normalizes UK-local ``point``/``article`` kind aliases before delegating;
+    it never supplies a missing kind, coerces scalar fields, or silently turns
+    malformed children into an empty payload.
+    """
+
+    normalized = _normalize_uk_kind_aliases(data)
+    return irnode_from_dict(normalized)
+
+
+def _normalize_uk_kind_aliases(
+    data: Mapping[str, Any], *, path: str = "UK IRNode payload"
+) -> dict[str, Any]:
+    """Normalize UK kind aliases without changing the core payload grammar."""
+
+    if not isinstance(data, Mapping) or any(not isinstance(key, str) for key in data):
+        raise TypeError(
+            f"{path} must be a string-key mapping; "
+            f"rule_id={UK_PAYLOAD_MAPPING_RULE_ID}"
+        )
+    if "kind" not in data:
+        raise ValueError(
+            f"{path} missing required field 'kind'; "
+            f"rule_id={UK_PAYLOAD_MAPPING_RULE_ID}"
+        )
+    kind = data["kind"]
+    # ``uk_ir_node_kind`` is the single UK alias authority.  It also rejects
+    # non-string/non-enum kinds rather than letting a defaulted empty string
+    # drift into a generic enum failure.
+    canonical_kind = uk_ir_node_kind(kind).value
+    normalized = dict(data)
+    normalized["kind"] = canonical_kind
+    if "children" in data:
+        children = data["children"]
+        if isinstance(children, (str, bytes, bytearray)) or not isinstance(
+            children, (list, tuple)
+        ):
+            # Leave the precise field-shape diagnostic to the shared core
+            # decoder; do not iterate a scalar here.
+            return normalized
+        normalized["children"] = tuple(
+            _normalize_uk_kind_aliases(child, path=f"{path}.children[{index}]")
+            for index, child in enumerate(children)
+        )
+    return normalized

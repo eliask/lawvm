@@ -223,6 +223,22 @@ class TestGraphSnapshotHashReadFailure:
         assert "ValueError" == failure.exception_kind  # the inner raise
         assert failure.snippet
 
+    @pytest.mark.parametrize("payload", [[], {"snapshot_hash": 42}, {"snapshot_hash": True}])
+    def test_snapshot_rejects_non_string_hash_shapes(
+        self, tmp_path: Path, payload: object
+    ) -> None:
+        snapshots_dir = _snapshots_dir(tmp_path)
+        snapshots_dir.mkdir(parents=True, exist_ok=True)
+        snapshot_path = snapshots_dir / "wrong-shape.graph.json"
+        snapshot_path.write_text(json.dumps(payload), encoding="utf-8")
+
+        with pytest.raises(GraphSnapshotHashReadFailure) as exc_info:
+            _discover_graph_hash(jurisdiction="fi", graph_store_root=tmp_path)
+
+        assert exc_info.value.path == str(snapshot_path)
+        assert exc_info.value.exception_kind == "TypeError"
+        assert exc_info.value.snippet
+
     def test_malformed_snapshot_snippet_is_truncated(self, tmp_path: Path) -> None:
         snapshots_dir = _snapshots_dir(tmp_path)
         snapshots_dir.mkdir(parents=True, exist_ok=True)

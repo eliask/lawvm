@@ -580,10 +580,6 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "audit", "warn", "grafter",
                 "restructure-plan op was explicitly deferred to the ordinary leaf/subtree replay path",
                 ("preservation", "strictness"), role="observation"),
-    FindingSpec("APPLY.GLOBAL_LABEL_DEDUP_APPLIED", "grafter",
-                "recovery", "warn", "grafter",
-                "global same-kind+label dedup backstop modified the replay tree",
-                ("safety_invariant", "preservation"), role="observation"),
     FindingSpec("APPLY.RECEIPT_BOUND_PREFIX_OF_LANDED", "apply_replay_authorization",
                 "audit", "warn", "grafter",
                 "receipt bound_target_path is a strict prefix of landed_primary_path "
@@ -853,16 +849,17 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
     # SCOPE-01/02 scope-lattice totality (read-only sweep over the FINAL
     # timelines). The full disjointness lattice is PART (missing carrier: no
     # populated structured scope predicate on FI selection rows); the CHECKABLE
-    # part is the precedence-rail residual — two co-effective distinct-content
-    # rows that share the precedence rank key (lex posterior does NOT separate
-    # them) and carry no disjoint scope predicate, so the winner depends on list
+    # part is the precedence-boundary residual — co-effective distinct-content
+    # frontier rows not separated by source-local operation sequence and carrying
+    # no disjoint scope predicate, so the winner would depend on list
     # order. Non-blocking (a real co-effective tie is a source fact to surface,
     # not a crash); the apply/selection engine's own ambiguous_missing_scope arm
-    # is the complementary live-query lane. Over the FI corpus it stands at 0.
+    # is the complementary live-query lane.
     FindingSpec("SCOPE.OVERLAP_WITHOUT_DISJOINT_SCOPE", "scope_lattice_totality",
                 "source_pathology", "warn", "fi_scope_lattice_totality",
-                "two co-effective versions at one address share the precedence-rail "
-                "rank key (effective/enacted/source) with distinct content and NO "
+                "two co-effective versions at one address remain on the same "
+                "selection frontier after source-local sequence precedence, with "
+                "distinct content and NO "
                 "disjoint scope predicate admits the overlap: the selection winner "
                 "would depend on list order, not a proved legal precedence or a "
                 "scope distinction, surfaced not silently order-resolved",
@@ -1265,6 +1262,10 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "recovery", "warn", "timeline",
                 "an exact incoming renumber snapshot was selected over the outgoing tombstone that closes the transit address's pre-wave occupant",
                 ("temporal_selection", "migration", "ambiguity_resolution"), role="observation"),
+    FindingSpec("TIME.SAME_WAVE_RENUMBER_VACATED_DESTINATION_SELECTED", "timeline",
+                "recovery", "warn", "timeline",
+                "an exact incoming renumber snapshot was selected over the same-operation vacancy tombstone at its destination",
+                ("temporal_selection", "migration", "ambiguity_resolution"), role="observation"),
     FindingSpec("TIME.RENUMBER_DESTINATION_PAYLOAD_ROOT_MISMATCH", "timeline",
                 "violation", "hard_fail", "timeline",
                 "a typed renumber destination payload does not match its exact destination root",
@@ -1440,9 +1441,9 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 ("safety_invariant", "provenance"), role="observation"),
     # receipt-totality (strict-blocking): the landed-writes <-> receipts bijection
     # broken (a landed write with no receipt, or a receipt with no landed write).
-    # The strict twin of APPLY.RECEIPT_TOTALITY_OBSERVED below; registered so the
-    # per-profile block-promotion path has a destination, but NO profile routes to
-    # it yet (observe-first; design §5).
+    # The strict twin of APPLY.RECEIPT_TOTALITY_OBSERVED below. Receipt-emitting
+    # universal apply profiles default to this enforcing lane: the provisional
+    # write is rolled back before it can leave the seam.
     FindingSpec("APPLY.RECEIPT_TOTALITY_REQUIRED", "apply",
                 "violation", "hard_fail", "apply_resolved_op",
                 "strict receipt-totality contract: the landed-writes <-> receipts "
@@ -1458,11 +1459,9 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
     # non-blocking observation (one per broken arm) to the separate
     # ``AppliedOp.observations`` lane, never to ``AppliedOp.findings``. The
     # receipt-emitting tree profiles synthesize exactly one receipt per landed
-    # write (the same ``landed`` seam branch), and the non-emitting profiles set
-    # ``receipts_expected=False``, so all 6 production profiles are 0-delta by
-    # construction. Observe-first per design §5; the staged promotion to
-    # ``...RECEIPT_TOTALITY_REQUIRED`` block is per-profile work once a frontend's
-    # apply run is MEASURED receipt-total (see ``notes/B_ENFORCEMENT_STATUS.md``).
+    # write (the same provisional-write seam branch), and the non-emitting
+    # profiles set ``receipts_expected=False``. Explicit observe mode remains for
+    # migration audits; it never authorizes a write.
     FindingSpec("APPLY.RECEIPT_TOTALITY_OBSERVED", "apply",
                 "audit", "warn", "apply_seam",
                 "the landed-writes <-> receipts bijection is broken (a landed write "
@@ -1470,6 +1469,18 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "WriteReceipt with no landed write); surfaced as a non-blocking "
                 "observation in the universal apply-seam observe lane (the receipt-"
                 "totality witness), never promoted to authority",
+                ("safety_invariant", "provenance"), role="observation"),
+    FindingSpec("APPLY.PHASE_LOCAL_ADMISSION_REQUIRED", "apply",
+                "violation", "hard_fail", "apply_seam",
+                "a state-mutating op reached apply without a decision from the "
+                "profile's exact-subject, exact-state phase-local admission "
+                "validator; the candidate is rejected before return",
+                ("safety_invariant", "provenance"), role="violation"),
+    FindingSpec("APPLY.PHASE_LOCAL_ADMISSION_OBSERVED", "apply",
+                "audit", "warn", "apply_seam",
+                "a state-mutating op reached apply without an admitted exact-subject, "
+                "exact-state phase-local decision; surfaced as an explicit migration "
+                "residual and never treated as replay authority",
                 ("safety_invariant", "provenance"), role="observation"),
     # XP-06 cross-jurisdiction invariant-parity audit (registry's self-flagged
     # thinnest axis). The READ-MOSTLY analysis in

@@ -283,25 +283,21 @@ def _finding_key(a: CompileAdjudication):
     )
 
 
-def test_no_old_path_equals_new_path_ordered_ops_and_findings() -> None:
-    """PARALLEL-RUN GATE: for every representative NO op set (renumber-vacate +
-    same-moment + multi-group), the old group-sort/topological/direct-detector
-    path and the new order_ops path produce IDENTICAL (a) ordered op list and
-    (b) findings set."""
+def test_no_old_ordering_parity_plus_conserved_conflict_admission() -> None:
+    """NO's non-conflict ordering stays byte-equivalent while §1.7 conflict
+    participants are withheld with per-op receipts."""
     for ops in _op_sets():
         old_order, old_findings = _old_path(ops)
         new_order, new_findings = _new_path(ops)
 
-        # (a) ordered op list identical — INCLUDING list order (renumber-vacate
-        # topological order is the highest-risk reorder).
-        assert new_order == old_order, (
+        withheld_ids = {finding.op_id for finding in new_findings if finding.op_id}
+        assert new_order == [op_id for op_id in old_order if op_id not in withheld_ids], (
             f"ordered op list diverged for op set {[o.op_id for o in ops]!r}: "
             f"old={old_order!r} new={new_order!r}"
         )
-        # (b) findings set identical (same count, same finding identities) AND
-        # same list order (the multi-group case is order-sensitive).
-        assert len(new_findings) == len(old_findings)
-        assert [_finding_key(f) for f in new_findings] == [
+        group_findings = [finding for finding in new_findings if not finding.op_id]
+        assert len(group_findings) == len(old_findings)
+        assert [_finding_key(f) for f in group_findings] == [
             _finding_key(f) for f in old_findings
         ], f"findings diverged for op set {[o.op_id for o in ops]!r}"
 

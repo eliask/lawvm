@@ -72,7 +72,10 @@ if TYPE_CHECKING:
     from lawvm.core.canonical_intent import CanonicalIntent
     from lawvm.core.temporal import ActivationRule
     from lawvm.finland.payload_normalize import PayloadCompletenessWitness, SubsectionSlotAssignmentResult
-    from lawvm.finland.scope import SourceDescendantScopeResult
+    from lawvm.finland.scope import (
+        SourceDescendantScopeParse,
+        SourceDescendantScopeResult,
+    )
 
 # ---------------------------------------------------------------------------
 # Type aliases
@@ -2152,6 +2155,7 @@ class ResolvedOp:
         op_source: Optional[OperationSource] = None,
         target_address: Optional[LegalAddress] = None,
         destination_address: Optional[LegalAddress] = None,
+        source_descendant_scope_parse: "SourceDescendantScopeParse | None" = None,
     ) -> "ResolvedOp":
         """Build the late-waist Finland op from one compatibility-shell op."""
         # The lowering factory is the sole binding site for this grammar-owned
@@ -2212,6 +2216,7 @@ class ResolvedOp:
             source_names_descendant_scope_below_section(
                 bound_source,
                 resolved_target_address,
+                parsed_scope=source_descendant_scope_parse,
             )
             if normalize_section_host_address(resolved_target_address) is not None
             else source_descendant_scope_not_applicable(

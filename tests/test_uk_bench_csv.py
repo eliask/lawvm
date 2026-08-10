@@ -5889,7 +5889,7 @@ def test_uk_bench_build_corpus_index_suppresses_repaired_multiple_choice_aliases
 def test_uk_bench_replay_regime_threads_compile_and_skips_oracle_adapter(monkeypatch, tmp_path) -> None:
     from lawvm.uk_legislation import oracle_align, replay_conserved, uk_amendment_replay
     from lawvm.uk_legislation.replay_conserved import UKApplyResult
-    from lawvm.core.filter_result import FilterResult
+    from lawvm.core.filter_result import FilterResult, assert_filter_result_conservation
     from lawvm.uk_legislation.effects import UKEffectRecord
 
     class FakeArchive:
@@ -6001,9 +6001,11 @@ def test_uk_bench_replay_regime_threads_compile_and_skips_oracle_adapter(monkeyp
                 detail={"target": "section:1"},
             )
         )
+        filter_result = FilterResult(accepted_items=(), rejected_items=())
         return UKApplyResult(
             statute=ir,
-            filter_result=FilterResult(accepted_items=(), rejected_items=()),
+            filter_result=filter_result,
+            conservation_report=assert_filter_result_conservation((), filter_result),
         )
 
     def fail_align(*_args: object, **_kwargs: object) -> object:

@@ -6,6 +6,7 @@ from typing import Any, cast
 import pytest
 
 from lawvm.core.proof_gate_summary import (
+    PROOF_GATE_SUMMARY_COUNT_MAPPING_RULE_ID,
     ProofGateSummary,
     proof_gate_summary_from_surfaces,
 )
@@ -32,6 +33,62 @@ def test_proof_gate_summary_rejects_untyped_direct_metadata() -> None:
         replace(summary, does_not_claim=cast(Any, ("replay_authorization", 1)))
     with pytest.raises(TypeError, match="count keys.*strings"):
         replace(summary, unowned_counts=cast(Any, {1: 1}))
+
+
+def test_proof_gate_summary_production_path_rejects_non_string_count_keys() -> None:
+    with pytest.raises(TypeError, match=PROOF_GATE_SUMMARY_COUNT_MAPPING_RULE_ID):
+        proof_gate_summary_from_surfaces(
+            schema="lawvm.test.proof_gate_summary.v1",
+            scope="unit-test",
+            closed=False,
+            failed_gates=(),
+            unowned_counts=cast(Any, {1: 1}),
+        )
+
+    with pytest.raises(TypeError, match=PROOF_GATE_SUMMARY_COUNT_MAPPING_RULE_ID):
+        proof_gate_summary_from_surfaces(
+            schema="lawvm.test.proof_gate_summary.v1",
+            scope="unit-test",
+            closed=False,
+            failed_gates=(),
+            evidence_summary=cast(
+                Any,
+                {"source_unit_coverage_status_counts": {1: 1}},
+            ),
+        )
+
+
+def test_proof_gate_summary_rejects_empty_count_keys_in_all_ingress_paths() -> None:
+    with pytest.raises(ValueError, match=PROOF_GATE_SUMMARY_COUNT_MAPPING_RULE_ID):
+        proof_gate_summary_from_surfaces(
+            schema="lawvm.test.proof_gate_summary.v1",
+            scope="unit-test",
+            closed=False,
+            failed_gates=(),
+            unowned_counts={"": 1},
+        )
+
+    with pytest.raises(ValueError, match=PROOF_GATE_SUMMARY_COUNT_MAPPING_RULE_ID):
+        ProofGateSummary(
+            schema="lawvm.test.proof_gate_summary.v1",
+            scope="unit-test",
+            closed=False,
+            open_gate_signal_count=0,
+            ownership_failed_gate_count=0,
+            unowned_counts={"": 1},
+        )
+
+    with pytest.raises(ValueError, match=PROOF_GATE_SUMMARY_COUNT_MAPPING_RULE_ID):
+        proof_gate_summary_from_surfaces(
+            schema="lawvm.test.proof_gate_summary.v1",
+            scope="unit-test",
+            closed=False,
+            failed_gates=(),
+            evidence_summary=cast(
+                Any,
+                {"source_unit_coverage_status_counts": {"": 1}},
+            ),
+        )
 
 
 def test_proof_gate_summary_buckets_frontiers_without_replay_authority() -> None:

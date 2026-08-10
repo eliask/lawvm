@@ -106,6 +106,7 @@ from lawvm.finland.process_runtime import build_process_runtime
 from lawvm.finland.process_structural_prepare import ProcessStructuralPrepareContext
 from lawvm.finland.process_temporal_authority import ProcessTemporalAuthorityContext
 from lawvm.finland.process_temporal_postprocessing import ProcessTemporalPostprocessContext
+from lawvm.finland.pilot_validation_traversal import validation_traversal_boundary
 from lawvm.finland.payload_realization_audit import payload_realization_findings
 from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
@@ -361,6 +362,11 @@ def process_muutoslaki(
         )
 
 
+# Pilot proof carriers are immutable and may be visited repeatedly by the
+# process-local admission graph.  Scope traversal-local validation reuse to one
+# amendment call; no validation result survives into the next amendment or
+# becomes replay authority.
+@validation_traversal_boundary
 def process_muutoslaki_resolved(
     process_call: ResolvedProcessAmendmentCall,
 ) -> PhaseResult[ReplayState]:
@@ -1537,6 +1543,7 @@ def process_muutoslaki_resolved(
                 target_statute=ctx.id,
                 canonical_op_stage_out=canonical_stage_sink,
                 upstream_findings=frontend_normalization_findings,
+                parse_result=canonical_parse_result,
             )
         resolved = compile_result.output
         if source_group_binding_requested:

@@ -896,13 +896,8 @@ def test_merge_section_with_targeted_replace_after_leading_omission_preserves_pr
     assert irnode_to_text(result_subsecs[3]).strip() == "old 4"
 
 
-def test_merge_section_with_omission_trims_duplicate_prefix_from_preserved_master_prefix() -> None:
-    """Sparse section merges should not keep the same carried prose twice.
-
-    When a later amendment subsection restates prose that was already carried
-    in the untouched master prefix, the preserved prefix should lose that
-    duplicated leading prose while keeping its remaining structure.
-    """
+def test_merge_section_with_omission_preserves_coincident_sibling_prefix() -> None:
+    """Text coincidence does not authorize mutation of a preserved sibling."""
     master_sec = _sec(
         "3",
         _sub("1", _content("Alpha sentence. Beta sentence."), _para("1", "M1")),
@@ -922,10 +917,11 @@ def test_merge_section_with_omission_trims_duplicate_prefix_from_preserved_maste
     assert result is not None
     result_sub1 = next(c for c in result.children if c.kind is IRNodeKind.SUBSECTION and c.label == "1")
     result_text = irnode_to_text(result_sub1)
-    assert result_text.count("Alpha sentence.") == 0
+    assert result_text.count("Alpha sentence.") == 1
     assert "Beta sentence." in result_text
     assert "M1" in result_text
     assert "Updated middle" in irnode_to_text(result)
+    assert irnode_to_text(result).count("Alpha sentence.") == 2
 
 
 def test_merge_section_with_leading_omission_preserves_same_subsection_anchor_prefix() -> None:

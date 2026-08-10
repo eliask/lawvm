@@ -8,25 +8,17 @@ row_id)``. When two distinct amending acts effect the SAME target on the SAME
 amendment date with incompatible whole-target payloads, that within-moment order
 silently decided a §1.7 legal conflict by ``amending_work_id`` accident.
 
-The unified ordering kernel (``order_ops`` + the shared
-``detect_cross_act_same_moment_conflicts`` delegate) is now wired into the
-bucketing seam via :func:`nz_ordering_profile`. It is ADDITIVE — the NZChainOp
-apply order is unchanged (byte-identical transitions) — but it emits a BLOCKING
-finding for a genuine same-moment cross-act incompatible-payload collision so the
-silent pick is visible and strict-rejectable.
+The chain-op adapter delegates grouping to the shared generic same-moment kernel.
+It emits a BLOCKING group finding, retains per-op rejection witnesses, and
+withholds conflicting operations from the transition apply stream.
 
 Guard-liveness (AGENTS.md §2.9): these synthesized ops are driven through the
 FULL production ``_bucket_ops_into_transitions`` lane (the seam that both orders
 the transitions and produces the findings), not the shared detector unit.
 
-Latency note: on today's corpus NZ carries ``LegalOperation``s only on the
-repeal (``REPEAL``) and text_replace (``TEXT_PATCH``) families — replace/insert
-``NZChainOp``s carry ``operation=None`` and never reach the detector — and two
-cross-act ``REPEAL``s are redundant (not order-determining) while ``TEXT_PATCH``
-is fragment-level, so NO collision fires on the real corpus. The tests below
-synthesize the collision the wire now guarantees to catch (a genuine cross-act
-``REPEAL``-vs-``REPLACE`` / ``REPLACE``-vs-``REPLACE`` at one moment), proving the
-routing is deterministic rather than order-accidental.
+Production replace records carry ``operation=None`` until payload extraction, so
+the adapter reads the typed chain family/date/work/path fields instead of relying
+on a later ``LegalOperation``. The tests pin both carrier shapes.
 """
 from __future__ import annotations
 
@@ -160,7 +152,7 @@ def test_two_distinct_acts_replace_same_target_same_moment_emits_ambiguity() -> 
     assert detail["family"] == "temporal_recovery"
     assert detail["effective_date"] == "2026-01-01"
     assert detail["reason_code"] == "same_moment_cross_act_incompatible_payload"
-    assert detail["resolution"] == "sequence_order_unproven"
+    assert detail["resolution"] == "withheld_pending_precedence_claim"
     assert set(detail["conflicting_affecting_acts"]) == {
         "nz/act-a/2025",
         "nz/act-b/2025",
@@ -168,10 +160,45 @@ def test_two_distinct_acts_replace_same_target_same_moment_emits_ambiguity() -> 
     conflicting_op_ids = {op["op_id"] for op in detail["conflicting_ops"]}
     assert conflicting_op_ids == {"nz-replace-A", "nz-replace-B"}
 
-    # ADDITIVE: apply order is unchanged — the transition still carries both ops
-    # in the deterministic (family, amending_work_id, row_id) order.
     assert len(transitions) == 1
-    assert [op.row_id for op in transitions[0].ops] == ["r-a", "r-b"]
+    assert transitions[0].ops == ()
+    assert {op.row_id for op in transitions[0].same_moment_rejected_ops} == {
+        "r-a",
+        "r-b",
+    }
+    assert transitions[0].n_ops == 2
+
+
+def test_production_structural_records_without_legal_ops_are_withheld() -> None:
+    ops = [
+        _chain_op(
+            family="replace",
+            row_id="structural-a",
+            date="2026-01-01",
+            amending="nz/act-a/2025",
+            operation=None,
+        ),
+        _chain_op(
+            family="replace",
+            row_id="structural-b",
+            date="2026-01-01",
+            amending="nz/act-b/2025",
+            operation=None,
+        ),
+    ]
+
+    transitions, findings = _bucket_ops_into_transitions(ops)
+
+    assert transitions[0].ops == ()
+    assert {op.row_id for op in transitions[0].same_moment_rejected_ops} == {
+        "structural-a",
+        "structural-b",
+    }
+    assert len(_same_moment_findings(findings)) == 1
+    assert {finding.op_id for finding in findings if finding.op_id} == {
+        "structural-a",
+        "structural-b",
+    }
 
 
 def test_repeal_versus_replace_same_moment_is_incompatible() -> None:

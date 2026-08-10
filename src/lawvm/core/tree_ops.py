@@ -1400,11 +1400,11 @@ _SORT_TARGET_KINDS: FrozenSet[str] = frozenset(
 
 
 def has_dedup_label_duplicates(tree: IRNode) -> bool:
-    """Return True when ``dedup_children_by_label`` would have duplicate work.
+    """Return whether a governed structural container has duplicate labels.
 
-    This is a cheap predicate for hot replay paths that only need to decide
-    whether the owned same-kind+label dedup backstop is relevant.  It uses the
-    exact same container and target-kind policy as ``dedup_children_by_label``.
+    This is the cheap exact predicate used by hot replay invariant gates. It
+    shares the canonical container and target-kind policy with the typed tree
+    invariant detector.
     """
     stack: list[IRNode] = [tree]
     while stack:
@@ -1427,13 +1427,9 @@ def has_dedup_label_duplicates(tree: IRNode) -> bool:
                 if not child.label:
                     continue
                 # Use the same total kind->string + target-membership policy as
-                # ``dedup_children_by_label`` so the cheap predicate cannot drift
-                # from the function it predicts.  Mapping enum members through a
-                # hand-rolled if/elif (the prior form) silently excluded any
-                # dedup-target kind whose enum branch was forgotten -- a new
-                # member of _DEDUP_TARGET_KINDS would then be dropped here while
-                # still deduped by dedup_children_by_label, making this predicate
-                # wrongly report "no duplicates".
+                # the canonical detector. Mapping enum members through a
+                # hand-rolled if/elif (the prior form) silently excluded target
+                # kinds whose enum branch was forgotten.
                 child_kind = _kind_str(child.kind)
                 if child_kind not in _DEDUP_TARGET_KINDS:
                     # Defensive coherence guard: an IRNodeKind enum member whose
@@ -1459,63 +1455,26 @@ def has_dedup_label_duplicates(tree: IRNode) -> bool:
 
 
 def dedup_children_by_label(tree: IRNode) -> IRNode:
-    """Recursively remove duplicate same-kind+label children, keeping last occurrence.
+    """Reject the legacy authorityless duplicate-label deletion operation.
 
-    When omission-merges expand master sections AND amendments also provide
-    explicit replacements for those same labels, the merged child list at body
-    or chapter level can contain duplicate section labels.  The last occurrence
-    is preferred because it is the amendment-provided (authoritative) version.
+    A repeated label is an ambiguity, not proof that either sibling is stale.
+    The old implementation kept the last sibling by list position, violating
+    the no-sibling-deletion and no-Python-order-precedence invariants. Callers
+    must preserve both nodes and surface the duplicate-label invariant, or use
+    a separately named proof-carrying migration/recovery operation.
 
-    Only nodes whose kind is in ``_DEDUP_TARGET_KINDS`` and that carry a label
-    are subject to deduplication.  Other children are always kept.  The
-    deduplication is applied recursively at every ``_SECTION_DEDUP_CONTAINER_KINDS``
-    level of the tree.
+    The duplicate-free identity case remains a no-op for compatibility.
     """
-    # Recurse into children first (bottom-up so we don't double-process).
-    new_children_list: List[IRNode] = []
-    changed = False
-    for child in tree.children:
-        deduped = dedup_children_by_label(child)
-        if deduped is not child:
-            changed = True
-        new_children_list.append(deduped)
-
-    # Apply dedup at this level only for container kinds that host sections.
-    if _kind_str(tree.kind) in _SECTION_DEDUP_CONTAINER_KINDS:
-        # Find which (kind, label) pairs appear more than once among target kinds.
-        pair_counts: Dict[Tuple[str, str], int] = {}
-        for child in new_children_list:
-            ck = _kind_str(child.kind)
-            if ck in _DEDUP_TARGET_KINDS and child.label:
-                key = (ck, child.label)
-                pair_counts[key] = pair_counts.get(key, 0) + 1
-        dup_pairs = {p for p, cnt in pair_counts.items() if cnt > 1}
-        if dup_pairs:
-            # Find last position for each dup pair.
-            last_pos: Dict[Tuple[str, str], int] = {}
-            for i, child in enumerate(new_children_list):
-                ck = _kind_str(child.kind)
-                if ck in _DEDUP_TARGET_KINDS and child.label:
-                    key = (ck, child.label)
-                    if key in dup_pairs:
-                        last_pos[key] = i
-            result: List[IRNode] = []
-            for i, child in enumerate(new_children_list):
-                ck = _kind_str(child.kind)
-                if ck in _DEDUP_TARGET_KINDS and child.label:
-                    key = (ck, child.label)
-                    if key in dup_pairs:
-                        if i == last_pos[key]:
-                            result.append(child)
-                        # else: skip earlier duplicate
-                        changed = True
-                        continue
-                result.append(child)
-            new_children_list = result
-
-    if changed:
-        return _with_children(tree, new_children_list)
+    if has_dedup_label_duplicates(tree):
+        raise UnprovedDuplicateLabelDedupError(
+            "GLOBAL_LABEL_DEDUP_AUTHORIZATION_REQUIRED: duplicate labels do "
+            "not prove which legal sibling may be deleted"
+        )
     return tree
+
+
+class UnprovedDuplicateLabelDedupError(RuntimeError):
+    """A caller attempted to delete a duplicate-labelled sibling without proof."""
 
 
 def resort_children(
@@ -1762,6 +1721,12 @@ _ORDERED_INVARIANT_KINDS = frozenset(
     }
 )
 _SOURCE_ORDER_MIXED_LABEL_KINDS = frozenset({"paragraph", "subparagraph", "item", "sentence"})
+# Rank only the container kinds whose relative placement is checked by the
+# mixed-hierarchy invariant.  Keep this immutable at module scope: the scan is
+# on a replay hot path and recreating the mapping once per node is needless
+# allocation.  (The values are an implementation detail of the invariant, not
+# legal-state semantics.)
+_MIXED_HIERARCHY_CONTAINER_RANK = {"part": 0, "chapter": 1, "section": 2}
 
 
 @lru_cache(maxsize=65536)
@@ -1962,12 +1927,26 @@ def iter_tree_invariant_violations(
             (child, _kind_str(child.kind), child.label) for child in node.children
         ]
 
-        if wants_duplicate:
-            seen: Dict[Tuple[str, str], int] = {}
+        # Duplicate and ordering checks consume the same per-kind label runs.
+        # Build both maps in one pass instead of walking every sibling twice.
+        # This is the common UK replay selection (duplicate + sort + structural
+        # fidelity), and the maps are local to this immutable scan: no finding
+        # is cached or dropped by the optimization.
+        seen: Dict[Tuple[str, str], int] | None = None
+        by_kind: Dict[str, List[str]] | None = None
+        if wants_duplicate or wants_sort_order:
+            seen = {} if wants_duplicate else None
+            by_kind = {} if wants_sort_order else None
             for _child, child_kind, child_label in child_entries:
-                if child_label:
+                if not child_label:
+                    continue
+                if seen is not None:
                     key = (child_kind, child_label)
                     seen[key] = seen.get(key, 0) + 1
+                if by_kind is not None:
+                    by_kind.setdefault(child_kind, []).append(child_label)
+
+        if seen is not None:
             for (kind, label), count in seen.items():
                 if count > 1:
                     yield TreeInvariantViolation(
@@ -1995,11 +1974,7 @@ def iter_tree_invariant_violations(
                     else:
                         norm_seen[norm_key] = child_label
 
-        if wants_sort_order:
-            by_kind: Dict[str, List[str]] = {}
-            for _child, child_kind, child_label in child_entries:
-                if child_label:
-                    by_kind.setdefault(child_kind, []).append(child_label)
+        if by_kind is not None:
             for kind, labels in by_kind.items():
                 if kind in _ORDERED_INVARIANT_KINDS:
                     if _preserve_source_order_for_mixed_labels(kind, labels):
@@ -2035,35 +2010,79 @@ def iter_tree_invariant_violations(
                 for index, (_child, kind_value, label_value) in enumerate(child_entries)
                 if label_value
             ]
-            container_rank = {"part": 0, "chapter": 1, "section": 2}
             ranked_children = [
-                (index, kind_value, label_value, container_rank[kind_value])
+                (index, kind_value, label_value, _MIXED_HIERARCHY_CONTAINER_RANK[kind_value])
                 for index, kind_value, label_value in ranked_children
-                if kind_value in container_rank
+                if kind_value in _MIXED_HIERARCHY_CONTAINER_RANK
             ]
-            for child_index, child_kind, child_label, child_rank in ranked_children:
-                previous_containers = [
-                    (container_index, container_kind, container_label)
-                    for container_index, container_kind, container_label, container_rank_value in ranked_children
-                    if container_index < child_index and container_rank_value < child_rank
-                ]
-                following_containers = [
-                    (container_index, container_kind, container_label)
-                    for container_index, container_kind, container_label, container_rank_value in ranked_children
-                    if container_index > child_index and container_rank_value < child_rank
-                ]
-                container = (
-                    previous_containers[-1]
-                    if previous_containers
-                    else (following_containers[0] if following_containers else None)
+            # The old implementation rebuilt the prefix and suffix candidate
+            # lists for every child, making a wide sibling run O(n²).  A
+            # prefix/suffix nearest-lower-rank scan is equivalent: for each
+            # child, preserve the last earlier lower-rank container, or the
+            # first later lower-rank container when no earlier one exists.
+            previous_by_rank: list[tuple[int, str, Optional[str], int] | None] = [None, None, None]
+            previous_by_position: list[tuple[int, str, Optional[str]] | None] = []
+            for entry in ranked_children:
+                _child_index, _child_kind, _child_label, child_rank = entry
+                if child_rank == 0:
+                    previous = None
+                elif child_rank == 1:
+                    previous = previous_by_rank[0]
+                else:
+                    part = previous_by_rank[0]
+                    chapter = previous_by_rank[1]
+                    if part is None:
+                        previous = chapter
+                    elif chapter is None or part[0] > chapter[0]:
+                        previous = part
+                    else:
+                        previous = chapter
+                previous_by_position.append(
+                    None
+                    if previous is None
+                    else (previous[0], previous[1], previous[2])
                 )
+                previous_by_rank[child_rank] = entry
+
+            following_by_rank: list[tuple[int, str, Optional[str], int] | None] = [None, None, None]
+            following_by_position: list[tuple[int, str, Optional[str]] | None] = [
+                None
+            ] * len(ranked_children)
+            for position in range(len(ranked_children) - 1, -1, -1):
+                entry = ranked_children[position]
+                _child_index, _child_kind, _child_label, child_rank = entry
+                if child_rank == 0:
+                    following = None
+                elif child_rank == 1:
+                    following = following_by_rank[0]
+                else:
+                    part = following_by_rank[0]
+                    chapter = following_by_rank[1]
+                    if part is None:
+                        following = chapter
+                    elif chapter is None or part[0] < chapter[0]:
+                        following = part
+                    else:
+                        following = chapter
+                following_by_position[position] = (
+                    None
+                    if following is None
+                    else (following[0], following[1], following[2])
+                )
+                following_by_rank[child_rank] = entry
+
+            parent_kind = _kind_str(node.kind)
+            for position, (_child_index, child_kind, child_label, _child_rank) in enumerate(
+                ranked_children
+            ):
+                container = previous_by_position[position] or following_by_position[position]
                 if container is None:
                     continue
                 _container_index, container_kind, container_label = container
                 yield TreeInvariantViolation(
                     kind="mixed_hierarchy_child",
                     path=path,
-                    parent_kind=_kind_str(node.kind),
+                    parent_kind=parent_kind,
                     child_kind=child_kind,
                     label=child_label,
                     container_kind=container_kind,

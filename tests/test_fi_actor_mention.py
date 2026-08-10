@@ -546,6 +546,21 @@ class TestFindingObservation:
         assert "fi.ministry.stm" in finding.candidate_canonical_ids
         assert finding.blocking is False
 
+    def test_ambiguous_actor_mention_rejects_scalar_string_candidate_ids(self) -> None:
+        with pytest.raises(
+            TypeError,
+            match="candidate_canonical_ids must be an iterable of strings, not a string",
+        ):
+            AmbiguousActorMention(
+                rule_id="fi_actor_mention_ambiguous_phrase",
+                phase="actor_mention_extraction",
+                source_statute_id="2010/400",
+                source_provision_ref="2010/400/1",
+                actor_phrase="ministerio",
+                candidate_canonical_ids=cast(Any, "fi.ministry.stm"),
+                reason="ambiguous",
+            )
+
     def test_lifecycle_actor_observation_construction(self) -> None:
         """LifecycleActorObservation has lifecycle_date as date."""
         obs = LifecycleActorObservation(

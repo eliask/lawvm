@@ -61,6 +61,7 @@ _FI_RULE_SPECS: Dict[str, str] = {
     "fi.insertion_sub_target": "An insertion's sub-target (momentti/kohta) lands inside its parent section.",
     "fi.jolloin_renumber": "A 'jolloin ... siirtyy' clause renumbers the displaced sections.",
     "fi_body_chapter_scope_from_source_body": "A body-scoped section inherits chapter scope from the amendment body container.",
+    "fi_body_part_scope_from_source_body": "A section with an explicit chapter and no part inherits the unique part scope only when its amendment-body wrapper names the same chapter.",
     "fi_chapter_seed_inserted_from_amendment_body": "Chapter seeding inserts a missing base chapter from the earliest amendment body before replay.",
     "fi.recovery.uncovered_body": "Uncovered-body recovery synthesizes a section INSERT/REPLACE from unclaimed amendment body XML.",
     "fi.recovery.uncovered_body.part_insert_subtree_johto_bypass": "When an amendment INSERTs a new part, uncovered-body recovery may materialize sections carried in that part payload even if the johtolause only names other targets; same-wave repeal-placeholder slots under the inserted part may be reinstated.",
@@ -73,7 +74,7 @@ _FI_RULE_SPECS: Dict[str, str] = {
     "fi.restructure.relabel_migration_ledger_lookup": "A later restructure-plan relabel may resolve amendment-frame addresses through prior same-statute migration lineage (as_of_date, not content-lineage not_before) instead of failing with target_not_found.",
     "fi.restructure.relabel_structural_label_alias_lookup": "A restructure-plan relabel may resolve live tree nodes whose display label differs from the amendment-frame token when Finland structural-label normalization proves equivalence (for example part IIa vs part 2a).",
     "fi.timeline.source_complete_chapter_replace_omission_repeal.v1": "A source-complete chapter replacement emits typed repeal timeline rows for live child sections omitted by the replacement payload, after proving the full-tree transition and landed-write account.",
-    "fi.process.post_apply_label_dedup": "After a restructure-heavy amendment apply loop, transient same-kind+label siblings are removed with the global replay-fold dedup backstop before the next amendment consumes the state.",
+    "fi.process.post_apply_duplicate_preservation": "After an amendment apply loop, ambiguous same-kind+label siblings are preserved and emitted as a blocking typed tree-invariant violation; no sibling is selected by list order.",
     "fi.replay.fold_timeline_authority_audit": "Replay products report fold/timeline disagreement as a blocking residual; replay-fold state never mints PIT authority.",
     "fi.elaboration.named_row_province_table_merge": "Named regional table replaces merge only the claimed province blocks from a sparse amendment table into the live province layout instead of replacing the whole section.",
 }

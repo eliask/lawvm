@@ -8522,9 +8522,12 @@ def test_lineage_plan_round_trips_core_materialize_for_destination_occupancy_col
         lineage_plan=lineage_decision.lineage_plan,
     )
 
-    assert result.materialization_status == "degraded_missing_scope"
+    assert result.materialization_status == "degraded_timeline_issues"
     assert result.certificate is not None
     assert result.certificate.ambiguous_address_count == 1
+    assert [issue.kind for issue in result.issues] == [
+        "ambiguous_projection_collision"
+    ]
 
 
 def test_build_replay_products_requires_caller_to_lower_temporal_events() -> None:

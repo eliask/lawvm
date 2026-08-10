@@ -3,6 +3,7 @@ from __future__ import annotations
 from lawvm.uk_legislation.nlp_parser import (
     US,
     UK_IS_REPLACED_WITH_SUBSTITUTION_RULE_ID,
+    UK_MIXED_BODY_HEADING_INSERT_SPLIT_RULE_ID,
     UK_REVERSED_ORDER_SUBSTITUTION_RULE_ID,
     _deduplicate_fragment_substitutions,
     parse_fragment_substitution,
@@ -1196,6 +1197,21 @@ def test_parse_fragment_substitution_handles_each_place_including_heading() -> N
             "original": "budget",
             "replacement": "council tax",
             "rule_id": "uk_effect_mixed_body_heading_all_occurrences_substitution_text_patch",
+        }
+    ]
+
+
+def test_parse_fragment_substitution_handles_mixed_heading_and_subsection_insert() -> None:
+    subs = parse_fragment_substitution(
+        "17 In section 260 (place and conditions of detention), in the heading and "
+        "in subsection (1), after “250” insert “ , 252A ” ."
+    )
+
+    assert subs == [
+        {
+            "original": "250",
+            "replacement": "250 , 252A ",
+            "rule_id": UK_MIXED_BODY_HEADING_INSERT_SPLIT_RULE_ID,
         }
     ]
 
@@ -3811,6 +3827,21 @@ def test_parse_fragment_substitution_handles_definition_child_repeal_without_com
         {
             "original": "TEXT_DEFINITION_CHILD_PARAGRAPH_primary legislation\x1fb",
             "replacement": "",
+            "rule_id": "uk_effect_definition_child_repeal_text_patch",
+        }
+    ]
+
+
+def test_parse_fragment_substitution_types_definition_child_repeal_preceding_connector() -> None:
+    subs = parse_fragment_substitution(
+        "b omit paragraph (c) (and the “or” before it)."
+    )
+
+    assert subs == [
+        {
+            "original": "TEXT_OMIT_PARAGRAPH_c",
+            "replacement": "",
+            "tail_connector": "or",
             "rule_id": "uk_effect_definition_child_repeal_text_patch",
         }
     ]

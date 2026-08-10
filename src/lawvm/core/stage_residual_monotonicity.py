@@ -63,11 +63,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
+from lawvm.core.projection_rows import require_string_key_mapping
+
 # ---------------------------------------------------------------------------
 # Finding code (registered in core/observation_registry.py)
 # ---------------------------------------------------------------------------
 
 RESIDUAL_LEDGER_NONMONOTONE = "EVID.RESIDUAL_LEDGER_NONMONOTONE"
+STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID = "stage_residual_ledger.row_shape"
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,11 +107,122 @@ def _blocking_residual_count(residual_rows: Sequence[Mapping[str, Any]]) -> int:
 
     Reads the committed ``residual_rows`` (the projection
     ``stage_result_ledger.residual_row`` produced) — ``blocking`` is the row field
-    that says the residual forbids a clean claim. A row missing the key degrades to
-    non-blocking (the conservative reading: only an explicitly-blocking record
-    discharges a counted violation).
+    that says the residual forbids a clean claim. Row shape is validated before
+    this helper runs; a missing or non-boolean ``blocking`` field is therefore a
+    named boundary failure rather than an implicit non-blocking default.
     """
-    return sum(1 for row in residual_rows if bool(row.get("blocking", False)))
+    return sum(1 for row in residual_rows if row["blocking"])
+
+
+def _validated_account_rows(
+    account_rows: Sequence[Mapping[str, Any]],
+) -> tuple[Mapping[str, Any], ...]:
+    """Validate the minimal committed shape consumed by EV-03.
+
+    The monotonicity sweep is a read-only invariant, but it still sits at a
+    semantic boundary: a missing stage, coverage count, or residual blocking
+    flag must not be interpreted as a clean account.  The full certificate row
+    carries additional subroots; EV-03 deliberately validates only the fields
+    it owns so abbreviated synthetic witnesses remain legal.
+    """
+
+    if isinstance(account_rows, (str, bytes, bytearray, Mapping)):
+        raise TypeError(
+            f"{STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID}: account_rows must be a sequence"
+        )
+    try:
+        rows = tuple(account_rows)
+    except TypeError as exc:
+        raise TypeError(
+            f"{STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID}: account_rows must be a sequence"
+        ) from exc
+
+    validated: list[Mapping[str, Any]] = []
+    for index, account_row in enumerate(rows):
+        row = require_string_key_mapping(
+            account_row,
+            owner="StageResidualLedger",
+            field_name=f"account_rows[{index}]",
+            rule_id=STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID,
+        )
+        if "stage" not in row:
+            raise TypeError(
+                f"{STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID}: "
+                f"StageResidualLedger.account_rows[{index}].stage is required"
+            )
+        stage = row["stage"]
+        if not isinstance(stage, str):
+            raise TypeError(
+                f"{STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID}: "
+                f"StageResidualLedger.account_rows[{index}].stage must be a string"
+            )
+        if not stage.strip():
+            raise ValueError(
+                f"{STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID}: "
+                f"StageResidualLedger.account_rows[{index}].stage must be a non-empty string"
+            )
+
+        if "coverage_row" not in row:
+            raise TypeError(
+                f"{STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID}: "
+                f"StageResidualLedger.account_rows[{index}].coverage_row is required"
+            )
+        coverage = require_string_key_mapping(
+            row["coverage_row"],
+            owner="StageResidualLedger",
+            field_name=f"account_rows[{index}].coverage_row",
+            rule_id=STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID,
+        )
+        if "violation" not in coverage:
+            raise TypeError(
+                f"{STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID}: "
+                f"StageResidualLedger.account_rows[{index}].coverage_row.violation is required"
+            )
+        violation = coverage["violation"]
+        if type(violation) is not int or violation < 0:
+            raise TypeError(
+                f"{STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID}: "
+                f"StageResidualLedger.account_rows[{index}].coverage_row.violation "
+                "must be a non-negative integer"
+            )
+
+        if "residual_rows" not in row:
+            raise TypeError(
+                f"{STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID}: "
+                f"StageResidualLedger.account_rows[{index}].residual_rows is required"
+            )
+        residual_rows = row["residual_rows"]
+        if isinstance(residual_rows, (str, bytes, bytearray)) or not isinstance(
+            residual_rows, (list, tuple)
+        ):
+            raise TypeError(
+                f"{STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID}: "
+                f"StageResidualLedger.account_rows[{index}].residual_rows "
+                "must be a list/tuple of mappings"
+            )
+        for residual_index, residual_row in enumerate(residual_rows):
+            residual = require_string_key_mapping(
+                residual_row,
+                owner="StageResidualLedger",
+                field_name=(
+                    f"account_rows[{index}].residual_rows[{residual_index}]"
+                ),
+                rule_id=STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID,
+            )
+            if "blocking" not in residual:
+                raise TypeError(
+                    f"{STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID}: "
+                    f"StageResidualLedger.account_rows[{index}].residual_rows"
+                    f"[{residual_index}].blocking is required"
+                )
+            if type(residual["blocking"]) is not bool:
+                raise TypeError(
+                    f"{STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID}: "
+                    f"StageResidualLedger.account_rows[{index}].residual_rows"
+                    f"[{residual_index}].blocking must be a boolean"
+                )
+        validated.append(row)
+    return tuple(validated)
 
 
 def sweep_stage_residual_ledger(
@@ -140,11 +254,11 @@ def sweep_stage_residual_ledger(
     signal-bearing residual.
     """
     findings: list[ResidualLedgerMonotonicityFinding] = []
-    for row in account_rows:
-        stage = str(row.get("stage", ""))
-        coverage = row.get("coverage_row") or {}
-        violation = int(coverage.get("violation", 0))
-        blocking = _blocking_residual_count(row.get("residual_rows", ()) or ())
+    for row in _validated_account_rows(account_rows):
+        stage = row["stage"]
+        coverage = row["coverage_row"]
+        violation = coverage["violation"]
+        blocking = _blocking_residual_count(row["residual_rows"])
         if violation > 0 and blocking == 0:
             findings.append(
                 ResidualLedgerMonotonicityFinding(
@@ -183,6 +297,7 @@ def sweep_stage_residual_ledger(
 
 __all__ = [
     "RESIDUAL_LEDGER_NONMONOTONE",
+    "STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID",
     "ResidualLedgerMonotonicityFinding",
     "sweep_stage_residual_ledger",
 ]

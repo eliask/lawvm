@@ -134,6 +134,44 @@ def test_silent_breakage_marks_missing_scope_as_ambiguous() -> None:
     assert rows[0]["selection_status"] == "ambiguous_missing_scope"
 
 
+def test_silent_breakage_preserves_equal_rank_ambiguity() -> None:
+    addr = LegalAddress(path=(("section", "1"),))
+    source = OperationSource(statute_id="2000/1")
+    timeline = ProvisionTimeline(
+        address=addr,
+        versions=[
+            ProvisionVersion(
+                effective="2000-01-01",
+                enacted="2000-01-01",
+                content=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    text=text,
+                ),
+                source=source,
+            )
+            for text in ("Version A", "Version B")
+        ],
+    )
+    citation = types.SimpleNamespace(
+        source_statute_id="fi/citing",
+        target_statute_id="fi/changed",
+        source_section="1",
+        target_section="section/1",
+        edge_type="CITES",
+        count=1,
+    )
+    graph = CorpusGraph(
+        timelines={"fi/citing": {addr: timeline}},
+        citations=[citation],
+    )
+
+    rows = graph.silent_breakage("fi/changed", as_of="2010-01-01")
+
+    assert rows[0]["active_at_date"] is None
+    assert rows[0]["selection_status"] == "ambiguous_equal_rank"
+
+
 def test_corpus_graph_wire_artifact_projects_stable_summary() -> None:
     graph = CorpusGraph(
         statute_meta={"fi/a": {"title": "A"}, "fi/b": {"title": "B"}},

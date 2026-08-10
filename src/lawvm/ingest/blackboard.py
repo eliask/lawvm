@@ -73,12 +73,48 @@ from lawvm.ingest.defacsimile import (
     DeFacsimileLedger,
     DeFacsimileOp,
     DeFacsimiledDocument,
+    DE_FACSIMILE_JSON_SEQUENCE_RULE_ID,
+    _json_int_field,
     _deterministic_fallback_ledger,
+    _json_int_sequence,
+    _json_mapping,
+    _json_sequence,
+    _json_string_field,
+    _json_string_sequence,
     apply_ledger,
     verify_ledger,
 )
 from lawvm.ingest.metadata import decode_metadata
 from lawvm.ingest.simulacrum import PageSimulacrum, SpanRef
+
+
+def _json_region_key(value: object) -> tuple[int, tuple[int, ...]]:
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise TypeError(
+            "region key must be [page_num, node_path]; "
+            f"rule_id={DE_FACSIMILE_JSON_SEQUENCE_RULE_ID}"
+        )
+    page_num, node_path = value
+    if type(page_num) is not int or page_num < 0:
+        raise TypeError(
+            "region key page_num must be a non-negative exact int; "
+            f"rule_id={DE_FACSIMILE_JSON_SEQUENCE_RULE_ID}"
+        )
+    if not isinstance(node_path, (list, tuple)):
+        raise TypeError(
+            "region key node_path must be a JSON array; "
+            f"rule_id={DE_FACSIMILE_JSON_SEQUENCE_RULE_ID}"
+        )
+    path: list[int] = []
+    for index, child_index in enumerate(node_path):
+        if type(child_index) is not int or child_index < 0:
+            raise TypeError(
+                "region key node_path entries must be non-negative exact ints; "
+                f"index={index}; rule_id={DE_FACSIMILE_JSON_SEQUENCE_RULE_ID}"
+            )
+        path.append(child_index)
+    return page_num, tuple(path)
+
 
 # --------------------------------------------------------------------------- #
 # Mark vocabulary (§7.1). Three families keyed by a SpanRef REGION.           #
@@ -1353,56 +1389,83 @@ def deserialize_workspace(data: bytes) -> Workspace:
     payload: Any = json.loads(data.decode("utf-8"))
 
     def _ref(d: Any) -> SpanRef:
-        return SpanRef(page_num=int(d["page_num"]), node_path=tuple(d["node_path"]))
+        return SpanRef(
+            page_num=d["page_num"],
+            node_path=_json_int_sequence(d, "node_path", required=True),
+        )
 
     def _claim(d: Any) -> DeFacsimileClaim:
         return DeFacsimileClaim(
             op=DeFacsimileOp(d["op"]),
-            targets=tuple(_ref(t) for t in d["targets"]),
+            targets=tuple(
+                _ref(t) for t in _json_sequence(d, "targets", required=True)
+            ),
             tier=_Tier(d["tier"]),
-            corroborating_producers=tuple(d["corroborating_producers"]),
-            absorbed=tuple(_ref(a) for a in d.get("absorbed", ())),
-            method=str(d.get("method", "model_adjudicated")),
-            rationale=str(d.get("rationale", "")),
+            corroborating_producers=_json_string_sequence(
+                d, "corroborating_producers", required=True
+            ),
+            absorbed=tuple(
+                _ref(a) for a in _json_sequence(d, "absorbed")
+            ),
+            method=_json_string_field(d, "method", default="model_adjudicated"),
+            rationale=_json_string_field(d, "rationale", default=""),
         )
 
     def _escalation(d: Any) -> "Escalation":
         return Escalation(
-            origin_producer=str(d["origin_producer"]),
+            origin_producer=_json_string_field(d, "origin_producer"),
             origin_level=OwnerLevel(d["origin_level"]),
-            region=tuple(_ref(r) for r in d["region"]),
-            violated_expectation=str(d["violated_expectation"]),
-            restarts=tuple(Restart(r) for r in d["restarts"]),
+            region=tuple(_ref(r) for r in _json_sequence(d, "region", required=True)),
+            violated_expectation=_json_string_field(d, "violated_expectation"),
+            restarts=tuple(
+                Restart(r) for r in _json_sequence(d, "restarts", required=True)
+            ),
             suggested_owner=OwnerLevel(d["suggested_owner"]),
-            resume_state=str(d.get("resume_state", "")),
-            rationale=str(d.get("rationale", "")),
+            resume_state=_json_string_field(d, "resume_state", default=""),
+            rationale=_json_string_field(d, "rationale", default=""),
         )
 
     marks: List[Mark] = []
-    for md in payload.get("marks", ()):
+    for md_raw in _json_sequence(payload, "marks"):
+        md = _json_mapping(md_raw, field_name="marks[]")
         marks.append(
             Mark(
                 kind=MarkKind(md["kind"]),
-                region=tuple(_ref(r) for r in md["region"]),
-                producer_id=str(md["producer_id"]),
-                round=int(md["round"]),
-                evidence_refs=tuple(_ref(e) for e in md.get("evidence_refs", ())),
-                rationale=str(md.get("rationale", "")),
+                region=tuple(
+                    _ref(r) for r in _json_sequence(md, "region", required=True)
+                ),
+                producer_id=_json_string_field(md, "producer_id"),
+                round=_json_int_field(md, "round"),
+                evidence_refs=tuple(
+                    _ref(e) for e in _json_sequence(md, "evidence_refs")
+                ),
+                rationale=_json_string_field(md, "rationale", default=""),
                 claim=_claim(md["claim"]) if md.get("claim") is not None else None,
                 escalation=_escalation(md["escalation"]) if md.get("escalation") is not None else None,
             )
         )
     ws = Workspace(marks=marks)
-    for entry in payload.get("notes", ()):
+    for entry_raw in _json_sequence(payload, "notes"):
+        entry = _json_mapping(entry_raw, field_name="notes[]")
         # Each region-key element is [page_num, [child, ...]] → (page_num, (child,...)).
         region_key = tuple(
-            (int(k[0]), tuple(k[1])) for k in entry["region"]
+            _json_region_key(k)
+            for k in _json_sequence(entry, "region", required=True)
         )
-        ws.notes[region_key] = list(entry["notes"])  # type: ignore[index]
-    for entry in payload.get("expansions", ()):
-        region_key = tuple((int(k[0]), tuple(k[1])) for k in entry["region"])
-        ws.expansions[region_key] = [int(p) for p in entry["pages"]]
-    for entry in payload.get("resolutions", ()):
+        ws.notes[region_key] = list(
+            _json_string_sequence(entry, "notes", required=True)
+        )
+    for entry_raw in _json_sequence(payload, "expansions"):
+        entry = _json_mapping(entry_raw, field_name="expansions[]")
+        region_key = tuple(
+            _json_region_key(k)
+            for k in _json_sequence(entry, "region", required=True)
+        )
+        ws.expansions[region_key] = [
+            *_json_int_sequence(entry, "pages", required=True)
+        ]
+    for entry_raw in _json_sequence(payload, "resolutions"):
+        entry = _json_mapping(entry_raw, field_name="resolutions[]")
         ws.resolutions.append(
             EscalationResolution(
                 condition=_escalation(entry["condition"]),

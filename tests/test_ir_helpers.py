@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import pytest
+from typing import Any, cast
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import kind_for_tag, is_zombie, kind_str
 from lawvm.core.ir_helpers import (
+    IR_JSON_MAPPING_RULE_ID,
     ir_statute_from_dict,
     irnode_content_hash,
     irnode_from_dict,
@@ -70,6 +72,13 @@ def test_irnode_from_dict_requires_kind() -> None:
         irnode_from_dict({})
 
 
+@pytest.mark.parametrize("payload", [[], "not-an-object", None])
+def test_irnode_from_dict_rejects_non_mapping_roots(payload: object) -> None:
+    with pytest.raises(TypeError, match="IRNode payload must be a mapping") as exc_info:
+        irnode_from_dict(cast(Any, payload))
+    assert IR_JSON_MAPPING_RULE_ID in str(exc_info.value)
+
+
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
@@ -84,6 +93,12 @@ def test_irnode_from_dict_rejects_wrong_field_shapes(
 ) -> None:
     with pytest.raises(TypeError, match=message):
         irnode_from_dict({"kind": "body", field: value})
+
+
+def test_irnode_from_dict_rejects_non_string_attribute_keys() -> None:
+    with pytest.raises(TypeError, match="field 'attrs' must be a mapping with string keys") as exc_info:
+        irnode_from_dict({"kind": "body", "attrs": {1: "not-a-json-key"}})
+    assert IR_JSON_MAPPING_RULE_ID in str(exc_info.value)
 
 
 def test_irnode_from_dict_rejects_artifact_envelopes() -> None:
@@ -144,6 +159,29 @@ def test_ir_statute_from_dict_rejects_wrong_nested_shapes() -> None:
         ir_statute_from_dict({**base, "metadata": []})
     with pytest.raises(TypeError, match=r"supplements\[0\].*must be a mapping"):
         ir_statute_from_dict({**base, "supplements": ["not-a-node"]})
+
+
+@pytest.mark.parametrize("payload", [[], "not-an-object", None])
+def test_ir_statute_from_dict_rejects_non_mapping_roots(payload: object) -> None:
+    with pytest.raises(TypeError, match="IRStatute payload must be a mapping") as exc_info:
+        ir_statute_from_dict(cast(Any, payload))
+    assert IR_JSON_MAPPING_RULE_ID in str(exc_info.value)
+
+
+def test_ir_statute_from_dict_rejects_non_string_metadata_keys() -> None:
+    with pytest.raises(
+        TypeError,
+        match="field 'metadata' must be a mapping with string keys",
+    ) as exc_info:
+        ir_statute_from_dict(
+            {
+                "statute_id": "1/2000",
+                "title": "Test statute",
+                "body": {"kind": "body"},
+                "metadata": {1: "not-a-json-key"},
+            }
+        )
+    assert IR_JSON_MAPPING_RULE_ID in str(exc_info.value)
 
 
 def test_is_zombie_matches_irnode_method_semantics() -> None:

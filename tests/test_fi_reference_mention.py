@@ -563,6 +563,20 @@ class TestFindingObservation:
         assert isinstance(finding.candidate_target_ids, tuple)
         assert "1984/523" in finding.candidate_target_ids
 
+    def test_ambiguous_reference_finding_rejects_scalar_string_candidate_ids(self) -> None:
+        with pytest.raises(
+            TypeError,
+            match="candidate_target_ids must be an iterable of strings, not a string",
+        ):
+            AmbiguousReferenceFinding(
+                rule_id="fi_ref_ambiguous_multiple_targets",
+                phase="cross_ref_extraction",
+                source_statute_id="2003/314",
+                source_provision_ref_str="2003/314/5",
+                candidate_target_ids=cast(Any, "1984/523"),
+                reason="ambiguous",
+            )
+
     def test_approximate_reference_finding_construction(self) -> None:
         """ApproximateReferenceFinding has heuristic_applied field."""
         finding = ApproximateReferenceFinding(

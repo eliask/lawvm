@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import Any, Literal, Optional, cast
+from typing import TYPE_CHECKING, Any, Literal, Optional, cast
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.effect_lowering import lower_effect_intents_to_temporal_events
@@ -47,6 +47,9 @@ from lawvm.finland.temporal_lowering import (
     classify_contingent,
     default_activation_rule,
 )
+
+if TYPE_CHECKING:
+    from lawvm.finland.johtolause.api import ClauseParseResult
 
 _NUMBERED_TABLE_CHILD_GROUP_SPLIT_RULE = "ELAB.NUMBERED_TABLE_CHILD_GROUP_SPLIT"
 
@@ -292,6 +295,7 @@ def compile_amendment_ops(
     target_statute: str = "",
     canonical_op_stage_out: Optional[list[StageResult[list[ResolvedOp]]]] = None,
     upstream_findings: tuple[Finding, ...] = (),
+    parse_result: "ClauseParseResult | None" = None,
 ) -> PhaseResult[list[ResolvedOp]]:
     """Compile grouped amendment ops into resolved ops ready for application.
 
@@ -308,6 +312,15 @@ def compile_amendment_ops(
     source_title = source_title or source_model.title()
     amendment_issue_date = source_model.issue_date()
     amendment_effective_date = source_model.effective_date()
+    if parse_result is not None:
+        from lawvm.finland.scope import source_descendant_scope_parse_from_result
+
+        source_descendant_scope_parse = source_descendant_scope_parse_from_result(
+            parse_result,
+            source_text=johto,
+        )
+    else:
+        source_descendant_scope_parse = None
 
     section_groups = coalesce_same_target_mixed_scope_section_groups(
         group_ops_by_target(ops),
@@ -412,6 +425,7 @@ def compile_amendment_ops(
                     strict_profile=strict_profile,
                     lookups=precomputed_lookups,
                     amendment_group_ops=amendment_group_ops,
+                    source_descendant_scope_parse=source_descendant_scope_parse,
                 ),
                 CompileGroupSinks(compiled_ops_out=compiled_ops_out),
             )

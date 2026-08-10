@@ -39,6 +39,7 @@ from lawvm.finland.transparent_store import (
     FiStagedSourceBindingInvalid,
     validate_fi_staged_source_binding,
 )
+from lawvm.finland.pilot_validation_traversal import deduplicate_nested_validation
 from lawvm.substrate.canonical_json import nfc
 from lawvm.substrate.source import (
     Availability,
@@ -267,6 +268,7 @@ class FiPilotOccurrenceScope:
         object.__setattr__(self, "scope_validation", reconciled.scope_validation)
         object.__setattr__(self, "occurrence_account_root", reconciled.account_root)
 
+    @deduplicate_nested_validation
     def recompute_account_root(self) -> str:
         return _reconcile_fi_pilot_occurrence_account(self).account_root
 

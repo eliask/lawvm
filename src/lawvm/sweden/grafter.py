@@ -65,12 +65,19 @@ from lawvm.core.apply_seam import (
     AppliedOp,
     MaterializeResult,
     apply_op,
+    default_phase_local_admission,
 )
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.op_ordering import OrderingProfile, order_ops
 from lawvm.core.provenance import compute_source_anchor
 from lawvm.core.diagnostic_records import diagnostic_detail, QuirksDisposition
-from lawvm.core.filter_result import FilterResult, RejectedItem
+from lawvm.core.filter_result import (
+    FilterConservationReport,
+    FilterResult,
+    RejectedItem,
+    assert_filter_conservation_report_matches_result,
+    assert_filter_result_conservation,
+)
 from lawvm.core.phase_result import Finding
 from lawvm.core.ir import (
     IRNode,
@@ -4232,17 +4239,13 @@ def apply_se_ops(
     # same-moment + sequence algebra and returns the ordered ops plus the
     # same-moment cross-act conflict findings. For SE's profile (sequence-only,
     # default predicate, no claims, no lex-posterior, hooks unset) the ordered
-    # list is byte-identical to the input order and the findings are exactly the
-    # ``CompileAdjudication``s the prior direct
-    # ``detect_cross_act_same_moment_conflicts`` call produced — proven by the
-    # parallel-run equality gate in ``tests/test_se_order_ops_parallel_run.py``.
+    # list is byte-identical to the input order when no conflict exists, proven
+    # by the parallel-run equality gate in
+    # ``tests/test_se_order_ops_parallel_run.py``.
     #
-    # The §1.7 same-moment finding is ADDITIVE (apply order is unchanged; the
-    # finding surfaces the silent sequence-order pick so strict mode can reject)
-    # and carries an empty op_id so the conserved-wrapper partition (which keys
-    # per-op skips by op_id) is unaffected. SE has no validated precedence-rule
-    # registry yet, so every detected conflict emits
-    # ``resolution: "sequence_order_unproven"``.
+    # SE has no validated precedence-rule registry yet, so every detected
+    # conflict is blocking and every participant is withheld with a per-op
+    # conserved rejection receipt.
     ordered = order_ops(ops, se_ordering_profile())
     if adjudications_out is not None:
         adjudications_out.extend(ordered.findings)
@@ -4785,6 +4788,8 @@ def apply_se_ops(
         renumber_migration_rule_ids=("se_renumber_relabel",),
         receipt_helper_prefix="apply_se_ops",
         authorization_resolver=_se_execution_authorization,
+        phase_local_admission_validator=default_phase_local_admission,
+        phase_local_admission_mode="observe",
     )
 
     # ── Seam loop (design §3.1): order_ops already ran; apply each op through
@@ -4801,6 +4806,47 @@ def apply_se_ops(
             source_statute=statute.statute_id,
         )
         body = applied_result.new_state
+
+        # ── I1-strong conservation: derive the applied signal from the CONTENT
+        # footprint, not object identity (#186, mirroring EE #185). ────────────
+        # The seam now owns landed reality via its identity-pruned content metric.
+        # Its invariant account separately retains the materializer's legacy
+        # object-identity claim.  A positive claim plus ``applied=False`` is the
+        # exact content-identical no-op witness; no downstream phase re-diffs the
+        # tree or mistakes a fresh equal object for a legal-state write.
+        #
+        # SUPPLEMENTS (appendix/bilaga) ops are the one compartment the body-diff
+        # cannot see: they mutate the ``supplements`` list, not ``body`` (SE's
+        # per-op receipt path has the same blind spot — it returns ``None`` for
+        # appendix writes). The compartment is now selected off the address
+        # ``root`` (§5.3 / §7 delta #6), so this guard tests ``root_kind() !=
+        # "supplements"`` — byte-identical to the retired ``leaf_kind !=
+        # "appendix"`` sniff (the only supplements-rooted ops are the appendix
+        # ops). For those the seam's explicit ``applied`` flag is authoritative,
+        # so a supplements op is NEVER reclassified by the body diff.
+        if (
+            applied_result.invariant_account.materializer_claimed_applied
+            and op.target.root_kind() != "supplements"
+            and not applied_result.applied
+        ):
+            # θ: content_identical — the op resolved and applied but landed no
+            # content write. The table declares this the NoopIdempotent
+            # conservation cell (§2.3); the grafter detects content_identical (the
+            # identity-pruned empty diff above) and reads the no-op code from the
+            # table. SE's no-op code is uniform across the resolving actions
+            # (REPLACE / TEXT_REPLACE), so the canonical REPLACE cell is the
+            # source of the code.
+            disposition = SE_TOTALIZATION_TABLE.lookup(
+                StructuralAction.REPLACE, FailureClass.CONTENT_IDENTICAL
+            )
+            assert isinstance(disposition, NoopIdempotent)
+            _append_se_replay_adjudication(
+                adjudications_out,
+                kind=disposition.code,
+                message="Sweden replay emitted a content-identical no-op for operation.",
+                op=op,
+                detail={"action": op.action, "target": op.target.leaf_label()},
+            )
 
         # ── B-enforcement (LS-01): drain the seam's OBSERVE lane. ─────────────
         # The universal apply seam runs the always-on per-op mutation-boundary
@@ -4899,7 +4945,13 @@ class SEApplyResult:
 
     statute: IRStatute
     filter_result: "FilterResult[LegalOperation]"
+    conservation_report: "FilterConservationReport"
     write_receipts: tuple["WriteReceipt", ...] = ()
+
+    def __post_init__(self) -> None:
+        assert_filter_conservation_report_matches_result(
+            self.filter_result, self.conservation_report
+        )
 
     @property
     def applied_ops(self) -> tuple["LegalOperation", ...]:
@@ -4934,6 +4986,7 @@ _SE_SKIP_ADJUDICATION_KINDS = frozenset(
         # ``se_replay_noop`` for that (object identity ``applied=True`` + empty
         # identity-pruned body diff), and the conserved partition must reject it.
         "se_replay_noop",
+        "se_same_moment_cross_act_incompatible_payload_withheld",
     }
 )
 
@@ -5038,7 +5091,7 @@ def apply_se_ops_conserved(
                     item=op,
                     reason=reason,
                     reason_code=reason_code,
-                    blocking=False,
+                    blocking=matching[0].blocking if matching else True,
                 )
             )
         else:
@@ -5061,9 +5114,13 @@ def apply_se_ops_conserved(
         # through the conserved wrapper here makes the receipt lane reachable
         # from production (the §2.9 fix).
         _, write_receipts = se_replay_write_receipts(statute, ops_list)
+    filter_result = FilterResult(
+        accepted_items=tuple(accepted), rejected_items=tuple(rejected)
+    )
     return SEApplyResult(
         statute=applied,
-        filter_result=FilterResult(accepted_items=tuple(accepted), rejected_items=tuple(rejected)),
+        filter_result=filter_result,
+        conservation_report=assert_filter_result_conservation(ops_list, filter_result),
         write_receipts=write_receipts,
     )
 

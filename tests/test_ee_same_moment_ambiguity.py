@@ -1,12 +1,12 @@
 """§1.7 same-moment cross-act incompatible-payload ambiguity detection for EE.
 
 Two affecting acts effecting the same target on the same effective date with
-incompatible whole-target payloads are today resolved silently by
-``op.sequence`` in :func:`apply_ee_ops`. The pre-pass wired into
+incompatible whole-target payloads must not be resolved by ``op.sequence``.
+The pre-pass wired into
 :func:`apply_ee_ops` (mirroring the UK precedent
 ``uk_same_moment_cross_act_incompatible_payload_ambiguous``) emits a BLOCKING
-finding so the silent pick is visible and strict-rejectable. Apply order is
-unchanged — the finding is additive.
+finding and withholds every conflicting operation until a validated precedence
+claim proves the winner.
 
 Guard-liveness (AGENTS.md §2.9): drives synthesized conflicting ops through the
 FULL ``apply_ee_ops`` path (the production lane), not just the detector unit.
@@ -22,7 +22,7 @@ from lawvm.core.ir import (
     StructuralAction,
 )
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.estonia.grafter import apply_ee_ops
+from lawvm.estonia.grafter import apply_ee_ops, apply_ee_ops_conserved
 from lawvm.estonia.ordering import EE_SAME_MOMENT_AMBIGUITY_RULE_ID
 from lawvm.replay_adjudication import CompileAdjudication
 
@@ -104,14 +104,22 @@ def test_two_distinct_acts_replace_same_target_same_effective_date_emits_ambigui
         ),
     ]
     adjudications: list[CompileAdjudication] = []
-    apply_ee_ops(statute, ops, adjudications_out=adjudications)
+    result = apply_ee_ops_conserved(statute, ops, adjudications_out=adjudications)
+
+    assert result.statute.body == statute.body
+    assert result.applied_ops == ()
+    assert {item.item.op_id for item in result.skipped_items} == {
+        "ee-replace-A",
+        "ee-replace-B",
+    }
+    assert all(item.blocking for item in result.skipped_items)
 
     moments = _same_moment_findings(adjudications)
     assert len(moments) == 1, f"expected 1 same-moment finding; got {moments!r}"
     finding = moments[0]
     assert finding.blocking is True
-    # Cross-act finding carries an empty op_id (no single op owns the conflict)
-    # so it does NOT pollute the per-op conserved-wrapper partition.
+    # The aggregate conflict finding carries no op id; separate per-op withheld
+    # findings own the conserved rejection partition.
     assert finding.op_id == ""
     assert finding.source_statute == ""
     detail = finding.detail

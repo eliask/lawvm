@@ -178,6 +178,13 @@ UK_TABLE_TYPED_TARGET_TABLE_CARRIER_RULE_ID = (
 UK_TABLE_TYPED_TARGET_ENTRY_GROUP_RELATING_ROW_RULE_ID = (
     "uk_effect_table_typed_target_entry_group_relating_row"
 )
+# A direct, source-owned table payload is itself a carrier witness when the
+# affected metadata names only the containing subsection.  It is stronger
+# than a broad source-parent text scan and must keep replay on the table-row
+# lane without borrowing unrelated column wording from an outer container.
+UK_TABLE_DIRECT_PAYLOAD_CARRIER_RULE_ID = (
+    "uk_effect_table_direct_payload_carrier"
+)
 _UK_SOURCE_TABLE_CONTEXT_PROVISION_BOUNDARY_TAGS = frozenset(
     {"Para", "Item", *(f"P{index}para" for index in range(1, 11))}
 )
