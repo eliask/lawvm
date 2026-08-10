@@ -163,6 +163,19 @@ def test_coverage_report_rejects_duplicate_unit_ids() -> None:
         )
 
 
+def test_coverage_report_rejects_identical_duplicate_gap_rows() -> None:
+    """One residual row must not be emitted twice verbatim."""
+    unit = _unit("section_1")
+    gap = CoverageGap(
+        unit=unit,
+        disposition="ambiguous_uncovered",
+        suggested_target=None,
+    )
+
+    with pytest.raises(ValueError, match="identical duplicate rows"):
+        CoverageReport(units=(unit,), claims=(), gaps=(gap, gap))
+
+
 # --- covered -----------------------------------------------------------------
 
 

@@ -285,6 +285,11 @@ class CoverageReport:
     ignored_units: Tuple[CoverageIgnoredUnit, ...] = field(default_factory=tuple)
     rejected_claims: Tuple[CoverageRejectedClaim, ...] = field(default_factory=tuple)
 
+    # Distinct gap dispositions for one unit are valid evidence facets and are
+    # preserved.  An identical row, however, is never an additional owner and
+    # would inflate coverage metrics, so the constructor rejects that exact
+    # duplicate below.
+
     def __post_init__(self) -> None:
         object.__setattr__(self, "units", tuple(self.units))
         object.__setattr__(self, "claims", tuple(self.claims))
@@ -322,6 +327,11 @@ class CoverageReport:
                 raise ValueError(
                     "CoverageReport.gap unit must match the observed unit record: "
                     f"{gap.unit.unit_id!r}"
+                )
+        for index, gap in enumerate(self.gaps):
+            if gap in self.gaps[:index]:
+                raise ValueError(
+                    "CoverageReport.gaps must not contain identical duplicate rows"
                 )
 
     @property
