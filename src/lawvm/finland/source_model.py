@@ -1575,10 +1575,13 @@ class AmendmentSourceModel:
     ) -> PayloadRealizationBinding:
         """Prove the Swedish payload selector for one FI-derived target.
 
-        Exact same-address payloads are admitted directly.  A non-identical
-        source coordinate is admitted only when the FI ClauseAST contains the
-        requested target and the Swedish recognizer yields one unique source
-        unit.  No candidate is broadened by text similarity or list order.
+        Exact same-address payloads are admitted directly.  A paired Swedish
+        body may therefore prove an exact FI target even when the Swedish
+        johtolause names only a partial source-coordinate subset.  A
+        non-identical source coordinate is admitted only when the FI ClauseAST
+        contains the requested target and the Swedish recognizer yields one
+        unique source unit.  No candidate is broadened by text similarity or
+        list order.
         """
 
         key = SourceUnitLookup(
@@ -1786,6 +1789,39 @@ class AmendmentSourceModel:
             self._payload_binding_cache[key] = binding
             return binding
         else:
+            # Finnish ClauseAST owns the effect target.  Historical Swedish
+            # johtolausees often enumerate only a subset of the amended body
+            # (for example a few introductory references), while the paired
+            # Swedish body carries a unique payload at every FI target.  When
+            # the exact target is independently present in that typed body
+            # inventory, consume it directly instead of treating the partial
+            # source-reference list as an alias/ambiguity.  This is a strict
+            # identity proof: no text similarity, ordinal fitting, or source
+            # address invention is allowed.  If conversion cannot produce a
+            # payload IR, retain the normal source-reference path and its
+            # residual rather than minting a binding.
+            if requested_body.lookup_status == "unique" and requested_body.unique_unit is not None:
+                payload_ir, _cross_heading_ir = self._source_payload_ir_index().observed_payload(
+                    requested_body.unique_unit.unit_id
+                )
+                exact_digest = self._payload_subtree_digest(
+                    requested_body.unique_unit.unit_id
+                )
+                if payload_ir is not None and exact_digest is not None:
+                    binding = make_binding(
+                        status=PayloadRealizationBindingStatus.PROVED,
+                        relation=PayloadRealizationRelation.IDENTICAL_ADDRESS,
+                        source_address=legal_target,
+                        source_unit_id=requested_body.unique_unit.unit_id,
+                        digest=exact_digest,
+                        proof_refs=(
+                            "fi_clause_ast_target",
+                            "sv_payload_inventory_exact_target",
+                            "sv_source_reference_partial_nonblocking",
+                        ),
+                    )
+                    self._payload_binding_cache[key] = binding
+                    return binding
             # With no exact source coordinate, every recognized reference is a
             # candidate for this FI effect.  A missing/ambiguous inventory
             # lookup remains a blocking binding residual; it may not be hidden

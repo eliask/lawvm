@@ -154,6 +154,59 @@ def test_fi_target_and_sv_payload_coordinate_are_separate_typed_carriers() -> No
     assert model.lookup_payload_ir("section", "4").payload_ir is None
 
 
+def test_partial_sv_johtolause_uses_exact_fi_target_body_inventory() -> None:
+    """FI ClauseAST targets remain usable when SV johtolause is only partial."""
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = """
+    <akomaNtoso><act><preamble><formula>
+      <p>muutetaan 46 §:n 4 momentti näin kuuluvaksi:</p>
+    </formula></preamble><body>
+      <section><num>46 §</num><subsection><num>4 mom.</num>
+        <content><p>finsk target</p></content></subsection></section>
+    </body></act></akomaNtoso>
+    """.encode()
+    sv = """
+    <akomaNtoso><act><preamble><formula name="enactingClause"><p>
+      fogas till 3 § en ny 1 mom. och till 22 § ett nytt 1 mom., som följer:
+    </p></formula></preamble><body>
+      <section><num>3 §</num><content><p>första svenska payloaden</p></content></section>
+      <section><num>22 §</num><content><p>andra svenska payloaden</p></content></section>
+      <section><num>46 §</num><subsection><num>4 mom.</num>
+        <content><p>exakt svensk target payload</p></content></subsection></section>
+    </body></act></akomaNtoso>
+    """.encode()
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="1995/1171",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+    )
+
+    binding = model.payload_realization_binding("section", "46")
+
+    assert binding.binding_status is PayloadRealizationBindingStatus.PROVED
+    assert binding.relation is PayloadRealizationRelation.IDENTICAL_ADDRESS
+    assert str(binding.legal_target) == "section:46"
+    assert binding.payload_source_unit_id == "section:46"
+    assert "sv_payload_inventory_exact_target" in binding.proof_refs
+    assert "sv_source_reference_partial_nonblocking" in binding.proof_refs
+    assert binding.replay_authorized is False
+
+    payload = model.lookup_payload_ir("section", "46")
+    assert payload.lookup_status == "unique"
+    assert payload.payload_ir is not None
+    assert "exakt svensk target payload" in irnode_to_text(payload.payload_ir)
+    assert payload.payload_binding == binding
+    projected_bindings = model.payload_realization_bindings()
+    assert any(
+        projected.legal_target == binding.legal_target
+        and "sv_payload_inventory_exact_target" in projected.proof_refs
+        for projected in projected_bindings
+    )
+
+
 def test_payload_binding_rejects_two_distinct_swedish_source_units() -> None:
     """An exact candidate must not hide another admissible source unit."""
 
