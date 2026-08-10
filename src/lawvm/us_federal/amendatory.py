@@ -6864,7 +6864,13 @@ _INSERT_NODE_AFTER_RE = re.compile(
     # optional "(as so redesignated)" mark is the bare-non-parens form (PL 108-36
     # §508: "... (as so redesignated), the following:"); the paren-bounded form
     # above already covers it when the parens are present.
-    r"[\s,\u2014]+(?:\(as\s+so\s+redesignated\)\s+)?the\s+following",
+    # Some USLM publishers omit the words ``the following`` when the new
+    # structural payload is the next quotedContent child (``... paragraph (8)
+    # (as so redesignated)—“(9) ...”``).  The lookahead admits only that direct
+    # quote form; the lowerer still requires the payload's leading label before
+    # minting a node INSERT.
+    r"[\s,\u2014]+(?:\(as\s+so\s+redesignated\)\s+)?"
+    r"(?:the\s+following|(?=[\"“]))",
     re.IGNORECASE,
 )
 # ``inserting after the heading the following new subsection`` is a section-body
@@ -12303,7 +12309,14 @@ def _lower_instruction(
                     extra_provenance_tags=_selector_provenance(),
                 )
                 witness_rule_id = rule_id
-        elif node_anchor is not None and payload_node is not None:
+        elif (
+            node_anchor is not None
+            and payload_node is not None
+            and (
+                node_anchor.group("kind").lower() == "section"
+                or _leading_payload_label(payload_node.text or "") is not None
+            )
+        ):
             # "inserting [after|before] section/paragraph/subsection (N) the
             # following: <block>" — splice the quoted block as a NEW node positioned
             # relative to the named anchor unit. Both drafting directions are
@@ -12380,6 +12393,16 @@ def _lower_instruction(
                         target=LegalAddress(path=(("title", insert_title), ("section", new_section_number))),
                     )
             witness_rule_id = rule_id
+        elif node_anchor is not None and payload_node is not None:
+            # A child-level node anchor must carry a typed leading label in the
+            # quoted payload.  Without that identity witness, the direct-quote
+            # ``... paragraph (8)—“text”`` shape cannot prove a new sibling and
+            # remains a visible missing-operands residual.
+            finding = _finding(
+                INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                "structural insert payload omitted its typed leading label; held "
+                "out rather than inventing a sibling identity",
+            )
         elif _sentence_anchor_insert_match(raw_text) is not None:
             finding = _finding(
                 SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,

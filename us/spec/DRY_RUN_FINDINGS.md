@@ -1226,6 +1226,23 @@ payload remains residual rather than widening the target. Synthetic positive /
 mismatch-negative and archive-backed PL 114-329 witnesses pin the mutation
 boundary and preserve strict rejection for unproved shapes.
 
+## F67 — direct-quote structural inserts retain the sibling label — RESOLVED
+
+PL 114-94 §1411(a)(4) says `inserting after paragraph (8) (as so
+redesignated)—“(9) Equal access ...”`; this USLM lane omits the usual `the
+following` connector even though the payload is a typed quotedContent paragraph.
+The node-insert recognizer therefore missed the anchor and the instruction
+fell into `us_amendatory_insert_after_missing_operands`.
+
+The structural anchor grammar now admits the bounded direct-quote spelling. The
+node-insert branch still requires the payload's typed leading label for
+child-level anchors, then emits an anchored `INSERT` with paragraph (8) as the
+predecessor and paragraph (9) as the created target. A direct quote without a
+leading structural label remains a typed missing-operands residual; section
+catchline inserts retain their existing catchline proof. Synthetic
+positive/negative and archive-backed PL 114-94 witnesses pin the placement and
+mutation boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

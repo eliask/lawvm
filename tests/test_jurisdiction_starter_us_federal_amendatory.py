@@ -3038,6 +3038,60 @@ def test_insert_node_after_a_paragraph_lowers_to_an_anchored_insert():
     assert op.payload.text.startswith("(11) ")
 
 
+def test_insert_node_after_paragraph_direct_quote_payload_lowers():
+    # Some USLM records omit ``the following`` when the structural payload is
+    # the next quotedContent child: ``after paragraph (8) (as so redesignated)—
+    # “(9) ...”``.  The typed payload's leading label supplies the new sibling
+    # identity; the em-dash surface form alone is not authority.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content><ref href=\"/us/usc/t11/s101\">Section 101 of title 11, United "
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="insert">inserting</amendingAction> after paragraph '
+        '(8) (as so redesignated)—<quotedContent><paragraph><num value="9">“(9) </num>'
+        '<content>New sibling.”</content></paragraph></quotedContent>.</content></section>'
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body)))
+    assert instr.witness_rule_id == RULE_INSERT_NODE_AFTER
+    assert instr.finding is None
+    op = instr.operation
+    assert op is not None
+    assert op.action is StructuralAction.INSERT
+    assert op.anchor == LegalAddress(
+        path=(
+            ("title", "11"),
+            ("section", "101"),
+            ("paragraph", "8"),
+        )
+    )
+    assert op.target == LegalAddress(
+        path=(
+            ("title", "11"),
+            ("section", "101"),
+            ("paragraph", "9"),
+        )
+    )
+    assert op.payload is not None
+    assert op.payload.text.startswith("(9) New sibling.")
+
+
+def test_insert_node_after_direct_quote_without_label_stays_residual():
+    # NEGATIVE: the same direct-quote placement without a typed leading label
+    # cannot prove a new paragraph identity and must not become an unlabeled
+    # sibling insert.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content><ref href=\"/us/usc/t11/s101\">Section 101 of title 11, United "
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="insert">inserting</amendingAction> after paragraph '
+        '(8)—<quotedContent>New sibling without a label.</quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
 def test_adding_after_a_subsection_lowers_to_an_anchored_insert():
     # PL 117-103 §1202(c)(1)(C) uses the source verb ``adding`` rather than
     # ``inserting``: ``adding after subsection (b) the following``.  The typed
@@ -10934,6 +10988,58 @@ def test_real_pl116_92_section3012_titled_anchor_lowers_to_insert():
     )
     assert instr.operation.payload is not None
     assert "Chief Housing Officer" in instr.operation.payload.text
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_94_s1411_direct_quote_node_insert_lowers():
+    # Canonical witness: PL 114-94 §1411(a)(4) omits ``the following`` after
+    # ``paragraph (8) (as so redesignated)—`` and carries the new paragraph (9)
+    # as one typed quotedContent child.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-94",
+        enacted="2015-11-25",
+        proof_title="23",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s1411/a/4")
+    )
+    assert instr.action == "insert_after"
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.witness_rule_id == RULE_INSERT_NODE_AFTER
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.anchor == LegalAddress(
+        path=(
+            ("title", "23"),
+            ("section", "129"),
+            ("subsection", "a"),
+            ("paragraph", "8"),
+        )
+    )
+    assert instr.operation.target == LegalAddress(
+        path=(
+            ("title", "23"),
+            ("section", "129"),
+            ("subsection", "a"),
+            ("paragraph", "9"),
+        )
+    )
+    assert instr.operation.payload is not None
+    assert instr.operation.payload.text.startswith("(9) Equal access")
 
 
 @pytest.mark.skipif(
