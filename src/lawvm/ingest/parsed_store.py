@@ -34,6 +34,7 @@ assurance-tier histogram, source provenance).
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, Optional
@@ -67,6 +68,8 @@ ADJUDICATED_COMPOSE_VERSION = "compose.v1"
 # addressed blob under a NEW path (coexists, exactly like an IR record). Kept in
 # sync with ``page_elements.RASTERIZE_DPI``.
 RASTERIZE_DPI = 200
+
+PARSED_RECORD_JSON_SHAPE_RULE_ID = "ingest.parsed_record_json.shape"
 
 
 def parsed_image_locator(source_digest: str, pipeline_id: str, version: str, blob_name: str) -> str:
@@ -162,6 +165,59 @@ def _serialize_parsed_record(ir_dict: Dict[str, Any], manifest: Dict[str, Any]) 
     """Serialize {ir, manifest} to deterministic JSON bytes (sorted keys)."""
     payload = {"ir": ir_dict, "manifest": manifest}
     return json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+
+
+def _deserialize_parsed_record(data: bytes, *, locator: str = "") -> Dict[str, Any]:
+    """Decode one persisted parsed record without coercing or dropping fields."""
+
+    try:
+        decoded = json.loads(data.decode("utf-8"))
+    except UnicodeDecodeError as exc:
+        raise ValueError(
+            f"parsed record {locator!r} is not UTF-8; "
+            f"rule_id={PARSED_RECORD_JSON_SHAPE_RULE_ID}"
+        ) from exc
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"parsed record {locator!r} contains invalid JSON; "
+            f"rule_id={PARSED_RECORD_JSON_SHAPE_RULE_ID}"
+        ) from exc
+    if not isinstance(decoded, Mapping):
+        raise TypeError(
+            f"parsed record {locator!r} root must be a JSON object; "
+            f"got {type(decoded).__name__}; "
+            f"rule_id={PARSED_RECORD_JSON_SHAPE_RULE_ID}"
+        )
+    expected_fields = {"ir", "manifest"}
+    unknown_fields = set(decoded) - expected_fields
+    if unknown_fields:
+        raise ValueError(
+            f"parsed record {locator!r} has unknown fields "
+            f"{sorted(unknown_fields)!r}; "
+            f"rule_id={PARSED_RECORD_JSON_SHAPE_RULE_ID}"
+        )
+    missing_fields = expected_fields - set(decoded)
+    if missing_fields:
+        raise ValueError(
+            f"parsed record {locator!r} is missing fields "
+            f"{sorted(missing_fields)!r}; "
+            f"rule_id={PARSED_RECORD_JSON_SHAPE_RULE_ID}"
+        )
+    ir = decoded["ir"]
+    manifest = decoded["manifest"]
+    if not isinstance(ir, Mapping):
+        raise TypeError(
+            f"parsed record {locator!r} field 'ir' must be a JSON object; "
+            f"got {type(ir).__name__}; "
+            f"rule_id={PARSED_RECORD_JSON_SHAPE_RULE_ID}"
+        )
+    if not isinstance(manifest, Mapping):
+        raise TypeError(
+            f"parsed record {locator!r} field 'manifest' must be a JSON object; "
+            f"got {type(manifest).__name__}; "
+            f"rule_id={PARSED_RECORD_JSON_SHAPE_RULE_ID}"
+        )
+    return {"ir": dict(ir), "manifest": dict(manifest)}
 
 
 def _spanref_to_jsonable(ref: "SpanRef") -> Dict[str, Any]:
@@ -883,7 +939,7 @@ class ParsedIrStore:
         data = self._fa.read(span.digest)
         if data is None:
             return None
-        return json.loads(data.decode("utf-8"))
+        return _deserialize_parsed_record(data, locator=locator)
 
     def put(self, locator: str, record: ParsedRecord) -> str:
         data = _serialize_parsed_record(record.ir, record.manifest)

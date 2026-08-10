@@ -7,7 +7,11 @@ summary, and the miss→hit cache logic with a fake store + monkeypatched parser
 """
 from __future__ import annotations
 
+import json
 from datetime import datetime
+from types import SimpleNamespace
+
+import pytest
 
 from lawvm.core.source_document import (
     AssuranceTier,
@@ -16,6 +20,10 @@ from lawvm.core.source_document import (
     SourceDocumentNodeKind,
 )
 from lawvm.core.source_document.extraction import SourceManifestation
+from lawvm.ingest.parsed_store import (
+    PARSED_RECORD_JSON_SHAPE_RULE_ID,
+    _deserialize_parsed_record,
+)
 from lawvm.finland.source_document import parsed_store as ps
 from lawvm.finland.source_document.parsed_store import (
     ParseBackendUnavailable,
@@ -63,6 +71,52 @@ def test_serialize_roundtrip_is_deterministic() -> None:
     import json
 
     assert json.loads(b1)["ir"]["kind"] == "hcontainer"
+
+
+@pytest.mark.parametrize(
+    ("payload", "error_type"),
+    [
+        ([], TypeError),
+        ({}, ValueError),
+        ({"ir": [], "manifest": {}}, TypeError),
+        ({"ir": {}, "manifest": []}, TypeError),
+        ({"ir": {}, "manifest": {}, "extra": True}, ValueError),
+    ],
+)
+def test_parsed_record_decoder_rejects_malformed_shapes(payload: object, error_type: type[Exception]) -> None:
+    with pytest.raises(error_type, match=PARSED_RECORD_JSON_SHAPE_RULE_ID):
+        _deserialize_parsed_record(json.dumps(payload).encode("utf-8"), locator="parsed/test")
+
+
+def test_parsed_record_decoder_rejects_invalid_json() -> None:
+    with pytest.raises(ValueError, match=PARSED_RECORD_JSON_SHAPE_RULE_ID):
+        _deserialize_parsed_record(b"{not-json", locator="parsed/test")
+
+
+def test_parsed_record_decoder_accepts_canonical_payload() -> None:
+    payload = {"ir": {"kind": "hcontainer"}, "manifest": {"pipeline_id": "test"}}
+
+    assert _deserialize_parsed_record(
+        json.dumps(payload).encode("utf-8"), locator="parsed/test"
+    ) == payload
+
+
+def test_parsed_record_store_get_uses_typed_decoder() -> None:
+    class _Archive:
+        def __init__(self, payload: bytes) -> None:
+            self.payload = payload
+
+        def resolve(self, _locator: str) -> SimpleNamespace:
+            return SimpleNamespace(digest="digest")
+
+        def read(self, _digest: str) -> bytes:
+            return self.payload
+
+    store = object.__new__(ps.ParsedIrStore)
+    store._fa = _Archive(b"[]")
+
+    with pytest.raises(TypeError, match=PARSED_RECORD_JSON_SHAPE_RULE_ID):
+        store.get("parsed/test")
 
 
 def test_assurance_summary_histograms_tiers() -> None:
