@@ -6679,7 +6679,15 @@ _INSERT_REDESIGNATE_PARENT_RE = compile_classifier_regex(
 # 5 digits); U.S.C. cite is bounded to 80 chars; to-section list bounded to 600
 # chars so the regex cannot run away on a malformed tail.
 _SECTION_LABEL_NUM = r"\d{1,5}[A-Za-z]?"
-_USC_CITE = r"\([^)]{0,5}?\d{1,5}\s*U\.S\.C\.\s*[0-9A-Za-z\u2013\-]{1,30}\)"
+# A source list may carry one shared citation after the final bare label, e.g.
+# ``sections 432 and 433 (42 U.S.C. 11387, 11388)``. Keep the citation token
+# bounded and require a complete comma-separated number list; a dangling comma
+# or arbitrary parenthetical remains outside the section parser's proof.
+_USC_CITE = (
+    r"\([^)]{0,5}?\d{1,5}\s*U\.S\.C\.\s*"
+    r"[0-9A-Za-z\u2013\-]{1,30}"
+    r"(?:\s*,\s*[0-9A-Za-z\u2013\-]{1,30})*\)"
+)
 _REDESIGNATE_SECTION_RENUMBER_RE = re.compile(
     rf"redesignating\s+sections?\s+"
     rf"(?P<from_list>{_SECTION_LABEL_NUM}(?:\s+{_USC_CITE})?"

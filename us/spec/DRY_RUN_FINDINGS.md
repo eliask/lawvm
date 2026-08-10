@@ -1136,6 +1136,20 @@ residual. The existing section-level `RENUMBER` waist then emits
 `title:31/section:9703 → title:31/section:9705`. Synthetic positive/negative
 and archive-backed PL 114-22 witnesses pin the scope and mutation boundary.
 
+## F61 — shared U.S.C. citations stay outside section operands — RESOLVED
+
+PL 114-201 §401(a)(1) says `redesignating sections 432 and 433 (42 U.S.C.
+11387, 11388) as sections 433 and 434, respectively`. The existing section
+renumber parser handled one citation per source label, but not one bounded
+comma-separated U.S.C. citation shared by the source list.
+
+The citation grammar now admits a complete, bounded comma-separated number list
+after the final source section label and removes it as provenance before the
+typed bare-label parser zips the source and destination lists. A dangling comma
+or arbitrary parenthetical remains residual. Synthetic positive/malformed and
+archive-backed PL 114-201 witnesses pin the two source-order `RENUMBER`s and
+their title-42 scope.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

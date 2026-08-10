@@ -14330,6 +14330,74 @@ def test_section_level_redesignate_renumber_multi_pair():
         assert op.witness_rule_id == RULE_REDESIGNATE_SECTION
 
 
+def test_section_level_redesignate_shared_usc_citation_lowers_in_source_order():
+    # PL 114-201 §401(a)(1) carries one citation for both source sections:
+    # ``sections 432 and 433 (42 U.S.C. 11387, 11388)``.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s11387">42 U.S.C. 11387</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'sections 432 and 433 (42 U.S.C. 11387, 11388) as sections 433 and 434, '
+        'respectively; and</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    renumbers: list[tuple[str, str]] = []
+    for op in ops:
+        assert op.destination is not None
+        renumbers.append((str(op.target.leaf_label()), str(op.destination.leaf_label())))
+    assert renumbers == [("432", "433"), ("433", "434")]
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_SECTION for op in ops)
+
+
+def test_section_level_redesignate_malformed_shared_usc_citation_stays_residual():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s11387">42 U.S.C. 11387</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'sections 432 and 433 (42 U.S.C. 11387,) as sections 433 and 434, '
+        'respectively; and</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_201_shared_usc_citation_section_redesignate_lowers():
+    # Canonical witness: PL 114-201 §401(a)(1), 42 U.S.C. §§11387–11388.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 201)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="42")
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s401/a/1")
+    )
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    renumbers: list[tuple[str, str]] = []
+    for op in ops:
+        assert op.destination is not None
+        renumbers.append((str(op.target.leaf_label()), str(op.destination.leaf_label())))
+    assert renumbers == [("432", "433"), ("433", "434")]
+
+
 def test_chapter_level_redesignate_renumber_lowers_single_pair():
     # 'redesignating chapter 107 as chapter 106A' — chapter-level renumber with
     # bare numeral labels. Source witness: PL 108-375 §1074.
