@@ -254,6 +254,93 @@ def is_zombie(node: "IRNode", pit_date: Optional[str] = None) -> bool:
     return False
 
 
+IR_RESTRICTION_DATE_SHAPE_RULE_ID = "core.ir.restriction_date.shape"
+
+
+def _restriction_date(node: "IRNode", field_name: str) -> str:
+    """Read one optional sortable restriction date without coercion."""
+    value = node.attrs.get(field_name)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise TypeError(
+            f"IRNode {field_name} must be a string when present; "
+            f"got {type(value).__name__}; rule_id={IR_RESTRICTION_DATE_SHAPE_RULE_ID}"
+        )
+    return value
+
+
+def materialize_irnode_as_of(node: "IRNode", as_of: str) -> Optional["IRNode"]:
+    """Materialize an IR subtree using its neutral restriction-date attrs.
+
+    This is the shared, value-preserving primitive for current-text surfaces
+    that carry version validity directly on immutable ``IRNode`` attrs.  It is
+    deliberately separate from timeline ``materialize_pit``: callers using
+    canonical operations must use the timeline waist; this helper only filters
+    an already-built node surface and never invents a version or operation.
+    ``BODY`` is the root container and remains present even when malformed
+    source metadata puts a restriction on it, matching the root invariant.
+    """
+    from lawvm.core.ir import IRNode
+
+    if not isinstance(as_of, str):
+        raise TypeError(
+            "IR restriction materialization as_of must be a string; "
+            f"got {type(as_of).__name__}; rule_id={IR_RESTRICTION_DATE_SHAPE_RULE_ID}"
+        )
+    if not isinstance(node, IRNode):
+        raise TypeError(
+            "IR restriction materialization node must be an IRNode; "
+            f"got {type(node).__name__}; rule_id={IR_RESTRICTION_DATE_SHAPE_RULE_ID}"
+        )
+
+    start = _restriction_date(node, "RestrictStartDate")
+    end = _restriction_date(node, "RestrictEndDate")
+    if node.kind is not IRNodeKind.BODY:
+        if start and as_of < start:
+            return None
+        if end and as_of >= end:
+            return None
+    children = tuple(
+        materialized_child
+        for child in node.children
+        if (materialized_child := materialize_irnode_as_of(child, as_of)) is not None
+    )
+    return IRNode(
+        kind=node.kind,
+        label=node.label,
+        text=node.text,
+        attrs=dict(node.attrs),
+        children=children,
+    )
+
+
+def materialize_ir_statute_as_of(statute: "IRStatute", as_of: str) -> "IRStatute":
+    """Materialize an IR statute whose nodes carry restriction-date attrs."""
+    from lawvm.core.ir import IRNode, IRStatute
+
+    if not isinstance(statute, IRStatute):
+        raise TypeError(
+            "IR restriction materialization statute must be an IRStatute; "
+            f"got {type(statute).__name__}; rule_id={IR_RESTRICTION_DATE_SHAPE_RULE_ID}"
+        )
+    body = materialize_irnode_as_of(statute.body, as_of) or IRNode(kind=IRNodeKind.BODY)
+    supplements = tuple(
+        materialized
+        for supplement in statute.supplements
+        if (materialized := materialize_irnode_as_of(supplement, as_of)) is not None
+    )
+    metadata = dict(statute.metadata)
+    metadata["materialized_as_of"] = as_of
+    return IRStatute(
+        statute_id=statute.statute_id,
+        title=statute.title,
+        body=body,
+        supplements=supplements,
+        metadata=metadata,
+    )
+
+
 def irnode_to_text(node: "IRNode") -> str:
     """Recursively collect all text content from an IRNode tree."""
     parts: list[str] = []
