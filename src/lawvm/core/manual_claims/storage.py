@@ -46,6 +46,9 @@ from lawvm.core.manual_claims.primitive import (
 )
 
 
+MANUAL_CLAIM_STRING_SEQUENCE_RULE_ID = "manual_claims.string_sequence"
+
+
 # ---------------------------------------------------------------------------
 # Serialization helpers
 # ---------------------------------------------------------------------------
@@ -155,6 +158,34 @@ def _parse_pair_sequence(v: object) -> list[tuple[str, object]]:
     return out
 
 
+def _parse_optional_string_tuple(d: Dict, field_name: str) -> Tuple[str, ...]:
+    """Parse an optional JSON list of string identifiers without scalar coercion.
+
+    Claim lineage and profile fields are serialized as JSON arrays.  Calling
+    ``tuple(value)`` on a malformed scalar string would silently turn one
+    identifier into a tuple of characters, so the JSON shape is checked before
+    any tuple or enum conversion.
+    """
+    if field_name not in d:
+        return ()
+    value = d[field_name]
+    if not isinstance(value, list):
+        raise TypeError(
+            f"ManualCompilationClaim field {field_name!r} must be a JSON list; "
+            f"got {type(value).__name__}; rule_id={MANUAL_CLAIM_STRING_SEQUENCE_RULE_ID}"
+        )
+    out: list[str] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, str):
+            raise TypeError(
+                f"ManualCompilationClaim field {field_name!r} entries must be strings; "
+                f"index={index}; got {type(item).__name__}; "
+                f"rule_id={MANUAL_CLAIM_STRING_SEQUENCE_RULE_ID}"
+            )
+        out.append(item)
+    return tuple(out)
+
+
 def _dict_to_claim(d: Dict) -> ManualCompilationClaim:
     valid_at_raw = d["valid_at"]
     # valid_at is [start, end_or_null]
@@ -178,10 +209,13 @@ def _dict_to_claim(d: Dict) -> ManualCompilationClaim:
         cited_source_hash=d["cited_source_hash"],
         dependency_fingerprint=_parse_str_pairs(d["dependency_fingerprint"]),
         valid_at=valid_at,
-        supersedes=tuple(d.get("supersedes", [])),
+        supersedes=_parse_optional_string_tuple(d, "supersedes"),
         supersession_delta_reason=d.get("supersession_delta_reason"),
-        disputes=tuple(d.get("disputes", [])),
-        requested_profiles=tuple(ProfileTag(p) for p in d.get("requested_profiles", [])),
+        disputes=_parse_optional_string_tuple(d, "disputes"),
+        requested_profiles=tuple(
+            ProfileTag(profile)
+            for profile in _parse_optional_string_tuple(d, "requested_profiles")
+        ),
         rationale=d["rationale"],
     )
 

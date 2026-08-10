@@ -142,6 +142,31 @@ def _required_assertion_list(
     return value
 
 
+def _optional_assertion_string_tuple(
+    payload: dict[str, Any],
+    field_name: str,
+) -> tuple[str, ...]:
+    """Load an optional assertion lineage field without coercing scalars.
+
+    ``supersedes`` and ``disputes`` predate the required-field helpers and are
+    optional for backwards-compatible payloads.  When present, however, they
+    still carry a JSON list of string identifiers.  In particular, converting
+    a malformed scalar string with ``tuple(value)`` would silently turn one
+    identifier into a tuple of characters and corrupt the provenance graph.
+    """
+    if field_name not in payload:
+        return ()
+    values = _required_assertion_list(payload, field_name)
+    for index, value in enumerate(values):
+        if not isinstance(value, str):
+            raise TypeError(
+                f"ProvenanceAssertion field {field_name!r} entries must be strings; "
+                f"index={index}; got {type(value).__name__}; "
+                f"rule_id={PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID}"
+            )
+    return tuple(values)
+
+
 def _required_attestation_mapping(
     payload: dict[str, Any],
     field_name: str,
@@ -216,8 +241,8 @@ def _deserialize_assertion(d: dict[str, Any]) -> ProvenanceAssertion:
         source_refs=source_refs,
         dependency_refs=dependency_refs,
         valid_at=valid_at,
-        supersedes=tuple(d.get("supersedes", [])),
-        disputes=tuple(d.get("disputes", [])),
+        supersedes=_optional_assertion_string_tuple(d, "supersedes"),
+        disputes=_optional_assertion_string_tuple(d, "disputes"),
         rationale=d.get("rationale", ""),
     )
 
