@@ -1,5 +1,7 @@
 from typing import cast
 
+import pytest
+
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
 from lawvm.core.provenance import OperationSource
@@ -398,6 +400,123 @@ def test_fi_sv_effect_terminal_account_requires_proved_payload_binding_when_pres
     assert rows[0].payload_binding_status is not None
     assert rows[0].payload_binding_status.value == "AMBIGUOUS"
     assert rows[0].payload_binding_ref == "binding-1"
+
+
+def test_fi_sv_effect_terminal_account_prefers_exact_binding_over_ancestor() -> None:
+    """A chapter binding must not shadow its exact section realization."""
+
+    operation = LegalOperation(
+        op_id="replace-7-1",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("chapter", "7"), ("section", "1"))),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1"),
+        source=OperationSource(statute_id="2020/3"),
+    )
+    ancestor = Finding(
+        kind="SOURCE.EXPRESSION_PAYLOAD_BINDING",
+        role=OBSERVATION_ROLE,
+        stage="process_muutoslaki",
+        source_statute="2020/3",
+        blocking=False,
+        detail={
+            "legal_target_path": (("chapter", "7"),),
+            "binding_status": "AMBIGUOUS",
+            "relation": "AMBIGUOUS",
+            "payload_source_address_path": (("chapter", "7"),),
+            "binding_ref": "chapter-binding",
+        },
+    )
+    exact = Finding(
+        kind="SOURCE.EXPRESSION_PAYLOAD_BINDING",
+        role=OBSERVATION_ROLE,
+        stage="process_muutoslaki",
+        source_statute="2020/3",
+        blocking=False,
+        detail={
+            "legal_target_path": (("chapter", "7"), ("section", "1")),
+            "binding_status": "PROVED",
+            "relation": "IDENTICAL_ADDRESS",
+            "payload_source_address_path": (("chapter", "7"), ("section", "1")),
+            "binding_ref": "section-binding",
+        },
+    )
+
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(operation,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "2020/3",
+                "detail": {
+                    "op_id": "replace-7-1",
+                    "action_type": "replace",
+                    "target_unit_kind": "section",
+                    "target_norm": "1",
+                    "target_section": "1",
+                    "target_chapter": "7",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(ancestor, exact),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+    assert rows[0].payload_binding_ref == "section-binding"
+
+
+def test_sv_replay_terminal_account_prefers_exact_section_binding() -> None:
+    """Real FI/SV replay witness for the ancestor-shadowing regression."""
+
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.expression_lane import (
+        ExpressionLaneSourceMissing,
+        FinlandExpressionLane,
+    )
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True), cache_only=True
+    )
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        lane.source_pair(store, "2017/411")
+    except ExpressionLaneSourceMissing:
+        pytest.skip("the local archive lacks the 2017/411 FI/SV expression pair")
+
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2010/76",
+            mode="legal_pit",
+            corpus=store,
+            quiet=True,
+            build_full_products=True,
+            expression_lane=lane,
+        )
+    )
+    rows = {
+        row.op_id: row
+        for row in replay.products.fi_sv_effect_terminal_account
+        if row.source_statute == "2017/411"
+    }
+
+    for op_id in ("op_14", "op_15", "op_17"):
+        row = rows[op_id]
+        assert row.status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+        assert row.payload_binding_status is not None
+        assert row.payload_binding_status.value == "PROVED"
+        assert row.payload_binding_relation is not None
+        assert row.payload_binding_relation.value == "IDENTICAL_ADDRESS"
 
 
 def test_fi_sv_effect_terminal_account_rejects_source_shaped_chapter() -> None:

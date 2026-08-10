@@ -225,7 +225,7 @@ def _payload_binding_evidence(
 
     if target_address is None:
         return None
-    candidates: list[_PayloadBindingEvidence] = []
+    candidates: list[tuple[LegalAddress, _PayloadBindingEvidence]] = []
     for finding in findings:
         if (
             finding.kind != "SOURCE.EXPRESSION_PAYLOAD_BINDING"
@@ -256,16 +256,39 @@ def _payload_binding_evidence(
             continue
         source_address = _detail_address(detail.get("payload_source_address_path"))
         candidates.append(
-            _PayloadBindingEvidence(
-                status=status,
-                relation=relation,
-                source_address=source_address,
-                binding_ref=str(detail.get("binding_ref") or "").strip(),
+            (
+                legal_target,
+                _PayloadBindingEvidence(
+                    status=status,
+                    relation=relation,
+                    source_address=source_address,
+                    binding_ref=str(detail.get("binding_ref") or "").strip(),
+                ),
             )
         )
-    if len(candidates) == 1:
-        return candidates[0]
-    if len(candidates) > 1:
+
+    # A container binding is valid evidence for a container-only projection
+    # (notably a heading operation), but it must not shadow a more specific
+    # binding owned by the exact operation target.  The previous prefix-only
+    # join made a section operation ambiguous whenever its source model also
+    # emitted the containing chapter binding.  This is an evidence-plane join,
+    # not a target resolver: exact subject wins; an ancestor/descendant prefix
+    # is considered only when no exact subject exists, and multiplicity stays
+    # visible as ambiguity.
+    exact = [evidence for address, evidence in candidates if address == target_address]
+    if len(exact) == 1:
+        return exact[0]
+    if len(exact) > 1:
+        return _PayloadBindingEvidence(
+            status=PayloadRealizationBindingStatus.AMBIGUOUS,
+            relation=PayloadRealizationRelation.AMBIGUOUS,
+            source_address=None,
+            binding_ref="",
+        )
+    prefix = [evidence for _address, evidence in candidates]
+    if len(prefix) == 1:
+        return prefix[0]
+    if len(prefix) > 1:
         return _PayloadBindingEvidence(
             status=PayloadRealizationBindingStatus.AMBIGUOUS,
             relation=PayloadRealizationRelation.AMBIGUOUS,
