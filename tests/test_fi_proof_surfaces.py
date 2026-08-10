@@ -152,6 +152,21 @@ def test_proof_surface_projection_rejects_untyped_report_claim_flags() -> None:
         )
 
 
+def test_proof_surface_projection_rejects_untyped_report_summary_keys() -> None:
+    with pytest.raises(TypeError, match=r"proof_surfaces\.summary_mapping"):
+        proof_surface_from_evidence_report(
+            cast(
+                Any,
+                {
+                    "jurisdiction": "fi",
+                    "report_kind": "test_report",
+                    "summary": {1: "malformed witness"},
+                    "rows": [],
+                },
+            )
+        )
+
+
 def test_proof_surface_projection_rejects_untyped_reference_values() -> None:
     with pytest.raises(TypeError, match="ProofSurface.witness_refs must contain strings"):
         proof_surface_from_evidence_report(

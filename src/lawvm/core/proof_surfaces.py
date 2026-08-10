@@ -15,7 +15,14 @@ from typing import Any, Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.projection_rows import require_mapping_rows
+from lawvm.core.projection_rows import (
+    require_mapping_rows,
+    require_string_key_mapping,
+)
+
+
+PROOF_SURFACE_ROW_DETAIL_RULE_ID = "proof_surfaces.row_detail_mapping"
+PROOF_SURFACE_SUMMARY_RULE_ID = "proof_surfaces.summary_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,9 +62,13 @@ class ProofSurfaceRow:
             "frontier_ref",
             _optional_string("frontier_ref", self.frontier_ref, owner="ProofSurfaceRow"),
         )
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("ProofSurfaceRow.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="ProofSurfaceRow",
+            field_name="detail",
+            rule_id=PROOF_SURFACE_ROW_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -129,8 +140,12 @@ class ProofSurface:
         if not isinstance(self.claim_flags, Mapping):
             raise ValueError("ProofSurface.claim_flags must be a mapping")
         object.__setattr__(self, "claim_flags", freeze_mapping(_claim_flags(self.claim_flags, strict=True)))
-        if not isinstance(self.summary, Mapping):
-            raise ValueError("ProofSurface.summary must be a mapping")
+        summary = require_string_key_mapping(
+            self.summary,
+            owner="ProofSurface",
+            field_name="summary",
+            rule_id=PROOF_SURFACE_SUMMARY_RULE_ID,
+        )
         if not isinstance(self.rows, tuple):
             raise TypeError("ProofSurface.rows must be a tuple")
         rows = self.rows
@@ -140,7 +155,7 @@ class ProofSurface:
         if duplicate_row_ids:
             duplicates = ", ".join(duplicate_row_ids)
             raise ValueError(f"ProofSurface.rows must have unique row_id values: {duplicates}")
-        object.__setattr__(self, "summary", freeze_mapping(self.summary))
+        object.__setattr__(self, "summary", freeze_mapping(summary))
         object.__setattr__(self, "rows", rows)
 
     def to_dict(self) -> dict[str, Any]:
