@@ -8442,7 +8442,9 @@ def _ee_apply_op(
     elif action == "insert":
         if payload is not None:
             kind, label = path[-1]
-            kind = cast(IRNodeKind, kind)
+            # ``tree_ops.Path`` carries string address components. Keep this
+            # dispatch value as a string; a typing cast cannot turn it into an
+            # enum at runtime and would hide a representation-boundary bug.
             # For whole-chapter inserts, parse the full chapter content into a
             # chapter IRNode with structured section children.
             if kind == "part":
