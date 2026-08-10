@@ -30,6 +30,7 @@ EVIDENCE_SUMMARY_DETAIL_RULE_ID = "evidence_contracts.summary_detail_mapping"
 CORPUS_OPERATION_EVIDENCE_DETAIL_RULE_ID = "evidence_contracts.operation_detail_mapping"
 CORPUS_FINDING_EVIDENCE_EVIDENCE_RULE_ID = "evidence_contracts.finding_evidence_mapping"
 CORPUS_EVIDENCE_STRING_SEQUENCE_RULE_ID = "evidence_contracts.string_sequence"
+CORPUS_EVIDENCE_REQUIRED_STRING_RULE_ID = "evidence_contracts.required_string"
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,13 +325,19 @@ def evidence_row_kind(row: Mapping[str, Any]) -> str:
 
 def _require_non_empty_string(row: Mapping[str, Any], key: str, issues: list[str]) -> None:
     value = row.get(key)
-    if not isinstance(value, str) or not value:
+    if not isinstance(value, str) or not value.strip():
+        # Keep the long-standing human-readable issue stable for projection
+        # consumers while emitting a separate named rule witness for strict
+        # accounting and machine routing.
         issues.append(f"{key} is required")
+        issues.append(f"{key} violates rule_id={CORPUS_EVIDENCE_REQUIRED_STRING_RULE_ID}")
 
 
 def _require_dataclass_string(value: str, name: str) -> None:
-    if not isinstance(value, str) or not value:
-        raise ValueError(f"{name} must be non-empty")
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(
+            f"{name} must be non-empty; rule_id={CORPUS_EVIDENCE_REQUIRED_STRING_RULE_ID}"
+        )
 
 
 def _raise_if_issues(issues: tuple[str, ...], *, subject: str) -> None:

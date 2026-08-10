@@ -24,6 +24,7 @@ DIAGNOSTIC_DETAIL_ENVELOPE_KEYS = frozenset(
         "message",
     }
 )
+DIAGNOSTIC_DETAIL_REQUIRED_STRING_RULE_ID = "diagnostic_records.required_string"
 
 
 def diagnostic_detail(
@@ -44,15 +45,15 @@ def diagnostic_detail(
     The envelope is a projection contract only. Source-pathology, replay, and
     compile adjudication classes remain phase-local owners of their semantics.
     """
-    if not rule_id:
-        raise ValueError("diagnostic_detail requires a non-empty rule_id")
-    if not phase:
-        raise ValueError("diagnostic_detail requires a non-empty phase")
+    rule_id_text = _require_builder_string(rule_id, "rule_id")
+    phase_text = _require_builder_string(phase, "phase")
+    if strict_disposition is not None:
+        _require_builder_string(strict_disposition, "strict_disposition")
     _reject_envelope_overrides("detail", detail or {})
     _reject_envelope_overrides("extra", extra)
     payload: dict[str, Any] = {
-        "rule_id": str(rule_id),
-        "phase": str(phase),
+        "rule_id": rule_id_text,
+        "phase": phase_text,
         "blocking": bool(blocking),
         "strict_disposition": strict_disposition or ("block" if blocking else "record"),
         "quirks_disposition": str(quirks_disposition or "record"),
@@ -113,5 +114,17 @@ def validate_blocking_disposition(row: Mapping[str, Any], *, subject: str) -> tu
 
 def _require_non_empty_string(row: Mapping[str, Any], key: str, issues: list[str]) -> None:
     value = row.get(key)
-    if not isinstance(value, str) or not value:
+    if not isinstance(value, str) or not value.strip():
+        # Preserve the established issue text while emitting a stable rule
+        # witness that callers can route and strict mode can recognize.
         issues.append(f"{key} is required")
+        issues.append(f"{key} violates rule_id={DIAGNOSTIC_DETAIL_REQUIRED_STRING_RULE_ID}")
+
+
+def _require_builder_string(value: object, field_name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(
+            f"diagnostic_detail {field_name} requires a non-blank string; "
+            f"rule_id={DIAGNOSTIC_DETAIL_REQUIRED_STRING_RULE_ID}"
+        )
+    return value
