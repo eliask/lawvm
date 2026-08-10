@@ -1091,6 +1091,18 @@ strict-rejectable finding. Ordinary connector punctuation remains on the
 unmodified range lane. Synthetic and archive-backed witnesses pin the mapping
 and residual accounting.
 
+## F58 — bare Public-Law lineage annotations stay typed — RESOLVED
+
+PL 114-10 §101(b)(2)(B)(ii)(I) says `redesignating paragraph (7) added by
+section 10327(a) of Public Law 111–148 as paragraph (8)`. Unlike the ordinary
+`as added by` parenthetical, this source form omits the comma before the lineage
+annotation. A bounded Public-Law citation recognizer now normalizes only that
+exact shape to the canonical `from as to` form, emits the typed `RENUMBER`, and
+records `us_amend_redesignate_bare_added_by_lineage` on the operation and
+strict-rejectable finding. An unrecognized citation remains the existing
+redesignation residual. Synthetic positive/negative and archive-backed PL
+114-10 witnesses pin the target and provenance.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

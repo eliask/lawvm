@@ -439,6 +439,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "a bounded punctuation-tolerance lane; each typed member emits a "
         "RENUMBER and the comma remains a strict-rejectable finding."
     ),
+    "us_amend_redesignate_bare_added_by_lineage": (
+        "A singular redesignation whose source label is followed by the exact "
+        "Public Law 'added by section ... as' lineage annotation is normalized "
+        "to the typed from/as/to form; the citation remains a provenance tag and "
+        "strict-rejectable finding, while an unrecognized citation shape stays "
+        "residual."
+    ),
     "us_amend_redesignate_pairs": (
         "A 'redesignating <A>, <B>, and <C> as <X>, <Y>, and <Z>, respectively' "
         "instruction maps in source order and emits one RENUMBER per pair, relabelling "
@@ -1722,6 +1729,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_redesignate_range": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range_through_typo": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range_comma_connector": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_bare_added_by_lineage": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_pairs": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_mixed_list": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_explicit_parent_context": US_CONFIDENCE_HEURISTIC,

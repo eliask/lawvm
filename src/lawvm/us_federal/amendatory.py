@@ -233,6 +233,10 @@ RULE_REDESIGNATE_RANGE_THOUGH = "us_amend_redesignate_range_through_typo"
 # as a strict-rejectable witness while keeping the typed range mapping intact.
 # Source witness: PL 114-328 §922(c)(2)(A).
 RULE_REDESIGNATE_RANGE_COMMA = "us_amend_redesignate_range_comma_connector"
+# A source lineage annotation may omit the comma before added by. The source
+# shape is: paragraph (7) added by section ... of Public Law ... as paragraph
+# (8). Keep this exact bounded normalization visible to the operation trace.
+RULE_REDESIGNATE_BARE_ADDED_BY = "us_amend_redesignate_bare_added_by_lineage"
 RULE_REDESIGNATE_PAIRS = "us_amend_redesignate_pairs"
 # ``redesignating paragraphs (3) through (5), (8), and (9) as paragraphs
 # (4) through (6), (11), and (12), respectively`` — a single source-order
@@ -6466,6 +6470,13 @@ _REDESIGNATE_BARE_LINEAGE_MODIFIER_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_bare_lineage_modifier",
 )
+_REDESIGNATE_BARE_ADDED_BY_RE = compile_classifier_regex(
+    r"\s+added\s+by\s+section\s+[0-9A-Za-z]{1,8}"
+    r"\([0-9A-Za-z]{1,8}\)\s+of\s+Public\s+Law\s+"
+    r"\d{1,3}[‐‑‒–—-]\d{1,4}\s+as\s+",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_bare_added_by_lineage",
+)
 _REDESIGNATE_DESIGNATION_CONTEXT_RE = compile_classifier_regex(
     r"(?:,\s+|\s+)as\s+designated\s+by\s+the\s+amendment\s+made\s+by\s+"
     r"subparagraph\s+\([0-9A-Za-z]+\),\s+",
@@ -8154,6 +8165,10 @@ def _strip_redesignate_modifiers(raw_text: str) -> str:
         " ",
         t,
     )
+    # A source-published variant omits the comma before the same provenance
+    # phrase. Replace only the bounded citation and retain the operative as
+    # connector; an unrecognized citation shape stays residual.
+    t = _REDESIGNATE_BARE_ADDED_BY_RE.sub(" as ", t)
     # "(as so amended)" / "(as so redesignated)" parentheticals naming the
     # prior-amendment state of the unit; not operands.
     t = re.sub(r"\s*\(as\s+so\s+(?:amended|redesignated)\)\s*", " ", t)
@@ -12664,6 +12679,9 @@ def _lower_instruction(
             compound_cut = False
         else:
             redesignate_text, compound_cut = _extract_redesignate_prefix(raw_text)
+        bare_added_by_used = (
+            _REDESIGNATE_BARE_ADDED_BY_RE.search(redesignate_text) is not None
+        )
         if nested_compound_pairs is not None:
             # The nested recognizer owns the complete compound; do not let a
             # later generic prefix recognizer reinterpret one half of it.
@@ -13297,6 +13315,8 @@ def _lower_instruction(
                 extra_prov.append(RULE_REDESIGNATE_EXPLICIT_PARENT_CONTEXT)
             if descriptor_used:
                 extra_prov.append(RULE_REDESIGNATE_OPERAND_DESCRIPTOR)
+            if bare_added_by_used:
+                extra_prov.append(RULE_REDESIGNATE_BARE_ADDED_BY)
             if ordinal_present:
                 extra_prov.append(RULE_REDESIGNATE_ORDINAL_DROPPED)
             if compound_cut:
@@ -13363,6 +13383,13 @@ def _lower_instruction(
                         "targets the labelled address. When duplicate labels exist "
                         "the live-tree pick is non-deterministic from prose alone "
                         "(§1.1).",
+                    )
+                elif bare_added_by_used:
+                    finding = _finding(
+                        RULE_REDESIGNATE_BARE_ADDED_BY,
+                        "source lineage used the bounded bare 'added by Public "
+                        "Law' annotation; the citation was normalized to expose "
+                        "the typed redesignation and remains strict-rejectable",
                     )
         elif ordinal_present or compound_cut or ordering_suffix_present:
             # A prefix was stripped but no recognizer matched — the strip did
