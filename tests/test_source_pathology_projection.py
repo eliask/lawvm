@@ -88,6 +88,17 @@ def test_source_pathology_mapping_boundary_rejects_untyped_fields() -> None:
             suggested_lane="source_pathology",
             blocks_execution=True,
         )
+    with pytest.raises(
+        TypeError,
+        match=r"source_pathology\.typed_detail_mapping",
+    ):
+        source_pathology_projection(
+            {**base, "detail": ["not", "a", "mapping"]},
+            jurisdiction="fi",
+            affected_phase="payload_elaboration",
+            suggested_lane="source_pathology",
+            blocks_execution=True,
+        )
 
 
 def test_source_pathology_report_rejects_malformed_row_collections() -> None:

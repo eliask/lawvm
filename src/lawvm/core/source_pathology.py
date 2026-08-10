@@ -19,6 +19,7 @@ _SOURCE_PATHOLOGY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "source_pathology_as_mutation_boundary_proof",
     "source_pathology_as_target_widening",
 )
+SOURCE_PATHOLOGY_DETAIL_RULE_ID = "source_pathology.typed_detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,6 +278,11 @@ def _pathology_row(pathology: SourcePathology | Mapping[str, Any]) -> dict[str, 
             "detail": _plain_jsonable(pathology.detail),
         }
     detail = pathology.get("detail", {})
+    if not isinstance(detail, Mapping):
+        raise TypeError(
+            "SourcePathology.detail must be a mapping; "
+            f"got {type(detail).__name__}; rule_id={SOURCE_PATHOLOGY_DETAIL_RULE_ID}"
+        )
     return {
         "code": require_mapping_string(
             pathology.get("code"), owner="SourcePathology", field_name="code", required=False
@@ -302,7 +308,7 @@ def _pathology_row(pathology: SourcePathology | Mapping[str, Any]) -> dict[str, 
             field_name="target_label",
             required=False,
         ),
-        "detail": _plain_jsonable(detail) if isinstance(detail, Mapping) else {},
+        "detail": _plain_jsonable(detail),
     }
 
 
