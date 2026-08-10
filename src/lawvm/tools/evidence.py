@@ -25,6 +25,7 @@ from lxml import etree
 from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
 from lawvm.core.compile_result import CompileFailure
 from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.section_evidence_context import validate_section_bisect_rows
 from lawvm.core.target_scope import TargetUnitKind
 from lawvm.finland.corrigendum_records import load_patch_records, load_source_records
 from lawvm.finland.proof_surfaces import finland_evidence_bundle_evidence_surface
@@ -3607,6 +3608,10 @@ def build_evidence_bundle(
         if should_include_bisect
         else []
     )
+    # Validate before any observation, strict-verdict, or claim path can read
+    # bisect booleans/scores.  This keeps malformed evidence from acquiring
+    # proof authority through Python truthiness or numeric coercion.
+    section_bisect = validate_section_bisect_rows(section_bisect)
     alternative_replay_matches: Dict[str, Dict[str, object]] = {}
     oracle_range_matches: Dict[str, Dict[str, object]] = {}
     cross_chapter_oracle_matches: Dict[str, Dict[str, object]] = {}

@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 from typing import Any, Dict
 
+import pytest
+
 from lawvm.core.section_evidence_context import SectionEvidenceContext
 from lawvm.tools.evidence_claims import _build_proof_claims
 from lawvm.tools.evidence_claim_algebra import (
@@ -81,6 +83,21 @@ def _section_result(
         "oracle_text": oracle_text,
         **extra,
     }
+
+
+def test_typed_statute_path_rejects_stringly_bisect_boolean() -> None:
+    """Malformed bisect evidence cannot select a statute proof bucket."""
+    kwargs = _base_kwargs(
+        section_results=[_section_result()],
+        section_bisect=[
+            {
+                "section": "section:1",
+                "preexisting_before_any_drop": "false",
+            }
+        ],
+    )
+    with pytest.raises(TypeError, match="preexisting_before_any_drop.*boolean"):
+        build_proof_claims_typed(**kwargs)
 
 
 def _assert_parity(kwargs: Dict[str, Any]) -> None:

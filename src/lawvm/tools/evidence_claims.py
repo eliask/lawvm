@@ -7,7 +7,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, cast
 
-from lawvm.core.section_evidence_context import _scoped_html_noncommensurable_reason
+from lawvm.core.section_evidence_context import (
+    _scoped_html_noncommensurable_reason,
+    validate_section_bisect_rows,
+)
 from lawvm.tools._evidence_helpers import (
     _build_support_lookup_maps,
     _has_negligible_blame_drop_on_preexisting_residue,
@@ -123,6 +126,7 @@ def _build_section_claims(
     section_invariant_violations: Optional[Dict[str, List[Dict[str, Any]]]] = None,
     apply_phase_shadow_paths: frozenset[str] | None = None,
 ) -> List[Dict]:
+    section_bisect = validate_section_bisect_rows(section_bisect)
     support_by_section = {
         str(item.get("section") or ""): item
         for item in (section_bisect or [])
@@ -889,6 +893,7 @@ def _build_proof_claims(
     cross_chapter_replay_matches: Optional[Dict[str, Dict[str, Any]]] = None,
     section_claims: Optional[List[Dict]] = None,
 ) -> List[Dict]:
+    section_bisect = validate_section_bisect_rows(section_bisect)
     claims: List[Dict] = []
     stale_sections: List[Dict] = []
     replay_bug_sections: List[Dict] = []
