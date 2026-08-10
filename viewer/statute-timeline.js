@@ -1045,6 +1045,12 @@ function timelineArrowShortcutAllowed(e) {
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return false;
   const target = e.target;
   if (!target || !target.closest) return true;
+  // The dossier is itself a keyboard navigation stop.  Keep arrows active
+  // even when focus is on its action/mode button; text-entry controls retain
+  // their native cursor movement.
+  if (mode === 'transition' && !target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) {
+    return true;
+  }
   // Axis ticks and legislative-transition markers are real keyboard controls. Keep
   // arrow navigation active while one of them has focus; ordinary buttons
   // retain their native behaviour.
