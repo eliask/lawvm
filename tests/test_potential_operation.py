@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -55,6 +56,29 @@ def test_potential_operation_rejects_untyped_sequences() -> None:
         _operation(required_proofs=cast(Any, (1,)))
     with pytest.raises(TypeError, match="forbidden_shortcuts.*tuple"):
         _operation(forbidden_shortcuts=cast(Any, ["as_replay_authorization"]))
+
+
+def test_potential_operation_rejects_malformed_nested_mappings() -> None:
+    operation = _operation()
+    valid = replace(operation, detail={"witness": "valid"})
+    assert valid.detail["witness"] == "valid"
+
+    with pytest.raises(TypeError, match=r"potential_operation\.typed_source_anchor_mapping"):
+        replace(operation, source_anchor=cast(Any, {1: "malformed witness"}))
+    with pytest.raises(TypeError, match=r"potential_operation\.typed_detail_mapping"):
+        replace(operation, detail=cast(Any, {1: "malformed witness"}))
+
+    base = operation.to_dict()
+    with pytest.raises(TypeError, match=r"potential_operation\.typed_source_anchor_mapping"):
+        potential_operation_evidence_report(
+            cast(Any, {**base, "source_anchor": None}),
+            jurisdiction="fi",
+        )
+    with pytest.raises(TypeError, match=r"potential_operation\.typed_detail_mapping"):
+        potential_operation_evidence_report(
+            cast(Any, {**base, "detail": None}),
+            jurisdiction="fi",
+        )
 
 
 def test_potential_operation_mapping_adapter_keeps_projection_normalization() -> None:

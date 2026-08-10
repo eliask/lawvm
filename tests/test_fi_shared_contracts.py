@@ -3800,7 +3800,10 @@ def test_potential_operation_evidence_report_is_passive_shared_surface() -> None
 
 
 def test_potential_operation_evidence_report_rejects_invalid_mapping_fields() -> None:
-    with pytest.raises(ValueError, match="mapping fields"):
+    with pytest.raises(
+        TypeError,
+        match=r"potential_operation\.typed_source_anchor_mapping",
+    ):
         potential_operation_evidence_report(
             {
                 "potential_operation_id": "failed-op:bad",
