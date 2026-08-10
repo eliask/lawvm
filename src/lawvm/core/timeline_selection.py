@@ -148,10 +148,54 @@ class VersionSelectionCoverage:
             raise ValueError(
                 "VersionSelectionCoverage.required_dimensions must contain non-empty strings"
             )
-        if self.selected_rail in {"overlay", "background"} and not self.selected_effective:
-            raise ValueError(
-                "VersionSelectionCoverage.selected_effective is required for selected rails"
-            )
+        if self.selected_rail in {"overlay", "background"}:
+            if self.candidate_count < 1:
+                raise ValueError(
+                    "VersionSelectionCoverage selected rails require at least one candidate"
+                )
+            if not self.selected_effective:
+                raise ValueError(
+                    "VersionSelectionCoverage.selected_effective is required for selected rails"
+                )
+            if self.required_dimensions:
+                raise ValueError(
+                    "VersionSelectionCoverage selected rails cannot carry required_dimensions"
+                )
+        elif self.selected_rail == "ambiguous_missing_scope":
+            if self.candidate_count < 1:
+                raise ValueError(
+                    "VersionSelectionCoverage ambiguous_missing_scope requires candidates"
+                )
+            if not self.required_dimensions:
+                raise ValueError(
+                    "VersionSelectionCoverage ambiguous_missing_scope requires required_dimensions"
+                )
+            if self.selected_effective or self.selected_enacted:
+                raise ValueError(
+                    "VersionSelectionCoverage ambiguous_missing_scope cannot carry selected dates"
+                )
+        elif self.selected_rail == "ambiguous_equal_rank":
+            if self.candidate_count < 2:
+                raise ValueError(
+                    "VersionSelectionCoverage ambiguous_equal_rank requires at least two candidates"
+                )
+            if self.required_dimensions:
+                raise ValueError(
+                    "VersionSelectionCoverage ambiguous_equal_rank cannot carry required_dimensions"
+                )
+            if self.selected_effective or self.selected_enacted:
+                raise ValueError(
+                    "VersionSelectionCoverage ambiguous_equal_rank cannot carry selected dates"
+                )
+        else:  # absent
+            if self.required_dimensions:
+                raise ValueError(
+                    "VersionSelectionCoverage absent rail cannot carry required_dimensions"
+                )
+            if self.selected_effective or self.selected_enacted:
+                raise ValueError(
+                    "VersionSelectionCoverage absent rail cannot carry selected dates"
+                )
 
 
 @dataclass(frozen=True, slots=True)
