@@ -3933,9 +3933,12 @@ async function selectFamilyOrigin(point, opts) {
   updateAxisCursor();
   const validity = document.getElementById('validity');
   const interval = familyPointValidityInterval(point);
+  // An undated first baseline has no defensible enactment date.  Reuse the
+  // compact point label (which names the first certified checkpoint) instead
+  // of presenting a long pseudo-validity interval or inventing a start date.
   if (validity) validity.textContent = interval.start
     ? `${tr('inForce')} ${interval.start}–${interval.end || '—'}`
-    : tr('familyOriginState');
+    : familyPointLabel(point);
   const meta = document.getElementById('date-meta');
   if (meta) meta.textContent = `${tr('topUnits', curLive.size)} · ${tr('familyOriginAllAdded', changedAddrs.size)}`;
   const familyCursor = document.getElementById('family-axis-cursor');
