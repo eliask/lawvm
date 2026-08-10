@@ -585,6 +585,7 @@ def test_table_projection_elides_only_a_proved_anchor_introduction() -> None:
     )
     witness = statute.table_projection_witnesses[0]
     assert witness.coverage == "exact_sequence"
+    assert witness.row_digest == witness.counterpart_digest
     assert witness.normalization_rule_ids == (
         "fi.table_projection.anchor_intro_elision.v1",
     )

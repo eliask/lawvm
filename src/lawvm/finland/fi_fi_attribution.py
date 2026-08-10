@@ -1544,7 +1544,11 @@ def _table_projection_witnesses(
                         )
                         if comparable_values == table_values:
                             counterpart_paths = candidate_paths
-                            counterpart_values = values
+                            # Store the proof's comparable sequence for the
+                            # digest/preview.  The raw anchor wording remains
+                            # available on the semantic event witness, while
+                            # this carrier must demonstrate equal logical rows.
+                            counterpart_values = comparable_values
                             coverage = "exact_sequence"
                             normalization_rule_ids = candidate_rule_ids
                             break
