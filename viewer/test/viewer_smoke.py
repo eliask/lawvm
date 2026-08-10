@@ -164,7 +164,7 @@ with sync_playwright() as p:
 
     # The optional family lane is projection-only. Drive its production
     # normalizer and renderers with a synthetic witnessed boundary: accepted
-    # edges draw the major marker, while an unsupported unchanged claim is
+    # edges draw the transition marker, while an unsupported unchanged claim is
     # preserved but downgraded to a visible candidate.
     family_probe = page.evaluate("""() => {
       const savedFamily = currentFamily;
@@ -215,15 +215,21 @@ with sync_playwright() as p:
       const rail = familyRailHtml();
       const axis = timeAxisInnerHtml();
       const compare = familyBoundaryComparisonsHtml();
+      const familyModes = familyModeButtonsHtml();
+      const neutral = familyNeutralDiffHtml('candidate old text', 'candidate new text');
       currentFamily = savedFamily;
       currentStatuteId = savedStatute;
       const host = document.createElement('div');
       host.innerHTML = compare;
       return {
         normalized: family.segments.length === 2 && family.boundaries[0].relation_status === 'accepted',
-        majorRail: rail.includes('family-boundary accepted'),
+        transitionRail: rail.includes('family-boundary accepted'),
         combinedAxis: rail.includes('family-axis-tick') && rail.includes('family-axis-major'),
-        majorAxis: axis.includes('ta-major'),
+        transitionAxis: axis.includes('ta-major'),
+        explicitModes: familyModes.includes('data-mode="transition"')
+          && familyModes.includes('data-mode="correspondence"'),
+        neutralCandidateDiff: !neutral.includes('<ins') && !neutral.includes('<del')
+          && neutral.includes('family-diff-neutral'),
         sameContent: host.querySelectorAll('.family-status-same_content').length,
         sameAddressDifferent: host.querySelectorAll('.family-status-same_address_different').length,
         candidates: host.querySelectorAll('.family-status-candidate').length,
@@ -234,14 +240,16 @@ with sync_playwright() as p:
       };
     }""")
     check("family artifact normalizes explicit successor boundary", family_probe["normalized"], str(family_probe))
-    check("family rail marks accepted major version", family_probe["majorRail"], str(family_probe))
+    check("family rail marks accepted legislative transition", family_probe["transitionRail"], str(family_probe))
     check("family rail has one continuous cross-segment axis", family_probe["combinedAxis"], str(family_probe))
-    check("time axis distinguishes major version", family_probe["majorAxis"], str(family_probe))
+    check("time axis distinguishes legislative transition", family_probe["transitionAxis"], str(family_probe))
+    check("family transition and correspondence are explicit modes", family_probe["explicitModes"], str(family_probe))
+    check("candidate text comparison stays outside tracked diff markup", family_probe["neutralCandidateDiff"], str(family_probe))
     check("equal cross-act content stays an identity-neutral observation", family_probe["sameContent"] == 1, str(family_probe))
     check("same cross-act address with different text is not a changed counterpart", family_probe["sameAddressDifferent"] == 1, str(family_probe))
     check("cross-address unchanged claim remains candidate", family_probe["candidates"] == 1, str(family_probe))
-    check("cross-major ambiguity remains visible", family_probe["ambiguous"] == 1, str(family_probe))
-    check("only explicitly mapped cross-act text renders a change diff", family_probe["mappedDiff"] == 1, str(family_probe))
+    check("cross-act ambiguity remains visible", family_probe["ambiguous"] == 1, str(family_probe))
+    check("only accepted witnessed correspondence renders a tracked diff", family_probe["mappedDiff"] == 1, str(family_probe))
     check("directional unmatched observations stay visible", family_probe["unmapped"] == 2, str(family_probe))
     check("cross-act observations never use insertion or removal lifecycle classes", family_probe["falseLifecycle"] == 0, str(family_probe))
 
@@ -297,17 +305,20 @@ with sync_playwright() as p:
     }""")
     check("timeline cursor stays a thin in-axis guide",
           cursor_probe["width"] <= 4 and cursor_probe["inside"], str(cursor_probe))
-    page.click(".mode-btn[data-mode='compare']")
+    check("real family exposes separate evidence modes",
+          page.locator(".mode-btn[data-mode='transition']").count() == 1
+          and page.locator(".mode-btn[data-mode='correspondence']").count() == 1)
+    page.click(".mode-btn[data-mode='correspondence']")
     page.wait_for_timeout(500)
-    real_comparison_rows = page.locator("#family-compare-results .family-comparison-row").count()
+    real_comparison_rows = page.locator(".family-mode-wrap .family-comparison-row").count()
     check("real family comparison reaches viewer", real_comparison_rows > 700,
           f"{real_comparison_rows} rows")
     check("real family comparison renders neutral predecessor/successor text",
-          page.locator("#family-compare-results .family-row-texts").count() > 0
-          and page.locator("#family-compare-results .family-row-diff").count() == 0)
+          page.locator(".family-mode-wrap .family-row-texts").count() > 0
+          and page.locator(".family-mode-wrap .family-row-diff").count() == 0)
     check("text-correspondence candidates do not assert legal insertions/removals",
-          page.locator("#family-compare-results .family-correspondence-row ins, "
-                       "#family-compare-results .family-correspondence-row del").count() == 0)
+          page.locator(".family-mode-wrap .family-correspondence-row ins, "
+                       ".family-mode-wrap .family-correspondence-row del").count() == 0)
     page.click(".mode-btn[data-mode='law']")
     page.evaluate("""() => activateFamilyGraphPoint(
       familyGraphTimelinePoints.find(p => p.statute_id === '859/2018'
@@ -359,10 +370,11 @@ with sync_playwright() as p:
     page.wait_for_timeout(700)
     check("arrow navigation stops on the witnessed successor transition",
           page.locator(".family-transition-dossier").count() == 1
+          and page.locator(".mode-btn[data-mode='transition'].active").count() == 1
           and page.evaluate("selectedFamilyTransitionId === 'boundary:592/1991->859/2018:2018-12-15'"))
-    page.keyboard.press("ArrowRight")
+    page.click("#family-transition-open")
     page.wait_for_timeout(700)
-    check("a second arrow opens the successor origin",
+    check("the explicit transition action opens the successor origin",
           page.evaluate("Boolean(familyOriginPoint && familyOriginPoint.boundary_id)"))
     page.select_option("#statute-select", "301/2004")
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)

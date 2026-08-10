@@ -200,7 +200,7 @@ permalinks use the canonical `statute_id`. Duplicate canonical IDs, an alias
 claimed by two entries, or an alias colliding with another canonical ID rejects
 the manifest with a named diagnostic; array order never selects an owner.
 
-### Statute families and replacement-act boundaries
+### Statute families and legislative transitions
 
 The viewer can place independently certified acts on one explicit
 **regime-history view**. This is navigation and comparison metadata, not a
@@ -255,8 +255,10 @@ The sidecar keeps each boundary’s comparison once in the top-level
 `comparisons[].matches` table; the viewer joins it to the boundary by the two
 work IDs (older nested-row descriptors are still read for compatibility).
 
-The **Compare** mode shows identity-neutral observations across the act
-boundary next to the ordinary within-act date comparison. Equal address plus
+The **Compare** mode is reserved for tracked changes between two dates of one
+act. A separate **Correspondence** mode shows neutral observations across an
+act boundary, so candidates cannot be mistaken for amendments. Equal address
+plus
 equal certified content hash is labelled “same content at the same address”; it
 is not called unchanged and does not establish provision identity. Equal
 content at a different address remains a possible-counterpart candidate,
@@ -267,8 +269,10 @@ neutral predecessor/successor columns. The optional
 `family_correspondence_candidates` projection also ranks deterministic
 text-similarity candidates across addresses and shows a neutral before/after
 diff for inspection. These are review aids only: they never establish identity
-or a legal cross-work mapping. Only an explicit witnessed cross-work mapping
-may produce a mapped-change diff.
+or a legal cross-work mapping. Only an explicit witnessed correspondence on
+an accepted boundary may produce a tracked cross-work diff. The separate
+**Transition** mode shows the boundary witness and any independently evidenced
+legal effects before the successor origin is opened.
 
 A storage-efficient family may instead use one `statute-family-graph.v1`
 SQLite artifact. The manifest declares its exact segment identities; the
@@ -305,7 +309,8 @@ The artifact is downloaded and opened once. Timeline-point activation then
 rehydrates the selected segment from its namespaced `segment_*` tables without
 a network request or SQLite reopen. `family_timeline_points.axis_ordinal`
 supplies one normal continuous timeline; accepted boundaries are marked as
-replacement-act handovers on that bar, without a second family rail. Checkpoint points
+legislative transitions on that bar, without a second family rail. Checkpoint
+states
 still fold and verify against the active segment checkpoint. An explicit origin
 point renders `segment_initial_state` against an empty act-local predecessor,
 labels the original act as wholly added, and checks it against the exported

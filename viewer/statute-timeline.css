@@ -133,6 +133,8 @@ select {
   border-radius: 7px; background: var(--card-bg); color: var(--muted); cursor: pointer;
 }
 .mode-btn:hover { background: #eef2f6; }
+.mode-btn.family-mode-btn { background: #fffaf0; border-color: #d6b36c; color: #704a12; }
+.mode-btn.family-mode-btn:hover { background: #fff3d6; }
 .mode-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 .mode-hint { font-size: 0.78rem; color: var(--muted); margin: 0.45rem 0 0.7rem; }
 
@@ -1079,6 +1081,8 @@ details.diff summary { font-size: 0.74rem; color: var(--accent); cursor: pointer
 .compare-acts { font-size: 0.8rem; color: var(--muted); }
 .compare-acts .lbl { font-weight: 600; color: var(--fg); }
 .compare-row { margin-bottom: 0.5rem; }
+.family-mode-wrap { padding: 0.9rem 1rem; }
+.family-mode-wrap .family-comparisons { margin-top: 0; padding-top: 0; border-top: 0; }
 .family-comparisons { margin-top: 1.35rem; padding-top: 0.9rem; border-top: 2px solid var(--border); }
 .family-comparisons h3 { margin: 0 0 0.25rem; font-size: 1rem; }
 .family-comparison-note { margin: 0 0 0.8rem; color: var(--muted); font-size: 0.78rem; max-width: 78ch; }
