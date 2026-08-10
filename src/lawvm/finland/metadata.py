@@ -40,6 +40,7 @@ from lawvm.finland.johtolause.surface_model import (
     MetaClauseTemporalShape,
 )
 from lawvm.finland.references.sections import BodyProvisionTarget, parse_body_provision_tail, parse_body_provision_tail_spanned
+from lawvm.finland.source_formula import finlex_formula_has_operative_cue
 from lawvm.finland.temporal_lowering import _extract_expiry_date_from_text
 
 if TYPE_CHECKING:
@@ -337,7 +338,6 @@ def _repair_leading_section_marker_after_citation(text: str) -> str:
 _CROSS_LAW_DESC_PAT = compile_classifier_regex(r'(?:§:[nä]|§:ss[aä])(?:(?!\(\s*\d{3,4}/\d{4}\s*\)).){0,400}+\(\s*(\d{3,4}/\d{4})\s*\)', re.DOTALL, classifier_id="fi.metadata.cross_law_desc_pat")
 _AS_AMENDED_QUALIFIER_PAT = compile_classifier_regex(r"\bsellais(?:ena|ina)(?:\s+kuin|,\s+kuin)\b", re.IGNORECASE, classifier_id="fi.metadata.as_amended_qualifier_pat")
 _NOMINATIVE_TARGET_PAT = re.compile(r'\d+\s*(?:ja\s+\d+\s*)?§(?!\s*:)')
-_OPERATIVE_KEYWORD_PAT = compile_classifier_regex(r"\b(?:kumotaan|muutetaan|lisätään|poistetaan|siirretään)\b", re.IGNORECASE, classifier_id="fi.metadata.operative_keyword_pat")
 # Anti-backtracking: the old unbounded lazy gap ``(.+?)`` before the distant
 # ``tule…kuitenkin voimaan`` anchor expands to end-of-text from every subject
 # word (``Lain``/``Sen``/…) on non-matching input — O(N²)+ on long text with
@@ -556,7 +556,7 @@ def get_johtolause_from_tree(tree: "etree._Element") -> str:
             raw = formula_text
             if block_text:
                 outside_blocks = _formula_outside_blocks_text(formula[0])
-                if not _OPERATIVE_KEYWORD_PAT.search(outside_blocks):
+                if not finlex_formula_has_operative_cue(outside_blocks):
                     raw = block_text
             return _strip_cross_law_description(raw)
         blocks = cast(List[etree._Element], tree.xpath(
