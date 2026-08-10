@@ -939,6 +939,27 @@ def test_typed_table_payload_produces_d8_selector_proof_on_unique_applied_join()
     assert "table_row_or_cell_match" in witness.missing_proofs
 
 
+def test_typed_table_payload_produces_d8_row_cell_match_proof_for_exact_rows() -> None:
+    left, right = _table_fixture()
+    evidence = _typed_table_replay_evidence()
+
+    statute, _events = attribute_fi_fi_comparisons(
+        "synthetic/table-typed-row-match",
+        {"section:2": _comparison(left, right, key="section:2")},
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+        replay_evidence=evidence,
+    )
+
+    witness = next(
+        item for item in statute.table_projection_witnesses if item.table_side == "replay"
+    )
+    assert witness.coverage == "exact_sequence"
+    assert witness.row_cell_proof_ids
+    assert witness.missing_proofs == ()
+
+
 def test_typed_table_selector_join_stays_unproved_without_anchor_or_unique_operation() -> None:
     left, right = _table_fixture(counterpart_suffix=" (changed)")
     for evidence in (

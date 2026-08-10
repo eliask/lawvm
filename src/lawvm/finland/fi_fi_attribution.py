@@ -3689,6 +3689,65 @@ def _derive_table_selector_proofs(
     return tuple(derived)
 
 
+def _derive_table_row_cell_match_proofs(
+    witnesses: tuple[FiFiTableProjectionWitness, ...],
+    replay_evidence: FiFiReplayEvidence | None,
+) -> tuple[FiFiTableRowCellMatchProof, ...]:
+    """Promote exact typed table/list row digests into D8 match proofs.
+
+    This is narrower than the selector join: both typed projections must
+    already have an exact ordered row sequence, and one applied, source-
+    anchored operation must own the replay table payload.  A content mismatch
+    cannot be repaired by this producer; it remains a row/cell residual for
+    adjudication.  No rendered/oracle text is inspected here.
+    """
+
+    if replay_evidence is None:
+        return ()
+    derived: list[FiFiTableRowCellMatchProof] = []
+    for witness in witnesses:
+        if (
+            witness.table_side != "replay"
+            or witness.coverage != "exact_sequence"
+            or not witness.row_entry_digests
+            or not witness.counterpart_entry_digests
+            or tuple(digest for _key, digest in witness.row_entry_digests)
+            != tuple(digest for _key, digest in witness.counterpart_entry_digests)
+        ):
+            continue
+        structural_path = _semantic_structural_path(witness.semantic_path)
+        if structural_path is None:
+            continue
+        matches = tuple(
+            occurrence
+            for occurrence in replay_evidence.operation_occurrences
+            if occurrence.terminal_status == "applied"
+            and occurrence.typed_table_payload
+            and occurrence.source_manifestation_id
+            and occurrence.source_anchor_present
+            and any(
+                _operation_covers_event_path(path, structural_path)
+                for path in occurrence.target_paths
+            )
+        )
+        if len(matches) != 1:
+            continue
+        occurrence = matches[0]
+        derived.append(
+            FiFiTableRowCellMatchProof(
+                rule_id=FI_TABLE_ROW_CELL_MATCH_RULE_ID,
+                table_witness_id=witness.witness_id,
+                row_selector_keys=witness.row_selector_keys,
+                cell_selector_keys=witness.cell_selector_keys,
+                table_row_digests=witness.row_entry_digests,
+                counterpart_row_digests=witness.counterpart_entry_digests,
+                source_manifestation_id=occurrence.source_manifestation_id,
+                source_anchor_present=True,
+            )
+        )
+    return tuple(derived)
+
+
 def _attach_table_selector_proofs(
     witnesses: tuple[FiFiTableProjectionWitness, ...],
     proofs: tuple[FiFiTableSelectorProof, ...],
@@ -4156,6 +4215,10 @@ def attribute_fi_fi_comparisons(
         table_projection_witnesses,
         replay_evidence,
     )
+    derived_table_row_cell_match_proofs = _derive_table_row_cell_match_proofs(
+        table_projection_witnesses,
+        replay_evidence,
+    )
     table_selector_proofs = (
         tuple(replay_evidence.table_selector_proofs)
         if replay_evidence is not None
@@ -4170,9 +4233,18 @@ def attribute_fi_fi_comparisons(
             table_selector_proofs,
         )
     if replay_evidence is not None and replay_evidence.table_row_cell_match_proofs:
+        supplied_row_cell_match_proofs = replay_evidence.table_row_cell_match_proofs
+    else:
+        supplied_row_cell_match_proofs = ()
+    row_cell_match_proofs = tuple(
+        dict.fromkeys(
+            (*supplied_row_cell_match_proofs, *derived_table_row_cell_match_proofs)
+        )
+    )
+    if row_cell_match_proofs:
         table_projection_witnesses = _attach_table_row_cell_match_proofs(
             table_projection_witnesses,
-            replay_evidence.table_row_cell_match_proofs,
+            row_cell_match_proofs,
         )
     for section_key in sorted(comparisons):
         comparison = comparisons[section_key]
