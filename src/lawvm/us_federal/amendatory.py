@@ -700,6 +700,11 @@ SENTENCE_STRIKE_FINDING_RULE_ID = "us_amendatory_sentence_strike_not_section_rep
 FLUSH_SENTENCE_FINDING_RULE_ID = (
     "us_amendatory_flush_sentence_not_section_representable"
 )
+# ``flush matter`` is an unlabeled continuation in the USLM source tree.  A
+# strike that names only that continuation has no typed child identity or exact
+# text selector at this waist, so retain it as a strict-rejectable residual
+# instead of widening the paragraph target or deleting an adjacent sibling.
+FLUSH_MATTER_FINDING_RULE_ID = "us_amendatory_flush_matter_not_section_representable"
 # Positional word strikes (``striking the first three words`` / ``the third
 # word and the comma following``) name a rendered-text offset without carrying
 # the old literal. The source may further qualify a heading or table item, but
@@ -5492,6 +5497,25 @@ def _flush_sentence_match(raw_text: str) -> re.Match[str] | None:
 
     action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
     return _FLUSH_SENTENCE_RE.search(action_prefix)
+
+
+# Unlike ``flush sentence`` (which appears in both insert and strike prose),
+# this classifier deliberately requires ``striking`` immediately before the
+# descriptor.  Corpus witnesses also use ``in the flush matter ... by striking
+# “OLD”`` as context for an ordinary quoted swap; that form must not be
+# misclassified merely because the target prose mentions a flush continuation.
+_FLUSH_MATTER_STRIKE_RE = compile_classifier_regex(
+    r"\bstriking[ \t](?:the[ \t])?flush[ \t]matter\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.flush_matter_strike",
+)
+
+
+def _flush_matter_strike_match(raw_text: str) -> re.Match[str] | None:
+    """Return a flush-matter strike descriptor from the action prefix."""
+
+    action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+    return _FLUSH_MATTER_STRIKE_RE.search(action_prefix)
 
 
 _POSITIONAL_WORD_STRIKE_RE = compile_classifier_regex(
@@ -10457,6 +10481,17 @@ def _lower_instruction(
                     ),
                 )
                 witness_rule_id = RULE_STRIKE_PUNCT_WORD_ANCHOR
+    elif (
+        family in {"strike_insert", "strike"}
+        and _flush_matter_strike_match(raw_text) is not None
+        and _FUTURE_EFFECTIVE_RE.search(raw_text) is None
+    ):
+        finding = _finding(
+            FLUSH_MATTER_FINDING_RULE_ID,
+            "strike names flush matter, an unlabeled source-tree continuation "
+            "whose exact child boundary is not proven; held out rather than "
+            "deleting a sibling or widening the target",
+        )
     elif (
         family == "strike_insert"
         and _flush_sentence_match(raw_text) is not None

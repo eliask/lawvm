@@ -709,6 +709,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "continuation whose exact child boundary is not proven by the current "
         "operation waist; hold it out rather than widening or deleting a sibling."
     ),
+    "us_amendatory_flush_matter_not_section_representable": (
+        "A strike of 'flush matter' names an unlabeled USLM continuation without "
+        "a typed child identity or exact text selector; hold it out rather than "
+        "widening the paragraph target or deleting a sibling."
+    ),
     "us_amendatory_positional_word_strike_not_section_representable": (
         "A strike of the first/last or numbered words (including a heading/table "
         "qualifier) names a rendered-text offset without a typed old literal; "
@@ -1853,6 +1858,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_designation_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_sentence_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_flush_sentence_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_flush_matter_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_positional_word_strike_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_sentence_redesignate_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_heading_capitalization_not_section_representable": US_CONFIDENCE_HEURISTIC,

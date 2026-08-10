@@ -1656,6 +1656,21 @@ class TestAdversarialTimingUSAmendatoryFamily:
             f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
         )
 
+    def test_flush_matter_strike_classifier_is_fast(self) -> None:
+        from lawvm.us_federal.amendatory import _flush_matter_strike_match
+
+        # The required action-prefix literal is present, but the terminal
+        # ``matter`` word is absent after a long near-miss body.  This drives the
+        # classifier through its failing path without allowing an unbounded scan.
+        text = "striking the flush " + "x" * 5000
+        t0 = time.perf_counter()
+        assert _flush_matter_strike_match(text) is None
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert elapsed_ms < _CEILING_MS, (
+            f"US flush-matter strike classifier adversarial: {elapsed_ms:.1f} ms "
+            f"(ceiling {_CEILING_MS} ms)"
+        )
+
 
 class TestAdversarialTimingUSFederalSiblingAndWordBoundary:
     """Covers the three functional-recognizer sites named in the Wave 5 task:

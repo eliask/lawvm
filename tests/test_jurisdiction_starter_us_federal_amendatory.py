@@ -89,6 +89,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_PUNCT_WORD_ANCHOR,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
     FLUSH_SENTENCE_FINDING_RULE_ID,
+    FLUSH_MATTER_FINDING_RULE_ID,
     POSITIONAL_WORD_STRIKE_FINDING_RULE_ID,
     SENTENCE_REDESIGNATE_FINDING_RULE_ID,
     STRIKE_AFTER_PUNCTUATION_TAIL_FINDING_RULE_ID,
@@ -14312,6 +14313,81 @@ def test_real_pl116_260_flush_sentence_shapes_stay_typed_findings():
     assert struck.operation is None
     assert struck.finding is not None
     assert struck.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
+
+
+def test_flush_matter_strike_stays_typed_finding():
+    # ``striking the flush matter following paragraph (7)`` names an unlabeled
+    # source-tree continuation rather than a typed child or exact text span.
+    # Preserve that boundary instead of letting the generic no-quoted strike
+    # lane widen the paragraph target or delete a neighboring sibling.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t32/s105/a">Section 105(a) of title 32, United States '
+        "Code</ref> is amended by "
+        '<amendingAction type="delete">striking</amendingAction> the flush matter '
+        "following paragraph (7)."
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="32").instructions[0]
+    assert instr.action == "strike"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == FLUSH_MATTER_FINDING_RULE_ID
+    assert instr.finding.rule_id != STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+
+
+def test_flush_matter_context_does_not_hijack_quoted_swap():
+    # ``flush matter`` can describe the location of an ordinary quoted swap.
+    # Requiring ``striking`` immediately before the descriptor keeps that
+    # contextual mention on the typed quote lane.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s101">Section 101 of title 11, United States Code</ref> '
+        "is amended by, in the flush matter following paragraph (7), by "
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old phrase</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new phrase</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
+    assert instr.action == "strike_insert"
+    assert instr.operation is not None
+    assert instr.finding is None
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_flush_matter_strike_stays_typed_finding():
+    # Canonical witness: PL 116-92 §517(a)(3) / 32 U.S.C. §105(a).
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-92",
+        enacted="2019-12-20",
+        proof_title="32",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/dA/tV/stB/s517/a/3")
+    )
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == FLUSH_MATTER_FINDING_RULE_ID
+    assert instr.finding.rule_id != STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
 
 
 def test_positional_word_strike_insert_stays_typed_finding():

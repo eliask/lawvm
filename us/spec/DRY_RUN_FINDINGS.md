@@ -1429,6 +1429,18 @@ classifier is fenced to the action prefix. Synthetic positive/negative tests
 and all three canonical PL 116-283 witnesses pin the residual and the absence
 of replay authority.
 
+## F79 — flush-matter strikes retain their unlabeled source boundary — RESOLVED (typed residual)
+
+PL 116-92 §517(a)(3) / 32 U.S.C. §105(a) says `striking the flush matter
+following paragraph (7)`. `flush matter` names an unlabeled USLM continuation,
+not a typed child or exact section-text span. The lowerer now emits
+`us_amendatory_flush_matter_not_section_representable` for the action-prefix
+form and emits no operation. A contextual phrase such as `in the flush matter
+... by striking “OLD” and inserting “NEW”` remains on the ordinary quoted-swap
+lane because the classifier requires `striking` immediately before the
+descriptor. Synthetic positive/negative tests and the canonical PL 116-92
+witness pin the residual accounting and absence of replay authority.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
