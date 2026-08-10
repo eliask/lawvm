@@ -37,6 +37,7 @@ See also
 
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal, Mapping, Optional
@@ -57,6 +58,34 @@ FIXED_DATE_KIND: ActivationKind = "fixed_date"
 PENDING_DECREE_KIND: ActivationKind = "pending_decree"
 PENDING_CONDITION_KIND: ActivationKind = "pending_condition"
 
+TEMPORAL_CARRIER_DATE_RULE_ID = "core.temporal.carrier_date_shape_v1"
+
+
+def _validate_optional_iso_date(value: str, *, field: str) -> None:
+    """Validate a carrier date without turning an absent date into a guess."""
+    if not isinstance(value, str):
+        raise TypeError(f"{field} must be a string")
+    if not value:
+        return
+    try:
+        parsed = dt.date.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(
+            f"{TEMPORAL_CARRIER_DATE_RULE_ID}: {field} must be an exact YYYY-MM-DD calendar date"
+        ) from exc
+    if parsed.isoformat() != value:
+        raise ValueError(
+            f"{TEMPORAL_CARRIER_DATE_RULE_ID}: {field} must be an exact YYYY-MM-DD calendar date"
+        )
+
+
+def _validate_required_iso_date(value: str, *, field: str) -> None:
+    _validate_optional_iso_date(value, field=field)
+    if not value:
+        raise ValueError(
+            f"{TEMPORAL_CARRIER_DATE_RULE_ID}: {field} must be a non-empty YYYY-MM-DD date"
+        )
+
 
 @dataclass(frozen=True)
 class ActivationRule:
@@ -75,6 +104,10 @@ class ActivationRule:
             PENDING_CONDITION_KIND,
         }:
             raise ValueError(f"ActivationRule.kind must be one of {{'immediate', 'fixed_date', 'pending_decree', 'pending_condition'}}, got {self.kind!r}")
+        _validate_optional_iso_date(
+            self.effective_date,
+            field="ActivationRule.effective_date",
+        )
         if self.kind == FIXED_DATE_KIND and not self.effective_date:
             raise ValueError(
                 "ActivationRule(kind='fixed_date') requires a non-empty effective_date"
@@ -91,6 +124,15 @@ RESOLVED_STATUS: ResolutionStatus = "resolved"
 UNRESOLVED_STATUS: ResolutionStatus = "unresolved"
 UNTRIGGERED_CERTIFIED_STATUS: ResolutionStatus = "untriggered_certified"
 SUPERSEDED_STATUS: ResolutionStatus = "superseded"
+
+_RESOLUTION_STATUSES = frozenset(
+    {
+        RESOLVED_STATUS,
+        UNRESOLVED_STATUS,
+        UNTRIGGERED_CERTIFIED_STATUS,
+        SUPERSEDED_STATUS,
+    }
+)
 
 TriggerCoverageStatus = Literal[
     "complete_no_resolution",
@@ -130,6 +172,7 @@ class TriggerCoverage:
         object.__setattr__(self, "checked_sources", tuple(self.checked_sources))
         object.__setattr__(self, "missing_sources", tuple(self.missing_sources))
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        _validate_optional_iso_date(self.as_of, field="TriggerCoverage.as_of")
         if not self.certificate_id:
             raise ValueError("TriggerCoverage.certificate_id must be non-empty")
         if self.certificate_status not in _TRIGGER_COVERAGE_STATUSES:
@@ -183,6 +226,15 @@ class ResolutionFact:
     coverage_certificate_id: str = ""
 
     def __post_init__(self) -> None:
+        if self.resolution_status not in _RESOLUTION_STATUSES:
+            raise ValueError(
+                "ResolutionFact.resolution_status must be one of "
+                f"{sorted(_RESOLUTION_STATUSES)!r}"
+            )
+        _validate_optional_iso_date(
+            self.resolved_effective,
+            field="ResolutionFact.resolved_effective",
+        )
         if self.resolution_status == RESOLVED_STATUS and not self.resolved_effective:
             raise ValueError(
                 "ResolutionFact(resolution_status='resolved') requires a non-empty resolved_effective"
@@ -254,6 +306,7 @@ def derive_temporal_status(
         One of ``"active"``, ``"scheduled"``,
         ``"pending_external_resolution"``, ``"inactive"``.
     """
+    _validate_required_iso_date(as_of, field="derive_temporal_status.as_of")
     if rule.kind == IMMEDIATE_KIND:
         return "active"
 
@@ -323,6 +376,7 @@ def project_temporal_status(
     TemporalStatus
         Conservative projection across all rules.
     """
+    _validate_required_iso_date(as_of, field="project_temporal_status.as_of")
     if not activation_rules:
         return "inactive"
 
@@ -525,6 +579,7 @@ __all__ = [
     "FIXED_DATE_KIND",
     "PENDING_DECREE_KIND",
     "PENDING_CONDITION_KIND",
+    "TEMPORAL_CARRIER_DATE_RULE_ID",
     "TriggerCoverageStatus",
     "TriggerCoverage",
     "TRIGGER_COVERAGE_COMPLETE_NO_RESOLUTION",

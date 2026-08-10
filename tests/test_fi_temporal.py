@@ -30,6 +30,7 @@ from lawvm.core.ir import (
 from lawvm.core.temporal import (
     TRIGGER_COVERAGE_COMPLETE_NO_RESOLUTION,
     TRIGGER_COVERAGE_INCOMPLETE,
+    TEMPORAL_CARRIER_DATE_RULE_ID,
     UNTRIGGERED_CERTIFIED_STATUS,
     TriggerCoverage,
     derive_temporal_status,
@@ -78,6 +79,11 @@ class TestActivationRuleConstruction:
     def test_fixed_date_requires_effective_date(self) -> None:
         with pytest.raises(ValueError, match="requires a non-empty effective_date"):
             ActivationRule(kind="fixed_date")
+
+    @pytest.mark.parametrize("effective_date", ["2027-2-1", "2027-02-30", "not-a-date"])
+    def test_fixed_date_rejects_non_calendar_dates(self, effective_date: str) -> None:
+        with pytest.raises(ValueError, match=TEMPORAL_CARRIER_DATE_RULE_ID):
+            ActivationRule(kind="fixed_date", effective_date=effective_date)
 
     def test_fixed_date_rejects_condition_ref(self) -> None:
         with pytest.raises(ValueError, match="should not have a condition_ref"):
@@ -346,6 +352,16 @@ class TestTriggerCoverageConstruction:
                 as_of="2026-04-07",
             )
 
+    @pytest.mark.parametrize("as_of", ["2026-2-1", "2026-02-30", "not-a-date"])
+    def test_coverage_rejects_non_calendar_as_of(self, as_of: str) -> None:
+        with pytest.raises(ValueError, match=TEMPORAL_CARRIER_DATE_RULE_ID):
+            TriggerCoverage(
+                certificate_id="coverage-1",
+                certificate_status=TRIGGER_COVERAGE_COMPLETE_NO_RESOLUTION,
+                as_of=as_of,
+                checked_sources=("decree-register",),
+            )
+
     def test_incomplete_coverage_requires_missing_sources(self) -> None:
         with pytest.raises(ValueError, match="missing_sources"):
             TriggerCoverage(
@@ -370,6 +386,18 @@ class TestResolutionFactConstruction:
     def test_resolved_requires_effective(self) -> None:
         with pytest.raises(ValueError, match="requires a non-empty resolved_effective"):
             ResolutionFact(resolution_status="resolved")
+
+    def test_unknown_status_is_rejected_before_evaluation(self) -> None:
+        with pytest.raises(ValueError, match="resolution_status"):
+            ResolutionFact(resolution_status=cast(Any, "treated_as_resolved"))
+
+    @pytest.mark.parametrize("resolved_effective", ["2027-2-1", "2027-02-30", "not-a-date"])
+    def test_resolved_rejects_non_calendar_effective_date(self, resolved_effective: str) -> None:
+        with pytest.raises(ValueError, match=TEMPORAL_CARRIER_DATE_RULE_ID):
+            ResolutionFact(
+                resolution_status="resolved",
+                resolved_effective=resolved_effective,
+            )
 
     def test_unresolved(self) -> None:
         fact = ResolutionFact(resolution_status="unresolved")
@@ -440,6 +468,11 @@ class TestDeriveTemporalStatus:
         rule = ActivationRule(kind="immediate")
         assert derive_temporal_status(rule, None, "2020-01-01") == "active"
         assert derive_temporal_status(rule, None, "2099-12-31") == "active"
+
+    @pytest.mark.parametrize("as_of", ["2026-2-1", "2026-02-30", "not-a-date", ""])
+    def test_rejects_non_calendar_query_date(self, as_of: str) -> None:
+        with pytest.raises(ValueError, match=TEMPORAL_CARRIER_DATE_RULE_ID):
+            derive_temporal_status(ActivationRule(kind="immediate"), None, as_of)
 
     def test_fixed_date_in_past_is_active(self) -> None:
         rule = ActivationRule(kind="fixed_date", effective_date="2025-01-01")
@@ -520,6 +553,10 @@ class TestProjectTemporalStatus:
 
     def test_empty_rules_is_inactive(self) -> None:
         assert project_temporal_status([], [], "2026-04-07") == "inactive"
+
+    def test_empty_rules_still_rejects_invalid_query_date(self) -> None:
+        with pytest.raises(ValueError, match=TEMPORAL_CARRIER_DATE_RULE_ID):
+            project_temporal_status([], [], "2026-02-30")
 
     def test_single_active(self) -> None:
         rules = [ActivationRule(kind="immediate")]
