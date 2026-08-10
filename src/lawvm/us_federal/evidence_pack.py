@@ -31,8 +31,8 @@ The exported rows are :class:`lawvm.core.evidence_contracts.CorpusOperationEvide
 (per-section agreements and materialized residuals) and
 :class:`lawvm.core.evidence_contracts.CorpusFindingEvidenceRow` (the boundary
 ``missing_source`` gap, the ``sunset_reversion`` temporal reclassification, ordinary
-lowering findings, heading projections, oracle-editorial note findings,
-same-moment adjudications, and
+lowering findings, heading projections, duplicate-label witnesses,
+oracle-editorial note findings, same-moment adjudications, and
 typed refusals — rows that have no single materialized op text). Every finding's
 ``rule_id`` is an existing cataloged
 ``us_…`` witness rule;
@@ -61,6 +61,7 @@ from lawvm.us_federal.amendatory import USAmendatoryFinding
 from lawvm.us_federal.dry_run import (
     DISPOSITION_MISSING_SOURCE,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
+    USDryRunDuplicateSectionWitness,
     USDryRunHeadingProjection,
     USDryRunOracleEditorialFinding,
     USDryRunReport,
@@ -387,6 +388,48 @@ def _heading_projection_finding(
     )
 
 
+def _duplicate_section_finding(
+    report: USDryRunReport, witness: USDryRunDuplicateSectionWitness
+) -> CorpusFindingEvidenceRow:
+    """Project one duplicate-label source witness into the evidence pack.
+
+    The section row carries whichever retained candidate the comparison surface
+    used, while this finding keeps the edition, candidate count, and lengths that
+    prove the label was ambiguous. It is evidence only: no candidate is selected
+    or copied into replay state here.
+    """
+    window = _window_dict(report)
+    finding_id = (
+        f"us-dry-run:{window['key']}:{witness.section_key}:"
+        f"duplicate_section:{witness.edition_year}:{witness.rule_id}"
+    )
+    return CorpusFindingEvidenceRow(
+        finding_id=finding_id,
+        frontend_id=_FRONTEND_ID,
+        family="source_shape_ambiguity",
+        rule_id=witness.rule_id,
+        phase=_OWNER_PHASE,
+        message=(
+            f"annual edition {witness.edition_year} retains {witness.candidate_count} "
+            f"candidates for section label {witness.section_key}"
+        ),
+        source_artifact_id=f"{witness.section_key}@{witness.edition_year}",
+        source_unit_id=witness.section_key,
+        blocking=False,
+        strict_disposition=_STRICT_WARN,
+        quirks_disposition=_QUIRKS_RECORD,
+        evidence={
+            "window": window,
+            "section_key": witness.section_key,
+            "edition_year": witness.edition_year,
+            "candidate_count": witness.candidate_count,
+            "candidate_text_lengths": list(witness.candidate_text_lengths),
+            "rule_id": witness.rule_id,
+            "detail": witness.to_jsonable(),
+        },
+    )
+
+
 def _same_moment_finding(
     report: USDryRunReport, finding: CompileAdjudication
 ) -> CorpusFindingEvidenceRow:
@@ -474,6 +517,8 @@ class USEvidencePackReport:
                 rows.append(_lowering_finding(report, finding))
             for projection in report.heading_projections:
                 rows.append(_heading_projection_finding(report, projection))
+            for witness in report.duplicate_section_witnesses:
+                rows.append(_duplicate_section_finding(report, witness))
             for finding in report.oracle_editorial_findings:
                 rows.append(_oracle_editorial_finding(report, finding))
             for finding in report.same_moment_findings:

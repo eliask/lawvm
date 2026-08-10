@@ -25,6 +25,7 @@ from lawvm.us_federal.dry_run import (
     DISPOSITION_MISSING_SOURCE,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
     US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+    USDryRunDuplicateSectionWitness,
     USDryRunHeadingProjection,
     USDryRunOracleEditorialFinding,
     USDryRunReport,
@@ -281,6 +282,32 @@ def test_heading_projection_is_a_typed_evidence_row() -> None:
     assert row["evidence"]["new_text"] == projection.new_text
     assert row["evidence"]["raw_text"] == projection.raw_text
     assert row["evidence"]["detail"]["source_instruction_id"] == "heading-1"
+    assert validate_corpus_finding_evidence_row(row) == ()
+    assert pack.summary()["total_evidence_rows"] == 3
+
+
+def test_duplicate_section_witness_is_a_typed_evidence_row() -> None:
+    """Duplicate annual-edition candidates remain inspectable in the pack."""
+    witness = USDryRunDuplicateSectionWitness(
+        section_key="99:10",
+        edition_year="2024",
+        candidate_text_lengths=(120, 135),
+    )
+    report = replace(_build_report(), duplicate_section_witnesses=(witness,))
+    pack = build_single_window_evidence_pack(report)
+
+    rows = [
+        row.to_dict()
+        for row in pack.filtered_evidence_rows(rule_id=witness.rule_id)
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["family"] == "source_shape_ambiguity"
+    assert row["source_artifact_id"] == "99:10@2024"
+    assert row["source_unit_id"] == "99:10"
+    assert row["evidence"]["candidate_count"] == 2
+    assert list(row["evidence"]["candidate_text_lengths"]) == [120, 135]
+    assert row["evidence"]["detail"]["edition_year"] == "2024"
     assert validate_corpus_finding_evidence_row(row) == ()
     assert pack.summary()["total_evidence_rows"] == 3
 
