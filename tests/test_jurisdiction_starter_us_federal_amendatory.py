@@ -5993,6 +5993,30 @@ def test_redesignate_operand_relating_descriptors_are_not_labels():
     )
 
 
+def test_redesignate_singular_relating_descriptor_lowers_to_renumber():
+    # Real-corpus shape: a single source subsection carries a bounded
+    # ``(relating to ...)`` descriptor plus an ``as added by`` lineage marker.
+    # The descriptor identifies the source unit but is not a second operand.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s1395w-104">Section 1395w–104 of title 42, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsection (m) (relating to program integrity transparency measures), as '
+        'added by section 6063(c) of the Substance Use-Disorder Prevention that '
+        'Promotes Opioid Recovery and Treatment for Patients and Communities Act '
+        '(Public Law 115–271), as subsection (n).'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.witness_rule_id == us_amendatory.RULE_REDESIGNATE
+    assert str(instr.operation.target) == "title:42/section:1395w-104/subsection:m"
+    assert str(instr.operation.destination) == "title:42/section:1395w-104/subsection:n"
+    assert RULE_REDESIGNATE_OPERAND_DESCRIPTOR in instr.operation.provenance_tags
+
+
 def test_redesignate_unrecognized_parenthetical_descriptor_stays_residual():
     # Only the witnessed ``relating to`` descriptor family is normalized; a
     # nearby parenthetical with different semantics must not be erased to make
@@ -6413,6 +6437,41 @@ def test_real_pl116_283_excerpt_lowers_operand_descriptor_redesignation():
         RULE_REDESIGNATE_OPERAND_DESCRIPTOR in op.provenance_tags
         for op in ops
     )
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_260_singular_operand_descriptor_redesignation_lowers():
+    # Real residual witness: PL 116-260 §6063(c) lineage annotation around
+    # 42 U.S.C. §1395w–104 subsection (m) -> (n).
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 260)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="42",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if str(item.target_address) == "title:42/section:1395w–104"
+        and item.action == "redesignate"
+    )
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.witness_rule_id == us_amendatory.RULE_REDESIGNATE
+    assert str(instr.operation.target) == "title:42/section:1395w–104/subsection:m"
+    assert str(instr.operation.destination) == "title:42/section:1395w–104/subsection:n"
+    assert RULE_REDESIGNATE_OPERAND_DESCRIPTOR in instr.operation.provenance_tags
 
 
 def test_real_pl116_283_excerpt_lowers_singular_redesignation_with_lineage_marker():

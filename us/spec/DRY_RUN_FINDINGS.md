@@ -503,6 +503,22 @@ Pinned by the synthetic long-operand guard and both archive-gated real
 regressions. This widens coverage of an already-owned construction and does not
 authorize a raw-text or whole-node replacement.
 
+## F16 — singular redesignation operand descriptor — RESOLVED (lowering)
+
+PL 116-260 §6063(c) redesignates subsection (m) of 42 U.S.C. §1395w–104 as
+subsection (n), while identifying the source with the bounded descriptor
+`(relating to program integrity transparency measures)` and an `as added by`
+lineage annotation. The descriptor sanitizer already proved this family for
+paired lists, but the singular destination path did not use it and emitted
+`us_amendatory_unrecognized_redesignate_shape`. The lowering dispatch now tries
+the same typed descriptor normalization for a single destination and tags every
+resulting `RENUMBER` with `us_amend_redesignate_operand_descriptor`; unknown
+parenthetical descriptors remain residual.
+
+Pinned by the synthetic positive/negative descriptor tests and the real
+`PL 116-260` regression. The source lineage remains in the instruction witness;
+only the typed source label and destination authorize the migration.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

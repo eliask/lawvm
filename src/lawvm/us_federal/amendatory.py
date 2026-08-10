@@ -10154,9 +10154,15 @@ def _lower_instruction(
             else:
                 descriptor_text = _strip_redesignate_operand_descriptors(redesignate_text)
                 if descriptor_text != redesignate_text:
+                    descriptor_pair = _redesignate_destination(
+                        descriptor_text, address
+                    )
                     descriptor_range_pairs = _redesignate_range(descriptor_text, address)
                     descriptor_pair_list = _redesignate_pairs(descriptor_text, address)
-                    if descriptor_range_pairs is not None:
+                    if descriptor_pair is not None:
+                        pair = descriptor_pair
+                        descriptor_used = True
+                    elif descriptor_range_pairs is not None:
                         range_pairs = descriptor_range_pairs
                         descriptor_used = True
                     elif descriptor_pair_list is not None:
