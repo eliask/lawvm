@@ -48,6 +48,14 @@ class FiSvEffectTerminalStatus(StrEnum):
     SOURCE_EXPRESSION_CONTRADICTION = "SOURCE_EXPRESSION_CONTRADICTION"
 
 
+class PayloadBindingJoinMode(StrEnum):
+    """How the typed payload witness was joined to the FI target occurrence."""
+
+    EXACT_TARGET = "EXACT_TARGET"
+    UNSCOPED_SOURCE_CONTAINER = "UNSCOPED_SOURCE_CONTAINER"
+    AMBIGUOUS = "AMBIGUOUS"
+
+
 _PAYLOAD_ACTIONS = frozenset({"insert", "replace"})
 _PAYLOAD_FREE_ACTIONS = frozenset({"repeal", "renumber", "move", "meta", "text_patch"})
 _KNOWN_ACTIONS = _PAYLOAD_ACTIONS | _PAYLOAD_FREE_ACTIONS | frozenset({"heading_replace"})
@@ -75,6 +83,7 @@ class FiSvEffectTerminal:
     payload_binding_relation: PayloadRealizationRelation | None = None
     payload_source_address: LegalAddress | None = None
     payload_binding_ref: str = ""
+    payload_binding_join_mode: PayloadBindingJoinMode | None = None
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -114,6 +123,12 @@ class FiSvEffectTerminal:
             )
         if type(self.payload_binding_ref) is not str:
             raise TypeError("payload_binding_ref must be str")
+        if self.payload_binding_join_mode is not None and type(
+            self.payload_binding_join_mode
+        ) is not PayloadBindingJoinMode:
+            raise TypeError(
+                "payload_binding_join_mode must be PayloadBindingJoinMode or None"
+            )
         if len(self.reason) > 400:
             raise ValueError("reason must be at most 400 characters")
 
@@ -151,6 +166,11 @@ class FiSvEffectTerminal:
                     else ""
                 ),
                 "payload_binding_ref": self.payload_binding_ref,
+                "payload_binding_join_mode": (
+                    self.payload_binding_join_mode.value
+                    if self.payload_binding_join_mode is not None
+                    else ""
+                ),
             },
         }
 
@@ -187,6 +207,7 @@ class _PayloadBindingEvidence:
     relation: PayloadRealizationRelation
     source_address: LegalAddress | None
     binding_ref: str
+    join_mode: PayloadBindingJoinMode
 
 
 def _detail_address(value: object) -> LegalAddress | None:
@@ -234,10 +255,31 @@ def _payload_binding_evidence(
             continue
         detail = finding.detail
         legal_target = _detail_address(detail.get("legal_target_path"))
-        if legal_target is None or not (
+        if legal_target is None:
+            continue
+        exact_or_prefix = (
             legal_target.has_path_prefix(target_address)
             or target_address.has_path_prefix(legal_target)
-        ):
+        )
+        # The FI ClauseAST intentionally keeps a bare section leaf when the
+        # enclosing chapter is supplied by the parsed source-body wrapper or
+        # by the live target resolver.  A unique, already-typed binding for
+        # that unscoped source container may therefore witness a scoped replay
+        # occurrence, but only as a suffix match.  Do not broaden a scoped
+        # source binding or search rendered labels: duplicate unscoped
+        # containers remain ambiguous below.
+        unscoped_container = (
+            not any(kind in {"part", "chapter"} for kind, _label in legal_target.path)
+            and any(kind in {"part", "chapter"} for kind, _label in target_address.path)
+            and any(
+                target_address.path[index : index + len(legal_target.path)]
+                == legal_target.path
+                for index in range(
+                    len(target_address.path) - len(legal_target.path) + 1
+                )
+            )
+        )
+        if not exact_or_prefix and not unscoped_container:
             continue
         status_raw = detail.get("binding_status")
         relation_raw = detail.get("relation")
@@ -263,6 +305,11 @@ def _payload_binding_evidence(
                     relation=relation,
                     source_address=source_address,
                     binding_ref=str(detail.get("binding_ref") or "").strip(),
+                    join_mode=(
+                        PayloadBindingJoinMode.UNSCOPED_SOURCE_CONTAINER
+                        if unscoped_container and not exact_or_prefix
+                        else PayloadBindingJoinMode.EXACT_TARGET
+                    ),
                 ),
             )
         )
@@ -284,6 +331,7 @@ def _payload_binding_evidence(
             relation=PayloadRealizationRelation.AMBIGUOUS,
             source_address=None,
             binding_ref="",
+            join_mode=PayloadBindingJoinMode.AMBIGUOUS,
         )
     prefix = [evidence for _address, evidence in candidates]
     if len(prefix) == 1:
@@ -294,6 +342,7 @@ def _payload_binding_evidence(
             relation=PayloadRealizationRelation.AMBIGUOUS,
             source_address=None,
             binding_ref="",
+            join_mode=PayloadBindingJoinMode.AMBIGUOUS,
         )
     return None
 
@@ -1116,6 +1165,9 @@ def build_fi_sv_effect_terminal_account(
                 payload_binding_ref=(
                     payload_binding.binding_ref if payload_binding is not None else ""
                 ),
+                payload_binding_join_mode=(
+                    payload_binding.join_mode if payload_binding is not None else None
+                ),
             )
         )
 
@@ -1174,5 +1226,6 @@ __all__ = [
     "FI_SV_EFFECT_TERMINAL_RULE_ID",
     "FiSvEffectTerminal",
     "FiSvEffectTerminalStatus",
+    "PayloadBindingJoinMode",
     "build_fi_sv_effect_terminal_account",
 ]
