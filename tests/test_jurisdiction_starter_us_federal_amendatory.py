@@ -78,6 +78,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NESTED_SECTION_AFTER_HOST,
     RULE_INSERT_PUNCT_WORD_ANCHOR,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
+    SENTENCE_REDESIGNATE_FINDING_RULE_ID,
     STRIKE_AFTER_PUNCTUATION_TAIL_FINDING_RULE_ID,
     SUBCHAPTER_INSERT_FINDING_RULE_ID,
     SUBPART_INSERT_FINDING_RULE_ID,
@@ -11598,6 +11599,76 @@ def test_chapter_analysis_redesignate_classifier_does_not_fire_on_statutory_unit
     assert instr.finding is None
     assert instr.operation is not None
     assert instr.operation.witness_rule_id == us_amendatory.RULE_REDESIGNATE
+
+
+def test_sentence_redesignate_lowers_to_typed_finding():
+    # Sentence ordinals are editorial positions, not stable source labels. The
+    # source names no addressable sentence subjects, so this structural family
+    # must remain a typed residual rather than inventing three RENUMBER targets.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t19/s527">Section 527 of title 19, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="redesignate">redesignating</amendingAction> the '
+        'three sentences as subparagraphs (A), (B), and (C), respectively, and '
+        'indenting accordingly;</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="19").instructions[0]
+    assert instr.action == "sentence_redesignate"
+    assert instr.instruction_status == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == SENTENCE_REDESIGNATE_FINDING_RULE_ID
+    assert instr.finding.rule_id != UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
+def test_sentence_redesignate_classifier_does_not_fire_on_labelled_range():
+    # NEGATIVE: an explicitly labelled paragraph range remains owned by the
+    # canonical cross-kind redesignation parser.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t19/s527">Section 527 of title 19, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'paragraphs (1) through (3) as subparagraphs (A) through (C), respectively;'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="19").instructions[0]
+    assert instr.action == "redesignate"
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_113_sentence_redesignate_lowers_to_typed_finding():
+    # Archive witness: PL 114-113 §527(1). The three sentence subjects have no
+    # stable labels for a LegalAddress, so the source lane remains unsupported.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 113)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-113",
+        enacted="2015-12-18",
+        proof_title="19",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s527/1")
+    )
+    assert instr.action == "sentence_redesignate"
+    assert instr.instruction_status == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == SENTENCE_REDESIGNATE_FINDING_RULE_ID
 
 
 @pytest.mark.skipif(

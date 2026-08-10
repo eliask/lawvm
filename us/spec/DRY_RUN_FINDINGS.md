@@ -1037,6 +1037,20 @@ named semantic move remains untouched. Synthetic positive/negative tests and the
 archive-backed PL 114-27 witness pin the three lowered ranges and their typed
 `RENUMBER` operations.
 
+## F54 — sentence-to-subparagraph redesignations stay typed residuals — RESOLVED
+
+PL 114-113 §527(1) says to redesignate “the three sentences” as subparagraphs
+(A), (B), and (C), respectively. The source identifies the subjects only by
+ordinal sentence position; it does not supply stable sentence labels or spans
+that the current `LegalAddress`/operation waist can use as identity-bearing
+RENUMBER targets.
+
+The action classifier now routes this bounded sentence-to-subparagraph family to
+`us_amendatory_sentence_redesignate_not_section_representable`, with no
+operation. An explicitly labelled paragraph range remains on the canonical
+cross-kind parser. Synthetic positive/negative tests, the archive-backed
+PL 114-113 witness, and the title-19 evidence pack pin the residual accounting.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

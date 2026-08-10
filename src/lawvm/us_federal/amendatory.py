@@ -633,6 +633,13 @@ NEW_SECTION_INSERT_FINDING_RULE_ID = "us_amendatory_new_section_insert"
 # Emitting a named finding keeps the uncertainty visible rather than hiding it in
 # the generic unlowered bucket.
 SENTENCE_STRIKE_FINDING_RULE_ID = "us_amendatory_sentence_strike_not_section_representable"
+# A sentence-to-subparagraph redesignation names ordinal sentence positions,
+# not stable legal-address labels. Keep the structural conversion held out until
+# a source-span/identity carrier can prove each sentence without positional
+# identity leakage. Source witness: PL 114-113 §527(1).
+SENTENCE_REDESIGNATE_FINDING_RULE_ID = (
+    "us_amendatory_sentence_redesignate_not_section_representable"
+)
 HEADING_STRIKE_FINDING_RULE_ID = "us_amendatory_heading_strike_not_section_representable"
 HEADING_REPLACE_FINDING_RULE_ID = "us_amendatory_heading_replace_not_section_representable"
 HEADING_INSERT_FINDING_RULE_ID = "us_amendatory_heading_insert_not_section_representable"
@@ -4588,6 +4595,8 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
         re.search(r"\bredesignat(?:e|ing)\b", lowered) is not None
         and not (has_strike or has_insert)
     ):
+        if _SENTENCE_REDESIGNATE_RE.search(action_prefix) is not None:
+            return "sentence_redesignate"
         if _CHAPTER_ANALYSIS_REDESIGNATE_RE.search(action_prefix) is not None:
             return "chapter_analysis_redesignate"
         return "redesignate"
@@ -5337,6 +5346,17 @@ _CHAPTER_ANALYSIS_REDESIGNATE_RE = compile_classifier_regex(
     r"to[ \t]{1,40}section[ \t]{1,40}[0-9A-Za-z]{1,16}",
     re.IGNORECASE,
     classifier_id="us_amendatory_chapter_analysis_redesignate",
+)
+# A sentence-to-subparagraph relabel is structurally distinct from an ordinary
+# labelled range: the source identifies sentences only by ordinal position, so
+# no stable source/destination LegalAddress pair is proved. This routes to a
+# typed residual and never authorizes a guessed RENUMBER.
+_SENTENCE_REDESIGNATE_RE = compile_classifier_regex(
+    r"\bredesignating[ \t]{1,40}the[ \t]{1,40}"
+    r"(?:one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})"
+    r"[ \t]{1,40}sentences?[ \t]{1,40}as[ \t]{1,40}subparagraphs?\b",
+    re.IGNORECASE,
+    classifier_id="us_amendatory_sentence_redesignate",
 )
 # "inserting after the table of sections the following new section(s)" — unlike
 # the chapter-analysis item form above, the quoted payload is statutory text. The
@@ -12486,6 +12506,14 @@ def _lower_instruction(
             "amendment is a formatting-only directive (margin/ems move, indenting) "
             "that changes the OLRC rendering, not the statutory text; LawVM's "
             "text-level op set has no INDENT",
+        )
+    elif family == "sentence_redesignate":
+        finding = _finding(
+            SENTENCE_REDESIGNATE_FINDING_RULE_ID,
+            "sentence-to-subparagraph redesignation names ordinal sentence "
+            "positions rather than stable legal-address labels; LawVM has no "
+            "source-span identity proof for the named sentence subjects and "
+            "holds the structural conversion out as a typed residual",
         )
     elif family == "chapter_analysis_redesignate":
         finding = _finding(

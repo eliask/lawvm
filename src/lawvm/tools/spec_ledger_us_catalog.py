@@ -557,6 +557,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "a statutory node; held out as a typed finding rather than lowered to a "
         "section/unit RENUMBER."
     ),
+    "us_amendatory_sentence_redesignate": (
+        "Classifier for a bounded sentence-to-subparagraph redesignation family; "
+        "it routes only to the typed sentence-redesignation residual and never "
+        "authorizes a positional RENUMBER."
+    ),
     "us_amendatory_section_number_strike": (
         "A 'by striking section N' whole-section strike targets the section as a unit; "
         "held out as a typed finding when the section is not in the before edition."
@@ -845,6 +850,11 @@ _US_RULE_SPECS: Dict[str, str] = {
     "us_amendatory_sentence_strike_not_section_representable": (
         "A 'strike the first/second/... sentence' instruction targets a sentence "
         "boundary the section-text surface cannot locate without guessing."
+    ),
+    "us_amendatory_sentence_redesignate_not_section_representable": (
+        "A sentence-to-subparagraph redesignation names ordinal sentence positions "
+        "rather than stable legal-address labels; held out until a source-span "
+        "identity proof can authorize the structural conversion."
     ),
     "us_amendatory_heading_strike_not_section_representable": (
         "A 'strike the section/subsection/paragraph heading' instruction removes a "
@@ -1721,6 +1731,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_redesignate_such": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_chapter_analysis_strike": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_chapter_analysis_redesignate": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_sentence_redesignate": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_section_number_strike": US_CONFIDENCE_HEURISTIC,
     "us_amend_repeal_section_number": US_CONFIDENCE_CERTAIN,
     "us_amend_local_effective_date_reference": US_CONFIDENCE_CERTAIN,
@@ -1752,6 +1763,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_designation_anchor_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_designation_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_sentence_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_sentence_redesignate_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_heading_capitalization_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_following": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range_cross_kind": US_CONFIDENCE_HEURISTIC,
