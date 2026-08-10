@@ -46,6 +46,7 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.table_model import TableBody, TableRow
 from lawvm.core.timeline_results import TombstoneRecord
+from lawvm.core.timeline_selection import VersionSelectionAmbiguityError
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.oracle_comparison import strip_promulgation_closure_tail
@@ -85,6 +86,7 @@ FI_IDEMPOTENT_REPEAT_RULE_ID = "fi.fi.idempotent_repeat.v1"
 FI_TEXT_PATCH_MATCH_RULE_ID = "fi.fi.text_patch_match.v1"
 FI_SOURCE_TEXT_QUALITY_RULE_ID = "fi.fi.source_text_quality_candidate.v1"
 FI_ALIGNMENT_ORDINAL_RULE_ID = "fi.fi.alignment_ordinal_residual.v1"
+FI_VERSION_SELECTION_RESIDUAL_RULE_ID = "fi.fi.version_selection_precedence_unproved.v1"
 # ``WriteReceipt`` permits the explicit root path ``()`` when an immutable
 # tree replacement is the only observable footprint (for example a relabel
 # whose sibling identity keys are ambiguous).  It is still a typed footprint,
@@ -4527,6 +4529,49 @@ def _build_fi_fi_statute_result(
             ),
             event_rows=(),
         )
+    except VersionSelectionAmbiguityError as exc:
+        # Timeline selection already owns the typed conflict.  Preserve it as
+        # a statute-level evidence residual instead of flattening a deliberate
+        # precedence refusal into ``ERROR`` or (worse) choosing one candidate.
+        # The bounded JSON witness gives external review the exact competing
+        # source/effective coordinates without re-scanning source or oracle
+        # text and remains non-authorizing.
+        conflict_witness = [
+            {
+                "address": str(conflict.address),
+                "conflict_kind": conflict.conflict_kind,
+                "effective": conflict.effective,
+                "enacted": conflict.enacted,
+                "variant_kind": conflict.variant_kind,
+                "source_statutes": list(conflict.source_statutes),
+                "operation_sequences": list(conflict.operation_sequences),
+            }
+            for conflict in exc.conflicts
+        ]
+        residual = FiFiStatuteResidual(
+            rule_id=FI_VERSION_SELECTION_RESIDUAL_RULE_ID,
+            family="temporal_selection",
+            phase="compile_timelines",
+            source_statute=statute_id,
+            reason=str(exc),
+            source_snippet=json.dumps(
+                {"conflicts": conflict_witness},
+                ensure_ascii=False,
+                sort_keys=True,
+            )[:400],
+            blocking=True,
+        )
+        return _FiFiStatuteWorkResult(
+            statute_row=FiFiStatuteRow(
+                statute_id=statute_id,
+                status=FiFiStatuteStatus.DIVERGENCE,
+                section_count=0,
+                event_count=0,
+                coordinate=coordinate,
+                residuals=(residual,),
+            ),
+            event_rows=(),
+        )
     except (OSError, RuntimeError, ValueError, LookupError, TypeError) as exc:
         # This is a typed total-accounting residual, not a silent continue.
         # Strict mode turns it into a blocking failure after the ledger is
@@ -4749,6 +4794,7 @@ __all__ = [
     "FI_SOURCE_FOOTING_GAP_RULE_ID",
     "FI_SOURCE_TEXT_QUALITY_RULE_ID",
     "FI_ALIGNMENT_ORDINAL_RULE_ID",
+    "FI_VERSION_SELECTION_RESIDUAL_RULE_ID",
     "FI_SOURCE_FURNITURE_RULE_ID",
     "FI_TABLE_PROJECTION_RULE_ID",
     "FI_TABLE_ANCHOR_INTRO_ELISION_RULE_ID",
