@@ -160,6 +160,40 @@ def test_source_owned_savings_admission_rejects_schedule_structural_repeal() -> 
     assert result.reason_code == "schedule_structural_repeal_requires_savings_scope"
 
 
+def test_source_owned_savings_admission_allows_named_nested_schedule_paragraph() -> None:
+    """A savings-qualified repeal of one named schedule paragraph is bounded.
+
+    The conservative savings frontier is for a whole schedule container.  A
+    source row that names one paragraph has an exact leaf boundary, just like a
+    body-section repeal; admitting it must not widen to the containing schedule.
+    """
+    source = OperationSource(
+        statute_id="ukpga/2008/9",
+        title="Finance Act 2008",
+        effective="2009-04-01",
+    )
+    paragraph_repeal = LegalOperation(
+        op_id="nested-schedule-paragraph-repeal",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(("schedule", "14"), ("paragraph", "19")),
+            root="supplements",
+        ),
+        source=source,
+    )
+    result = validate_source_owned_savings_repeal(
+        _effect(),
+        [paragraph_repeal],
+        extracted_el=_source(),
+        extracted_text="3 Omit paragraph 19.",
+    )
+    assert result.applicable is True
+    assert result.admitted is True
+    assert result.reason_code == "source_bound_typed_repeal_operation"
+    assert result.operation_kinds == ("repeal",)
+
+
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_2008_9_savings_omission_is_source_owned() -> None:
     effect_id = "key-4b5f0893f0e1c7f20fa2665fc3d5de94"
@@ -243,3 +277,112 @@ def test_real_2012_schedule_savings_repeals_remain_withheld() -> None:
                 blocked[0].get("source_owned_admission_reason_code")
                 == "schedule_structural_repeal_requires_savings_scope"
             )
+
+
+@pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
+def test_real_2020_17_savings_qualified_nested_schedule_omissions_replay() -> None:
+    """The four IP-completion omissions remove only their named paragraphs.
+
+    The enacted 2020 Act contains these schedule paragraphs; its current XML
+    omits them.  Their source rows carry a Schedule 27 savings reference, but
+    the operation boundary is the explicitly named paragraph, not the whole
+    schedule.  Replay therefore admits the typed leaf repeals while retaining
+    the savings reference as an audit observation.
+    """
+    from farchive import Farchive
+
+    from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
+    from lawvm.uk_legislation.uk_amendment_replay import UKReplayExecutor
+
+    expected = {
+        "key-56aa51567cb5ff76cf2d98264f85bdbe": (
+            ("schedule", "14"),
+            ("schedule-14-paragraph-20",),
+        ),
+        "key-bc1632bc2552f042beb7852f546f9575": (
+            ("schedule", "14"),
+            ("schedule-14-paragraph-19",),
+        ),
+        "key-88b3764ad47896863f4574c65a627c91": (
+            ("schedule", "15"),
+            (
+                "schedule-15-paragraph-21",
+                "schedule-15-paragraph-22",
+                "schedule-15-paragraph-23",
+            ),
+        ),
+        "key-144309efbd55247d70f159d9aae63823": (
+            ("schedule", "22"),
+            (
+                "schedule-22-paragraph-16",
+                "schedule-22-paragraph-17",
+                "schedule-22-paragraph-18",
+                "schedule-22-paragraph-19",
+            ),
+        ),
+    }
+    enacted_url = "https://www.legislation.gov.uk/ukpga/2020/17/enacted/data.xml"
+    with Farchive(str(_DB_PATH), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/2020/17", archive)
+        }
+        enacted_bytes = archive.get(enacted_url)
+        assert enacted_bytes is not None
+        base = load_enacted_base(
+            "ukpga/2020/17",
+            enacted_bytes,
+            archive,
+            source_path=enacted_url,
+        ).base_ir
+        executor = UKReplayExecutor(base)
+        selections = []
+        try:
+            for effect_id, (schedule_path, _) in expected.items():
+                effect = effects[effect_id]
+                selection = select_source_for_effect(
+                    effect=effect,
+                    archive=archive,
+                    applicability_mode="effective_date_plus_feed_applied",
+                    extraction_cache={},
+                    enacted_extraction_cache={},
+                    effect_diagnostics_out=[],
+                )
+                selections.append(selection)
+                records: list[dict[str, object]] = []
+                ops = compile_effect_to_ir_ops(
+                    effect,
+                    selection.extracted_el,
+                    source_root=selection.source_context.root,
+                    source_authority_layer=selection.source_context.authority_layer,
+                    lowering_rejections_out=records,
+                    allow_payload_identity_synthesis=False,
+                )
+                assert ops
+                assert all(op.target.path[0] == schedule_path for op in ops)
+                assert all(op.action is StructuralAction.REPEAL for op in ops)
+                assert not [row for row in records if row.get("blocking")]
+                assert any(
+                    row.get("rule_id") == UK_SAVINGS_REPEAL_ADMITTED_RULE_ID
+                    for row in records
+                )
+                for op in ops:
+                    executor.apply_op(op)
+        finally:
+            for selection in selections:
+                evict_source_root_caches(selection.source_context.root)
+
+        remaining_ids: set[str] = set()
+        stack = [*executor.statute.supplements]
+        while stack:
+            node = stack.pop()
+            node_id = str(node.attrs.get("id") or "")
+            if node_id:
+                remaining_ids.add(node_id)
+            stack.extend(reversed(node.children))
+        expected_removed_ids = {
+            node_id
+            for _, node_ids in expected.values()
+            for node_id in node_ids
+        }
+        assert not remaining_ids.intersection(expected_removed_ids)
