@@ -17,13 +17,14 @@ already-partitioned :class:`FilterResult`, proving:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Optional, cast
 
 import pytest
 
 from lawvm.core.filter_result import (
     GROUP_ATOMIC_MEMBER_REJECTED_CODE,
     FilterConservationError,
+    FilterConservationReport,
     FilterResult,
     PendingItem,
     RejectedItem,
@@ -126,6 +127,40 @@ def test_exact_instance_conservation_exposes_cross_lane_duplication() -> None:
 
     assert report.missing_count == 0
     assert report.duplicated_or_foreign_count == 1
+
+
+@pytest.mark.parametrize(
+    ("field_name", "field_value", "match"),
+    (
+        (
+            "missing_count",
+            2,
+            "missing_count cannot exceed input_count",
+        ),
+        (
+            "duplicated_or_foreign_count",
+            2,
+            "duplicated_or_foreign_count cannot exceed",
+        ),
+    ),
+)
+def test_conservation_report_rejects_impossible_account_bounds(
+    field_name: str,
+    field_value: int,
+    match: str,
+) -> None:
+    values: dict[str, object] = {
+        "input_count": 1,
+        "accepted_count": 1,
+        "rejected_count": 0,
+        "pending_count": 0,
+        "missing_count": 0,
+        "duplicated_or_foreign_count": 0,
+        "conservation_status": "proved",
+    }
+    values[field_name] = field_value
+    with pytest.raises(ValueError, match=match):
+        FilterConservationReport(**cast(Any, values))
 
 
 def test_rejected_member_rejects_whole_group() -> None:
