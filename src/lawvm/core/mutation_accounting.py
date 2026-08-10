@@ -54,6 +54,7 @@ MUTATION_ACCOUNTING_RESULT_CODES = MUTATION_ACCOUNTING_HARD_CODES | frozenset(
         "REPLAY_UNDECLARED_TREE_TOUCH",
     }
 )
+MUTATION_ACCOUNTING_RULE_SEQUENCE_RULE_ID = "mutation_accounting.rule_sequence"
 
 APPLIED_MUTATION_OUTCOMES = frozenset(
     {
@@ -278,10 +279,26 @@ def _normalize_tree_paths(field_name: str, paths: Iterable[Iterable[object]]) ->
 
 
 def _normalize_rule_ids(field_name: str, rule_ids: Iterable[object]) -> tuple[str, ...]:
-    normalized = tuple(rule_ids)
-    if not all(isinstance(rule_id, str) for rule_id in normalized):
-        raise ValueError(f"{field_name} must contain strings")
-    return tuple(rule_id for rule_id in normalized if isinstance(rule_id, str))
+    if isinstance(rule_ids, str) or not isinstance(rule_ids, (list, tuple)):
+        raise TypeError(
+            f"{field_name} must be a list/tuple of strings; "
+            f"rule_id={MUTATION_ACCOUNTING_RULE_SEQUENCE_RULE_ID}"
+        )
+    normalized: list[str] = []
+    for index, rule_id in enumerate(rule_ids):
+        if not isinstance(rule_id, str):
+            raise TypeError(
+                f"{field_name}[{index}] must be a string; "
+                f"rule_id={MUTATION_ACCOUNTING_RULE_SEQUENCE_RULE_ID}"
+            )
+        text = rule_id.strip()
+        if not text:
+            raise ValueError(
+                f"{field_name}[{index}] must be a non-empty string; "
+                f"rule_id={MUTATION_ACCOUNTING_RULE_SEQUENCE_RULE_ID}"
+            )
+        normalized.append(text)
+    return tuple(normalized)
 
 
 def build_mutation_invariant_reports(
