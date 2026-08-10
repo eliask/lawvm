@@ -23,6 +23,9 @@ from lawvm.core.projection_rows import (
 
 PROOF_SURFACE_ROW_DETAIL_RULE_ID = "proof_surfaces.row_detail_mapping"
 PROOF_SURFACE_SUMMARY_RULE_ID = "proof_surfaces.summary_mapping"
+PROOF_SURFACE_SOURCE_WITNESS_SEQUENCE_RULE_ID = (
+    "proof_surfaces.source_witness_sequence"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,9 +346,21 @@ def _nested_source_witnesses(row: Mapping[str, Any]) -> tuple[Mapping[str, Any],
     for key, value in row.items():
         if key.endswith("source_witness") and isinstance(value, Mapping):
             witnesses.append(value)
-    source_witnesses = row.get("source_witnesses")
-    if isinstance(source_witnesses, (list, tuple)):
-        witnesses.extend(item for item in source_witnesses if isinstance(item, Mapping))
+    if "source_witnesses" not in row:
+        return tuple(witnesses)
+    source_witnesses = row["source_witnesses"]
+    if not isinstance(source_witnesses, (list, tuple)):
+        raise TypeError(
+            "ProofSurface.source_witnesses must be a list/tuple of mappings; "
+            f"rule_id={PROOF_SURFACE_SOURCE_WITNESS_SEQUENCE_RULE_ID}"
+        )
+    for index, witness in enumerate(source_witnesses):
+        if not isinstance(witness, Mapping):
+            raise TypeError(
+                f"ProofSurface.source_witnesses[{index}] must be a mapping; "
+                f"rule_id={PROOF_SURFACE_SOURCE_WITNESS_SEQUENCE_RULE_ID}"
+            )
+        witnesses.append(witness)
     return tuple(witnesses)
 
 
