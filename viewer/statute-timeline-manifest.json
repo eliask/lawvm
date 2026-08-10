@@ -1,95 +1,809 @@
 {
+  "schema": "lawvm.viewer-manifest.v2",
+  "generated_at": "2026-08-10T13:18:28+00:00",
+  "jurisdiction": "fi",
+  "languages": [
+    "fi",
+    "sv"
+  ],
+  "scope": "all",
+  "requested_count": 16,
+  "exported_count": 0,
+  "newly_exported_count": 0,
+  "manifest_entry_count": 9,
+  "skipped_count": 16,
+  "reused_count": 16,
+  "failure_count": 0,
   "statutes": [
     {
-      "statute_id": "301/2004",
-      "title": "Ulkomaalaislaki",
-      "db": "data/301-2004.db",
-      "change_count": 94,
-      "lang": "fi",
-      "jurisdiction": "fi"
-    },
-    {
-      "statute_id": "423/2003",
-      "title": "Kielilaki",
-      "db": "data/423-2003.db",
-      "change_count": 13,
-      "lang": "fi",
-      "jurisdiction": "fi"
-    },
-    {
       "statute_id": "1086/2003",
+      "work_id": "1086/2003",
+      "expression_group": "fi:work:1086/2003",
       "title": "Saamen kielilaki",
-      "db": "data/1086-2003.db",
-      "change_count": 9,
+      "title_source": "finlex_source_expression",
+      "title_status": "available",
+      "db": "data/fi-1086-2003.db",
+      "change_count": 10,
       "lang": "fi",
-      "jurisdiction": "fi"
-    },
-    {
-      "statute_id": "1093/1996",
-      "title": "Metsälaki",
-      "db": "data/1093-1996.db",
-      "change_count": 14,
-      "lang": "fi",
-      "jurisdiction": "fi"
-    },
-    {
-      "statute_id": "527/2014",
-      "title": "Ympäristönsuojelulaki",
-      "db": "data/527-2014.db",
-      "change_count": 40,
-      "lang": "fi",
-      "jurisdiction": "fi"
-    },
-    {
-      "statute_id": "9/2023",
-      "title": "Luonnonsuojelulaki",
-      "db": "data/9-2023.db",
-      "change_count": 5,
-      "lang": "fi",
-      "jurisdiction": "fi"
+      "jurisdiction": "fi",
+      "aliases": [
+        "1086/2003@fi",
+        "1086/2003:fi"
+      ],
+      "artifact_size_bytes": 532480,
+      "artifact_sha256": "dac7a47be19c68f4faec2e545b5a37674b995dfc148afcfb080ecb5aeb662c68",
+      "export_id": "fi-transition-graph:fi:1086/2003",
+      "title_source_locator": "finlex://sd/2003/1086/fin/main.xml",
+      "expressions": [
+        {
+          "statute_id": "1086/2003~sv",
+          "work_id": "1086/2003",
+          "expression_group": "fi:work:1086/2003",
+          "title": "Samisk språklag",
+          "title_source": "finlex_source_expression",
+          "title_status": "available",
+          "db": "data/sv-1086-2003.db",
+          "change_count": 10,
+          "lang": "sv",
+          "jurisdiction": "fi",
+          "aliases": [
+            "1086/2003@sv",
+            "1086/2003:sv"
+          ],
+          "artifact_size_bytes": 528384,
+          "artifact_sha256": "eb0e57b072456674f45b28193283bd9a82196b85e19de7e9ae06fd5b0fe03380",
+          "export_id": "fi-transition-graph:sv:1086/2003",
+          "title_source_locator": "finlex://sd/2003/1086/swe/main.xml"
+        }
+      ]
     },
     {
       "statute_id": "1087/2013",
+      "work_id": "1087/2013",
+      "expression_group": "fi:work:1087/2013",
       "title": "Laki metsätuhojen torjunnasta",
-      "db": "data/1087-2013.db",
+      "title_source": "finlex_source_expression",
+      "title_status": "available",
+      "db": "data/fi-1087-2013.db",
       "change_count": 10,
       "lang": "fi",
-      "jurisdiction": "fi"
+      "jurisdiction": "fi",
+      "aliases": [
+        "1087/2013@fi",
+        "1087/2013:fi"
+      ],
+      "artifact_size_bytes": 610304,
+      "artifact_sha256": "8da6512cbff0d62d1d266c2254530c55eff38b22c0c3b5bedc7f016fbc2f09d3",
+      "export_id": "fi-transition-graph:fi:1087/2013",
+      "title_source_locator": "finlex://sd/2013/1087/fin/main.xml",
+      "expressions": [
+        {
+          "statute_id": "1087/2013~sv",
+          "work_id": "1087/2013",
+          "expression_group": "fi:work:1087/2013",
+          "title": "Lag om bekämpning av skogsskador",
+          "title_source": "finlex_source_expression",
+          "title_status": "available",
+          "db": "data/sv-1087-2013.db",
+          "change_count": 10,
+          "lang": "sv",
+          "jurisdiction": "fi",
+          "aliases": [
+            "1087/2013@sv",
+            "1087/2013:sv"
+          ],
+          "artifact_size_bytes": 610304,
+          "artifact_sha256": "41b7e4acd6b4d803603a82b15b74e44b48a558bc968043df7c25617048db369d",
+          "export_id": "fi-transition-graph:sv:1087/2013",
+          "title_source_locator": "finlex://sd/2013/1087/swe/main.xml"
+        }
+      ]
+    },
+    {
+      "statute_id": "1093/1996",
+      "work_id": "1093/1996",
+      "expression_group": "fi:work:1093/1996",
+      "title": "Metsälaki",
+      "title_source": "finlex_source_expression",
+      "title_status": "available",
+      "db": "data/fi-1093-1996.db",
+      "change_count": 16,
+      "lang": "fi",
+      "jurisdiction": "fi",
+      "aliases": [
+        "1093/1996@fi",
+        "1093/1996:fi"
+      ],
+      "artifact_size_bytes": 1097728,
+      "artifact_sha256": "778e8fdfb801e8fffff6d0eae46f6e5b0ac075a328c3b027217739d6830b7f82",
+      "export_id": "fi-transition-graph:fi:1093/1996",
+      "title_source_locator": "finlex://sd/1996/1093/fin/main.xml",
+      "expressions": [
+        {
+          "statute_id": "1093/1996~sv",
+          "work_id": "1093/1996",
+          "expression_group": "fi:work:1093/1996",
+          "title": "Skogslag",
+          "title_source": "finlex_source_expression",
+          "title_status": "available",
+          "db": "data/sv-1093-1996.db",
+          "change_count": 16,
+          "lang": "sv",
+          "jurisdiction": "fi",
+          "aliases": [
+            "1093/1996@sv",
+            "1093/1996:sv"
+          ],
+          "artifact_size_bytes": 1073152,
+          "artifact_sha256": "35870baa64873cc156140a59f8ceffd11ffbc19bc30286488907b07d5f1f9f9f",
+          "export_id": "fi-transition-graph:sv:1093/1996",
+          "title_source_locator": "finlex://sd/1996/1093/swe/main.xml"
+        }
+      ]
+    },
+    {
+      "statute_id": "301/2004",
+      "work_id": "301/2004",
+      "expression_group": "fi:work:301/2004",
+      "title": "Ulkomaalaislaki",
+      "title_source": "finlex_source_expression",
+      "title_status": "available",
+      "db": "data/fi-301-2004.db",
+      "change_count": 95,
+      "lang": "fi",
+      "jurisdiction": "fi",
+      "aliases": [
+        "301/2004@fi",
+        "301/2004:fi"
+      ],
+      "artifact_size_bytes": 28557312,
+      "artifact_sha256": "2a520100b6bc7867ab2af0b66fbdfcd95ead0a0c3342c664e36ce8704945ccc3",
+      "export_id": "fi-transition-graph:fi:301/2004",
+      "title_source_locator": "finlex://sd/2004/301/fin/main.xml",
+      "expressions": [
+        {
+          "statute_id": "301/2004~sv",
+          "work_id": "301/2004",
+          "expression_group": "fi:work:301/2004",
+          "title": "Utlänningslag",
+          "title_source": "finlex_source_expression",
+          "title_status": "available",
+          "db": "data/sv-301-2004.db",
+          "change_count": 95,
+          "lang": "sv",
+          "jurisdiction": "fi",
+          "aliases": [
+            "301/2004@sv",
+            "301/2004:sv"
+          ],
+          "artifact_size_bytes": 27815936,
+          "artifact_sha256": "9111f2783fa63a87576446487801537e486a917d0a50cb2fdc141b1a870dd62d",
+          "export_id": "fi-transition-graph:sv:301/2004",
+          "title_source_locator": "finlex://sd/2004/301/swe/main.xml"
+        }
+      ]
+    },
+    {
+      "statute_id": "423/2003",
+      "work_id": "423/2003",
+      "expression_group": "fi:work:423/2003",
+      "title": "Kielilaki",
+      "title_source": "finlex_source_expression",
+      "title_status": "available",
+      "db": "data/fi-423-2003.db",
+      "change_count": 14,
+      "lang": "fi",
+      "jurisdiction": "fi",
+      "aliases": [
+        "423/2003@fi",
+        "423/2003:fi"
+      ],
+      "artifact_size_bytes": 692224,
+      "artifact_sha256": "c46a10373f23105ba5aac6a4f19222f2fba9a48ec467ec3a95897016964fb12c",
+      "export_id": "fi-transition-graph:fi:423/2003",
+      "title_source_locator": "finlex://sd/2003/423/fin/main.xml",
+      "expressions": [
+        {
+          "statute_id": "423/2003~sv",
+          "work_id": "423/2003",
+          "expression_group": "fi:work:423/2003",
+          "title": "Språklag",
+          "title_source": "finlex_source_expression",
+          "title_status": "available",
+          "db": "data/sv-423-2003.db",
+          "change_count": 14,
+          "lang": "sv",
+          "jurisdiction": "fi",
+          "aliases": [
+            "423/2003@sv",
+            "423/2003:sv"
+          ],
+          "artifact_size_bytes": 696320,
+          "artifact_sha256": "b60a20ac860df2ec44adc38ccfb31de108702b2cd06b64176884ca575f134983",
+          "export_id": "fi-transition-graph:sv:423/2003",
+          "title_source_locator": "finlex://sd/2003/423/swe/main.xml"
+        }
+      ]
+    },
+    {
+      "statute_id": "527/2014",
+      "work_id": "527/2014",
+      "expression_group": "fi:work:527/2014",
+      "title": "Ympäristönsuojelulaki",
+      "title_source": "finlex_source_expression",
+      "title_status": "available",
+      "db": "data/fi-527-2014.db",
+      "change_count": 42,
+      "lang": "fi",
+      "jurisdiction": "fi",
+      "aliases": [
+        "527/2014@fi",
+        "527/2014:fi"
+      ],
+      "artifact_size_bytes": 12943360,
+      "artifact_sha256": "ff5361b4948c05e5b39a6ddff4e8b96670218c0b2014bfec26294b3dc45a8edf",
+      "export_id": "fi-transition-graph:fi:527/2014",
+      "title_source_locator": "finlex://sd/2014/527/fin/main.xml",
+      "expressions": [
+        {
+          "statute_id": "527/2014~sv",
+          "work_id": "527/2014",
+          "expression_group": "fi:work:527/2014",
+          "title": "Miljöskyddslag",
+          "title_source": "finlex_source_expression",
+          "title_status": "available",
+          "db": "data/sv-527-2014.db",
+          "change_count": 42,
+          "lang": "sv",
+          "jurisdiction": "fi",
+          "aliases": [
+            "527/2014@sv",
+            "527/2014:sv"
+          ],
+          "artifact_size_bytes": 12767232,
+          "artifact_sha256": "33f1a1f797b53074ef81a990840a9dce3af669acc5b6467e166c026ca622aa49",
+          "export_id": "fi-transition-graph:sv:527/2014",
+          "title_source_locator": "finlex://sd/2014/527/swe/main.xml"
+        }
+      ]
     },
     {
       "statute_id": "71/2023",
+      "work_id": "71/2023",
+      "expression_group": "fi:work:71/2023",
       "title": "Laki metsätalouden määräaikaisesta kannustejärjestelmästä",
-      "db": "data/71-2023.db",
+      "title_source": "finlex_source_expression",
+      "title_status": "available",
+      "db": "data/fi-71-2023.db",
       "change_count": 5,
       "lang": "fi",
-      "jurisdiction": "fi"
+      "jurisdiction": "fi",
+      "aliases": [
+        "71/2023@fi",
+        "71/2023:fi"
+      ],
+      "artifact_size_bytes": 856064,
+      "artifact_sha256": "63b3b0a6d07d41740de63f8745bb8fb78de6b0fc3bd5433a22e564369c36e888",
+      "export_id": "fi-transition-graph:fi:71/2023",
+      "title_source_locator": "finlex://sd/2023/71/fin/main.xml",
+      "expressions": [
+        {
+          "statute_id": "71/2023~sv",
+          "work_id": "71/2023",
+          "expression_group": "fi:work:71/2023",
+          "title": "Lag om ett temporärt incitamentsystem för skogsbruket",
+          "title_source": "finlex_source_expression",
+          "title_status": "available",
+          "db": "data/sv-71-2023.db",
+          "change_count": 5,
+          "lang": "sv",
+          "jurisdiction": "fi",
+          "aliases": [
+            "71/2023@sv",
+            "71/2023:sv"
+          ],
+          "artifact_size_bytes": 905216,
+          "artifact_sha256": "bdbdd6a636ce4b62e3fd2fbb330726e52578ec23a02ca7afae19192f4f75231c",
+          "export_id": "fi-transition-graph:sv:71/2023",
+          "title_source_locator": "finlex://sd/2023/71/swe/main.xml"
+        }
+      ]
+    },
+    {
+      "statute_id": "9/2023",
+      "work_id": "9/2023",
+      "expression_group": "fi:work:9/2023",
+      "title": "Luonnonsuojelulaki",
+      "title_source": "finlex_source_expression",
+      "title_status": "available",
+      "db": "data/fi-9-2023.db",
+      "change_count": 6,
+      "lang": "fi",
+      "jurisdiction": "fi",
+      "aliases": [
+        "9/2023@fi",
+        "9/2023:fi"
+      ],
+      "artifact_size_bytes": 1785856,
+      "artifact_sha256": "252d4e07410c7dfb7d74ee89737f0e356f8f235014700ed6160d14b529d32f73",
+      "export_id": "fi-transition-graph:fi:9/2023",
+      "title_source_locator": "finlex://sd/2023/9/fin/main.xml",
+      "expressions": [
+        {
+          "statute_id": "9/2023~sv",
+          "work_id": "9/2023",
+          "expression_group": "fi:work:9/2023",
+          "title": "Naturvårdslag",
+          "title_source": "finlex_source_expression",
+          "title_status": "available",
+          "db": "data/sv-9-2023.db",
+          "change_count": 6,
+          "lang": "sv",
+          "jurisdiction": "fi",
+          "aliases": [
+            "9/2023@sv",
+            "9/2023:sv"
+          ],
+          "artifact_size_bytes": 1703936,
+          "artifact_sha256": "6c44b549cfeba5cc8a537e505dc0433b16df354c0ca3370afa30f6a1b79f53af",
+          "export_id": "fi-transition-graph:sv:9/2023",
+          "title_source_locator": "finlex://sd/2023/9/swe/main.xml"
+        }
+      ]
     },
     {
       "schema": "statute-family-graph.v1",
       "statute_id": "fi-family/592-1991-859-2018",
-      "title": "Säteilylaki (1991–2018 successor chain)",
+      "family_artifact_key": "fi-family/592-1991-859-2018",
       "family_db": "data/fi-family-592-1991-859-2018.db",
-      "default_segment_id": "segment:592/1991",
-      "aliases": ["fi:säteilylaki"],
-      "change_count": 32,
-      "lang": "fi",
+      "title": "Säteilylaki",
       "jurisdiction": "fi",
+      "lang": "fi",
+      "expression_group": "fi:family:592-1991-859-2018",
+      "segment_selector_suffix": "",
       "segments": [
         {
           "segment_id": "segment:592/1991",
           "work_id": "592/1991",
           "title": "Säteilylaki",
-          "aliases": ["1991/592"],
-          "change_count": 21
+          "title_source": "finlex_source_expression",
+          "title_status": "available",
+          "aliases": [
+            "1991/592"
+          ],
+          "change_count": 21,
+          "title_source_locator": "finlex://sd/1991/592/fin/main.xml",
+          "expressions": [
+            {
+              "schema": "statute-family-graph.v1",
+              "statute_id": "592/1991~sv",
+              "family_artifact_key": "sv-family/592-1991-859-2018",
+              "family_db": "data/sv-family-592-1991-859-2018.db",
+              "title": "Säteilylaki",
+              "jurisdiction": "fi",
+              "lang": "sv",
+              "expression_group": "fi:family:592-1991-859-2018",
+              "segment_selector_suffix": "~sv",
+              "segments": [
+                {
+                  "segment_id": "segment:592/1991",
+                  "work_id": "592/1991",
+                  "title": "Strålskyddslag",
+                  "title_source": "finlex_source_expression",
+                  "title_status": "available",
+                  "aliases": [
+                    "1991/592"
+                  ],
+                  "change_count": 21,
+                  "title_source_locator": "finlex://sd/1991/592/swe/main.xml"
+                },
+                {
+                  "segment_id": "segment:859/2018",
+                  "work_id": "859/2018",
+                  "title": "Strålsäkerhetslag",
+                  "title_source": "finlex_source_expression",
+                  "title_status": "available",
+                  "aliases": [
+                    "2018/859"
+                  ],
+                  "change_count": 9,
+                  "title_source_locator": "finlex://sd/2018/859/swe/main.xml"
+                }
+              ],
+              "default_segment_id": "segment:592/1991",
+              "aliases": [
+                "592/1991@sv",
+                "592/1991:sv"
+              ],
+              "artifact_size_bytes": 7421952,
+              "artifact_sha256": "62c1ce922126c27c933056ed5e032af0b06bc7c131ebeed0c0eedb91f86701b3",
+              "artifact_kind": "statute_family_graph",
+              "work_id": "592/1991",
+              "segment_id": "segment:592/1991",
+              "segment": {
+                "segment_id": "segment:592/1991",
+                "work_id": "592/1991",
+                "title": "Strålskyddslag",
+                "title_source": "finlex_source_expression",
+                "title_status": "available",
+                "aliases": [
+                  "1991/592"
+                ],
+                "change_count": 21,
+                "title_source_locator": "finlex://sd/1991/592/swe/main.xml"
+              }
+            }
+          ]
         },
         {
           "segment_id": "segment:859/2018",
           "work_id": "859/2018",
           "title": "Säteilylaki",
-          "aliases": ["2018/859"],
-          "change_count": 9
+          "title_source": "finlex_source_expression",
+          "title_status": "available",
+          "aliases": [
+            "2018/859"
+          ],
+          "change_count": 9,
+          "title_source_locator": "finlex://sd/2018/859/fin/main.xml",
+          "expressions": [
+            {
+              "schema": "statute-family-graph.v1",
+              "statute_id": "859/2018~sv",
+              "family_artifact_key": "sv-family/592-1991-859-2018",
+              "family_db": "data/sv-family-592-1991-859-2018.db",
+              "title": "Säteilylaki",
+              "jurisdiction": "fi",
+              "lang": "sv",
+              "expression_group": "fi:family:592-1991-859-2018",
+              "segment_selector_suffix": "~sv",
+              "segments": [
+                {
+                  "segment_id": "segment:592/1991",
+                  "work_id": "592/1991",
+                  "title": "Strålskyddslag",
+                  "title_source": "finlex_source_expression",
+                  "title_status": "available",
+                  "aliases": [
+                    "1991/592"
+                  ],
+                  "change_count": 21,
+                  "title_source_locator": "finlex://sd/1991/592/swe/main.xml"
+                },
+                {
+                  "segment_id": "segment:859/2018",
+                  "work_id": "859/2018",
+                  "title": "Strålsäkerhetslag",
+                  "title_source": "finlex_source_expression",
+                  "title_status": "available",
+                  "aliases": [
+                    "2018/859"
+                  ],
+                  "change_count": 9,
+                  "title_source_locator": "finlex://sd/2018/859/swe/main.xml"
+                }
+              ],
+              "default_segment_id": "segment:592/1991",
+              "aliases": [
+                "859/2018@sv",
+                "859/2018:sv"
+              ],
+              "artifact_size_bytes": 7421952,
+              "artifact_sha256": "62c1ce922126c27c933056ed5e032af0b06bc7c131ebeed0c0eedb91f86701b3",
+              "artifact_kind": "statute_family_graph",
+              "work_id": "859/2018",
+              "segment_id": "segment:859/2018",
+              "segment": {
+                "segment_id": "segment:859/2018",
+                "work_id": "859/2018",
+                "title": "Strålsäkerhetslag",
+                "title_source": "finlex_source_expression",
+                "title_status": "available",
+                "aliases": [
+                  "2018/859"
+                ],
+                "change_count": 9,
+                "title_source_locator": "finlex://sd/2018/859/swe/main.xml"
+              }
+            }
+          ]
+        }
+      ],
+      "default_segment_id": "segment:592/1991",
+      "aliases": [
+        "1991/592",
+        "2018/859",
+        "592/1991",
+        "859/2018"
+      ],
+      "artifact_size_bytes": 7393280,
+      "artifact_sha256": "3223abcb7e3b2b4e9f7a7fb73a02ed1799a7c81efe041f19b72a550084518709",
+      "artifact_kind": "statute_family_graph"
+    }
+  ],
+  "families": [],
+  "family_db_artifacts": [
+    {
+      "family_id": "fi-family/592-1991-859-2018",
+      "db": "data/fi-family-592-1991-859-2018.db",
+      "schema": "statute-family-graph.v1",
+      "segments": [
+        {
+          "segment_id": "segment:592/1991",
+          "work_id": "592/1991",
+          "title": "Säteilylaki",
+          "title_source": "finlex_source_expression",
+          "title_status": "available",
+          "aliases": [
+            "1991/592"
+          ],
+          "change_count": 21,
+          "title_source_locator": "finlex://sd/1991/592/fin/main.xml"
+        },
+        {
+          "segment_id": "segment:859/2018",
+          "work_id": "859/2018",
+          "title": "Säteilylaki",
+          "title_source": "finlex_source_expression",
+          "title_status": "available",
+          "aliases": [
+            "2018/859"
+          ],
+          "change_count": 9,
+          "title_source_locator": "finlex://sd/2018/859/fin/main.xml"
+        }
+      ]
+    },
+    {
+      "family_id": "sv-family/592-1991-859-2018",
+      "db": "data/sv-family-592-1991-859-2018.db",
+      "schema": "statute-family-graph.v1",
+      "segments": [
+        {
+          "segment_id": "segment:592/1991",
+          "work_id": "592/1991",
+          "title": "Strålskyddslag",
+          "title_source": "finlex_source_expression",
+          "title_status": "available",
+          "aliases": [
+            "1991/592"
+          ],
+          "change_count": 21,
+          "title_source_locator": "finlex://sd/1991/592/swe/main.xml"
+        },
+        {
+          "segment_id": "segment:859/2018",
+          "work_id": "859/2018",
+          "title": "Strålsäkerhetslag",
+          "title_source": "finlex_source_expression",
+          "title_status": "available",
+          "aliases": [
+            "2018/859"
+          ],
+          "change_count": 9,
+          "title_source_locator": "finlex://sd/2018/859/swe/main.xml"
         }
       ]
     }
-  ]
+  ],
+  "family_entry_count": 2,
+  "family_failures": [],
+  "clock_assumptions": [
+    {
+      "rule_id": "viewer.expression_work_clock_assumption.v1",
+      "jurisdiction": "fi",
+      "work_id": "301/2004",
+      "status": "assumed_shared_work_clock",
+      "basis": "language-specific source gaps can omit a checkpoint; the act's commencement/effective dates remain one work-level axis; the projection is retained as evidence on subsequent runs",
+      "dates_by_language": {
+        "fi": [
+          "2004-05-01",
+          "2004-08-01",
+          "2005-09-01",
+          "2006-02-01",
+          "2006-06-05",
+          "2006-07-01",
+          "2006-07-31",
+          "2006-08-21",
+          "2006-10-01",
+          "2007-02-01",
+          "2007-03-16",
+          "2007-04-30",
+          "2007-05-01",
+          "2007-06-01",
+          "2007-09-01",
+          "2007-12-21",
+          "2008-01-01",
+          "2009-01-01",
+          "2009-06-01",
+          "2009-06-29",
+          "2009-07-01",
+          "2010-01-01",
+          "2010-07-01",
+          "2010-08-01",
+          "2011-01-01",
+          "2011-04-01",
+          "2011-04-05",
+          "2011-07-01",
+          "2011-09-01",
+          "2012-01-01",
+          "2012-08-01",
+          "2013-01-01",
+          "2013-10-01",
+          "2014-01-01",
+          "2014-07-01",
+          "2014-12-30",
+          "2015-01-01",
+          "2015-03-01",
+          "2015-04-01",
+          "2015-05-01",
+          "2015-06-01",
+          "2015-06-02",
+          "2015-07-01",
+          "2015-08-01",
+          "2016-01-01",
+          "2016-04-01",
+          "2016-05-01",
+          "2016-05-16",
+          "2016-06-18",
+          "2016-07-01",
+          "2016-09-01",
+          "2017-01-01",
+          "2017-02-01",
+          "2018-01-01",
+          "2018-04-01",
+          "2018-07-20",
+          "2018-09-01",
+          "2019-01-01",
+          "2019-04-01",
+          "2019-05-01",
+          "2019-06-01",
+          "2020-01-01",
+          "2020-04-09",
+          "2020-06-29",
+          "2020-09-01",
+          "2020-11-01",
+          "2021-01-01",
+          "2021-08-01",
+          "2021-08-02",
+          "2021-10-01",
+          "2022-04-15",
+          "2022-04-30",
+          "2022-06-01",
+          "2022-09-09",
+          "2022-09-15",
+          "2022-12-20",
+          "2022-12-22",
+          "2023-01-19",
+          "2023-02-01",
+          "2023-02-23",
+          "2024-05-13",
+          "2024-07-05",
+          "2024-09-01",
+          "2025-01-01",
+          "2025-01-02",
+          "2025-03-05",
+          "2025-05-06",
+          "2025-06-01",
+          "2025-06-11",
+          "2025-06-16",
+          "2026-01-01",
+          "2026-01-08",
+          "2026-02-01",
+          "2026-06-12",
+          "2026-06-26"
+        ],
+        "sv": [
+          "2004-05-01",
+          "2004-08-01",
+          "2005-09-01",
+          "2006-02-01",
+          "2006-06-05",
+          "2006-07-01",
+          "2006-07-31",
+          "2006-08-21",
+          "2006-10-01",
+          "2007-02-01",
+          "2007-03-16",
+          "2007-04-30",
+          "2007-05-01",
+          "2007-06-01",
+          "2007-09-01",
+          "2007-12-21",
+          "2008-01-01",
+          "2009-01-01",
+          "2009-06-01",
+          "2009-06-29",
+          "2009-07-01",
+          "2010-01-01",
+          "2010-07-01",
+          "2010-08-01",
+          "2011-01-01",
+          "2011-04-01",
+          "2011-04-05",
+          "2011-07-01",
+          "2011-09-01",
+          "2012-01-01",
+          "2012-08-01",
+          "2013-01-01",
+          "2013-10-01",
+          "2014-01-01",
+          "2014-07-01",
+          "2014-12-30",
+          "2015-01-01",
+          "2015-03-01",
+          "2015-04-01",
+          "2015-05-01",
+          "2015-06-01",
+          "2015-06-02",
+          "2015-07-01",
+          "2015-08-01",
+          "2016-01-01",
+          "2016-04-01",
+          "2016-05-01",
+          "2016-05-16",
+          "2016-06-18",
+          "2016-07-01",
+          "2016-09-01",
+          "2017-01-01",
+          "2017-02-01",
+          "2018-01-01",
+          "2018-04-01",
+          "2018-07-20",
+          "2018-09-01",
+          "2019-01-01",
+          "2019-04-01",
+          "2019-05-01",
+          "2019-06-01",
+          "2020-01-01",
+          "2020-04-09",
+          "2020-06-29",
+          "2020-09-01",
+          "2020-11-01",
+          "2021-01-01",
+          "2021-08-01",
+          "2021-08-02",
+          "2021-10-01",
+          "2022-04-15",
+          "2022-04-30",
+          "2022-06-01",
+          "2022-09-09",
+          "2022-09-15",
+          "2022-12-20",
+          "2022-12-22",
+          "2023-01-19",
+          "2023-02-01",
+          "2023-02-23",
+          "2024-05-13",
+          "2024-07-05",
+          "2024-09-01",
+          "2025-01-01",
+          "2025-01-02",
+          "2025-03-05",
+          "2025-05-06",
+          "2025-06-01",
+          "2025-06-11",
+          "2025-06-16",
+          "2026-01-01",
+          "2026-01-08",
+          "2026-02-01",
+          "2026-06-12",
+          "2026-06-26"
+        ]
+      },
+      "projected_gap_dates_by_language": {
+        "sv": [
+          "2026-06-26"
+        ]
+      }
+    }
+  ],
+  "failures": [],
+  "parallelism": {
+    "requested_workers": 2,
+    "effective_workers": 2,
+    "memory_budget_mib": 8192,
+    "worker_memory_mib": 4096,
+    "max_tasks_per_worker": 1
+  }
 }

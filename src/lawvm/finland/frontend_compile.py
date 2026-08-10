@@ -2305,6 +2305,59 @@ def _cited_scope_preflight_has_candidate(
     )
 
 
+def _direct_cited_section_scopes_from_parse_result(
+    parse_result: "ClauseParseResult",
+) -> dict[str, tuple[str | None, str | None]] | None:
+    """Project an unambiguous explicit section scope without recursive replay.
+
+    A cited amendment whose typed ClauseAST consists solely of explicitly
+    chapter/part-scoped section operations already owns the exact scope fact
+    needed by the parent selector.  Re-running the whole FI compiler for that
+    fact only repeats source-model enrichment and cited-version recursion.  The
+    fast path is deliberately narrow: parse errors, fallback/residual parses,
+    non-section operations, missing scope, and conflicting duplicate labels all
+    return ``None`` so the ordinary compiler remains the authority.
+    """
+
+    if (
+        parse_result.parse_error is not None
+        or parse_result.used_legacy_fallback
+        or parse_result.residuals
+    ):
+        return None
+    legal_ops = extract_johtolause_legal_ops_from_parse_result(parse_result)
+    if not legal_ops:
+        return None
+    converted: list[AmendmentOp] = []
+    for index, legal_op in enumerate(legal_ops):
+        converted.extend(AmendmentOp.from_lo(legal_op, index))
+    if not converted or any(
+        op.target_cols.target_unit_kind != "section"
+        or not op.target_cols.target_section
+        or not (op.target_cols.target_chapter or op.target_cols.target_part)
+        for op in converted
+    ):
+        return None
+    section_scopes: dict[str, tuple[str | None, str | None]] = {}
+    for op in converted:
+        section_norm = _norm_num_token(op.target_cols.target_section or "")
+        if not section_norm:
+            return None
+        scope = (
+            _norm_num_token(op.target_cols.target_part)
+            if op.target_cols.target_part
+            else None,
+            _norm_num_token(op.target_cols.target_chapter)
+            if op.target_cols.target_chapter
+            else None,
+        )
+        previous = section_scopes.get(section_norm)
+        if previous is not None and previous != scope:
+            return None
+        section_scopes[section_norm] = scope
+    return section_scopes or None
+
+
 def _compiled_cited_section_scopes(
     *,
     cited_id: str,
@@ -2345,8 +2398,6 @@ def _compiled_cited_section_scopes(
         _store_cited_scope_cache(cache_key, {})
         return {}
 
-    cited_tree = etree.fromstring(xml_bytes)
-    cited_title = _tree_title(cited_tree)
     cited_johto = _normalize_fi_parse_text(get_johtolause(xml_bytes))
     cited_parse_result = _cached_cited_parse_result(
         cited_id,
@@ -2354,6 +2405,14 @@ def _compiled_cited_section_scopes(
         cited_johto,
         parse_totality_policy,
     )
+    direct_scopes = _direct_cited_section_scopes_from_parse_result(cited_parse_result)
+    if direct_scopes is not None:
+        _store_cited_scope_cache(cache_key, direct_scopes)
+        if topology_cache is not None and topology_key is not None:
+            topology_cache.put(topology_key, direct_scopes)
+        return direct_scopes
+    cited_tree = etree.fromstring(xml_bytes)
+    cited_title = _tree_title(cited_tree)
     if not _cited_scope_preflight_has_candidate(
         cited_parse_result=cited_parse_result,
         cited_johto=cited_johto,
@@ -2364,6 +2423,13 @@ def _compiled_cited_section_scopes(
         if topology_cache is not None and topology_key is not None:
             topology_cache.put(topology_key, {})
         return {}
+    # The cited operation is compiled through the ordinary FI frontend.  Give
+    # that same compilation the read-only source-model waist instead of making
+    # it fall back to repeated raw-tree scans; the model is call-local and is
+    # never retained by either cited-scope cache.
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    cited_source_model = AmendmentSourceModel.from_tree(cited_tree)
     depth_token = _CITED_SCOPE_COMPILATION_DEPTH.set(
         _CITED_SCOPE_COMPILATION_DEPTH.get() + 1
     )
@@ -2380,6 +2446,7 @@ def _compiled_cited_section_scopes(
             strict_profile=None,
             parse_result=cited_parse_result,
             parse_totality_policy=parse_totality_policy,
+            source_model=cited_source_model,
         )
     finally:
         _CITED_SCOPE_COMPILATION_DEPTH.reset(depth_token)
@@ -2403,9 +2470,6 @@ def _compiled_cited_section_scopes(
     # are context, not authority for every section they happen to contain.
     # This is comparison/lowering evidence attached to the existing cited
     # TargetVersionDependency, never a raw-text late fallback.
-    from lawvm.finland.source_model import AmendmentSourceModel
-
-    cited_source_model = AmendmentSourceModel.from_tree(cited_tree)
     inserted_chapter_scopes = {
         (
             _norm_num_token(cited_op.target_cols.target_part)
@@ -2420,21 +2484,22 @@ def _compiled_cited_section_scopes(
             and cited_op.target_cols.target_section
         )
     }
-    body_scopes: dict[str, set[tuple[str | None, str | None]]] = {}
-    for body_unit in cited_source_model.observed_body_inventory():
-        if body_unit.kind != "section" or not body_unit.chapter_label:
-            continue
-        section_norm = _norm_num_token(body_unit.label)
-        chapter_norm = _norm_num_token(body_unit.chapter_label)
-        if not section_norm or not chapter_norm:
-            continue
-        part_norm = _norm_num_token(body_unit.part_label) if body_unit.part_label else None
-        if (part_norm, chapter_norm) not in inserted_chapter_scopes:
-            continue
-        body_scopes.setdefault(section_norm, set()).add((part_norm, chapter_norm))
-    for section_norm, candidates in body_scopes.items():
-        if len(candidates) == 1:
-            section_scopes.setdefault(section_norm, next(iter(candidates)))
+    if inserted_chapter_scopes:
+        body_scopes: dict[str, set[tuple[str | None, str | None]]] = {}
+        for body_unit in cited_source_model.observed_body_inventory():
+            if body_unit.kind != "section" or not body_unit.chapter_label:
+                continue
+            section_norm = _norm_num_token(body_unit.label)
+            chapter_norm = _norm_num_token(body_unit.chapter_label)
+            if not section_norm or not chapter_norm:
+                continue
+            part_norm = _norm_num_token(body_unit.part_label) if body_unit.part_label else None
+            if (part_norm, chapter_norm) not in inserted_chapter_scopes:
+                continue
+            body_scopes.setdefault(section_norm, set()).add((part_norm, chapter_norm))
+        for section_norm, candidates in body_scopes.items():
+            if len(candidates) == 1:
+                section_scopes.setdefault(section_norm, next(iter(candidates)))
     _store_cited_scope_cache(cache_key, section_scopes)
     if topology_cache is not None and topology_key is not None:
         topology_cache.put(topology_key, section_scopes)
@@ -2451,6 +2516,20 @@ def _store_cited_scope_cache(
     _cited_scope_cache.move_to_end(cache_key)
     while len(_cited_scope_cache) > _CITED_SCOPE_CACHE_MAX:
         _cited_scope_cache.popitem(last=False)
+
+
+def clear_cited_scope_caches() -> None:
+    """Release maps tied to the current live replay snapshot.
+
+    The key contains ``id(master.ir)`` because a cited amendment's inferred
+    scope is valid only for that snapshot.  The value is small and does not
+    retain the tree, but a process-wide cache with an object-id key can still
+    return a stale map after object-id reuse and accumulates one entry per
+    amended snapshot.  Keep the reusable cited effective-date and parse
+    caches separate; this one is cleared at the amendment boundary.
+    """
+
+    _cited_scope_cache.clear()
 
 
 def _cited_repealed_section_scope_for_replacement(

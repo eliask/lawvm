@@ -61,6 +61,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 _ITEM_RANGE_TARGET_RE = re.compile(r"^(\d+)\s*[―–—\-]+\s*(\d+)$")
 
+# A sparse descendant payload may carry a section-shaped heading as context.
+# The explicit heading operation owns that facet; this rule names the
+# ownership check that keeps a lower-granularity item/subsection op from
+# smuggling the shell into the parent section.
+FI_SPARSE_DESCENDANT_HEADING_SHELL_OWNERSHIP_RULE_ID = (
+    "fi.payload.sparse_descendant_heading_shell_nonowner.v1"
+)
+
 
 @dataclass(frozen=True)
 class _SubsectionRoutingView:
@@ -487,6 +495,7 @@ def _maybe_update_section_heading(
     dispatch_op: AmendmentOp | ResolvedOp,
     muutos_ir: Optional[IRNode],
     cross_ir: Optional[IRNode] = None,
+    amend_sub_ir: Optional[IRNode] = None,
 ) -> "ReplayState":
     """If the amendment IR carries a heading that differs from the current
     section heading, update the section heading in *result* as a side-effect
@@ -533,14 +542,30 @@ def _maybe_update_section_heading(
     # only targets a descendant. A non-omission section shell is still allowed to
     # update the heading: whole-section amendments can be routed through the
     # subsection path when the parser over-scopes the target.
+    # ``FI_SPARSE_DESCENDANT_HEADING_SHELL_OWNERSHIP_RULE_ID`` is deliberately
+    # kept at this phase boundary: the check consumes the typed elaborated
+    # payload, never a raw clause predicate.
+    # The resolved descendant payload is the ownership carrier for a sparse
+    # item/subsection operation.  A section-shaped ``muutos_ir`` may carry a
+    # presentation heading as surrounding context while the elaborated
+    # subsection payload contains an omission wrapper around the one claimed
+    # descendant.  Do not let that shell smuggle a parent-heading mutation into
+    # a lower-granularity operation: the explicit heading op, if any, owns it.
+    sparse_descendant_payload = (
+        amend_sub_ir is not None
+        and any(child.kind == IRNodeKind.OMISSION for child in amend_sub_ir.children)
+    )
     if (
         target_paragraph is not None
         or target_item is not None
         or target_special is not None
     ) and (
-        muutos_ir is not None
-        and muutos_ir.kind == IRNodeKind.SECTION
-        and any(child.kind == IRNodeKind.OMISSION for child in muutos_ir.children)
+        (
+            muutos_ir is not None
+            and muutos_ir.kind == IRNodeKind.SECTION
+            and any(child.kind == IRNodeKind.OMISSION for child in muutos_ir.children)
+        )
+        or sparse_descendant_payload
     ):
         return result
 
@@ -712,7 +737,14 @@ def _apply_deterministic_subsection_op(
             strict_profile=strict_profile,
         )
         if result is not None:
-            return _maybe_update_section_heading(result, sec_path, dispatch_op, muutos_ir, cross_ir)
+            return _maybe_update_section_heading(
+                result,
+                sec_path,
+                dispatch_op,
+                muutos_ir,
+                cross_ir,
+                amend_sub,
+            )
     result = _apply_subsection_repeal(
         state,
         subsection_view,
@@ -753,7 +785,14 @@ def _apply_deterministic_subsection_op(
         strict_profile=strict_profile,
     )
     if result is not None:
-        return _maybe_update_section_heading(result, sec_path, dispatch_op, muutos_ir, cross_ir)
+        return _maybe_update_section_heading(
+            result,
+            sec_path,
+            dispatch_op,
+            muutos_ir,
+            cross_ir,
+            amend_sub,
+        )
     result = _apply_subsection_replace(
         state,
         subsection_view,
@@ -768,7 +807,14 @@ def _apply_deterministic_subsection_op(
         strict_profile=strict_profile,
     )
     if result is not None:
-        return _maybe_update_section_heading(result, sec_path, dispatch_op, muutos_ir, cross_ir)
+        return _maybe_update_section_heading(
+            result,
+            sec_path,
+            dispatch_op,
+            muutos_ir,
+            cross_ir,
+            amend_sub,
+        )
     result = _apply_subsection_insert(
         state,
         subsection_view,
@@ -793,7 +839,14 @@ def _apply_deterministic_subsection_op(
         ),
     )
     if result is not None:
-        return _maybe_update_section_heading(result, sec_path, dispatch_op, muutos_ir, cross_ir)
+        return _maybe_update_section_heading(
+            result,
+            sec_path,
+            dispatch_op,
+            muutos_ir,
+            cross_ir,
+            amend_sub,
+        )
     result = _apply_item_insert(
         state,
         item_view,
@@ -807,7 +860,14 @@ def _apply_deterministic_subsection_op(
         strict_profile=strict_profile,
     )
     if result is not None:
-        return _maybe_update_section_heading(result, sec_path, dispatch_op, muutos_ir, cross_ir)
+        return _maybe_update_section_heading(
+            result,
+            sec_path,
+            dispatch_op,
+            muutos_ir,
+            cross_ir,
+            amend_sub,
+        )
     result = _apply_special_targets(
         state,
         item_view,
@@ -821,5 +881,12 @@ def _apply_deterministic_subsection_op(
         strict_profile=strict_profile,
     )
     if result is not None:
-        return _maybe_update_section_heading(result, sec_path, dispatch_op, muutos_ir, cross_ir)
+        return _maybe_update_section_heading(
+            result,
+            sec_path,
+            dispatch_op,
+            muutos_ir,
+            cross_ir,
+            amend_sub,
+        )
     return None

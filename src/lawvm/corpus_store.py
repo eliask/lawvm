@@ -320,6 +320,21 @@ class CorpusStore(ABC):
             self.read_amendment(sid), sid, "amendment_source_xml"
         )
 
+    def read_oracle_witness(
+        self, sid: str
+    ) -> "tuple[bytes, SourceWitness] | None":
+        """Oracle bytes paired with a content-addressed witness (or None).
+
+        The consolidated/oracle read is a distinct evidence lane from enacted
+        and amendment source reads. Keep the default implementation at the
+        shared store waist so backends that only implement ``read_oracle`` do
+        not silently sever the digest witness; a backend may override this when
+        it can add locator or source-lane metadata.
+        """
+        return _read_with_content_witness(
+            self.read_oracle(sid), sid, "consolidated_oracle_xml"
+        )
+
     def read_source_staged(self, sid: str) -> "StageResult[bytes] | None":
         """Read enacted source XML as a typed :class:`StageResult` (or None).
 

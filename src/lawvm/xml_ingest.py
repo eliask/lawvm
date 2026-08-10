@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, cast
+from typing import Any, Callable, Dict, List, Optional
 
 import icontract
 import lxml.etree as etree
@@ -36,6 +36,12 @@ INGEST_DROPPED_CHILD = "SCAN.XML_INGEST_DROPPED_CHILD"
 INGEST_UNKNOWN_TAG = "SCAN.XML_INGEST_UNKNOWN_TAG"
 INGEST_POSITIONAL_LABEL = "SCAN.XML_INGEST_POSITIONAL_LABEL"
 INGEST_STRUCTURAL_REPAIR = "SCAN.XML_INGEST_STRUCTURAL_REPAIR"
+
+# Unknown source tags remain source-pathology evidence, but their text must not
+# cross the XML→IR waist as a bare string masquerading as ``IRNodeKind``.  The
+# recovery is deliberately named and carries the source tag so a later phase
+# can classify or reject it without re-scanning the XML surface.
+_UNKNOWN_TAG_CONTENT_RULE = "xml_ingest_unknown_tag_content_preservation_v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +128,26 @@ class _IngestSink:
         self.observations.append(
             IngestObservation(code=code, family=family, detail=FrozenDict(detail))
         )
+
+
+def _unknown_tag_content_node(tag: str, text: str) -> IRNode:
+    """Carry non-empty text from an unmapped XML tag in a typed IR node.
+
+    The source tag and named recovery rule are witnesses, not replay
+    authority. ``CONTENT`` is the only neutral semantic kind available for
+    text whose structural vocabulary is unresolved; the accompanying
+    ``INGEST_UNKNOWN_TAG`` observation keeps strict/review consumers from
+    treating this recovery as a proven structural classification.
+    """
+
+    return IRNode(
+        kind=IRNodeKind.CONTENT,
+        text=text,
+        attrs={
+            "lawvm_source_unknown_tag": tag,
+            "lawvm_source_normalization_rule": _UNKNOWN_TAG_CONTENT_RULE,
+        },
+    )
 
 
 _TEXT_LEAF_TAGS = {
@@ -213,6 +239,20 @@ def _collapse_text(el: etree._Element) -> str:
                 fragments.append(" ")
 
     _collect(el)
+    return " ".join("".join(fragments).split())
+
+
+def _collapse_direct_text(el: etree._Element) -> str:
+    """Collect only an element's own text and child tails.
+
+    Unknown wrapper tags are represented as typed content *and* retain parsed
+    descendants. Using ``_collapse_text`` for both would duplicate descendant
+    text in ``irnode_to_text``; this helper keeps mixed-content witnesses
+    without re-reading child semantics.
+    """
+
+    fragments = [el.text or ""]
+    fragments.extend(child.tail or "" for child in el)
     return " ".join("".join(fragments).split())
 
 
@@ -573,8 +613,19 @@ def xml_to_ir_node(
                 sink.coverage.record_owned()
         else:
             text = _collapse_text(child)
+            if unknown_tag is not None and sink is not None:
+                sink.emit(
+                    INGEST_UNKNOWN_TAG,
+                    "source_pathology",
+                    tag=child_tag,
+                    message=unknown_tag.message,
+                    snippet=text[:400],
+                )
             if text:
-                children.append(IRNode(kind=cast(IRNodeKind, child_kind or child_tag), text=text))
+                if child_kind is None:
+                    children.append(_unknown_tag_content_node(child_tag, text))
+                else:
+                    children.append(IRNode(kind=child_kind, text=text))
                 if sink is not None:
                     sink.coverage.record_owned()
             elif sink is not None:
@@ -583,13 +634,6 @@ def xml_to_ir_node(
                 # source unit (and the unknown tag, if mapping is missing) so the
                 # coverage account stops silently understating the source.
                 sink.coverage.record_dropped()
-                if unknown_tag is not None:
-                    sink.emit(
-                        INGEST_UNKNOWN_TAG,
-                        "source_pathology",
-                        tag=child_tag,
-                        message=unknown_tag.message,
-                    )
                 sink.emit(
                     INGEST_DROPPED_CHILD,
                     "source_pathology",

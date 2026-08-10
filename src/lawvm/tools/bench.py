@@ -54,6 +54,14 @@ from lawvm.finland.replay_timeline_diagnostics import (
     fi_timeline_invariants_opt_in_enabled,
 )
 from lawvm.finland.proof_surfaces import finland_bench_run_evidence_surface
+from lawvm.finland.bench_run_manifest import (
+    FinlandBenchRunDisposition,
+    build_finland_bench_run_manifest,
+)
+from lawvm.core.bench_diff_events import (
+    BenchSemanticDiffEventRow,
+    write_bench_semantic_event_rows,
+)
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 from lawvm.finland.transparent_store import is_known_missing_source
 from lawvm.finland.xml_statute import serialize_text as _serialize_ir_text
@@ -162,11 +170,22 @@ def _sv_oracle_commensurability(
         language = str(getattr(commensurability, "language", "") or "").strip().lower()
         raw_status = getattr(commensurability, "status", "")
         status = str(getattr(raw_status, "value", raw_status) or "").strip()
-        if language == "sv" and status in _SV_ORACLE_NONCOMMENSURABLE_STATUSES:
+        if language == "sv" and status:
             merged = Counter(diagnostics)
             merged[f"oracle_commensurability:{status}"] += 1
+            proof = getattr(commensurability, "checkpoint_proof", None)
+            proof_id = str(getattr(proof, "proof_id", "") or "").strip()
+            if proof_id:
+                merged[f"oracle_checkpoint_proof:{proof_id}"] += 1
             merged["oracle_suspect"] += 1
-            return status, merged
+            if status in _SV_ORACLE_NONCOMMENSURABLE_STATUSES:
+                return status, merged
+            # An exact typed checkpoint is evidence, not a warning. Preserve
+            # its proof ID in the diagnostic ledger while keeping the score.
+            merged["oracle_suspect"] -= 1
+            if merged["oracle_suspect"] <= 0:
+                del merged["oracle_suspect"]
+            return None, merged
     suspect = str(getattr(source_adjudication, "oracle_suspect", "") or "").strip()
     if not suspect:
         return None, diagnostics
@@ -287,8 +306,11 @@ def _run_replay_with_bench_warning_capture(
     expression_lane = None
     if lang == "sv":
         from lawvm.finland.expression_lane import FinlandExpressionLane
+        from lawvm.finland.language import FinlandExpressionLanguage
 
-        expression_lane = FinlandExpressionLane.fi_johtolause_sv_body()
+        expression_lane = FinlandExpressionLane.fi_johtolause_payload_body(
+            payload_language=FinlandExpressionLanguage.SV
+        )
     elif lang != "fi":
         raise ValueError(f"unsupported Finland bench expression language {lang!r}")
     request = ReplayXmlRequest(
@@ -866,8 +888,11 @@ def _bench_oracle_tree(
     # grammar.  Reuse the explicit expression lane's structural projection so
     # section-key comparison remains on the ordinary Finland code path.
     from lawvm.finland.expression_lane import FinlandExpressionLane
+    from lawvm.finland.language import FinlandExpressionLanguage
 
-    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV
+    )
     return lane.normalized_payload_tree(etree.tostring(root, encoding="utf-8"))
 
 
@@ -1187,6 +1212,9 @@ class _BenchSemanticScore:
     # ``witnesses`` channel, never ``residue_buckets`` (an amb-neutralized
     # section has zero structural error, so a residue count would be phantom).
     amb_alternate_witnesses: tuple[str, ...] = ()
+    # Complete producer events for an optional evidence-sidecar export.  These
+    # rows are comparison projection only; they never affect replay or score.
+    event_rows: tuple[BenchSemanticDiffEventRow, ...] = ()
 
 
 def _empty_bench_semantic_score(
@@ -1226,6 +1254,26 @@ _BENCH_ADDRESS_PATH_KINDS = frozenset(
 )
 
 
+def _strict_bench_label(kind: str, raw_label: object) -> str | None:
+    """Return a label only when it is already at the typed comparison waist.
+
+    ``chapter:7kap``/``7 luku`` are source syntax, not semantic addresses.
+    The replay/parser seams own their normalization; the benchmark must not
+    re-derive it from a rendered event or terminal row.  Returning ``None``
+    leaves the comparison join unresolved, which is the safe evidence-only
+    outcome for a malformed projection.
+    """
+
+    label = str(raw_label).strip()
+    if not label:
+        return None
+    if kind in {"part", "chapter"}:
+        canonical = canonical_structural_label(kind, label)
+    else:
+        canonical = _norm_num_token(label)
+    return canonical if canonical == label else None
+
+
 def _terminal_target_path(address: object) -> tuple[tuple[str, str], ...]:
     """Return the canonical section-descendant path owned by a terminal row.
 
@@ -1251,9 +1299,10 @@ def _terminal_target_path(address: object) -> tuple[tuple[str, str], ...]:
             started = True
         if not started:
             continue
-        if kind in {"part", "chapter", "section"}:
-            label = canonical_structural_label(kind, label)
-        result.append((kind, label))
+        strict_label = _strict_bench_label(kind, label)
+        if strict_label is None:
+            return ()
+        result.append((kind, strict_label))
     return tuple(result)
 
 
@@ -1272,9 +1321,10 @@ def _terminal_section_key(address: object) -> str:
         if kind not in {"part", "chapter", "section"}:
             continue
         label = str(raw_step[1]).strip()
-        if kind in {"part", "chapter"}:
-            label = canonical_structural_label(kind, label)
-        pieces.append(f"{kind}:{label}")
+        strict_label = _strict_bench_label(kind, label)
+        if strict_label is None:
+            return ""
+        pieces.append(f"{kind}:{strict_label}")
         if kind == "section":
             saw_section = True
             break
@@ -1312,9 +1362,10 @@ def _event_target_path(event: Mapping[str, object]) -> tuple[tuple[str, str], ..
             started = True
         if not started:
             continue
-        if kind in {"part", "chapter", "section"}:
-            label = canonical_structural_label(kind, label)
-        result.append((kind, label))
+        strict_label = _strict_bench_label(kind, label)
+        if strict_label is None:
+            return ()
+        result.append((kind, strict_label))
     return tuple(result)
 
 
@@ -1400,6 +1451,65 @@ def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str
     }
 
 
+def _bench_semantic_event_row(
+    *,
+    work_id: str,
+    language: str,
+    state_coordinate: str,
+    section_key: str,
+    left_root_digest: str,
+    right_root_digest: str,
+    event: Mapping[str, object],
+    comparison_disposition: str,
+    attribution: tuple[tuple[str, ...], int | None, int | None] = ((), None, None),
+    source_pathology_codes: tuple[str, ...] = (),
+    terminal_evidence: Mapping[str, str] | None = None,
+) -> BenchSemanticDiffEventRow:
+    """Convert one producer event to the typed, evidence-only bench row."""
+
+    raw_path = event.get("semantic_path", ())
+    if not isinstance(raw_path, (list, tuple)):
+        raise TypeError("semantic diff event semantic_path must be a sequence")
+    path = tuple(str(token) for token in raw_path)
+    event_id = str(event.get("event_id") or "").strip()
+    if not event_id:
+        raise ValueError("semantic diff event is missing its producer identity")
+    causes, raw_mass, cnf_mass = attribution
+    evidence = tuple(
+        sorted(
+            (str(key), str(value))
+            for key, value in (terminal_evidence or {}).items()
+            if str(key).strip() and str(value).strip()
+        )
+    )
+    return BenchSemanticDiffEventRow(
+        work_id=work_id,
+        language=language,
+        state_coordinate=state_coordinate,
+        section_key=section_key,
+        event_id=event_id,
+        left_root_digest=left_root_digest,
+        right_root_digest=right_root_digest,
+        kind=str(event.get("kind") or "unknown"),
+        semantic_path=path,
+        match_basis=str(event.get("match_basis") or "unmatched"),
+        unit_kind=str(event.get("unit_kind") or ""),
+        unit_label=str(event.get("unit_label") or ""),
+        facet_kind=str(event.get("facet_kind") or ""),
+        left_text=str(event.get("left_text") or ""),
+        right_text=str(event.get("right_text") or ""),
+        left_badge=str(event.get("left_badge") or ""),
+        right_badge=str(event.get("right_badge") or ""),
+        oracle_diagnosis=str(event.get("oracle_diagnosis") or ""),
+        comparison_disposition=comparison_disposition,
+        attribution_causes=tuple(causes),
+        source_pathology_codes=source_pathology_codes,
+        terminal_evidence=evidence,
+        raw_edit_mass=raw_mass,
+        cnf_edit_mass=cnf_mass,
+    )
+
+
 def _comparison_path_from_raw(value: object) -> tuple[tuple[str, str], ...]:
     """Read a typed structural path from a finding/address projection."""
 
@@ -1428,14 +1538,10 @@ def _comparison_path_from_raw(value: object) -> tuple[tuple[str, str], ...]:
             continue
         if kind not in _BENCH_ADDRESS_PATH_KINDS:
             continue
-        if kind in {"part", "chapter"}:
-            label = canonical_structural_label(kind, _norm_num_token(label))
-        elif kind == "section":
-            label = _norm_num_token(label)
-        else:
-            label = _norm_num_token(label)
-        if label:
-            path.append((kind, label))
+        strict_label = _strict_bench_label(kind, label)
+        if strict_label is None:
+            return ()
+        path.append((kind, strict_label))
     return tuple(path)
 
 
@@ -1463,14 +1569,10 @@ def _comparison_event_full_path(event: Mapping[str, object]) -> tuple[tuple[str,
             label = match.group("label").strip()
         if kind not in _BENCH_ADDRESS_PATH_KINDS:
             continue
-        if kind in {"part", "chapter"}:
-            label = canonical_structural_label(kind, label)
-        elif kind == "section":
-            label = _norm_num_token(label)
-        else:
-            label = _norm_num_token(label)
-        if label:
-            parsed.append((kind, label))
+        strict_label = _strict_bench_label(kind, label)
+        if strict_label is None:
+            return ()
+        parsed.append((kind, strict_label))
     return tuple(parsed)
 
 
@@ -1584,17 +1686,18 @@ def _source_pathology_finding_projection(
                 raw = str(mapping.get(key) or "").strip()
                 if not raw:
                     continue
-                if kind_name in {"part", "chapter"}:
-                    raw = canonical_structural_label(kind_name, _norm_num_token(raw))
-                else:
-                    raw = _norm_num_token(raw)
-                if raw:
-                    steps.append((kind_name, raw))
+                strict_label = _strict_bench_label(kind_name, raw)
+                if strict_label is None:
+                    steps = []
+                    break
+                steps.append((kind_name, strict_label))
             if not steps:
                 unit_kind = str(mapping.get("target_unit_kind") or "").strip().lower()
                 raw_label = str(mapping.get("target_label") or "").strip()
                 if unit_kind and raw_label and unit_kind in _BENCH_ADDRESS_PATH_KINDS:
-                    steps.append((unit_kind, _norm_num_token(raw_label)))
+                    strict_label = _strict_bench_label(unit_kind, raw_label)
+                    if strict_label is not None:
+                        steps.append((unit_kind, strict_label))
             if steps:
                 target_path = tuple(steps)
                 break
@@ -1706,7 +1809,12 @@ def _source_pathology_codes_for_event(
 
 
 def _semantic_section_score(
-    sid: str, master: Any, *, text_scores: bool, lang: str = "fi"
+    sid: str,
+    master: Any,
+    *,
+    text_scores: bool,
+    lang: str = "fi",
+    collect_event_rows: bool = False,
 ) -> _BenchSemanticScore:
     """Compute structural score and neutralized-section text score.
 
@@ -1722,6 +1830,10 @@ def _semantic_section_score(
     from lawvm.core.ir_helpers import irnode_to_text
     from lawvm.core.ctsf import ctsf_telemetry
     from lawvm.semantic.contracts import build_semantic_diff_support
+    from lawvm.semantic.event_identity import (
+        SemanticDiffEventIdentityContext,
+        semantic_structure_digest,
+    )
     from lawvm.semantic.structure import (
         semantic_structure_from_ir,
         semantic_structure_from_oracle,
@@ -1829,6 +1941,7 @@ def _semantic_section_score(
     sv_attribution_raw_edit_mass: Counter[str] = Counter()
     sv_attribution_cnf_edit_mass: Counter[str] = Counter()
     amb_witnesses: list[str] = []
+    event_rows: list[BenchSemanticDiffEventRow] = []
     replay_chunks: list[str] = []
     oracle_chunks: list[str] = []
     source_pathology_findings: tuple[object, ...] = (
@@ -1887,17 +2000,50 @@ def _semantic_section_score(
             if replay_sem is not None and oracle_sem is not None
             else None
         )
-        support = build_semantic_diff_support(replay_sem, oracle_sem)
+        materialization_spec = getattr(
+            getattr(master, "products", None), "materialization_spec", None
+        )
+        state_coordinate = str(getattr(materialization_spec, "as_of", "") or "bench")
+        event_identity_context = SemanticDiffEventIdentityContext(
+            work_id=sid,
+            state_coordinate=state_coordinate,
+            left_root_digest=semantic_structure_digest(replay_sem),
+            right_root_digest=semantic_structure_digest(oracle_sem),
+            comparison_scope=key,
+        )
+        support = build_semantic_diff_support(
+            replay_sem,
+            oracle_sem,
+            event_identity_context=event_identity_context,
+        )
         sd = support.get("semantic_diff")
         if not isinstance(sd, dict):
             continue
-        if sd.get("kind") == "editorial_only":
-            continue
-
-        non_editorial_count += 1
         events = sd.get("events", [])
         if not isinstance(events, list):
             events = []
+        if sd.get("kind") == "editorial_only":
+            if collect_event_rows:
+                for event in events:
+                    if isinstance(event, Mapping):
+                        event_rows.append(
+                            _bench_semantic_event_row(
+                                work_id=sid,
+                                language=lang,
+                                state_coordinate=state_coordinate,
+                                section_key=key,
+                                left_root_digest=event_identity_context.left_root_digest,
+                                right_root_digest=event_identity_context.right_root_digest,
+                                event=event,
+                                comparison_disposition="editorial",
+                            )
+                        )
+            continue
+
+        non_editorial_count += 1
+        event_attributions: dict[int, tuple[tuple[str, ...], int | None, int | None]] = {}
+        event_terminal_evidence: dict[int, dict[str, str]] = {}
+        event_source_pathology_codes: dict[int, tuple[str, ...]] = {}
         if (
             (sd.get("structural") or sd.get("label"))
             and replay_node is not None
@@ -1930,6 +2076,13 @@ def _semantic_section_score(
                 terminal_evidence = _terminal_evidence_for_event_rows(
                     event_terminal_rows
                 )
+                source_pathology_codes = _source_pathology_codes_for_event(
+                    event,
+                    source_pathology_findings,
+                    event_terminal_rows,
+                    section_key=key,
+                    work_id=sid,
+                )
                 attribution_rows = attribute_sv_difference_events(
                     evidence=SvDifferenceEvidence(
                         work_id=sid,
@@ -1941,13 +2094,7 @@ def _semantic_section_score(
                         ),
                         oracle_commensurability=raw_status,
                         exact_text_relayout=bool(sd.get("exact_text_relayout")),
-                        source_pathology_codes=_source_pathology_codes_for_event(
-                            event,
-                            source_pathology_findings,
-                            event_terminal_rows,
-                            section_key=key,
-                            work_id=sid,
-                        ),
+                        source_pathology_codes=source_pathology_codes,
                         ctsf_equal=(ctsf_report.ctsf_equal if ctsf_report is not None else None),
                         ctsf_residuals=(
                             (*ctsf_report.replay_residuals, *ctsf_report.oracle_residuals)
@@ -1962,6 +2109,17 @@ def _semantic_section_score(
                         **terminal_evidence,
                     ),
                     events=(event,),
+                )
+                event_source_pathology_codes[id(event)] = source_pathology_codes
+                event_terminal_evidence[id(event)] = terminal_evidence
+                event_attributions[id(event)] = (
+                    tuple(sorted({row.cause.value for row in attribution_rows})),
+                    sum((row.raw_edit_mass for row in attribution_rows), 0)
+                    if attribution_rows
+                    else None,
+                    sum((row.cnf_edit_mass for row in attribution_rows), 0)
+                    if attribution_rows
+                    else None,
                 )
                 for row in attribution_rows:
                     cause = row.cause.value
@@ -2010,6 +2168,25 @@ def _semantic_section_score(
                     )
                     amb_witnesses.append(witness)
                     print(f"WARNING oracle suspect: segmentation displacement match {witness}")
+        if collect_event_rows:
+            comparison_disposition = "neutralized" if neutralized else "penalized"
+            for event in events:
+                if isinstance(event, Mapping):
+                    event_rows.append(
+                        _bench_semantic_event_row(
+                            work_id=sid,
+                            language=lang,
+                            state_coordinate=state_coordinate,
+                            section_key=key,
+                            left_root_digest=event_identity_context.left_root_digest,
+                            right_root_digest=event_identity_context.right_root_digest,
+                            event=event,
+                            comparison_disposition=comparison_disposition,
+                            attribution=event_attributions.get(id(event), ((), None, None)),
+                            source_pathology_codes=event_source_pathology_codes.get(id(event), ()),
+                            terminal_evidence=event_terminal_evidence.get(id(event)),
+                        )
+                    )
         for event in events:
             if isinstance(event, dict):
                 event_counts[event.get("kind", "unknown")] += 1
@@ -2067,10 +2244,32 @@ def _semantic_section_score(
         sv_attribution_raw_edit_mass=sv_attribution_raw_edit_mass,
         sv_attribution_cnf_edit_mass=sv_attribution_cnf_edit_mass,
         amb_alternate_witnesses=tuple(amb_witnesses),
+        event_rows=tuple(event_rows),
     )
 
 
-def bench_penalized_section_keys(sid: str, master: Any) -> tuple[set[str], bool]:
+def _structural_review_language(lang: str) -> str:
+    """Map the bench's expression tag to structural-review's language waist.
+
+    The bench uses ``fi``/``sv`` for its expression lane, while the older
+    structural-review API names the Finnish expression ``fin``.  Keep that
+    spelling adaptation at this projection seam; callers must still pass the
+    language explicitly so a Swedish diagnostic cannot silently compare
+    against the Finnish oracle.
+    """
+    if lang in {"fi", "fin"}:
+        return "fin"
+    if lang == "sv":
+        return "sv"
+    raise ValueError(f"unsupported Finland bench structural language {lang!r}")
+
+
+def bench_penalized_section_keys(
+    sid: str,
+    master: Any,
+    *,
+    lang: str = "fi",
+) -> tuple[set[str], bool]:
     """Return ``(penalized_keys, oracle_absent)`` for a statute.
 
     ``penalized_keys`` is the exact set of section keys the bench's
@@ -2097,6 +2296,7 @@ def bench_penalized_section_keys(sid: str, master: Any) -> tuple[set[str], bool]
         oracle_selector_mode="bench_comparable",
         replay_master=master,
         support_mode="diff_only",
+        lang=_structural_review_language(lang),
     )
     if oracle_absent:
         return set(), True
@@ -2117,7 +2317,12 @@ def bench_penalized_section_keys(sid: str, master: Any) -> tuple[set[str], bool]
     return penalized, False
 
 
-def _structural_sim(sid: str, master: Any) -> tuple[float, Counter[str]]:
+def _structural_sim(
+    sid: str,
+    master: Any,
+    *,
+    lang: str = "fi",
+) -> tuple[float, Counter[str]]:
     """Structural section score — consistent with ``structural-review --dump``.
 
     Returns ``(sim, event_counts)`` where:
@@ -2144,6 +2349,7 @@ def _structural_sim(sid: str, master: Any) -> tuple[float, Counter[str]]:
         oracle_selector_mode="bench_comparable",
         replay_master=master,
         support_mode="diff_only",
+        lang=_structural_review_language(lang),
     )
     if oracle_absent:
         return -1.0, Counter()
@@ -2211,6 +2417,7 @@ def _structural_sim_at_selector(
     oracle_selector: Any,
     as_of: str,
     corpus: Any = None,
+    lang: str = "fi",
 ) -> tuple[float, int, int, Counter[str]]:
     """Structural score of ``legal_pit`` replay@as_of vs one EXPLICIT oracle.
 
@@ -2233,6 +2440,7 @@ def _structural_sim_at_selector(
         oracle_selector=oracle_selector,
         as_of=as_of,
         support_mode="diff_only",
+        lang=_structural_review_language(lang),
     )
     if oracle_absent:
         return -1.0, 0, 0, Counter()
@@ -2283,6 +2491,7 @@ def _score_one_with_warning_summary(
     text_scores: bool = True,
     replay_elapsed_out: Optional[List[float]] = None,
     lang: str = "fi",
+    semantic_event_rows_out: Optional[List[BenchSemanticDiffEventRow]] = None,
 ) -> Tuple[str, float, str, float, Counter[str]]:
     """Return (sid, struct_sim, status, lev_sim, warning_counts).
 
@@ -2323,7 +2532,23 @@ def _score_one_with_warning_summary(
             if lev_sim < 0:
                 return sid, -1.0, "NO_TRUTH", lev_sim, warning_counts
             return sid, lev_sim, "OK", lev_sim, warning_counts
-        semantic_score = _semantic_section_score(sid, master, text_scores=text_scores, lang=lang)
+        if semantic_event_rows_out is not None:
+            semantic_score = _semantic_section_score(
+                sid,
+                master,
+                text_scores=text_scores,
+                lang=lang,
+                collect_event_rows=True,
+            )
+        else:
+            semantic_score = _semantic_section_score(
+                sid,
+                master,
+                text_scores=text_scores,
+                lang=lang,
+            )
+        if semantic_event_rows_out is not None:
+            semantic_event_rows_out.extend(semantic_score.event_rows)
         if semantic_score.comparison_status != "OK":
             return (
                 sid,
@@ -2374,6 +2599,11 @@ def _fi_status_to_bench_status(fi_status: str) -> "BenchStatus":
     if fi_status == "SOURCE_UNAVAILABLE":
         return BenchStatus.SOURCE_UNAVAILABLE
     if fi_status == _ORACLE_STALE_DIAGNOSIS:
+        return BenchStatus.ORACLE_STALE
+    if fi_status in _SV_ORACLE_NONCOMMENSURABLE_STATUSES:
+        # The shared contract has one non-scored oracle axis. Preserve the
+        # exact FI/SV disposition in ``raw_status``/manifest evidence rather
+        # than misreporting an older/newer checkpoint as a crash.
         return BenchStatus.ORACLE_STALE
     if fi_status in {"NO_TRUTH", "NO_ORACLE_TREE", "NO_ORACLE_SECS"}:
         return BenchStatus.NO_TRUTH
@@ -2607,6 +2837,7 @@ def _section_score_with_warning_summary(
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
     replay_elapsed_out: Optional[List[float]] = None,
     lang: str = "fi",
+    semantic_event_rows_out: Optional[List[BenchSemanticDiffEventRow]] = None,
 ) -> Tuple[str, float, float, str, Counter[str]]:
     if is_known_missing_source(sid):
         return sid, -1.0, -1.0, "SOURCE_UNAVAILABLE", Counter()
@@ -2689,9 +2920,23 @@ def _section_score_with_warning_summary(
             # must expose the same complete SV cause/mass account as the main
             # structural bench. Reuse the already-built master; no second
             # replay is performed.
-            semantic_score = _semantic_section_score(
-                sid, master, text_scores=False, lang=lang
-            )
+            if semantic_event_rows_out is not None:
+                semantic_score = _semantic_section_score(
+                    sid,
+                    master,
+                    text_scores=False,
+                    lang=lang,
+                    collect_event_rows=True,
+                )
+            else:
+                semantic_score = _semantic_section_score(
+                    sid,
+                    master,
+                    text_scores=False,
+                    lang=lang,
+                )
+            if semantic_event_rows_out is not None:
+                semantic_event_rows_out.extend(semantic_score.event_rows)
             warning_counts = _merge_sv_attribution_diagnostics(
                 warning_counts, semantic_score
             )
@@ -2906,15 +3151,35 @@ def _oracle_stale_adjusted_stats(
 
 
 def _score_one_with_meta(
-    args: Tuple[int, str, Any, Literal["official_consolidation", "legal_pit"], bool, bool, str],
-) -> Tuple[int, str, float, str, float, str, float, Dict[str, int], Optional[float]]:
-    """Wrapper for parallel execution — takes (count, sid, diagnostic_replay, mode, fast, text_scores, lang).
-
-    Returns (count, sid, struct_sim, status, elapsed, warning_summary, lev_sim, warning_counts, replay_elapsed).
-    """
-    count, sid, diagnostic_replay, mode, fast, text_scores, lang = args
+    args: Tuple[
+        int,
+        str,
+        Any,
+        Literal["official_consolidation", "legal_pit"],
+        bool,
+        bool,
+        str,
+        bool,
+    ],
+) -> Tuple[
+    int,
+    str,
+    float,
+    str,
+    float,
+    str,
+    float,
+    Dict[str, int],
+    Optional[float],
+    tuple[BenchSemanticDiffEventRow, ...],
+]:
+    """Wrapper for parallel execution with optional evidence event rows."""
+    count, sid, diagnostic_replay, mode, fast, text_scores, lang, collect_event_rows = args
     t0 = time.time()
     replay_elapsed_out: List[float] = []
+    semantic_event_rows_out: Optional[List[BenchSemanticDiffEventRow]] = (
+        [] if collect_event_rows else None
+    )
     sid, sim, status, lev_sim, warning_counts = _score_one_with_warning_summary(
         sid,
         mode=mode,
@@ -2923,6 +3188,7 @@ def _score_one_with_meta(
         text_scores=text_scores,
         replay_elapsed_out=replay_elapsed_out,
         lang=lang,
+        semantic_event_rows_out=semantic_event_rows_out,
     )
     elapsed = time.time() - t0
     return (
@@ -2935,26 +3201,41 @@ def _score_one_with_meta(
         lev_sim,
         dict(warning_counts),
         replay_elapsed_out[0] if replay_elapsed_out else None,
+        tuple(semantic_event_rows_out or ()),
     )
 
 
 def _score_one_with_meta_section(
-    args: Tuple[int, str, bool, Literal["official_consolidation", "legal_pit"], str],
-) -> Tuple[int, str, float, float, str, float, str, Dict[str, int], Optional[float]]:
+    args: Tuple[int, str, bool, Literal["official_consolidation", "legal_pit"], str, bool],
+) -> Tuple[
+    int,
+    str,
+    float,
+    float,
+    str,
+    float,
+    str,
+    Dict[str, int],
+    Optional[float],
+    tuple[BenchSemanticDiffEventRow, ...],
+]:
     """Wrapper for parallel execution with --section-score.
 
-    Takes (count, sid, diagnostic_replay, mode, lang); returns
-    (count, sid, text_sim, section_sim, status, elapsed, warning_summary, warning_counts, replay_elapsed).
+    Takes (count, sid, diagnostic_replay, mode, lang, collect_event_rows).
     """
-    count, sid, diagnostic_replay, mode, lang = args
+    count, sid, diagnostic_replay, mode, lang, collect_event_rows = args
     t0 = time.time()
     replay_elapsed_out: List[float] = []
+    semantic_event_rows_out: Optional[List[BenchSemanticDiffEventRow]] = (
+        [] if collect_event_rows else None
+    )
     sid, text_sim, section_sim, status, warning_counts = _section_score_with_warning_summary(
         sid,
         diagnostic_replay=diagnostic_replay,
         mode=mode,
         replay_elapsed_out=replay_elapsed_out,
         lang=lang,
+        semantic_event_rows_out=semantic_event_rows_out,
     )
     elapsed = time.time() - t0
     return (
@@ -2967,6 +3248,7 @@ def _score_one_with_meta_section(
         _format_bench_warning_summary(warning_counts),
         dict(warning_counts),
         replay_elapsed_out[0] if replay_elapsed_out else None,
+        tuple(semantic_event_rows_out or ()),
     )
 
 
@@ -3006,6 +3288,7 @@ def _run_benchmark_section(
     diagnostic_summaries_out: Optional[Dict[str, str]] = None,
     diagnostic_counts_out: Optional[Dict[str, Dict[str, int]]] = None,
     replay_elapsed_out: Optional[Dict[str, float]] = None,
+    semantic_event_rows_out: Optional[Dict[str, tuple[BenchSemanticDiffEventRow, ...]]] = None,
     lang: str = "fi",
 ) -> List[Tuple[int, str, float, float, str, float]]:
     """Run benchmark with section-level scoring.
@@ -3045,6 +3328,7 @@ def _run_benchmark_section(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
+            semantic_event_rows_out=semantic_event_rows_out,
             lang=lang,
         )
         if not parallel_indexed:
@@ -3065,6 +3349,7 @@ def _run_benchmark_section(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
+            semantic_event_rows_out=semantic_event_rows_out,
             lang=lang,
         )
         rows_by_sid: Dict[str, List[Tuple[int, str, float, float, str, float]]] = {}
@@ -3087,7 +3372,17 @@ def _run_benchmark_section(
         pool_kwargs = _fi_bench_pool_kwargs(selection_as_of)
         with ProcessPoolExecutor(max_workers=workers, **pool_kwargs) as pool:
             future_to_idx = {
-                pool.submit(_score_one_with_meta_section, (count, sid, diagnostic_replay, mode, lang)): orig_idx
+                pool.submit(
+                    _score_one_with_meta_section,
+                    (
+                        count,
+                        sid,
+                        diagnostic_replay,
+                        mode,
+                        lang,
+                        semantic_event_rows_out is not None,
+                    ),
+                ): orig_idx
                 for orig_idx, (count, sid) in corpus_indexed
             }
             done = 0
@@ -3102,8 +3397,21 @@ def _run_benchmark_section(
                     diagnostic_summaries_out[result[1]] = result[6]
                 if diagnostic_counts_out is not None:
                     diagnostic_counts_out[result[1]] = result[7]
+                if semantic_event_rows_out is not None:
+                    semantic_event_rows_out[result[1]] = result[9]
                 if verbose:
-                    count, sid, text_sim, section_sim, status, elapsed, warning_summary, _counts, replay_elapsed = result
+                    (
+                        count,
+                        sid,
+                        text_sim,
+                        section_sim,
+                        status,
+                        elapsed,
+                        warning_summary,
+                        _counts,
+                        replay_elapsed,
+                        _event_rows,
+                    ) = result
                     t_err = _format_error_for_display(text_sim, status)
                     s_err = f"{(1 - section_sim) * 100:.2f}%" if section_sim >= 0 else "---"
                     extra = "" if status == "OK" else f"  {status}"
@@ -3128,6 +3436,10 @@ def _run_benchmark_section(
         # the map, so only that path needs the optional keyword.
         if replay_elapsed_out is not None:
             score_kwargs["replay_elapsed_out"] = replay_elapsed_out_row
+        semantic_event_rows_out_row: Optional[List[BenchSemanticDiffEventRow]] = None
+        if semantic_event_rows_out is not None:
+            semantic_event_rows_out_row = []
+            score_kwargs["semantic_event_rows_out"] = semantic_event_rows_out_row
         sid, text_sim, section_sim, status, warning_counts = _section_score_with_warning_summary(
             sid, **score_kwargs
         )
@@ -3135,6 +3447,8 @@ def _run_benchmark_section(
         results_by_index[orig_idx] = (count, sid, text_sim, section_sim, status, elapsed)
         if replay_elapsed_out is not None and replay_elapsed_out_row:
             replay_elapsed_out[sid] = replay_elapsed_out_row[0]
+        if semantic_event_rows_out is not None:
+            semantic_event_rows_out[sid] = tuple(semantic_event_rows_out_row or ())
         warning_summary = _format_bench_warning_summary(warning_counts)
         if diagnostic_summaries_out is not None:
             diagnostic_summaries_out[sid] = warning_summary
@@ -3165,6 +3479,7 @@ def _run_benchmark(
     diagnostic_summaries_out: Optional[Dict[str, str]] = None,
     diagnostic_counts_out: Optional[Dict[str, Dict[str, int]]] = None,
     replay_elapsed_out: Optional[Dict[str, float]] = None,
+    semantic_event_rows_out: Optional[Dict[str, tuple[BenchSemanticDiffEventRow, ...]]] = None,
     lang: str = "fi",
 ) -> Tuple[List[Tuple[int, str, float, str, float]], Optional[Dict[str, float]]]:
     """Run benchmark, optionally parallel with ProcessPoolExecutor.
@@ -3210,6 +3525,7 @@ def _run_benchmark(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
+            semantic_event_rows_out=semantic_event_rows_out,
             lang=lang,
         )
         if not parallel_indexed:
@@ -3232,6 +3548,7 @@ def _run_benchmark(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
+            semantic_event_rows_out=semantic_event_rows_out,
             lang=lang,
         )
         rows_by_sid: Dict[str, List[Tuple[int, str, float, str, float]]] = {}
@@ -3277,14 +3594,37 @@ def _run_benchmark(
         pool_kwargs = _fi_bench_pool_kwargs(selection_as_of)
         with ProcessPoolExecutor(max_workers=workers, **pool_kwargs) as pool:
             future_to_idx = {
-                pool.submit(_score_one_with_meta, (count, sid, diagnostic_replay, mode, fast, text_scores, lang)): orig_idx
+                pool.submit(
+                    _score_one_with_meta,
+                    (
+                        count,
+                        sid,
+                        diagnostic_replay,
+                        mode,
+                        fast,
+                        text_scores,
+                        lang,
+                        semantic_event_rows_out is not None,
+                    ),
+                ): orig_idx
                 for orig_idx, (count, sid) in corpus_indexed
             }
             done = 0
             for future in as_completed(future_to_idx):
                 idx = future_to_idx[future]
                 result = future.result()
-                count, sid, sim, status, elapsed, warning_summary, lev_sim, warning_counts, replay_elapsed = result
+                (
+                    count,
+                    sid,
+                    sim,
+                    status,
+                    elapsed,
+                    warning_summary,
+                    lev_sim,
+                    warning_counts,
+                    replay_elapsed,
+                    event_rows,
+                ) = result
                 results[idx] = (count, sid, sim, status, elapsed)
                 if replay_elapsed_out is not None and replay_elapsed is not None:
                     replay_elapsed_out[sid] = replay_elapsed
@@ -3294,6 +3634,8 @@ def _run_benchmark(
                     diagnostic_summaries_out[sid] = warning_summary
                 if diagnostic_counts_out is not None:
                     diagnostic_counts_out[sid] = warning_counts
+                if semantic_event_rows_out is not None:
+                    semantic_event_rows_out[sid] = event_rows
                 done += 1
                 if verbose:
                     err = _format_error_for_display(sim, status)
@@ -3316,6 +3658,10 @@ def _run_benchmark(
         }
         if replay_elapsed_out is not None:
             score_kwargs["replay_elapsed_out"] = replay_elapsed_out_row
+        semantic_event_rows_out_row: Optional[List[BenchSemanticDiffEventRow]] = None
+        if semantic_event_rows_out is not None:
+            semantic_event_rows_out_row = []
+            score_kwargs["semantic_event_rows_out"] = semantic_event_rows_out_row
         sid, sim, status, lev_sim, warning_counts = _score_one_with_warning_summary(
             sid, **score_kwargs
         )
@@ -3323,6 +3669,8 @@ def _run_benchmark(
         results_by_index[orig_idx] = (count, sid, sim, status, elapsed)
         if replay_elapsed_out is not None and replay_elapsed_out_row:
             replay_elapsed_out[sid] = replay_elapsed_out_row[0]
+        if semantic_event_rows_out is not None:
+            semantic_event_rows_out[sid] = tuple(semantic_event_rows_out_row or ())
         if lev_sims is not None:
             lev_sims[sid] = lev_sim
         warning_summary = _format_bench_warning_summary(warning_counts)
@@ -3342,6 +3690,110 @@ def _run_benchmark(
 
 def _bench_diagnostics_sidecar_path(run_path: Path) -> Path:
     return run_path.with_suffix(".diagnostics.jsonl")
+
+
+def _bench_semantic_events_sidecar_path(run_path: Path) -> Path:
+    return run_path.with_suffix(".semantic-events.jsonl")
+
+
+def _save_bench_semantic_events_sidecar(
+    *,
+    run_path: Path,
+    event_rows: Mapping[str, tuple[BenchSemanticDiffEventRow, ...]],
+) -> Path | None:
+    """Persist the producer's complete semantic-event projection for a run."""
+
+    rows = tuple(row for sid in sorted(event_rows) for row in event_rows[sid])
+    if not rows:
+        return None
+    out_path = _bench_semantic_events_sidecar_path(run_path)
+    row_count = write_bench_semantic_event_rows(out_path, rows)
+    return out_path if row_count else None
+
+
+def _bench_manifest_path(run_path: Path) -> Path:
+    return run_path.with_suffix(".manifest.json")
+
+
+def _finland_bench_run_dispositions(
+    results: List[Tuple[int, str, float, str, float]],
+    *,
+    lev_sims: Optional[Dict[str, float]],
+    replay_elapsed: Optional[Mapping[str, float]],
+    diagnostic_counts: Optional[Mapping[str, Mapping[str, int]]] = None,
+) -> tuple[FinlandBenchRunDisposition, ...]:
+    """Convert every attempted legacy row into a typed manifest disposition."""
+
+    dispositions: list[FinlandBenchRunDisposition] = []
+    for count, sid, similarity, raw_status, elapsed in results:
+        bench_status = _fi_status_to_bench_status(raw_status)
+        row_diagnostics = diagnostic_counts.get(sid, {}) if diagnostic_counts else {}
+        commensurability_status = "UNJOINED"
+        commensurability_proof_id = ""
+        for key, value in row_diagnostics.items():
+            if not value:
+                continue
+            if key.startswith("oracle_commensurability:"):
+                commensurability_status = key.partition(":")[2]
+            elif key.startswith("oracle_checkpoint_proof:"):
+                commensurability_proof_id = key.partition(":")[2]
+        structural_similarity = similarity if raw_status == "OK" and similarity >= 0 else None
+        text_similarity = None
+        if lev_sims is not None:
+            candidate = lev_sims.get(sid, -1.0)
+            if candidate >= 0:
+                text_similarity = candidate
+        dispositions.append(
+            FinlandBenchRunDisposition(
+                unit_id=sid,
+                amendment_count=count,
+                bench_status=bench_status,
+                raw_status=raw_status,
+                structural_similarity=structural_similarity,
+                text_similarity=text_similarity,
+                elapsed_seconds=elapsed,
+                replay_elapsed_seconds=(
+                    replay_elapsed.get(sid) if replay_elapsed is not None else None
+                ),
+                commensurability_status=commensurability_status,
+                commensurability_proof_id=commensurability_proof_id,
+            )
+        )
+    return tuple(dispositions)
+
+
+def _write_bench_run_manifest(
+    *,
+    run_path: Path,
+    label: str,
+    timestamp: str,
+    mode: str,
+    lang: str,
+    corpus_path: str,
+    selection_as_of: str,
+    source_archive_path: str,
+    lock_path: str,
+    dispositions: tuple[FinlandBenchRunDisposition, ...],
+) -> Path:
+    """Persist a complete, typed disposition account beside one run CSV."""
+
+    manifest = build_finland_bench_run_manifest(
+        label=label,
+        timestamp=timestamp,
+        mode=mode,
+        language=lang,
+        corpus_path=corpus_path,
+        selection_as_of=selection_as_of,
+        source_archive_path=source_archive_path,
+        lock_path=lock_path,
+        dispositions=dispositions,
+    )
+    path = _bench_manifest_path(run_path)
+    path.write_text(
+        json.dumps(manifest.to_dict(), ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return path
 
 
 def _save_bench_diagnostic_sidecar(
@@ -3456,6 +3908,7 @@ def _write_bench_evidence_surface(
     label: str,
     timestamp: str,
     mode: str,
+    lang: str = "fi",
     corpus_path: str,
     stats: Dict[str, Any],
     results: List[Tuple[int, str, float, str, float]],
@@ -3472,6 +3925,10 @@ def _write_bench_evidence_surface(
     performance_violations: Optional[List[ReplayRuntimeViolation]] = None,
     performance_override_statute_ids: tuple[str, ...] = (),
     performance_override_justification: str = "",
+    manifest_path: Optional[Path] = None,
+    dispositions: tuple[FinlandBenchRunDisposition, ...] = (),
+    semantic_event_sidecar_path: Optional[Path] = None,
+    semantic_event_row_count: int = 0,
 ) -> Path:
     diagnostic_summary_counts: Counter[str] = Counter(
         summary for summary in diagnostic_summaries.values() if summary
@@ -3482,6 +3939,7 @@ def _write_bench_evidence_surface(
             "label": label,
             "timestamp": timestamp,
             "mode": mode,
+            "language": lang,
             "corpus_path": corpus_path,
             "run_path": str(run_path),
             "history_path": str(_history_path()),
@@ -3511,6 +3969,14 @@ def _write_bench_evidence_surface(
                 "override_statute_ids": list(performance_override_statute_ids),
                 "override_justification": performance_override_justification,
             },
+            "manifest_path": str(manifest_path) if manifest_path is not None else "",
+            "semantic_event_sidecar_path": (
+                str(semantic_event_sidecar_path)
+                if semantic_event_sidecar_path is not None
+                else ""
+            ),
+            "semantic_event_row_count": semantic_event_row_count,
+            "dispositions": [row.to_dict() for row in dispositions],
         }
     )
     path = _bench_evidence_report_path(run_path)
@@ -3559,6 +4025,24 @@ def _load_run_selection_as_of(label: str) -> Optional[str]:
         return None
     value = data.get("selection_as_of")
     if isinstance(value, str) and value:
+        return value
+    return None
+
+
+def _load_run_language(label: str) -> Optional[str]:
+    """Load the expression language recorded for a saved benchmark run."""
+    run_path = _run_path_by_label(label)
+    if run_path is None:
+        return None
+    evidence_path = run_path.with_suffix(".evidence.json")
+    if not evidence_path.exists():
+        return None
+    try:
+        data = json.loads(evidence_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    value = data.get("language")
+    if isinstance(value, str) and value in {"fi", "sv"}:
         return value
     return None
 
@@ -3677,6 +4161,12 @@ def _fi_unit_results_from_rows(
         "SOURCE_UNAVAILABLE": BenchStatus.SOURCE_UNAVAILABLE,
         _ORACLE_STALE_DIAGNOSIS: BenchStatus.ORACLE_STALE,
     }
+    _status_map.update(
+        {
+            status: BenchStatus.ORACLE_STALE
+            for status in _SV_ORACLE_NONCOMMENSURABLE_STATUSES
+        }
+    )
     out: list[BenchUnitResult] = []
     for sid, sim, status in flat:
         if sim < 0:
@@ -4295,7 +4785,13 @@ def _classify_section_pair(r_el, o_el, o_text: str) -> str:
     return "CONTENT_DRIFT"
 
 
-def _diagnose_run(label: str, top: int, filter_decade: Optional[str]) -> None:
+def _diagnose_run(
+    label: str,
+    top: int,
+    filter_decade: Optional[str],
+    *,
+    lang: str = "fi",
+) -> None:
     """Async: diagnose failure modes for worst performers in a saved bench run.
 
     Uses structural section diffs (same computation as bench score) to classify
@@ -4329,6 +4825,7 @@ def _diagnose_run(label: str, top: int, filter_decade: Optional[str]) -> None:
             sections, oracle_absent = compute_statute_section_diffs(
                 sid,
                 oracle_selector_mode="bench_comparable",
+                lang=_structural_review_language(lang),
             )
         except (NameError, TypeError, AttributeError):
             raise
@@ -5101,7 +5598,21 @@ def main(args) -> None:
     # --show LABEL: show past run's worst without re-running
     if show_label:
         if diagnose:
-            _diagnose_run(show_label, top, filter_decade)
+            # A saved run carries its expression lane in the evidence surface.
+            # Prefer that persisted, typed run metadata for the diagnostic
+            # projection when the caller did not select a non-default lane;
+            # otherwise an SV run would silently be re-diagnosed against the FI
+            # oracle.
+            diagnostic_lang = lang
+            persisted_lang = _load_run_language(show_label)
+            if diagnostic_lang == "fi" and persisted_lang is not None:
+                diagnostic_lang = persisted_lang
+            _diagnose_run(
+                show_label,
+                top,
+                filter_decade,
+                lang=diagnostic_lang,
+            )
         else:
             _show_run(show_label, top, by_decade=by_decade, filter_decade=filter_decade)
         return
@@ -5277,6 +5788,9 @@ def main(args) -> None:
     diagnostic_summaries: Dict[str, str] = {}
     diagnostic_counts: Dict[str, Dict[str, int]] = {}
     replay_elapsed: Dict[str, float] = {}
+    semantic_event_rows: Optional[Dict[str, tuple[BenchSemanticDiffEventRow, ...]]] = (
+        {} if not no_save else None
+    )
     if section_score_mode:
         section_results = _run_benchmark_section(
             corpus,
@@ -5288,6 +5802,7 @@ def main(args) -> None:
             diagnostic_summaries_out=diagnostic_summaries,
             diagnostic_counts_out=diagnostic_counts,
             replay_elapsed_out=replay_elapsed,
+            semantic_event_rows_out=semantic_event_rows,
             lang=lang,
         )
         # Extract standard (text) results from section_results for summary/history
@@ -5308,6 +5823,7 @@ def main(args) -> None:
             diagnostic_summaries_out=diagnostic_summaries,
             diagnostic_counts_out=diagnostic_counts,
             replay_elapsed_out=replay_elapsed,
+            semantic_event_rows_out=semantic_event_rows,
             lang=lang,
         )
 
@@ -5389,6 +5905,30 @@ def main(args) -> None:
             diagnostic_summaries=diagnostic_summaries,
             replay_elapsed=replay_elapsed,
         )
+        dispositions = _finland_bench_run_dispositions(
+            results,
+            lev_sims=lev_sims,
+            replay_elapsed=replay_elapsed,
+            diagnostic_counts=diagnostic_counts,
+        )
+        manifest_path = _write_bench_run_manifest(
+            run_path=run_path,
+            label=label,
+            timestamp=timestamp,
+            mode=bench_mode,
+            lang=lang,
+            corpus_path=corpus_path,
+            selection_as_of=selection_as_of.isoformat(),
+            source_archive_path=os.environ.get(
+                "LAWVM_FARCHIVE_DB", "data/finlex.farchive"
+            ),
+            lock_path="uv.lock",
+            dispositions=dispositions,
+        )
+        semantic_events_sidecar_path = _save_bench_semantic_events_sidecar(
+            run_path=run_path,
+            event_rows=semantic_event_rows or {},
+        )
         if runtime_decision.gate_status == "pass":
             _append_history(timestamp, label, stats)
         evidence_report_path = _write_bench_evidence_surface(
@@ -5396,6 +5936,7 @@ def main(args) -> None:
             label=label,
             timestamp=timestamp,
             mode=bench_mode,
+            lang=lang,
             corpus_path=corpus_path,
             stats=stats,
             results=results,
@@ -5415,6 +5956,12 @@ def main(args) -> None:
                 for violation in runtime_decision.overridden_violations
             ),
             performance_override_justification=slow_replay_justification,
+            manifest_path=manifest_path,
+            dispositions=dispositions,
+            semantic_event_sidecar_path=semantic_events_sidecar_path,
+            semantic_event_row_count=sum(
+                len(rows) for rows in (semantic_event_rows or {}).values()
+            ),
         )
 
         diagnostics_sidecar_path = _save_bench_diagnostic_sidecar(
@@ -5427,8 +5974,11 @@ def main(args) -> None:
         print(f"\nRun saved: {run_path}")
         print(f"History  : {_history_path()}")
         print(f"Evidence : {evidence_report_path}")
+        print(f"Manifest : {manifest_path}")
         if diagnostics_sidecar_path is not None:
             print(f"Diagnostics: {diagnostics_sidecar_path}")
+        if semantic_events_sidecar_path is not None:
+            print(f"Semantic events: {semantic_events_sidecar_path}")
 
     # Show errors last — the most visible position for tail output
     _show_errors(results)

@@ -72,6 +72,10 @@ _INTRO_LETTER_ITEM_LABEL_RE = re.compile(r"^([a-z])\s*[\).]")
 _PAYLOAD_NORMALIZATION_RULE_ATTR = "lawvm_payload_normalization_rule"
 _LEADING_OMISSION_ANCHOR_PREFIX_MERGE_RULE = "ELAB.LEADING_OMISSION_ANCHOR_PREFIX_MERGE"
 _SPARSE_DESCENDANT_LABEL_OMISSION_MERGE_RULE = "ELAB.SPARSE_DESCENDANT_LABEL_OMISSION_MERGE"
+_TARGETED_INNER_OMISSION_RESOLUTION_RULE = (
+    "ELAB.TARGETED_INNER_OMISSION_RESOLUTION"
+)
+_INHERITED_OMISSION_MARKER_CLEANUP_RULE = "ELAB.INHERITED_OMISSION_MARKER_CLEANUP"
 
 
 @dataclass(frozen=True)
@@ -144,6 +148,7 @@ class MergeEvent:
     omission_slots_expanded: int = 0
     master_items_per_omission_slot: Tuple[int, ...] = ()
     trailing_omission_dedup_fired: bool = False
+    normalization_rule_ids: Tuple[str, ...] = ()
     violations: Tuple[MergeInvariantViolation, ...] = ()
     findings: Tuple[Finding, ...] = ()
 
@@ -170,6 +175,68 @@ def _tree_has_omission(node: IRNode) -> bool:
     if _is_omission_ir(node):
         return True
     return any(_tree_has_omission(c) for c in node.children)
+
+
+def _strip_inherited_omission_markers_ir(
+    result: IRNode,
+    master: IRNode,
+) -> tuple[IRNode, tuple[str, ...]]:
+    """Remove only omission markers repeated at the same owned IR position.
+
+    An uncovered merge can receive a live section that still carries the
+    omission marker from an earlier source-owned merge.  A marker is not legal
+    content; it is an amendment payload instruction.  This cleanup is narrow:
+    it removes a result marker only when the live master has an omission at the
+    exact child position too.  Payload-only markers and position-shifted
+    markers remain visible and therefore still trip the merge invariant.
+    """
+
+    cleaned_paths: list[str] = []
+
+    def walk(node: IRNode, master_node: IRNode, path: tuple[str, ...]) -> IRNode:
+        children: list[IRNode] = []
+        changed = False
+        master_idx = 0
+        for idx, child in enumerate(node.children):
+            child_path = (*path, f"{child.kind.value}:{child.label or ''}[{idx}]")
+            while (
+                not _is_omission_ir(child)
+                and master_idx < len(master_node.children)
+                and _is_omission_ir(master_node.children[master_idx])
+            ):
+                master_idx += 1
+            master_child = (
+                master_node.children[master_idx]
+                if master_idx < len(master_node.children)
+                else None
+            )
+            if (
+                _is_omission_ir(child)
+                and master_child is not None
+                and _is_omission_ir(master_child)
+            ):
+                cleaned_paths.append("/".join(child_path))
+                changed = True
+                master_idx += 1
+                continue
+            if (
+                master_child is not None
+                and child.kind is master_child.kind
+                and child.label == master_child.label
+            ):
+                cleaned = walk(child, master_child, child_path)
+                if cleaned is not child:
+                    changed = True
+                children.append(cleaned)
+                master_idx += 1
+            else:
+                children.append(child)
+        if not changed:
+            return node
+        return _tops._with_children(node, children)
+
+    cleaned_result = walk(result, master, ())
+    return cleaned_result, tuple(cleaned_paths)
 
 
 def validate_merge_invariants(
@@ -279,6 +346,7 @@ def build_merge_event(
     omission_slots_expanded: int = 0,
     master_items_per_omission_slot: Tuple[int, ...] = (),
     trailing_omission_dedup_fired: bool = False,
+    normalization_rule_ids: Tuple[str, ...] = (),
     source_statute: str = "",
     op_id: str = "",
 ) -> MergeEvent:
@@ -323,6 +391,7 @@ def build_merge_event(
         omission_slots_expanded=omission_slots_expanded,
         master_items_per_omission_slot=master_items_per_omission_slot,
         trailing_omission_dedup_fired=trailing_omission_dedup_fired,
+        normalization_rule_ids=normalization_rule_ids,
         violations=violations,
         findings=findings,
     )
@@ -367,6 +436,11 @@ def merge_section_with_invariants(
     if result is None:
         return None
 
+    result, inherited_cleanup_paths = _strip_inherited_omission_markers_ir(
+        result,
+        master_sec,
+    )
+
     # Count omission slots expanded and items per slot
     amend_slots = [c for c in amend_sec.children if c.kind is IRNodeKind.SUBSECTION or _is_omission_ir(c)]
     omission_count = sum(1 for c in amend_slots if _is_omission_ir(c))
@@ -389,6 +463,11 @@ def merge_section_with_invariants(
         ReplaceMode.OMISSION_MERGE,
         omission_slots_expanded=omission_count,
         master_items_per_omission_slot=per_slot,
+        normalization_rule_ids=(
+            (_INHERITED_OMISSION_MARKER_CLEANUP_RULE,)
+            if inherited_cleanup_paths
+            else ()
+        ),
         source_statute=source_statute,
         op_id=op_id,
     )
@@ -409,6 +488,30 @@ def merge_section_with_omission_invariants(
     if result is None:
         return None
 
+    result, inherited_cleanup_paths = _strip_inherited_omission_markers_ir(
+        result,
+        master_sec,
+    )
+    if inherited_cleanup_paths and findings_out is not None:
+        findings_out.append(
+            Finding(
+                kind="merge_invariant_violation",
+                role=OBSERVATION_ROLE,
+                stage="merge",
+                blocking=False,
+                source_statute=source_statute,
+                detail={
+                    "rule": _INHERITED_OMISSION_MARKER_CLEANUP_RULE,
+                    "op_id": op_id,
+                    "paths": inherited_cleanup_paths,
+                    "reason": (
+                        "Repeated source-owned omission markers were removed "
+                        "at positions already marked omitted by the live master."
+                    ),
+                },
+            )
+        )
+
     amend_slots = [c for c in amend_sec.children if c.kind is IRNodeKind.SUBSECTION or _is_omission_ir(c)]
     omission_count = sum(1 for c in amend_slots if _is_omission_ir(c))
     master_subsecs = [c for c in master_sec.children if c.kind is IRNodeKind.SUBSECTION]
@@ -427,6 +530,11 @@ def merge_section_with_omission_invariants(
         ReplaceMode.OMISSION_MERGE,
         omission_slots_expanded=omission_count,
         master_items_per_omission_slot=per_slot,
+        normalization_rule_ids=(
+            (_INHERITED_OMISSION_MARKER_CLEANUP_RULE,)
+            if inherited_cleanup_paths
+            else ()
+        ),
         source_statute=source_statute,
         op_id=op_id,
     )
@@ -1072,18 +1180,45 @@ def _merge_section_with_targeted_ops_ir(
             master_idx += 1
 
         if op_type == OpType.INSERT:
+            master_for_payload = (
+                master_subsecs[target_idx]
+                if 0 <= target_idx < len(master_subsecs)
+                else None
+            )
+            resolved_amend_sub = _resolve_targeted_amend_subsection_ir(
+                master_for_payload,
+                amend_sub,
+            )
+            if resolved_amend_sub is None:
+                return None
             merged_subsecs.append(
-                _relabel_to_target(amend_sub, target_paragraph) if preserve_sparse_labels else amend_sub
+                _relabel_to_target(resolved_amend_sub, target_paragraph)
+                if preserve_sparse_labels
+                else resolved_amend_sub
             )
             inserts_so_far += 1
             continue
 
         if master_idx < len(master_subsecs):
+            resolved_amend_sub = _resolve_targeted_amend_subsection_ir(
+                master_subsecs[master_idx],
+                amend_sub,
+            )
+            if resolved_amend_sub is None:
+                return None
             merged_subsecs.append(
-                _relabel_to_target(amend_sub, target_paragraph) if preserve_sparse_labels else amend_sub
+                _relabel_to_target(resolved_amend_sub, target_paragraph)
+                if preserve_sparse_labels
+                else resolved_amend_sub
             )
             master_idx += 1
         else:
+            # An omission-bearing subsection without a live slot has no
+            # declared preservation target.  Refuse the targeted route so the
+            # caller can retain a typed merge residual instead of stripping or
+            # replaying the marker by accident.
+            if _tree_has_omission(amend_sub):
+                return None
             merged_subsecs.append(
                 _relabel_to_target(amend_sub, target_paragraph) if preserve_sparse_labels else amend_sub
             )
@@ -1118,6 +1253,54 @@ def _merge_section_with_targeted_ops_ir(
 
     merged_children = merged_subsecs if preserve_sparse_labels else _renumber_subsections_in_order(merged_subsecs)
     return _tops._with_children(amend_sec, prefix_children + merged_children)
+
+
+def _resolve_targeted_amend_subsection_ir(
+    master_sub: IRNode | None,
+    amend_sub: IRNode,
+) -> Optional[IRNode]:
+    """Resolve direct subsection omissions before a targeted section merge.
+
+    Targeted section plans used to append amendment subsections verbatim.  A
+    nested omission in that payload then escaped the outer omission resolver
+    and survived into the legal-state tree.  The target plan owns the
+    subsection slot, so resolve it against that exact live slot before
+    relabelling/renumbering.  If no live slot exists, return ``None``: the
+    source did not declare what the omission preserves and replay must retain
+    a typed residual rather than guess.
+    """
+    direct_omission = any(_is_omission_ir(child) for child in amend_sub.children)
+    if not direct_omission:
+        return None if _tree_has_omission(amend_sub) else amend_sub
+    if master_sub is None:
+        return None
+
+    omission_idx = next(
+        (idx for idx, child in enumerate(amend_sub.children) if _is_omission_ir(child)),
+        None,
+    )
+    if omission_idx is None:
+        return None
+    trailing = [
+        child
+        for child in amend_sub.children[omission_idx + 1 :]
+        if not _is_omission_ir(child)
+    ]
+    if not trailing:
+        resolved = _tops._with_children(
+            amend_sub,
+            [child for child in amend_sub.children if not _is_omission_ir(child)],
+        )
+    else:
+        resolved = _merge_subsection_accumulate_inner_omission_ir(master_sub, amend_sub)
+        if resolved is None:
+            resolved = _merge_subsection_with_omission_ir(master_sub, amend_sub)
+    if resolved is None or _tree_has_omission(resolved):
+        return None
+    return _with_payload_normalization_rule_ir(
+        resolved,
+        _TARGETED_INNER_OMISSION_RESOLUTION_RULE,
+    )
 
 
 def _with_payload_normalization_rule_ir(node: IRNode, rule_id: str) -> IRNode:

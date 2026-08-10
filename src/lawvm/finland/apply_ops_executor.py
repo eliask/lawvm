@@ -15,7 +15,10 @@ from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import LegalAddress, OperationSource
 from lawvm.core.phase_result import Finding
 from lawvm.core.recovery_kind import RecoveryKind
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.promotion_chain_carriers.state_snapshot import (
+    ImmutableIRStateSnapshot as _ImmutableIRStateSnapshot,
+)
 from lawvm.finland.amendment_chapter_precreate import (
     FI_CHAPTER_MEMBERSHIP_MIGRATION_RULE_ID,
 )
@@ -72,6 +75,10 @@ from lawvm.finland.standalone_targets import (
 )
 from lawvm.finland.target_selector_facades import replace_target
 from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.no_write_observation import (
+    FiNormalNoWriteObservation,
+    prior_repeal_operation_ids,
+)
 
 if TYPE_CHECKING:
     from lawvm.core.tree_ops import Path
@@ -982,6 +989,11 @@ def _apply_ops_to_tree_typed(
         # whether the apply failed, or whether no apply pass was required.
         _receipt_cursor = len(write_receipts_out)
         _audit_cursor = len(write_audits_out)
+        _mutation_cursor = (
+            len(mutation_events_out)
+            if mutation_events_out is not None
+            else 0
+        )
         _migration_cursor = (
             len(migration_ledger.events)
             if migration_ledger is not None
@@ -1038,6 +1050,9 @@ def _apply_ops_to_tree_typed(
                     findings_out=findings_out,
                     observed_touch_results_out=observed_touch_results_out,
                     section_attempt_recorder=sinks.section_attempt_recorder,
+                    promotion_apply_occurrences_out=(
+                        sinks.promotion_apply_occurrences_out
+                    ),
                 ),
             )
         else:
@@ -1176,6 +1191,57 @@ def _apply_ops_to_tree_typed(
             pilot_terminal_disposition = str(_disposition)
         if observations_out is not None:
             observations_out.append(_apply_result.audit.to_observation())
+            # The ordinary fold has no execution-subject member/resolver
+            # account, so it must not mint a promotion occurrence merely to
+            # explain a no-op.  It can, however, carry this narrower typed
+            # source/replay observation when the apply boundary proves an
+            # exact repeal no-write: equal immutable state roots, no receipt,
+            # no write audit, no migration, and no mutation event.  A prior
+            # same-target repeal is retained as evidence for the later D5
+            # repeat proof; a first target-absent attempt remains residual.
+            if (
+                pilot_prewrite_commit is None
+                and _disposition == "NO_APPLY_PASS"
+                and rop.op.lo is not None
+                and rop.op.lo.action is StructuralAction.REPEAL
+                and not _new_receipts
+                and not _new_write_audits
+                and not _new_migration_events
+                and (
+                    mutation_events_out is None
+                    or len(mutation_events_out) == _mutation_cursor
+                )
+            ):
+                target_address = rop.resolved_target_address
+                if target_address is None or not target_address.path:
+                    raise RuntimeError(
+                        "FI_NORMAL_NO_WRITE_TARGET_UNRESOLVED: repeal no-write "
+                        "observation requires a typed non-empty target path"
+                    )
+                before_snapshot = _ImmutableIRStateSnapshot(
+                    exclusively_owned_root=_state_before_ir
+                )
+                after_snapshot = _ImmutableIRStateSnapshot(
+                    exclusively_owned_root=state.ir
+                )
+                observations_out.append(
+                    FiNormalNoWriteObservation(
+                        operation_id=rop.op_id or "",
+                        source_statute=amendment_id,
+                        target_path=tuple(target_address.path),
+                        before_state_root=before_snapshot.snapshot_root,
+                        after_state_root=after_snapshot.snapshot_root,
+                        prior_repeal_operation_ids=prior_repeal_operation_ids(
+                            replay_history_ops,
+                            operation_id=rop.op_id or "",
+                            target_path=tuple(target_address.path),
+                        ),
+                        source_anchor_present=(
+                            rop.resolved_op_source is not None
+                            and rop.resolved_op_source.source_anchor is not None
+                        ),
+                    ).to_observation()
+                )
         if _disposition != "NO_APPLY_PASS":
             rop_group = rop.resolved_group_key_view
             grp.set_path_hint(

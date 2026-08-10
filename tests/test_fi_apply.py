@@ -110,6 +110,7 @@ from lawvm.finland.apply_policy import (
 from lawvm.finland.apply_subsection_dispatch import (
     _apply_deterministic_subsection_op,
     classify_subsection_dispatch_failure,
+    FI_SPARSE_DESCENDANT_HEADING_SHELL_OWNERSHIP_RULE_ID,
     _follow_same_wave_subsection_migration,
     _normalize_subsection_dispatch_inputs,
 )
@@ -17235,6 +17236,45 @@ class TestDispatchIntegration:
         assert heading.text == "Tiedot tiivistelmässä"
         assert [c.label for c in new_sec.children if c.kind == IRNodeKind.SUBSECTION] == ["1", "2"]
         assert "inserted second moment" in irnode_to_text(new_sec)
+
+    def test_sparse_descendant_payload_does_not_smuggle_section_heading(self):
+        """An omission-wrapped item payload owns the item, not its section shell."""
+        sec = _sec(
+            "3",
+            _sub("1", _para("1", "old"), _para("2", "keep")),
+        )
+        state = _make_state(_body(sec))
+        op = _op(
+            op_type=OpType.REPLACE,
+            target_section="3",
+            target_paragraph=1,
+            target_item="1",
+        )
+        amend_para = _para("1", "new")
+        amend_sub = _sub("1", IRNode(kind=IRNodeKind.OMISSION), amend_para)
+        muutos_ir = _sec(
+            "3",
+            IRNode(kind=IRNodeKind.HEADING, text="Context heading"),
+            amend_sub,
+        )
+
+        result = _apply_deterministic_subsection_op(
+            state,
+            op,
+            (("section", "3"),),
+            muutos_ir,
+            amend_sub,
+            None,
+            _LEGAL_PIT,
+            "3 § 1 mom 1 kohta",
+        )
+        result = _modified(state, result)
+        new_sec = next(child for child in result.ir.children if child.kind is IRNodeKind.SECTION)
+        assert not any(child.kind is IRNodeKind.HEADING for child in new_sec.children)
+        assert irnode_to_text(new_sec).count("new") == 1
+        assert FI_SPARSE_DESCENDANT_HEADING_SHELL_OWNERSHIP_RULE_ID == (
+            "fi.payload.sparse_descendant_heading_shell_nonowner.v1"
+        )
 
     def test_typed_chapter_scoped_heading_insert_does_not_fallback_to_root_section(self):
         sec = _sec("22", _sub("1", _content("Tämä laki tulee voimaan.")))

@@ -5,6 +5,10 @@ from typing import Any
 
 from lawvm.semantic.align import align_semantic_trees
 from lawvm.semantic.diff import semantic_diff, semantic_diff_events
+from lawvm.semantic.event_identity import (
+    SemanticDiffEventIdentityContext,
+    semantic_diff_event_id,
+)
 from lawvm.semantic.model import SemanticDiffEvent
 from lawvm.semantic.normalize_structure import normalize_structure_for_viewer
 
@@ -48,11 +52,28 @@ def _annotate_events_with_oracle_diagnosis(
     )
 
 
+def _event_dicts(
+    events: tuple[SemanticDiffEvent, ...],
+    *,
+    identity_context: SemanticDiffEventIdentityContext | None,
+) -> list[dict[str, Any]]:
+    """Serialize events and optionally attach stable evidence identities."""
+
+    rows: list[dict[str, Any]] = []
+    for event in events:
+        row = event.to_dict()
+        if identity_context is not None:
+            row["event_id"] = semantic_diff_event_id(event, context=identity_context)
+        rows.append(row)
+    return rows
+
+
 def build_semantic_support(
     replay_semantic: Any,
     oracle_semantic: Any,
     *,
     section_oracle_diagnosis: str = "",
+    event_identity_context: SemanticDiffEventIdentityContext | None = None,
 ) -> dict[str, Any]:
     item: dict[str, Any] = {"semantic_contract_version": SEMANTIC_CONTRACT_VERSION}
     replay_structure = replay_semantic.to_dict() if replay_semantic is not None else None
@@ -76,7 +97,7 @@ def build_semantic_support(
             "label": diff.stats.label,
             "text": diff.stats.text,
             "editorial": diff.stats.editorial,
-            "events": [event.to_dict() for event in events],
+            "events": _event_dicts(events, identity_context=event_identity_context),
         }
     return item
 
@@ -86,6 +107,7 @@ def build_semantic_diff_support(
     oracle_semantic: Any,
     *,
     section_oracle_diagnosis: str = "",
+    event_identity_context: SemanticDiffEventIdentityContext | None = None,
 ) -> dict[str, Any]:
     """Build the semantic-diff subset of the support contract."""
     item: dict[str, Any] = {"semantic_contract_version": SEMANTIC_CONTRACT_VERSION}
@@ -101,7 +123,7 @@ def build_semantic_diff_support(
             "label": diff.stats.label,
             "text": diff.stats.text,
             "editorial": diff.stats.editorial,
-            "events": [event.to_dict() for event in events],
+            "events": _event_dicts(events, identity_context=event_identity_context),
         }
     return item
 

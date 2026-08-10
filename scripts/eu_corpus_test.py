@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 from lawvm.eu.pipeline import EUReplayPipeline
+from lawvm.core.ir import IRNode
+from lawvm.core.semantic_types import IRNodeKind
 
 # 10 Representative EU Acts
 CORPUS = [
@@ -15,6 +17,13 @@ CORPUS = [
     "32023R2411", # Craft GI
     "32022R0868", # Data Governance Act
 ]
+
+
+def _count_sections(node: IRNode) -> int:
+    """Count article/section nodes without collapsing the typed IR vocabulary."""
+    return int(node.kind is IRNodeKind.SECTION) + sum(
+        _count_sections(child) for child in node.children
+    )
 
 def run_corpus_test() -> None:
     pipeline = EUReplayPipeline(cache_dir=Path(".cache/eu_corpus"))
@@ -40,7 +49,7 @@ def run_corpus_test() -> None:
                 from lawvm.eu.grafter import parse_eu_regulation_ir
                 baseline = parse_eu_regulation_ir(path, celex=celex)
                 res["baseline"] = "OK"
-                res["article_count"] = len([n for n in baseline.body.children if n.kind == 'section'])
+                res["article_count"] = _count_sections(baseline.body)
 
             # 2. Discovery
             affecting = pipeline.discover_affecting_acts(celex)

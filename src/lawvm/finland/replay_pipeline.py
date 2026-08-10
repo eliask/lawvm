@@ -14,6 +14,9 @@ if TYPE_CHECKING:
         FiPilotLocalCommitResult,
         FiPilotMainFoldPublicationResult,
     )
+    from lawvm.finland.promotion_apply_occurrence import (
+        FiPromotionApplyOccurrence,
+    )
     from lawvm.finland.replay_request import FiPilotReplayEvidenceInputs
 
 from lawvm.corpus_store import CorpusStore
@@ -70,6 +73,7 @@ from lawvm.finland.vts import VtsSkippedTarget, VtsSourceDiagnostic
 
 from lawvm.finland.statute import ReplayState, StatuteContext, _serialize_text_node as _serialize_text
 from lawvm.finland.expression_lane import (
+    ExpressionLaneSourceMissing,
     FinlandExpressionLane,
     FinlandExpressionSourcePair,
     require_expression_source_reader,
@@ -183,6 +187,7 @@ class ReplaySignalBuffers:
     source_witness_projections: list["FiSourceWitnessProjection"]
     pilot_local_transition_commits: list["FiPilotLocalCommitResult"]
     pilot_main_fold_publications: list["FiPilotMainFoldPublicationResult"]
+    promotion_apply_occurrences: list["FiPromotionApplyOccurrence"]
 
     @classmethod
     def empty(cls) -> "ReplaySignalBuffers":
@@ -209,6 +214,7 @@ class ReplaySignalBuffers:
             source_witness_projections=[],
             pilot_local_transition_commits=[],
             pilot_main_fold_publications=[],
+            promotion_apply_occurrences=[],
         )
 
     @classmethod
@@ -230,6 +236,9 @@ class ReplaySignalBuffers:
         restructure_plans_out: Optional[List[Any]] = None,
         source_witness_projections_out: Optional[
             List["FiSourceWitnessProjection"]
+        ] = None,
+        promotion_apply_occurrences_out: Optional[
+            List["FiPromotionApplyOccurrence"]
         ] = None,
     ) -> "ReplaySignalBuffers":
         """Build buffers backed by legacy out-parameter lists where provided."""
@@ -281,6 +290,11 @@ class ReplaySignalBuffers:
             ),
             pilot_local_transition_commits=[],
             pilot_main_fold_publications=[],
+            promotion_apply_occurrences=(
+                promotion_apply_occurrences_out
+                if promotion_apply_occurrences_out is not None
+                else []
+            ),
         )
 
     def process_sinks(
@@ -299,6 +313,9 @@ class ReplaySignalBuffers:
         ] = None,
         source_group_binding_results_out: Optional[
             List["StageResult[tuple[FiSourceGroupBinding, ...]]"]
+        ] = None,
+        promotion_apply_occurrences_out: Optional[
+            List["FiPromotionApplyOccurrence"]
         ] = None,
     ) -> ProcessAmendmentSinks:
         return ProcessAmendmentSinks(
@@ -326,6 +343,11 @@ class ReplaySignalBuffers:
             ),
             pilot_main_fold_publications_out=(
                 pilot_main_fold_publications_out
+            ),
+            promotion_apply_occurrences_out=(
+                promotion_apply_occurrences_out
+                if promotion_apply_occurrences_out is not None
+                else self.promotion_apply_occurrences
             ),
         )
 
@@ -914,6 +936,9 @@ def execute_replay_plan(
     source_witness_projections_out: Optional[
         List["FiSourceWitnessProjection"]
     ] = None,
+    promotion_apply_occurrences_out: Optional[
+        List["FiPromotionApplyOccurrence"]
+    ] = None,
     strict_profile: Any = None,
     logger: Any = None,
     checkpoint_callback: Optional[ReplayCheckpointCallback] = None,
@@ -938,6 +963,7 @@ def execute_replay_plan(
         migration_events_out=migration_events_out,
         temporal_events_out=temporal_events_out,
         source_witness_projections_out=source_witness_projections_out,
+        promotion_apply_occurrences_out=promotion_apply_occurrences_out,
         restructure_plans_out=restructure_plans_out,
     )
     signals.findings.extend(
@@ -1079,14 +1105,43 @@ def execute_replay_plan(
         )
         lo_ops_start = len(lo_ops_out) if lo_ops_out is not None else 0
         future_repeals = repeal_suffix[idx] if idx < len(repeal_suffix) else set()
-        expression_source_pair = (
-            plan.expression_lane.source_pair(
-                require_expression_source_reader(corpus),
-                mid,
-            )
-            if plan.expression_lane is not None
-            else None
-        )
+        expression_source_pair = None
+        if plan.expression_lane is not None:
+            try:
+                expression_source_pair = plan.expression_lane.source_pair(
+                    require_expression_source_reader(corpus),
+                    mid,
+                )
+            except ExpressionLaneSourceMissing as exc:
+                if not plan.expression_lane.allow_missing_payload_source:
+                    raise
+                record = plan.amendment_records[idx]
+                effective_date = str(record.get("effective_date") or "")
+                signals.source_pathologies.append(
+                    SourcePathology(
+                        code="fi.expression_lane.amendment_payload_source_gap",
+                        message=(
+                            "Paired expression replay left one amendment as an "
+                            "explicit gap because its payload-language source XML "
+                            "is absent; no other language was substituted."
+                        ),
+                        source_statute=mid,
+                        detail={
+                            "rule_id": "fi.expression_lane.amendment_payload_source_gap.v1",
+                            "family": "source_pathology",
+                            "phase": "amendment_source_acquisition",
+                            "parent_statute": plan.parent_id,
+                            "language": plan.expression_lane.payload_language.value,
+                            "effective_date": effective_date,
+                            "operation_language": (
+                                plan.expression_lane.operation_language.value
+                            ),
+                            "strict_disposition": "record_gap",
+                            "source_exception": str(exc),
+                        },
+                    )
+                )
+                continue
         _pm_result = process_muutoslaki(
             ProcessAmendmentRequest(
                 amendment_id=mid,
@@ -1155,6 +1210,9 @@ def execute_replay_plan(
                     signals.source_group_binding_results
                     if capture_source_group_bindings
                     else None
+                ),
+                promotion_apply_occurrences_out=(
+                    signals.promotion_apply_occurrences
                 ),
             ),
         )

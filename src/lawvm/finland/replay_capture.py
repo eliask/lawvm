@@ -130,6 +130,11 @@ class ReplayCaptureSinks:
     compiled_ops: list[dict[str, object]] | None
     legal_operations: list[Any] | None
     failed_ops: list[Any] | None
+    # Evidence-only observations emitted by the typed law-level text patcher.
+    # This sink is deliberately separate from write receipts: a global text
+    # patch does not have a LegalAddress write receipt yet, and the observation
+    # must not be mistaken for one.
+    text_patch_observations: list[Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +165,7 @@ def resolve_replay_capture_sinks(request: ReplayCaptureRequest) -> ReplayCapture
                 else ReplayLegalOperationCaptureList()
             ),
             failed_ops=request.failed_ops_out,
+            text_patch_observations=[],
         )
     return ReplayCaptureSinks(
         compiled_ops=request.compiled_ops_out if request.compiled_ops_out is not None else [],
@@ -169,4 +175,5 @@ def resolve_replay_capture_sinks(request: ReplayCaptureRequest) -> ReplayCapture
             else ReplayLegalOperationCaptureList()
         ),
         failed_ops=request.failed_ops_out if request.failed_ops_out is not None else [],
+        text_patch_observations=[],
     )

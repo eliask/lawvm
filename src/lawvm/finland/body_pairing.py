@@ -35,7 +35,6 @@ Design decisions (from PRO_FI_PEG_VPRI_2026-04-07c.md §2, §5):
 from __future__ import annotations
 
 import copy
-import re
 from dataclasses import dataclass
 from typing import Any, List, Literal, Optional, Union
 
@@ -62,6 +61,7 @@ from lawvm.finland.helpers import (
 from lawvm.finland.johtolause.surface_model import TargetKind
 from lawvm.finland.johtolause.types import ParsedOp
 from lawvm.finland.ops import AmendmentOp, OpType
+from lawvm.finland.structural_source import finlex_part_label_from_cross_heading
 
 
 # ---------------------------------------------------------------------------
@@ -176,27 +176,9 @@ def _normalize_part_label(raw: str) -> str:
     return _normalize_source_part_num(raw)
 
 
-_PART_CROSS_HEADING_RE = re.compile(
-    r"^(?P<label>(?:[IVXLCDM]{1,12}|\d{1,4}[a-z]?))\s{1,8}(?:osa|osasto)\b"
-    r"(?:$|\s{1,8}[^\n]{0,200}$)",
-    flags=re.I,
-)
-
-
 def _direct_text(el: etree._Element) -> str:
     """Return whitespace-normalized direct text content for ``el``."""
     return " ".join("".join(str(part) for part in el.itertext()).split())
-
-
-def _part_label_from_cross_heading(el: etree._Element) -> str:
-    """Return a normalized part label when ``el`` is a direct part marker."""
-    if _localname(el) != "crossHeading":
-        return ""
-    # lawvm-regex: owning_parser part-marker shape over a crossHeading element's own direct XML text, structured element-text not prose
-    match = _PART_CROSS_HEADING_RE.match(_direct_text(el))
-    if match is None:
-        return ""
-    return _normalize_part_label(match.group("label"))
 
 
 def _is_pseudo_chapter_marker_section(raw_num: str) -> bool:
@@ -302,7 +284,7 @@ def build_observed_body_inventory(
             kind = _localname(child)
 
             if kind == "crossHeading":
-                part_label = _part_label_from_cross_heading(child)
+                part_label = finlex_part_label_from_cross_heading(child)
                 if part_label:
                     _append_unit("part", part_label, "", part_label, child)
                     current_chapter = ""

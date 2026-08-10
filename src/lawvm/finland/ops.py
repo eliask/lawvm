@@ -24,6 +24,8 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Dict, Iterable, List, Literal, Optional, Tuple, assert_never, cast
 
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource, TextPatchSpec
+from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.phase_result import Finding
@@ -1680,6 +1682,12 @@ class AmendmentOp:
                     patch=patch,
                     source_amendment=source_statute,
                     effective=effective,
+                    expected_apply_count=(
+                        lo.source.expected_apply_count if lo.source is not None else 1
+                    ),
+                    source_anchor_present=(
+                        lo.source is not None and lo.source.source_anchor is not None
+                    ),
                 )
             )
         return patches
@@ -1697,6 +1705,100 @@ class LawLevelTextPatch:
     patch: TextPatchSpec
     source_amendment: str  # e.g. "2025/572"
     effective: str  # effective date
+    # The source operation owns the expected cardinality.  Keeping it on the
+    # law-level carrier avoids re-deriving that fact from the patch text after
+    # the typed operation waist.
+    expected_apply_count: int = 1
+    source_anchor_present: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.op_id) is not str or not self.op_id.strip():
+            raise ValueError("LawLevelTextPatch.op_id is required")
+        if not isinstance(self.patch, TextPatchSpec):
+            raise TypeError("LawLevelTextPatch.patch must be TextPatchSpec")
+        if type(self.source_amendment) is not str:
+            raise TypeError("LawLevelTextPatch.source_amendment must be text")
+        if type(self.effective) is not str:
+            raise TypeError("LawLevelTextPatch.effective must be text")
+        if type(self.expected_apply_count) is not int or self.expected_apply_count < 0:
+            raise ValueError("LawLevelTextPatch.expected_apply_count must be non-negative")
+        if type(self.source_anchor_present) is not bool:
+            raise TypeError("LawLevelTextPatch.source_anchor_present must be bool")
+
+
+@dataclass(frozen=True, slots=True)
+class LawLevelTextPatchApplyObservation:
+    """Typed before/after account for one law-level text patch.
+
+    This is an evidence-plane observation.  It records the selector matches
+    seen by the owning IR patcher and the structural hashes of the directly
+    touched nodes.  It never turns a match into replay authority; callers must
+    still join the observation to the source-backed ``LegalOperation``.
+    """
+
+    op_id: str
+    source_amendment: str
+    match_count: int
+    expected_match_count: int
+    matched_paths: tuple[TreePath, ...]
+    preimage_hashes: tuple[tuple[str, str], ...]
+    postimage_hashes: tuple[tuple[str, str], ...]
+    source_anchor_present: bool
+
+    @property
+    def exact_match(self) -> bool:
+        return self.match_count == self.expected_match_count
+
+    def __post_init__(self) -> None:
+        if type(self.op_id) is not str or not self.op_id.strip():
+            raise ValueError("text-patch observation op_id is required")
+        if type(self.source_amendment) is not str:
+            raise TypeError("text-patch observation source amendment must be text")
+        for field_name in ("match_count", "expected_match_count"):
+            value = getattr(self, field_name)
+            if type(value) is not int or value < 0:
+                raise ValueError(f"text-patch observation {field_name} must be non-negative")
+        if type(self.matched_paths) is not tuple:
+            raise TypeError("text-patch observation matched_paths must be tuple")
+        if any(
+            type(path) is not tuple
+            or any(
+                type(step) is not tuple
+                or len(step) != 2
+                or type(step[0]) is not str
+                or type(step[1]) is not str
+                for step in path
+            )
+            for path in self.matched_paths
+        ):
+            raise TypeError("text-patch observation paths must be typed TreePaths")
+        for field_name in ("preimage_hashes", "postimage_hashes"):
+            values = getattr(self, field_name)
+            if type(values) is not tuple or any(
+                type(pair) is not tuple
+                or len(pair) != 2
+                or type(pair[0]) is not str
+                or type(pair[1]) is not str
+                for pair in values
+            ):
+                raise TypeError(f"text-patch observation {field_name} must be string pairs")
+        if type(self.source_anchor_present) is not bool:
+            raise TypeError("text-patch observation source_anchor_present must be bool")
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "record_type": "law_level_text_patch_apply_observation",
+            "op_id": self.op_id,
+            "source_amendment": self.source_amendment,
+            "match_count": self.match_count,
+            "expected_match_count": self.expected_match_count,
+            "exact_match": self.exact_match,
+            "matched_paths": [list(path) for path in self.matched_paths],
+            "preimage_hashes": [list(pair) for pair in self.preimage_hashes],
+            "postimage_hashes": [list(pair) for pair in self.postimage_hashes],
+            "source_anchor_present": self.source_anchor_present,
+            "replay_authorized": False,
+        }
 
 
 def _apply_law_level_text_patches(
@@ -1708,9 +1810,89 @@ def _apply_law_level_text_patches(
     Walks all text nodes in the tree and applies each patch's
     match_text -> replacement substitution.
     """
-    for patch_record in patches:
-        ir = _apply_single_text_patch(ir, patch_record.patch)
+    ir, _observations = _apply_law_level_text_patches_with_observations(ir, patches)
     return ir
+
+
+def _apply_law_level_text_patches_with_observations(
+    ir: IRNode,
+    patches: List[LawLevelTextPatch],
+) -> tuple[IRNode, tuple[LawLevelTextPatchApplyObservation, ...]]:
+    """Apply law-level patches and retain the owning selector observations.
+
+    The legacy helper remains value-compatible; this sibling is the explicit
+    evidence seam used by replay product assembly.  Matching is counted from
+    the preimage IR, while the existing typed patch implementation remains the
+    sole owner of the actual mutation.
+    """
+
+    observations: list[LawLevelTextPatchApplyObservation] = []
+    for patch_record in patches:
+        matched_paths: list[TreePath] = []
+        preimage_hashes: list[tuple[str, str]] = []
+        match_count = 0
+
+        def _collect(
+            node: IRNode,
+            path: TreePath,
+            *,
+            _patch_record: LawLevelTextPatch = patch_record,
+            _matched_paths: list[TreePath] = matched_paths,
+            _preimage_hashes: list[tuple[str, str]] = preimage_hashes,
+        ) -> None:
+            nonlocal match_count
+            node_text = node.text or ""
+            count = node_text.count(_patch_record.patch.selector.match_text)
+            if count:
+                match_count += count
+                _matched_paths.append(path)
+                _preimage_hashes.append((
+                    "/".join(f"{kind}:{label}" for kind, label in path),
+                    structural_subtree_hash(node),
+                ))
+            for child in node.children:
+                _collect(
+                    child,
+                    path + ((child.kind.value, child.label or ""),),
+                )
+
+        _collect(ir, ((ir.kind.value, ir.label or ""),))
+        patched_ir = _apply_single_text_patch(ir, patch_record.patch)
+        postimage_hashes: list[tuple[str, str]] = []
+
+        def _collect_post(
+            node: IRNode,
+            path: TreePath,
+            *,
+            _matched_paths: list[TreePath] = matched_paths,
+            _postimage_hashes: list[tuple[str, str]] = postimage_hashes,
+        ) -> None:
+            if path in _matched_paths:
+                _postimage_hashes.append((
+                    "/".join(f"{kind}:{label}" for kind, label in path),
+                    structural_subtree_hash(node),
+                ))
+            for child in node.children:
+                _collect_post(
+                    child,
+                    path + ((child.kind.value, child.label or ""),),
+                )
+
+        _collect_post(patched_ir, ((patched_ir.kind.value, patched_ir.label or ""),))
+        observations.append(
+            LawLevelTextPatchApplyObservation(
+                op_id=patch_record.op_id,
+                source_amendment=patch_record.source_amendment,
+                match_count=match_count,
+                expected_match_count=patch_record.expected_apply_count,
+                matched_paths=tuple(matched_paths),
+                preimage_hashes=tuple(preimage_hashes),
+                postimage_hashes=tuple(postimage_hashes),
+                source_anchor_present=patch_record.source_anchor_present,
+            )
+        )
+        ir = patched_ir
+    return ir, tuple(observations)
 
 
 def _apply_single_text_patch(node: IRNode, patch: TextPatchSpec) -> IRNode:

@@ -45,6 +45,22 @@ _AKN_CONSOL_CORRIGENDUM_PATH_RE = re.compile(
     r"akn/fi/act/statute-consolidated/(\d{4}/[^/]+)/media/corrigenda/([^/]+\.pdf)"
 )
 _CORRIGENDUM_LANG: dict[str, str] = {"sk": "fin", "fs": "swe"}
+_FINLEX_EXPRESSION_CODES = frozenset(("fin", "swe"))
+
+
+def _is_finlex_expression_member(name: str) -> bool:
+    """Return whether an AKN member is a Finnish/Svenska expression lane.
+
+    The Open Data ZIP uses both ``fin@``/``swe@`` (versioned members) and
+    ``fin/``/``swe/`` (unversioned source members).  Keeping this admission
+    predicate in one place prevents the source and consolidated passes from
+    drifting back to a Finnish-only filter.
+    """
+
+    return any(
+        f"/{language}@" in name or f"/{language}/" in name
+        for language in _FINLEX_EXPRESSION_CODES
+    )
 
 
 class _MissingDryRunArchive:
@@ -343,7 +359,7 @@ def import_statute_zip(
             info = zf.getinfo(name)
             if info.file_size == 0:
                 continue
-            if "/fin@" not in name and "/fin/" not in name:
+            if not _is_finlex_expression_member(name):
                 continue
             if name.endswith("/main.pdf"):
                 continue
@@ -494,7 +510,7 @@ def import_consolidated_zip(
             info = zf.getinfo(name)
             if info.file_size == 0:
                 continue
-            if "/fin@" not in name and "/fin/" not in name:
+            if not _is_finlex_expression_member(name):
                 continue
             if "statute-consolidated" not in name:
                 continue

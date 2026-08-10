@@ -21,6 +21,9 @@ BASE_DUPLICATE_NUM_CONTENT_RECOVERED: Final[str] = "base_duplicate_num_content_r
 BASE_DUPLICATE_SUBNUM_CONTENT_RECOVERED: Final[str] = "base_duplicate_subnum_content_recovered"
 BASE_INTRO_LIST_RESTART_SPLIT: Final[str] = "base_intro_list_restart_split"
 BASE_INTRO_LIST_TAIL_MOMENT_SPLIT: Final[str] = "base_intro_list_tail_moment_split"
+INTRO_LIST_TAIL_MOMENT_SPLIT_RULE_ATTR: Final[str] = (
+    "fi_intro_list_tail_moment_split_v1"
+)
 BASE_TREATY_PROTOCOL_MOMENT_SPLIT: Final[str] = "base_treaty_protocol_moment_split"
 BASE_SECTION_ITEM_SUBSECTION_FOLD: Final[str] = "base_section_item_subsection_fold"
 BASE_TABLE_NOTE_SUBSECTION_FOLD: Final[str] = "base_table_note_subsection_fold"

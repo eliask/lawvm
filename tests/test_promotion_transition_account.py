@@ -1206,7 +1206,12 @@ def test_landed_write_account_capture_rejects_stale_nested_semantics() -> None:
 
     audit = _audit()
     audit_record = ObservedWriteAuditAccountRecord(0, 0, _MEMBER_LEAF, audit)
-    object.__setattr__(audit, "audit_status", "violation")
+    # Master now enforces the audit status/path invariants at construction
+    # time.  Forge a *valid but different* nested state so capture reaches
+    # the intended stale-envelope identity check rather than rejecting an
+    # intrinsically malformed ``ObservedWriteAudit`` first.
+    object.__setattr__(audit, "audit_status", "qualified")
+    object.__setattr__(audit, "matched_rule_ids", ("rule:stale",))
     with pytest.raises(LandedWriteAccountRecordIdentityStale):
         capture_observed_write_audit_account_record(audit_record)
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import os
 import warnings
 from collections import Counter
@@ -13,6 +14,7 @@ from lxml import etree
 import pytest
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.bench_diff_events import BenchSemanticDiffEventRow
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import bench
 from lawvm.tools import bench_diagnostic_tiers
@@ -31,7 +33,7 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
         status=SimpleNamespace(value="BLOCKED_TARGET_BINDING_MISSING"),
         target_address=LegalAddress(
             path=(
-                ("chapter", "7kap"),
+                ("chapter", "7"),
                 ("section", "4"),
                 ("subsection", "1"),
                 ("item", "1"),
@@ -44,7 +46,7 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
         status=SimpleNamespace(value="APPLIED_WITH_EXACT_SV_PAYLOAD"),
         target_address=LegalAddress(
             path=(
-                ("chapter", "7kap"),
+                ("chapter", "7"),
                 ("section", "4"),
                 ("subsection", "1"),
                 ("item", "2"),
@@ -54,7 +56,7 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
     rows = (blocked_item, applied_item)
 
     item_event = {
-        "semantic_path": ["chapter:7kap", "section:4", "subsection:1", "item:1"]
+        "semantic_path": ["chapter:7", "section:4", "subsection:1", "item:1"]
     }
     assert bench._terminal_rows_for_event(rows, item_event) == (blocked_item,)
     evidence = bench._terminal_evidence_for_event_rows(
@@ -63,7 +65,7 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
     assert evidence["operation_terminal_status"] == "BLOCKED_TARGET_BINDING_MISSING"
     assert evidence["fi_effect_occurrence_id"] == "blocked-item"
     applied_event = {
-        "semantic_path": ["chapter:7kap", "section:4", "subsection:1", "item:2"]
+        "semantic_path": ["chapter:7", "section:4", "subsection:1", "item:2"]
     }
     applied_evidence = bench._terminal_evidence_for_event_rows(
         bench._terminal_rows_for_event(rows, applied_event)
@@ -72,7 +74,7 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
 
     # A parent event has no child target owner; a mixed history never gets a
     # priority-selected winner that would smear one operation across siblings.
-    parent_event = {"semantic_path": ["chapter:7kap", "section:4"]}
+    parent_event = {"semantic_path": ["chapter:7", "section:4"]}
     assert bench._terminal_rows_for_event(rows, parent_event) == ()
     assert bench._terminal_evidence_for_event_rows((blocked_item, applied_item)) == {}
 
@@ -82,7 +84,7 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
         status=SimpleNamespace(value="BLOCKED_SV_SOURCE_MISSING"),
         target_address=LegalAddress(
             path=(
-                ("chapter", "7kap"),
+                ("chapter", "7"),
                 ("section", "4"),
                 ("subsection", "1"),
                 ("item", "3"),
@@ -98,13 +100,13 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
     assert mixed_source_evidence["sv_payload_binding_status"] == "proved"
 
 
-def test_sv_terminal_section_key_canonicalizes_source_shape() -> None:
+def test_sv_terminal_section_key_rejects_source_shape() -> None:
     address = LegalAddress(path=(("chapter", "7kap"), ("section", "4")))
 
-    assert bench._terminal_section_key(address) == "chapter:7/section:4"
+    assert bench._terminal_section_key(address) == ""
     assert bench._comparison_event_full_path(
         {"semantic_path": ["chapter:7kap", "section:4"]}
-    ) == (("chapter", "7"), ("section", "4"))
+    ) == ()
 
 
 def test_sv_source_pathology_join_uses_typed_target_path() -> None:
@@ -472,6 +474,53 @@ def test_save_run_preserves_non_scored_status_labels(tmp_path, monkeypatch) -> N
     assert rows[1]["status"] == "RuntimeError('boom')"
 
 
+def test_finland_bench_manifest_conserves_scored_and_crash_rows(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(bench, "_runs_dir", lambda: tmp_path)
+    results = [
+        (1, "1987/182", -1.0, "NO_TRUTH", 0.5),
+        (2, "2000/1", -1.0, "RuntimeError('boom')", 0.1),
+        (3, "2001/1", 0.8, "OK", 0.2),
+    ]
+    dispositions = bench._finland_bench_run_dispositions(
+        results,
+        lev_sims={"2001/1": 0.9},
+        replay_elapsed={"2001/1": 0.3},
+    )
+    path = bench._write_bench_run_manifest(
+        run_path=tmp_path / "run.csv",
+        label="run_test",
+        timestamp="2026-06-19T06:45:00",
+        mode="official_consolidation",
+        lang="sv",
+        corpus_path="data/finland/bench_corpus_sv.csv",
+        selection_as_of="2026-06-19",
+        source_archive_path="data/finlex.farchive",
+        lock_path="uv.lock",
+        dispositions=dispositions,
+    )
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["schema"] == "lawvm.finland_bench_manifest.v2"
+    assert payload["unit_count"] == 3
+    assert payload["selection_as_of"] == "2026-06-19"
+    assert [row["bench_status"] for row in payload["dispositions"]] == [
+        "no_truth",
+        "crash",
+        "scored",
+    ]
+    assert payload["dispositions"][1]["raw_status"] == "RuntimeError('boom')"
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["SV_ORACLE_OLDER", "SV_ORACLE_NEWER", "KEEPER_VERSION_SKEW", "NO_COMMENSURATE_ORACLE"],
+)
+def test_sv_noncommensurable_statuses_are_not_contract_crashes(status: str) -> None:
+    from lawvm.core.bench_contract import BenchStatus
+
+    assert bench._fi_status_to_bench_status(status) is BenchStatus.ORACLE_STALE
+
+
 def test_score_one_defaults_to_fast_replay(monkeypatch) -> None:
     seen: dict[str, object] = {}
 
@@ -556,6 +605,7 @@ def test_sv_bench_routes_through_typed_expression_lane(monkeypatch) -> None:
     assert lane is not None
     assert lane.operation_language.value == "fi"
     assert lane.payload_language.value == "sv"
+    assert lane.rule_id == "fi.expression_lane.fi_johtolause_payload_body.v1"
 
 
 def test_sv_bench_text_score_reads_sv_oracle(monkeypatch) -> None:
@@ -587,6 +637,80 @@ def test_sv_bench_oracle_tree_reuses_finland_structural_labels(monkeypatch) -> N
     num = chapter.find("num")
     assert num is not None
     assert num.text == "1 luku"
+
+
+def test_structural_projection_forwards_explicit_language(monkeypatch) -> None:
+    """Every structural bench helper must keep the expression lane explicit."""
+    from lawvm.tools import structural_review as sr
+
+    calls: list[dict[str, object]] = []
+
+    def fake_compute(*args: object, **kwargs: object):
+        calls.append(dict(kwargs))
+        return {}, False
+
+    monkeypatch.setattr(sr, "compute_statute_section_diffs", fake_compute)
+
+    assert bench._structural_sim("2000/1", object(), lang="sv")[0] == 1.0
+    assert bench.bench_penalized_section_keys("2000/1", object(), lang="sv") == (
+        set(),
+        False,
+    )
+    assert bench._structural_sim_at_selector(
+        "2000/1",
+        oracle_selector=object(),
+        as_of="2026-01-01",
+        lang="sv",
+    )[0] == 1.0
+
+    assert len(calls) == 3
+    assert all(call["lang"] == "sv" for call in calls)
+
+
+def test_structural_projection_rejects_unknown_language() -> None:
+    with pytest.raises(ValueError, match="unsupported Finland bench structural language"):
+        bench._structural_sim("2000/1", object(), lang="swe")
+
+
+def test_saved_run_diagnosis_forwards_language(monkeypatch, capsys) -> None:
+    """SV saved-run diagnosis must not fall back to Finnish structural bytes."""
+    from lawvm.tools import structural_review as sr
+
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(bench, "_load_run_by_label", lambda _label: [("2000/1", 0.5)])
+    monkeypatch.setattr(bench, "_bench_tail_proof_summary", lambda _sid: {})
+
+    def fake_compute(*args: object, **kwargs: object):
+        captured.update(kwargs)
+        return {}, False
+
+    monkeypatch.setattr(sr, "compute_statute_section_diffs", fake_compute)
+
+    bench._diagnose_run("sv-run", 1, None, lang="sv")
+
+    assert captured["lang"] == "sv"
+    capsys.readouterr()
+
+
+def test_show_diagnosis_uses_saved_run_language(monkeypatch) -> None:
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(bench, "_load_run_language", lambda _label: "sv")
+
+    def fake_diagnose(*args: object, **kwargs: object) -> None:
+        seen.update(kwargs)
+
+    monkeypatch.setattr(bench, "_diagnose_run", fake_diagnose)
+    bench.main(
+        argparse.Namespace(
+            show="sv-run",
+            diagnose=True,
+            top=1,
+            filter_decade=None,
+            lang="fi",
+        )
+    )
+
+    assert seen["lang"] == "sv"
 
 
 def test_fi_bench_oracle_tree_keeps_finnish_tree_identity(monkeypatch) -> None:
@@ -1221,6 +1345,119 @@ def test_save_bench_diagnostic_sidecar_writes_structured_rows(tmp_path, monkeypa
     assert '"diagnostic_tier": "audit"' in text
 
 
+def test_save_bench_semantic_events_sidecar_preserves_typed_event_identity(
+    tmp_path,
+) -> None:
+    run_path = tmp_path / "20260810T1200_demo.csv"
+    row = BenchSemanticDiffEventRow(
+        work_id="2000/1",
+        language="sv",
+        state_coordinate="2026-08-10",
+        section_key="chapter:2/section:7",
+        event_id="e" * 64,
+        left_root_digest="a" * 64,
+        right_root_digest="b" * 64,
+        kind="wording_text_changed",
+        semantic_path=("section:7", "subsection:1", "item:__ord_1"),
+        match_basis="canonical_label",
+        unit_kind="item",
+        unit_label="1",
+        facet_kind="wording",
+        left_text="FI text",
+        right_text="SV text",
+        left_badge="1 kohta",
+        right_badge="1 kohta",
+        oracle_diagnosis="",
+        comparison_disposition="penalized",
+    )
+
+    path = bench._save_bench_semantic_events_sidecar(
+        run_path=run_path,
+        event_rows={"2000/1": (row,)},
+    )
+
+    assert path is not None
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["schema"] == "lawvm.semantic_bench_event.v1"
+    assert payload["event_id"] == "e" * 64
+    assert payload["semantic_path"][-1] == "item"
+    assert "__ord_1" not in path.read_text(encoding="utf-8")
+
+
+def test_save_bench_semantic_events_sidecar_preserves_duplicate_identity(tmp_path) -> None:
+    row = BenchSemanticDiffEventRow(
+        work_id="2000/1",
+        language="fi",
+        state_coordinate="bench",
+        section_key="section:1",
+        event_id="d" * 64,
+        left_root_digest="a" * 64,
+        right_root_digest="b" * 64,
+        kind="wording_text_changed",
+        semantic_path=("section:1",),
+        match_basis="exact_label",
+        unit_kind="section",
+        unit_label="1",
+        facet_kind="wording",
+        left_text="left",
+        right_text="right",
+        left_badge="1 §",
+        right_badge="1 §",
+        oracle_diagnosis="",
+        comparison_disposition="penalized",
+    )
+
+    path = bench._save_bench_semantic_events_sidecar(
+        run_path=tmp_path / "duplicate.csv",
+        event_rows={"2000/1": (row, row)},
+    )
+
+    assert path is not None
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["event_id"] == "d" * 64
+    assert payload["event_multiplicity"] == 2
+
+
+def test_save_bench_semantic_events_sidecar_marks_distinct_identity_collision(tmp_path) -> None:
+    def _row(right_text: str) -> BenchSemanticDiffEventRow:
+        return BenchSemanticDiffEventRow(
+            work_id="2000/1",
+            language="fi",
+            state_coordinate="bench",
+            section_key="section:1",
+            event_id="c" * 64,
+            left_root_digest="a" * 64,
+            right_root_digest="b" * 64,
+            kind="wording_text_changed",
+            semantic_path=("section:1",),
+            match_basis="exact_label",
+            unit_kind="section",
+            unit_label="1",
+            facet_kind="wording",
+            left_text="left",
+            right_text=right_text,
+            left_badge="1 §",
+            right_badge="1 §",
+            oracle_diagnosis="",
+            comparison_disposition="penalized",
+        )
+
+    first = _row("right-a")
+    second = _row("right-b")
+
+    path = bench._save_bench_semantic_events_sidecar(
+        run_path=tmp_path / "collision.csv",
+        event_rows={"2000/1": (first, second)},
+    )
+
+    assert path is not None
+    payloads = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert len(payloads) == 2
+    assert {row["producer_event_id"] for row in payloads} == {"c" * 64}
+    assert all(row["identity_collision"] for row in payloads)
+    assert len({row["event_id"] for row in payloads}) == 2
+
+
 def test_oracle_check_diagnostics_are_oracle_tier() -> None:
     from lawvm.tools import bench_diagnostic_tiers
 
@@ -1382,6 +1619,43 @@ def test_semantic_section_score_does_not_score_replay_against_only_repeal_shell(
 
     assert score.comparison_status == "NO_ORACLE_SECS"
     assert score.structural_similarity == -1.0
+
+
+def test_semantic_section_score_can_export_typed_producer_events(monkeypatch) -> None:
+    replay = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="5",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="FI wording"),),
+            ),
+        ),
+    )
+    oracle = etree.fromstring(
+        """
+        <body>
+          <section eId="sec_5v20250061">
+            <num>5 §</num>
+            <subsection><content><p>SV wording</p></content></subsection>
+          </section>
+        </body>
+        """
+    )
+    monkeypatch.setattr(bench, "_bench_oracle_tree", lambda sid, *, lang: oracle)
+    monkeypatch.setattr(bench, "_comparison_ir", lambda master: replay)
+
+    score = bench._semantic_section_score(
+        "2000/1",
+        SimpleNamespace(serialize_text=lambda: "replay"),
+        text_scores=False,
+        collect_event_rows=True,
+    )
+
+    assert score.event_rows
+    assert all(len(row.event_id) == 64 for row in score.event_rows)
+    assert all("__" not in token for row in score.event_rows for token in row.semantic_path)
+    assert all(row.comparison_disposition in {"penalized", "neutralized"} for row in score.event_rows)
 
 
 @pytest.mark.skipif(

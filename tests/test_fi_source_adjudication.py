@@ -89,6 +89,26 @@ def test_manifestation_date_mismatch_is_not_exact_without_free_text_marker() -> 
     assert "dateConsolidated" in row.reason
 
 
+def test_older_keeper_checkpoint_is_typed_when_dates_match() -> None:
+    row = _classify(
+        effect_event_id="2015/147",
+        source_account_head="2024/1011",
+    )
+
+    assert row.status is OracleCommensurabilityStatus.SV_ORACLE_OLDER
+    assert "2015/147 < 2024/1011" in row.reason
+
+
+def test_newer_keeper_checkpoint_is_typed_when_dates_match() -> None:
+    row = _classify(
+        effect_event_id="2025/1",
+        source_account_head="2024/1011",
+    )
+
+    assert row.status is OracleCommensurabilityStatus.SV_ORACLE_NEWER
+    assert "2025/1 > 2024/1011" in row.reason
+
+
 def test_matching_identity_without_proof_is_an_honest_non_score() -> None:
     fields = {
         "work_id": "2015/147",

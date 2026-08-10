@@ -133,6 +133,7 @@ from lawvm.finland.source_normalization_kinds import (
     BASE_DOTTED_PARAGRAPH_SUBSECTION_PROMOTION,
     BASE_INTRO_LIST_RESTART_SPLIT,
     BASE_INTRO_LIST_TAIL_MOMENT_SPLIT,
+    INTRO_LIST_TAIL_MOMENT_SPLIT_RULE_ATTR,
     BASE_TREATY_PROTOCOL_MOMENT_SPLIT,
     BASE_DUPLICATE_SIBLING_DROP,
     BASE_DUPLICATE_NUM_CONTENT_RECOVERED,
@@ -979,7 +980,9 @@ def _split_intro_list_tail_moment_subsections(
     for offset, node in enumerate(trailing, start=1):
         label = str(base_label + offset)
         attrs = dict(node.attrs)
-        attrs["lawvm_source_normalization_rule"] = "fi_intro_list_tail_moment_split_v1"
+        attrs["lawvm_source_normalization_rule"] = (
+            INTRO_LIST_TAIL_MOMENT_SPLIT_RULE_ATTR
+        )
         new_labels.append(label)
         split_subsections.append(
             IRNode(

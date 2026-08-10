@@ -32,6 +32,7 @@ from lawvm.finland.consolidated_store import SelectionProvenance
 from lawvm.finland.consolidated_store import select_cached_consolidated_path_index
 from lawvm.finland.consolidated_store import select_cached_consolidated_artifact_with_info
 from lawvm.finland.helpers import _parse_iso_date
+from lawvm.finland.language import canonical_finlex_language_code
 from lawvm.finland.oracle_comparison import normalize_finlex_oracle_comparison_text
 from lawvm.finland.oracle_versioned_children import strip_prior_wording_sibling
 
@@ -411,7 +412,11 @@ def get_consolidated_oracle_context(
     if cached is not None:
         return cached
     selected_artifact = None
-    selection_lang = "fin" if lang == "fi" else lang
+    # Artifact locators use Finlex's ``fin``/``swe`` codes, while the
+    # expression lane carries LawVM's canonical ``fi``/``sv`` tags.  Adapt at
+    # this one archive boundary; never let an ISO-639-1 tag become a storage
+    # glob and silently turn a present Swedish oracle into an empty identity.
+    selection_lang = canonical_finlex_language_code(lang)
     archive = getattr(corpus, "_archive", None)
     if archive is not None and hasattr(archive, "locators"):
         selected_artifact, _provenance = select_cached_consolidated_artifact_with_info(
@@ -591,10 +596,17 @@ def _read_oracle_bytes_for_language(
     from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
     from lawvm.finland.language import (
         expression_ref_to_finlex_locator_key,
+        finlex_language_to_tag,
+        canonical_finlex_language_code,
         finland_sid_to_work_ref,
     )
 
-    ref = LegalExpressionRef(work=finland_sid_to_work_ref(statute_id), language=LanguageTag(value=lang))
+    finlex_lang = canonical_finlex_language_code(lang)
+    expression_lang = finlex_language_to_tag(finlex_lang).value
+    ref = LegalExpressionRef(
+        work=finland_sid_to_work_ref(statute_id),
+        language=LanguageTag(value=expression_lang),
+    )
     if pit_version:
         sid, finlex_lang = expression_ref_to_finlex_locator_key(ref)
         locator = f"finlex://sd-cons/{sid}/{finlex_lang}@{pit_version}/main.xml"

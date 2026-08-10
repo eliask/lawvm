@@ -57,6 +57,24 @@ def language_tag_to_finlex(tag: LanguageTag) -> str:
     return value
 
 
+def canonical_finlex_language_code(value: str) -> str:
+    """Return the canonical Finlex archive code for a language value.
+
+    Finland callers may pass either the frontend's ISO-639-1 expression tag
+    (``fi``/``sv``) or an already-adapted archive code (``fin``/``swe``).
+    Keeping this conversion at the archive boundary prevents ``sv`` from being
+    used as a storage glob that silently misses ``swe`` artifacts. Unknown
+    values fail loudly rather than selecting another language.
+    """
+
+    if type(value) is not str:
+        raise TypeError("Finlex language value must be text")
+    normalized = value.strip().lower()
+    if normalized in _FINLEX_CODE_TO_TAG:
+        return normalized
+    return language_tag_to_finlex(LanguageTag(value=normalized))
+
+
 def finland_sid_to_work_ref(sid: str) -> LegalWorkRef:
     """Adapt a Finlex archive SID (``"2012/688"``, number/year) to the unified work ref.
 

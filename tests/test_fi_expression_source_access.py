@@ -313,3 +313,19 @@ def test_real_archive_expression_reads_offline() -> None:
         assert fi_or != sv_or
     finally:
         store.close()
+
+
+def test_real_archive_expression_enumerator_keeps_fin_and_swe_lanes_separate() -> None:
+    """The corpus exporter must enumerate Swedish source locators directly."""
+    if not _REAL_ARCHIVE.exists():
+        pytest.skip("data/finlex.farchive not present")
+    store = TransparentCorpusStore(Farchive(str(_REAL_ARCHIVE)), cache_only=True)
+    try:
+        fi_ids = set(store.list_expression_statute_ids("fi"))
+        sv_ids = set(store.list_expression_statute_ids("sv"))
+        assert "2026/312" in fi_ids
+        assert "2026/312" not in sv_ids
+        assert "2012/688" in fi_ids
+        assert "2012/688" in sv_ids
+    finally:
+        store.close()

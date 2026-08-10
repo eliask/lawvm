@@ -55,7 +55,10 @@ def _statute(body: IRNode, *, statute_id: str) -> IRStatute:
         title="",
         body=body,
         supplements=(),
-        metadata={},
+        # UniverseSpec requires a non-empty PIT identity; this fixture is a
+        # real probe witness, so provide the date instead of masking the
+        # check as an unexpected-error skip.
+        metadata={"pit_date": "2020-01-01"},
     )
 
 

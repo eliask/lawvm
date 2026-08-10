@@ -1,8 +1,7 @@
 {
   "_doc": "Monotone fail-loud ratchet baseline (registry EV-08). Counts UN-waived broad `except Exception` / bare `except:` handlers in non-test src/lawvm/{core,finland} python whose body SILENTLY swallows the error (no re-raise, no named typed diagnostic/finding emit). Per-file 'unwaived' counts may only FALL, never rise; a fall must be committed (regenerate with `uv run python scripts/inventory_control_flow_smells.py --ratchet failloud --update-baseline`). Waive an intentional swallow with `# lawvm-failloud: <reason>`. See tests/test_fail_loud_ratchet.py.",
-  "total_unwaived": 35,
+  "total_unwaived": 34,
   "unwaived_counts": {
-    "src/lawvm/core/pipeline_capture.py": 1,
     "src/lawvm/finland/apply_resolved_op.py": 1,
     "src/lawvm/finland/johtolause/census_accounting.py": 3,
     "src/lawvm/finland/johtolause/curated_cases.py": 1,

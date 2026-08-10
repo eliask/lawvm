@@ -12,13 +12,13 @@ certificate ``source_bundle_root`` producer.
 This ratchet locks that in:
   - An AST scan over ``src/lawvm/**`` (non-test files only) counts every NON-TEST
     caller of each tracked witness method.
-  - ``read_source_witness`` / ``read_amendment_witness`` MUST have >= 1 non-test
-    caller (the un-severed invariant — they reach a production consumer).
+  - ``read_source_witness`` / ``read_amendment_witness`` / ``read_oracle_witness``
+    MUST have >= 1 non-test caller (the un-severed invariant — they reach a
+    production consumer).
   - The committed baseline records the per-method non-test caller count; the count
     may only RISE or HOLD (a one-way ratchet). A DROP fails — with the lowering
     instruction — so a future severance (deleting the production read) is caught,
-    and a future un-severing must be committed (e.g. a later waist giving
-    ``read_oracle_witness`` a production consumer ratchets its floor up).
+    and every future un-severing must be committed by ratcheting its floor up.
 """
 from __future__ import annotations
 
@@ -32,8 +32,13 @@ import pytest
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_architecture_smells.py"
 
-# The two witnesses WAIST #1 un-severs; they must have a production consumer.
-_REQUIRED_LIVE_METHODS = ("read_source_witness", "read_amendment_witness")
+# Every tracked witness must have a production consumer once it crosses the
+# witness waist; severance is a liveness regression.
+_REQUIRED_LIVE_METHODS = (
+    "read_source_witness",
+    "read_amendment_witness",
+    "read_oracle_witness",
+)
 
 
 def _load_inventory_module() -> Any:
@@ -70,11 +75,7 @@ class TestSourceWitnessLivenessRatchet:
                 "\n[SOURCE WITNESS LIVENESS] These content witnesses have NO "
                 "non-test caller (severed — built but never read in production):\n"
                 + "\n".join(f"  {m}" for m in severed)
-                + "\n\nThe witness must reach a production consumer "
-                "(read_source_staged / the certificate source_bundle_root). A "
-                "field only tests read is the built-then-severed failure class. See "
-                "src/lawvm/finland/transparent_store.py and "
-                "notes_internal/WAVE2_DESIGN.md (WAIST #1)."
+                + '\n\nThe witness must reach a production consumer (read_source_staged / the certificate source_bundle_root). A field only tests read is the built-then-severed failure class. See src/lawvm/finland/transparent_store.py and  (WAIST #1).'
             )
 
     def test_caller_counts_only_rise(self) -> None:

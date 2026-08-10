@@ -29,6 +29,8 @@ from lawvm.finland.replay_pipeline import (
     prepare_replay_plan,
     _truncate_amendment_records_before_source,
 )
+from lawvm.finland.expression_lane import FinlandExpressionLane
+from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.corpus_store import CorpusStore
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.vts import (
@@ -51,6 +53,80 @@ def _base_source_xml(statute_id: str) -> bytes:
         + f"{number}/{year}".encode()
         + b"</docNumber><docTitle>Test</docTitle></preface><body/></act></akomaNtoso>"
     )
+
+
+def test_sv_gap_mode_records_missing_payload_and_continues() -> None:
+    """Viewer gap mode must not turn one absent SV act into a worker crash."""
+
+    class ExpressionStore:
+        def read_source_expression(self, ref):
+            if ref.work.canonical_id == "fi:act:1/2010":
+                if ref.language.value == "fin":
+                    return b"<akomaNtoso><act><body/></act></akomaNtoso>"
+                return None
+            if ref.language.value == "fin":
+                return b"<akomaNtoso><act><body/></act></akomaNtoso>"
+            return b"<akomaNtoso><act><body/></act></akomaNtoso>"
+
+    plan = ReplayPlan(
+        parent_id="2009/1",
+        replay_mode="legal_pit",
+        replay_profile=SimpleNamespace(normalize_replay_text=False),
+        ctx=StatuteContext(
+            id="2009/1",
+            title="Test",
+            base_ir=IRNode(kind=IRNodeKind.BODY),
+            base_xml_bytes=b"<body/>",
+        ),
+        initial_state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
+        amendment_records=[
+            {"statute_id": "2010/1", "effective_date": "2010-01-01"},
+            {"statute_id": "2011/1", "effective_date": "2011-01-01"},
+        ],
+        amendment_ids=["2010/1", "2011/1"],
+        cutoff_date=None,
+        oracle_version_amendment_id="",
+        oracle_suspect="",
+        expression_lane=FinlandExpressionLane.fi_johtolause_payload_body(
+            payload_language=FinlandExpressionLanguage.SV,
+            allow_missing_payload_source=True,
+        ),
+    )
+    findings: list[Finding] = []
+    source_pathologies: list[object] = []
+    processed: list[str] = []
+
+    def fake_process_muutoslaki(
+        request: ProcessAmendmentRequest,
+        _sinks: ProcessAmendmentSinks,
+    ) -> PhaseResult[ReplayState]:
+        processed.append(request.amendment_id)
+        return PhaseResult(output=request.state)
+
+    execute_replay_plan(
+        plan,
+        corpus=cast(CorpusStore, ExpressionStore()),
+        process_muutoslaki=fake_process_muutoslaki,
+        seed_missing_chapters=lambda ir, mids, corpus, diagnostics_out=None: (ir, set()),
+        pre_scan_repeal_targets=lambda request, sinks=None: [],
+        future_repeals_for_index=lambda schedule: [set() for _ in schedule],
+        post_process_tree=lambda ir, normalize: ir,
+        check_tree_invariants=lambda ir: [],
+        findings_out=findings,
+        source_pathologies_out=source_pathologies,
+    )
+
+    assert processed == ["2011/1"]
+    gap_rows = [
+        pathology
+        for pathology in source_pathologies
+        if getattr(pathology, "code", "")
+        == "fi.expression_lane.amendment_payload_source_gap"
+    ]
+    assert len(gap_rows) == 1
+    assert gap_rows[0].source_statute == "2010/1"
+    assert gap_rows[0].detail["language"] == "sv"
+    assert findings == []
 
 
 def test_build_stop_before_replay_notice_normalizes_and_reports_found_cutoff() -> None:

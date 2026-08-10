@@ -186,3 +186,46 @@ def test_extraction_context_cache_behavior_parity() -> None:
     assert len(cached_ctx.parent_map) == len(fresh_ctx.parent_map), (
         "parent_map sizes must match between cached and fresh builds"
     )
+
+
+def test_extraction_context_preserves_direct_parent_and_first_wins_indexes() -> None:
+    """The event-based builder keeps the exact old map ownership/order contract."""
+    parser = ET.XMLParser(remove_comments=False, remove_pis=False)
+    root = ET.fromstring(
+        """
+        <Body>
+          <?lawvm source="fixture"?>
+          <!-- editorial fixture marker -->
+          <P1 id="ukpga-2000-1-section-1">
+            <P2 id="ukpga-2000-1-section-1-subsection-1" />
+            <P2 id="ukpga-2000-1-section-1-subsection-1" />
+          </P1>
+          <P1 id="ukpga-2000-1-section-2">
+            <P2 id="ukpga-2000-1-section-2-subsection-1" />
+          </P1>
+        </Body>
+        """,
+        parser,
+    )
+
+    ctx = _build_extraction_context(root)
+    expected_parent = {
+        child: parent
+        for parent in root.iter()
+        for child in parent
+    }
+    assert ctx.parent_map == expected_parent
+
+    first_section = next(el for el in root if el.tag == "P1")
+    first_subsection = list(first_section)[0]
+    assert ctx.exact_id_map["ukpga20001section1"] is first_section
+    assert (
+        ctx.sequence_map[("ukpga", "2000", "1", "section", "1")]
+        is first_section
+    )
+    assert (
+        ctx.sequence_map[
+            ("ukpga", "2000", "1", "section", "1", "subsection", "1")
+        ]
+        is first_subsection
+    )

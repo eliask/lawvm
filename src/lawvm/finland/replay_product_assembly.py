@@ -19,10 +19,14 @@ from lawvm.finland.effect_lifecycle_projection import (
     build_finland_effect_lifecycle,
 )
 from lawvm.finland.effect_terminal_account import (
+    assess_fi_sv_effect_terminal_coverage,
     build_fi_sv_effect_terminal_account,
 )
 from lawvm.finland.effect_lifecycle_signals import EffectLifecycleOverride
-from lawvm.finland.ops import AmendmentOp, _apply_law_level_text_patches
+from lawvm.finland.ops import (
+    AmendmentOp,
+    _apply_law_level_text_patches_with_observations,
+)
 from lawvm.finland.corpus import (
     get_consolidated_oracle_inspection,
     get_consolidated_oracle_absent_repeal_target_versions,
@@ -321,8 +325,23 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             observations=tuple(request.signals.elaboration_observations),
             findings=tuple(request.signals.findings),
         )
+        terminal_coverage = assess_fi_sv_effect_terminal_coverage(
+            legal_operations=tuple(request.capture_sinks.legal_operations or ()),
+            resolved_operations=resolved_operations,
+            canonical_op_residuals=tuple(
+                residual
+                for stage in request.signals.canonical_op_stages
+                for residual in stage.residuals
+            ),
+            observations=tuple(request.signals.elaboration_observations),
+            findings=tuple(request.signals.findings),
+            terminals=terminal_account,
+        )
         request.signals.elaboration_observations.extend(
             row.to_observation() for row in terminal_account
+        )
+        request.signals.elaboration_observations.append(
+            terminal_coverage.to_observation(source_statute=request.parent_id)
         )
         products = replace(
             products,
@@ -484,9 +503,17 @@ def _apply_law_level_patches_if_needed(
     request.replay_print(
         f"  Applying {len(law_level_patches)} law-level text replacement(s)"
     )
-    patched_ir = _apply_law_level_text_patches(
+    patched_ir, observations = _apply_law_level_text_patches_with_observations(
         products.materialized_state.ir,
         law_level_patches,
     )
+    if request.capture_sinks.text_patch_observations is not None:
+        request.capture_sinks.text_patch_observations.extend(observations)
     products.materialized_state = products.materialized_state.with_ir(patched_ir)
+    products = replace(
+        products,
+        law_level_text_patch_observations=tuple(
+            request.capture_sinks.text_patch_observations or ()
+        ),
+    )
     return products

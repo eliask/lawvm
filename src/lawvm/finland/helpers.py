@@ -30,6 +30,18 @@ _PREVIOUS_ITEM_NUM_SUFFIX_RE = re.compile(r"^(\d+)([a-z]?)$", flags=re.I)
 _PREVIOUS_ITEM_ALPHA_RE = re.compile(r"[a-z]", flags=re.I)
 _SECTION_RANGE_SUFFIX_RE = re.compile(r"(\d+)([a-z])", flags=re.I)
 
+# One Finland-wide source-grammar vocabulary.  These are the range markers
+# emitted by Finlex across language lanes and publication generations; they
+# are source-coordinate punctuation, not a FI/SV legal rule.  Consumers that
+# tokenize source references should import this tuple rather than growing a
+# language-specific dash list.
+FINLEX_SECTION_RANGE_DASHES: tuple[str, ...] = (
+    "\u2015",  # horizontal bar
+    "\u2014",  # em dash
+    "\u2013",  # en dash
+    "-",       # ASCII hyphen-minus
+)
+
 
 @functools.lru_cache(maxsize=4096)
 def _norm_num_token(text: str) -> str:
@@ -589,7 +601,7 @@ def _expand_section_range_tuple(section: str) -> tuple[str, ...]:
 
     Other mixed ranges are returned unchanged as ``[section]``.
     """
-    for dash in ('\u2015', '\u2014', '\u2013', '-'):  # ―, —, –, -
+    for dash in FINLEX_SECTION_RANGE_DASHES:
         if dash in section:
             parts = section.split(dash, 1)
             start, end = parts[0].strip(), parts[1].strip()
