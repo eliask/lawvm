@@ -30,9 +30,11 @@ from typing import Any, Optional, cast
 import pytest
 
 from lawvm.core.coverage import (
+    COVERAGE_STRING_SEQUENCE_RULE_ID,
     CoverageClaim,
     CoverageDisposition,
     CoverageGap,
+    CoverageIgnoredUnit,
     CoverageRejectedClaim,
     CoverageReport,
     CoverageUnit,
@@ -135,6 +137,38 @@ def test_coverage_claim_rejects_string_as_id_or_evidence_sequence() -> None:
             covered_unit_ids=frozenset({"section_1"}),
             evidence=cast(Any, "manual"),
         )
+
+
+def test_coverage_carriers_reject_blank_witness_values() -> None:
+    with pytest.raises(ValueError, match=COVERAGE_STRING_SEQUENCE_RULE_ID):
+        CoverageClaim(
+            claim_kind="explicit",
+            target=_ADDR,
+            covered_unit_ids=frozenset({"section_1"}),
+            evidence=(" \t",),
+        )
+
+    with pytest.raises(ValueError, match=COVERAGE_STRING_SEQUENCE_RULE_ID):
+        CoverageClaim(
+            claim_kind="explicit",
+            target=_ADDR,
+            covered_unit_ids=frozenset({" \n"}),
+        )
+
+    unit = _unit("section_1")
+    with pytest.raises(ValueError, match=COVERAGE_STRING_SEQUENCE_RULE_ID):
+        CoverageGap(
+            unit=unit,
+            disposition="ambiguous_uncovered",
+            suggested_target=None,
+            evidence=("  ",),
+        )
+    with pytest.raises(ValueError, match=COVERAGE_STRING_SEQUENCE_RULE_ID):
+        CoverageIgnoredUnit(unit_kind=" 	", reason="source shape")
+    with pytest.raises(ValueError, match=COVERAGE_STRING_SEQUENCE_RULE_ID):
+        CoverageIgnoredUnit(unit_kind="section", reason=" \n")
+    with pytest.raises(ValueError, match=COVERAGE_STRING_SEQUENCE_RULE_ID):
+        CoverageRejectedClaim(reason=" \t", target=_ADDR)
 
 
 def test_coverage_gap_and_rejected_claim_reject_string_evidence() -> None:
