@@ -1,4 +1,4 @@
-> **Status (2026-08-08):** Current. Descriptive UK work/evidence ledger. This is
+> **Status (2026-08-10):** Current. Descriptive UK work/evidence ledger. This is
 > not an authority grant, a corpus-completeness certificate, or a claim that UK
 > consolidated law is mechanically reproduced in full.
 
@@ -27,12 +27,13 @@ waist (`FRONTEND_MATURITY_BY_WAIST.md`).
 
 ## 2. Review checkpoint and operating constraints
 
-- Review base: active `lawvm.uk` checkpoint `2ee4e7394` (the recovered
+- Review base: active `lawvm.uk` checkpoint `558e446e5` (the recovered
   `live/57e` snapshot work, warm-index closure, invariant-root guard,
-  insertion-anchor root closure, bounded cross-heading lowering wave, and
-  definition-child overlap, mixed heading/body insertion, and schedule-item
-  omission lowering waves are committed; this ledger records the remaining
-  residual frontier).
+  insertion-anchor root closure, bounded cross-heading lowering wave,
+  definition-child overlap, mixed heading/body insertion, schedule-item
+  omission, body-table ownership, structured definition-tail, schedule
+  paragraph-item tail, and explicit table-target carrier waves are committed;
+  this ledger records the remaining residual frontier).
 - Parallel review began: 2026-08-05; the final seam review ran against the
   current filesystem state on 2026-08-08.
 - Review lanes: frontend/lowering coverage; replay/invariants; temporal/corpus/e2e.
@@ -203,6 +204,8 @@ reproduction assigns one of these states:
 | UK-TOT-066 | high | closed | source → legal-state / bounded savings-qualified schedule repeal | The savings-repeal admission guard classified every schedule-descended `REPEAL` as a whole-schedule mutation, so four `ukpga/2020/17` source rows that explicitly omit nested paragraphs remained blocked despite carrying exact leaf boundaries. The guard now withholds only a whole `schedule` target; named nested paragraph/child repeals remain source-owned typed operations, while the whole-schedule negative and real saved-schedule regressions stay blocked. | Closed by the synthetic nested-paragraph admission plus whole-schedule negative, four archive-backed `ukpga/2020/17` compile→replay witnesses (Schedules 14, 15, and 22), focused savings set (29 passed, 3 skipped), full UK shard (5,507 passed, 16 skipped), source-first replay bench (`ops=718`, `effect_rows=2,718`, `blocking_lowering=1`, `replay_adjudications=3,240`, effect-accounting PASS, guard-liveness PASS), targeted Ruff/Ty, and commit `a239250f6`. |
 | UK-TOT-067 | high | closed | source → legal-state / structured definition-tail replay | Four real `ukpga/2020/17` definition-child rows target text after a nested `OrderedList` (`words following paragraph ...`), but the CLML parser previously retained only the definition intro and children, silently dropping the source-owned tail and leaving synthetic selector gaps. The parser now carries `uk_post_child_text_tail` on the definition parent; replay requires one metadata-owned final child and rewrites only the marked tail, preserving child structure and terminal punctuation. An unmarked legacy flat-tail path remains explicit and strict-blocked. | Closed by the synthetic parser/replay positive and unmarked fallback control, four archive-backed `ukpga/2020/17` compile→replay witnesses, definition-related focused set (94 passed), full UK shard (5,511 passed, 16 skipped), source-first replay bench (`ops=718`, `effect_rows=2,718`, `blocking_lowering=1`, `replay_adjudications=3,246`, peak RSS 599 MB, effect-accounting PASS, guard-liveness PASS), targeted Ruff/Ty, and commits `1b97943ff` and `5f2359e09`. |
 | UK-TOT-068 | high | closed | source → legal-state / body-table row insertion ownership | Three real `ukpga/2020/17` rows used the local-list `after the entry for … insert` recognizer even when their target metadata named only subsection `(1)`; with a direct tabular payload, replay then routed to a schedule carrier and withheld explicit predecessor inserts. Lowering now defers only non-schedule selectors carrying an owned table payload to the canonical table-row lane, stamps the direct payload as the table-carrier witness before source-parent binding, and preserves the exact entry-group anchor plus unique subsection-one table recovery. The dependent 2025 row remains blocked until its predecessor's unresolved appropriate-place claim is owned. | Closed by the synthetic table-group positive, ordinary non-table local-list negative, archive-backed `ukpga/2020/17` compile→replay witnesses for `ukpga/2022/37` and `ukpga/2023/15`, full schedule compiler (1,450 passed), source-first bench (`ops=718`, `effect_rows=2,718`, `blocking_lowering=1`, `replay_adjudications=3,246`, peak RSS 607 MB, effect-accounting PASS, guard-liveness PASS), targeted Ruff/Ty, and this checkpoint commit. |
+| UK-TOT-069 | high | closed | source → legal-state / schedule paragraph-item tail substitution | The enacted Schedule 20 amendment says `in paragraph 5, for the words following “where” substitute — a … b …`, while the affected target names the range `Sch. 20 para. 5(a)(b)`. The generic anchor-to-end text lane previously emitted two text patches against absent item descendants, leaving the parent/child shape unresolved. A bounded sibling production now requires the source row, schedule paragraph, exact two item labels, and payload label sequence to agree, then lowers the existing typed structured-tail witness with `TEXT_AFTER_<anchor>_TO_END`; replay trims the parent once and materializes the two owned items. | Closed by the synthetic positive and source/target mismatch negative, the archive-backed `key-ed6559e7fdcb95223cbfcc45dd74e153` compile→replay witness, full schedule compiler (1,454 passed), full UK shard (5,516 passed, 16 skipped), source-first bench (`ops=718`, `effect_rows=2,718`, `blocking_lowering=1`, `replay_adjudications=3,249`, peak RSS 607 MB, effect-accounting PASS, guard-liveness PASS), targeted Ruff/Ty, and commit `558e446e5`. |
+| UK-TOT-070 | high | closed | source → legal-state / explicit table-target carrier precedence | Direct tabular payloads were marked `source_names_table=True` unconditionally, so an explicit affected target such as `s. 98 Table` could be reclassified as source-named table evidence and lose the typed-target carrier lane. The direct-payload observation now applies only when no explicit `Table` marker owns the carrier; marker targets retain `source_names_table=False` and the unique-descendant typed-target recovery. | Closed by the synthetic direct-payload/explicit-target regression, the real Finance Act 2014 table-entry witness, body-table positives/negatives, full UK shard (5,516 passed, 16 skipped), targeted Ruff/Ty, and commit `558e446e5`. |
 
 ## 7. Completed cohesive checkpoints
 
@@ -285,9 +288,27 @@ reproduction assigns one of these states:
 | `2ee4e7394` | Binds UK schedule word omissions that call a lettered `item` a `paragraph` in the amendment prose, but only under an exact numbered-subparagraph parent and matching label; the final-occurrence text patch remains on the existing item target. | Synthetic alias and wrong-item negative, three real `ukpga/2020/17` compile→replay witnesses, schedule + real omission set: 1,448 passed; full UK shard: 5,505 passed, 16 skipped; source-first bench: 709 ops, 5 blocking lowering residuals, 2,718 effect rows, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
 
 | `a239250f6` | Narrows the UK savings-qualified repeal frontier to whole-schedule targets: explicitly named nested schedule paragraphs now admit only their typed leaf `REPEAL` operations, while whole-schedule saved rows remain withheld. | Synthetic nested/whole-schedule boundary witnesses; four archive-backed `ukpga/2020/17` nested omissions replayed; focused savings set: 29 passed, 3 skipped; full UK shard: 5,507 passed, 16 skipped; source-first bench: 718 ops, one blocking lowering row, 2,718 effect rows, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
+| `558e446e5` | Closes two source-carrier replay gaps: schedule paragraph `following … substitute` rows lower to typed item replacements with parent-tail recovery, and direct table payloads no longer override an explicit `Table` target's typed carrier. | Synthetic positive/negative and archive-backed Schedule 20 plus Finance table witnesses; schedule compiler 1,454 passed; replay-adjudications 403 passed; UK catalog 9 passed; full UK shard 5,516 passed, 16 skipped; source-first bench 718 ops, 2,718 effect rows, 3,053 lowering observations with one existing appropriate-place blocker, 3,249 adjudications, 98.4% replay EID, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
 
 
 ## 8. Verification and comparison register
+
+Current checkpoint evidence (`558e446e5`): the focused Schedule 20
+source-carrier tests, full schedule compiler, replay-adjudication shard, and
+UK catalog gate are green (3 focused carrier tests; 1,454; 403; and 9 passed,
+respectively). The serial full UK shard is 5,516 passed and 16 skipped. The
+source-first `ukpga/2020/17` bench is status OK with 718 operations, 2,718
+effect rows, 3,053 lowering observations/rejections, one existing blocking
+appropriate-place table residual, 3,249 replay adjudications, 98.4% commenced
+replay EID, peak RSS 607 MB, effect-accounting PASS, and guard-liveness PASS.
+Targeted Ruff/Ty are clean. The affected CI gate reaches the repository-wide
+Ty step and remains red on the known 31 optional PDF/image dependency and
+unrelated test/fake-archive diagnostics; no diagnostic names the changed UK
+modules or tests. The regex gate also remains red only on its two unrelated
+new-violation files (`src/lawvm/tools/bench.py` and
+`src/lawvm/uk_legislation/source_action_inference.py`); the changed
+`source_parent_payloads.py` file is already represented in the gate's
+allowlisted inventory.
 
 The review uses bounded commands and records failures rather than refreshing
 baselines around them. Relevant passing evidence at the base checkpoint:
