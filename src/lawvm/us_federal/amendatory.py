@@ -6682,13 +6682,16 @@ _INSERT_REDESIGNATE_PARENT_RE = compile_classifier_regex(
 # 626, and 627, respectively``) — section labels are BARE numerals, never
 # parenthesised like the lower-rung kind labels. The optional ``(N U.S.C. M)``
 # parenthetical carries govinfo's OLRC classification for each section but is
-# NOT a redesignation operand. Source witness: PL 108-177 §302 "(A) by
+# NOT a redesignation operand. Source witnesses: PL 108-177 §302 "(A) by
 # redesignating section 311 as section 312; and" / PL 109-58 §1 "(1) by
-# redesignating section 514 (42 U.S.C. 13264) as section 515; and". Includes the
-# single-pair and multiple-pair forms (the latter zipped ``respectively``).
+# redesignating section 514 (42 U.S.C. 13264) as section 515; and" / PL 114-328
+# §1241(a)(2), which has 23 source/destination labels plus one shared lineage
+# parenthetical. Includes the single-pair and multiple-pair forms (the latter
+# zipped ``respectively``).
 # Quantifiers bounded: ``[0-9]{1,5}`` covers real USC section numbers (max
-# 5 digits); U.S.C. cite is bounded to 80 chars; to-section list bounded to 600
-# chars so the regex cannot run away on a malformed tail.
+# 5 digits); U.S.C. cite is bounded to 80 chars; each section list is capped at
+# 32 labels (the largest source-witnessed list is 23) so the regex cannot run
+# away on a malformed tail.
 _SECTION_LABEL_NUM = r"\d{1,5}[A-Za-z]?"
 # A source list may carry one shared citation after the final bare label, e.g.
 # ``sections 432 and 433 (42 U.S.C. 11387, 11388)``. Keep the citation token
@@ -6702,9 +6705,9 @@ _USC_CITE = (
 _REDESIGNATE_SECTION_RENUMBER_RE = re.compile(
     rf"redesignating\s+sections?\s+"
     rf"(?P<from_list>{_SECTION_LABEL_NUM}(?:\s+{_USC_CITE})?"
-    rf"(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+){_SECTION_LABEL_NUM}(?:\s+{_USC_CITE})?){{0,8}})"
+    rf"(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+){_SECTION_LABEL_NUM}(?:\s+{_USC_CITE})?){{0,31}})"
     rf"\s+as\s+sections?\s+"
-    rf"(?P<to_list>{_SECTION_LABEL_NUM}(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+){_SECTION_LABEL_NUM}){{0,8}})"
+    rf"(?P<to_list>{_SECTION_LABEL_NUM}(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+){_SECTION_LABEL_NUM}){{0,31}})"
     r"(?:,\s*respectively)?" + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )

@@ -1178,6 +1178,21 @@ the resulting `RENUMBER` (`h→k`). A nearby `that is before` clause remains the
 unrecognized redesignation residual. Synthetic positive/negative and
 archive-backed PL 114-255 witnesses pin the address and provenance.
 
+## F64 — large shared-lineage section lists stay bounded — RESOLVED
+
+PL 114-328 §1241(a)(2) says `redesignating sections 261, 311, ...,
+and 384 (as added by section 1011 of this Act) as sections 241, ...,
+and 284, respectively`. The existing section-list parser capped the
+operand list at nine labels, leaving this explicit 23-member mapping residual.
+
+The section lane now accepts at most 32 bounded bare labels, with equal
+source/destination cardinality and the existing `respectively` proof. The
+balanced lineage normalizer removes only the source's `(as added by …)`
+parenthetical; it is not an operand. The canonical witness emits 23
+title-10 `RENUMBER`s in source order. Mismatched or unrecognized lineage
+remains residual. Synthetic positive/negative and archive-backed PL
+114-328 witnesses pin the scope and mapping.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
