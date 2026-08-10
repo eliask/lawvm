@@ -372,6 +372,46 @@ def uk_schedule_part_p1group_wrapper_path_matches_target(
     return logical_suffix == target_suffix
 
 
+def uk_schedule_part_p1group_heading_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove a schedule/part/anonymous-``p1group`` heading carrier.
+
+    Some schedule headings are carried by the one anonymous ``p1group``
+    whose sole structural child is the source-named paragraph.  The typed
+    heading target therefore marks ``FacetKind.HEADING`` on a path ending at
+    that paragraph, while the selected physical carrier path ends at the
+    ``p1group``; copy-on-write owns the enclosing schedule ``part``. Target
+    resolution has already proved the unique child/heading relationship before
+    this shape check runs. This predicate only validates the rooted
+    schedule/part wrapper and heading target form; it never searches or chooses
+    a sibling carrier.
+    """
+
+    if (
+        not isinstance(target, LegalAddress)
+        or target.root not in (None, "supplements")
+        or target.special is not FacetKind.HEADING
+    ):
+        return False
+    if len(path) != 3 or len(target.path) < 2:
+        return False
+    if (
+        str(path[0][0]).casefold() != "schedule"
+        or str(path[1][0]).casefold() != "part"
+        or str(path[2][0]).casefold() != "p1group"
+        or str(path[2][1]).strip()
+    ):
+        return False
+    if (
+        str(target.path[0][0]).casefold() != "schedule"
+        or str(target.path[-1][0]).casefold() != "paragraph"
+    ):
+        return False
+    return _clean_num(str(path[0][1])) == _clean_num(str(target.path[0][1]))
+
+
 def uk_body_pgroup_wrapper_path_matches_target(
     path: TreePath,
     target: LegalAddress,

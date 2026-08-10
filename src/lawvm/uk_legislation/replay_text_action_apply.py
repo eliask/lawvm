@@ -41,6 +41,7 @@ from lawvm.uk_legislation.replay_target_diagnostics import (
 from lawvm.uk_legislation.replay_target_lookup import (
     UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
     uk_schedule_p1group_wrapper_path_matches_target,
+    uk_schedule_part_p1group_heading_path_matches_target,
 )
 from lawvm.uk_legislation.target_anchors import uk_match_kind_label
 from lawvm.uk_legislation.replay_target_gaps import (
@@ -1541,6 +1542,12 @@ class UKReplayTextActionApplyMixin:
                             str(target.path[-1][1]),
                         )
                     )
+                    schedule_part_p1group_heading = (
+                        uk_schedule_part_p1group_heading_path_matches_target(
+                            heading_carrier_path,
+                            target,
+                        )
+                    )
                     if (
                         physical_root_kind == "part"
                         or schedule_part_wrapper
@@ -1550,8 +1557,13 @@ class UKReplayTextActionApplyMixin:
                             (str(kind), str(label)) for kind, label in target.path
                         )
                         if heading_carrier_path != nominal_path:
+                            declared_boundary_path = (
+                                heading_carrier_path[:2]
+                                if schedule_part_p1group_heading
+                                else heading_carrier_path
+                            )
                             if self._declare_uk_recovery_path(
-                                heading_carrier_path,
+                                declared_boundary_path,
                                 rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
                                 address=target,
                             ):
@@ -1572,7 +1584,11 @@ class UKReplayTextActionApplyMixin:
                                         source_shape=(
                                             "explicit_heading_facet_physical_schedule_root"
                                             if schedule_root_heading
-                                            else "explicit_heading_facet_physical_wrapper"
+                                            else (
+                                                "explicit_heading_facet_schedule_part_p1group_storage_parent"
+                                                if schedule_part_p1group_heading
+                                                else "explicit_heading_facet_physical_wrapper"
+                                            )
                                         ),
                                         physical_target_path="/".join(
                                             f"{kind}:{label}"
@@ -1580,7 +1596,7 @@ class UKReplayTextActionApplyMixin:
                                         ),
                                         declared_boundary_path="/".join(
                                             f"{kind}:{label}"
-                                            for kind, label in heading_carrier_path
+                                            for kind, label in declared_boundary_path
                                         ),
                                     ),
                                 )
