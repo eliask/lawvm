@@ -2585,6 +2585,46 @@ def test_act_section_reference_mapping_requires_typed_usc_ref():
     assert report.reference_mappings == ()
 
 
+def test_act_section_reference_mapping_accepts_named_act_and_citation_suffix():
+    # A same-unit citation may name the Act rather than saying ``such Act`` and
+    # may cite a subsection/paragraph.  The carrier owns only the base section
+    # identity; the typed USC ref proves 103K -> 3034b.
+    body = (
+        '<section identifier="/us/pl/116/901/s1"><num value="1">SEC. 1. </num>'
+        '<paragraph identifier="/us/pl/116/901/s1/1"><num value="1">(1) </num>'
+        '<content>Section 103K(c)(4) of the National Security Act of 1947 '
+        '(<ref href="/us/usc/t50/s3034b/c/4">50 U.S.C. 3034b(c)(4)</ref>) '
+        '<amendingAction type="amend">is amended</amendingAction>.</content>'
+        '</paragraph></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="50")
+    assert len(report.reference_mappings) == 1
+    mapping = report.reference_mappings[0]
+    assert mapping.act_section == "103K"
+    assert mapping.target == LegalAddress(
+        path=(("title", "50"), ("section", "3034b"))
+    )
+    assert mapping.source_instruction_id.endswith("/1")
+
+
+def test_act_section_reference_mapping_does_not_pair_a_prior_citation():
+    # ``section 531`` is an incidental historical citation after the unit's own
+    # 10 U.S.C. target ref.  Pairing the first ref with that later Act phrase
+    # would invent a mapping; the source-order proof must reject it.
+    body = (
+        '<section identifier="/us/pl/116/902/s1"><num value="1">SEC. 1. </num>'
+        '<paragraph identifier="/us/pl/116/902/s1/1"><num value="1">(1) </num>'
+        '<content>Section 824a of title 10, United States Code '
+        '(<ref href="/us/usc/t10/s824a">10 U.S.C. 824a</ref>), as added by '
+        'section 531 of the National Defense Authorization Act for Fiscal Year '
+        '2022, is amended by striking <quotedText>old</quotedText>. '
+        '<amendingAction type="amend">is amended</amendingAction>.</content>'
+        '</paragraph></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    assert report.reference_mappings == ()
+
+
 def test_cross_act_effective_date_requires_and_records_a_cited_title_witness():
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'

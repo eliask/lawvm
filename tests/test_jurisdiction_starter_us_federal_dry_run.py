@@ -88,6 +88,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_INSERT_CATCHLINE_REKEY_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID,
@@ -3924,6 +3925,50 @@ def test_real_title50_98a_act_section_reference_is_oracle_projection() -> None:
     assert row.disposition == DISPOSITION_ORACLE_SUSPECT
     assert "section 6(a)(5)" in row.materialized_text
     assert "section 98e(a)(5) of this title" in row.oracle_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_3032_act_reference_and_catchline_projection() -> None:
+    """PL 118-31 §7310(a) proves 103K→3034b while OLRC drops the catchline."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        assert locators == {"PL 118-31": "us://plaw/118/publ31.xml"}
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:3032"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_INSERT_CATCHLINE_REKEY_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "(d) Prohibition on Simultaneous Service" in row.materialized_text
+    assert "section 103K" in row.materialized_text
+    assert "(d) Prohibition on Simultaneous Service" not in row.oracle_text
+    assert "section 3034b of this title" in row.oracle_text
+    mapping = next(
+        item
+        for item in report.act_section_reference_mappings
+        if item.act_section == "103K"
+    )
+    assert mapping.target == LegalAddress(
+        path=(("title", "50"), ("section", "3034b"))
+    )
 
 
 @pytest.mark.skipif(
@@ -11133,6 +11178,102 @@ def test_source_witnessed_act_section_reference_rekey_is_oracle_projection(
     negative = build_us_dry_run(
         before_htm=_htm("The source carries old."),
         after_htm=_htm("The source carries section 99e(a)(5) of this title."),
+        plaw_blobs={"PL 99-405": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_act_reference_rekey_with_inserted_catchline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A typed inserted subsection owns its enacted catchline and Act-relative
+    # reference.  The comparison projection may remove/rekey both only when the
+    # complete oracle text proves that exact composed shape.
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->"
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></div></body></html>"
+        ).encode()
+
+    child_text = (
+        "“(d) Prohibition on Simultaneous Service.—An individual serving under "
+        "section 103K and as another officer.”"
+    )
+    operation = LegalOperation(
+        op_id="PL 99-405#insert-catchline",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text=child_text,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="d",
+                    text=child_text,
+                ),
+            ),
+        ),
+        source=OperationSource(statute_id="PL 99-405", enacted="2024-01-01"),
+    )
+    mapping = USActSectionReferenceMapping(
+        source_statute_id="PL 99-405",
+        source_instruction_id="PL 99-405#parent-chapeau",
+        source_text=(
+            "Section 103G of the National Security Act of 1947 "
+            "(99 U.S.C. 40) is amended—"
+        ),
+        act_section="103K",
+        target=LegalAddress(path=(("title", "99"), ("section", "98e"))),
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        instructions = ()
+        reference_mappings = (mapping,)
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=_htm("Existing."),
+        after_htm=_htm(
+            "Existing. An individual serving under section 98e of this title "
+            "and as another officer."
+        ),
+        plaw_blobs={"PL 99-405": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_INSERT_CATCHLINE_REKEY_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "(d) Prohibition on Simultaneous Service" in row.materialized_text
+    assert "section 103K" in row.materialized_text
+    assert "(d) Prohibition on Simultaneous Service" not in row.oracle_text
+    assert "section 98e of this title" in row.oracle_text
+
+    negative = build_us_dry_run(
+        before_htm=_htm("Existing."),
+        after_htm=_htm(
+            "Existing. (d) Prohibition on Simultaneous Service.—An individual "
+            "serving under section 98e of this title and as another officer."
+        ),
         plaw_blobs={"PL 99-405": b"<uslm/>"},
         title=99,
         before_year="2023",

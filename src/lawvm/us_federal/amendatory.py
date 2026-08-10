@@ -11708,15 +11708,40 @@ def _collect_act_section_reference_mappings(
     for unit in candidates:
         exclusions = _amendatory_unit_children(unit)
         source_text = _shallow_text(unit, exclude=exclusions)
-        matches = tuple(_ACT_SECTION_REFERENCE_RE.finditer(source_text))
+        matches = tuple(
+            match
+            for match in _ACT_SECTION_REFERENCE_RE.finditer(source_text)
+            if _act_section_reference_has_act_connector(source_text, match.end())
+        )
         if len(matches) != 1:
             continue
         phrase, href = _first_usc_ref(unit, exclude=exclusions)
+        if (
+            not phrase
+            or source_text.casefold().find(phrase.casefold(), matches[0].end()) < 0
+        ):
+            # A unit may mention an earlier Act section in an ``as added by``
+            # parenthetical before its own target ref.  The typed ref must follow
+            # the candidate Act-relative label; otherwise pairing the first ref
+            # would create an invented mapping (e.g. section 531 → 10 U.S.C. 824a).
+            continue
         target = parse_usc_target_href(href) if href else None
         if target is None and phrase:
             target = parse_usc_target_phrase(phrase)
-        if target is None or target.leaf_kind() != "section":
+        if target is None:
             continue
+        if target.leaf_kind() != "section":
+            # A source Act-relative head may cite a subsection/paragraph of the
+            # codified destination (``103K(c)(4)`` → ``3034b(c)(4)``).  The
+            # mapping owns the section identity; retain only the typed title /
+            # section prefix and never infer a descendant label.
+            if (
+                len(target.path) < 2
+                or target.path[0][0] != "title"
+                or target.path[1][0] != "section"
+            ):
+                continue
+            target = LegalAddress(path=target.path[:2])
         act_section = matches[0].group("section")
         source_instruction_id = (
             unit.get("identifier")
@@ -12481,10 +12506,76 @@ _ACT_SECTION_REFERENCE_RE = compile_classifier_regex(
     r"(?:[0-9]{1,5}[A-Za-z]{0,4}|"
     r"[0-9]{1,5}[A-Za-z]{0,4}[-‐‑‒–][0-9]{1,5}[A-Za-z]{0,4})"
     r")"
-    r"\s{1,3}of\s{1,3}(?:such|the|that|this)\s{1,3}Act\b",
+    r"(?=\(|\s{1,3}of\s{1,3})",
     re.IGNORECASE,
     classifier_id="us.amendatory.act_section_reference_mapping",
 )
+
+
+def _act_section_reference_has_act_connector(text: str, end: int) -> bool:
+    """Validate the bounded connector after an Act-relative section label.
+
+    The classifier above deliberately stops at the base label (``103K``) so a
+    typed source phrase with suffixes such as ``103K(c)(4)`` remains admissible
+    without a nested-backtracking regex.  This small scanner owns the remainder
+    of that one construction family: at most three alphanumeric parenthetical
+    segments followed by ``of ... Act``.  It is a candidate recognizer only;
+    the same unit's typed USC reference still authorizes the emitted mapping.
+    """
+    if end < 0 or end > len(text):
+        return False
+    cursor = end
+    for _ in range(3):
+        while cursor < len(text) and text[cursor] in " \t":
+            cursor += 1
+        if cursor >= len(text) or text[cursor] != "(":
+            break
+        close = text.find(")", cursor + 1, cursor + 11)
+        if close < 0:
+            return False
+        segment = text[cursor + 1 : close]
+        if not segment or len(segment) > 8 or not segment.isalnum():
+            return False
+        cursor = close + 1
+    while cursor < len(text) and text[cursor] in " \t":
+        cursor += 1
+    if text[cursor : cursor + 2].casefold() != "of":
+        return False
+    if cursor + 2 < len(text) and text[cursor + 2].isalnum():
+        return False
+    cursor += 2
+    while cursor < len(text) and text[cursor] in " \t":
+        cursor += 1
+    tail = text[cursor:]
+    folded = tail.casefold()
+    for lead in ("such", "the", "that", "this"):
+        if not folded.startswith(lead):
+            continue
+        after_lead = len(lead)
+        if after_lead >= len(tail) or not tail[after_lead].isspace():
+            continue
+        after_space = after_lead
+        while after_space < len(tail) and tail[after_space].isspace():
+            after_space += 1
+        if folded[after_space : after_space + 3] != "act":
+            continue
+        if (
+            after_space + 3 == len(tail)
+            or not tail[after_space + 3].isalnum()
+        ):
+            return True
+    if not folded.startswith("the "):
+        return False
+    act_start = folded.find(" act", 4, 92)
+    if act_start < 0:
+        return False
+    name = tail[4:act_start]
+    if not name or any(ch not in " -'" and not ch.isalnum() for ch in name):
+        return False
+    after_act = act_start + 4
+    if after_act == len(tail) or tail[after_act].isspace() or tail[after_act] == "(":
+        return True
+    return False
 
 
 def _section_classification_pairs(section: ET.Element) -> set[tuple[str, str]]:

@@ -289,6 +289,13 @@ US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID = (
 US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID = (
     "us_dry_run_residual_oracle_act_section_reference_rekey"
 )
+# An inserted typed subsection can carry both an Act-relative reference and its
+# enacted catchline, while the OLRC body surface drops the catchline and rekeys
+# the reference.  This rule admits only that composed comparison projection;
+# replay keeps both source-faithful pieces intact.
+US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_INSERT_CATCHLINE_REKEY_RULE_ID = (
+    "us_dry_run_residual_oracle_act_section_insert_catchline_rekey"
+)
 # A typed inserted/replacement payload may carry the full prose citation
 # ``section N of title T, United States Code`` while the OLRC surface drops the
 # courtesy ``United States Code`` suffix.  This is a comparison-only projection:
@@ -1679,6 +1686,134 @@ def _has_oracle_act_section_reference_rekey(
                     )
                     if _norm_editorial(projected) == _norm_editorial(oracle_text):
                         matching_projections += 1
+    return matching_projections == 1
+
+
+def _has_oracle_act_section_insert_catchline_rekey(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+    mappings: Sequence[USActSectionReferenceMapping],
+) -> bool:
+    """Prove a typed INSERT's Act-reference rekey plus omitted catchline.
+
+    PL 118-31 §7310(a) is the motivating shape: the inserted subsection ``(d)``
+    is source-owned, but the OLRC section body starts at its first sentence and
+    rekeys the Act-relative ``section 103K`` to ``section 3034b``.  Both changes
+    must be witnessed by the typed payload/mapping, and one composed projection
+    must close the complete comparison before the residual is admitted.
+    """
+    if not before_text or not materialized or not oracle_text or not mappings:
+        return False
+    matching_projections = 0
+    source_statute_ids = {
+        operation.source.statute_id
+        for operation in operations
+        if operation.source is not None
+    }
+    for operation in operations:
+        if (
+            operation.action is not StructuralAction.INSERT
+            or operation.source is None
+            or operation.payload is None
+            or operation.target.leaf_kind() != "section"
+        ):
+            continue
+        subsection_children = tuple(
+            child
+            for child in operation.payload.children
+            if child.kind is IRNodeKind.SUBSECTION and child.label and child.text
+        )
+        if len(subsection_children) != 1:
+            continue
+        subsection = subsection_children[0]
+        child_text = subsection.text.strip()
+        marker = f"({subsection.label})"
+        marker_start = child_text.find(marker)
+        if marker_start < 0:
+            continue
+        dash_start = child_text.find("—", marker_start + len(marker), marker_start + 320)
+        if dash_start < 0:
+            continue
+        source_prefix = child_text[marker_start : dash_start + 1]
+        body = child_text[dash_start + 1 :].lstrip(" \t\r\n\"“‘")
+        if len(body) < 40 or _norm_editorial(body) in _norm_editorial(before_text):
+            continue
+        body_variants = tuple(
+            variant
+            for variant in dict.fromkeys(
+                (
+                    body,
+                    body.rstrip("\"“”‘’' "),
+                    body[:160],
+                    body[:160].rstrip("\"“”‘’' "),
+                )
+            )
+            if variant
+        )
+        body_hits: list[tuple[int, str]] = []
+        for variant in body_variants:
+            search_start = 0
+            while True:
+                hit = materialized.find(variant, search_start)
+                if hit < 0:
+                    break
+                body_hits.append((hit, variant))
+                search_start = hit + 1
+        if not body_hits:
+            continue
+        distinct_hits = {hit for hit, _variant in body_hits}
+        if len(distinct_hits) != 1:
+            continue
+        body_start = next(iter(distinct_hits))
+        marker_start_materialized = materialized.rfind(marker, 0, body_start)
+        if marker_start_materialized < 0:
+            continue
+        catchline = materialized[marker_start_materialized:body_start]
+        if _norm_editorial(catchline) != _norm_editorial(source_prefix):
+            continue
+        projected_without_catchline = (
+            materialized[:marker_start_materialized] + materialized[body_start:]
+        )
+        for mapping in mappings:
+            if mapping.source_statute_id not in source_statute_ids:
+                continue
+            if mapping.source_statute_id != operation.source.statute_id:
+                continue
+            target_section = mapping.target.path[-1][1]
+            for source_match in _act_section_reference_surface_matches(
+                operation.payload.text
+            ):
+                if source_match.section.casefold() != mapping.act_section.casefold():
+                    continue
+                old_ref = source_match.surface
+                new_ref = f"section {target_section}{source_match.segments} of this title"
+                if any(
+                    match.surface.casefold() == old_ref.casefold()
+                    for match in _act_section_reference_surface_matches(before_text)
+                ):
+                    continue
+                materialized_matches = tuple(
+                    match
+                    for match in _act_section_reference_surface_matches(
+                        projected_without_catchline
+                    )
+                    if match.surface.casefold() == old_ref.casefold()
+                )
+                if len(materialized_matches) != 1:
+                    continue
+                if oracle_text.casefold().count(new_ref.casefold()) != 1:
+                    continue
+                match = materialized_matches[0]
+                projected = (
+                    projected_without_catchline[: match.start]
+                    + new_ref
+                    + projected_without_catchline[match.end :]
+                )
+                if _norm_editorial(projected) == _norm_editorial(oracle_text):
+                    matching_projections += 1
     return matching_projections == 1
 
 
@@ -8578,6 +8713,36 @@ def build_us_dry_run(
                     section_key=section_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_TITLE_SCOPE_STRIKE_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_act_section_insert_catchline_rekey(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+            mappings=act_section_reference_mappings,
+        ):
+            # The typed inserted subsection owns both the catchline and the
+            # Act-relative reference.  OLRC's body projection drops the former
+            # and rekeys the latter; preserve the enacted payload and classify
+            # only this complete, source-witnessed comparison projection.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=(
+                        US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_INSERT_CATCHLINE_REKEY_RULE_ID
+                    ),
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,
