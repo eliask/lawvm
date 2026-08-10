@@ -1071,6 +1071,10 @@ def test_oracle_projection_marks_kumottu_subsection_with_named_source_title_as_e
 
 
 def test_oracle_projection_marks_swedish_repeal_subsection_as_editorial() -> None:
+    # Swedish oracle wording is frontend-owned and must be selected explicitly;
+    # the shared projector's Finnish default must not classify it by accident.
+    import lawvm.sweden.inline_repeal_stub  # noqa: F401
+
     node = etree.fromstring(
         """
         <section xmlns="urn:akn">
@@ -1084,10 +1088,14 @@ def test_oracle_projection_marks_swedish_repeal_subsection_as_editorial() -> Non
         """
     )
 
-    got = semantic_structure_from_oracle(node)
+    got = semantic_structure_from_oracle(node, jurisdiction="sv")
 
     assert got is not None
     assert got.children[0].label_basis == "editorial_repeal_notice"
+
+    fi_projection = semantic_structure_from_oracle(node)
+    assert fi_projection is not None
+    assert fi_projection.children[0].label_basis != "editorial_repeal_notice"
 
 
 def test_oracle_projection_does_not_mark_normal_subsection_as_editorial_repeal_notice() -> None:
