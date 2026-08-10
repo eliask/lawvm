@@ -39,6 +39,7 @@ from lawvm.uk_legislation.canonicalize import (
     UK_SUPPLEMENTS_ROOT,
     uk_is_schedule_address,
 )
+from lawvm.uk_legislation.target_anchors import uk_match_kind_label
 from lawvm.uk_legislation.uk_write_receipts import (
     UK_SECTION_RENUMBER_RELABEL_RULE_ID,
     emit_uk_op_receipt,
@@ -905,7 +906,18 @@ class UKReplayExecutor(
             and len(physical_path) > 1
             and str(physical_path[1][0]).casefold() == "part"
         )
-        if physical_root_kind != "part" and not schedule_part_wrapper:
+        schedule_root_parent = (
+            physical_root_kind == "schedule"
+            and len(physical_path) == 1
+            and len(target.path) > 1
+            and str(target.path[-2][0]).casefold() == "schedule"
+            and uk_match_kind_label(parent, "schedule", str(target.path[-2][1]))
+        )
+        if (
+            physical_root_kind != "part"
+            and not schedule_part_wrapper
+            and not schedule_root_parent
+        ):
             return
         nominal_parent = tuple(
             (str(kind), str(label)) for kind, label in target.path[:-1]

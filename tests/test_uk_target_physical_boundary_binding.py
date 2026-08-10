@@ -141,6 +141,35 @@ def _schedule_section_part_statute() -> IRStatute:
     )
 
 
+def _schedule_root_statute() -> IRStatute:
+    return IRStatute(
+        statute_id="uksi/2000/2-root",
+        title="Test Regulations",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                children=(IRNode(kind=IRNodeKind.PARAGRAPH, label="5", text="old"),),
+            ),
+        ),
+    )
+
+
+def _schedule_root_insert_op() -> LegalOperation:
+    return LegalOperation(
+        op_id="uk-target-physical-schedule-root",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(("schedule", "1"), ("paragraph", "6")),
+            root="supplements",
+        ),
+        payload=IRNode(kind=IRNodeKind.PARAGRAPH, label="6", text="new"),
+        source=OperationSource(statute_id="uksi/2000/3-root", title="Amending Regulations"),
+    )
+
+
 def _part_wrapped_table_row_statute() -> IRStatute:
     table = IRNode(
         kind=IRNodeKind.TABLE,
@@ -466,6 +495,24 @@ def test_schedule_insert_under_part_binds_the_resolved_physical_parent(
     assert binding[0].detail["physical_target_path"] == (
         "schedule:1/part:PART I"
     )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_schedule_root_insert_binds_exact_physical_schedule_parent(monkeypatch) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _schedule_root_statute(),
+        [_schedule_root_insert_op()],
+        adjudications_out=adjudications,
+    )
+
+    assert [child.label for child in result.supplements[0].children] == ["5", "6"]
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["physical_target_path"] == "schedule:SCHEDULE 1"
+    assert binding[0].detail["declared_boundary_path"] == "schedule:SCHEDULE 1"
     assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
 
 
