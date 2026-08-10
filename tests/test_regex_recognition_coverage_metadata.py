@@ -52,6 +52,68 @@ def test_regex_coverage_mapping_boundary_keeps_wire_lists() -> None:
     assert report["replay_claims"] is False
 
 
+@pytest.mark.parametrize(
+    ("field_name", "field_value", "diagnostic"),
+    (
+        ("coverage_id", 1, "coverage_id.*string"),
+        ("coverage_status", 1, "coverage_status.*string"),
+        ("semantic_slots", [], "semantic_slots.*mapping"),
+        ("ignored_spans", [object()], r"ignored_spans\[0\].*mapping"),
+        ("required_proofs", [1], r"required_proofs\[0\].*string"),
+        ("forbidden_shortcuts", [1], r"forbidden_shortcuts\[0\].*string"),
+        ("detail", [], "detail.*mapping"),
+    ),
+)
+def test_regex_coverage_mapping_boundary_rejects_untyped_metadata(
+    field_name: str,
+    field_value: Any,
+    diagnostic: str,
+) -> None:
+    payload = _coverage().to_dict()
+    payload[field_name] = field_value
+
+    with pytest.raises((TypeError, ValueError), match=diagnostic):
+        regex_recognition_coverage_evidence_report(
+            (payload,),
+            jurisdiction="fi",
+        )
+
+
+@pytest.mark.parametrize(
+    ("field_name", "field_value", "diagnostic"),
+    (
+        (
+            "classification",
+            1,
+            r"ignored_spans\[\]\.classification.*string",
+        ),
+        (
+            "could_alter_meaning",
+            "yes",
+            r"ignored_spans\[\]\.could_alter_meaning.*boolean",
+        ),
+    ),
+)
+def test_regex_coverage_mapping_boundary_rejects_untyped_gap_metadata(
+    field_name: str,
+    field_value: Any,
+    diagnostic: str,
+) -> None:
+    payload = _coverage().to_dict()
+    payload["ignored_spans"] = [
+        {
+            "span": [0, 1],
+            field_name: field_value,
+        }
+    ]
+
+    with pytest.raises(TypeError, match=diagnostic):
+        regex_recognition_coverage_evidence_report(
+            (payload,),
+            jurisdiction="fi",
+        )
+
+
 def test_regex_coverage_rejects_malformed_row_collections() -> None:
     valid = _coverage()
     with pytest.raises(

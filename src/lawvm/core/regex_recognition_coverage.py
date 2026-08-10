@@ -210,31 +210,34 @@ def _coverage_mapping(value: RegexRecognitionCoverage | Mapping[str, Any]) -> Ma
         return value.to_dict()
     row = dict(value)
     return RegexRecognitionCoverage(
-        coverage_id=str(row.get("coverage_id") or ""),
-        jurisdiction=str(row.get("jurisdiction") or ""),
-        recognizer_id=str(row.get("recognizer_id") or ""),
-        owner_phase=str(row.get("owner_phase") or ""),
-        source_artifact_id=str(row.get("source_artifact_id") or ""),
-        source_text_hash=str(row.get("source_text_hash") or ""),
+        coverage_id=_required_string("coverage_id", row.get("coverage_id")),
+        jurisdiction=_required_string("jurisdiction", row.get("jurisdiction")),
+        recognizer_id=_required_string("recognizer_id", row.get("recognizer_id")),
+        owner_phase=_required_string("owner_phase", row.get("owner_phase")),
+        source_artifact_id=_mapping_optional_string(
+            "source_artifact_id",
+            row.get("source_artifact_id"),
+        ),
+        source_text_hash=_required_string("source_text_hash", row.get("source_text_hash")),
         matched_span=_span_tuple(row.get("matched_span")),
         coverage_status=_coverage_status(row.get("coverage_status")),
-        semantic_slots=_mapping(row.get("semantic_slots")),
-        ignored_spans=tuple(_mapping(item) for item in _sequence(row.get("ignored_spans"))),
+        semantic_slots=_mapping("semantic_slots", row.get("semantic_slots")),
+        ignored_spans=_mapping_sequence("ignored_spans", row.get("ignored_spans")),
         required_proofs=_mapping_string_tuple(
             "required_proofs",
             row.get("required_proofs"),
         ),
-        safe_default=str(row.get("safe_default") or ""),
+        safe_default=_required_string("safe_default", row.get("safe_default")),
         forbidden_shortcuts=_mapping_string_tuple(
             "forbidden_shortcuts",
             row.get("forbidden_shortcuts"),
         ),
-        detail=_mapping(row.get("detail")),
+        detail=_mapping("detail", row.get("detail")),
     ).to_dict()
 
 
 def _coverage_status(value: Any) -> RegexRecognitionCoverageStatus:
-    text = str(value or "")
+    text = _required_string("coverage_status", value)
     if text not in _VALID_STATUSES:
         raise ValueError(
             "RegexRecognitionCoverage.coverage_status must be one of "
@@ -255,19 +258,31 @@ def _coverage_report_row(row: Mapping[str, Any]) -> dict[str, Any]:
         "source_artifact_id": str(row.get("source_artifact_id") or ""),
         "matched_span": _ordered_span("matched_span", row.get("matched_span")),
         "source_text_hash": str(row.get("source_text_hash") or ""),
-        "semantic_slots": _mapping(row.get("semantic_slots")),
-        "ignored_spans": tuple(_mapping(item) for item in _sequence(row.get("ignored_spans"))),
-        "required_proofs": tuple(str(item) for item in _sequence(row.get("required_proofs"))),
+        "semantic_slots": _mapping("semantic_slots", row.get("semantic_slots")),
+        "ignored_spans": _mapping_sequence("ignored_spans", row.get("ignored_spans")),
+        "required_proofs": tuple(
+            str(item)
+            for item in _sequence(
+                row.get("required_proofs"),
+                field_name="required_proofs",
+            )
+        ),
         "safe_default": str(row.get("safe_default") or ""),
         "forbidden_shortcuts": tuple(
             dict.fromkeys(
                 (
-                    *tuple(str(item) for item in _sequence(row.get("forbidden_shortcuts"))),
+                    *tuple(
+                        str(item)
+                        for item in _sequence(
+                            row.get("forbidden_shortcuts"),
+                            field_name="forbidden_shortcuts",
+                        )
+                    ),
                     *_REGEX_RECOGNITION_FORBIDDEN_SHORTCUTS,
                 )
             )
         ),
-        "detail": _mapping(row.get("detail")),
+        "detail": _mapping("detail", row.get("detail")),
     }
 
 
@@ -276,7 +291,7 @@ def _span_tuple(value: Any) -> tuple[int, int]:
 
 
 def _ordered_span(field_name: str, value: Any) -> tuple[int, int]:
-    seq = _sequence(value)
+    seq = _sequence(value, field_name=field_name)
     if len(seq) != 2:
         raise ValueError(f"RegexRecognitionCoverage.{field_name} must contain exactly two offsets")
     start = _offset(f"{field_name}[0]", seq[0])
@@ -344,22 +359,83 @@ def _validate_gap_status(
 
 
 def _ignored_span_needs_proof(row: Mapping[str, Any]) -> bool:
+    classification = row.get("classification")
+    if classification is not None and not isinstance(classification, str):
+        raise TypeError(
+            "RegexRecognitionCoverage.ignored_spans[].classification must be a string"
+        )
+    could_alter_meaning = row.get("could_alter_meaning")
+    if could_alter_meaning is not None and not isinstance(could_alter_meaning, bool):
+        raise TypeError(
+            "RegexRecognitionCoverage.ignored_spans[].could_alter_meaning must be boolean"
+        )
     return (
-        str(row.get("classification") or "") == "unclassified"
-        or row.get("could_alter_meaning") is True
+        classification == "unclassified"
+        or could_alter_meaning is True
     )
 
 
-def _sequence(value: Any) -> tuple[Any, ...]:
-    if isinstance(value, list | tuple):
-        return tuple(value)
-    return ()
+def _sequence(value: Any, *, field_name: str) -> tuple[Any, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
+        raise TypeError(
+            f"RegexRecognitionCoverage.{field_name} must be a list/tuple"
+        )
+    return tuple(value)
 
 
-def _mapping(value: Any) -> Mapping[str, Any]:
-    if isinstance(value, Mapping):
-        return value
-    return {}
+def _mapping(field_name: str, value: Any) -> Mapping[str, Any]:
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        raise TypeError(f"RegexRecognitionCoverage.{field_name} must be a mapping")
+    return cast(Mapping[str, Any], value)
+
+
+def _mapping_sequence(field_name: str, value: Any) -> tuple[Mapping[str, Any], ...]:
+    if value is None:
+        return ()
+    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
+        raise TypeError(
+            f"RegexRecognitionCoverage.{field_name} must be a list/tuple of mappings"
+        )
+    rows: list[Mapping[str, Any]] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, Mapping):
+            raise TypeError(
+                f"RegexRecognitionCoverage.{field_name}[{index}] must be a mapping"
+            )
+        rows.append(cast(Mapping[str, Any], item))
+    return tuple(rows)
+
+
+def _mapping_optional_string(field_name: str, value: Any) -> str:
+    if value is None:
+        return ""
+    return _optional_string(field_name, value)
+
+
+def _strict_mapping_string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
+        raise TypeError(
+            f"RegexRecognitionCoverage.{field_name} must be a list/tuple of strings"
+        )
+    normalized: list[str] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, str):
+            raise TypeError(
+                f"RegexRecognitionCoverage.{field_name}[{index}] must be a string"
+            )
+        text = item.strip()
+        if not text:
+            raise ValueError(
+                f"RegexRecognitionCoverage.{field_name}[{index}] must be non-empty"
+            )
+        normalized.append(text)
+    return tuple(normalized)
 
 
 def _required_string(field_name: str, value: Any) -> str:
@@ -386,14 +462,8 @@ def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
 
 
 def _mapping_string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
-    """Normalize report-wire sequences before constructing the typed carrier."""
-    if value is None:
-        return ()
-    if isinstance(value, str):
-        return (value,) if value else ()
-    if not isinstance(value, list | tuple):
-        raise ValueError(f"RegexRecognitionCoverage.{field_name} must be a sequence")
-    return tuple(str(item) for item in value if str(item))
+    """Validate report-wire sequences before constructing the typed carrier."""
+    return _strict_mapping_string_tuple(field_name, value)
 
 
 def _counts(values: Iterable[str]) -> dict[str, int]:
