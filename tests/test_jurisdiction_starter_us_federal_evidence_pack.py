@@ -35,6 +35,7 @@ from lawvm.us_federal.evidence_pack import (
     build_single_window_evidence_pack,
     write_evidence_pack_jsonl,
 )
+from lawvm.us_federal.sunset import US_SUNSET_AMBIGUOUS_RULE_ID, SunsetFinding
 
 FIXTURES = Path(__file__).parent / "fixtures" / "us_federal"
 BEFORE_HTM = (FIXTURES / "usc-dryrun-before.htm").read_bytes()
@@ -263,6 +264,34 @@ def test_same_moment_adjudication_is_a_blocking_evidence_row() -> None:
     assert row["source_unit_id"] == "title:99/section:10"
     assert row["evidence"]["window"]["key"] == "title99:2023->2024"
     assert row["evidence"]["detail"]["detail"]["effective_date"] == "2024-01-01"
+    assert validate_corpus_finding_evidence_row(row) == ()
+    assert pack.summary()["total_evidence_rows"] == 3
+
+
+def test_ambiguous_sunset_finding_is_a_temporal_evidence_row() -> None:
+    """An unproven sunset note remains inspectable rather than disappearing."""
+    finding = SunsetFinding(
+        title=99,
+        section="40",
+        rule_id=US_SUNSET_AMBIGUOUS_RULE_ID,
+        reason="temporal note does not prove reversion",
+        note_head="Effective Date",
+        note_text="This temporary provision may cease to have effect.",
+        detail={"in_window_sunset_date": "", "reversion_language": True},
+    )
+    report = replace(_build_report(), sunset_findings=(finding,))
+    pack = build_single_window_evidence_pack(report)
+
+    rows = [
+        row.to_dict()
+        for row in pack.filtered_evidence_rows(rule_id=finding.rule_id)
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["family"] == "temporal_mismatch"
+    assert row["source_unit_id"] == "99:40"
+    assert row["evidence"]["disposition"] == "sunset_note_unproven"
+    assert row["evidence"]["note_text"] == finding.note_text
     assert validate_corpus_finding_evidence_row(row) == ()
     assert pack.summary()["total_evidence_rows"] == 3
 

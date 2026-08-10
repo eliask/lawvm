@@ -66,6 +66,7 @@ from lawvm.us_federal.sunset import (
     DISPOSITION_SUNSET_REVERSION,
     US_SUNSET_REVERSION_RULE_ID,
     SunsetClassification,
+    SunsetFinding,
 )
 
 _FRONTEND_ID = "us_federal"
@@ -209,6 +210,37 @@ def _sunset_finding(report: USDryRunReport, classification: SunsetClassification
     )
 
 
+def _sunset_ambiguous_finding(
+    report: USDryRunReport, finding: SunsetFinding
+) -> CorpusFindingEvidenceRow:
+    """Project an unproven sunset note as a typed temporal residual."""
+    window = _window_dict(report)
+    section_key = f"{finding.title}:{finding.section}"
+    return CorpusFindingEvidenceRow(
+        finding_id=f"us-dry-run:{window['key']}:{section_key}:sunset_finding:{finding.rule_id}",
+        frontend_id=_FRONTEND_ID,
+        family="temporal_mismatch",
+        rule_id=finding.rule_id,
+        phase=_OWNER_PHASE,
+        message=finding.reason,
+        source_artifact_id=section_key,
+        source_unit_id=section_key,
+        blocking=False,
+        strict_disposition=_STRICT_WARN,
+        quirks_disposition=_QUIRKS_RECORD,
+        evidence={
+            "window": window,
+            "address": _address_tuple(section_key),
+            "section_key": section_key,
+            "disposition": "sunset_note_unproven",
+            "reason": finding.reason,
+            "note_head": finding.note_head,
+            "note_text": finding.note_text,
+            "detail": dict(finding.detail),
+        },
+    )
+
+
 def _refusal_finding(report: USDryRunReport, refusal: USDryRunRefusal) -> CorpusFindingEvidenceRow:
     """A typed refusal (no materialization attempted) carried verbatim."""
     window = _window_dict(report)
@@ -344,6 +376,8 @@ class USEvidencePackReport:
             sunset_keys = report.sunset_reversion_section_keys()
             for classification in report.sunset_reversions:
                 rows.append(_sunset_finding(report, classification))
+            for finding in report.sunset_findings:
+                rows.append(_sunset_ambiguous_finding(report, finding))
             for section_key in report.oracle_changed_sections:
                 if section_key in claimed or section_key in sunset_keys:
                     continue
