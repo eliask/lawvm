@@ -16,7 +16,10 @@ from lawvm.core.effect_lifecycle import (
     validate_effect_graph_closure,
     validate_effect_graph_unique_ids,
 )
-from lawvm.finland.effect_terminal_account import FiSvEffectTerminal
+from lawvm.finland.effect_terminal_account import (
+    FiSvEffectTerminal,
+    FiSvEffectTerminalCoverage,
+)
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.identity_ledger import IdentityLedger
@@ -218,6 +221,9 @@ class ReplayProducts:
     # Evidence only: one terminal row per source-backed operation on the
     # FI→SV expression rail.  These rows never authorize or alter replay.
     fi_sv_effect_terminal_account: tuple[FiSvEffectTerminal, ...] = ()
+    # Evidence only: the typed partition proof that closes source occurrences,
+    # canonical rejections, and orphan apply audits exactly once.
+    fi_sv_effect_terminal_coverage: FiSvEffectTerminalCoverage | None = None
     materialization_spec: Optional[MaterializationSpec] = None
     source_adjudication: Optional[SourceAdjudication] = None
     fold_timeline_authority_residuals: tuple[
@@ -318,6 +324,20 @@ class ReplayProducts:
         object.__setattr__(self, name, value)
 
     def __post_init__(self) -> None:
+        if self.fi_sv_effect_terminal_coverage is not None and type(
+            self.fi_sv_effect_terminal_coverage
+        ) is not FiSvEffectTerminalCoverage:
+            raise TypeError(
+                "ReplayProducts.fi_sv_effect_terminal_coverage must contain "
+                "FiSvEffectTerminalCoverage or None"
+            )
+        if any(
+            type(row) is not FiSvEffectTerminal for row in self.fi_sv_effect_terminal_account
+        ):
+            raise TypeError(
+                "ReplayProducts.fi_sv_effect_terminal_account must contain "
+                "FiSvEffectTerminal records"
+            )
         temporal_events = tuple(self.temporal_events)
         migration_events = tuple(self.migration_events)
         source_effects = tuple(self.source_effects)

@@ -739,6 +739,10 @@ def test_sv_replay_terminal_account_prefers_exact_section_binding() -> None:
         for row in replay.products.fi_sv_effect_terminal_account
         if row.source_statute == "2017/411"
     }
+    coverage = replay.products.fi_sv_effect_terminal_coverage
+    assert coverage is not None
+    assert coverage.complete
+    assert coverage.terminal_row_count == coverage.expected_occurrence_count
 
     for op_id in ("op_14", "op_15", "op_17"):
         row = rows[op_id]
@@ -793,6 +797,10 @@ def test_sv_replay_terminal_account_reconciles_historical_scoped_sections() -> N
             for row in replay.products.fi_sv_effect_terminal_account
             if row.source_statute == "1995/1171"
         }
+        coverage = replay.products.fi_sv_effect_terminal_coverage
+        assert coverage is not None
+        assert coverage.complete
+        assert coverage.terminal_row_count == coverage.expected_occurrence_count
 
         for op_id in ("op_7", "op_43", "op_54"):
             row = rows[op_id]
