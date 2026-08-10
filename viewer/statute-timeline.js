@@ -2222,6 +2222,45 @@ function expressionLanguageLabel(lang) {
   return labels[String(lang || '').toLowerCase()] || String(lang || '').toUpperCase();
 }
 
+// Picker rows are canonical work identities, but their presentation should
+// follow the source expression currently open in the reader.  Finlex's
+// ``docTitle`` is the authoritative title currently exported into the
+// manifest.  A few other corpus exporters already use ``short_title`` or
+// ``short_name``; accept those optional fields without making them required
+// or manufacturing a localized name when the source did not provide one.
+function pickerExpressionEntry(entry) {
+  if (!entry) return entry;
+  const current = manifestEntryForId(currentStatuteId);
+  const language = String(current && current.lang || '').trim().toLowerCase();
+  if (!language) return entry;
+  const groupId = sourceExpressionGroup(entry);
+  const group = groupId ? expressionGroups.get(groupId) : null;
+  return (group && group.get(language)) || entry;
+}
+
+function expressionDisplayTitle(entry, fallback = '') {
+  if (!entry || typeof entry !== 'object') return String(fallback || '');
+  const title = String(entry.title || '').trim();
+  const shortName = String(
+    entry.short_title || entry.short_name || entry.shortName || ''
+  ).trim();
+  if (title && shortName && title.toLocaleLowerCase() !== shortName.toLocaleLowerCase()) {
+    return `${title} (${shortName})`;
+  }
+  return title || shortName || String(fallback || '').trim();
+}
+
+function expressionDisplaySearchValues(entry) {
+  const display = pickerExpressionEntry(entry);
+  return [
+    display && display.title,
+    display && display.short_title,
+    display && display.short_name,
+    display && display.shortName,
+    display && display.aliases,
+  ];
+}
+
 function updateSourceExpressionToggle() {
   const control = document.getElementById('expression-control');
   const host = document.getElementById('expression-toggle');
@@ -2345,10 +2384,15 @@ function filteredManifestEntries(query) {
     entry.statute_id,
     entry.work_id,
     entry.title,
+    entry.short_title,
+    entry.short_name,
+    entry.shortName,
     entry.lang,
     entry.jurisdiction,
     ...(entry.aliases || []),
+    ...expressionDisplaySearchValues(entry),
   ]
+    .flat(Infinity)
     .some(value => String(value || '').toLocaleLowerCase().includes(needle)));
 }
 
@@ -2367,7 +2411,8 @@ function rebuildStatuteOptions(query) {
     const opt = document.createElement('option');
     opt.value = s.statute_id;
     const count = Number.isInteger(s.change_count) ? ` (${tr('changeDays', s.change_count)})` : '';
-    opt.textContent = `${s.statute_id} — ${s.title}${count}`;
+    const display = pickerExpressionEntry(s);
+    opt.textContent = `${s.statute_id} — ${expressionDisplayTitle(display, s.title)}${count}`;
     statuteSel.appendChild(opt);
   }
   statuteSel.value = pickerStatuteId(cur);
@@ -3750,6 +3795,9 @@ async function loadStatute(statuteId, permalink) {
   currentStatuteId = canonicalId;
   statuteSel.value = pickerStatuteId(entry);
   updateSourceExpressionToggle();
+  // The selector keeps canonical work IDs as values, but its labels follow
+  // the expression just selected (for example Swedish Finlex docTitles).
+  rebuildStatuteOptions();
   currentFamily = familyForStatute(canonicalId);
   dataOriginInfo = entry.api_base ? {
     kind: 'api',

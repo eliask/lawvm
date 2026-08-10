@@ -200,9 +200,16 @@ with sync_playwright() as p:
           str(clock_probe))
     page.click("#expression-toggle button[data-lang='sv']")
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    sv_picker_title = page.evaluate(
+        "manifestEntryForId('1086/2003~sv').title")
+    sv_picker_label = page.locator("#statute-select option[value='1086/2003']").text_content()
     check("source-expression switch loads the Swedish artifact",
           page.locator("#statute-select").input_value() == "1086/2003"
           and page.locator("#expression-toggle button.active").get_attribute("data-lang") == "sv")
+    check("statute picker labels follow the selected Swedish expression",
+          bool(sv_picker_title)
+          and sv_picker_title in (sv_picker_label or ""),
+          f"title={sv_picker_title!r} label={sv_picker_label!r}")
     page.click("#expression-toggle button[data-lang='fi']")
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
     expression_mode = page.locator(".mode-btn[data-mode='expression-compare']")
