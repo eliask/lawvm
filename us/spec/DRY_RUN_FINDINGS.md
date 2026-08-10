@@ -1380,6 +1380,24 @@ trailing action remains the generic strict-rejectable insert residual. Synthetic
 positive/negative and the archive-backed PL 114-113 witness pin the anchor and
 payload ownership.
 
+## F76 — sentence-terminal strike inserts retain their positional boundary — RESOLVED (typed residual)
+
+PL 116-136 §16007 / 39 U.S.C. §3210(a)(6)(D) says `striking the period at the
+end of the first sentence and inserting the following: “…”`. The period is
+described relative to a rendered sentence ordinal, not as a unique body-text
+anchor. The lowerer previously left this source-owned shape in the generic
+`us_amendatory_strike_insert_missing_operands` bucket even though the typed
+replacement was present.
+
+The sentence-strike recognizer now admits the bounded terminal-punctuation
+spelling and routes it to the existing
+`us_amendatory_sentence_strike_not_section_representable` finding. It emits
+no operation: the sentence boundary remains an explicit capability residual,
+and the typed replacement text is retained in the finding witness. A synthetic
+terminal-period case and the archive-backed PL 116-136 instruction pin the
+classification; ordinary `striking the period at the end` forms remain on the
+typed terminal-punctuation lowering lane.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

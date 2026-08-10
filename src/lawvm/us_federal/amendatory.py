@@ -5454,6 +5454,8 @@ _SENTENCE_STRIKE_RE = re.compile(
     r"(?:\s+(?:and|through)\s+(?:(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)|\d{1,3}(?:st|nd|rd|th)))?"
     r"(?:\s+(?:two|three|four|five))?"
     r"|(?:two|three|four|five)"
+    r"|(?:period|semicolon|comma|colon)\s+at\s+the\s+end\s+of\s+the\s+"
+    r"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
     r")"
     r"\s+sentences?\b",
     re.IGNORECASE,

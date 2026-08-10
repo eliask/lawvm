@@ -16705,6 +16705,77 @@ def test_sentence_strike_with_insert_lowers_to_typed_finding():
     assert instr.finding.rule_id != STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
 
 
+def test_sentence_terminal_punctuation_strike_insert_stays_typed_finding():
+    # `striking the period at the end of the first sentence and inserting the
+    # following` still names a rendered sentence boundary.  The terminal
+    # punctuation is not a section-text selector when its sentence ordinal is
+    # source-only, so keep the operation out of replay and classify the reason
+    # explicitly.  Source witness: PL 116-136 §16007 / 39 U.S.C. §3210(a)(6)(D).
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t39/s3210/a/6/D">Section 3210(a)(6)(D) of title 39, '
+        'United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the period at the end '
+        'of the first sentence and '
+        '<amendingAction type="insert">inserting</amendingAction> the following: '
+        '“<quotedText>, and in the case of the Commission, to waive this paragraph.</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="39").instructions[0]
+    assert instr.action == "strike_insert"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == SENTENCE_STRIKE_FINDING_RULE_ID
+    assert instr.finding.rule_id != STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_136_sentence_terminal_strike_stays_typed_finding():
+    # Canonical witness: PL 116-136 §16007, 39 U.S.C. §3210(a)(6)(D).  The
+    # source names the period at the end of the first sentence, not a unique
+    # body-text occurrence; retain the sentence-position residual.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 136)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-136",
+        enacted="2020-03-27",
+        proof_title="39",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.raw_text.startswith(
+            "(a) Waiver.—Section 3210(a)(6)(D) of title 39, United States Code"
+        )
+    )
+    assert instr.action == "strike_insert"
+    assert instr.operation is None
+    assert instr.target_address == LegalAddress(
+        path=(
+            ("title", "39"),
+            ("section", "3210"),
+            ("subsection", "a"),
+            ("paragraph", "6"),
+            ("subparagraph", "D"),
+        )
+    )
+    assert instr.finding is not None
+    assert instr.finding.rule_id == SENTENCE_STRIKE_FINDING_RULE_ID
+    assert instr.finding.rule_id != STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
+
+
 def test_numeric_ordinal_sentence_strike_stays_typed_finding():
     # PL 116-260 §302(1)(A)(ii): ``striking the 2nd sentence`` is the same
     # editorial sentence-offset family as word ordinals; numeric suffixes must
