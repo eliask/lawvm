@@ -84,6 +84,11 @@ RULE_INSERT_BEFORE = "us_amend_insert_before_anchor"
 # lexical anchor and the quoted replacement to match the same source clause;
 # this is not a generic raw-text fallback for arbitrary unquoted prose.
 RULE_INSERT_AFTER_UNQUOTED_ANCHOR = "us_amend_insert_after_unquoted_anchor"
+# A narrow insert-before form whose OLD anchor is the unquoted description in a
+# statutory list item (``before the item relating to the Under Secretary ... the
+# following new item``). The parser requires the complete item anchor and one
+# matching quoted replacement; it is not a generic raw-text fallback.
+RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR = "us_amend_insert_before_unquoted_item_anchor"
 # A phrase insertion whose anchor is one quotedText operand and whose inserted
 # text is carried by a typed quotedContent block. The exact quoted anchor and
 # payload are both required before replay authority is emitted.
@@ -3552,6 +3557,27 @@ def _join_insert_before(anchor: str, insert: str) -> str:
     return insert + anchor
 
 
+def _join_insert_before_list_item(anchor: str, insert: str) -> str:
+    """Join a new statutory list item before its unquoted item description.
+
+    A quoted new item commonly carries its terminal period (``New item.``),
+    while the existing list description begins with a word.  Preserve the
+    enacted item boundary as ``New item. Existing item``; the generic before
+    joiner intentionally keeps terminal punctuation attached and therefore
+    cannot supply this list-item separator on its own.
+    """
+    if (
+        anchor
+        and insert
+        and not insert[-1].isspace()
+        and not anchor[0].isspace()
+        and insert[-1] in _INSERT_TOKEN_TERMINAL
+        and anchor[0].isalnum()
+    ):
+        return insert + " " + anchor
+    return _join_insert_before(anchor, insert)
+
+
 def _punctuation_word_to_char(word: str | None) -> str | None:
     """Map the prose punctuation word to its character, or None."""
     if word is None:
@@ -5327,11 +5353,31 @@ _INSERT_AFTER_UNQUOTED_ANCHOR_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.insert_after_unquoted_anchor",
 )
+# A statutory list-item insert-before leaves the item description unquoted but
+# carries the new item in one typed quotedText operand. This classifier is a
+# bounded router only; the typed parser below proves anchor/operand equality,
+# target scope, and a non-compound suffix before replay authority is emitted.
+_INSERT_BEFORE_UNQUOTED_ITEM_RE = compile_classifier_regex(
+    r"\binserting\s+before\s+(?:the )?item\s+relating\s+to\s+"
+    r"(?P<anchor>(?:(?![ \t]+the[ \t]+following)[^\"“”]){1,400}+)"
+    r"\s+the\s+following\s+new\s+item:\s+"
+    r"[\"“](?P<new>[^\"“”]{1,800})[\"”]",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_before_unquoted_item",
+)
 
 
 @dataclass(frozen=True, slots=True)
 class _UnquotedAnchorInsertAfter:
     """Typed operands for the narrow unquoted-anchor insert-after form."""
+
+    anchor: str
+    replacement: str
+
+
+@dataclass(frozen=True, slots=True)
+class _UnquotedItemInsertBefore:
+    """Typed operands for the unquoted statutory-list insert-before form."""
 
     anchor: str
     replacement: str
@@ -5392,6 +5438,40 @@ def _parse_insert_after_unquoted_anchor(
     }:
         return None
     return _UnquotedAnchorInsertAfter(anchor=anchor, replacement=replacement)
+
+
+def _parse_insert_before_unquoted_item(
+    raw_text: str,
+    target: LegalAddress,
+    quoted: list[str],
+    payload_node: IRNode | None,
+) -> _UnquotedItemInsertBefore | None:
+    """Admit one source-owned unquoted list-item anchor before a phrase patch."""
+    match = _INSERT_BEFORE_UNQUOTED_ITEM_RE.search(raw_text)
+    suffix = raw_text[match.end() :].strip() if match is not None else ""
+    # Editorial chapter/table analyses use the same English ``item relating
+    # to`` words, but they are not statutory list nodes. Keep those source lanes
+    # on their existing typed findings rather than letting this phrase parser
+    # hijack an aggregate target.
+    if (
+        _CHAPTER_ANALYSIS_INSERT_RE.search(raw_text) is not None
+        or _CHAPTER_TABLE_INSERT_RE.search(raw_text) is not None
+    ):
+        return None
+    if (
+        match is None
+        or len(quoted) != 1
+        or payload_node is not None
+        or not target.path
+        or target.leaf_kind() not in {"section", *_USC_LEVELS}
+        or suffix not in {"", ".", ",", ";"}
+    ):
+        return None
+    anchor = _collapse_inner_ws(match.group("anchor") or "")
+    replacement = _collapse_inner_ws(match.group("new") or "")
+    if not anchor or not replacement or replacement != _collapse_inner_ws(quoted[0]):
+        return None
+    return _UnquotedItemInsertBefore(anchor=anchor, replacement=replacement)
 
 
 _UNDESIGNATED_PARAGRAPH_SCOPE_RE = re.compile(
@@ -10668,6 +10748,60 @@ def _lower_instruction(
                     extra_ops.append(member)
             address = LegalAddress(path=(*address.path, *explicit_target_list.chains[0]))
             witness_rule_id = RULE_INSERT_AFTER
+        elif _INSERT_BEFORE_UNQUOTED_ITEM_RE.search(raw_text) is not None:
+            # ``inserting before the item relating to <description> the
+            # following new item: “...”`` carries one unquoted statutory-list
+            # anchor and one typed quoted replacement. Require both channels to
+            # agree before emitting the phrase patch; a compound suffix or
+            # payload channel remains the ordinary typed residual.
+            unquoted_item_insert = _parse_insert_before_unquoted_item(
+                raw_text,
+                address,
+                quoted,
+                payload_node,
+            )
+            if unquoted_item_insert is None:
+                if _CHAPTER_ANALYSIS_INSERT_RE.search(raw_text) is not None:
+                    finding = _finding(
+                        CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID,
+                        "table-of-sections / chapter-analysis insert (LawVM has no "
+                        "chapter-analysis node); held out as a typed residual",
+                    )
+                elif (
+                    _CHAPTER_TABLE_INSERT_RE.search(raw_text) is not None
+                    and (
+                        "item relating to chapter" in raw_text.lower()
+                        or "items relating to chapter" in raw_text.lower()
+                    )
+                ):
+                    finding = _finding(
+                        CHAPTER_TABLE_INSERT_FINDING_RULE_ID,
+                        "table-of-chapters insert targets the USC editorial chapter-list "
+                        "apparatus, not a statutory node; LawVM has no table node and "
+                        "holds it out as a typed residual",
+                    )
+                else:
+                    finding = _finding(
+                        INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                        "unquoted item insert-before matched the surface form but its "
+                        "typed replacement, target scope, or compound suffix was not "
+                        "proven; held out rather than granting raw-text authority",
+                    )
+            else:
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(unquoted_item_insert.anchor),
+                        replacement=_join_insert_before_list_item(
+                            unquoted_item_insert.anchor,
+                            unquoted_item_insert.replacement,
+                        ),
+                    ),
+                    extra_provenance_tags=(RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR,),
+                )
+                witness_rule_id = RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR
         elif _INSERT_AFTER_UNQUOTED_ANCHOR_RE.search(raw_text) is not None:
             # ``inserting after review the following “...”`` carries one
             # unquoted lexical anchor and one typed quotedText replacement.

@@ -60,6 +60,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_AFTER,
     RULE_INSERT_AFTER_QUOTED_CONTENT,
     RULE_INSERT_AFTER_UNQUOTED_ANCHOR,
+    RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR,
     RULE_INSERT_BEFORE,
     RULE_INSERT_BEFORE_QUOTED_CONTENT,
     RULE_INSERT_END_PUNCT,
@@ -9850,6 +9851,109 @@ def test_insert_after_unquoted_anchor_compound_tail_stays_held_out():
     assert instr.finding is not None
     assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
     assert instr.witness_rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_insert_before_unquoted_item_anchor_lowers_to_typed_phrase_patch():
+    # PL 116-92 §902(93)(A) / 5 U.S.C. §5314 leaves the statutory list-item
+    # description unquoted while carrying the new item in one quotedText value.
+    replacement = "Under Secretary of Defense for Research and Engineering."
+    anchor = "the Under Secretary of Defense for Acquisition and Sustainment"
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t5/s5314">Section 5314 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> before the item '
+        'relating to the Under Secretary of Defense for Acquisition and Sustainment '
+        'the following new item: “<quotedText>'
+        f"{replacement}"
+        '</quotedText>”.</content></section>'
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="5"))
+    assert instr.action == "insert_after"
+    assert instr.witness_rule_id == RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR
+    assert instr.finding is None
+    op = instr.operation
+    assert op is not None
+    assert op.target == LegalAddress(path=(("title", "5"), ("section", "5314")))
+    patch = _patch(instr)
+    assert patch.selector.match_text == anchor
+    assert patch.replacement == f"{replacement} {anchor}"
+    assert RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR in op.provenance_tags
+
+    section = synthetic_usc_section(
+        title=5,
+        section="5314",
+        text=(
+            "Level III applies: "
+            f"{anchor}. Under Secretary of Defense for Policy. Existing sibling."
+        ),
+    )
+    outcome = _materialize_one(op, section.statutory_text, before_section=section)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert materialized.startswith(f"Level III applies: {replacement} {anchor}.")
+    assert "Under Secretary of Defense for Policy. Existing sibling." in materialized
+
+
+def test_insert_before_unquoted_item_anchor_compound_tail_stays_held_out():
+    # NEGATIVE: an additional action after the quoted item cannot be silently
+    # dropped by the phrase patch.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t5/s5314">Section 5314 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> before the item '
+        'relating to the Under Secretary of Defense for Acquisition and Sustainment '
+        'the following new item: “<quotedText>New item.</quotedText>” and '
+        'inserting “<quotedText>unowned tail</quotedText>”.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="5").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_s902_unquoted_item_insert_before_lowers():
+    # Real-corpus witness: PL 116-92 §902(93)(A) / 5 U.S.C. §5314.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-92",
+        enacted="2019-12-20",
+        proof_title="5",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s902/93/A")
+    )
+    assert instr.action == "insert_after"
+    assert instr.witness_rule_id == RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR
+    assert instr.finding is None
+    assert instr.target_address == LegalAddress(
+        path=(("title", "5"), ("section", "5314"))
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == (
+        "the Under Secretary of Defense for Acquisition and Sustainment"
+    )
+    assert patch.replacement == (
+        "Under Secretary of Defense for Research and Engineering. "
+        "the Under Secretary of Defense for Acquisition and Sustainment"
+    )
 
 
 def test_insert_after_qualified_quoted_content_payload_checks_leading_label():

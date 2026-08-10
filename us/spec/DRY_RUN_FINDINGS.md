@@ -731,6 +731,20 @@ missing-payload residual, so accepting the punctuation prefix cannot drop the
 rest of the instruction. Synthetic positive/compound witnesses and the
 archive-backed §1731 and §2811 instructions pin the boundary.
 
+## F30 — unquoted statutory-list insert-before — RESOLVED (lowering)
+
+PL 116-92 §902(93)(A) / 5 U.S.C. §5314 says to insert a new item before the
+unquoted list description “the Under Secretary of Defense for Acquisition and
+Sustainment”. The generic insert family required two quoted operands and left
+the instruction as `us_amendatory_insert_after_missing_operands`.
+
+The lowerer now admits this one bounded list-item grammar through a typed parser:
+the captured description, one extracted `quotedText` replacement, a resolved
+USC section/subunit target, and a terminal-only suffix must all agree. The
+operation is a phrase patch using the existing typed before-join helper; payload
+channels, malformed anchors, and compound tails remain residuals. Synthetic
+replay/negative witnesses and the archive-backed §902 instruction pin the rule.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
