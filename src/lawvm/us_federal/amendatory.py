@@ -290,6 +290,10 @@ RULE_REDESIGNATE_SUCH = "us_amend_redesignate_such"
 # 106A; and". Bare numerals, parent is the title.
 RULE_REDESIGNATE_CHAPTER = "us_amend_redesignate_chapter"
 RULE_INSERT_NODE_AFTER = "us_amend_insert_node_after_unit"
+# ``inserting at the end of clause (iii) the following new sentence`` is a
+# typed child append. Keep it distinct from the generic add-at-end family so
+# the source action (INSERT) and the explicit child anchor remain auditable.
+RULE_INSERT_AT_END_SUBUNIT = "us_amend_insert_at_end_subunit"
 # A structural node insert whose typed payload opens with the new sibling's
 # label. The anchor names the predecessor; this rule records the additional
 # target identity carried by the payload so the op cannot fall back to the host
@@ -2339,6 +2343,24 @@ _ADD_AT_END_SUBUNIT_ANCHOR_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.add_at_end_subunit_anchor",
 )
+# ``inserting at the end of clause (iii) the following new sentence`` owns a
+# typed child anchor but carries an inline quotedText payload rather than a
+# quotedContent node. The lowerer applies the same structural INSERT seam as a
+# node-level after-insert; this prefilter only routes the exact source shape.
+_INSERT_AT_END_SUBUNIT_RE = compile_classifier_regex(
+    r"\binserting[ \t]{1,40}at[ \t]{1,40}the[ \t]{1,40}end[ \t]{1,40}"
+    r"of[ \t]{1,40}(?:the )?"
+    r"(?P<kind>subsection|paragraph|subparagraph|clause|subclause)"
+    r"[ \t]{1,40}\((?P<label>[0-9A-Za-z]{1,16})\)"
+    r"[ \t]{1,40}the[ \t]{1,40}following",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_at_end_subunit",
+)
+_ADD_AT_END_ACTION_PREFIX_RE = compile_classifier_regex(
+    r"\badd(?:ing)?[ \t]{1,40}at[ \t]{1,40}the[ \t]{1,40}end\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.add_at_end_action_prefix",
+)
 
 
 # Same shape as ``_LEADING_SUBUNIT_ANCHOR_RE`` but not anchored to the start of
@@ -3985,6 +4007,17 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
     """Map the amendingAction verb sequence / prose to a canonical family token."""
     has = set(actions)
     lowered = raw_text.lower()
+    # A typed ``add`` action owns an ``adding at the end`` chapeau even when the
+    # quoted payload contains operative-looking words such as ``substituting``
+    # or ``after``. Restrict the source-shape check to the unquoted prefix so
+    # payload prose cannot hijack the action family into ``insert_after``.
+    action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+    if (
+        "add" in has
+        and "insert" not in has
+        and _ADD_AT_END_ACTION_PREFIX_RE.search(action_prefix) is not None
+    ):
+        return "add_at_end"
     if "repeal" in has or _IS_REPEALED_PROSE_RE.search(lowered) is not None:
         return "repeal"
     has_strike = (
@@ -4054,7 +4087,11 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
         return "redesignate"
     if ("amend" in has and "to read" in lowered) or "to read as follows" in lowered or "reads as follows" in lowered:
         return "amend_to_read"
-    if has_insert and has_anchor and not has_strike:
+    if (
+        has_insert
+        and (has_anchor or _INSERT_AT_END_SUBUNIT_RE.search(raw_text) is not None)
+        and not has_strike
+    ):
         if _END_PUNCT_INSERT_RE.search(raw_text) is not None:
             return "insert_end_punct"
         return "insert_after"
@@ -9384,8 +9421,64 @@ def _lower_instruction(
         container_heading_anchor = _INSERT_AFTER_CONTAINER_HEADING_RE.search(raw_text)
         nested_anchor = _NESTED_SECTION_INSERT_RE.search(raw_text)
         node_anchor = _INSERT_NODE_AFTER_RE.search(raw_text)
+        insert_at_end_anchor = _INSERT_AT_END_SUBUNIT_RE.search(raw_text)
         explicit_target_list = _parse_explicit_subunit_target_list(raw_text)
-        if (
+        if insert_at_end_anchor is not None:
+            # The source names the exact child node and supplies either one
+            # inline quotedText sentence or one typed quotedContent block.
+            # Refine the already-resolved target only by that typed anchor; do
+            # not infer a sibling or scan the payload for a structural
+            # destination.
+            anchor_segment = (
+                (insert_at_end_anchor.group("kind") or "").lower(),
+                insert_at_end_anchor.group("label") or "",
+            )
+            child_address = (
+                address
+                if address.path and address.path[-1] == anchor_segment
+                else LegalAddress(path=(*address.path, anchor_segment))
+            )
+            inline_payload_text = quoted[0] if len(quoted) == 1 else ""
+            structured_payload = payload_node if not quoted else None
+            payload_text = (
+                inline_payload_text
+                if payload_node is None
+                else payload_node.text or ""
+            )
+            proof_ok = (
+                child_address.leaf_kind()
+                == (insert_at_end_anchor.group("kind") or "").lower()
+                and child_address.leaf_label()
+                == insert_at_end_anchor.group("label")
+                and bool(payload_text)
+                and (
+                    (payload_node is None and len(quoted) == 1)
+                    or structured_payload is not None
+                )
+            )
+            if not proof_ok:
+                finding = _finding(
+                    INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                    "typed insert-at-end child anchor requires one inline quotedText "
+                    "or one typed quotedContent payload and an exact resolved child "
+                    "path; held out rather than widening the append target",
+                )
+            else:
+                op = _make_op(
+                    StructuralAction.INSERT,
+                    rule_id=RULE_INSERT_AT_END_SUBUNIT,
+                    payload=(
+                        structured_payload
+                        if structured_payload is not None
+                        else IRNode(kind=IRNodeKind.CONTENT, text=payload_text)
+                    ),
+                    anchor=child_address,
+                    target=child_address,
+                    extra_provenance_tags=(RULE_INSERT_AT_END_SUBUNIT,),
+                )
+                address = child_address
+                witness_rule_id = RULE_INSERT_AT_END_SUBUNIT
+        elif (
             explicit_target_list is not None
             and len(quoted) >= 2
             and node_anchor is None

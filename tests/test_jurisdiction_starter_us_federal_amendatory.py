@@ -56,6 +56,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_BEFORE_QUOTED_CONTENT,
     RULE_INSERT_END_PUNCT,
     RULE_INSERT_NODE_AFTER,
+    RULE_INSERT_AT_END_SUBUNIT,
     RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_INSERT_NODE_BEFORE,
     RULE_INSERT_REDESIGNATE_COMPOUND,
@@ -4996,6 +4997,124 @@ def test_add_at_end_explicit_subunit_scope_refines_inherited_section():
     assert RULE_EXPLICIT_SUBUNIT_SCOPE not in section_instr.operation.provenance_tags
 
 
+def test_typed_add_at_end_prefix_wins_over_operative_words_in_payload():
+    # The source action is typed ``add`` and its chapeau owns append semantics.
+    # Quoted payload prose may itself contain ``after``/``substituting`` words;
+    # those words are enacted text, not a second action family.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t15/s9024/c">Section 9024(c) of title 15, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="add">adding</amendingAction> at the end the following:'
+        '<quotedContent><paragraph><num>“(3) </num><content>Partial reimbursement '
+        'after December 31, 2020, by substituting “50 percent” for “100 percent”.'
+        '</content></paragraph></quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="15").instructions[0]
+    assert instr.action == "add_at_end"
+    assert instr.witness_rule_id == RULE_ADD_AT_END
+    assert instr.finding is None
+    op = instr.operation
+    assert op is not None
+    assert op.target == LegalAddress(
+        path=(("title", "15"), ("section", "9024"), ("subsection", "c"))
+    )
+    assert op.payload is not None
+    assert "substituting" in (op.payload.text or "")
+
+
+def test_insert_at_end_typed_child_lowers_inline_sentence_to_structural_insert():
+    # Exact construction family from PL 116-260 §284(a)(1)(A): the source names
+    # clause (iii) as the append target and carries one inline quotedText sentence.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t26/s6103/l/13/d">Section 6103(l)(13)(D) of title 26, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="insert">inserting</amendingAction> at the end of '
+        'clause (iii) the following new sentence: “<quotedText>Under such terms as the '
+        'Secretary may prescribe.</quotedText>”</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="26").instructions[0]
+    assert instr.action == "insert_after"
+    assert instr.witness_rule_id == RULE_INSERT_AT_END_SUBUNIT
+    assert instr.finding is None
+    op = instr.operation
+    assert op is not None
+    assert op.action is StructuralAction.INSERT
+    expected = LegalAddress(
+        path=(
+            ("title", "26"),
+            ("section", "6103"),
+            ("subsection", "l"),
+            ("paragraph", "13"),
+            ("subparagraph", "d"),
+            ("clause", "iii"),
+        )
+    )
+    assert op.target == expected
+    assert op.anchor == expected
+    assert op.payload is not None
+    assert op.payload.text == "Under such terms as the Secretary may prescribe."
+
+
+def test_insert_at_end_typed_child_accepts_structured_paragraph_payload():
+    # The companion form in PL 116-260 §2005(4) uses a quotedContent paragraph
+    # rather than inline quotedText. The typed child anchor still owns the
+    # mutation boundary, and the structural payload must remain a child carrier.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s16279">Section 16279 of title 42, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="insert">inserting</amendingAction> at the end of '
+        'subsection (d) the following:<quotedContent><paragraph><num value="4">“(4) '
+        '</num><content>A description of the progress made.</content></paragraph>'
+        '</quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.action == "insert_after"
+    assert instr.witness_rule_id == RULE_INSERT_AT_END_SUBUNIT
+    assert instr.operation is not None
+    op = instr.operation
+    expected = LegalAddress(
+        path=(("title", "42"), ("section", "16279"), ("subsection", "d"))
+    )
+    assert op.action is StructuralAction.INSERT
+    assert op.target == expected
+    assert op.anchor == expected
+    assert op.payload is not None
+    assert op.payload.children
+    assert op.payload.children[0].kind is IRNodeKind.PARAGRAPH
+    assert op.payload.children[0].label == "4"
+    before = synthetic_usc_section(
+        title=42,
+        section="16279",
+        text="(a) A. (b) B. (c) C. (d) Existing text.",
+    )
+    outcome = _materialize_one(op, before.statutory_text, before_section=before)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert "(d) Existing text." in materialized
+    assert "(4) A description of the progress made." in materialized
+
+
+def test_insert_at_end_typed_child_without_quoted_operand_stays_residual():
+    # The anchor phrase alone is not authority for a mutation. Without the one
+    # typed quotedText payload, preserve the unsupported insert receipt.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t26/s6103/l/13/d">Section 6103(l)(13)(D) of title 26, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="insert">inserting</amendingAction> at the end of '
+        'clause (iii) the following new sentence.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="26").instructions[0]
+    assert instr.action == "insert_after"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
 def test_add_at_end_multisection_payload_splits_into_per_section_inserts():
     # Container-level add-at-end with a block that defines multiple new sections.
     body = (
@@ -6715,6 +6834,80 @@ def test_real_pl116_260_insert_first_redesignate_compound_lowers():
         RULE_INSERT_REDESIGNATE_COMPOUND in op.provenance_tags
         for op in ops
     )
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_260_typed_end_placement_families_lower():
+    # Real PL 116-260 witnesses: §204(1)(B) adds a quoted block at the section
+    # tail, §284(a)(1)(A) appends an inline sentence to clause (iii), and
+    # §2005(4) appends a typed paragraph to subsection (d).
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 260)
+    finally:
+        archive.close()
+    assert blob is not None
+
+    add_report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="15",
+    )
+    add = next(
+        item
+        for item in add_report.instructions
+        if item.instruction_id.endswith("/dN/tII/stA/ch1/schI/s204/1/B")
+    )
+    assert add.action == "add_at_end"
+    assert add.witness_rule_id == RULE_ADD_AT_END
+    assert add.finding is None
+    assert add.operation is not None
+    assert str(add.operation.target) == "title:15/section:9024/subsection:c"
+
+    inline_report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="26",
+    )
+    inline = next(
+        item
+        for item in inline_report.instructions
+        if item.instruction_id.endswith("/dN/tII/stB/s284/a/1/A")
+    )
+    assert inline.action == "insert_after"
+    assert inline.witness_rule_id == RULE_INSERT_AT_END_SUBUNIT
+    assert inline.finding is None
+    assert inline.operation is not None
+    assert str(inline.operation.target).endswith("/subparagraph:d/clause:iii")
+    assert inline.operation.anchor == inline.operation.target
+    assert inline.operation.payload is not None
+    assert inline.operation.payload.text.startswith("Under such terms")
+
+    structured_report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="42",
+    )
+    structured = next(
+        item
+        for item in structured_report.instructions
+        if item.instruction_id.endswith("/dZ/tII/s2005/4")
+    )
+    assert structured.action == "insert_after"
+    assert structured.witness_rule_id == RULE_INSERT_AT_END_SUBUNIT
+    assert structured.operation is not None
+    assert str(structured.operation.target) == "title:42/section:16279/subsection:d"
+    assert structured.operation.payload is not None
+    assert structured.operation.payload.children
+    assert structured.operation.payload.children[0].label == "4"
 
 
 def test_real_pl116_283_excerpt_lowers_singular_redesignation_with_lineage_marker():

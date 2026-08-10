@@ -447,6 +447,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'inserting before <unit> the following' instruction splices a new node "
         "positioned before the named anchor unit (mirrors RULE_INSERT_NODE_AFTER)."
     ),
+    "us_amend_insert_at_end_subunit": (
+        "An 'inserting at the end of <typed child> the following' instruction "
+        "appends its one inline quotedText or typed quotedContent payload to the "
+        "explicitly named child node; absent or mismatched child/payload proof "
+        "remains a residual."
+    ),
     "us_amend_insert_after_section_heading": (
         "An 'inserting after the heading the following new subsection' instruction "
         "prefixes the typed subsection payload to the named section body, preserving "
