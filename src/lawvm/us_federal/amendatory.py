@@ -79,6 +79,11 @@ RULE_STRIKE_INSERT_CONTEXTUAL = "us_amend_strike_insert_contextual_anchor"
 RULE_STRIKE = "us_amend_strike"
 RULE_INSERT_AFTER = "us_amend_insert_after_anchor"
 RULE_INSERT_BEFORE = "us_amend_insert_before_anchor"
+# A narrow insert-after form whose source leaves the OLD anchor unquoted
+# (``inserting after review the following “…”``).  The parser requires the
+# lexical anchor and the quoted replacement to match the same source clause;
+# this is not a generic raw-text fallback for arbitrary unquoted prose.
+RULE_INSERT_AFTER_UNQUOTED_ANCHOR = "us_amend_insert_after_unquoted_anchor"
 # A phrase insertion whose anchor is one quotedText operand and whose inserted
 # text is carried by a typed quotedContent block. The exact quoted anchor and
 # payload are both required before replay authority is emitted.
@@ -5248,6 +5253,85 @@ _INSERT_RELATIVE_QUOTED_CONTENT_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.insert_relative_quoted_content",
 )
+# A single-word unquoted anchor followed by a quoted replacement.  This is a
+# source-language recognizer only; the typed parser below verifies the captured
+# replacement against the extracted quotedText operand and the resolved target.
+# Keep the anchor/replacement bounds finite because this runs over every insert
+# instruction in the archive.
+_INSERT_AFTER_UNQUOTED_ANCHOR_RE = compile_classifier_regex(
+    r"\binserting\s+after\s+(?P<anchor>[A-Za-z][A-Za-z0-9-]{0,40})\s+"
+    r"the\s+following\s{0,8}:?[ \t]{0,8}"
+    r"[\"\u201c'](?P<new>[^\"\u201d']{1,800})[\"\u201d']",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_after_unquoted_anchor",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _UnquotedAnchorInsertAfter:
+    """Typed operands for the narrow unquoted-anchor insert-after form."""
+
+    anchor: str
+    replacement: str
+
+
+def _parse_insert_after_unquoted_anchor(
+    raw_text: str,
+    target: LegalAddress,
+    quoted: list[str],
+    payload_node: IRNode | None,
+) -> _UnquotedAnchorInsertAfter | None:
+    """Admit an unquoted-anchor insert only after source-owned proof.
+
+    The surface regex routes the shape.  Admission requires one extracted
+    quotedText replacement, no structural payload, an addressable USC target,
+    an exact capture/operand match, and a non-structural lexical anchor.  The
+    suffix check prevents a compound action after the quoted replacement from
+    being silently dropped by the phrase patch.
+    """
+    match = _INSERT_AFTER_UNQUOTED_ANCHOR_RE.search(raw_text)
+    suffix = raw_text[match.end() :].strip() if match is not None else ""
+    if (
+        match is None
+        or len(quoted) != 1
+        or payload_node is not None
+        or not target.path
+        or target.leaf_kind() not in {"section", *_USC_LEVELS}
+        or suffix
+        not in {
+            "",
+            ".",
+            ",",
+            ";",
+            "and",
+            "and.",
+            "and,",
+            "and;",
+            ". and",
+            ", and",
+            "; and",
+        }
+    ):
+        return None
+    anchor = _collapse_inner_ws(match.group("anchor") or "")
+    replacement = _collapse_inner_ws(match.group("new") or "")
+    if not anchor or not replacement or replacement != _collapse_inner_ws(quoted[0]):
+        return None
+    if anchor.casefold() in {
+        "section",
+        "subsection",
+        "paragraph",
+        "subparagraph",
+        "clause",
+        "subclause",
+        "item",
+        "sentence",
+        "heading",
+    }:
+        return None
+    return _UnquotedAnchorInsertAfter(anchor=anchor, replacement=replacement)
+
+
 _UNDESIGNATED_PARAGRAPH_SCOPE_RE = re.compile(
     r"\bin\s+the\s+"
     r"(?P<ordinal>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)\s+"
@@ -10248,6 +10332,40 @@ def _lower_instruction(
                     extra_ops.append(member)
             address = LegalAddress(path=(*address.path, *explicit_target_list.chains[0]))
             witness_rule_id = RULE_INSERT_AFTER
+        elif _INSERT_AFTER_UNQUOTED_ANCHOR_RE.search(raw_text) is not None:
+            # ``inserting after review the following “...”`` carries one
+            # unquoted lexical anchor and one typed quotedText replacement.
+            # Require the complete source-owned pair before emitting a phrase
+            # patch; a trailing compound clause or capture mismatch stays on
+            # the existing insert residual rather than dropping the tail.
+            unquoted_insert = _parse_insert_after_unquoted_anchor(
+                raw_text,
+                address,
+                quoted,
+                payload_node,
+            )
+            if unquoted_insert is None:
+                finding = _finding(
+                    INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                    "unquoted-anchor insert matched the surface form but its "
+                    "typed replacement, target scope, or compound suffix was not "
+                    "proven; held out rather than granting raw-text authority",
+                )
+            else:
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_INSERT_AFTER_UNQUOTED_ANCHOR,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(unquoted_insert.anchor),
+                        replacement=_join_insert_after(
+                            unquoted_insert.anchor,
+                            unquoted_insert.replacement,
+                        ),
+                    ),
+                    extra_provenance_tags=(RULE_INSERT_AFTER_UNQUOTED_ANCHOR,),
+                )
+                witness_rule_id = RULE_INSERT_AFTER_UNQUOTED_ANCHOR
         elif section_heading_anchor is not None:
             # The section heading is not part of the statutory-text node.  A
             # source-owned ``after the heading`` instruction therefore means the

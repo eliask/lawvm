@@ -59,6 +59,7 @@ from lawvm.us_federal.amendatory import (
     PRIOR_SIBLING_TARGET_AMBIGUOUS_FINDING_RULE_ID,
     RULE_INSERT_AFTER,
     RULE_INSERT_AFTER_QUOTED_CONTENT,
+    RULE_INSERT_AFTER_UNQUOTED_ANCHOR,
     RULE_INSERT_BEFORE,
     RULE_INSERT_BEFORE_QUOTED_CONTENT,
     RULE_INSERT_END_PUNCT,
@@ -8774,6 +8775,56 @@ def test_real_pl116_92_s861_tail_punctuation_word_lowers():
     assert patch.replacement == "."
 
 
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_s1740_unquoted_anchor_insert_lowers():
+    # Real-corpus witness: PL 116-92 §1740(b)(2) / 6 U.S.C. §347(c)(2)(B).
+    # The source leaves ``review`` unquoted but carries the inserted phrase in
+    # one typed quotedText operand.  The enclosing source reference resolves the
+    # concrete subparagraph target while the phrase patch gets its dedicated
+    # lowering witness.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-92",
+        enacted="2019-12-20",
+        proof_title="6",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s1740/b/2")
+    )
+    assert instr.action == "insert_after"
+    assert instr.witness_rule_id == RULE_INSERT_AFTER_UNQUOTED_ANCHOR
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(
+            ("title", "6"),
+            ("section", "347"),
+            ("subsection", "c"),
+            ("paragraph", "2"),
+            ("subparagraph", "B"),
+        )
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == "review"
+    assert patch.replacement == (
+        "review or for purposes of the quadrennial EMP and GMD risk assessment "
+        "under section 320(d)(1)(E)"
+    )
+
+
 def test_strike_quoted_at_the_end_and_insert_new_end_punct():
     # Pattern B: "striking '; and' at the end and inserting ';'".
     body = (
@@ -9323,6 +9374,83 @@ def test_insert_after_quoted_content_payload_lowers_to_typed_phrase_patch():
         "Administrator of the Transportation Security Administration. "
         "Director, Cybersecurity and Infrastructure Security Agency."
     )
+
+
+def test_insert_after_unquoted_anchor_lowers_to_typed_phrase_patch():
+    # PL 116-92 §1740(b)(2) / 6 U.S.C. §347(c)(2)(B) leaves the old lexical
+    # anchor unquoted: ``inserting after review the following “…”``.  The
+    # quoted replacement is still extracted through the typed quotedText lane;
+    # the narrow parser must prove both channels before emitting a patch.
+    replacement = (
+        "or for purposes of the quadrennial EMP and GMD risk assessment "
+        "under section 320(d)(1)(E)"
+    )
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t6/s347/c/2/B">Subparagraph (B) of paragraph (2) '
+        'of subsection (c) of section 347 of title 6, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after review '
+        'the following “<quotedText>'
+        f"{replacement}"
+        '</quotedText>”.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="6")
+    )
+    assert instr.action == "insert_after"
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_INSERT_AFTER_UNQUOTED_ANCHOR
+    op = instr.operation
+    assert op is not None
+    assert op.target == LegalAddress(
+        path=(
+            ("title", "6"),
+            ("section", "347"),
+            ("subsection", "c"),
+            ("paragraph", "2"),
+            ("subparagraph", "B"),
+        )
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == "review"
+    assert patch.replacement == f"review {replacement}"
+    assert RULE_INSERT_AFTER_UNQUOTED_ANCHOR in op.provenance_tags
+
+    section = synthetic_usc_section(
+        title=6,
+        section="347",
+        text="(c) (2) (B) Existing review. (C) Existing sibling.",
+    )
+    outcome = _materialize_one(op, section.statutory_text, before_section=section)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert f"review {replacement}" in materialized
+    assert "Existing sibling" in materialized
+
+
+def test_insert_after_unquoted_anchor_compound_tail_stays_held_out():
+    # NEGATIVE: a second inline quote makes the instruction compound.  The
+    # bounded surface route must not accept the first pair and silently drop
+    # the trailing action; it remains the typed missing-operands residual.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t6/s347">Section 347 of title 6, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after review '
+        'the following “<quotedText>new review phrase</quotedText>” and '
+        '“<quotedText>unowned compound tail</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="6").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+    assert instr.witness_rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
 
 
 def test_insert_after_qualified_quoted_content_payload_checks_leading_label():

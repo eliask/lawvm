@@ -633,6 +633,23 @@ scope stays on the typed residual path rather than becoming a generic phrase
 swap. Synthetic replay, malformed/compound negatives, and the archive-backed
 PL 116-92 §861 witness pin the boundary.
 
+## F24 — unquoted lexical-anchor insert-after — RESOLVED (lowering)
+
+PL 116-92 §1740(b)(2) / 6 U.S.C. §347(c)(2)(B) says to insert after the
+unquoted lexical anchor `review` the following quoted phrase. The generic
+insert-after parser required two quoted operands, so this source-owned phrase
+was previously retained as `us_amendatory_insert_after_missing_operands`.
+
+The lowerer now routes only the bounded `inserting after <single word> the
+following “…”` surface shape into a typed parser. Admission requires one
+resolved USC section/subunit target, exactly one extracted `quotedText` operand,
+exact capture/operand equality, no structural payload, and no compound suffix;
+the emitted `TEXT_PATCH` carries the lexical anchor as its selector and joins
+the replacement through the existing typed insert-after helper. Reserved
+structural words, malformed quotes, and compound tails remain strict-rejectable
+residuals. Synthetic positive/negative replay tests and the archive-backed
+§1740 witness pin the family.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

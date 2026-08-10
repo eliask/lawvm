@@ -257,6 +257,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'insert <new> after <anchor>' instruction places the new text immediately "
         "after the quoted anchor text in the target section."
     ),
+    "us_amend_insert_after_unquoted_anchor": (
+        "A narrow 'insert after <lexical anchor> the following <quoted text>' "
+        "instruction admits one source-captured single-word anchor and one exact "
+        "quoted replacement on a resolved USC section/subunit; compound or "
+        "mismatched forms remain typed residuals."
+    ),
     "us_amend_insert_before_anchor": (
         "An 'insert <new> before <anchor>' instruction places the new text immediately "
         "before the quoted anchor text in the target section."
@@ -1559,6 +1565,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_quoted_at_end": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_after_unquoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_before_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_punct_after_quoted": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_structural_unit_list": US_CONFIDENCE_HEURISTIC,
