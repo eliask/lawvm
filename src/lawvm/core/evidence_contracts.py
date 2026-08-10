@@ -19,8 +19,16 @@ from typing import Any, Mapping
 
 from lawvm.core.diagnostic_records import validate_blocking_disposition
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.projection_rows import require_string_sequence
+from lawvm.core.projection_rows import (
+    require_string_key_mapping,
+    require_string_sequence,
+)
 from lawvm.core.quirks_disposition import QuirksDisposition
+
+
+EVIDENCE_SUMMARY_DETAIL_RULE_ID = "evidence_contracts.summary_detail_mapping"
+CORPUS_OPERATION_EVIDENCE_DETAIL_RULE_ID = "evidence_contracts.operation_detail_mapping"
+CORPUS_FINDING_EVIDENCE_EVIDENCE_RULE_ID = "evidence_contracts.finding_evidence_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,9 +77,13 @@ class EvidenceSummary:
                     allow_none=False,
                 ),
             )
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("EvidenceSummary.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="EvidenceSummary",
+            field_name="detail",
+            rule_id=EVIDENCE_SUMMARY_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -118,8 +130,12 @@ class CorpusOperationEvidenceRow:
     def __post_init__(self) -> None:
         if not isinstance(self.evidence_status, CorpusRowStatus):
             raise ValueError("CorpusOperationEvidenceRow.evidence_status must be a CorpusRowStatus")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("CorpusOperationEvidenceRow.detail must be a mapping")
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="CorpusOperationEvidenceRow",
+            field_name="detail",
+            rule_id=CORPUS_OPERATION_EVIDENCE_DETAIL_RULE_ID,
+        )
         object.__setattr__(
             self,
             "finding_ids",
@@ -130,7 +146,7 @@ class CorpusOperationEvidenceRow:
                 allow_none=False,
             ),
         )
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        object.__setattr__(self, "detail", freeze_mapping(detail))
         _raise_if_issues(
             validate_corpus_operation_evidence_row(self.to_dict()),
             subject="CorpusOperationEvidenceRow",
@@ -162,8 +178,12 @@ class CorpusFindingEvidenceRow:
     evidence: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.evidence, Mapping):
-            raise ValueError("CorpusFindingEvidenceRow.evidence must be a mapping")
+        evidence = require_string_key_mapping(
+            self.evidence,
+            owner="CorpusFindingEvidenceRow",
+            field_name="evidence",
+            rule_id=CORPUS_FINDING_EVIDENCE_EVIDENCE_RULE_ID,
+        )
         object.__setattr__(
             self,
             "related_row_ids",
@@ -174,7 +194,7 @@ class CorpusFindingEvidenceRow:
                 allow_none=False,
             ),
         )
-        object.__setattr__(self, "evidence", freeze_mapping(self.evidence))
+        object.__setattr__(self, "evidence", freeze_mapping(evidence))
         _raise_if_issues(
             validate_corpus_finding_evidence_row(self.to_dict()),
             subject="CorpusFindingEvidenceRow",

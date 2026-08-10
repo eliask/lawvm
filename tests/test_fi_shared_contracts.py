@@ -4762,6 +4762,34 @@ def test_evidence_contracts_reject_untyped_sequence_values() -> None:
         )
 
 
+def test_evidence_contracts_reject_untyped_mapping_keys() -> None:
+    with pytest.raises(TypeError, match=r"evidence_contracts\.summary_detail_mapping"):
+        EvidenceSummary(
+            jurisdiction="fi",
+            base_id="1991/1707",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+
+    with pytest.raises(TypeError, match=r"evidence_contracts\.operation_detail_mapping"):
+        CorpusOperationEvidenceRow(
+            row_id="row-1",
+            frontend_id="starter",
+            source_artifact_id="act.xml",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+
+    with pytest.raises(TypeError, match=r"evidence_contracts\.finding_evidence_mapping"):
+        CorpusFindingEvidenceRow(
+            finding_id="row-1:finding",
+            frontend_id="starter",
+            family="unsupported",
+            rule_id="starter.rule",
+            phase="parse",
+            message="recorded",
+            evidence=cast(Any, {1: "malformed witness"}),
+        )
+
+
 def test_corpus_operation_evidence_validation_rejects_unexplained_non_claim() -> None:
     issues = validate_corpus_operation_evidence_row({
         "row_id": "row-1",
