@@ -3205,3 +3205,21 @@ come only from the typed source address. This is an evidence/projection repair,
 not a target-expansion rule: replay authority remains the operation and the
 root-scoped resolver. The direct metadata witness, rooted replay/write-receipt
 set, full UK shard, and post-master source-first canary are green.
+
+### v251 schedule/part physical target boundaries remain rooted (2026-08-10)
+
+Exact UK schedule targets frequently resolve beneath a transparent
+``schedule/part`` wrapper even though the source-named address begins at the
+schedule leaf. The physical target resolver already proves the unique node or
+insert parent, but the mutation-boundary allowance previously recognized only
+body ``part`` wrappers. The same named
+``uk_replay_target_physical_path_bound`` recovery rule now carries the rooted
+``schedule/part`` prefix for replace and insert/recovery writes. This is a
+boundary declaration, not a search broadening or cross-compartment permission;
+unlabelled schedule ``p1group`` and other facet carriers remain on their
+dedicated conservative observations. Rooted schedule replace/insert production
+witnesses and the existing p1group negative contract pass; the full UK shard
+is 5,537 passed, 16 skipped, and 4 expected xpasses. The source-first
+``ukpga/2020/17`` canary remains 98.4% commenced replay EID with effect
+accounting and guard-liveness PASS; per-op boundary observations fall 327 →
+143 and replay-bug adjudications 560 → 376.
