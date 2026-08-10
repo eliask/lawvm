@@ -5,6 +5,8 @@ import datetime as dt
 from dataclasses import dataclass, replace as dataclasses_replace
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Literal, Optional
 
+from lxml import etree
+
 if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.ops import ResolvedOp
@@ -539,19 +541,29 @@ def prepare_replay_plan(
 
     base_expression_source_pair: FinlandExpressionSourcePair | None = None
     if expression_lane is not None:
-        # The FI source remains the metadata/operation witness.  The base legal
-        # text is the exact SV expression, joined through the same read-only
-        # body projection used for amendment payloads.
+        # Keep the FI operation/metadata source and the exact payload body as
+        # separate source artifacts.  A merged FI-document/SV-body XML value
+        # is only a compatibility/debug projection; it must not own the base
+        # IR, metadata identity, or replay fallbacks.
         base_expression_source_pair = expression_lane.source_pair(
             require_expression_source_reader(corpus),
             parent_id,
             operation_bytes=orig_bytes,
         )
-        orig_bytes = expression_lane.compose_document_bytes(base_expression_source_pair)
+        payload_tree = expression_lane.normalized_payload_tree(
+            base_expression_source_pair.payload_bytes
+        )
+        payload_body_bytes = etree.tostring(payload_tree, encoding="utf-8")
         label_postprocessor = _sv_label_postprocessor_for_expression_lane(
             expression_lane, label_postprocessor
         )
-    ctx = StatuteContext.from_xml(orig_bytes, label_postprocessor)
+        ctx = StatuteContext.from_xml_with_body_source(
+            metadata_xml_bytes=orig_bytes,
+            body_xml_bytes=payload_body_bytes,
+            label_postprocessor=label_postprocessor,
+        )
+    else:
+        ctx = StatuteContext.from_xml(orig_bytes, label_postprocessor)
     ctx = dataclasses_replace(
         ctx,
         work_identity_binding=bind_fi_base_work_identity(

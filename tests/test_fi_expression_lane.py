@@ -31,6 +31,7 @@ from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.source_coordinate_lexer import lex_finlex_source_coordinates
+from lawvm.finland.statute import StatuteContext
 from lawvm.finland.structural_source import (
     normalize_finlex_part_cross_heading_text,
     parse_finlex_part_cross_heading_text,
@@ -74,6 +75,37 @@ def test_expression_lane_binds_exact_sources_and_preserves_digests() -> None:
     assert b'FRBRname value="Finnish"' in projected
     assert b"svensk text" in projected
     assert b"finsk text" not in projected
+
+
+def test_paired_base_context_keeps_metadata_and_body_sources_separate() -> None:
+    """The SV body owns base IR without manufacturing a hybrid source XML."""
+
+    fi = b"""
+    <akomaNtoso><act><meta>
+      <identification><FRBRname value="FI metadata"/>
+        <FRBRdate name="dateIssued" date="2015-02-03"/>
+      </identification>
+      <docNumber>359/2015</docNumber><docTitle>FI title</docTitle>
+    </meta><body><section><num>1</num><content><p>finsk text</p></content></section></body></act></akomaNtoso>
+    """
+    sv = b"""
+    <akomaNtoso><act><body>
+      <section><num>1</num><content><p>svensk text</p></content></section>
+    </body></act></akomaNtoso>
+    """
+
+    ctx = StatuteContext.from_xml_with_body_source(
+        metadata_xml_bytes=fi,
+        body_xml_bytes=sv,
+    )
+
+    assert ctx.base_xml_bytes == fi
+    assert ctx.base_body_xml_bytes == sv
+    assert ctx.operative_body_xml_bytes == sv
+    assert ctx.id == "359/2015"
+    assert ctx.issue_date == "2015-02-03"
+    assert "svensk text" in irnode_to_text(ctx.base_ir)
+    assert "finsk text" not in irnode_to_text(ctx.base_ir)
 
 
 def test_expression_lane_pair_seam_is_payload_language_explicit() -> None:
