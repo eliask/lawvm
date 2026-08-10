@@ -585,6 +585,23 @@ the existing typed residual. The archive witness and a synthetic section-target
 case pin the accepted operation, while the existing raw-quote negative test pins
 the no-authority boundary.
 
+## F21 — titled section-anchor insert — RESOLVED (lowering)
+
+PL 116-92 §§3012–3022 repeatedly insert a new section after a prior section
+`of such title` (for example, §3012(a): “after section 2890 of such title, as
+added by section 3011, the following new section”). The existing structural
+anchor recognizer stopped at the numeric label, so these typed
+`quotedContent` section payloads were left as
+`us_amendatory_insert_after_missing_operands` residuals.
+
+The recognizer now accepts the bounded `of such title` / `of title N` qualifier
+as routing context only. The existing typed proof still requires the resolved
+source container and a payload catchline before emitting an anchored `INSERT`;
+the qualifier cannot supply a target or payload by itself. Synthetic positive and
+missing-payload negatives, the archive-backed PL 116-92 §3012 lowerer, and the
+2018→2020 Title 10 production window pin the operation and its explicit
+over-materialized oracle residual (the available 2020 oracle has no §2890a row).
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

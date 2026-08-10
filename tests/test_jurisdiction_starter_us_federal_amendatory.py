@@ -8629,6 +8629,52 @@ def test_real_pl114_328_section812_structured_end_punct_payload_lowers():
     assert "Logistics management services." in patch.replacement
 
 
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_section3012_titled_anchor_lowers_to_insert():
+    # Real-corpus witness: PL 116-92 §3012(a) inserts new 10 U.S.C. §2890a
+    # after section 2890 ``of such title``.  The source's typed subchapter ref
+    # owns the placement container and the quoted section catchline owns the
+    # created node identity.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-92",
+        enacted="2019-12-20",
+        proof_title="10",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s3012/a")
+    )
+    assert instr.action == "insert_after"
+    assert instr.witness_rule_id == RULE_INSERT_NODE_AFTER
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.anchor == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("subchapter", "V"),
+            ("section", "2890"),
+        )
+    )
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "10"), ("section", "2890a"))
+    )
+    assert instr.operation.payload is not None
+    assert "Chief Housing Officer" in instr.operation.payload.text
+
+
 def test_strike_quoted_at_the_end_and_insert_new_end_punct():
     # Pattern B: "striking '; and' at the end and inserting ';'".
     body = (
@@ -9822,6 +9868,74 @@ def test_insert_node_after_section_with_paren_qualifier_lowers_to_insert_op():
     # the resolved target (the section being inserted after), NOT
     # ``title:16/section:2103a/section:5`` (which would nest a section inside a section).
     assert op.anchor == LegalAddress(path=(("title", "16"), ("section", "2103a")))
+
+
+def test_insert_node_after_section_of_such_title_lowers_to_anchored_insert():
+    # PL 116-92 §§3012–3022 use the relative title qualifier between the
+    # section anchor and ``the following new section``.  The qualifier is
+    # source context only; the typed ref and quotedContent catchline still own
+    # the anchor and the created section identity.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/ch169/schV">Subchapter V of chapter 169 '
+        'of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after section 2890 '
+        'of such title, as added by section 3011, the following new section:'
+        '<quotedContent><section><num value="2890a">“§ 2890a. Chief Housing Officer</num>'
+        '<content>A new section.</content></section></quotedContent>.</content></section>'
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(
+            _synthetic_plaw_with_title(
+                "To amend title 10, United States Code, and for other purposes.",
+                body,
+            ),
+            proof_title="10",
+        )
+    )
+    assert instr.action == "insert_after"
+    assert instr.witness_rule_id == RULE_INSERT_NODE_AFTER
+    assert instr.operation is not None
+    assert instr.operation.anchor == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("subchapter", "V"),
+            ("section", "2890"),
+        )
+    )
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "10"), ("section", "2890a"))
+    )
+    assert instr.operation.payload is not None
+    assert "Chief Housing Officer" in instr.operation.payload.text
+
+
+def test_insert_node_after_section_of_such_title_without_payload_stays_residual():
+    # The surface qualifier alone must not authorize a node insertion.  Without
+    # the typed quotedContent payload the existing missing-operands finding is
+    # retained, even though the bounded node-anchor recognizer matches.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/ch169/schV">Subchapter V of chapter 169 '
+        'of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after section 2890 '
+        'of such title, as added by section 3011, the following new section: '
+        '“§ 2890a. Chief Housing Officer”.</content></section>'
+    )
+    instr = lower_plaw_amendatory(
+        _synthetic_plaw_with_title(
+            "To amend title 10, United States Code, and for other purposes.",
+            body,
+        ),
+        proof_title="10",
+    ).instructions[0]
+    assert instr.operation is None
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.witness_rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+    assert instr.finding is not None
+    assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
 
 
 def test_insert_node_before_section_with_redesignated_paren_qualifier_lowers():

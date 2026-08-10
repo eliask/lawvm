@@ -6030,6 +6030,11 @@ _INSERT_NODE_AFTER_RE = re.compile(
     rf"(?:inserting|adding)\s*,?\s+(?P<where>after|before)\s+(?P<kind>section|{_KIND_WORDS})\s+"
     r"(?:\((?P<label_p>[0-9A-Za-z]+)\)|(?P<label_s>[0-9A-Za-z]+))"
     r"(?:\s*\([0-9A-Za-z]+\))*"
+    # A section anchor may be qualified by the title whose section ladder is
+    # being amended (``after section 2890 of such title`` / ``of title 10``).
+    # This is still only a surface route into the typed node/payload proof below;
+    # the qualifier does not authorize a target or make a bare label legal.
+    r"(?:\s+of\s+(?:such\s+)?title(?:\s+[0-9]{1,5})?)?"
     # Optional enacted qualifier in ONE of two drafting forms between the anchor
     # label and "the following":
     #   (a) comma-bounded: ", as redesignated and transferred by paragraph (N),"

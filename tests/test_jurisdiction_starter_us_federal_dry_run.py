@@ -73,6 +73,7 @@ from lawvm.us_federal.amendatory import (
 from lawvm.us_federal.dry_run import (
     DISPOSITION_LAWVM_WRONG,
     DISPOSITION_MISSING_SOURCE,
+    DISPOSITION_OVER_MATERIALIZED,
     DISPOSITION_ORACLE_SUSPECT,
     DISPOSITION_SUNSET_REVERSION,
     US_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
@@ -98,6 +99,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_ORACLE_ENACTED_DATE_EXPANSION_AFTER_SOURCE_PATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID,
     US_DRY_RUN_RESIDUAL_CLAIMED_BUT_ORACLE_UNCHANGED_RULE_ID,
+    US_DRY_RUN_RESIDUAL_OVER_MATERIALIZED_MIS_ROUTE_RULE_ID,
     US_DRY_RUN_RESIDUAL_OLRC_GRAMMAR_CLEANUP_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_TITLE_SCOPE_STRIKE_RULE_ID,
     US_DRY_RUN_RESIDUAL_SOURCE_TRUNCATED_PAYLOAD_RULE_ID,
@@ -4970,6 +4972,48 @@ def test_real_title10_2330a_section_terminal_payload_replays_in_window() -> None
     )
     assert "Logistics management services." in row.materialized_text
     assert row.oracle_changed is True
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2018, 2020), 10),
+    reason="USC 2018/2020 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2890a_titled_anchor_insert_is_accounted_in_window() -> None:
+    # Production-path witness: PL 116-92 §3012(a) inserts new §2890a after
+    # §2890 ``of such title``.  The 2020 oracle does not expose a §2890a row, so
+    # this test deliberately asserts the typed over-materialization residual:
+    # the source operation is present and materialized, while the oracle gap is
+    # charged as a LawVM-side comparison residual rather than laundered as an
+    # agreement or silently dropped.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2018, after_year=2020
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2018,
+            after_year=2020,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    assert "10:2890a" in report.claimed_sections
+    row = {item.section_key: item for item in report.rows}["10:2890a"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_OVER_MATERIALIZED
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_OVER_MATERIALIZED_MIS_ROUTE_RULE_ID
+    assert row.oracle_changed is False
+    assert "/us/pl/116/92/dB/tXXX/stA/s3012/a" in row.op_id
+    assert "Chief Housing Officer" in row.materialized_text
+    assert row.oracle_text == ""
 
 
 @pytest.mark.skipif(
