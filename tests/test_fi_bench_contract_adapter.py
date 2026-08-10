@@ -100,7 +100,7 @@ def test_fi_adapter_no_text_score_leaves_text_axis_unattempted(monkeypatch) -> N
 
 def test_fi_adapter_fast_path_has_no_structural_axis(monkeypatch) -> None:
     _patch_replay(monkeypatch)
-    monkeypatch.setattr(bench, "_lev_sim_fast", lambda _sid, _master: 0.9)
+    monkeypatch.setattr(bench, "_lev_sim_fast", lambda _sid, _master, *, lang="fi": 0.9)
 
     result = bench.fi_bench_unit_result("2000/1", fast=True)
     assert result.bench_unit_status is BenchStatus.SCORED
@@ -161,3 +161,47 @@ def test_fi_adapter_section_diff_flag_residue(monkeypatch) -> None:
     assert result.structural_err == pytest.approx(0.5)
     assert dict(result.residue_buckets) == {"section_diff_structural": 1}
     check_residue_reconciliation(result)
+
+
+def test_fi_adapter_sv_passes_expression_language_to_replay_and_score(monkeypatch) -> None:
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda _sid: False)
+
+    def replay(*args, **kwargs):
+        calls.append(("replay", kwargs["lang"]))
+        return _DummyReplay(), Counter()
+
+    monkeypatch.setattr(bench, "_run_replay_with_bench_warning_capture", replay)
+
+    def score(*args, **kwargs):
+        calls.append(("score", kwargs["lang"]))
+        return bench._BenchSemanticScore(
+            structural_similarity=1.0,
+            adjusted_levenshtein_similarity=1.0,
+            event_counts=Counter(),
+            penalized_event_counts=Counter(),
+        )
+
+    monkeypatch.setattr(bench, "_semantic_section_score", score)
+
+    result = bench.fi_bench_unit_result("2000/1", lang="sv")
+
+    assert result.bench_unit_status is BenchStatus.SCORED
+    assert calls == [("replay", "sv"), ("score", "sv")]
+
+
+def test_fi_adapter_sv_maps_uncommensurate_checkpoint_to_non_score(monkeypatch) -> None:
+    _patch_replay(monkeypatch)
+    monkeypatch.setattr(
+        bench,
+        "_sv_oracle_commensurability",
+        lambda _master, diagnostics: (
+            "SV_ORACLE_OLDER",
+            Counter({"oracle_commensurability:SV_ORACLE_OLDER": 1}),
+        ),
+    )
+
+    result = bench.fi_bench_unit_result("2000/1", lang="sv")
+
+    assert result.bench_unit_status is BenchStatus.ORACLE_STALE
+    assert result.structural_err is None

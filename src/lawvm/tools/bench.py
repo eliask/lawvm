@@ -2650,8 +2650,15 @@ def fi_bench_unit_result(
     diagnostic_replay: bool = False,
     fast: bool = False,
     text_scores: bool = True,
+    lang: Literal["fi", "sv"] = "fi",
 ) -> "BenchUnitResult":
     """Finland bench comparator — emit a contract ``BenchUnitResult`` for *sid*.
+
+    ``lang`` selects the expression/oracle lane explicitly.  The jurisdiction
+    comparator is shared by FI and FI–SV; defaulting to Finnish is retained for
+    the historical FI API, but an SV caller must pass ``lang="sv"`` so the
+    replay source pair, oracle, and checkpoint disposition stay on the same
+    language lane.
 
     Maps the existing Finland fidelity numbers onto the two contract error axes
     without changing them:
@@ -2665,6 +2672,9 @@ def fi_bench_unit_result(
       residue (see ``check_residue_reconciliation``).
     """
     from lawvm.core.bench_contract import BenchStatus, BenchUnitResult
+
+    if lang not in {"fi", "sv"}:
+        raise ValueError(f"unsupported Finland bench expression language {lang!r}")
 
     if is_known_missing_source(sid):
         return BenchUnitResult(unit_id=sid, bench_unit_status=BenchStatus.SOURCE_UNAVAILABLE)
@@ -2680,9 +2690,28 @@ def fi_bench_unit_result(
                 "include_attachment_supplements": False,
                 "oracle_selector": _BENCH_CONSOLIDATED_SELECTOR,
             },
+            lang=lang,
         )
+        warning_counts = _warning_counts
+        if lang == "sv":
+            stale_status, warning_counts = _sv_oracle_commensurability(
+                master,
+                warning_counts,
+            )
+            if stale_status is not None:
+                return BenchUnitResult(
+                    unit_id=sid,
+                    bench_unit_status=_fi_status_to_bench_status(stale_status),
+                    witnesses=tuple(
+                        sorted(
+                            key
+                            for key, value in warning_counts.items()
+                            if value and key.startswith("oracle_")
+                        )
+                    ),
+                )
         if fast:
-            lev_sim = _lev_sim_fast(sid, master) if text_scores else -1.0
+            lev_sim = _lev_sim_fast(sid, master, lang=lang) if text_scores else -1.0
             if lev_sim < 0:
                 return BenchUnitResult(unit_id=sid, bench_unit_status=BenchStatus.NO_TRUTH)
             # Fast path has no structural axis — only the text axis is attempted.
@@ -2694,10 +2723,23 @@ def fi_bench_unit_result(
                 witnesses=_bench_oracle_provenance_witnesses(sid),
             )
 
-        score = _semantic_section_score(sid, master, text_scores=text_scores)
+        score = _semantic_section_score(
+            sid,
+            master,
+            text_scores=text_scores,
+            lang=lang,
+        )
         sim = score.structural_similarity
         if sim < 0:
-            return BenchUnitResult(unit_id=sid, bench_unit_status=BenchStatus.NO_TRUTH)
+            comparison_status = score.comparison_status
+            if comparison_status == "OK":
+                comparison_status = "NO_TRUTH"
+            return BenchUnitResult(
+                unit_id=sid,
+                bench_unit_status=_fi_status_to_bench_status(
+                    comparison_status
+                ),
+            )
         lev_sim = score.adjusted_levenshtein_similarity
         text_err = None if lev_sim < 0 else 1.0 - lev_sim
         residue = {k: int(v) for k, v in score.penalized_event_counts.items() if v}
