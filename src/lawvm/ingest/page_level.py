@@ -1585,6 +1585,81 @@ def build_page_simulacrum(
 # PageSimulacrum ↔ JSON codec (Decision 11 persistence — round-trippable).      #
 # --------------------------------------------------------------------------- #
 
+PAGE_SIMULACRUM_JSON_SEQUENCE_RULE_ID = "ingest.page_simulacrum_json.sequence_shape"
+
+
+def _json_sequence(
+    raw: Mapping[str, object],
+    field_name: str,
+    *,
+    required: bool = False,
+) -> tuple[object, ...]:
+    """Read a persisted sequence without allowing scalar iteration to rewrite it.
+
+    JSON arrays are the only wire representation owned by this codec.  A scalar
+    string, mapping, or explicit ``null`` is malformed evidence, not an empty
+    sequence and not a sequence of characters/keys.  The typed carriers below
+    validate members after this shape check.
+    """
+    if field_name not in raw:
+        if required:
+            raise KeyError(
+                f"{field_name} is required; rule_id={PAGE_SIMULACRUM_JSON_SEQUENCE_RULE_ID}"
+            )
+        return ()
+    value = raw[field_name]
+    if not isinstance(value, (list, tuple)):
+        raise TypeError(
+            f"{field_name} must be a JSON array; "
+            f"rule_id={PAGE_SIMULACRUM_JSON_SEQUENCE_RULE_ID}"
+        )
+    return tuple(value)
+
+
+def _json_mapping(value: object, *, field_name: str) -> dict:
+    if not isinstance(value, Mapping) or any(not isinstance(key, str) for key in value):
+        raise TypeError(
+            f"{field_name} must be a string-key mapping; "
+            f"rule_id={PAGE_SIMULACRUM_JSON_SEQUENCE_RULE_ID}"
+        )
+    return dict(value)
+
+
+def _json_string_sequence(
+    raw: Mapping[str, object],
+    field_name: str,
+    *,
+    required: bool = False,
+) -> tuple[str, ...]:
+    values = _json_sequence(raw, field_name, required=required)
+    out: list[str] = []
+    for index, value in enumerate(values):
+        if not isinstance(value, str) or not value:
+            raise TypeError(
+                f"{field_name} entries must be non-empty strings; index={index}; "
+                f"rule_id={PAGE_SIMULACRUM_JSON_SEQUENCE_RULE_ID}"
+            )
+        out.append(value)
+    return tuple(out)
+
+
+def _json_int_sequence(
+    raw: Mapping[str, object],
+    field_name: str,
+    *,
+    required: bool = False,
+) -> tuple[int, ...]:
+    values = _json_sequence(raw, field_name, required=required)
+    out: list[int] = []
+    for index, value in enumerate(values):
+        if type(value) is not int or value < 0:
+            raise TypeError(
+                f"{field_name} entries must be non-negative exact ints; index={index}; "
+                f"rule_id={PAGE_SIMULACRUM_JSON_SEQUENCE_RULE_ID}"
+            )
+        out.append(value)
+    return tuple(out)
+
 
 def _bbox_to_json(bbox: Optional[BBox]) -> Optional[list]:
     return None if bbox is None else [bbox.x0, bbox.y0, bbox.x1, bbox.y1]
@@ -1637,7 +1712,10 @@ def _node_from_json(raw: dict) -> SourceDocumentNode:
         anchor=_anchor_from_json(raw["anchor"]),
         label=raw.get("label"),
         text=raw.get("text", ""),
-        children=tuple(_node_from_json(c) for c in raw.get("children", ())),
+        children=tuple(
+            _node_from_json(_json_mapping(c, field_name="children[]"))
+            for c in _json_sequence(raw, "children")
+        ),
         attrs=dict(raw.get("attrs", {})),
     )
 
@@ -1673,31 +1751,37 @@ def page_simulacrum_to_json(sim: PageSimulacrum) -> dict:
 
 def page_simulacrum_from_json(raw: dict) -> PageSimulacrum:
     """Reconstruct a ``PageSimulacrum`` from ``page_simulacrum_to_json`` output."""
-    conv = raw["convergence"]
+    conv = _json_mapping(raw["convergence"], field_name="convergence")
     return PageSimulacrum(
         page_num=raw["page_num"],
-        nodes=tuple(_node_from_json(n) for n in raw.get("nodes", ())),
+        nodes=tuple(
+            _node_from_json(_json_mapping(n, field_name="nodes[]"))
+            for n in _json_sequence(raw, "nodes")
+        ),
         freeform=tuple(
             FreeformRegion(
-                node_path=tuple(f["node_path"]),
+                node_path=_json_int_sequence(f, "node_path", required=True),
                 kind=f["kind"],
                 reason=f["reason"],
                 bbox=_bbox_from_json(f.get("bbox")),
             )
-            for f in raw.get("freeform", ())
+            for f in (
+                _json_mapping(item, field_name="freeform[]")
+                for item in _json_sequence(raw, "freeform")
+            )
         ),
         convergence=ConvergenceInfo(
             rounds=conv["rounds"],
-            round_hashes=tuple(conv["round_hashes"]),
+            round_hashes=_json_string_sequence(conv, "round_hashes", required=True),
             termination=conv["termination"],
-            gate_reasons=tuple(conv["gate_reasons"]),
+            gate_reasons=_json_string_sequence(conv, "gate_reasons", required=True),
             patches_total=conv["patches_total"],
             rereads=conv.get("rereads", 0),
             read_attempts=conv.get("read_attempts", 1),
             regions_read=conv.get("regions_read", 0),
         ),
         assurance=AssuranceTier(raw["assurance"]),
-        raw_wire_digests=tuple(raw.get("raw_wire_digests", ())),
+        raw_wire_digests=_json_string_sequence(raw, "raw_wire_digests"),
     )
 
 

@@ -7,6 +7,8 @@ of an unknown namespaced key (Decision 9). No network / no model / no fixtures.
 """
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 
 from lawvm.core.source_document.anchors import BBox, SourceAnchor
@@ -107,6 +109,55 @@ def test_simulacrum_carriers_construct_and_are_frozen() -> None:
         ref.page_num = 9  # ty: ignore[invalid-assignment]
 
 
+@pytest.mark.parametrize(
+    "bad_path",
+    ["0", [0], (0, "1"), (-1,)],
+)
+def test_span_ref_rejects_untyped_or_negative_paths(bad_path: object) -> None:
+    with pytest.raises(TypeError, match="SpanRef.node_path"):
+        SpanRef(page_num=3, node_path=bad_path)  # ty: ignore[invalid-argument-type]
+
+
+@pytest.mark.parametrize(
+    "bad_path",
+    ["0", [0], (0, "1"), (-1,)],
+)
+def test_freeform_region_rejects_untyped_or_negative_paths(bad_path: object) -> None:
+    with pytest.raises(TypeError, match="FreeformRegion.node_path"):
+        FreeformRegion(
+            node_path=cast(tuple[int, ...], bad_path),
+            kind="math",
+            reason="image_baked",
+            bbox=None,
+        )
+
+
+def test_simulacrum_carriers_reject_untyped_sequences_and_vocab() -> None:
+    with pytest.raises(TypeError, match="ConvergenceInfo.round_hashes"):
+        ConvergenceInfo(
+            rounds=1,
+            round_hashes=cast(tuple[str, ...], "hash"),
+            termination="fixpoint",
+            gate_reasons=(),
+            patches_total=0,
+        )
+    with pytest.raises(ValueError, match="ConvergenceInfo.termination"):
+        ConvergenceInfo(
+            rounds=1,
+            round_hashes=("hash",),
+            termination="made_up",
+            gate_reasons=(),
+            patches_total=0,
+        )
+    with pytest.raises(ValueError, match="FreeformRegion.reason"):
+        FreeformRegion(
+            node_path=(),
+            kind="math",
+            reason="unclassified",
+            bbox=None,
+        )
+
+
 # --------------------------------------------------------------------------- #
 # De-facsimile claim carriers (frozen; carriers only).
 # --------------------------------------------------------------------------- #
@@ -133,6 +184,24 @@ def test_defacsimile_claim_construct_with_defaults() -> None:
     assert claim.absorbed == (SpanRef(2, (0, 0)),)
     with pytest.raises((AttributeError, TypeError)):
         claim.op = DeFacsimileOp.KEEP  # ty: ignore[invalid-assignment]
+
+
+def test_defacsimile_claim_rejects_scalar_and_untyped_witness_sequences() -> None:
+    ref = SpanRef(1, (0,))
+    with pytest.raises(TypeError, match="targets must be a tuple"):
+        DeFacsimileClaim(
+            op=DeFacsimileOp.DROP_FURNITURE,
+            targets="not-a-target-sequence",  # ty: ignore[invalid-argument-type]
+            tier=AssuranceTier.SINGLE_WITNESS,
+            corroborating_producers=("producer",),
+        )
+    with pytest.raises(TypeError, match="corroborating_producers must be a tuple"):
+        DeFacsimileClaim(
+            op=DeFacsimileOp.DROP_FURNITURE,
+            targets=(ref,),
+            tier=AssuranceTier.SINGLE_WITNESS,
+            corroborating_producers="producer",  # ty: ignore[invalid-argument-type]
+        )
 
 
 # --------------------------------------------------------------------------- #

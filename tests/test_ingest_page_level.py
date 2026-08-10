@@ -13,6 +13,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import cast
 
+import pytest
+
 from lawvm.core.source_document.anchors import BBox
 from lawvm.core.source_document.extraction import SourceManifestation
 from lawvm.core.source_document.ir import AssuranceTier, SourceDocumentNodeKind
@@ -539,6 +541,39 @@ def test_page_simulacrum_json_round_trips_exactly() -> None:
     assert [n.text for n in back.nodes] == [n.text for n in sim.nodes]
     assert back.convergence == sim.convergence
     assert back.assurance == sim.assurance
+
+
+def test_page_simulacrum_json_rejects_scalar_sequence_fields() -> None:
+    ro = "\n".join(_LINES)
+    vision = _FakeConvergeVision(f"1 HEADING 0 L1{US}2 PARA 0 L2-3{US}")
+    cp = converge_page(vision, _manifestation(), 1, _page_elements(), reading_order_text=ro)
+    sim = build_page_simulacrum(cp, _manifestation(), 1, _page_elements(), reading_order_text=ro)
+    payload = page_simulacrum_to_json(sim)
+
+    payload["convergence"]["round_hashes"] = "hash"
+    with pytest.raises(TypeError, match=r"ingest\.page_simulacrum_json\.sequence_shape"):
+        page_simulacrum_from_json(payload)
+
+    payload = page_simulacrum_to_json(sim)
+    payload["raw_wire_digests"] = "digest"
+    with pytest.raises(TypeError, match=r"ingest\.page_simulacrum_json\.sequence_shape"):
+        page_simulacrum_from_json(payload)
+
+
+def test_page_simulacrum_json_rejects_scalar_freeform_path() -> None:
+    ro = "Chapter body text here."
+    pe = _pe_with_footer(1, "12")
+    vision = _FakeConvergeVision(
+        f"1 MATH 0 V40,300,300,360 #image_baked: x{US}", deltas=[""]
+    )
+    cp = converge_page(vision, _manifestation(), 1, pe, reading_order_text=ro)
+    sim = build_page_simulacrum(cp, _manifestation(), 1, pe, reading_order_text=ro)
+    assert sim.freeform
+    payload = page_simulacrum_to_json(sim)
+    payload["freeform"][0]["node_path"] = "0"
+
+    with pytest.raises(TypeError, match=r"ingest\.page_simulacrum_json\.sequence_shape"):
+        page_simulacrum_from_json(payload)
 
 
 def test_page_simulacrum_persists_and_reloads_through_the_store(tmp_path) -> None:

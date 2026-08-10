@@ -61,6 +61,9 @@ if TYPE_CHECKING:
 
 
 BUILD_CONSUMPTION_EDGE_SCHEMA = "lawvm.consumed_by_build.v0"
+BUILD_CONSUMPTION_MANIFEST_SUBJECT_IDS_RULE_ID = (
+    "build_consumption.manifest_subject_ids"
+)
 
 BuildKind = Literal["cert", "bench", "export", "response"]
 _BUILD_KINDS: frozenset[str] = frozenset({"cert", "bench", "export", "response"})
@@ -195,6 +198,31 @@ def build_node_for_record(record: BuildRecord) -> GraphNode:
         artifact_ref=record.artifact_ref,
         payload_hash=build_record_content_hash(record),
     )
+
+
+def _manifest_subject_ids(value: object) -> tuple[str, ...]:
+    """Validate the manifest's declared consumed-subject sequence.
+
+    JSON arrays arrive as lists, while in-process callers historically use
+    tuples.  Both are accepted, but scalar strings and non-string members are
+    rejected before root calculation; otherwise one subject id can silently
+    become a tuple of characters and corrupt the consumption invariant.
+    """
+    if isinstance(value, (str, bytes, bytearray)) or not isinstance(value, Sequence):
+        raise BuildConsumptionError(
+            "artifact_manifest.consumed_subject_ids must be a sequence of strings; "
+            f"got {type(value).__name__}; "
+            f"rule_id={BUILD_CONSUMPTION_MANIFEST_SUBJECT_IDS_RULE_ID}"
+        )
+    values: list[str] = []
+    for index, subject_id in enumerate(value):
+        if not isinstance(subject_id, str):
+            raise BuildConsumptionError(
+                "artifact_manifest.consumed_subject_ids must contain only strings; "
+                f"index={index}; rule_id={BUILD_CONSUMPTION_MANIFEST_SUBJECT_IDS_RULE_ID}"
+            )
+        values.append(subject_id)
+    return tuple(values)
 
 
 # ---------------------------------------------------------------------------
@@ -624,7 +652,7 @@ def validate_build_consumption(
     The BuildRecord content is passed explicitly because graph nodes commit
     to it only by hash (same pattern as the kernel's ``attestation_index``).
     """
-    manifest_ids = tuple(artifact_manifest["consumed_subject_ids"])
+    manifest_ids = _manifest_subject_ids(artifact_manifest["consumed_subject_ids"])
     allows_expansion = bool(artifact_manifest.get("allows_dependency_expansion", False))
 
     if build_record.build_id != build_ref.build_id:
