@@ -260,6 +260,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "instruction replaces the terminal punctuation of the target node with the "
         "inserted text."
     ),
+    "us_amend_insert_end_punctuation_structural": (
+        "A source-order 'inserting before the period/semicolon/comma at the end "
+        "the following' instruction emits a terminal TEXT_REPLACE only when a "
+        "typed quotedContent payload exposes labelled structural children; nested "
+        "payload markers are normalized as transport wrappers, while missing or "
+        "untyped operands remain a residual."
+    ),
     "us_amend_strike": (
         "A 'strike <text>' instruction deletes the first (or every, for 'each place') "
         "occurrence of the quoted text from the target section."
@@ -1786,6 +1793,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_node_before_prefix": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_after_such": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_end_punctuation_prefix": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_end_punctuation_structural": US_CONFIDENCE_HEURISTIC,
     "us_amend_normalize_structural_quote_markers": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_structural_quote_marker_normalized": US_CONFIDENCE_HEURISTIC,
     "us_amend_target_inherited_from_prior_sibling": US_CONFIDENCE_HEURISTIC,

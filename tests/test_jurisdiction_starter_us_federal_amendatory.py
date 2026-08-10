@@ -79,6 +79,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NODE_BEFORE,
     RULE_INSERT_NODE_BEFORE_PREFIX,
     RULE_INSERT_END_PUNCT_PREFIX,
+    RULE_INSERT_END_PUNCT_STRUCTURAL,
     RULE_INSERT_REDESIGNATE_COMPOUND,
     RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
     RULE_INSERT_NESTED_SECTION_AFTER_HOST,
@@ -12183,6 +12184,98 @@ def test_insert_before_semicolon_at_end_of_paragraph_n_the_following_lowers():
     patch = _patch(instr)
     assert patch.selector.match_text == ";"
     assert patch.replacement == ", and any related exception;"
+
+
+def test_insert_before_terminal_semicolon_structural_payload_lowers():
+    # Source-order structural witness: the nested smart quotes are USLM transport
+    # wrappers, while the labelled quotedContent children own the inserted block.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t12/s5384/d/4">Paragraph (4) of subsection (d) of '
+        'section 5384 of title 12, United States Code</ref>, '
+        '<amendingAction type="insert">inserting</amendingAction> before the semicolon '
+        'at the end the following: <quotedContent>'
+        '<subparagraph><num value="A">“(A) </num><content>first condition; and</content>'
+        '</subparagraph>'
+        '<subparagraph><num value="B">“(B) </num><content>second condition.</content>'
+        '</subparagraph>'
+        '</quotedContent>.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="12")
+    )
+    assert instr.action == "insert_end_punct"
+    assert instr.witness_rule_id == RULE_INSERT_END_PUNCT_STRUCTURAL
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID
+    patch = _patch(instr)
+    assert patch.selector.match_text == ";"
+    assert patch.selector.occurrence == -1
+    assert patch.replacement is not None
+    assert patch.replacement.endswith(";")
+    assert "(A) first condition; and" in patch.replacement
+    assert "“(A)" not in patch.replacement
+
+
+def test_insert_before_terminal_semicolon_structural_payload_requires_children():
+    # NEGATIVE / guard-liveness: a quotedContent wrapper without typed structural
+    # children cannot authorize a terminal patch merely from the surface prefix.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t12/s5384/d/4">Paragraph (4) of subsection (d) of '
+        'section 5384 of title 12, United States Code</ref>, '
+        '<amendingAction type="insert">inserting</amendingAction> before the semicolon '
+        'at the end the following: <quotedContent>untyped phrase only</quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="12").instructions[0]
+    assert instr.action == "insert_end_punct"
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == END_PUNCT_INSERT_NO_QUOTED_CAPTURE_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(), reason="canonical US archive is not configured"
+)
+def test_real_structural_terminal_semicolon_inserts_lower():
+    # Canonical witnesses: PL 114-113 §706(b)(2) / 12 U.S.C. §5384(d)(4) and
+    # PL 114-198 §503(b)(2)(B) / 42 U.S.C. §5106a(b)(2)(B)(iii).
+    from lawvm.us_federal.sources import read_plaw
+
+    cases = (
+        (113, "2015-12-18", "12", "/s706/b/2", "(A)"),
+        (198, "2015-12-18", "42", "/s503/b/2/B", "(I)"),
+    )
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        for number, enacted, proof_title, suffix, marker in cases:
+            blob = read_plaw(archive, 114, number)
+            assert blob is not None
+            report = lower_plaw_amendatory(
+                blob,
+                statute_id=f"PL 114-{number}",
+                enacted=enacted,
+                proof_title=proof_title,
+            )
+            instr = next(
+                item for item in report.instructions if item.instruction_id.endswith(suffix)
+            )
+            assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+            assert instr.operation is not None
+            assert instr.witness_rule_id == RULE_INSERT_END_PUNCT_STRUCTURAL
+            patch = _patch(instr)
+            assert patch.selector.match_text == ";"
+            assert patch.selector.occurrence == -1
+            assert patch.replacement is not None
+            assert marker in patch.replacement
+            assert "“(" not in patch.replacement
+    finally:
+        archive.close()
 
 
 def test_insert_before_period_at_end_extended_quote_over_400_chars_lowers():

@@ -1312,6 +1312,25 @@ provenance; mismatched or missing payloads remain residual. Synthetic
 positive/negative, materialization, and archive-backed PL 114-42 witnesses pin
 the inherited anchor and mutation boundary.
 
+## F72 — source-order structural terminal inserts retain the punctuation boundary — RESOLVED
+
+PL 114-113 §706(b)(2) and PL 114-198 §503(b)(2)(B) say `inserting before the
+semicolon at the end the following:` and carry nested subparagraph/subclause
+blocks in `quotedContent`. The ordinary terminal insert recognizer can capture
+an inline `quotedText` operand, but nested smart-quote markers make this source
+lane unsafe to treat as a flat phrase; the instructions previously fell into
+the generic `insert_after_missing_operands` residual.
+
+The classifier now routes only this bounded source-order prefix to
+`us_amend_insert_end_punctuation_structural`. Lowering requires a concrete
+section/sub-unit target, a typed CONTENT payload, and at least one labelled
+structural child. It emits a last-occurrence terminal `TEXT_REPLACE`, normalizing
+only repeated USLM wrapper quotes immediately before typed child markers and
+recording that normalization as a finding/provenance. A missing, untyped, or
+non-structural payload remains the existing strict-rejectable terminal residual.
+Synthetic positive/negative tests and archive-backed PL 114-113 / PL 114-198
+witnesses pin the typed payload proof and punctuation mutation boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

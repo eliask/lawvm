@@ -467,6 +467,11 @@ RULE_INSERT_END_PUNCT = "us_amend_insert_end_punctuation"
 # ``inserting before the period ...`` family so the inverted source order is
 # explicit in the evidence ledger. Source witness: PL 114-92 §1105(c)(1).
 RULE_INSERT_END_PUNCT_PREFIX = "us_amend_insert_end_punctuation_prefix"
+# Source-order terminal punctuation variant whose operand is a typed
+# ``quotedContent`` block: ``inserting before the semicolon at the end the
+# following: ...``.  Keep this separate from the inline ``quotedText`` lane so
+# nested structural markers cannot be admitted as a raw phrase operand.
+RULE_INSERT_END_PUNCT_STRUCTURAL = "us_amend_insert_end_punctuation_structural"
 # ``adding`` or ``inserting a period/semicolon/comma/colon at the end`` is a
 # typed terminal append, not a structural child insertion.  The USLM corpus
 # uses both verbs for this same punctuation-word construction (for example,
@@ -4721,7 +4726,8 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
         if _SENTENCE_POSITIONAL_INSERT_RE.search(raw_text) is not None:
             return "insert_after"
         if (
-            _INSERT_END_PUNCT_PREFIX_RE.search(action_prefix) is not None
+            _INSERT_END_PUNCT_STRUCTURAL_RE.search(action_prefix) is not None
+            or _INSERT_END_PUNCT_PREFIX_RE.search(action_prefix) is not None
             or _END_PUNCT_INSERT_RE.search(raw_text) is not None
         ):
             return "insert_end_punct"
@@ -5050,6 +5056,64 @@ _STRUCTURED_END_PUNCT_STRIKE_RE = compile_classifier_regex(
 )
 
 
+@dataclass(frozen=True, slots=True)
+class _StructuredEndPunctInsert:
+    """Typed terminal insert proven by a structural ``quotedContent`` payload."""
+
+    replacement: str
+    normalized_quote_markers: bool
+
+
+def _parse_structured_end_punct_insert(
+    raw_text: str,
+    target: LegalAddress,
+    payload_node: IRNode | None,
+) -> _StructuredEndPunctInsert | None:
+    """Prove the source-order terminal insert with a typed payload.
+
+    The surface classifier only routes the bounded ``before ... at the end the
+    following`` spelling.  Replay authority additionally requires a concrete
+    structural target, a non-empty CONTENT payload, and at least one labelled
+    structural child.  The payload text is the source-owned replacement witness;
+    repeated smart quotes immediately before child markers are transport wrappers
+    and are normalized before the text-patch waist.
+    """
+    match = _INSERT_END_PUNCT_STRUCTURAL_RE.search(raw_text)
+    if match is None or payload_node is None or payload_node.kind is not IRNodeKind.CONTENT:
+        return None
+    target_kind = target.leaf_kind()
+    if not target.path or (
+        target_kind != "section" and target_kind not in _STRUCTURAL_UNIT_KINDS
+    ):
+        return None
+    if not payload_node.text or not payload_node.children:
+        return None
+    structural_children = tuple(
+        child
+        for child in payload_node.children
+        if child.kind in {
+            IRNodeKind.SUBSECTION,
+            IRNodeKind.PARAGRAPH,
+            IRNodeKind.SUBPARAGRAPH,
+            IRNodeKind.BLOCK,
+            IRNodeKind.ITEM,
+        }
+        and child.label is not None
+    )
+    if len(structural_children) != len(payload_node.children):
+        return None
+    payload_text = _peel_enclosing_quotes(_collapse_ws_strip(payload_node.text))
+    normalized_text, normalized_markers = _normalize_structural_quote_markers(
+        payload_text
+    )
+    if not normalized_text:
+        return None
+    return _StructuredEndPunctInsert(
+        replacement=normalized_text,
+        normalized_quote_markers=normalized_markers,
+    )
+
+
 def _parse_structured_end_punct_strike_insert(
     raw_text: str,
     target: LegalAddress,
@@ -5121,6 +5185,18 @@ _INSERT_END_PUNCT_PREFIX_RE = compile_classifier_regex(
     r"before[ \t]{1,20}the[ \t]{1,20}(?P<punct>period|semicolon|comma)\b",
     re.IGNORECASE,
     classifier_id="us.amendatory.insert_end_punctuation_prefix",
+)
+# Source-order structural terminal form: ``inserting before the semicolon at
+# the end the following: <quotedContent>``.  The nested smart-quote markers in
+# the payload intentionally prevent the ordinary quoted-literal recognizer from
+# capturing it; this prefilter only routes the bounded prefix, while the typed
+# payload parser below proves the replacement and target boundary.
+_INSERT_END_PUNCT_STRUCTURAL_RE = compile_classifier_regex(
+    r"\binserting[ \t]{1,20}before[ \t]{1,20}the[ \t]{1,20}"
+    r"(?P<punct>period|semicolon|comma)[ \t]{1,20}at[ \t]{1,20}"
+    r"the[ \t]{1,20}end[ \t]{1,20}the[ \t]{1,20}following\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_end_punctuation_structural",
 )
 _END_PUNCT_INSERT_RE = re.compile(
     r"inserting\s+"
@@ -11407,11 +11483,63 @@ def _lower_instruction(
         # "the following:" prefix) captures ``ins_post``. Either may be present; if
         # both are (only possible in pathological synthetic input), prefer the
         # post-connector quote (the canonical "the following: '<X>'" Form B shape).
-        prefix_match = _INSERT_END_PUNCT_PREFIX_RE.search(
-            re.split(r'["“]', raw_text, maxsplit=1)[0]
-        )
+        action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+        structural_match = _INSERT_END_PUNCT_STRUCTURAL_RE.search(action_prefix)
+        prefix_match = _INSERT_END_PUNCT_PREFIX_RE.search(action_prefix)
+        # The source-order words also occur with one ordinary quotedText
+        # operand.  That is the existing inline terminal family, not this
+        # structural lane; let its typed regex consume the quote.  A structural
+        # candidate remains only when the source carries quotedContent (or a
+        # malformed/missing operand that must stay a residual).
+        if structural_match is not None and len(quoted) == 1 and payload_node is None:
+            structural_match = None
         m: re.Match[str] | None = None
-        if prefix_match is not None:
+        if structural_match is not None:
+            structural_insert = _parse_structured_end_punct_insert(
+                raw_text,
+                address,
+                payload_node,
+            )
+            if quoted or structural_insert is None:
+                finding = _finding(
+                    END_PUNCT_INSERT_NO_QUOTED_CAPTURE_FINDING_RULE_ID,
+                    "source-order structural terminal insert requires a typed "
+                    "quotedContent payload with labelled structural children; "
+                    "held out rather than treating nested markers as phrase text",
+                )
+            else:
+                punct = _end_punctuation_char(structural_match.group("punct")) or "."
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_INSERT_END_PUNCT_STRUCTURAL,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=TextSelector(
+                            match_text=punct,
+                            occurrence=-1,
+                            occurrence_mode="Last",
+                        ),
+                        replacement=structural_insert.replacement + punct,
+                    ),
+                    target=_text_strike_target,
+                    extra_provenance_tags=(
+                        RULE_INSERT_END_PUNCT_STRUCTURAL,
+                        *(
+                            (RULE_NORMALIZE_STRUCTURAL_QUOTE_MARKERS,)
+                            if structural_insert.normalized_quote_markers
+                            else ()
+                        ),
+                    ),
+                )
+                witness_rule_id = RULE_INSERT_END_PUNCT_STRUCTURAL
+                if structural_insert.normalized_quote_markers:
+                    finding = _finding(
+                        STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID,
+                        "nested quotedContent structural markers carried repeated "
+                        "USLM wrapper quotes; normalized them before the terminal "
+                        "text patch",
+                    )
+        elif prefix_match is not None:
             if len(quoted) != 1 or payload_node is not None:
                 finding = _finding(
                     END_PUNCT_INSERT_NO_QUOTED_CAPTURE_FINDING_RULE_ID,
@@ -11439,7 +11567,7 @@ def _lower_instruction(
                 witness_rule_id = RULE_INSERT_END_PUNCT_PREFIX
         else:
             m = _END_PUNCT_INSERT_RE.search(raw_text)
-        if prefix_match is None and m is not None:
+        if structural_match is None and prefix_match is None and m is not None:
             ins_pre = m.group("ins_pre")
             ins_post = m.group("ins_post")
             ins_quoted = ins_post or ins_pre
@@ -11481,7 +11609,7 @@ def _lower_instruction(
                     target=_text_strike_target,
                 )
                 witness_rule_id = RULE_INSERT_END_PUNCT
-        elif prefix_match is None:
+        elif structural_match is None and prefix_match is None:
             finding = _finding(
                 END_PUNCT_INSERT_NO_QUOTED_CAPTURE_FINDING_RULE_ID,
                 "end-punctuation insert matched classify but not regex",
