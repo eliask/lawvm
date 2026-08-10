@@ -20,6 +20,7 @@ from lawvm.tools.parallel_lint import (
     select_pairs,
     scan_pair,
 )
+from lawvm.tools.parallel_lint import _node_projection_text
 
 
 def _meta(conn: sqlite3.Connection, values: dict[str, object]) -> None:
@@ -63,12 +64,12 @@ def _write_transition(
     conn.executemany("INSERT INTO active_at VALUES (?, ?, ?)", rows)
     conn.execute(
         "INSERT INTO content_blobs VALUES (?, ?)",
-        ("h1", json.dumps({"text": text})),
+        ("h1", json.dumps({"kind": "content", "text": text})),
     )
     if extra_row:
         conn.execute(
             "INSERT INTO content_blobs VALUES (?, ?)",
-            ("h2", json.dumps({"text": "stable"})),
+            ("h2", json.dumps({"kind": "content", "text": "stable"})),
         )
     if parallel_projection:
         conn.execute("CREATE TABLE parallel_findings (finding_id TEXT)")
@@ -81,7 +82,7 @@ def _write_transition_units(
     *,
     work_id: str,
     language: str,
-    units: dict[str, str],
+    units: dict[str, str | dict[str, object]],
 ) -> None:
     conn = sqlite3.connect(path)
     _meta(
@@ -101,10 +102,15 @@ def _write_transition_units(
     )
     rows: list[tuple[str, str, str]] = []
     blobs: list[tuple[str, str]] = []
-    for index, (address, text) in enumerate(sorted(units.items())):
+    for index, (address, value) in enumerate(sorted(units.items())):
         content_hash = f"h{index}"
         rows.append(("2020-01-01", address, content_hash))
-        blobs.append((content_hash, json.dumps({"text": text})))
+        node = (
+            {"kind": "content", "text": value}
+            if isinstance(value, str)
+            else value
+        )
+        blobs.append((content_hash, json.dumps(node)))
     conn.executemany("INSERT INTO active_at VALUES (?, ?, ?)", rows)
     conn.executemany("INSERT INTO content_blobs VALUES (?, ?)", blobs)
     conn.commit()
@@ -143,7 +149,11 @@ def _write_family(path: Path, *, language: str) -> None:
     )
     conn.execute(
         "INSERT INTO segment_content_blobs VALUES (?, ?, ?)",
-        ("segment:2020/1", "h1", json.dumps({"text": "(7/2020)"})),
+        (
+            "segment:2020/1",
+            "h1",
+            json.dumps({"kind": "content", "text": "(7/2020)"}),
+        ),
     )
     conn.commit()
     conn.close()
@@ -271,6 +281,72 @@ def test_scan_does_not_mix_parent_with_finer_counterpart(tmp_path: Path) -> None
     )
     assert result.compared_addresses == 0
     assert result.findings == ()
+
+
+def test_projection_excludes_num_and_structural_text() -> None:
+    node = {
+        "kind": "subsection",
+        "label": "2",
+        "text": "",
+        "children": [
+            {"kind": "num", "label": None, "text": "2)", "children": []},
+            {"kind": "heading", "label": None, "text": "Heading", "children": []},
+            {"kind": "content", "label": None, "text": "Euroopan komission ohje.", "children": []},
+        ],
+    }
+    assert _node_projection_text(node) == "Euroopan komission ohje."
+
+
+def test_scan_expands_subsection_blob_to_deepest_body_units(tmp_path: Path) -> None:
+    def subsection(citation: str) -> dict[str, object]:
+        return {
+            "kind": "subsection",
+            "label": "2",
+            "text": "",
+            "children": [
+                {"kind": "num", "label": None, "text": "2)", "children": []},
+                {
+                    "kind": "paragraph",
+                    "label": "1",
+                    "text": "",
+                    "children": [
+                        {"kind": "num", "label": None, "text": "1)", "children": []},
+                        {"kind": "content", "label": None, "text": citation, "children": []},
+                    ],
+                },
+                {
+                    "kind": "paragraph",
+                    "label": "2",
+                    "text": "",
+                    "children": [
+                        {"kind": "num", "label": None, "text": "2)", "children": []},
+                        {"kind": "content", "label": None, "text": "stable", "children": []},
+                    ],
+                },
+            ],
+        }
+
+    _write_transition_units(
+        tmp_path / "fi.db",
+        work_id="2020/1",
+        language="fi",
+        units={"section:1/subsection:2": subsection("(7/2020)")},
+    )
+    _write_transition_units(
+        tmp_path / "sv.db",
+        work_id="2020/1",
+        language="sv",
+        units={"section:1/subsection:2": subsection("(8/2020)")},
+    )
+    pair = select_pairs(discover_artifacts(tmp_path).artifacts).pairs[0]
+    result = scan_pair(
+        pair,
+        spec=InvariantSpec(name="citation", compare_kinds=(KIND_CITATION,)),
+    )
+    assert result.compared_addresses == 2
+    assert {(item.address, item.granularity) for item in result.findings} == {
+        ("section:1/subsection:2/paragraph:1", "paragraph"),
+    }
 
 
 def test_run_streams_jsonl_and_summary(tmp_path: Path) -> None:

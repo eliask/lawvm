@@ -51,6 +51,51 @@ DEFAULT_MEMORY_BUDGET_MIB = 4096
 DEFAULT_WORKER_MEMORY_MIB = 768
 DEFAULT_MAX_TASKS_PER_WORKER = 8
 
+# ``content_blobs`` contain the complete IR subtree, including structural
+# numbering/heading nodes.  This audit is deliberately about operative body
+# text only: a ``num`` node's ``"1)"`` and a heading/label must never become a
+# candidate token.  Keep the admission list explicit so a newly introduced
+# structural kind cannot silently enter the witness surface.
+_BODY_TEXT_KINDS = frozenset(
+    {
+        "content",
+        "intro",
+        "p",
+        "i",
+        "paragraph",
+        "subparagraph",
+        "subitem",
+        "item",
+        "sentence",
+        "cell",
+        "entry",
+    }
+)
+
+# A stored IR subtree can carry labels on presentation nodes as well as on
+# legal units.  Only the latter may become an audit address.  In particular,
+# ``num``/heading labels are never promoted to witnesses.
+_NON_ADDRESSABLE_KINDS = frozenset(
+    {
+        "num",
+        "heading",
+        "intro",
+        "content",
+        "p",
+        "i",
+        "block",
+        "hcontainer",
+        "crossHeading",
+        "crossheading",
+        "wrapUp",
+        "omission",
+        "recital",
+        "preamble",
+        "final",
+        "header_cell",
+    }
+)
+
 
 @dataclass(frozen=True, slots=True)
 class ExpressionArtifact:
@@ -161,6 +206,15 @@ class AddressPath:
     @property
     def leaf_kind(self) -> str:
         return self.parts[-1][0]
+
+    def child(self, kind: str, label: str) -> "AddressPath":
+        if not kind or not label:
+            raise ValueError("address child kind and label must be non-empty")
+        parts = (*self.parts, (kind, label))
+        rendered = "/".join(f"{part_kind}:{part_label}" for part_kind, part_label in parts)
+        if self.root is not None:
+            rendered = f"@{self.root} {rendered}"
+        return AddressPath(raw=rendered, root=self.root, parts=parts)
 
 
 @dataclass(frozen=True, slots=True)
@@ -645,8 +699,10 @@ def _node_projection_text(value: object) -> str:
         raise ValueError("content blob JSON must be an object")
     node = cast(dict[str, object], value)
     parts: list[str] = []
+    kind = node.get("kind")
     text = node.get("text")
-    if isinstance(text, str) and text.strip():
+    body_text = isinstance(kind, str) and kind in _BODY_TEXT_KINDS
+    if body_text and isinstance(text, str) and text.strip():
         parts.append(text.strip())
     children = node.get("children", [])
     if not isinstance(children, list):
@@ -656,6 +712,176 @@ def _node_projection_text(value: object) -> str:
         if child_text:
             parts.append(child_text)
     return " ".join(parts)
+
+
+def _projection_label(node: dict[str, object]) -> str | None:
+    raw = node.get("label")
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise ValueError("content blob node label must be a string or null")
+    label = raw.strip()
+    return label or None
+
+
+def _projection_kind(node: dict[str, object]) -> str:
+    raw = node.get("kind")
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("addressed content blob node kind must be a non-empty string")
+    return raw.strip()
+
+
+def _projection_address_component(
+    node: dict[str, object],
+) -> tuple[str, str] | None:
+    label = _projection_label(node)
+    if label is None:
+        return None
+    kind = _projection_kind(node)
+    if kind in _NON_ADDRESSABLE_KINDS:
+        return None
+    return kind, label
+
+
+def _projection_children(node: dict[str, object]) -> list[dict[str, object]]:
+    raw = node.get("children", [])
+    if not isinstance(raw, list):
+        raise ValueError("content blob children must be an array")
+    children: list[dict[str, object]] = []
+    for child in raw:
+        if not isinstance(child, dict):
+            raise ValueError("content blob children must be objects")
+        children.append(cast(dict[str, object], child))
+    return children
+
+
+def _projection_unique_label(
+    node: dict[str, object],
+    *,
+    kind: str,
+    label: str,
+    used: dict[tuple[str, str], int],
+) -> str:
+    """Mirror exported duplicate-label address disambiguation.
+
+    The audit is a projection only, but it must not silently collapse two
+    enacted same-label siblings while expanding a subsection blob.  Reuse the
+    export address convention (source id when available, otherwise ordinal)
+    so the derived child address remains auditable and deterministic.
+    """
+
+    key = (kind, label)
+    seen = used.get(key, 0)
+    used[key] = seen + 1
+    if seen == 0:
+        return label
+    attrs = node.get("attrs")
+    if attrs is not None and not isinstance(attrs, dict):
+        raise ValueError("content blob node attrs must be an object or null")
+    source_key = ""
+    if isinstance(attrs, dict):
+        attrs_map = cast(dict[str, object], attrs)
+        for attr_name in ("eId", "id"):
+            raw_value = attrs_map.get(attr_name)
+            if isinstance(raw_value, str) and raw_value.strip():
+                source_key = raw_value.strip()
+                break
+    candidate = f"{label}#{source_key or seen + 1}"
+    candidate_key = (kind, candidate)
+    if candidate_key in used:
+        ordinal = seen + 1
+        while (kind, f"{candidate}#{ordinal}") in used:
+            ordinal += 1
+        candidate = f"{candidate}#{ordinal}"
+    used[(kind, candidate)] = 1
+    return candidate
+
+
+def _deepest_blob_units(
+    value: object,
+    *,
+    base_address: AddressPath,
+) -> tuple[tuple[str, str], ...]:
+    """Expand one stored subtree to its deepest addressed body units.
+
+    Viewer artifacts intentionally store subsection-sized subtrees.  The
+    language audit must not require a second export granularity: it descends
+    those certified blobs itself, emits the deepest labeled node on each path,
+    and projects only body text from that node.  Structural ``num``/heading
+    nodes are traversed but never become text-bearing witnesses.
+    """
+
+    if not isinstance(value, dict):
+        raise ValueError("content blob JSON must be an object")
+    root = cast(dict[str, object], value)
+    rows: list[tuple[str, str]] = []
+    children_cache: dict[int, tuple[dict[str, object], ...]] = {}
+    descendant_cache: dict[int, bool] = {}
+
+    def children_for(node: dict[str, object]) -> tuple[dict[str, object], ...]:
+        key = id(node)
+        cached = children_cache.get(key)
+        if cached is not None:
+            return cached
+        value_children = tuple(_projection_children(node))
+        children_cache[key] = value_children
+        return value_children
+
+    def has_labeled_descendant(node: dict[str, object]) -> bool:
+        key = id(node)
+        cached = descendant_cache.get(key)
+        if cached is not None:
+            return cached
+        result = False
+        for child in children_for(node):
+            if _projection_address_component(child) is not None:
+                result = True
+                break
+            if has_labeled_descendant(child):
+                result = True
+                break
+        descendant_cache[key] = result
+        return result
+
+    def append_leaf(node: dict[str, object], address: AddressPath) -> None:
+        rows.append((address.raw, _node_projection_text(node)))
+
+    def walk(
+        node: dict[str, object],
+        address: AddressPath,
+        *,
+        emit_leaf: bool = True,
+    ) -> None:
+        if not has_labeled_descendant(node):
+            if emit_leaf:
+                append_leaf(node, address)
+            return
+        sibling_uses: dict[tuple[str, str], int] = {}
+        for child in children_for(node):
+            component = _projection_address_component(child)
+            if component is None:
+                # Unlabelled wrappers (intro/content/num) remain in the
+                # current address namespace.  A malformed/presentation node
+                # may still wrap a legal child, so traverse it rather than
+                # silently dropping the descendant.
+                if has_labeled_descendant(child):
+                    walk(child, address, emit_leaf=False)
+                continue
+            kind, label = component
+            child_label = _projection_unique_label(
+                child,
+                kind=kind,
+                label=label,
+                used=sibling_uses,
+            )
+            child_address = address.child(kind, child_label)
+            if has_labeled_descendant(child):
+                walk(child, child_address)
+            else:
+                append_leaf(child, child_address)
+
+    walk(root, base_address)
+    return tuple(rows)
 
 
 def _row_texts(
@@ -678,7 +904,16 @@ def _row_texts(
             node = json.loads(raw_blob)
         except (TypeError, json.JSONDecodeError) as exc:
             raise ValueError(f"{path} has invalid content JSON on {date_value}/{address}") from exc
-        texts[address] = _node_projection_text(node)
+        base_address = AddressPath.parse(address)
+        for projected_address, projected_text in _deepest_blob_units(
+            node, base_address=base_address
+        ):
+            if projected_address in texts:
+                raise ValueError(
+                    f"{path} projects duplicate deepest address "
+                    f"{date_value}/{projected_address}"
+                )
+            texts[projected_address] = projected_text
     return texts
 
 
