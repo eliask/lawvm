@@ -85,9 +85,9 @@ def test_expression_lane_pair_seam_is_payload_language_explicit() -> None:
     assert pair.operation_language is FinlandExpressionLanguage.FI
     assert pair.payload_language is FinlandExpressionLanguage.FI
     assert pair.rule_id == "fi.expression_lane.fi_johtolause_payload_body.v1"
-    assert lane.normalized_payload_tree(pair.payload_bytes).find(".//{*}p").text == (
-        "finsk text"
-    )
+    payload_text = lane.normalized_payload_tree(pair.payload_bytes).find(".//{*}p")
+    assert payload_text is not None
+    assert payload_text.text == "finsk text"
 
 
 def test_swedish_source_reference_parser_is_typed_and_coordinate_only() -> None:
