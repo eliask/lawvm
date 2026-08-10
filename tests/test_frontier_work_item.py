@@ -64,6 +64,11 @@ def test_frontier_work_item_rejects_untyped_sequences() -> None:
         _item(required_proofs=cast(Any, (1,)))
 
 
+def test_frontier_work_item_rejects_blank_sequence_entries() -> None:
+    with pytest.raises(ValueError, match=r"frontier_work_item\.string_sequence"):
+        _item(required_proofs=("  ",))
+
+
 def test_frontier_work_item_mapping_boundary_normalizes_wire_lists() -> None:
     item = frontier_work_item_with_claim_template(
         {
@@ -97,6 +102,7 @@ def test_frontier_work_item_mapping_boundary_normalizes_wire_lists() -> None:
         ("candidate_operation_family", object(), "candidate_operation_family must be a string"),
         ("candidate_targets", [1], "candidate_targets must contain strings"),
         ("required_proofs", [object()], "required_proofs must contain strings"),
+        ("required_proofs", ["  "], r"required_proofs\[0\] must be non-blank"),
         ("forbidden_shortcuts", [2], "forbidden_shortcuts must contain strings"),
     ),
 )

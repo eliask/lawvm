@@ -20,6 +20,10 @@ matches :data:`FINDING_REGISTRY`, so the anti-drift check at
 
 from __future__ import annotations
 
+from typing import Any, cast
+
+import pytest
+
 from lawvm.core.citation_graph_totality_audit import (
     REFERENCE_UNCLASSIFIED_REFERENCE,
     assert_citation_graph_totality,
@@ -83,6 +87,27 @@ def _resolution_for(mention: ReferenceMention) -> ReferenceResolution:
         target_set_semantics=ReferenceTargetSetSemantics.NO_ENUMERABLE_EXTENSION,
         reference_status=ReferenceResolutionStatus.UNRESOLVED,
     )
+
+
+def test_reference_resolution_rejects_scalar_or_untyped_target_sets() -> None:
+    with pytest.raises(
+        TypeError,
+        match="target_set must be an iterable of ProvisionRef, not a string",
+    ):
+        ReferenceResolution(
+            surface_expr_id="surface-1",
+            target_set=cast(Any, "target-1"),
+            target_set_semantics=ReferenceTargetSetSemantics.NO_ENUMERABLE_EXTENSION,
+            reference_status=ReferenceResolutionStatus.UNRESOLVED,
+        )
+
+    with pytest.raises(TypeError, match="target_set must contain ProvisionRef objects"):
+        ReferenceResolution(
+            surface_expr_id="surface-1",
+            target_set=cast(Any, ("target-1",)),
+            target_set_semantics=ReferenceTargetSetSemantics.NO_ENUMERABLE_EXTENSION,
+            reference_status=ReferenceResolutionStatus.UNRESOLVED,
+        )
 
 
 # --------------------------------------------------------------------------- #

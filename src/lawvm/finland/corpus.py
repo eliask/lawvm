@@ -7,6 +7,7 @@ Depends on CorpusStore/Farchive and metadata helpers only.
 from __future__ import annotations
 
 import importlib
+import hashlib
 import re
 import weakref
 from functools import lru_cache
@@ -369,6 +370,7 @@ class ConsolidatedOracleContext:
     oracle_version_amendment_id: str = ""
     version_tag: str = ""
     language: str = "fin"
+    manifestation_digest: str = ""
 
 
 @dataclass(frozen=True)
@@ -381,6 +383,7 @@ class ConsolidatedOracleInspection:
     selector_mode: str = ""
     version_tag: str = ""
     language: str = "fin"
+    manifestation_digest: str = ""
 
 
 def _consolidated_oracle_version_amendment_id(path: str) -> Optional[str]:
@@ -446,6 +449,7 @@ def get_consolidated_oracle_context(
             oracle_version_amendment_id=oracle_version_amendment_id or "",
             version_tag=selected_version_tag,
             language=lang,
+            manifestation_digest="",
         )
         corpus_cache[cache_key] = ctx
         return ctx
@@ -462,6 +466,7 @@ def get_consolidated_oracle_context(
             oracle_version_amendment_id=oracle_version_amendment_id or "",
             version_tag=selected_version_tag,
             language=lang,
+            manifestation_digest="",
         )
         corpus_cache[cache_key] = ctx
         return ctx
@@ -489,6 +494,7 @@ def get_consolidated_oracle_context(
         oracle_version_amendment_id=oracle_version_amendment_id or "",
         version_tag=selected_version_tag,
         language=lang,
+        manifestation_digest=hashlib.sha256(oracle_bytes).hexdigest(),
     )
     corpus_cache[cache_key] = ctx
     return ctx
@@ -516,6 +522,7 @@ def get_consolidated_oracle_inspection(
         selector_mode=effective_selector.mode.value,
         version_tag=ctx.version_tag,
         language=ctx.language,
+        manifestation_digest=ctx.manifestation_digest,
     )
 
 

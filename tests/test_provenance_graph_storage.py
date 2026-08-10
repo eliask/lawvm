@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -31,9 +32,14 @@ from lawvm.core.provenance_graph import (
     attestation_canonical_payload,
 )
 from lawvm.core.provenance_graph_storage import (
+    PROVENANCE_ASSERTION_VALID_AT_SHAPE_RULE_ID,
     PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID,
     PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID,
+    PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID,
+    PROVENANCE_EDGE_PAYLOAD_SHAPE_RULE_ID,
+    PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID,
     GraphStore,
+    _deserialize_edge,
     _deserialize_assertion,
     _deserialize_attestation,
     _serialize_assertion,
@@ -267,6 +273,25 @@ def test_assertion_deserializer_rejects_wrong_required_field_shape() -> None:
         _deserialize_assertion(payload)
 
 
+def test_assertion_deserializer_rejects_scalar_root_and_nested_refs() -> None:
+    with pytest.raises(TypeError, match=PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID):
+        _deserialize_assertion(cast(dict[str, Any], []))
+
+    payload = _serialize_assertion(_make_valid_assertion())
+    payload["source_refs"] = ["not-an-object"]
+    with pytest.raises(TypeError, match=PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID):
+        _deserialize_assertion(payload)
+
+
+def test_assertion_deserializer_rejects_scalar_validity_end() -> None:
+    """A scalar validity end must not be silently treated as open-ended."""
+    payload = _serialize_assertion(_make_valid_assertion())
+    payload["valid_at"]["end"] = 0
+
+    with pytest.raises(TypeError, match=PROVENANCE_ASSERTION_VALID_AT_SHAPE_RULE_ID):
+        _deserialize_assertion(payload)
+
+
 def test_attestation_roundtrip_via_store(tmp_path: Path) -> None:
     """Write and read a ProvenanceAttestation; content is preserved."""
     store = GraphStore(tmp_path)
@@ -294,6 +319,37 @@ def test_attestation_deserializer_rejects_wrong_required_material_shape() -> Non
 
     with pytest.raises(TypeError, match=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID):
         _deserialize_attestation(payload)
+
+
+def test_attestation_deserializer_rejects_scalar_signature() -> None:
+    """A false signature value must not silently become an unsigned attestation."""
+    payload = _serialize_attestation(_make_valid_attestation())
+    payload["signature"] = False
+
+    with pytest.raises(TypeError, match=PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID):
+        _deserialize_attestation(payload)
+
+
+@pytest.mark.parametrize("field", ["producer", "subject"])
+def test_attestation_deserializer_rejects_scalar_nested_mappings(field: str) -> None:
+    payload = _serialize_attestation(_make_valid_attestation())
+    payload[field] = "not-an-object"
+
+    with pytest.raises(TypeError, match=PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID):
+        _deserialize_attestation(payload)
+
+
+def test_edge_deserializer_rejects_scalar_payload() -> None:
+    payload = {
+        "edge_id": "edge-1",
+        "edge_type": "validates",
+        "src_node_id": "source-1",
+        "dst_node_id": "target-1",
+        "payload": False,
+    }
+
+    with pytest.raises(TypeError, match=PROVENANCE_EDGE_PAYLOAD_SHAPE_RULE_ID):
+        _deserialize_edge(payload)
 
 
 def test_store_read_missing_raises_file_not_found(tmp_path: Path) -> None:

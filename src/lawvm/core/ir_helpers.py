@@ -9,7 +9,8 @@ from contextlib import contextmanager
 import contextvars
 from dataclasses import dataclass
 from functools import wraps
-from typing import TYPE_CHECKING, Any, Callable, Iterator, Optional, ParamSpec, TypeVar
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Optional, ParamSpec, TypeVar, cast
 
 import icontract
 
@@ -17,6 +18,33 @@ from lawvm.core.semantic_types import IRNodeKind
 
 if TYPE_CHECKING:
     from lawvm.core.ir import IRNode, IRStatute
+
+
+IR_JSON_MAPPING_RULE_ID = "core.ir_json.mapping_shape"
+
+
+def _ir_mapping(value: object, *, owner: str) -> dict[str, Any]:
+    """Admit only string-key mappings at the IR JSON boundary.
+
+    ``json.loads`` normally gives us ``dict[str, object]`` values, but these
+    helpers are also called by migration and artifact-recovery paths that may
+    hand us arbitrary Python objects.  A root list/string used to fail later
+    with an opaque ``.get`` error, and non-string attribute keys only failed
+    when a later projection attempted JSON encoding.  Reject both shapes at
+    this waist with one stable, actionable rule id.
+    """
+
+    if not isinstance(value, Mapping):
+        raise TypeError(
+            f"{owner} must be a mapping; got {type(value).__name__}; "
+            f"rule_id={IR_JSON_MAPPING_RULE_ID}"
+        )
+    if any(not isinstance(key, str) for key in value):
+        raise TypeError(
+            f"{owner} must be a mapping with string keys; "
+            f"rule_id={IR_JSON_MAPPING_RULE_ID}"
+        )
+    return dict(cast(Mapping[str, Any], value))
 
 
 _P = ParamSpec("_P")
@@ -321,10 +349,11 @@ def structural_subtree_hash(node: Optional["IRNode"]) -> str:
     return digest
 
 
-def irnode_from_dict(data: dict[str, Any]) -> "IRNode":
+def irnode_from_dict(data: Mapping[str, Any]) -> "IRNode":
     """Deserialize a bare IRNode payload into an IRNode."""
     from lawvm.core.ir import FrozenDict, IRNode
 
+    data = _ir_mapping(data, owner="IRNode payload")
     if any(key in data for key in ("schema", "producer", "version", "payload", "status")):
         raise ValueError("IRNode.from_dict expects a bare node payload; unpack the artifact envelope first")
     if "kind" not in data:
@@ -349,11 +378,7 @@ def irnode_from_dict(data: dict[str, Any]) -> "IRNode":
             f"got {type(text).__name__}"
         )
     attrs = data.get("attrs", {})
-    if not isinstance(attrs, dict):
-        raise TypeError(
-            "IRNode payload field 'attrs' must be a mapping, "
-            f"got {type(attrs).__name__}"
-        )
+    attrs = _ir_mapping(attrs, owner="IRNode payload field 'attrs'")
     children = data.get("children", [])
     if not isinstance(children, (list, tuple)):
         raise TypeError(
@@ -361,11 +386,7 @@ def irnode_from_dict(data: dict[str, Any]) -> "IRNode":
             f"got {type(children).__name__}"
         )
     for index, child in enumerate(children):
-        if not isinstance(child, dict):
-            raise TypeError(
-                f"IRNode payload field 'children[{index}]' must be a mapping, "
-                f"got {type(child).__name__}"
-            )
+        _ir_mapping(child, owner=f"IRNode payload field 'children[{index}]'")
     return IRNode(
         kind=kind,
         label=label,
@@ -375,10 +396,11 @@ def irnode_from_dict(data: dict[str, Any]) -> "IRNode":
     )
 
 
-def ir_statute_from_dict(data: dict[str, Any]) -> "IRStatute":
+def ir_statute_from_dict(data: Mapping[str, Any]) -> "IRStatute":
     """Deserialize a bare IRStatute payload into an IRStatute."""
     from lawvm.core.ir import IRStatute
 
+    data = _ir_mapping(data, owner="IRStatute payload")
     if any(key in data for key in ("schema", "producer", "version", "payload", "status")):
         raise ValueError("IRStatute.from_dict expects a bare statute payload; unpack the artifact envelope first")
     if "schedules" in data:
@@ -399,29 +421,19 @@ def ir_statute_from_dict(data: dict[str, Any]) -> "IRStatute":
             "IRStatute payload field 'title' must be a string, "
             f"got {type(title).__name__}"
         )
-    if not isinstance(body, dict):
-        raise TypeError(
-            "IRStatute payload field 'body' must be a mapping, "
-            f"got {type(body).__name__}"
-        )
+    body = _ir_mapping(body, owner="IRStatute payload field 'body'")
     serialized_supplements = data.get("supplements", [])
     if not isinstance(serialized_supplements, (list, tuple)):
         raise TypeError(
             "IRStatute payload field 'supplements' must be a sequence, "
             f"got {type(serialized_supplements).__name__}"
         )
-    for index, supplement in enumerate(serialized_supplements):
-        if not isinstance(supplement, dict):
-            raise TypeError(
-                f"IRStatute payload field 'supplements[{index}]' must be a mapping, "
-                f"got {type(supplement).__name__}"
-            )
+    serialized_supplements = tuple(
+        _ir_mapping(supplement, owner=f"IRStatute payload field 'supplements[{index}]'")
+        for index, supplement in enumerate(serialized_supplements)
+    )
     metadata = data.get("metadata", {})
-    if not isinstance(metadata, dict):
-        raise TypeError(
-            "IRStatute payload field 'metadata' must be a mapping, "
-            f"got {type(metadata).__name__}"
-        )
+    metadata = _ir_mapping(metadata, owner="IRStatute payload field 'metadata'")
     return IRStatute(
         statute_id=statute_id,
         title=title,

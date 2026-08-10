@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Literal, Mapping, cast
 
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_string_key_mapping
 
 
 VerifySeverity = Literal["error", "warning", "info"]
@@ -45,6 +46,12 @@ CURRENT_TEXT_GATE_FIELDS = (
     "no_later_reinsertion_revival_or_replacement_found",
     "target_phrase_in_operative_text_not_commentary",
 )
+
+CURRENT_TEXT_VERIFICATION_DETAIL_RULE_ID = "verification_contracts.current_text_detail_mapping"
+VERIFY_ISSUE_DETAIL_RULE_ID = "verification_contracts.issue_detail_mapping"
+DIVERGENCE_RECORD_DETAIL_RULE_ID = "verification_contracts.divergence_detail_mapping"
+COVERAGE_ATTRIBUTION_DETAIL_RULE_ID = "verification_contracts.coverage_detail_mapping"
+VERIFY_SUMMARY_DETAIL_RULE_ID = "verification_contracts.summary_detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,9 +119,13 @@ class CurrentTextVerificationMatrix:
                 self.target_phrase_in_operative_text_not_commentary,
             ),
         )
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("CurrentTextVerificationMatrix.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="CurrentTextVerificationMatrix",
+            field_name="detail",
+            rule_id=CURRENT_TEXT_VERIFICATION_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     @property
     def blocking_gate_names(self) -> tuple[str, ...]:
@@ -180,9 +191,12 @@ def current_text_verification_matrix_from_mapping(
 ) -> CurrentTextVerificationMatrix:
     """Build a typed current-text verification matrix from report rows."""
 
-    detail = matrix.get("detail", {})
-    if not isinstance(detail, Mapping):
-        raise TypeError("CurrentTextVerificationMatrix.detail must be a mapping")
+    detail = require_string_key_mapping(
+        matrix.get("detail", {}),
+        owner="CurrentTextVerificationMatrix",
+        field_name="detail",
+        rule_id=CURRENT_TEXT_VERIFICATION_DETAIL_RULE_ID,
+    )
     return CurrentTextVerificationMatrix(
         current_body_text_contains_target_phrase=matrix.get(
             "current_body_text_contains_target_phrase",
@@ -223,9 +237,13 @@ class VerifyIssue:
         _require_field(self.message, "VerifyIssue.message")
         if self.severity not in VERIFY_SEVERITIES:
             raise ValueError(f"VerifyIssue.severity must be one of {sorted(VERIFY_SEVERITIES)}")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("VerifyIssue.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="VerifyIssue",
+            field_name="detail",
+            rule_id=VERIFY_ISSUE_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -251,9 +269,13 @@ class DivergenceRecord:
         _require_field(self.kind, "DivergenceRecord.kind")
         if self.score is not None and not 0 <= self.score <= 1:
             raise ValueError("DivergenceRecord.score must be between 0 and 1")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("DivergenceRecord.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="DivergenceRecord",
+            field_name="detail",
+            rule_id=DIVERGENCE_RECORD_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -313,9 +335,13 @@ class CoverageAttribution:
                 raise ValueError(f"CoverageAttribution.{field_name} must be an integer")
             if value < 0:
                 raise ValueError(f"CoverageAttribution.{field_name} must be non-negative")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("CoverageAttribution.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="CoverageAttribution",
+            field_name="detail",
+            rule_id=COVERAGE_ATTRIBUTION_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -377,9 +403,13 @@ class VerifySummary:
             raise ValueError("VerifySummary.consistent=True cannot carry divergences")
         if self.coverage is not None and not isinstance(self.coverage, CoverageAttribution):
             raise ValueError("VerifySummary.coverage must be a CoverageAttribution")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("VerifySummary.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="VerifySummary",
+            field_name="detail",
+            rule_id=VERIFY_SUMMARY_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)

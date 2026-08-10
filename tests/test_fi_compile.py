@@ -57,6 +57,8 @@ from lawvm.core.observation_registry import (
 )
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import IRNodeKind, TextPatchKindEnum
+from lawvm.core.write_receipt import DivergenceKind
+from lawvm.finland.apply_resolved_op import FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID
 from lawvm.finland.ops import OpType, AmendmentOp, FailedOp, classify_legal_operation_conversion_skip
 from lawvm.finland.op_provenance import (
     ConfidenceTier,
@@ -6740,3 +6742,227 @@ def test_replay_xml_1995_386_rebuilds_dead_preserved_provision_index() -> None:
 
     assert result is not None
     assert result.replay_fold_state.find_section_path("25", "6a") is None
+
+
+@pytest.mark.slow
+def test_replay_xml_1995_386_keeps_2004_heading_on_unique_live_section() -> None:
+    """The 2004/1172 section-55 heading must stay on its live chapter-12 host."""
+    result = pinned_replay(
+        "1995/386",
+        mode="official_consolidation",
+        quiet=True,
+        build_full_products=False,
+    )
+
+    section = result.replay_fold_state.find_section("55", "12")
+    assert section is not None
+    heading = next(
+        (child.text for child in section.children if child.kind is IRNodeKind.HEADING),
+        None,
+    )
+    assert heading == "Voimaantulo- ja siirtymäsäännökset"
+    assert result.replay_fold_state.find_section("55", "11") is None
+
+
+@pytest.mark.slow
+def test_replay_xml_1995_386_sparse_2004_item_replacements_keep_descendant_receipts() -> None:
+    """Section-shaped sparse payloads must not land as parent-heading writes."""
+    pathologies: list[SourcePathology] = []
+    result = pinned_replay(
+        "1995/386",
+        mode="official_consolidation",
+        quiet=True,
+        build_full_products=False,
+        source_pathologies_out=pathologies,
+    )
+
+    expected = {
+        "op_3": (
+            ("chapter", "1"),
+            ("section", "3"),
+            ("subsection", "1"),
+            ("paragraph", "3"),
+        ),
+        "op_9": (
+            ("chapter", "2"),
+            ("section", "7"),
+            ("subsection", "1"),
+            ("paragraph", "2"),
+        ),
+        "op_21": (
+            ("chapter", "5"),
+            ("section", "17"),
+            ("subsection", "2"),
+        ),
+    }
+    for op_id, target_path in expected.items():
+        receipt = next(
+            receipt
+            for receipt in result.write_receipts
+            if receipt.op_id == op_id and receipt.bound_target_path == target_path
+        )
+        assert receipt.bound_target_path == target_path
+        assert receipt.landed_primary_path == target_path
+        assert receipt.divergence_kind is DivergenceKind.EXACT_MATCH
+        assert not any(
+            pathology.source_statute == "2004/1172"
+            and pathology.detail.get("op_id") == op_id
+            and pathology.detail.get("reason_code")
+            in {
+                "landed_exact_target_mismatch",
+                "landed_recovery_payload_not_canonical_source",
+            }
+            for pathology in pathologies
+        )
+    assert not any(
+        pathology.source_statute == "2004/1172"
+        and pathology.detail.get("op_id") == "op_14"
+        and pathology.detail.get("reason_code")
+        == "source_complete_chapter_omission_child_account_mismatch"
+        for pathology in pathologies
+    )
+    assert not any(
+        pathology.source_statute == "1999/466"
+        and pathology.detail.get("op_id") == "op_20"
+        and pathology.detail.get("reason_code")
+        == "section_insert_chapter_merge_absorb_sibling_delta_invalid"
+        for pathology in pathologies
+    )
+    assert not any(
+        pathology.source_statute == "1999/466"
+        and pathology.detail.get("op_id") == "op_12"
+        and pathology.detail.get("reason_code")
+        == "landed_exact_insert_occupancy_mismatch"
+        for pathology in pathologies
+    )
+
+
+@pytest.mark.slow
+def test_replay_xml_2006_395_part_scoped_heading_receipt_is_typed() -> None:
+    """2010/909 descendants land under one typed part wrapper without unowned findings."""
+
+    pathologies: list[SourcePathology] = []
+    result = pinned_replay(
+        "2006/395",
+        mode="official_consolidation",
+        quiet=True,
+        build_full_products=False,
+        source_pathologies_out=pathologies,
+    )
+
+    receipt = next(
+        receipt
+        for receipt in result.write_receipts
+        if receipt.op_id == "op_4"
+        and receipt.bound_target_path == (
+            ("chapter", "5"),
+            ("section", "94"),
+        )
+    )
+    assert receipt.landed_primary_path == (
+        ("part", "2"),
+        ("chapter", "5"),
+        ("section", "94"),
+        ("heading", ""),
+    )
+    assert receipt.recovery_rule_ids == (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
+    assert receipt.divergence_kind is DivergenceKind.EXPLAINED_BY_RULE
+    assert not any(
+        pathology.source_statute == "2010/909"
+        and pathology.detail.get("op_id") == "op_4"
+        and pathology.detail.get("reason_code") == "exact_heading_landing_account_mismatch"
+        for pathology in pathologies
+    )
+    # The same source clause also replaces ordinary subsection/paragraph
+    # descendants.  Their physical part frame is a structural wrapper, not a
+    # semantic target change; exact export must retain the rows once the
+    # apply-owned part-rebind witness is consumed.
+    expected_landed_suffixes = {
+        (
+            "op_0",
+            (
+                ("part", "1"),
+                ("chapter", "2"),
+                ("section", "9"),
+            ),
+        ),
+        (
+            "op_1",
+            (
+                ("part", "2"),
+                ("chapter", "3"),
+                ("section", "12"),
+                ("subsection", "3"),
+                ("content", ""),
+            ),
+        ),
+        (
+            "op_3",
+            (
+                ("part", "2"),
+                ("chapter", "3"),
+                ("section", "24"),
+            ),
+        ),
+        (
+            "op_8",
+            (
+                ("part", "3"),
+                ("chapter", "10"),
+                ("section", "149"),
+            ),
+        ),
+        (
+            "op_5",
+            (
+                ("part", "2"),
+                ("chapter", "5"),
+                ("section", "94"),
+                ("subsection", "1"),
+            ),
+        ),
+        (
+            "op_12",
+            (
+                ("part", "3"),
+                ("chapter", "12"),
+                ("section", "179"),
+                ("subsection", "1"),
+                ("paragraph", "9"),
+                ("content", ""),
+            ),
+        ),
+        (
+            "op_13",
+            (
+                ("part", "3"),
+                ("chapter", "12"),
+                ("section", "179"),
+                ("subsection", "3"),
+                ("content", ""),
+            ),
+        ),
+        (
+            "op_14",
+            (
+                ("part", "3"),
+                ("chapter", "12"),
+                ("section", "182"),
+                ("subsection", "2"),
+                ("content", ""),
+            ),
+        ),
+    }
+    for op_id, landed_path in expected_landed_suffixes:
+        assert any(
+            receipt.op_id == op_id
+            and receipt.landed_primary_path == landed_path
+            for receipt in result.write_receipts
+        )
+    assert not any(
+        pathology.source_statute == "2010/909"
+        and pathology.detail.get("op_id")
+        in {"op_0", "op_1", "op_3", "op_4", "op_5", "op_8", "op_12", "op_13", "op_14"}
+        and pathology.detail.get("code") == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        for pathology in pathologies
+    )

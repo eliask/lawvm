@@ -97,6 +97,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Literal, Optional
@@ -116,6 +117,8 @@ from lawvm.semantic.model import SemanticStructureFacet, SemanticStructureNode
 # The gate baseline artifact (committed, frozen). The current typed-residual set of
 # ``frozen_gate_corpus`` is snapshotted here; the gate diffs against it.
 GATE_BASELINE_PATH = Path("tests/data/ctsf_gate_residual_baseline.json")
+
+CTSF_BASELINE_JSON_SHAPE_RULE_ID = "ctsf.baseline_json.shape"
 
 GATE_VERSION = "v0"
 
@@ -490,14 +493,14 @@ REAL_ANCHOR_UK_JURISDICTION = "united_kingdom"
 # replays enacted→current 0-billable; annotated with the residual family it
 # contributes at freeze time so the coverage is auditable.
 REAL_ANCHOR_UK_CORPUS_SIDS: tuple[str, ...] = (
-    "asp/2010/3",     # oracle_editorial_pathology(11) — Scottish act, WARN lane
-    "nia/2000/4",     # oracle_editorial_pathology(12) — NI act, cross-type coverage
+    "asp/2010/3",     # oracle_editorial_pathology(96) — Scottish act, WARN lane
+    "nia/2000/4",     # oracle_editorial_pathology(11) — NI act, cross-type coverage
     "ukpga/1971/38",  # oracle_editorial_pathology(49)
     "ukpga/1990/10",  # oracle_editorial_pathology(59)
     "ukpga/2000/12",  # oracle_editorial_pathology(6)
     "ukpga/2010/10",  # oracle_editorial_pathology(13)
     "ukpga/2010/17",  # scored clean (perfect enacted→current replay, 0 obs)
-    "ukpga/2012/14",  # oracle_editorial_pathology(65)
+    "ukpga/2012/14",  # oracle_editorial_pathology(64)
     "ukpga/2020/1",   # scored clean (perfect enacted→current replay, 0 obs)
 )
 
@@ -842,15 +845,75 @@ def _eu_baseline_payload(
     }
 
 
+def _load_baseline_residuals(
+    path: Path,
+    *,
+    baseline_name: str,
+) -> dict[str, dict[str, int]]:
+    """Load one frozen baseline without coercing or dropping its residual set."""
+
+    try:
+        decoded = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"{baseline_name} baseline contains invalid JSON at {path}; "
+            f"rule_id={CTSF_BASELINE_JSON_SHAPE_RULE_ID}"
+        ) from exc
+    if not isinstance(decoded, Mapping):
+        raise TypeError(
+            f"{baseline_name} baseline root must be a JSON object; "
+            f"got {type(decoded).__name__}; "
+            f"rule_id={CTSF_BASELINE_JSON_SHAPE_RULE_ID}"
+        )
+    if "residuals" not in decoded:
+        raise ValueError(
+            f"{baseline_name} baseline is missing required field 'residuals'; "
+            f"rule_id={CTSF_BASELINE_JSON_SHAPE_RULE_ID}"
+        )
+    residuals = decoded["residuals"]
+    if not isinstance(residuals, Mapping):
+        raise TypeError(
+            f"{baseline_name} baseline field 'residuals' must be a JSON object; "
+            f"got {type(residuals).__name__}; "
+            f"rule_id={CTSF_BASELINE_JSON_SHAPE_RULE_ID}"
+        )
+    normalized: dict[str, dict[str, int]] = {}
+    for statute_id, families in residuals.items():
+        if type(statute_id) is not str or not statute_id:
+            raise TypeError(
+                f"{baseline_name} residual subject ids must be non-empty strings; "
+                f"got {type(statute_id).__name__}; "
+                f"rule_id={CTSF_BASELINE_JSON_SHAPE_RULE_ID}"
+            )
+        if not isinstance(families, Mapping):
+            raise TypeError(
+                f"{baseline_name} residual families for {statute_id!r} "
+                f"must be a JSON object; got {type(families).__name__}; "
+                f"rule_id={CTSF_BASELINE_JSON_SHAPE_RULE_ID}"
+            )
+        normalized_families: dict[str, int] = {}
+        for family, count in families.items():
+            if type(family) is not str or not family:
+                raise TypeError(
+                    f"{baseline_name} residual family names must be non-empty strings; "
+                    f"got {type(family).__name__}; "
+                    f"rule_id={CTSF_BASELINE_JSON_SHAPE_RULE_ID}"
+                )
+            if type(count) is not int or count < 0:
+                raise TypeError(
+                    f"{baseline_name} residual count for {statute_id!r}/{family!r} "
+                    f"must be a non-negative integer; got {type(count).__name__}; "
+                    f"rule_id={CTSF_BASELINE_JSON_SHAPE_RULE_ID}"
+                )
+            normalized_families[family] = count
+        normalized[statute_id] = dict(sorted(normalized_families.items()))
+    return dict(sorted(normalized.items()))
+
+
 def load_eu_baseline(path: Path | None = None) -> dict[str, dict[str, int]]:
     """Load the frozen EU typed-residual baseline ({sid: {family: count}})."""
     p = path if path is not None else _repo_root() / GATE_EU_BASELINE_PATH
-    data = json.loads(p.read_text(encoding="utf-8"))
-    residuals = data.get("residuals", {})
-    return {
-        sid: {fam: int(cnt) for fam, cnt in families.items()}
-        for sid, families in sorted(residuals.items())
-    }
+    return _load_baseline_residuals(p, baseline_name="EU")
 
 
 def write_eu_baseline(
@@ -916,12 +979,7 @@ from lawvm.tools.nz_anchor_manifest import (  # noqa: E402
 def load_nz_baseline(path: Path | None = None) -> dict[str, dict[str, int]]:
     """Load the frozen NZ typed-residual baseline ({sid: {family: count}})."""
     p = path if path is not None else _repo_root() / GATE_NZ_BASELINE_PATH
-    data = json.loads(p.read_text(encoding="utf-8"))
-    residuals = data.get("residuals", {})
-    return {
-        sid: {fam: int(cnt) for fam, cnt in families.items()}
-        for sid, families in sorted(residuals.items())
-    }
+    return _load_baseline_residuals(p, baseline_name="NZ")
 
 
 def run_nz_gate_report(baseline_path: Path | None = None) -> GateResult:
@@ -1375,13 +1433,7 @@ def _baseline_payload(residuals: dict[str, dict[str, int]]) -> dict[str, Any]:
 def load_baseline(path: Path | None = None) -> dict[str, dict[str, int]]:
     """Load the frozen typed-residual baseline ({sid: {family: count}})."""
     p = path if path is not None else _repo_root() / GATE_BASELINE_PATH
-    data = json.loads(p.read_text(encoding="utf-8"))
-    residuals = data.get("residuals", {})
-    # Normalize to plain int counts (JSON round-trip yields ints already; defensive).
-    return {
-        sid: {fam: int(cnt) for fam, cnt in families.items()}
-        for sid, families in sorted(residuals.items())
-    }
+    return _load_baseline_residuals(p, baseline_name="FI")
 
 
 def write_baseline(
@@ -1439,12 +1491,7 @@ def _ee_baseline_payload(residuals: dict[str, dict[str, int]]) -> dict[str, Any]
 def load_ee_baseline(path: Path | None = None) -> dict[str, dict[str, int]]:
     """Load the frozen EE typed-residual baseline ({sid: {family: count}})."""
     p = path if path is not None else _repo_root() / GATE_EE_BASELINE_PATH
-    data = json.loads(p.read_text(encoding="utf-8"))
-    residuals = data.get("residuals", {})
-    return {
-        sid: {fam: int(cnt) for fam, cnt in families.items()}
-        for sid, families in sorted(residuals.items())
-    }
+    return _load_baseline_residuals(p, baseline_name="EE")
 
 
 def write_ee_baseline(
@@ -1582,12 +1629,7 @@ def _uk_baseline_payload(residuals: dict[str, dict[str, int]]) -> dict[str, Any]
 def load_uk_baseline(path: Path | None = None) -> dict[str, dict[str, int]]:
     """Load the frozen UK typed-residual baseline ({sid: {family: count}})."""
     p = path if path is not None else _repo_root() / GATE_UK_BASELINE_PATH
-    data = json.loads(p.read_text(encoding="utf-8"))
-    residuals = data.get("residuals", {})
-    return {
-        sid: {fam: int(cnt) for fam, cnt in families.items()}
-        for sid, families in sorted(residuals.items())
-    }
+    return _load_baseline_residuals(p, baseline_name="UK")
 
 
 def write_uk_baseline(

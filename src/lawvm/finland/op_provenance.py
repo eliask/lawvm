@@ -113,6 +113,14 @@ class RecognizerId(Enum):
     """Chapter scope inferred from a unique live section (scope.py jolloin
     renumber path)."""
 
+    CHAPTER_SCOPE_FROM_BASE_UNIQUE_SECTION = "chapter_scope_from_base_unique_section"
+    """Chapter scope proved by a unique immutable-base section identity."""
+
+    CHAPTER_SCOPE_FROM_BASE_UNIQUE_DESCENDANT = (
+        "chapter_scope_from_base_unique_descendant"
+    )
+    """Chapter scope proved by base identity plus one live descendant path."""
+
     # --- Branched witness_rule_id values ---
     JOLLOIN_RENUMBER = "fi.jolloin_renumber"
     """`jolloin` renumber witness (scope.py)."""
@@ -384,6 +392,12 @@ _PROVENANCE_TAG_RECOGNIZERS: dict[str, RecognizerId] = {
     RecognizerId.CHAPTER_SCOPE_FROM_UNIQUE_LIVE_SECTION.value: (
         RecognizerId.CHAPTER_SCOPE_FROM_UNIQUE_LIVE_SECTION
     ),
+    RecognizerId.CHAPTER_SCOPE_FROM_BASE_UNIQUE_SECTION.value: (
+        RecognizerId.CHAPTER_SCOPE_FROM_BASE_UNIQUE_SECTION
+    ),
+    RecognizerId.CHAPTER_SCOPE_FROM_BASE_UNIQUE_DESCENDANT.value: (
+        RecognizerId.CHAPTER_SCOPE_FROM_BASE_UNIQUE_DESCENDANT
+    ),
 }
 
 
@@ -489,6 +503,8 @@ _PAYLOAD_RECOGNIZERS: frozenset[RecognizerId] = frozenset(
 _SCOPE_RECOGNIZERS: frozenset[RecognizerId] = frozenset(
     {
         RecognizerId.CHAPTER_SCOPE_FROM_UNIQUE_LIVE_SECTION,
+        RecognizerId.CHAPTER_SCOPE_FROM_BASE_UNIQUE_SECTION,
+        RecognizerId.CHAPTER_SCOPE_FROM_BASE_UNIQUE_DESCENDANT,
         RecognizerId.JOLLOIN_RENUMBER,
         RecognizerId.REPEAL_VTS_VOIMAANTULO,
     }
@@ -591,6 +607,8 @@ _RECOGNIZER_BAG: dict[RecognizerId, ProvenanceBag] = {
     # scope_provenance_tags (and the core LegalOperation provenance_tags that the
     # scope authority reads as a scope tag).
     RecognizerId.CHAPTER_SCOPE_FROM_UNIQUE_LIVE_SECTION: ProvenanceBag.SCOPE,
+    RecognizerId.CHAPTER_SCOPE_FROM_BASE_UNIQUE_SECTION: ProvenanceBag.SCOPE,
+    RecognizerId.CHAPTER_SCOPE_FROM_BASE_UNIQUE_DESCENDANT: ProvenanceBag.SCOPE,
     RecognizerId.SCOPE_CARRY_FORWARD: ProvenanceBag.SCOPE,
     RecognizerId.SCOPE_FROM_EXPLICIT_CHUNK: ProvenanceBag.SCOPE,
     RecognizerId.SCOPE_FROM_PREAMBLE: ProvenanceBag.SCOPE,
@@ -869,6 +887,8 @@ _SCOPE_TAG_DISPLAY_PRECEDENCE: tuple[RecognizerId, ...] = (
     RecognizerId.SCOPE_GROUPED_CHAPTER,
     RecognizerId.SCOPE_MIXED_GROUP_MERGE,
     RecognizerId.CHAPTER_SCOPE_FROM_UNIQUE_LIVE_SECTION,
+    RecognizerId.CHAPTER_SCOPE_FROM_BASE_UNIQUE_DESCENDANT,
+    RecognizerId.CHAPTER_SCOPE_FROM_BASE_UNIQUE_SECTION,
     RecognizerId.SCOPE_CHAPTER_SEED,
     RecognizerId.SCOPE_IDENTITY_RENUMBER_ABSENT_TARGET_TO_INSERT,
 )

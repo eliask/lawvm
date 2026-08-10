@@ -51,6 +51,15 @@ def _normalised_snapshot_path(path: TreePath) -> tuple[tuple[str, str], ...]:
     )
 
 
+def _is_unlabelled_snapshot_carrier(kind: str, label: str) -> bool:
+    """Return whether one physical path segment is flattened at the timeline waist."""
+
+    return not str(label or "").strip() and (
+        uk_is_transparent_wrapper_kind(str(kind or ""))
+        or str(kind or "").casefold() == "pgroup"
+    )
+
+
 def _snapshot_physical_path_ordinals(
     physical_path: TreePath,
     source_address: LegalAddress,
@@ -84,10 +93,7 @@ def _snapshot_canonical_path_ordinals(
     retained_indices = tuple(
         index
         for index, (kind, label) in enumerate(physical_path)
-        if (
-            str(label or "").strip()
-            or not uk_is_transparent_wrapper_kind(str(kind or ""))
-        )
+        if not _is_unlabelled_snapshot_carrier(kind, label)
     )
     physical_to_canonical = {
         physical_index: canonical_index
@@ -2420,7 +2426,7 @@ class UKReplayStateMixin:
         """Drop only unlabeled transparent carriers from a snapshot address.
 
         ``core.timeline_addresses`` uses the same address waist: an unlabeled
-        ``p1group``/``pblock``/``crossheading`` is structural context, not an
+        ``p1group``/``pgroup``/``pblock``/``crossheading`` is structural context, not an
         address segment.  Replay snapshots still retain the physical payload
         node, but their target must use that canonical waist or the timeline
         probe creates a second key such as ``part/section`` versus
@@ -2431,10 +2437,7 @@ class UKReplayStateMixin:
         return tuple(
             (kind, label)
             for kind, label in path
-            if not (
-                not str(label or "").strip()
-                and uk_is_transparent_wrapper_kind(str(kind or ""))
-            )
+            if not _is_unlabelled_snapshot_carrier(kind, label)
         )
 
     def _emit_top_section_snapshot(self, op: LegalOperation) -> None:
@@ -2600,11 +2603,23 @@ class UKReplayStateMixin:
             )
         elif top_node is not None:
             # Snapshot the current state of the top-level node after op applied.
+            # Preserve an INSERT at this projection waist.  A newly inserted
+            # top-level schedule/body node is absent from the base timeline;
+            # labelling its replay-owned snapshot as REPLACE makes
+            # ``compile_timelines`` reject the exact physical target as a
+            # missing replace target, even though replay proved the insert
+            # landed.  Leaf-bound snapshots already preserve this action
+            # family; the top-level fallback must do the same.
+            snapshot_action = (
+                StructuralAction.INSERT
+                if _action_name(op.action) == "insert"
+                else StructuralAction.REPLACE
+            )
             self.lo_ops_out.append(
                 LegalOperation(
                     op_id=f"uk_snapshot_{top_kind}_{top_label}_{op.op_id}",
                     sequence=op.sequence,
-                    action=StructuralAction.REPLACE,
+                    action=snapshot_action,
                     target=top_addr,
                     payload=top_node,
                     source=op.source,

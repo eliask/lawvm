@@ -8227,7 +8227,10 @@ def test_uk_executor_insert_emits_snapshot() -> None:
     # Should have emitted one snapshot for the inserted section
     assert len(lo) == 1
     snap = lo[0]
-    assert snap.action == StructuralAction.REPLACE  # snapshot of current top-section state
+    # A new physical root remains an INSERT at the timeline waist; relabelling
+    # it as REPLACE would make the absent base target look like a failed update.
+    assert snap.action == StructuralAction.INSERT
+    assert snap.target == LegalAddress(path=(("section", "2"),))
     assert snap.source is not None
     assert snap.source.statute_id == "ukpga/2015/3"
 

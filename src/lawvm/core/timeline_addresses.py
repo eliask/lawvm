@@ -127,21 +127,94 @@ def _iter_nodes_with_address(
     node: IRNode,
     current_path: Tuple[Tuple[str, str], ...] = (),
 ) -> Iterator[Tuple[LegalAddress, IRNode]]:
-    """Recursively yield (address, node) for each addressable node in the tree."""
+    """Recursively yield addressable nodes, preserving flattened duplicates.
+
+    Anonymous structural carriers do not appear in the canonical path.  When
+    two labelled descendants sit below different anonymous carriers they still
+    occupy the same flattened ``(kind, label)`` slot, so an ordinal is required
+    to keep either node from being overwritten in timeline/consistency maps.
+    Unique labels stay ordinal-free for byte compatibility.
+    """
+
+    root_address = LegalAddress(path=current_path)
+
+    def _flatten_labeled_children(
+        node_value: IRNode,
+        *,
+        through_transparent: bool = False,
+    ) -> list[tuple[IRNode, bool]]:
+        """Collect the next labelled descendants across transparent carriers."""
+
+        children: list[tuple[IRNode, bool]] = []
+        for child in node_value.children:
+            if child.label is None:
+                children.extend(
+                    _flatten_labeled_children(
+                        child,
+                        through_transparent=True,
+                    )
+                )
+            else:
+                children.append((child, through_transparent))
+        return children
+
+    def _walk_children(
+        node_value: IRNode,
+        address: LegalAddress,
+    ) -> Iterator[Tuple[LegalAddress, IRNode]]:
+        labelled_children = _flatten_labeled_children(node_value)
+        counts: dict[tuple[str, str], int] = {}
+        transparent_counts: dict[tuple[str, str], int] = {}
+        for child, is_transparent in labelled_children:
+            key = (_kind_str(child.kind), child.label or "")
+            counts[key] = counts.get(key, 0) + 1
+            if is_transparent:
+                transparent_counts[key] = transparent_counts.get(key, 0) + 1
+        seen: dict[tuple[str, str], int] = {}
+        for child, is_transparent in labelled_children:
+            kind = _kind_str(child.kind)
+            label = child.label or ""
+            key = (kind, label)
+            seen[key] = seen.get(key, 0) + 1
+            ordinal = (
+                seen[key]
+                if counts[key] > 1 and transparent_counts.get(key, 0) > 0
+                else None
+            )
+            child_address = LegalAddress(
+                path=address.path + ((kind, label),),
+                ordinals=(
+                    (*address.ordinals, (len(address.path), ordinal))
+                    if ordinal is not None
+                    else address.ordinals
+                ),
+                root=address.root,
+            )
+            yield child_address, child
+            yield from _walk_children(child, child_address)
+
+    def _walk(
+        node_value: IRNode,
+        address: LegalAddress,
+    ) -> Iterator[Tuple[LegalAddress, IRNode]]:
+        if node_value.kind != IRNodeKind.BODY and node_value.label is not None:
+            yield address, node_value
+        yield from _walk_children(node_value, address)
+
     if node.kind == IRNodeKind.BODY:
-        for child in node.children:
-            yield from _iter_nodes_with_address(child, current_path)
+        yield from _walk(node, root_address)
         return
 
-    if node.label is not None:
-        addr_path = current_path + ((_kind_str(node.kind), node.label),)
-        address = LegalAddress(path=addr_path)
-        yield address, node
-        for child in node.children:
-            yield from _iter_nodes_with_address(child, addr_path)
-    else:
-        for child in node.children:
-            yield from _iter_nodes_with_address(child, current_path)
+    node_address = (
+        LegalAddress(
+            path=root_address.path + ((_kind_str(node.kind), node.label),),
+            ordinals=root_address.ordinals,
+            root=root_address.root,
+        )
+        if node.label is not None
+        else root_address
+    )
+    yield from _walk(node, node_address)
 
 
 def _iter_statute_nodes_with_address(statute: IRStatute) -> Iterator[Tuple[LegalAddress, IRNode]]:

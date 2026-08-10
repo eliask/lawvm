@@ -25,13 +25,13 @@
     "replay_bug",
     "unknown"
   ],
-  "total_residuals": 215,
+  "total_residuals": 298,
   "residuals": {
     "asp/2010/3": {
-      "oracle_editorial_pathology": 11
+      "oracle_editorial_pathology": 96
     },
     "nia/2000/4": {
-      "oracle_editorial_pathology": 12
+      "oracle_editorial_pathology": 11
     },
     "ukpga/1971/38": {
       "oracle_editorial_pathology": 49
@@ -47,7 +47,7 @@
     },
     "ukpga/2010/17": {},
     "ukpga/2012/14": {
-      "oracle_editorial_pathology": 65
+      "oracle_editorial_pathology": 64
     },
     "ukpga/2020/1": {}
   }

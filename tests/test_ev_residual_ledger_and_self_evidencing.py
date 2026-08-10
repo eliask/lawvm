@@ -29,6 +29,7 @@ from lawvm.core.diagnostic_self_evidencing import (
 from lawvm.core.observation_registry import FINDING_REGISTRY
 from lawvm.core.stage_residual_monotonicity import (
     RESIDUAL_LEDGER_NONMONOTONE,
+    STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID,
     sweep_stage_residual_ledger,
 )
 from lawvm.core.stage_result import Residual
@@ -92,6 +93,37 @@ def test_ev03_nonblocking_residual_does_not_discharge_a_violation() -> None:
     rows = [{"kind": "typed_residual", "blocking": False}]
     findings = sweep_stage_residual_ledger([_account("s", 1, rows)])
     assert findings and findings[0].direction == "counted_not_recorded"
+
+
+@pytest.mark.parametrize(
+    "account",
+    (
+        {"coverage_row": {"violation": 0}, "residual_rows": []},
+        {"stage": "s", "coverage_row": {}, "residual_rows": []},
+        {
+            "stage": "s",
+            "coverage_row": {"violation": 0},
+            "residual_rows": [{"kind": "typed_residual"}],
+        },
+        {
+            "stage": "s",
+            "coverage_row": {"violation": True},
+            "residual_rows": [],
+        },
+    ),
+)
+def test_ev03_malformed_account_shape_is_not_treated_as_clean(account: dict) -> None:
+    with pytest.raises(TypeError, match=STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID):
+        sweep_stage_residual_ledger([account])
+
+
+def test_ev03_production_guard_rejects_malformed_account_shape() -> None:
+    from lawvm.tools.certificate_bundle import _require_monotone_stage_residual_ledger
+
+    with pytest.raises(TypeError, match=STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID):
+        _require_monotone_stage_residual_ledger(
+            [{"stage": "s", "coverage_row": {"violation": 0}, "residual_rows": [{}]}]
+        )
 
 
 def test_ev03_seam_b_aggregator_construction_is_monotone() -> None:

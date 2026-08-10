@@ -629,7 +629,7 @@ def _resolver_binding_leaf_hash(
     detail = _validate_string_mapping(
         binding.detail,
         "ResolverBinding.detail",
-        exact_type=dict,
+        exact_type=FrozenDict,
     )
     if binding.binding_status == "resolved" and binding.target_path is None:
         raise ValueError("resolved ResolverBinding requires a target_path")
@@ -1866,13 +1866,14 @@ def capture_resolver_binding_account_record(
             )
             for index, value in enumerate(values)
         )
-    if type(binding.detail) is not dict:
-        raise TypeError("ResolverBinding.detail must be exactly dict")
+    if type(binding.detail) not in (dict, FrozenDict):
+        raise TypeError(
+            "ResolverBinding.detail must be exactly dict or FrozenDict"
+        )
     if len(binding.detail) > _MAX_RESOLVER_DETAIL_ITEMS:
         raise ValueError("ResolverBinding.detail exceeds its item bound")
-    detail_items = cast(
-        "tuple[tuple[str, str], ...]",
-        tuple(islice(binding.detail.items(), _MAX_RESOLVER_DETAIL_ITEMS + 1)),
+    detail_items = tuple(
+        islice(binding.detail.items(), _MAX_RESOLVER_DETAIL_ITEMS + 1)
     )
     if len(detail_items) > _MAX_RESOLVER_DETAIL_ITEMS:
         raise ValueError("ResolverBinding.detail grew beyond its item bound during capture")

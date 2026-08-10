@@ -142,8 +142,11 @@ def test_totality_predicate_runtime_error_surfaces_as_typed_residual() -> None:
     not erase it."""
     from lawvm.finland.johtolause.totality import TOTALITY_ALWAYS
 
+    # ``parse_clause`` carries its already-owned typed ops into the totality
+    # seam; patch that production path rather than the standalone compatibility
+    # wrapper, which intentionally reparses only when called without ops.
     with patch(
-        "lawvm.finland.johtolause.totality.predicate",
+        "lawvm.finland.johtolause.totality._predicate_with_parsed_ops",
         side_effect=RuntimeError("synthetic totality failure"),
     ):
         result = parse_clause("muutetaan 5 §", totality_policy=TOTALITY_ALWAYS)
@@ -162,7 +165,7 @@ def test_totality_predicate_programming_bug_propagates() -> None:
     from lawvm.finland.johtolause.totality import TOTALITY_ALWAYS
 
     with patch(
-        "lawvm.finland.johtolause.totality.predicate",
+        "lawvm.finland.johtolause.totality._predicate_with_parsed_ops",
         side_effect=TypeError("synthetic programming bug"),
     ):
         with pytest.raises(TypeError):

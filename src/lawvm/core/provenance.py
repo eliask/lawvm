@@ -24,6 +24,10 @@ class ExpiryOverride:
     section_labels: FrozenSet[str] = field(default_factory=frozenset)
 
     def __post_init__(self) -> None:
+        if isinstance(self.section_labels, str):
+            raise TypeError(
+                "ExpiryOverride.section_labels must be an iterable of strings, not a string"
+            )
         labels = frozenset(self.section_labels)
         if not all(isinstance(label, str) for label in labels):
             raise ValueError("ExpiryOverride.section_labels must contain strings")

@@ -21,6 +21,9 @@ from lawvm.core.mutation_boundary import (
 from lawvm.core.parse_witness import ParseWitness
 
 
+MUTATION_EVENT_RULE_ID_SHAPE_RULE_ID = "mutation_events.rule_id"
+
+
 @dataclass(frozen=True)
 class DeclaredMutationAllowance:
     kind: str
@@ -114,7 +117,12 @@ def validate_declared_mutation_allowance(allowance: DeclaredMutationAllowance) -
     issues: list[str] = []
     if not allowance.kind:
         issues.append("declared mutation allowance requires a non-empty kind")
-    if allowance.paths and not str(allowance.rule_id or "").strip():
+    if not isinstance(allowance.rule_id, str):
+        issues.append(
+            "declared mutation allowance rule_id must be a string; "
+            f"rule_id={MUTATION_EVENT_RULE_ID_SHAPE_RULE_ID}"
+        )
+    elif allowance.paths and not allowance.rule_id.strip():
         issues.append("declared mutation allowance with paths requires a rule_id")
     for path in allowance.paths:
         issues.extend(validate_tree_path(path, field_name="declared mutation allowance path"))
@@ -217,7 +225,7 @@ def mutation_event_allowance_rule_ids_by_kind(
     for allowance in event.declared_allowances:
         if allowance.kind not in wanted:
             continue
-        rule_id = str(allowance.rule_id or "").strip()
+        rule_id = _allowance_rule_id(allowance)
         if not rule_id or rule_id in seen:
             continue
         seen.add(rule_id)
@@ -234,13 +242,24 @@ def mutation_event_matching_allowance_rule_ids(
     matched: list[str] = []
     seen: set[str] = set()
     for allowance in event.declared_allowances:
-        rule_id = str(allowance.rule_id or "").strip()
+        rule_id = _allowance_rule_id(allowance)
         if not rule_id or rule_id in seen:
             continue
         if any(path_has_prefix(path, (allowed_path,)) for allowed_path in allowance.paths if allowed_path):
             seen.add(rule_id)
             matched.append(rule_id)
     return tuple(matched)
+
+
+def _allowance_rule_id(allowance: DeclaredMutationAllowance) -> str:
+    """Return one allowance rule id without coercing malformed evidence."""
+
+    if not isinstance(allowance.rule_id, str):
+        raise ValueError(
+            "declared mutation allowance rule_id must be a string; "
+            f"rule_id={MUTATION_EVENT_RULE_ID_SHAPE_RULE_ID}"
+        )
+    return allowance.rule_id.strip()
 
 
 def build_mutation_event_path_set_report(

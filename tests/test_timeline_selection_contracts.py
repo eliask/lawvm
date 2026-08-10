@@ -71,6 +71,24 @@ def test_version_selection_coverage_normalizes_required_dimensions() -> None:
     assert cert.required_dimensions == ("territory",)
 
 
+def test_version_selection_coverage_rejects_scalar_string_dimensions() -> None:
+    with pytest.raises(TypeError, match="required_dimensions must be an iterable of strings, not a string"):
+        VersionSelectionCoverage(
+            address=_address(),
+            as_of="2024-06-01",
+            query_type="governing",
+            required_dimensions=cast(Any, "territory"),
+        )
+
+
+def test_version_selection_result_rejects_scalar_string_dimensions() -> None:
+    with pytest.raises(TypeError, match="required_dimensions must be an iterable of strings, not a string"):
+        VersionSelectionResult(
+            selection_status="ambiguous_missing_scope",
+            required_dimensions=cast(Any, "territory"),
+        )
+
+
 def test_version_selection_coverage_rejects_invalid_rail() -> None:
     with pytest.raises(ValueError, match="selected_rail"):
         VersionSelectionCoverage(
@@ -367,6 +385,21 @@ def test_same_wave_migration_binding_has_its_own_nonblocking_finding() -> None:
 
     assert issue.blocking is False
     assert finding.kind == "TIME.SAME_WAVE_MIGRATION_DESTINATION_BOUND"
+    assert finding.role == "observation"
+    assert finding.blocking is False
+
+
+def test_active_ancestor_target_binding_has_its_own_nonblocking_finding() -> None:
+    issue = TimelineIssue(
+        kind="target_bound_from_active_ancestor",
+        message="Bound through an anonymous presentation carrier.",
+    )
+
+    finding = timeline_issue_to_finding(issue)
+
+    assert issue.rule_id == "timeline.target_bound_from_active_ancestor"
+    assert issue.blocking is False
+    assert finding.kind == "TIME.TARGET_BOUND_FROM_ACTIVE_ANCESTOR"
     assert finding.role == "observation"
     assert finding.blocking is False
 

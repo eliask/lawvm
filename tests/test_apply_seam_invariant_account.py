@@ -230,7 +230,7 @@ def test_failed_materializer_claim_cannot_land_a_changed_candidate() -> None:
     assert account.receipt_totality_status == "proved"
 
 
-def test_recovery_skip_is_mechanically_state_preserving() -> None:
+def test_recovery_skip_accounts_changed_failed_state() -> None:
     before = _body()
     op = _op()
 
@@ -254,7 +254,9 @@ def test_recovery_skip_is_mechanically_state_preserving() -> None:
         before,
         op,
         provenance=None,
-        profile=ApplyProfile(jurisdiction="syn", materializer=_failed_with_changed_state),
+        profile=ApplyProfile(
+            jurisdiction="syn", materializer=_failed_with_changed_state
+        ),
     )
 
     assert not applied.applied
@@ -265,13 +267,11 @@ def test_recovery_skip_is_mechanically_state_preserving() -> None:
         and getattr(finding, "blocking", False)
         for finding in applied.findings[1:]
     )
-    assert applied.invariant_account.recovery_disposition == "skipped"
-    assert applied.invariant_account.recovery_reason_code == "SYNTHETIC.FAILURE"
-    assert applied.invariant_account.materializer_claim_status == "contradicted"
-    assert applied.invariant_account.failed_candidate_write
-    assert "failed_materializer_mutation" in (
-        applied.invariant_account.invariant_rejection_codes
-    )
+    account = applied.invariant_account
+    assert account.recovery_disposition == "skipped"
+    assert account.recovery_reason_code == "SYNTHETIC.FAILURE"
+    assert account.failed_candidate_write
+    assert "failed_materializer_mutation" in account.invariant_rejection_codes
 
 
 def test_block_gate_rejects_candidate_and_preserves_its_typed_proof() -> None:
@@ -490,4 +490,6 @@ def test_recovery_decision_shape_and_second_failure_fail_loud() -> None:
                 ),
             ),
         )
+    assert raised.value.action == "rewrite"
     assert raised.value.failure.reason_code == "FAIL.rewritten"
+    assert "second failure" in raised.value.detail

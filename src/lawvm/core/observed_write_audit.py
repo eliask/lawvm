@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.mutation_boundary import (
     TreePath,
     TreePaths,
@@ -38,19 +38,75 @@ class ObservedWriteAudit:
     matched_rule_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        _validate_paths(self.observed_changed_paths, field_name="observed changed path")
-        _validate_paths(self.receipt_declared_paths, field_name="receipt declared path")
-        _validate_paths(self.undeclared_paths, field_name="undeclared path")
-        _validate_paths(self.unobserved_declared_paths, field_name="unobserved declared path")
-        if self.audit_status not in {"clean", "qualified", "violation"}:
+        if type(self.op_id) is not str:
+            raise TypeError("ObservedWriteAudit.op_id must be exactly str")
+        path_fields = (
+            ("observed_changed_paths", self.observed_changed_paths),
+            ("receipt_declared_paths", self.receipt_declared_paths),
+            ("undeclared_paths", self.undeclared_paths),
+            ("unobserved_declared_paths", self.unobserved_declared_paths),
+        )
+        for field_name, paths in path_fields:
+            if type(paths) is not tuple:
+                raise TypeError(
+                    f"ObservedWriteAudit.{field_name} must be exactly tuple"
+                )
+            _validate_paths(paths, field_name=field_name)
+        if type(self.audit_status) is not str or self.audit_status not in {
+            "clean",
+            "qualified",
+            "violation",
+        }:
             raise ValueError("ObservedWriteAudit.audit_status must be clean, qualified, or violation")
-        if self.audit_status == "qualified" and not self.matched_rule_ids:
-            raise ValueError("ObservedWriteAudit.qualified requires matched_rule_ids")
+        if type(self.matched_rule_ids) is not tuple or any(
+            type(rule_id) is not str for rule_id in self.matched_rule_ids
+        ):
+            raise TypeError(
+                "ObservedWriteAudit.matched_rule_ids must be a tuple of strings"
+            )
+
+        observed = dedupe_tree_paths(self.observed_changed_paths)
+        declared = dedupe_tree_paths(self.receipt_declared_paths)
+        has_unexplained_paths = bool(
+            self.undeclared_paths or self.unobserved_declared_paths
+        )
+        if self.audit_status == "clean":
+            if observed != declared:
+                raise ValueError(
+                    "ObservedWriteAudit.clean requires observed and declared "
+                    "paths to match"
+                )
+            if has_unexplained_paths:
+                raise ValueError(
+                    "ObservedWriteAudit.clean cannot carry undeclared or "
+                    "unobserved paths"
+                )
+            if self.matched_rule_ids:
+                raise ValueError(
+                    "ObservedWriteAudit.clean cannot carry matched_rule_ids"
+                )
+        elif self.audit_status == "qualified":
+            if not self.matched_rule_ids:
+                raise ValueError("ObservedWriteAudit.qualified requires matched_rule_ids")
+            if has_unexplained_paths:
+                raise ValueError(
+                    "ObservedWriteAudit.qualified cannot carry undeclared or "
+                    "unobserved paths"
+                )
+        else:
+            if not has_unexplained_paths and observed == declared:
+                raise ValueError(
+                    "ObservedWriteAudit.violation requires a path divergence"
+                )
+            if self.matched_rule_ids:
+                raise ValueError(
+                    "ObservedWriteAudit.violation cannot carry matched_rule_ids"
+                )
 
 
 def build_observed_write_audit(
-    before: IRNode,
-    after: IRNode,
+    before: IRNode | IRStatute,
+    after: IRNode | IRStatute,
     receipt: WriteReceipt,
     *,
     observed_paths: TreePaths | None = None,
@@ -62,7 +118,9 @@ def build_observed_write_audit(
     before/after pair while preserving the same audit checks.
     ``strip_root_prefix`` projects an independently computed raw diff into a
     subject-bound coordinate surface. A caller may supply one or the other,
-    never both.
+    never both. Both one-root ``IRNode`` states and full ``IRStatute`` forests
+    are accepted; the latter retain their ``lawvm_root`` compartment prefix so
+    body and supplement labels cannot collide.
     """
 
     if type(strip_root_prefix) is not tuple:
@@ -77,35 +135,64 @@ def build_observed_write_audit(
         raise ValueError(
             "observed_paths and a non-empty strip_root_prefix are mutually exclusive"
         )
-    raw_observed = (
-        observed_paths
-        if observed_paths is not None
-        else diff_ir_paths_identity_pruned(before, after)
-    )
-    projection = project_tree_paths_through_prefix(
-        raw_observed,
-        strip_root_prefix,
-        before=before,
-        after=after,
-    )
+    if type(before) is not type(after) or type(before) not in {IRNode, IRStatute}:
+        raise TypeError(
+            "before and after must be matching IRNode or IRStatute instances"
+        )
+    if observed_paths is not None:
+        raw_observed = observed_paths
+    elif type(before) is IRNode and type(after) is IRNode:
+        raw_observed = diff_ir_paths_identity_pruned(before, after)
+    elif type(before) is IRStatute and type(after) is IRStatute:
+        # Import lazily: ``statute_tree_paths`` uses ``tree_ops`` for path
+        # resolution, and ``tree_ops`` imports this audit carrier for its
+        # receipt-returning primitives.  Keeping this dependency at the
+        # full-statute call site preserves the module's acyclic import waist.
+        from lawvm.core.statute_tree_paths import diff_ir_statute_paths_identity_pruned
+
+        raw_observed = diff_ir_statute_paths_identity_pruned(before, after)
+    else:
+        raise TypeError(
+            "before and after must be matching IRNode or IRStatute instances"
+        )
+
+    if isinstance(before, IRNode) and isinstance(after, IRNode):
+        projection = project_tree_paths_through_prefix(
+            raw_observed,
+            strip_root_prefix,
+            before=before,
+            after=after,
+        )
+        projected_paths = projection.projected_paths
+        unprojectable_paths = projection.unprojectable_paths
+    else:
+        # The exact-type check above has already established that this is the
+        # matching IRStatute arm.  Forest paths are already rooted and cannot
+        # be projected through an IRNode wrapper prefix.
+        if strip_root_prefix:
+            raise ValueError(
+                "strip_root_prefix is supported only for IRNode audit states"
+            )
+        projected_paths = raw_observed
+        unprojectable_paths = ()
     observed = (
-        *projection.projected_paths,
-        *projection.unprojectable_paths,
+        *projected_paths,
+        *unprojectable_paths,
     )
     declared = receipt.declared_footprint
     undeclared = dedupe_tree_paths(
         (
             *_unrelated_observed_paths(observed, declared),
-            *projection.unprojectable_paths,
+            *unprojectable_paths,
         )
     )
     unobserved_declared = _unrelated_declared_paths(declared, observed)
     exact_clean = dedupe_tree_paths(observed) == dedupe_tree_paths(declared)
-    if exact_clean and not projection.unprojectable_paths:
+    if exact_clean and not unprojectable_paths:
         audit_status: ObservedWriteAuditStatus = "clean"
         matched_rule_ids: tuple[str, ...] = ()
     elif (
-        not projection.unprojectable_paths
+        not unprojectable_paths
         and not undeclared
         and not unobserved_declared
         and receipt.named_rule_ids

@@ -17,7 +17,7 @@ from lawvm.core.ir import IRNode
 from lawvm.core.ir import LegalAddress
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.ir_helpers import irnode_to_text
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import Path, default_label_sort_key, normalized_label_key
 
@@ -4122,7 +4122,16 @@ def _apply_materialization(
         ]
         if len(root_matches) == 1:
             existing_path = root_matches[0]
-            if _scope_confidence is not None and _scope_confidence.source is ScopeResolutionSource.CARRY_FORWARD:
+            source_body_heading_reparent = (
+                _target_special in {"otsikko", FacetKind.HEADING.value}
+                and isinstance(op, ResolvedOp)
+                and op.op.witness_rule_id == "fi_body_chapter_scope_from_source_body"
+            )
+            if (
+                _scope_confidence is not None
+                and _scope_confidence.source is ScopeResolutionSource.CARRY_FORWARD
+                and not source_body_heading_reparent
+            ):
                 logger.debug(
                     "  %s → rejected section materialization via root move for carry-forward chapter scope",
                     ctx_label,

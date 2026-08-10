@@ -17,6 +17,7 @@ from lawvm.core.mutation_accounting import (
 from lawvm.core.mutation_boundary import path_has_prefix
 from lawvm.core.mutation_events import (
     DeclaredMutationAllowance,
+    MUTATION_EVENT_RULE_ID_SHAPE_RULE_ID,
     MutationEvent,
     MutationEventCoordinate,
     MutationEventPathSetReport,
@@ -85,6 +86,40 @@ def test_mutation_accounting_result_validates_direct_construction() -> None:
             op_id="op",
             helper="helper",
             touched_count=cast(Any, -1),
+        )
+
+
+@pytest.mark.parametrize(
+    ("value", "error_type", "message"),
+    (
+        (
+            "rule",
+            TypeError,
+            r"mutation_accounting\.rule_sequence",
+        ),
+        (
+            (17,),
+            TypeError,
+            r"matched_allowance_rule_ids\[0\].*mutation_accounting\.rule_sequence",
+        ),
+        (
+            ("",),
+            ValueError,
+            r"matched_allowance_rule_ids\[0\].*mutation_accounting\.rule_sequence",
+        ),
+    ),
+)
+def test_mutation_accounting_rejects_untyped_or_blank_rule_ids(
+    value: object,
+    error_type: type[Exception],
+    message: str,
+) -> None:
+    with pytest.raises(error_type, match=message):
+        MutationAccountingResult(
+            code="REPLAY_APPLY_BOUNDARY_TOUCH_ALLOWED",
+            op_id="op",
+            helper="helper",
+            matched_allowance_rule_ids=cast(Any, value),
         )
 
 
@@ -223,6 +258,39 @@ def test_validate_declared_mutation_allowance_requires_kind_and_rule_for_paths()
     assert validate_declared_mutation_allowance(allowance) == (
         "declared mutation allowance requires a non-empty kind",
         "declared mutation allowance with paths requires a rule_id",
+    )
+
+
+def test_declared_allowance_rejects_nonstring_rule_id_without_coercion() -> None:
+    allowance = DeclaredMutationAllowance(
+        kind="recovery",
+        paths=((('section', '1'),),),
+        rule_id=cast(Any, 17),
+    )
+
+    issues = validate_declared_mutation_allowance(allowance)
+
+    assert issues == (
+        "declared mutation allowance rule_id must be a string; "
+        f"rule_id={MUTATION_EVENT_RULE_ID_SHAPE_RULE_ID}",
+    )
+    event = allowance_event(allowance)
+    with pytest.raises(ValueError, match=MUTATION_EVENT_RULE_ID_SHAPE_RULE_ID):
+        build_mutation_event_path_set_report(event, ())
+    with pytest.raises(ValueError, match=MUTATION_EVENT_RULE_ID_SHAPE_RULE_ID):
+        mutation_event_allowance_rule_ids_by_kind(event, "recovery")
+
+
+def allowance_event(allowance: DeclaredMutationAllowance) -> MutationEvent:
+    """Build the smallest event needed to exercise allowance rule extraction."""
+
+    return MutationEvent(
+        op_id="op",
+        source_statute="src",
+        action="replace",
+        helper="helper",
+        outcome="applied",
+        declared_allowances=(allowance,),
     )
 
 

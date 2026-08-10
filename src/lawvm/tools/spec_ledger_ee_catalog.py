@@ -254,6 +254,7 @@ _EE_RULE_SPECS: Dict[str, str] = {
 
     # --- §1.7 same-moment cross-act conflict (pre-pass in ordering.py) ---------------
     "ee_same_moment_cross_act_incompatible_payload_ambiguous": "Two affecting acts that change the same target at the same effective date with incompatible whole-target payloads are surfaced as a §1.7 ambiguity (sequence-order pick unproven) until a precedence claim proves which act prevails; apply order is unchanged, the finding makes the silent pick strict-rejectable.",
+    "ee_same_moment_cross_act_incompatible_payload_withheld": "When the same-moment cross-act conflict cannot be admitted as an executable payload, EE withholds the incompatible operation with a typed conservation finding instead of selecting one act by iteration order.",
 
     # --- Temporal / commencement provenance -------------------------------------------
     "ee_old_format_commencement_whole_act_default": "An unstamped old-format op inherits the whole-act commencement default only when that default is the active reference slice (living spec §77).",

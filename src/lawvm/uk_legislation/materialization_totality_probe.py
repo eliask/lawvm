@@ -110,6 +110,7 @@ def probe_uk_materialization_totality(
     pit_date = str(
         (replayed.metadata or {}).get("materialize_as_of")
         or (replayed.metadata or {}).get("as_of")
+        or (replayed.metadata or {}).get("pit_date")
         or ""
     )
     try:

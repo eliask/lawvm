@@ -20,6 +20,7 @@ from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_key_mapping,
     require_string_sequence,
+    require_string_tuple,
 )
 from lawvm.core.quirks_disposition import (
     QuirksDisposition,
@@ -36,6 +37,7 @@ _FRONTEND_PHASE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
 FRONTEND_DIAGNOSTIC_DETAIL_RULE_ID = "frontend_phase_surface.diagnostic_detail_mapping"
 FRONTEND_PHASE_ROW_DETAIL_RULE_ID = "frontend_phase_surface.phase_row_detail_mapping"
 FRONTEND_SURFACE_DETAIL_RULE_ID = "frontend_phase_surface.surface_detail_mapping"
+FRONTEND_PHASE_STRING_SEQUENCE_RULE_ID = "frontend_phase_surface.string_sequence"
 
 
 @dataclass(frozen=True, slots=True)
@@ -762,11 +764,11 @@ def _required_string(field_name: str, value: Any) -> str:
 
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
-    if isinstance(values, str) or not isinstance(values, tuple):
-        raise TypeError(f"{field_name} must be a tuple of strings")
-    if not all(isinstance(value, str) for value in values):
-        raise TypeError(f"{field_name} must contain strings")
-    return values
+    return require_string_tuple(
+        values,
+        subject=field_name,
+        rule_id=FRONTEND_PHASE_STRING_SEQUENCE_RULE_ID,
+    )
 
 
 def _plain_jsonable(value: Any) -> Any:

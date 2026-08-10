@@ -33,6 +33,7 @@ from lawvm.finland.op_provenance import (
     has_recognizer,
     provenance_from_witness_and_tags,
 )
+from lawvm.finland.scoped_section_resolver import section_paths_for_label
 from lawvm.finland.ops import (
     ScopeConfidence,
     ScopeResolutionConfidence,
@@ -466,6 +467,27 @@ def retarget_heading_insert_body_chapter_from_close_live_sibling(
         muutos_tree=muutos_tree,
         inventory=inventory,
     )
+
+    # A heading-only insertion may arrive under the amendment body's wrapper
+    # chapter even though the addressed section already has one unique live
+    # home.  Prefer that typed live identity over the nearby-sibling heuristic
+    # below: the wrapper is editorial context, while the existing section path
+    # is the executable target witness.  Requiring exactly one indexed path
+    # keeps duplicate labels unresolved rather than choosing by traversal order.
+    live_paths = section_paths_for_label(master.provision_index, section_norm)
+    if len(live_paths) == 1:
+        live_chapter = next(
+            (label for kind, label in live_paths[0] if kind == "chapter"),
+            None,
+        )
+        if live_chapter:
+            return live_chapter
+    elif len(live_paths) > 1:
+        # A duplicate live label is an ambiguity, not a reason to let nearby
+        # sibling text pick one of the incarnations.  Preserve the caller's
+        # current scope so the typed ambiguity/failure lane can own it.
+        return body_chapter
+
     scoped_units = _body_scope_section_units(
         observed_units,
         body_chapter=body_chapter,
@@ -891,6 +913,180 @@ def _unique_base_section_chapter(
     if len(chapters) != 1:
         return None
     return next(iter(chapters))
+
+
+def _section_chapter_candidates_in_base_ir(
+    base_ir: IRNode,
+    section_label: str,
+    *,
+    part_label: str | None = None,
+) -> tuple[str, ...]:
+    """Collect original chapters for one section label from immutable FI IR."""
+
+    wanted_section = _norm_num_token(section_label)
+    wanted_part = _norm_num_token(part_label) if part_label else None
+    chapters: list[str] = []
+
+    def walk(
+        node: IRNode,
+        current_part: str | None,
+        current_chapter: str | None,
+    ) -> None:
+        next_part = current_part
+        next_chapter = current_chapter
+        if node.kind is IRNodeKind.PART:
+            next_part = _norm_num_token(node.label or "") or None
+        elif node.kind is IRNodeKind.CHAPTER:
+            next_chapter = _norm_num_token(node.label or "") or None
+        elif (
+            node.kind is IRNodeKind.SECTION
+            and _norm_num_token(node.label or "") == wanted_section
+            and (wanted_part is None or next_part == wanted_part)
+            and next_chapter is not None
+        ):
+            chapters.append(next_chapter)
+        for child in node.children:
+            walk(child, next_part, next_chapter)
+
+    walk(base_ir, None, None)
+    return tuple(chapters)
+
+
+def _unique_substantive_section_chapter(
+    master: "ReplayState",
+    section_label: str,
+    *,
+    part_label: str | None = None,
+) -> str | None:
+    """Return the unique live chapter carrying a non-placeholder section.
+
+    A same-label live set can contain an editorial repeal tombstone and one
+    substantive rebirth.  The placeholder bit is a typed apply-state fact, so
+    using it here is a target-resolution proof rather than a text or traversal
+    heuristic.  If two substantive occurrences remain, the result is
+    deliberately unresolved.
+    """
+
+    wanted = _norm_num_token(section_label)
+    chapters: set[str] = set()
+    for chapter in _iter_part_scoped_chapters(master, part_label=part_label):
+        chapter_label = _norm_num_token(chapter.label or "")
+        if not chapter_label:
+            continue
+        for child in chapter.children:
+            if (
+                child.kind is IRNodeKind.SECTION
+                and _norm_num_token(child.label or "") == wanted
+                and child.attrs.get("lawvm_repeal_placeholder") != "1"
+            ):
+                chapters.add(chapter_label)
+                break
+    if len(chapters) != 1:
+        return None
+    return next(iter(chapters))
+
+
+def _ir_child_matches_target_segment(node: IRNode, kind: str, label: str) -> bool:
+    """Match one typed descendant address segment against an IR node.
+
+    Finnish XML uses ``paragraph`` nodes for numbered ``kohta`` items.  The
+    replay address deliberately exposes the legal level as ``item``; this
+    adapter is therefore a structural representation mapping, not a textual
+    or Swedish lookup.  The mapping stays local to the FI structural resolver
+    and does not alter the canonical address carried by the operation.
+    """
+
+    expected_kinds: frozenset[IRNodeKind]
+    if kind == "subsection":
+        expected_kinds = frozenset({IRNodeKind.SUBSECTION})
+    elif kind == "item":
+        expected_kinds = frozenset({IRNodeKind.PARAGRAPH, IRNodeKind.ITEM})
+    elif kind == "subitem":
+        expected_kinds = frozenset({IRNodeKind.SUBPARAGRAPH, IRNodeKind.ITEM})
+    elif kind == "paragraph":
+        expected_kinds = frozenset({IRNodeKind.PARAGRAPH})
+    else:
+        return False
+    return (
+        node.kind in expected_kinds
+        and node.label is not None
+        and _norm_num_token(node.label) == _norm_num_token(label)
+    )
+
+
+def _descendant_path_exists(node: IRNode, relative_path: tuple[tuple[str, str], ...]) -> bool:
+    """Prove a descendant address through typed IR children.
+
+    Number/heading/content wrappers are transparent for this proof, but a
+    different structural level is never skipped.  This keeps a subsection's
+    item from being mistaken for a direct section item merely because both
+    labels are present somewhere below the same section.
+    """
+
+    if not relative_path:
+        return True
+
+    kind, label = relative_path[0]
+    for child in node.children:
+        if _ir_child_matches_target_segment(child, kind, label):
+            if _descendant_path_exists(child, relative_path[1:]):
+                return True
+            continue
+        if child.kind in {
+            IRNodeKind.NUM,
+            IRNodeKind.HEADING,
+            IRNodeKind.INTRO,
+            IRNodeKind.CONTENT,
+            IRNodeKind.BLOCK,
+            IRNodeKind.HCONTAINER,
+        } and _descendant_path_exists(child, relative_path):
+            return True
+    return False
+
+
+def _unique_live_chapter_for_base_descendant(
+    master: "ReplayState",
+    section_label: str,
+    relative_path: tuple[tuple[str, str], ...],
+    *,
+    base_chapter: str,
+    part_label: str | None = None,
+) -> str | None:
+    """Return a chapter only when one live section exposes the typed target.
+
+    A unique base section identifies the historical provision, but it does not
+    by itself authorize choosing one of several mutable same-label rebirths.
+    The live descendant is a second proof: exactly one live occurrence must
+    expose the requested subsection/item path, and that occurrence must remain
+    in the base-proven chapter.  Any other cardinality is unresolved.
+    """
+
+    wanted_section = _norm_num_token(section_label)
+    wanted_chapter = _norm_num_token(base_chapter)
+    wanted_part = _norm_num_token(part_label) if part_label else None
+    matches: set[str] = set()
+
+    def walk(node: IRNode, current_part: str | None) -> None:
+        next_part = current_part
+        if node.kind is IRNodeKind.PART:
+            next_part = _norm_num_token(node.label or "") or None
+        if node.kind is IRNodeKind.CHAPTER and node.label:
+            chapter = _norm_num_token(node.label)
+            if wanted_part is None or next_part == wanted_part:
+                for child in node.children:
+                    if (
+                        child.kind is IRNodeKind.SECTION
+                        and child.label
+                        and _norm_num_token(child.label) == wanted_section
+                        and _descendant_path_exists(child, relative_path)
+                    ):
+                        matches.add(chapter)
+                        break
+        for child in node.children:
+            walk(child, next_part)
+
+    walk(master.ir, None)
+    return wanted_chapter if matches == {wanted_chapter} else None
 
 
 # Dash-like separators seen in comitative ranges: hyphen-minus, en/em dash,
@@ -2115,6 +2311,8 @@ def assign_chapter_scope_from_johtolause(
     los: List[_LegalOperation],
     johto: str,
     master: "ReplayState",
+    *,
+    base_ir: IRNode | None = None,
 ) -> List[_LegalOperation]:
     duplicate_labels = _duplicate_section_labels(master)
     chapter_section_index = _chapter_section_index(master)
@@ -2132,6 +2330,19 @@ def assign_chapter_scope_from_johtolause(
         section_label = str(pd["section"])
         section_norm = _norm_num_token(section_label)
         part_label = str(pd["part"]) if pd.get("part") else None
+        section_index = next(
+            (
+                index
+                for index, (kind, _label) in enumerate(lo.target.path)
+                if kind == "section"
+            ),
+            -1,
+        )
+        relative_target_path = (
+            tuple(lo.target.path[section_index + 1 :])
+            if section_index >= 0
+            else ()
+        )
         special = lo.target.special
         facet = special.value if special is not None else None
         if (
@@ -2272,6 +2483,40 @@ def assign_chapter_scope_from_johtolause(
                 continue
 
         if lo.action is StructuralAction.INSERT:
+            if base_ir is not None:
+                # The immutable base is the identity witness for an unscoped
+                # section even when the mutable tree currently contains a
+                # different live-unique rebirth.  Do not let that rebirth win
+                # merely because it is easier to find by traversal.
+                base_chapters = _section_chapter_candidates_in_base_ir(
+                    base_ir,
+                    section_label,
+                    part_label=part_label,
+                )
+                base_chapter = (
+                    next(iter(base_chapters)) if len(base_chapters) == 1 else None
+                )
+                if base_chapter is not None and _master_has_section_in_chapter(
+                    master,
+                    section_label,
+                    base_chapter,
+                    part_label=part_label,
+                    chapter_section_index=chapter_section_index,
+                ):
+                    lo_new = _lo_with_path_update(lo, chapter=base_chapter)
+                    result[i] = lo_with_added_scope_tag(
+                        lo_new,
+                        "chapter_scope_from_base_unique_section",
+                    )
+                    last_section_norm = section_norm
+                    last_section_chapter = base_chapter
+                if base_chapters:
+                    # A proven-but-gone or ambiguous base occurrence remains
+                    # unresolved.  Never fall through to a mutable live
+                    # fallback.  When the base has no occurrence at all this
+                    # is a genuinely new section, so the existing typed live
+                    # collision/source-body rules may still resolve it.
+                    continue
             exact_chapter = _unique_section_chapter(
                 master,
                 section_label,
@@ -2292,12 +2537,96 @@ def assign_chapter_scope_from_johtolause(
             )
             if base_chapter is not None:
                 lo_new = _lo_with_path_update(lo, chapter=base_chapter)
-                result[i] = lo_with_added_scope_tag(lo_new, "chapter_scope_carry_forward")
+                result[i] = lo_with_added_scope_tag(
+                    lo_new,
+                    "chapter_scope_from_base_unique_section"
+                    if base_ir is not None
+                    else "chapter_scope_carry_forward",
+                )
                 last_section_norm = section_norm
                 last_section_chapter = base_chapter
                 continue
 
         if lo.action is not StructuralAction.INSERT:
+            if base_ir is not None:
+                base_chapters = _section_chapter_candidates_in_base_ir(
+                    base_ir,
+                    section_label,
+                    part_label=part_label,
+                )
+                base_chapter = (
+                    next(iter(base_chapters)) if len(base_chapters) == 1 else None
+                )
+                if base_chapter is not None and relative_target_path:
+                    descendant_chapter = _unique_live_chapter_for_base_descendant(
+                        master,
+                        section_label,
+                        relative_target_path,
+                        base_chapter=base_chapter,
+                        part_label=part_label,
+                    )
+                    if descendant_chapter is not None:
+                        lo_new = _lo_with_path_update(lo, chapter=descendant_chapter)
+                        result[i] = lo_with_scope_confidence(
+                            lo_with_added_scope_tag(
+                                lo_new,
+                                "chapter_scope_from_base_unique_descendant",
+                            ),
+                            ScopeConfidence(
+                                tag="chapter_scope_from_base_unique_descendant",
+                                source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+                                confidence=ScopeResolutionConfidence.INFERRED,
+                                resolved_chapter=descendant_chapter,
+                            ),
+                        )
+                        last_section_norm = section_norm
+                        last_section_chapter = descendant_chapter
+                        continue
+                # An immutable base identity is authoritative only when its
+                # unique chapter still carries the named live section.  A
+                # proven base chapter that disappeared/reborn, or an
+                # ambiguous base, is a blocking scope frontier: do not fall
+                # through to a live-unique traversal choice.  Live-unique
+                # recovery is reserved for genuinely new sections absent from
+                # the immutable base (the INSERT collision exception above).
+                if (
+                    not relative_target_path
+                    and base_chapter is not None
+                    and _master_has_section_in_chapter(
+                        master,
+                        section_label,
+                        base_chapter,
+                        part_label=part_label,
+                        chapter_section_index=chapter_section_index,
+                    )
+                ):
+                    lo_new = _lo_with_path_update(lo, chapter=base_chapter)
+                    result[i] = lo_with_added_scope_tag(
+                        lo_new,
+                        "chapter_scope_from_base_unique_section",
+                    )
+                    last_section_norm = section_norm
+                    last_section_chapter = base_chapter
+                # ``base_chapters`` is intentionally inspected even when no
+                # candidate survives: zero means a genuinely new section,
+                # while two or more means an ambiguous historical identity.
+                # Only the former may use the ordinary live resolver.
+                if base_chapters:
+                    continue
+                substantive_chapter = _unique_substantive_section_chapter(
+                    master,
+                    section_label,
+                    part_label=part_label,
+                )
+                if substantive_chapter is not None:
+                    lo_new = _lo_with_path_update(lo, chapter=substantive_chapter)
+                    result[i] = lo_with_added_scope_tag(
+                        lo_new,
+                        "chapter_scope_from_live_unique_substantive_section",
+                    )
+                    last_section_norm = section_norm
+                    last_section_chapter = substantive_chapter
+                continue
             exact_chapter = _unique_section_chapter(
                 master,
                 section_label,

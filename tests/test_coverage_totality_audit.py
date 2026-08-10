@@ -119,6 +119,43 @@ def test_coverage_unit_rejects_untyped_identity_labels_and_tags() -> None:
         )
 
 
+def test_coverage_claim_rejects_string_as_id_or_evidence_sequence() -> None:
+    """A scalar string must not be reinterpreted as character-level evidence."""
+    with pytest.raises(TypeError, match="covered_unit_ids.*not a string"):
+        CoverageClaim(
+            claim_kind="explicit",
+            target=_ADDR,
+            covered_unit_ids=cast(Any, "section_1"),
+        )
+
+    with pytest.raises(TypeError, match="CoverageClaim.evidence.*not a string"):
+        CoverageClaim(
+            claim_kind="explicit",
+            target=_ADDR,
+            covered_unit_ids=frozenset({"section_1"}),
+            evidence=cast(Any, "manual"),
+        )
+
+
+def test_coverage_gap_and_rejected_claim_reject_string_evidence() -> None:
+    """All coverage evidence carriers share the same sequence contract."""
+    unit = _unit("section_1")
+    with pytest.raises(TypeError, match="CoverageGap.evidence.*not a string"):
+        CoverageGap(
+            unit=unit,
+            disposition="ambiguous_uncovered",
+            suggested_target=None,
+            evidence=cast(Any, "manual"),
+        )
+
+    with pytest.raises(TypeError, match="CoverageRejectedClaim.evidence.*not a string"):
+        CoverageRejectedClaim(
+            reason="unsupported",
+            target=_ADDR,
+            evidence=cast(Any, "manual"),
+        )
+
+
 def test_coverage_report_rejects_dangling_or_mismatched_gap_units() -> None:
     observed = _unit("section_1", label="1")
     dangling = _unit("section_2", label="2")
@@ -161,6 +198,19 @@ def test_coverage_report_rejects_duplicate_unit_ids() -> None:
             claims=(),
             gaps=(),
         )
+
+
+def test_coverage_report_rejects_identical_duplicate_gap_rows() -> None:
+    """One residual row must not be emitted twice verbatim."""
+    unit = _unit("section_1")
+    gap = CoverageGap(
+        unit=unit,
+        disposition="ambiguous_uncovered",
+        suggested_target=None,
+    )
+
+    with pytest.raises(ValueError, match="identical duplicate rows"):
+        CoverageReport(units=(unit,), claims=(), gaps=(gap, gap))
 
 
 # --- covered -----------------------------------------------------------------

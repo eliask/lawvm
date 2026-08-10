@@ -16,7 +16,7 @@ firewall hole becomes the real unauthorized residue, not ~100% by construction.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -30,7 +30,11 @@ from lawvm.core.apply_seam import (
     no_op_execution_authorization,
     read_op_execution_authorization,
 )
-from lawvm.core.execution_authorization import ExecutionAuthorization
+from lawvm.core.execution_authorization import (
+    EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID,
+    ExecutionAuthorization,
+    validate_execution_authorization,
+)
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -165,7 +169,7 @@ def test_detail_rejects_non_canonical_python_objects() -> None:
         )
 
     non_string_key_detail: Any = {1: "non-string key"}
-    with pytest.raises(ValueError, match="canonical JSON evidence"):
+    with pytest.raises(TypeError, match=r"execution_authorization\.typed_detail_mapping"):
         ExecutionAuthorization(
             executable=False,
             effect_execution_authorization=False,
@@ -194,10 +198,56 @@ def test_detail_validator_reports_non_canonical_mapping_without_constructing_car
         "safe_default": "retain_evidence_only",
         "detail": {"opaque": object()},
     }
-    from lawvm.core.execution_authorization import validate_execution_authorization
-
     issues = validate_execution_authorization(row)
     assert any("detail must be canonical JSON evidence" in issue for issue in issues)
+
+
+def test_execution_authorization_rejects_untyped_or_blank_string_sequences() -> None:
+    with pytest.raises(TypeError, match=EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID):
+        ExecutionAuthorization(
+            executable=False,
+            effect_execution_authorization=False,
+            authorization_status="blocked",
+            authorization_rule_id="rule:blocked",
+            owner_phase="apply",
+            strict_disposition="block",
+            safe_default="retain_evidence_only",
+            required_proofs=cast(Any, ("phase_local_gate", 17)),
+        )
+
+    with pytest.raises(ValueError, match=EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID):
+        ExecutionAuthorization(
+            executable=False,
+            effect_execution_authorization=False,
+            authorization_status="blocked",
+            authorization_rule_id="rule:blocked",
+            owner_phase="apply",
+            strict_disposition="block",
+            safe_default="retain_evidence_only",
+            required_proofs=("   ",),
+        )
+
+    row = {
+        "authorization_status": "blocked",
+        "authorization_rule_id": "rule:blocked",
+        "owner_phase": "apply",
+        "strict_disposition": "block",
+        "quirks_disposition": "record",
+        "executable": False,
+        "effect_execution_authorization": False,
+        "required_proofs": [""],
+        "forbidden_shortcuts": [17],
+        "safe_default": "retain_evidence_only",
+        "detail": {},
+    }
+    issues = validate_execution_authorization(row)
+    assert any("required_proofs[0]" in issue for issue in issues)
+    assert any("forbidden_shortcuts[0]" in issue for issue in issues)
+    assert all(
+        EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID in issue
+        for issue in issues
+        if "sequence" in issue
+    )
 
 
 # ── The generic core resolver reads the carrier ───────────────────────────────

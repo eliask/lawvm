@@ -11,6 +11,7 @@ Phase 0:
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any, cast
 
 import pytest
 
@@ -187,6 +188,39 @@ def test_graph_node_index_is_a_snapshot() -> None:
     assert tuple(graph.nodes) == ("n1",)
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         graph.nodes["n2"] = node
+
+
+def test_surface_graph_mapping_boundaries_reject_non_string_keys() -> None:
+    with pytest.raises(
+        TypeError,
+        match=r"SurfaceGraphSubject\.scope keys must be strings; "
+        r"rule_id=legal_surface_graph\.subject_scope_mapping",
+    ):
+        replace(_subject(), scope=cast(Any, {1: "malformed"}))
+
+    run = SurfaceLensRun(
+        lens_id="fi.test.v0",
+        schema_version="v0",
+        jurisdiction="fi",
+        produced_node_kinds=(),
+        produced_edge_kinds=(),
+        coverage={"owned": 1},
+    )
+    with pytest.raises(
+        TypeError,
+        match=r"SurfaceLensRun\.coverage keys must be strings; "
+        r"rule_id=legal_surface_graph\.lens_run_coverage_mapping",
+    ):
+        replace(run, coverage=cast(Any, {1: "malformed"}))
+
+    graph = _assemble((_lens_result((_ref_expr_seed(),)),))
+    node = next(iter(graph.nodes.values()))
+    with pytest.raises(
+        TypeError,
+        match=r"LegalSurfaceGraph\.nodes keys must be strings; "
+        r"rule_id=legal_surface_graph\.nodes_mapping",
+    ):
+        replace(graph, nodes=cast(Any, {1: node}))
 
 
 def test_source_refs_reject_invalid_identity_and_spans() -> None:

@@ -9,6 +9,7 @@ blocking diagnostic.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections import Counter
 import json
 from pathlib import Path
 from typing import Iterable
@@ -102,12 +103,17 @@ def evaluate_fi_fi_closure(
         for event in ledger.event_rows
         if supported is not None and event.event_id not in supported
     )
+    excluded_set = set(excluded)
     if excluded:
         blockers.append(
             FiFiClosureBlocker(
                 code="EVENT_PROFILE_EXCLUSION_RECEIPT",
                 detail="events outside the supported profile remain explicit exclusions",
-                count=len(excluded),
+                count=sum(
+                    event.occurrence_count
+                    for event in ledger.event_rows
+                    if event.event_id in excluded_set
+                ),
                 event_ids=excluded[:20],
             )
         )
@@ -118,7 +124,7 @@ def evaluate_fi_fi_closure(
             FiFiClosureBlocker(
                 code="UNCLASSIFIED_EVENT",
                 detail="supported FI-FI event lacks a typed cause",
-                count=len(unclassified),
+                count=sum(event.occurrence_count for event in unclassified),
                 event_ids=tuple(event.event_id for event in unclassified[:20]),
             )
         )
@@ -128,10 +134,90 @@ def evaluate_fi_fi_closure(
             FiFiClosureBlocker(
                 code="REPLAY_BUG_REMAINS",
                 detail="confirmed replay defects remain in the selected profile",
-                count=len(replay_bugs),
+                count=sum(event.occurrence_count for event in replay_bugs),
                 event_ids=tuple(event.event_id for event in replay_bugs[:20]),
             )
         )
+    temporal_without_checkpoint = tuple(
+        event
+        for event in selected
+        if event.cause is FiFiCause.TEMPORAL_MISMATCH
+        and event.commensurability_status
+        not in {
+            "SV_ORACLE_OLDER",
+            "SV_ORACLE_NEWER",
+            "KEEPER_VERSION_SKEW",
+            "NO_COMMENSURATE_ORACLE",
+        }
+    )
+    if temporal_without_checkpoint:
+        blockers.append(
+            FiFiClosureBlocker(
+                code="TEMPORAL_CAUSE_WITHOUT_CHECKPOINT",
+                detail=(
+                    "temporal FI-FI cause lacks a typed non-commensurate "
+                    "checkpoint status"
+                ),
+                count=sum(event.occurrence_count for event in temporal_without_checkpoint),
+                event_ids=tuple(
+                    event.event_id for event in temporal_without_checkpoint[:20]
+                ),
+            )
+        )
+    d5_missing_owner = tuple(
+        event
+        for event in selected
+        if event.event_kind == "editorial_repeal_notice"
+        and event.repeal_witness is None
+    )
+    if d5_missing_owner:
+        blockers.append(
+            FiFiClosureBlocker(
+                code="D5_REPEAL_OWNER_MISSING",
+                detail="editorial repeal event lacks a typed repeal/tombstone owner",
+                count=sum(event.occurrence_count for event in d5_missing_owner),
+                event_ids=tuple(event.event_id for event in d5_missing_owner[:20]),
+            )
+        )
+    d7_missing_owner = tuple(
+        event
+        for event in selected
+        if event.legal_salience_flags
+        and event.event_kind
+        in {"wording_text_changed", "heading_text_changed", "intro_text_changed", "wrapup_text_changed"}
+        and event.parameter_witness is None
+    )
+    if d7_missing_owner:
+        blockers.append(
+            FiFiClosureBlocker(
+                code="D7_PARAMETER_OWNER_MISSING",
+                detail="quantity/date/modality candidate lacks a typed parameter owner",
+                count=sum(event.occurrence_count for event in d7_missing_owner),
+                event_ids=tuple(event.event_id for event in d7_missing_owner[:20]),
+            )
+        )
+    d9_missing_owner = tuple(
+        event
+        for event in selected
+        if event.commensurability_status
+        not in {"", "EXACT_COMMENSURATE"}
+        and event.checkpoint_witness is None
+    )
+    if d9_missing_owner:
+        blockers.append(
+            FiFiClosureBlocker(
+                code="D9_CHECKPOINT_OWNER_MISSING",
+                detail="non-commensurate event lacks a typed checkpoint owner",
+                count=sum(event.occurrence_count for event in d9_missing_owner),
+                event_ids=tuple(event.event_id for event in d9_missing_owner[:20]),
+            )
+        )
+    table_witnesses = tuple(
+        witness
+        for row in ledger.statute_rows
+        for witness in row.table_projection_witnesses
+        if not witness.exact
+    )
     errors = tuple(row for row in ledger.statute_rows if row.error_code)
     if errors and not allow_errors:
         blockers.append(
@@ -143,17 +229,113 @@ def evaluate_fi_fi_closure(
             )
         )
     summary = ledger.summary()
+    operation_joined = tuple(
+        event for event in selected if event.operation_occurrence_id
+    )
+    source_manifestation_joined = tuple(
+        event for event in selected if event.replay_manifestation_id
+    )
+    operation_ambiguous = tuple(
+        event
+        for event in selected
+        if "operation_occurrence_ambiguity" in event.missing_proofs
+    )
+    missing_proof_counts = Counter(
+        proof
+        for event in selected
+        for proof in event.missing_proofs
+        for _ in range(event.occurrence_count)
+    )
     summary = {
         **summary,
-        "selected_event_count": len(selected),
-        "excluded_event_count": len(excluded),
+        "selected_event_count": sum(event.occurrence_count for event in selected),
+        "excluded_event_count": sum(
+            event.occurrence_count
+            for event in ledger.event_rows
+            if supported is not None and event.event_id not in supported
+        ),
         "supported_profile_supplied": supported is not None,
+        "operation_joined_event_count": sum(
+            event.occurrence_count for event in operation_joined
+        ),
+        "operation_applied_event_count": sum(
+            event.occurrence_count
+            for event in operation_joined
+            if event.operation_terminal_status == "applied"
+        ),
+        "operation_compiled_unlanded_event_count": sum(
+            event.occurrence_count
+            for event in operation_joined
+            if event.operation_terminal_status == "compiled_unlanded"
+        ),
+        "operation_ambiguity_event_count": sum(
+            event.occurrence_count for event in operation_ambiguous
+        ),
+        "source_manifestation_joined_event_count": sum(
+            event.occurrence_count for event in source_manifestation_joined
+        ),
+        "first_transition_pending_event_count": sum(
+            event.occurrence_count
+            for event in selected
+            if "first_divergent_transition" in event.missing_proofs
+        ),
+        "temporal_terminal_event_count": sum(
+            event.occurrence_count
+            for event in selected
+            if event.cause is FiFiCause.TEMPORAL_MISMATCH
+        ),
+        "temporal_terminal_status_counts": dict(
+            sorted(
+                Counter(
+                    event.commensurability_status
+                    for event in selected
+                    if event.cause is FiFiCause.TEMPORAL_MISMATCH
+                ).items()
+            )
+        ),
+        "missing_proof_counts": dict(sorted(missing_proof_counts.items())),
+        "d5_repeal_owner_event_count": sum(
+            event.occurrence_count for event in selected if event.repeal_witness is not None
+        ),
+        "d5_repeal_missing_proof_count": sum(
+            len(event.repeal_witness.missing_proofs) * event.occurrence_count
+            for event in selected
+            if event.repeal_witness is not None
+        ),
+        "d6_text_patch_owner_event_count": sum(
+            event.occurrence_count for event in selected if event.text_patch_witness is not None
+        ),
+        "d6_text_patch_missing_proof_count": sum(
+            len(event.text_patch_witness.missing_proofs) * event.occurrence_count
+            for event in selected
+            if event.text_patch_witness is not None
+        ),
+        "d7_parameter_owner_event_count": sum(
+            event.occurrence_count for event in selected if event.parameter_witness is not None
+        ),
+        "d7_parameter_missing_proof_count": sum(
+            len(event.parameter_witness.missing_proofs) * event.occurrence_count
+            for event in selected
+            if event.parameter_witness is not None
+        ),
+        "d8_table_residual_witness_count": len(table_witnesses),
+        "d8_table_residual_missing_proof_count": sum(
+            len(witness.missing_proofs) for witness in table_witnesses
+        ),
+        "d9_checkpoint_owner_event_count": sum(
+            event.occurrence_count for event in selected if event.checkpoint_witness is not None
+        ),
+        "d9_checkpoint_missing_proof_count": sum(
+            len(event.checkpoint_witness.missing_proofs) * event.occurrence_count
+            for event in selected
+            if event.checkpoint_witness is not None
+        ),
     }
     return FiFiClosureReport(
         rule_id=FI_FI_CLOSURE_RULE_ID,
         passed=not blockers,
         statute_count=len(ledger.statute_rows),
-        event_count=len(ledger.event_rows),
+        event_count=sum(event.occurrence_count for event in ledger.event_rows),
         summary=summary,
         blockers=tuple(blockers),
         excluded_event_ids=excluded,

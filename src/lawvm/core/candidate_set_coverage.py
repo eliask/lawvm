@@ -7,7 +7,11 @@ from typing import Any, Literal, Mapping, cast
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.projection_rows import require_string_sequence, require_typed_rows
+from lawvm.core.projection_rows import (
+    require_string_sequence,
+    require_string_tuple,
+    require_typed_rows,
+)
 
 
 CandidateSetCompletenessStatus = Literal[
@@ -57,6 +61,7 @@ _RESERVED_DETAIL_KEYS = frozenset(
     }
 )
 CANDIDATE_SET_DETAIL_RULE_ID = "candidate_set_coverage.typed_detail_mapping"
+CANDIDATE_SET_STRING_TUPLE_RULE_ID = "candidate_set_coverage.string_tuple"
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,6 +239,7 @@ def _candidate_set_sequence(
         field_name="certificates",
         row_types=(CandidateSetCoverage,),
         row_description="certificate",
+        mapping_key_rule_id=CANDIDATE_SET_DETAIL_RULE_ID,
     )
 
 
@@ -313,11 +319,11 @@ def _require_nonnegative_int(field_name: str, value: Any) -> None:
 
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
-    if isinstance(values, str) or not isinstance(values, tuple):
-        raise TypeError(f"CandidateSetCoverage.{field_name} must be a tuple of strings")
-    if not all(isinstance(value, str) for value in values):
-        raise TypeError(f"CandidateSetCoverage.{field_name} must contain strings")
-    return values
+    return require_string_tuple(
+        values,
+        subject=f"CandidateSetCoverage.{field_name}",
+        rule_id=CANDIDATE_SET_STRING_TUPLE_RULE_ID,
+    )
 
 
 def _int_mapping(field_name: str, value: Any) -> Mapping[str, int]:

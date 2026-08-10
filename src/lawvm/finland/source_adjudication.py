@@ -5,13 +5,22 @@ explicit object that downstream tools can inspect without guessing key names.
 """
 from __future__ import annotations
 
+import datetime as dt
+import hashlib
+import json
 from typing import Any, Iterable
 
 from lawvm.replay_adjudication import (
     OracleCommensurability,
+    OracleCheckpointCoverage,
+    OracleCheckpointProof,
     OracleCommensurabilityStatus,
     SourceAdjudication,
 )
+from lawvm.finland.amendment_selection import AmendmentSourcePathology
+
+
+CHECKPOINT_PROOF_RULE_ID = "fi.oracle_checkpoint.proof.v1"
 
 
 def classify_oracle_commensurability(
@@ -27,6 +36,7 @@ def classify_oracle_commensurability(
     keeper_date_consolidated: str,
     pairing_policy: str,
     oracle_suspect: str = "",
+    checkpoint_proof: OracleCheckpointProof | None = None,
 ) -> OracleCommensurability:
     """Classify one explicit replay/oracle checkpoint without guessing.
 
@@ -56,6 +66,24 @@ def classify_oracle_commensurability(
     if missing_identity:
         status = OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE
         reason = "selected checkpoint is missing a required identity field"
+    elif (
+        (replay_date := _parse_checkpoint_date(legal_as_of)) is None
+        or (keeper_date := _parse_checkpoint_date(keeper_date_consolidated)) is None
+    ):
+        status = OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE
+        reason = "selected checkpoint has an invalid ISO date identity"
+    elif keeper_date < replay_date:
+        status = OracleCommensurabilityStatus.SV_ORACLE_OLDER
+        reason = (
+            "selected manifestation dateConsolidated precedes replay legal_as_of: "
+            f"{keeper_date_consolidated} < {legal_as_of}"
+        )
+    elif keeper_date > replay_date:
+        status = OracleCommensurabilityStatus.SV_ORACLE_NEWER
+        reason = (
+            "selected manifestation dateConsolidated follows replay legal_as_of: "
+            f"{keeper_date_consolidated} > {legal_as_of}"
+        )
     elif "eff " in lowered and "> cutoff" in lowered:
         status = OracleCommensurabilityStatus.SV_ORACLE_NEWER
         reason = suspect
@@ -65,9 +93,26 @@ def classify_oracle_commensurability(
     elif suspect:
         status = OracleCommensurabilityStatus.KEEPER_VERSION_SKEW
         reason = suspect
+    elif checkpoint_proof is None:
+        status = OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE
+        reason = "selected checkpoint has no typed commensurability proof"
+    elif not checkpoint_proof.binds(
+        work_id=work_id,
+        language=language,
+        legal_as_of=legal_as_of,
+        effect_event_id=effect_event_id,
+        source_account_head=source_account_head,
+        included_amendment_root=included_amendment_root,
+        observed_manifestation_id=observed_manifestation_id,
+        keeper_version_tag=keeper_version_tag,
+        keeper_date_consolidated=keeper_date_consolidated,
+        pairing_policy=pairing_policy,
+    ):
+        status = OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE
+        reason = "typed commensurability proof does not bind selected checkpoint"
     else:
         status = OracleCommensurabilityStatus.EXACT_COMMENSURATE
-        reason = "replay and selected manifestation share the declared checkpoint"
+        reason = "replay and selected manifestation share a proved checkpoint"
     return OracleCommensurability(
         work_id=work_id,
         language=language,
@@ -81,7 +126,213 @@ def classify_oracle_commensurability(
         pairing_policy=pairing_policy,
         status=status,
         reason=reason,
+        checkpoint_proof=checkpoint_proof,
     )
+
+
+def _parse_checkpoint_date(value: str) -> dt.date | None:
+    try:
+        return dt.date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def build_oracle_checkpoint_proof(
+    *,
+    work_id: str,
+    language: str,
+    legal_as_of: str,
+    effect_event_id: str,
+    source_account_head: str,
+    included_amendment_root: str,
+    observed_manifestation_id: str,
+    observed_manifestation_digest: str,
+    keeper_version_tag: str,
+    keeper_date_consolidated: str,
+    pairing_policy: str,
+    lineage: Iterable[dict[str, Any]],
+    selection_residuals: Iterable[AmendmentSourcePathology],
+) -> OracleCheckpointProof | None:
+    """Build a checkpoint proof from the replay selection account.
+
+    Selection residuals are conserved in the proof.  A residual invalidates
+    the checkpoint only when it is explicitly blocking, belongs to the source
+    pathology family, or has an unknown family; nonblocking temporal selection
+    and legacy temporal-recovery diagnostics remain evidence but do not make
+    an otherwise complete account non-commensurate.
+    """
+
+    if not all(
+        value.strip()
+        for value in (
+            work_id,
+            language,
+            legal_as_of,
+            effect_event_id,
+            source_account_head,
+            included_amendment_root,
+            observed_manifestation_id,
+            observed_manifestation_digest,
+            keeper_version_tag,
+            keeper_date_consolidated,
+            pairing_policy,
+        )
+    ):
+        return None
+    rows = tuple(lineage)
+    identities: list[dict[str, str]] = []
+    valid = bool(rows) or source_account_head == included_amendment_root
+    for row in rows:
+        if not isinstance(row, dict):
+            valid = False
+            continue
+        statute_id = str(row.get("statute_id") or "").strip()
+        sequence = str(row.get("sequence") or "").strip()
+        if not statute_id or not sequence:
+            valid = False
+        identities.append(
+            {
+                "sequence": sequence,
+                "statute_id": statute_id,
+                "effective_date": str(row.get("effective_date") or ""),
+                "issue_date": str(row.get("issue_date") or ""),
+                "selection_basis": str(row.get("selection_basis") or ""),
+            }
+        )
+    statute_ids = [row["statute_id"] for row in identities]
+    if len(set(statute_ids)) != len(statute_ids):
+        valid = False
+    if identities:
+        # The selected lineage is the source-account witness.  A non-empty
+        # list is not enough: its sequence must be a complete ordered account,
+        # and the declared head/effect event must be the actual final selected
+        # amendment.  This prevents nominal strings supplied by product
+        # assembly from becoming an exact checkpoint by mere presence.
+        sequence_values: list[int] = []
+        for row in rows:
+            raw_sequence = row.get("sequence") if isinstance(row, dict) else None
+            try:
+                sequence_values.append(int(str(raw_sequence or "")))
+            except (TypeError, ValueError):
+                valid = False
+        if sequence_values != list(range(1, len(sequence_values) + 1)):
+            valid = False
+        if source_account_head != statute_ids[-1]:
+            valid = False
+        if effect_event_id != source_account_head:
+            valid = False
+    else:
+        # A no-amendment account can only be rooted at the work itself.  The
+        # caller still has to provide a concrete effect event above, so this
+        # path is normally incomplete rather than silently exact.
+        valid = valid and source_account_head == included_amendment_root == work_id
+    if included_amendment_root != work_id:
+        valid = False
+    residuals = tuple(selection_residuals)
+    blocking_residuals: list[AmendmentSourcePathology] = []
+    nonblocking_residuals: list[AmendmentSourcePathology] = []
+    for residual in residuals:
+        if type(residual) is not AmendmentSourcePathology:
+            valid = False
+            continue
+        if _checkpoint_residual_blocks(residual):
+            blocking_residuals.append(residual)
+        else:
+            nonblocking_residuals.append(residual)
+    if blocking_residuals or len(blocking_residuals) + len(nonblocking_residuals) != len(
+        residuals
+    ):
+        valid = False
+    residual_rows = tuple(
+        {
+            "rule_id": residual.rule_id,
+            "family": residual.family,
+            "phase": residual.phase,
+            "amendment_id": residual.amendment_id,
+            "reason": residual.reason,
+            "blocking": residual.blocking,
+            "strict_disposition": residual.strict_disposition,
+            "source_snippet": residual.source_snippet,
+        }
+        for residual in residuals
+        if type(residual) is AmendmentSourcePathology
+    )
+    residual_digest = ""
+    if residual_rows:
+        residual_digest = hashlib.sha256(
+            json.dumps(
+                residual_rows,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+    canonical_rows = json.dumps(
+        identities,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    replay_account_digest = hashlib.sha256(canonical_rows).hexdigest()
+    selection_account_digest = hashlib.sha256(
+        "\n".join(statute_ids).encode("utf-8")
+    ).hexdigest()
+    proof_id = (
+        f"{CHECKPOINT_PROOF_RULE_ID}:{work_id}:"
+        f"{replay_account_digest[:16]}"
+    )
+    evidence_refs = [
+        f"lineage:{replay_account_digest}",
+        f"manifestation:{observed_manifestation_digest}",
+    ]
+    if residual_digest:
+        evidence_refs.append(f"selection-residuals:{residual_digest}")
+    return OracleCheckpointProof(
+        proof_id=proof_id,
+        rule_id=CHECKPOINT_PROOF_RULE_ID,
+        work_id=work_id,
+        language=language,
+        legal_as_of=legal_as_of,
+        effect_event_id=effect_event_id,
+        source_account_head=source_account_head,
+        included_amendment_root=included_amendment_root,
+        observed_manifestation_id=observed_manifestation_id,
+        observed_manifestation_digest=observed_manifestation_digest,
+        keeper_version_tag=keeper_version_tag,
+        keeper_date_consolidated=keeper_date_consolidated,
+        pairing_policy=pairing_policy,
+        replay_account_digest=replay_account_digest,
+        selection_account_digest=selection_account_digest,
+        coverage=(
+            OracleCheckpointCoverage.COMPLETE
+            if valid
+            else OracleCheckpointCoverage.INCOMPLETE
+        ),
+        evidence_refs=tuple(evidence_refs),
+        selection_residual_digest=residual_digest,
+        nonblocking_selection_residual_count=len(nonblocking_residuals),
+        blocking_selection_residual_count=len(blocking_residuals),
+    )
+
+
+def _checkpoint_residual_blocks(residual: AmendmentSourcePathology) -> bool:
+    """Return whether a selection residual defeats exact checkpoint proof.
+
+    Selection conservation and checkpoint commensurability are different
+    questions.  Explicitly out-of-scope candidates and legacy temporal
+    compatibility warnings are retained as evidence while the selected
+    account remains auditable.  Missing source bytes (and any other source
+    pathology), explicit blocking records, and unknown families mean that the
+    account cannot be proved complete.
+    """
+
+    if residual.blocking:
+        return True
+    if residual.family == "source_pathology":
+        return True
+    if residual.family in {"temporal_selection", "temporal_recovery"}:
+        return False
+    return True
 
 
 def build_source_adjudication(
@@ -107,4 +358,9 @@ def build_source_adjudication(
         commensurability=commensurability,
     )
 
-__all__ = ["build_source_adjudication", "classify_oracle_commensurability"]
+__all__ = [
+    "CHECKPOINT_PROOF_RULE_ID",
+    "build_oracle_checkpoint_proof",
+    "build_source_adjudication",
+    "classify_oracle_commensurability",
+]

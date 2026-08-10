@@ -18,11 +18,17 @@ from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import (
     require_mapping_rows,
     require_string_key_mapping,
+    require_string_tuple,
 )
 
 
 PROOF_SURFACE_ROW_DETAIL_RULE_ID = "proof_surfaces.row_detail_mapping"
 PROOF_SURFACE_SUMMARY_RULE_ID = "proof_surfaces.summary_mapping"
+PROOF_SURFACE_SOURCE_WITNESS_SEQUENCE_RULE_ID = (
+    "proof_surfaces.source_witness_sequence"
+)
+PROOF_SURFACE_REFERENCE_SEQUENCE_RULE_ID = "proof_surfaces.reference_sequence"
+PROOF_SURFACE_ROW_STRING_RULE_ID = "proof_surfaces.row_string"
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,7 +232,8 @@ def _proof_surface_row_from_mapping(
     report_kind: str,
     index: int,
 ) -> ProofSurfaceRow:
-    row_kind = str(row.get("surface") or row.get("row_kind") or report_kind)
+    row_kind = _first_present(row, ("surface", "row_kind")) or report_kind
+    candidate_set_row_id = _candidate_set_scoped_row_id(row)
     row_id = _first_present(
         row,
         (
@@ -235,7 +242,7 @@ def _proof_surface_row_from_mapping(
             "work_item_id",
             "residual_id",
         ),
-    ) or _candidate_set_scoped_row_id(row) or _first_present(
+    ) or candidate_set_row_id or _first_present(
         row,
         (
             "authorization_rule_id",
@@ -251,14 +258,12 @@ def _proof_surface_row_from_mapping(
         witness_refs=_refs(row, ("witness_ref", "witness_refs")),
         assertion_refs=_refs(row, ("assertion_ref", "assertion_refs", "assertion_id")),
         proof_refs=_refs(row, ("proof_ref", "proof_refs", "proof_id")),
-        authorization_ref=str(
-            row.get("authorization_ref")
-            or row.get("authorization_rule_id")
-            or row.get("policy_id")
-            or ""
+        authorization_ref=_first_present(
+            row,
+            ("authorization_ref", "authorization_rule_id", "policy_id"),
         ),
         residual_refs=_refs(row, ("residual_ref", "residual_refs", "residual_id")),
-        frontier_ref=str(row.get("frontier_ref") or row.get("work_item_id") or ""),
+        frontier_ref=_first_present(row, ("frontier_ref", "work_item_id")),
         detail=row,
     )
 
@@ -305,11 +310,11 @@ def _row_status(row: Mapping[str, Any]) -> str:
 
 
 def _candidate_set_scoped_row_id(row: Mapping[str, Any]) -> str:
-    candidate_set_kind = str(row.get("candidate_set_kind") or "")
-    scope_id = str(row.get("scope_id") or "")
+    candidate_set_kind = _row_string(row, "candidate_set_kind")
+    scope_id = _row_string(row, "scope_id")
     if not candidate_set_kind or not scope_id:
         return ""
-    completeness_status = str(row.get("completeness_status") or "")
+    completeness_status = _row_string(row, "completeness_status")
     digest_payload = {
         "candidate_set_kind": candidate_set_kind,
         "scope_id": scope_id,
@@ -343,25 +348,37 @@ def _nested_source_witnesses(row: Mapping[str, Any]) -> tuple[Mapping[str, Any],
     for key, value in row.items():
         if key.endswith("source_witness") and isinstance(value, Mapping):
             witnesses.append(value)
-    source_witnesses = row.get("source_witnesses")
-    if isinstance(source_witnesses, (list, tuple)):
-        witnesses.extend(item for item in source_witnesses if isinstance(item, Mapping))
+    if "source_witnesses" not in row:
+        return tuple(witnesses)
+    source_witnesses = row["source_witnesses"]
+    if not isinstance(source_witnesses, (list, tuple)):
+        raise TypeError(
+            "ProofSurface.source_witnesses must be a list/tuple of mappings; "
+            f"rule_id={PROOF_SURFACE_SOURCE_WITNESS_SEQUENCE_RULE_ID}"
+        )
+    for index, witness in enumerate(source_witnesses):
+        if not isinstance(witness, Mapping):
+            raise TypeError(
+                f"ProofSurface.source_witnesses[{index}] must be a mapping; "
+                f"rule_id={PROOF_SURFACE_SOURCE_WITNESS_SEQUENCE_RULE_ID}"
+            )
+        witnesses.append(witness)
     return tuple(witnesses)
 
 
 def _is_source_witness_mapping(row: Mapping[str, Any]) -> bool:
     """Identify rows that are already flattened ``SourceWitness`` mappings."""
 
-    if row.get("source_role"):
+    if _row_string(row, "source_role"):
         return True
-    surface = str(row.get("surface") or row.get("row_kind") or "")
+    surface = _first_present(row, ("surface", "row_kind"))
     return surface.endswith("source_witness") or surface == "source_witness"
 
 
 def _source_witness_refs(witness: Mapping[str, Any]) -> tuple[str, ...]:
     refs: list[str] = []
     for key in ("artifact_id", "source_unit_id", "locator", "source_path"):
-        value = str(witness.get(key) or "")
+        value = _row_string(witness, key)
         if value:
             refs.append(value)
     return tuple(dict.fromkeys(refs))
@@ -382,9 +399,19 @@ def _refs(
             if value:
                 refs.append(value)
         elif isinstance(value, (list, tuple)):
-            if not all(isinstance(item, str) for item in value):
-                raise TypeError(f"ProofSurface.{key} must contain strings")
-            refs.extend(item for item in value if item)
+            for index, item in enumerate(value):
+                if not isinstance(item, str):
+                    raise TypeError(
+                        f"ProofSurface.{key} must contain strings; "
+                        f"invalid index={index}; "
+                        f"rule_id={PROOF_SURFACE_REFERENCE_SEQUENCE_RULE_ID}"
+                    )
+                if not item.strip():
+                    raise ValueError(
+                        f"ProofSurface.{key}[{index}] must be non-blank; "
+                        f"rule_id={PROOF_SURFACE_REFERENCE_SEQUENCE_RULE_ID}"
+                    )
+                refs.append(item)
         elif isinstance(value, Mapping) and key in allow_mappings:
             continue
         elif isinstance(value, Mapping):
@@ -396,10 +423,36 @@ def _refs(
 
 def _first_present(row: Mapping[str, Any], keys: tuple[str, ...]) -> str:
     for key in keys:
-        value = row.get(key)
-        if isinstance(value, str) and value:
+        value = _row_string(row, key, allow_mappings=("source",))
+        if value:
             return value
     return ""
+
+
+def _row_string(
+    row: Mapping[str, Any],
+    key: str,
+    *,
+    allow_mappings: tuple[str, ...] = (),
+) -> str:
+    """Read an optional row identifier without stringifying malformed data."""
+
+    if key not in row or row[key] is None:
+        return ""
+    value = row[key]
+    if isinstance(value, Mapping) and key in allow_mappings:
+        return ""
+    if not isinstance(value, str):
+        raise TypeError(
+            f"ProofSurface.{key} must be a string; "
+            f"rule_id={PROOF_SURFACE_ROW_STRING_RULE_ID}"
+        )
+    if value and not value.strip():
+        raise ValueError(
+            f"ProofSurface.{key} must be non-blank; "
+            f"rule_id={PROOF_SURFACE_ROW_STRING_RULE_ID}"
+        )
+    return value
 
 
 def _default_surface_id(data: Mapping[str, Any]) -> str:
@@ -499,11 +552,11 @@ def _optional_string(
 
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
-    if isinstance(values, str) or not isinstance(values, tuple):
-        raise TypeError(f"ProofSurfaceRow.{field_name} must be a tuple of strings")
-    if not all(isinstance(value, str) for value in values):
-        raise TypeError(f"ProofSurfaceRow.{field_name} must contain strings")
-    return values
+    return require_string_tuple(
+        values,
+        subject=f"ProofSurfaceRow.{field_name}",
+        rule_id=PROOF_SURFACE_REFERENCE_SEQUENCE_RULE_ID,
+    )
 
 
 def _plain_jsonable(value: Any) -> Any:

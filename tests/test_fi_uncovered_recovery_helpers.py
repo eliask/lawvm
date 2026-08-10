@@ -56,7 +56,11 @@ from lawvm.finland.uncovered_recovery_state import (
     uncovered_section_key as _uncovered_section_key,
 )
 from lawvm.finland.uncovered_recovery_context import build_uncovered_recovery_context
-from lawvm.finland.uncovered_recovery_iteration import peg_owned_section_targets
+from lawvm.finland.body_coverage import BodyCoveragePayloadRef
+from lawvm.finland.uncovered_recovery_iteration import (
+    UncoveredSectionCandidate,
+    peg_owned_section_targets,
+)
 from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.target_selector_codec import AmendmentOpV1Record
 
@@ -719,6 +723,46 @@ def test_recovery_run_label_gate_allows_owned_or_replaced_chapter() -> None:
 def test_recovery_run_label_gate_blocks_unmentioned_unowned_section() -> None:
     run = _empty_run(johto_mentioned_labels={"32"}, owned_chapter_labels={"4"})
     assert not run.label_allowed_by_johto("99", "5")
+
+
+def test_recovery_run_resolved_relabel_destination_is_not_replaced() -> None:
+    """A flat candidate is re-resolved before recovery and receives the typed skip."""
+    run = _empty_run()
+    run.state = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="3",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="10a"),),
+                ),
+            ),
+        )
+    )
+    run.rstate.findings_out = []
+    run.recovery_guards.relabel_destination_sections = {
+        _uncovered_section_key(part=None, chapter="3", section="10a")
+    }
+
+    run.process_section_candidate(
+        UncoveredSectionCandidate(
+            label="10a",
+            amend_chapter_label=None,
+            amend_part_label=None,
+            source_ref=BodyCoveragePayloadRef(
+                unit_id="section:10a",
+                unit_kind="section",
+                label="10a",
+            ),
+        )
+    )
+
+    assert run.rstate.result == []
+    assert any(
+        finding.kind == "APPLY.UNCOVERED_BODY_RELABEL_DESTINATION_OWNED"
+        for finding in run.rstate.findings_out
+    )
 
 
 def test_recovery_run_label_gate_allows_part_insert_subtree_sections() -> None:

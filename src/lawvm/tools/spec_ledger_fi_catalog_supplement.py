@@ -350,9 +350,27 @@ _FI_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
         "A sparse 'osalta' table-row omission is lowered as an owned repeal of the "
         "specified row target."
     ),
+    "fi.fi.difference_attribution.v1": (
+        "The FI difference-attribution export records the typed semantic event and "
+        "source footing used to attribute a replay-versus-consolidation difference; "
+        "the attribution remains evidence rather than replay authority."
+    ),
+    "fi.fi.source_footing_gap.v1": (
+        "When a FI difference lacks a source-footing witness, the export keeps a "
+        "typed gap instead of presenting an oracle comparison as authoritative law."
+    ),
     "fi.timeline.landed_migration_event.v1": (
         "A landed renumber operation exports timeline authority only when one exact "
         "typed migration event proves its source and destination addresses."
+    ),
+    "fi.timeline.mixed_scope_idempotent_child_projection.v1": (
+        "A mixed-scope FI timeline projection preserves an already-idempotent child "
+        "only when its exact child identity and source-owned parent projection agree."
+    ),
+    "fi.timeline.root_reparent_heading_projection.v1": (
+        "A FI heading projection across a root reparent is exported only with the "
+        "typed reparent identity and landed heading proof; an address-only change "
+        "does not invent continuity."
     ),
     "fi.timeline.exact_intro_node_projection.v1": (
         "An exact introductory-node timeline row is projected only from the source-owned "

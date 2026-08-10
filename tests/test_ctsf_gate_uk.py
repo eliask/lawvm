@@ -182,10 +182,6 @@ def test_uk_real_corpus_scores_deterministically():
 
 
 @requires_uk_corpus
-@pytest.mark.xfail(
-    reason="UK-lane pre-existing red: the real UK corpus gate drifts from the committed CTSF baseline with UK WIP; the UK lane regenerates/owns the fix.",
-    strict=False,
-)
 def test_committed_uk_baseline_matches_real_corpus():
     """The on-disk UK baseline is not stale: it equals the real UK corpus's current
     residual set. A move is a preregistered predict-then-compare event. Regenerate:
@@ -211,10 +207,6 @@ def test_uk_real_corpus_is_zero_billable():
 
 
 @requires_uk_corpus
-@pytest.mark.xfail(
-    reason="UK-lane pre-existing red: the real UK corpus gate drifts from the committed CTSF baseline with UK WIP; the UK lane regenerates/owns the fix.",
-    strict=False,
-)
 def test_uk_real_corpus_gate_passes():
     """The UK corpus scored against its committed baseline PASSes (empty diff)."""
     result = run_uk_gate_report()
