@@ -7,6 +7,7 @@ from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.effect_terminal_account import (
+    assess_fi_sv_effect_terminal_coverage,
     FiSvEffectTerminalStatus,
     PayloadBindingJoinMode,
     build_fi_sv_effect_terminal_account,
@@ -89,6 +90,91 @@ def test_fi_sv_effect_terminal_account_distinguishes_payload_free_repeal() -> No
         FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD,
         FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE,
     ]
+
+
+def test_fi_sv_effect_terminal_coverage_proves_each_source_occurrence_once() -> None:
+    operations = (
+        _operation("replace-1", StructuralAction.REPLACE, payload=True),
+        _operation("repeal-1", StructuralAction.REPEAL, payload=False),
+    )
+    observations = (
+        _audit("replace-1", "replace", "APPLIED"),
+        _audit("repeal-1", "repeal", "APPLIED"),
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=operations,
+        observations=observations,
+        findings=(_payload_binding_finding(),),
+    )
+
+    coverage = assess_fi_sv_effect_terminal_coverage(
+        legal_operations=operations,
+        observations=observations,
+        findings=(_payload_binding_finding(),),
+        terminals=rows,
+    )
+
+    assert coverage.complete
+    assert coverage.expected_occurrence_count == 2
+    assert coverage.source_occurrence_count == 2
+    assert coverage.closed_status_count == 2
+    assert coverage.missing_source_keys == ()
+
+
+def test_fi_sv_effect_terminal_coverage_rejects_duplicate_identity() -> None:
+    operation = _operation("replace-1", StructuralAction.REPLACE, payload=True)
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(operation, operation),
+        observations=(_audit("replace-1", "replace", "APPLIED"),),
+        findings=(),
+    )
+
+    coverage = assess_fi_sv_effect_terminal_coverage(
+        legal_operations=(operation, operation),
+        observations=(_audit("replace-1", "replace", "APPLIED"),),
+        findings=(),
+        terminals=rows,
+    )
+
+    assert not coverage.complete
+    assert coverage.duplicate_source_keys
+    assert coverage.duplicate_terminal_keys
+
+
+def test_fi_sv_effect_terminal_account_closes_each_orphan_audit() -> None:
+    observations = (
+        {
+            "kind": "APPLY.RESOLVED_OP_AUDIT",
+            "source_statute": "2020/1",
+            "detail": {
+                "op_id": "orphan-1",
+                "action_type": "replace",
+                "target_norm": "9",
+                "disposition": "APPLY_FAILED",
+            },
+        },
+        {
+            "kind": "APPLY.RESOLVED_OP_AUDIT",
+            "source_statute": "2020/1",
+            "detail": {
+                "op_id": "orphan-1",
+                "action_type": "replace",
+                "target_norm": "10",
+                "disposition": "APPLY_FAILED",
+            },
+        },
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(), observations=observations, findings=()
+    )
+
+    assert len(rows) == 2
+    coverage = assess_fi_sv_effect_terminal_coverage(
+        legal_operations=(), observations=observations, findings=(), terminals=rows
+    )
+    assert coverage.complete
+    assert coverage.orphan_audit_count == 2
+    assert coverage.orphan_terminal_count == 2
 
 
 def test_fi_sv_effect_terminal_account_owns_missing_apply_audit() -> None:

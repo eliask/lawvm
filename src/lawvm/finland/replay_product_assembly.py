@@ -19,6 +19,7 @@ from lawvm.finland.effect_lifecycle_projection import (
     build_finland_effect_lifecycle,
 )
 from lawvm.finland.effect_terminal_account import (
+    assess_fi_sv_effect_terminal_coverage,
     build_fi_sv_effect_terminal_account,
 )
 from lawvm.finland.effect_lifecycle_signals import EffectLifecycleOverride
@@ -324,8 +325,23 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             observations=tuple(request.signals.elaboration_observations),
             findings=tuple(request.signals.findings),
         )
+        terminal_coverage = assess_fi_sv_effect_terminal_coverage(
+            legal_operations=tuple(request.capture_sinks.legal_operations or ()),
+            resolved_operations=resolved_operations,
+            canonical_op_residuals=tuple(
+                residual
+                for stage in request.signals.canonical_op_stages
+                for residual in stage.residuals
+            ),
+            observations=tuple(request.signals.elaboration_observations),
+            findings=tuple(request.signals.findings),
+            terminals=terminal_account,
+        )
         request.signals.elaboration_observations.extend(
             row.to_observation() for row in terminal_account
+        )
+        request.signals.elaboration_observations.append(
+            terminal_coverage.to_observation(source_statute=request.parent_id)
         )
         products = replace(
             products,

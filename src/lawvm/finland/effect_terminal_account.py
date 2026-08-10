@@ -9,6 +9,7 @@ proved (or failed to prove) for every source-backed operation.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -30,6 +31,8 @@ from lawvm.finland.payload_realization_binding import (
 
 FI_SV_EFFECT_TERMINAL_KIND = "APPLY.SV_EFFECT_TERMINAL"
 FI_SV_EFFECT_TERMINAL_RULE_ID = "fi.sv.effect_terminal_account.v1"
+FI_SV_EFFECT_TERMINAL_COVERAGE_KIND = "APPLY.SV_EFFECT_TERMINAL_COVERAGE"
+FI_SV_EFFECT_TERMINAL_COVERAGE_RULE_ID = "fi.sv.effect_terminal_account.coverage.v1"
 
 
 class FiSvEffectTerminalStatus(StrEnum):
@@ -46,6 +49,73 @@ class FiSvEffectTerminalStatus(StrEnum):
     UNSUPPORTED_OPERATION_FAMILY = "UNSUPPORTED_OPERATION_FAMILY"
     TEMPORAL_BINDING_UNRESOLVED = "TEMPORAL_BINDING_UNRESOLVED"
     SOURCE_EXPRESSION_CONTRADICTION = "SOURCE_EXPRESSION_CONTRADICTION"
+
+
+@dataclass(frozen=True, slots=True)
+class FiSvEffectTerminalCoverage:
+    """Proof that the FI→SV effect occurrence inventory was closed exactly once.
+
+    The counts are deliberately split by producer partition.  A bare
+    ``len(rows)`` can look complete while a rejected canonical operation or an
+    orphan apply audit has disappeared; the partition counts and intrinsic
+    source/target keys make those accounting failures visible.
+    """
+
+    expected_occurrence_count: int
+    terminal_row_count: int
+    source_occurrence_count: int
+    rejected_occurrence_count: int
+    orphan_audit_count: int
+    rejected_terminal_count: int
+    orphan_terminal_count: int
+    closed_status_count: int
+    duplicate_source_keys: tuple[str, ...]
+    duplicate_terminal_keys: tuple[str, ...]
+    missing_source_keys: tuple[str, ...]
+    complete: bool
+    rule_id: str = FI_SV_EFFECT_TERMINAL_COVERAGE_RULE_ID
+
+    def __post_init__(self) -> None:
+        for name in (
+            "expected_occurrence_count",
+            "terminal_row_count",
+            "source_occurrence_count",
+            "rejected_occurrence_count",
+            "orphan_audit_count",
+            "rejected_terminal_count",
+            "orphan_terminal_count",
+            "closed_status_count",
+        ):
+            value = getattr(self, name)
+            if type(value) is not int or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer")
+        if type(self.complete) is not bool:
+            raise TypeError("complete must be bool")
+        if type(self.rule_id) is not str or not self.rule_id.strip():
+            raise ValueError("rule_id must be non-empty text")
+
+    def to_observation(self, *, source_statute: str) -> dict[str, object]:
+        """Project the proof into the evidence observation plane."""
+
+        return {
+            "kind": FI_SV_EFFECT_TERMINAL_COVERAGE_KIND,
+            "source_statute": source_statute,
+            "detail": {
+                "rule_id": self.rule_id,
+                "expected_occurrence_count": self.expected_occurrence_count,
+                "terminal_row_count": self.terminal_row_count,
+                "source_occurrence_count": self.source_occurrence_count,
+                "rejected_occurrence_count": self.rejected_occurrence_count,
+                "orphan_audit_count": self.orphan_audit_count,
+                "rejected_terminal_count": self.rejected_terminal_count,
+                "orphan_terminal_count": self.orphan_terminal_count,
+                "closed_status_count": self.closed_status_count,
+                "duplicate_source_keys": self.duplicate_source_keys,
+                "duplicate_terminal_keys": self.duplicate_terminal_keys,
+                "missing_source_keys": self.missing_source_keys,
+                "complete": self.complete,
+            },
+        }
 
 
 class PayloadBindingJoinMode(StrEnum):
@@ -535,6 +605,192 @@ def _audit_target_identity(detail: Mapping[str, object]) -> str:
                 return "<unbound-target>"
             return str(candidate)
     return "<unbound-target>"
+
+
+def _source_occurrence_keys(
+    *,
+    legal_operations: Sequence[LegalOperation],
+    resolved_operations: Sequence[ResolvedOp],
+) -> tuple[str, ...]:
+    """Return intrinsic keys for the producer-owned source occurrence stream."""
+
+    keys: list[str] = []
+    if resolved_operations:
+        for operation in resolved_operations:
+            source_ref = operation.resolved_op_source
+            source_statute = (
+                operation.resolved_source_statute
+                or (source_ref.statute_id if source_ref is not None else "")
+                or "<unbound-source>"
+            )
+            op_id = str(operation.op_id or "").strip() or "<unbound-op>"
+            target = _canonical_target_address(operation.resolved_target_address)
+            operation_target = (
+                str(target)
+                if target is not None
+                else operation.target_norm or "<unbound-target>"
+            )
+            keys.append("\x1f".join((source_statute, op_id, operation_target)))
+        return tuple(keys)
+
+    for operation in legal_operations:
+        if operation.op_id.startswith("snapshot_"):
+            continue
+        source = operation.source
+        source_statute = (
+            source.statute_id if source is not None and source.statute_id else "<unbound-source>"
+        )
+        op_id = str(operation.op_id or "").strip() or "<unbound-op>"
+        target = _canonical_target_address(operation.target)
+        operation_target = str(target) if target is not None else "<unbound-target>"
+        keys.append("\x1f".join((source_statute, op_id, operation_target)))
+    return tuple(keys)
+
+
+def _strict_rejection_partition_counts(
+    *,
+    canonical_op_residuals: Sequence[Residual],
+    findings: Sequence[Finding],
+) -> tuple[int, int]:
+    """Count residual rows and strict findings the builder must close.
+
+    The match is intentionally the same typed-field join used by the row
+    builder.  It does not use finding order as legal precedence; order only
+    controls which evidence row is consumed after exact source/section fields
+    have identified the candidate.
+    """
+
+    strict_findings = [
+        finding
+        for finding in findings
+        if finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+    ]
+    used: set[int] = set()
+    for residual in canonical_op_residuals:
+        for index, finding in enumerate(strict_findings):
+            if index in used:
+                continue
+            detail = finding.detail
+            source = str(
+                detail.get("amendment_id") or finding.source_statute or ""
+            ).strip()
+            if residual.source_unit_id and source != residual.source_unit_id:
+                continue
+            if residual.scope and finding.kind != residual.scope:
+                continue
+            residual_section = str(residual.text or "").strip()
+            finding_section = str(detail.get("target_section") or "").strip()
+            if residual_section and finding_section and residual_section != finding_section:
+                continue
+            used.add(index)
+            break
+    return len(canonical_op_residuals), len(strict_findings) - len(used)
+
+
+def assess_fi_sv_effect_terminal_coverage(
+    *,
+    legal_operations: Sequence[LegalOperation],
+    resolved_operations: Sequence[ResolvedOp] = (),
+    canonical_op_residuals: Sequence[Residual] = (),
+    observations: Sequence[Mapping[str, object]],
+    findings: Sequence[Finding],
+    terminals: Sequence[FiSvEffectTerminal],
+) -> FiSvEffectTerminalCoverage:
+    """Check that every producer partition has exactly one terminal result.
+
+    This is an evidence-plane check.  It never authorizes an operation and it
+    treats duplicate intrinsic source keys as incomplete rather than silently
+    selecting an occurrence by ordinal.
+    """
+
+    source_keys = _source_occurrence_keys(
+        legal_operations=legal_operations,
+        resolved_operations=resolved_operations,
+    )
+    source_key_counts = Counter(source_keys)
+    expected_source_keys = set(source_keys)
+    audits: dict[tuple[str, str], list[Mapping[str, object]]] = {}
+    for observation in observations:
+        if str(observation.get("kind") or "") != "APPLY.RESOLVED_OP_AUDIT":
+            continue
+        detail = _observation_detail(observation)
+        source = str(observation.get("source_statute") or "").strip()
+        op_id = str(detail.get("op_id") or "").strip()
+        if source and op_id:
+            audits.setdefault((source, op_id), []).append(detail)
+    orphan_audit_count = sum(
+        1
+        for (source, op_id), details in audits.items()
+        for detail in details
+        if "\x1f".join((source, op_id, _audit_target_identity(detail)))
+        not in expected_source_keys
+    )
+    residual_count, unpartitioned_strict_count = _strict_rejection_partition_counts(
+        canonical_op_residuals=canonical_op_residuals,
+        findings=findings,
+    )
+    rejected_occurrence_count = residual_count + unpartitioned_strict_count
+    rejected_terminal_count = sum(
+        1 for row in terminals if row.disposition == "CANONICAL_OP_REJECTED"
+    )
+    source_terminal_rows = [
+        row for row in terminals if row.disposition != "CANONICAL_OP_REJECTED"
+    ]
+    source_terminal_keys = tuple(
+        "\x1f".join(
+            (
+                row.source_statute,
+                row.op_id,
+                str(row.target_address)
+                if row.target_address is not None
+                else row.target_norm,
+            )
+        )
+        for row in source_terminal_rows
+    )
+    terminal_key_counts = Counter(source_terminal_keys)
+    duplicate_source_keys = tuple(
+        sorted(key for key, count in source_key_counts.items() if count > 1)
+    )
+    duplicate_terminal_keys = tuple(
+        sorted(key for key, count in terminal_key_counts.items() if count > 1)
+    )
+    missing_source_keys = tuple(
+        sorted(key for key in expected_source_keys if not terminal_key_counts.get(key))
+    )
+    orphan_terminal_count = sum(
+        1 for key in source_terminal_keys if key not in expected_source_keys
+    )
+    closed_status_count = sum(
+        1 for row in terminals if type(row.status) is FiSvEffectTerminalStatus
+    )
+    expected_occurrence_count = (
+        len(source_keys) + rejected_occurrence_count + orphan_audit_count
+    )
+    complete = (
+        expected_occurrence_count == len(terminals)
+        and len(source_terminal_rows) - orphan_terminal_count == len(source_keys)
+        and rejected_terminal_count == rejected_occurrence_count
+        and orphan_terminal_count == orphan_audit_count
+        and closed_status_count == len(terminals)
+        and not duplicate_source_keys
+        and not duplicate_terminal_keys
+        and not missing_source_keys
+    )
+    return FiSvEffectTerminalCoverage(
+        expected_occurrence_count=expected_occurrence_count,
+        terminal_row_count=len(terminals),
+        source_occurrence_count=len(source_keys),
+        rejected_occurrence_count=rejected_occurrence_count,
+        orphan_audit_count=orphan_audit_count,
+        rejected_terminal_count=rejected_terminal_count,
+        orphan_terminal_count=orphan_terminal_count,
+        closed_status_count=closed_status_count,
+        duplicate_source_keys=duplicate_source_keys,
+        duplicate_terminal_keys=duplicate_terminal_keys,
+        missing_source_keys=missing_source_keys,
+        complete=complete,
+    )
 
 
 def _rejected_occurrence_id(
@@ -1202,22 +1458,20 @@ def build_fi_sv_effect_terminal_account(
             for detail in matching
             if (key[0], key[1], _audit_target_identity(detail)) not in expected
         ]
-        if not unmatched:
-            continue
-        detail = unmatched[0]
-        rows.append(
-            FiSvEffectTerminal(
-                source_statute=key[0],
-                op_id=key[1],
-                action_type=str(detail.get("action_type") or "unknown").strip().lower(),
-                target_norm=str(detail.get("target_norm") or "unknown"),
-                disposition=str(detail.get("disposition") or "UNKNOWN"),
-                status=FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION,
-                payload_mode="unknown",
-                reason="apply audit has no matching source-backed legal operation",
-                target_address=None,
+        for detail in unmatched:
+            rows.append(
+                FiSvEffectTerminal(
+                    source_statute=key[0],
+                    op_id=key[1],
+                    action_type=str(detail.get("action_type") or "unknown").strip().lower(),
+                    target_norm=str(detail.get("target_norm") or "unknown"),
+                    disposition=str(detail.get("disposition") or "UNKNOWN"),
+                    status=FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION,
+                    payload_mode="unknown",
+                    reason="apply audit has no matching source-backed legal operation",
+                    target_address=None,
+                )
             )
-        )
     return tuple(rows)
 
 
