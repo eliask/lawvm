@@ -119,12 +119,22 @@ from lawvm.uk_legislation.lowering_records import (
     append_replay_applicability_filter_diagnostic,
     append_source_pathology_classified_diagnostic,
     append_source_pathology_filter_lowering_rejections,
+    mark_appropriate_place_claim_lowering_rejections_nonblocking,
     mark_nonreplay_lowering_rejections_nonblocking,
     mark_source_pathology_nonreplay_lowering_rejections_nonblocking,
 )
 from lawvm.uk_legislation.source_context import (
     UKAffectingSourceContext,
     evict_source_root_caches,
+)
+from lawvm.uk_legislation.witness_builders import (
+    _uk_effect_witness,
+    _uk_extraction_witness,
+)
+from lawvm.uk_legislation.witnesses import (
+    UKInsertionAnchorWitness,
+    UKLoweredOperationWitness,
+    UKTargetExpansionWitness,
 )
 from lawvm.uk_legislation.prospective_commencement_witnesses import (
     UKProspectiveCommencementStatus,
@@ -147,6 +157,7 @@ from lawvm.uk_legislation.deixis_application_claim import (
 )
 from lawvm.uk_legislation.appropriate_place_claim import (
     AppropriatePlaceInsertClaim,
+    attach_appropriate_place_replay_witness,
     gate_appropriate_place_insert,
     validate_appropriate_place_claim,
 )
@@ -1543,20 +1554,79 @@ class UKReplayPipeline:
                 # absent a claim the index is empty and ``compiled`` is unchanged.
                 ap_claim = validated_appropriate_place_claims.get(str(e.effect_id))
                 if ap_claim is not None:
+                    ap_source_text = _extracted_tag_and_text(el).text
+                    ap_source = OperationSource(
+                        statute_id=e.affecting_act_id,
+                        title=e.affecting_title,
+                        effective=e.effective_date or "",
+                        raw_text=ap_source_text,
+                    )
                     ap_gate = gate_appropriate_place_insert(
                         ap_claim,
                         sequence=i,
                         validated=True,
-                        source=OperationSource(
-                            statute_id=e.affecting_act_id,
-                            title=e.affecting_title,
-                            effective=e.effective_date or "",
-                        ),
+                        source=ap_source,
                     )
                     if effect_diagnostics_out is not None:
                         effect_diagnostics_out.append(ap_gate.to_dict())
                     if ap_gate.emitted and ap_gate.operation is not None:
-                        compiled = [*compiled, ap_gate.operation]
+                        # The claim gate owns the editorial position, but the
+                        # source-first authority filter still requires the
+                        # ordinary typed lowered-operation witness.  Build it
+                        # here from the exact bound effect/source selection —
+                        # never from a later raw-text re-scan — and subject-check
+                        # it before attaching the canonical sidecar.
+                        ap_extraction_witness = _uk_extraction_witness(
+                            e,
+                            extracted_el=el,
+                            extracted_text=ap_source_text,
+                            metadata_fallback_used=(
+                                source_required_for_replay
+                                and xml_bytes is None
+                                and allow_metadata_backfill
+                            ),
+                            source_authority_layer=source_context.authority_layer,
+                        )
+                        ap_effect_witness = _uk_effect_witness(
+                            e,
+                            authority_layer=ap_extraction_witness.authority_layer,
+                        )
+                        ap_operation = ap_gate.operation
+                        ap_witness = UKLoweredOperationWitness(
+                            op_id=ap_operation.op_id,
+                            sequence=ap_operation.sequence,
+                            action=ap_operation.action,
+                            target=ap_operation.target,
+                            payload=ap_operation.payload,
+                            source=ap_operation.source or ap_source,
+                            effect_witness=ap_effect_witness,
+                            extraction_witness=ap_extraction_witness,
+                            target_expansion_witness=UKTargetExpansionWitness(
+                                original_ref=str(e.affected_provisions or ""),
+                                expanded_refs=(ap_claim.target_list_eid,),
+                                expansion_source="validated_manual_claim",
+                            ),
+                            text_rewrite_witness=None,
+                            insertion_anchor_witness=UKInsertionAnchorWitness(
+                                preceding_eid=ap_claim.preceding_sibling_eid,
+                                anchor_source="appropriate_place_claim",
+                            ),
+                        )
+                        compiled = [
+                            *compiled,
+                            attach_appropriate_place_replay_witness(
+                                ap_claim,
+                                ap_operation,
+                                ap_witness,
+                            ),
+                        ]
+                        if lowering_rejections_out is not None:
+                            mark_appropriate_place_claim_lowering_rejections_nonblocking(
+                                effect=e,
+                                claim_id=ap_claim.claim_id,
+                                lowering_rejections=lowering_rejections_out,
+                                start_index=lowering_rejection_count_before,
+                            )
                 # §deixis_application (M6): a validated, bound deixis-in-
                 # application claim resolves the "(as inserted)" reference of an
                 # N4 application-by-reference effect and emits a NON-replayable

@@ -48247,6 +48247,228 @@ def test_real_2020_17_body_table_entry_group_inserts_replay_after_explicit_ancho
         ) == 2
 
 
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_2020_17_manual_appropriate_place_table_rows_preserve_source_chain() -> None:
+    """An authored position claim replays the NI 2023 two-row table payload.
+
+    The source only says ``at the appropriate place``; the predecessor is
+    therefore an explicit manual claim, not an inferred alphabetical slot. Once
+    that claim is opted in, both source rows land atomically and the later
+    Employment Rights Act row (which names the NI entry) can resolve its own
+    source anchor.  With no claim, the NI effect remains the existing manual
+    frontier and this test does not change the source-first default.
+    """
+    from farchive import Farchive
+    from lawvm.uk_legislation.appropriate_place_claim import (
+        APPROPRIATE_PLACE_INDEX_ENTRY_CLAIM_KIND,
+        CONTAINER_TABLE_ROW,
+        POSITION_PRECEDING_SIBLING,
+        AppropriatePlaceInsertClaim,
+        gate_appropriate_place_insert,
+        validate_appropriate_place_claim,
+    )
+    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+    from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
+    from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    enacted_url = "https://www.legislation.gov.uk/ukpga/2020/17/enacted/data.xml"
+    ni_effect_id = "key-ae67ba2ed853d0c8c704fc80c37a651c"
+    employment_effect_id = "key-d60709a3ca507dcdc710a32348e9cf4b"
+    explicit_effect_ids = (
+        "key-5f45df1056e5ef3134181bdbc9184ebc",
+        "key-3cf288ecf0b6980a1e87ff9c8c4d30d9",
+    )
+    ni_rows = (
+        ("Northern Ireland Troubles (Legacy and Reconciliation) Act 2023",),
+        (
+            "section 26",
+            "revocation of immunity under that Act",
+            "making of false statements",
+        ),
+    )
+    with Farchive(str(db_path), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/2020/17", archive)
+        }
+        enacted_bytes = archive.get(enacted_url)
+        assert enacted_bytes is not None
+        base = load_enacted_base(
+            "ukpga/2020/17",
+            enacted_bytes,
+            archive,
+            source_path=enacted_url,
+        ).base_ir
+        adjudications: list[CompileAdjudication] = []
+        executor = UKReplayExecutor(base, adjudications_out=adjudications)
+
+        def apply_archived_effect(effect_id: str) -> None:
+            effect = effects[effect_id]
+            extraction_cache: dict[str, UKAffectingSourceContext] = {}
+            enacted_extraction_cache: dict[str, UKAffectingSourceContext] = {}
+            selection = select_source_for_effect(
+                effect=effect,
+                archive=archive,
+                applicability_mode="effective_date_plus_feed_applied",
+                extraction_cache=extraction_cache,
+                enacted_extraction_cache=enacted_extraction_cache,
+                effect_diagnostics_out=[],
+            )
+            try:
+                lowering_records: list[dict[str, object]] = []
+                ops = compile_effect_to_ir_ops(
+                    effect,
+                    selection.extracted_el,
+                    source_root=selection.source_context.root,
+                    lowering_rejections_out=lowering_records,
+                    allow_payload_identity_synthesis=False,
+                )
+                assert len(ops) == 1
+                assert not any(record.get("blocking") for record in lowering_records)
+                executor.apply_op(ops[0])
+            finally:
+                evict_source_root_caches(selection.source_context.root)
+
+        for effect_id in explicit_effect_ids:
+            apply_archived_effect(effect_id)
+
+        ni_effect = effects[ni_effect_id]
+        ni_extraction_cache: dict[str, UKAffectingSourceContext] = {}
+        ni_enacted_extraction_cache: dict[str, UKAffectingSourceContext] = {}
+        ni_selection = select_source_for_effect(
+            effect=ni_effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache=ni_extraction_cache,
+            enacted_extraction_cache=ni_enacted_extraction_cache,
+            effect_diagnostics_out=[],
+        )
+        try:
+            assert ni_selection.extracted_el is not None
+            source_text = " ".join(str(part) for part in ni_selection.extracted_el.itertext())
+            claim = AppropriatePlaceInsertClaim(
+                claim_id="ap-2020-17-s379-ni-2023",
+                claim_kind=APPROPRIATE_PLACE_INDEX_ENTRY_CLAIM_KIND,
+                statute_id="ukpga/2020/17",
+                effect_id=ni_effect.effect_id,
+                target_list_eid="section-379",
+                entry_label=ni_rows[0][0],
+                entry_text=ni_rows[1][0],
+                source_snippet=(
+                    "in the appropriate place insert— Northern Ireland Troubles "
+                    "(Legacy and Reconciliation) Act 2023 section 26 revocation of "
+                    "immunity under that Act making of false statements"
+                ),
+                position_kind=POSITION_PRECEDING_SIBLING,
+                preceding_sibling_eid="Public Order Act 2023",
+                container_kind=CONTAINER_TABLE_ROW,
+                relating_column_index=1,
+                claimant="stream-uk-appropriate-place-table-rows:reviewed-2026-08-10",
+                table_rows=ni_rows,
+            )
+            validation = validate_appropriate_place_claim(
+                claim,
+                effect=ni_effect,
+                extracted_source_text=source_text,
+                target_list=("Public Order Act 2023",),
+            )
+            assert validation.validated, validation.to_dict()
+            gate = gate_appropriate_place_insert(claim, sequence=3, validated=True)
+            assert gate.emitted is True
+            assert gate.operation is not None
+            assert gate.operation.payload is not None
+            assert gate.operation.payload.kind is IRNodeKind.TABLE
+            assert [
+                tuple(cell.text for cell in row.children)
+                for row in gate.operation.payload.children
+            ] == list(ni_rows)
+
+            # Drive the real compile → source-first authority seam as well as
+            # the direct executor.  The lowerer conservatively records the
+            # appropriate-place residual; once this exact claim emits, that
+            # residual must remain visible but become nonblocking, and the
+            # operation must carry the typed source witness the authority filter
+            # requires.
+            production_diagnostics: list[dict[str, object]] = []
+            production_lowering: list[dict[str, object]] = []
+            production_authority: list[dict[str, object]] = []
+            production_ops = UKReplayPipeline(Path(".")).compile_ops_for_statute(
+                "ukpga/2020/17",
+                archive=archive,
+                preloaded_effects=(ni_effect,),
+                allow_metadata_backfill=False,
+                allow_metadata_only_effects=False,
+                authority_mode="source_text_only",
+                effect_diagnostics_out=production_diagnostics,
+                lowering_rejections_out=production_lowering,
+                authority_rejections_out=production_authority,
+                appropriate_place_claims=(claim,),
+            )
+            production_claim_ops = [
+                operation
+                for operation in production_ops
+                if operation.op_id == gate.operation.op_id
+            ]
+            assert len(production_claim_ops) == 1
+            production_payload = production_claim_ops[0].payload
+            assert production_payload is not None
+            assert isinstance(production_payload.attrs.get("rewrite_witness"), dict)
+            assert not production_authority
+            assert any(
+                row.get("rule_id") == "uk_effect_table_entry_instruction_rejected"
+                and row.get("blocking") is False
+                and row.get("claim_id") == claim.claim_id
+                for row in production_lowering
+            )
+            assert not any(
+                row.get("rule_id") == "uk_effect_table_entry_instruction_rejected"
+                and row.get("blocking") is True
+                for row in production_lowering
+            )
+            executor.apply_op(gate.operation)
+        finally:
+            evict_source_root_caches(ni_selection.source_context.root)
+
+        # The following source-named insert proves the multi-row claim did not
+        # merely add text: its anchor is the newly inserted NI heading row.
+        apply_archived_effect(employment_effect_id)
+
+        section = executor._find_node_by_target(LegalAddress(path=(("section", "379"),))).node
+        assert section is not None
+        stack = [section]
+        table: IRNode | None = None
+        while stack:
+            node = stack.pop()
+            if node.kind is IRNodeKind.TABLE:
+                table = node
+                break
+            stack.extend(reversed(node.children))
+        assert table is not None
+        rows = [tuple(cell.text for cell in row.children) for row in table.children]
+        ni_index = next(
+            index for index, row in enumerate(rows)
+            if row and row[0] == ni_rows[0][0]
+        )
+        public_order_index = next(
+            index for index, row in enumerate(rows)
+            if row and row[0] == "Public Order Act 2023"
+        )
+        employment_index = next(
+            index for index, row in enumerate(rows)
+            if row and row[0] == "Employment Rights Act 2025"
+        )
+        assert public_order_index < ni_index < employment_index
+        assert rows[ni_index : ni_index + 2] == list(ni_rows)
+        assert not any(
+            adjudication.kind == "uk_replay_table_entry_row_insert_unresolved"
+            for adjudication in adjudications
+        )
+
+
 def test_replay_table_entry_ordinal_column_row_insert_mutates_table_only() -> None:
     selector = {
         "rule_id": "uk_effect_table_entry_row_insert",
