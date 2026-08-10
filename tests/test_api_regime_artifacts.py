@@ -61,7 +61,7 @@ def _write_regime_graph(path: Path, *, regime_id: str = "fi:branching-regime") -
                         "transition_id": "transition:old-to-new",
                         "effect": "work_repeal",
                         "source_subjects": [
-                            {"work_id": "10/2000", "role": "repealed", "address": "section:1"}
+                            {"work_id": "10/2000", "role": "repealed", "address": None}
                         ],
                         "target_subjects": [],
                         "valid_from": "2020-01-01",
@@ -182,6 +182,19 @@ def test_regime_routes_registered_and_descriptor_is_release_stable(
     assert service.export_file(export.export_id).read_bytes() == (
         directory / "branching.regime.json"
     ).read_bytes()
+
+
+def test_json_scoped_work_repeal_does_not_end_predecessor(tmp_path: Path) -> None:
+    directory = make_transition_dir(tmp_path)
+    path = directory / "scoped.regime.json"
+    _write_regime_graph(path, regime_id="fi:scoped-repeal")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["transitions"][0]["effects"][0]["source_subjects"][0]["address"] = "section:1"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    service = LocalService(LocalServiceConfig(transition_dir=directory))
+    dated = service.regime_at_date("fi:scoped-repeal", "2021-01-01")
+    assert dated.primary_work_ids == ("10/2000", "20/2020")
 
 
 def test_many_endpoint_comparison_keeps_one_assertion_and_conserves_accounts(

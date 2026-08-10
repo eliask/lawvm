@@ -1,4 +1,4 @@
-"""Typed, projection-only statute-family and cross-major comparison helpers.
+"""Typed, projection-only statute-family and cross-work comparison helpers.
 
 An amendment stream and a successor/re-enactment chain are different legal
 relations.  This module models the latter only when a caller supplies an
@@ -159,6 +159,13 @@ class StatuteFamilyEdge:
             raise FamilyValidationError("edge effect_evidence must be a tuple")
         if any(not isinstance(row, FamilyTransitionEffectEvidence) for row in self.effect_evidence):
             raise FamilyValidationError("edge effect_evidence has an invalid row")
+        if any(
+            row.effective_until is not None and row.effective_until <= self.effective_from
+            for row in self.effect_evidence
+        ):
+            raise FamilyValidationError(
+                "effect evidence effective_until must be after the transition effective_from"
+            )
         if any(row.effect not in self.effects for row in self.effect_evidence):
             raise FamilyValidationError("effect evidence must be declared in edge effects")
         witnessed_effects = {row.effect for row in self.effect_evidence}
@@ -172,13 +179,20 @@ class StatuteFamilyEdge:
 
     @property
     def ends_predecessor_work(self) -> bool:
-        """Whether this edge carries a witnessed general work-end effect."""
+        """Whether a witnessed *whole-work* repeal closes the predecessor.
 
-        return bool(
-            {
-                FamilyTransitionEffect.WORK_REPEAL,
-            }
-            & set(self.effects)
+        ``WORK_REPEAL`` is also used by source dossiers that scope a repeal to
+        a named provision.  The effect name alone therefore cannot close the
+        segment: only an unqualified predecessor-work scope is allowed to
+        set its terminal interval.  A scoped row remains an effect in the
+        boundary dossier without manufacturing a whole-Act repeal.
+        """
+
+        whole_work_scopes = {"", "predecessor_work", "whole_work", "whole_statute"}
+        return any(
+            evidence.effect is FamilyTransitionEffect.WORK_REPEAL
+            and evidence.scope.strip() in whole_work_scopes
+            for evidence in self.effect_evidence
         )
 
 
@@ -272,7 +286,7 @@ class StatuteFamily:
 
 @dataclass(frozen=True, slots=True)
 class NodeSnapshot:
-    """A node snapshot used by the cross-major comparison projection."""
+    """A node snapshot used by the cross-work comparison projection."""
 
     address: str
     content_hash: str

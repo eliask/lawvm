@@ -1,4 +1,4 @@
-"""Build an auditable, viewer-facing statute-family projection.
+"""Build an auditable, viewer-facing statutory-regime projection.
 
 The input boundary is intentionally narrow: callers provide explicit segment
 artifacts and an explicit witnessed successor-edge JSONL.  Amendment-parent
@@ -41,7 +41,7 @@ INITIAL_STATE_KIND = "original_unamended_baseline"
 DEFAULT_EDGE_RULE_ID = "fi.reference_successor.witnessed_edge"
 EDGE_ID_ALIAS_RULE_ID = "core.statute_family.explicit_segment_id_alias_v1"
 FAMILY_GRAPH_SCHEMA_VERSION = "statute-family-graph.v1"
-FAMILY_BOUNDARY_RULE_ID = "core.statute_family.continuous_boundary_diff_v1"
+FAMILY_BOUNDARY_RULE_ID = "core.statute_family.legislative_transition_projection_v2"
 _PROMOTION_CLAIM_FIELDS = frozenset(
     {
         "repealing_work_id",
@@ -528,7 +528,7 @@ def build_family_projection(
     """Return a deterministic JSON-ready family projection.
 
     ``family`` is validated before any comparison.  Every edge is represented
-    as a major-version boundary, and every adjacent pair gets all comparison
+    as a legislative-transition boundary, and every adjacent pair gets all comparison
     rows, including ambiguous/unmatched residuals.
     """
     by_id = {baseline.work_id: baseline for baseline in baselines}
@@ -609,7 +609,12 @@ def build_family_projection(
                 "predecessor_work_id": edge.predecessor_work_id,
                 "successor_work_id": edge.successor_work_id,
                 "effective_from": edge.effective_from.isoformat(),
-                "major_version": True,
+                # Successor Acts are separate works.  The old ``major_version``
+                # flag was a misleading identity claim and is intentionally
+                # no longer emitted by the projection.  Legacy consumers may
+                # still accept it as input, but new artifacts use the typed
+                # transition vocabulary below.
+                "boundary_kind": "legislative_transition",
                 "relation_status": "accepted",
                 "witness_id": edge.witness_id,
                 "witness_text": edge.witness_text,
@@ -1783,15 +1788,20 @@ def _validate_ordered_dates(dates: tuple[str, ...], path: Path, field: str) -> N
 
 def _match_to_dict(row: FamilyMatch) -> dict[str, Any]:
     status = row.status.value
-    if status.startswith("ambiguous_"):
-        display_status = "ambiguous"
+    if status == "ambiguous_content":
+        display_status = "equal_content_candidate_ambiguous"
+    elif status == "ambiguous_text":
+        display_status = "equal_text_candidate_ambiguous"
     elif status == "conflicting_evidence":
-        display_status = "ambiguous"
-    elif status in {
-        "same_content_candidate",
-        "same_text_candidate",
-    }:
-        display_status = "candidate"
+        display_status = "conflicting_hash_observation"
+    elif status == "same_content_candidate":
+        display_status = "unique_equal_content_cross_coordinate_candidate"
+    elif status == "same_text_candidate":
+        display_status = "unique_equal_text_cross_coordinate_candidate"
+    elif status == "unmapped_predecessor":
+        display_status = "no_successor_correspondence_established"
+    elif status == "unmapped_successor":
+        display_status = "no_predecessor_correspondence_established"
     else:
         display_status = status
     evidence: dict[str, Any] = {

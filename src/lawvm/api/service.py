@@ -2341,7 +2341,13 @@ class _RegimeGraphReader:
                 and any(
                     effect.effect is FamilyTransitionEffect.WORK_REPEAL
                     and effect.disposition.authoritative
-                    and any(subject.work_id == work.work_id for subject in effect.source_subjects)
+                    and effect.scope.strip() in {
+                        "", "predecessor_work", "whole_work", "whole_statute"
+                    }
+                    and any(
+                        subject.work_id == work.work_id and subject.address is None
+                        for subject in effect.source_subjects
+                    )
                     for effect in transition.effects
                 )
             )

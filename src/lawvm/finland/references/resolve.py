@@ -230,6 +230,17 @@ class StatuteSuccessorEdge:
     effect_evidence: tuple[FamilyTransitionEffectEvidence, ...] = ()
 
     def __post_init__(self) -> None:
+        for field_name in (
+            "predecessor_work_id", "successor_work_id", "witness_id",
+            "witness_text", "rule_id",
+        ):
+            value = getattr(self, field_name)
+            if not isinstance(value, str) or not value.strip():
+                raise TypeError(f"StatuteSuccessorEdge.{field_name} must be non-empty text")
+        if self.predecessor_work_id == self.successor_work_id:
+            raise TypeError("StatuteSuccessorEdge cannot point a work to itself")
+        if not isinstance(self.effective_from, dt.date):
+            raise TypeError("StatuteSuccessorEdge.effective_from must be a date")
         if not isinstance(self.effects, tuple):
             raise TypeError("StatuteSuccessorEdge.effects must be a tuple")
         if any(not isinstance(effect, FamilyTransitionEffect) for effect in self.effects):

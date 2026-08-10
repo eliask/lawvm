@@ -249,6 +249,12 @@ def make_synthetic_family_db(path: Path, *, family_id: str = "fi:test-family") -
             evidence_json TEXT, candidates_json TEXT, predecessor_text TEXT,
             successor_text TEXT, PRIMARY KEY (boundary_id, row_ordinal)
         );
+        CREATE TABLE family_timeline_points (
+            point_id TEXT PRIMARY KEY, axis_ordinal INTEGER UNIQUE, axis_date TEXT,
+            segment_id TEXT, point_kind TEXT, local_checkpoint_date TEXT,
+            verification_kind TEXT, tree_hash TEXT, active_node_count INTEGER,
+            boundary_id TEXT
+        );
         """
     )
     metadata = {
@@ -284,6 +290,13 @@ def make_synthetic_family_db(path: Path, *, family_id: str = "fi:test-family") -
     con.execute(
         "INSERT INTO family_matches VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         ("boundary:1", 0, "section:1", None, "unmapped_predecessor", "unmapped_predecessor", "test.match", "{}", "[]", "old", None),
+    )
+    con.executemany(
+        "INSERT INTO family_timeline_points VALUES (?,?,?,?,?,?,?,?,?,?)",
+        [
+            ("point:old", 0, None, "segment:1/2000", "origin", None, "baseline_hash", "h1", 1, None),
+            ("point:new", 1, "2020-01-01", "segment:2/2020", "origin", None, "baseline_hash", "h2", 1, "boundary:1"),
+        ],
     )
     con.commit()
     con.close()

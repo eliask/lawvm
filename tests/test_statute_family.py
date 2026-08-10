@@ -103,6 +103,28 @@ def test_partial_repeal_does_not_end_the_whole_predecessor_work() -> None:
     assert not edge.ends_predecessor_work
 
 
+def test_scoped_work_repeal_does_not_end_the_whole_predecessor_work() -> None:
+    scoped = FamilyTransitionEffectEvidence(
+        effect=FamilyTransitionEffect.WORK_REPEAL,
+        witness_id="finlex:scoped",
+        witness_text="section 10 is repealed",
+        rule_id="fi.test.scoped_work_repeal",
+        source_locator="section:10",
+        scope="predecessor_work:section:10",
+    )
+    edge = StatuteFamilyEdge(
+        "1/2000",
+        "2/2000",
+        date(2024, 1, 1),
+        "witness:scoped",
+        "the source repeals a scoped unit",
+        "rule:scoped",
+        effects=(FamilyTransitionEffect.WORK_REPEAL,),
+        effect_evidence=(scoped,),
+    )
+    assert not edge.ends_predecessor_work
+
+
 def test_family_requires_explicit_single_chain() -> None:
     family = StatuteFamily("fi:test", (_segment("1/2000", "a.db"), _segment("2/2000", "b.db")), (_edge("1/2000", "2/2000"),))
     assert family.ordered_segments[0].work_id == "1/2000"
@@ -364,7 +386,7 @@ def test_export_family_reads_db_baselines_and_witnesses(tmp_path: Path) -> None:
         out_path=out,
     )
     assert projection["schema"] == "statute-family.v1"
-    assert projection["boundaries"][0]["major_version"] is True
+    assert projection["boundaries"][0]["boundary_kind"] == "legislative_transition"
     assert projection["boundaries"][0]["ends_predecessor_work"] is True
     assert "comparison" not in projection["boundaries"][0]
     matches = projection["comparisons"][0]["matches"]

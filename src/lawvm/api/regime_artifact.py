@@ -3,8 +3,8 @@
 The core module owns construction and legal semantics.  This module is the
 API's strict projection adapter: JSON shape is admitted once into frozen
 carriers, and every later query uses those carriers rather than re-scanning
-raw dictionaries.  A future comparison payload is rejected explicitly until
-the public API has a typed carrier for its accounting; it is never dropped.
+raw dictionaries.  Comparisons are typed, claim-scoped projections with
+two-sided terminal accounting; they never authorize replay or identity.
 """
 
 from __future__ import annotations
@@ -242,6 +242,37 @@ def read_regime_artifact(path: Path) -> RegimeArtifactGraph:
             for item in _sequence(payload, "residuals")
         ),
     )
+    # The exporter may include a top-level comparison index for clients that
+    # want to discover dossiers without walking every transition.  It is a
+    # projection duplicate, not a second source of truth: validate that every
+    # indexed comparison is present verbatim on its transition so the API
+    # never silently drops or invents an assertion.
+    if "comparisons" in payload:
+        indexed = tuple(
+            _comparison(_object(item, "indexed regime comparison"))
+            for item in _sequence(payload, "comparisons")
+        )
+        by_transition = {
+            transition.transition_id: transition.comparison
+            for transition in graph.transitions
+            if transition.comparison is not None
+        }
+        seen: set[str] = set()
+        for comparison in indexed:
+            if comparison.transition_id in seen:
+                raise RegimeValidationError(
+                    f"duplicate indexed comparison {comparison.transition_id!r}"
+                )
+            seen.add(comparison.transition_id)
+            embedded = by_transition.get(comparison.transition_id)
+            if embedded is None or embedded != comparison:
+                raise RegimeValidationError(
+                    f"indexed comparison {comparison.transition_id!r} does not match its transition"
+                )
+        if set(by_transition) != seen:
+            raise RegimeValidationError(
+                "indexed comparisons must enumerate every embedded transition comparison"
+            )
     return graph
 
 

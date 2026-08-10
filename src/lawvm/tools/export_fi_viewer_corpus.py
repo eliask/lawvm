@@ -310,6 +310,32 @@ def _entry_from_family_db(db_path: Path, *, manifest_path: Path) -> dict[str, ob
                 "SELECT segment_id, work_id, title, change_dates FROM family_segments "
                 "ORDER BY ordinal, segment_id"
             ).fetchall()
+            table_names = {
+                row[0] for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            required_tables = {
+                "family_boundaries", "family_timeline_points", "family_boundary_effects",
+            }
+            missing_tables = sorted(required_tables - table_names)
+            if missing_tables:
+                raise ValueError(
+                    f"{db_path} is missing required family tables: {', '.join(missing_tables)}"
+                )
+            boundary_rows = conn.execute(
+                "SELECT boundary_id, predecessor_segment_id, successor_segment_id, "
+                "effective_from, witness_id, witness_text, rule_id, relation_status, effects_json "
+                "FROM family_boundaries ORDER BY boundary_id"
+            ).fetchall()
+            effect_rows = conn.execute(
+                "SELECT boundary_id, effect, witness_id, witness_text, rule_id "
+                "FROM family_boundary_effects ORDER BY boundary_id, effect_ordinal"
+            ).fetchall()
+            point_rows = conn.execute(
+                "SELECT point_id, segment_id, point_kind, local_checkpoint_date, boundary_id "
+                "FROM family_timeline_points ORDER BY axis_ordinal, point_id"
+            ).fetchall()
     except (OSError, sqlite3.Error) as exc:
         raise ValueError(f"{db_path} is not a readable family SQLite artifact") from exc
     values: dict[str, object] = {}
@@ -354,6 +380,46 @@ def _entry_from_family_db(db_path: Path, *, manifest_path: Path) -> dict[str, ob
             "title": str(segment_title or work_id),
             "change_count": len(dates),
         })
+    segment_ids = {str(item["segment_id"]) for item in segment_entries}
+    effects_by_boundary: dict[str, list[str]] = {}
+    for boundary_id, effect, witness_id, witness_text, rule_id in effect_rows:
+        if not all(isinstance(value, str) and value.strip() for value in (
+            boundary_id, effect, witness_id, witness_text, rule_id,
+        )):
+            raise ValueError(f"{db_path} contains an under-witnessed boundary effect")
+        effects_by_boundary.setdefault(boundary_id, []).append(effect)
+    boundary_ids: set[str] = set()
+    for row in boundary_rows:
+        boundary_id, predecessor_id, successor_id, effective_from, witness_id, witness_text, rule_id, relation_status, effects_json = row
+        if not isinstance(boundary_id, str) or not boundary_id.strip() or boundary_id in boundary_ids:
+            raise ValueError(f"{db_path} has an invalid or duplicate boundary_id")
+        boundary_ids.add(boundary_id)
+        if predecessor_id not in segment_ids or successor_id not in segment_ids:
+            raise ValueError(f"{db_path} boundary {boundary_id} references an unknown segment")
+        if not all(isinstance(value, str) and value.strip() for value in (
+            effective_from, witness_id, witness_text, rule_id, relation_status,
+        )):
+            raise ValueError(f"{db_path} boundary {boundary_id} is missing witness metadata")
+        try:
+            declared_effects = json.loads(effects_json)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"{db_path} boundary {boundary_id} effects_json is invalid") from exc
+        if not isinstance(declared_effects, list) or not all(isinstance(effect, str) for effect in declared_effects):
+            raise ValueError(f"{db_path} boundary {boundary_id} effects_json must be a string array")
+        witnessed_effects = effects_by_boundary.get(boundary_id, [])
+        if sorted(set(declared_effects)) != sorted(set(witnessed_effects)):
+            raise ValueError(
+                f"{db_path} boundary {boundary_id} declared effects and witnessed effects disagree"
+            )
+    for point_id, segment_id, point_kind, local_date, boundary_id in point_rows:
+        if segment_id not in segment_ids:
+            raise ValueError(f"{db_path} timeline point {point_id!r} references an unknown segment")
+        if point_kind not in {"origin", "checkpoint"}:
+            raise ValueError(f"{db_path} timeline point {point_id!r} has an unknown point_kind")
+        if point_kind == "checkpoint" and not isinstance(local_date, str):
+            raise ValueError(f"{db_path} checkpoint point {point_id!r} lacks local date")
+        if boundary_id is not None and boundary_id not in boundary_ids:
+            raise ValueError(f"{db_path} timeline point {point_id!r} references an unknown boundary")
     return {
         "schema": "statute-family-graph.v1",
         "statute_id": str(family_id),
@@ -368,6 +434,7 @@ def _entry_from_family_db(db_path: Path, *, manifest_path: Path) -> dict[str, ob
         if isinstance(values.get("family_aliases"), list) else [],
         "artifact_size_bytes": db_path.stat().st_size,
         "artifact_sha256": _sha256(db_path),
+        "artifact_kind": "statute_family_graph",
     }
 
 
@@ -531,6 +598,15 @@ def export_fi_viewer_corpus(
         "failure_count": len(failures),
         "statutes": [*entries, *family_entries],
         "families": [],
+        "family_db_artifacts": [
+            {
+                "family_id": entry["family_artifact_key"],
+                "db": entry["family_db"],
+                "schema": entry["schema"],
+                "segments": entry["segments"],
+            }
+            for entry in family_entries
+        ],
         "family_entry_count": len(family_entries),
         "family_failures": [dataclasses.asdict(row) for row in family_failures],
         # Failed jobs are not dropped from the accounting surface.  A caller

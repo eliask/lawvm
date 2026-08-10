@@ -6288,6 +6288,23 @@ function familyComparisonStatus(row, boundary) {
     if (familyAcceptedCorrespondenceEvidence(row, boundary)) return 'mapped_different';
     return sameAddress ? 'same_address_different' : 'candidate';
   }
+  if (claimed === 'unique_equal_content_cross_coordinate_candidate'
+      || claimed === 'unique_equal_text_cross_coordinate_candidate') {
+    return 'candidate';
+  }
+  if (claimed === 'equal_content_candidate_ambiguous'
+      || claimed === 'equal_text_candidate_ambiguous') {
+    return 'ambiguous';
+  }
+  if (claimed === 'conflicting_hash_observation') {
+    return sameAddress ? 'same_address_different' : 'ambiguous';
+  }
+  if (claimed === 'no_successor_correspondence_established') {
+    return 'unmapped_predecessor';
+  }
+  if (claimed === 'no_predecessor_correspondence_established') {
+    return 'unmapped_successor';
+  }
   if (claimed === 'candidate' && (raw === 'same_address_candidate'
       || raw === 'same_coordinate_different_content' || (raw === 'changed' && sameAddress))) {
     return 'same_address_different';
