@@ -84,6 +84,7 @@ FI_FIRST_DIVERGENT_TRANSITION_RULE_ID = "fi.fi.first_divergent_transition.v1"
 FI_IDEMPOTENT_REPEAT_RULE_ID = "fi.fi.idempotent_repeat.v1"
 FI_TEXT_PATCH_MATCH_RULE_ID = "fi.fi.text_patch_match.v1"
 FI_SOURCE_TEXT_QUALITY_RULE_ID = "fi.fi.source_text_quality_candidate.v1"
+FI_ALIGNMENT_ORDINAL_RULE_ID = "fi.fi.alignment_ordinal_residual.v1"
 # ``WriteReceipt`` permits the explicit root path ``()`` when an immutable
 # tree replacement is the only observable footprint (for example a relabel
 # whose sibling identity keys are ambiguous).  It is still a typed footprint,
@@ -1107,6 +1108,88 @@ class FiFiSourceTextQualityWitness:
 
 
 @dataclass(frozen=True, slots=True)
+class FiFiAlignmentOrdinalWitness:
+    """Typed owner for an ordinal-fallback alignment residual.
+
+    Ordinal alignment is a comparison pairing, not a legal identity.  This
+    witness records the bounded text evidence and a conservative surface
+    profile so external review can distinguish punctuation, citation digits,
+    and source-quality candidates without promoting any of them to replay.
+    """
+
+    rule_id: str
+    semantic_path: tuple[str, ...]
+    event_kind: str
+    match_basis: Literal["ordinal_fallback"]
+    change_profile: Literal[
+        "single_token_source_quality_candidate",
+        "punctuation_or_spacing",
+        "citation_digit_discrepancy",
+        "mixed_surface",
+    ]
+    left_text_digest: str
+    right_text_digest: str
+    left_preview: str
+    right_preview: str
+    left_digit_sequence: str
+    right_digit_sequence: str
+    source_manifestation_id: str = ""
+    related_source_quality_rule_id: str = ""
+    missing_proofs: tuple[str, ...] = (
+        "alignment_source_join",
+        "oracle_edition_join",
+    )
+    safe_default: str = "preserve_residual_without_replay_mutation"
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_ALIGNMENT_ORDINAL_RULE_ID:
+            raise ValueError("unexpected FI ordinal-alignment witness rule")
+        if not self.semantic_path or not self.event_kind.strip():
+            raise ValueError("ordinal-alignment witness lacks its typed subject")
+        if self.match_basis != "ordinal_fallback":
+            raise ValueError("ordinal-alignment witness requires ordinal_fallback")
+        if self.change_profile not in {
+            "single_token_source_quality_candidate",
+            "punctuation_or_spacing",
+            "citation_digit_discrepancy",
+            "mixed_surface",
+        }:
+            raise ValueError("unsupported ordinal-alignment change profile")
+        for field_name in ("left_text_digest", "right_text_digest"):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.startswith("sha256:") or len(value) != 71:
+                raise ValueError(f"ordinal-alignment {field_name} must be sha256")
+        for field_name in ("left_preview", "right_preview"):
+            value = getattr(self, field_name)
+            if type(value) is not str or len(value) > 400:
+                raise ValueError(f"ordinal-alignment {field_name} must be bounded text")
+        if any(
+            type(value) is not str or not value.strip() for value in self.missing_proofs
+        ):
+            raise ValueError("ordinal-alignment witness must preserve missing proofs")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "semantic_path": list(self.semantic_path),
+            "event_kind": self.event_kind,
+            "match_basis": self.match_basis,
+            "change_profile": self.change_profile,
+            "left_text_digest": self.left_text_digest,
+            "right_text_digest": self.right_text_digest,
+            "left_preview": self.left_preview,
+            "right_preview": self.right_preview,
+            "left_digit_sequence": self.left_digit_sequence,
+            "right_digit_sequence": self.right_digit_sequence,
+            "source_manifestation_id": self.source_manifestation_id,
+            "related_source_quality_rule_id": self.related_source_quality_rule_id,
+            "missing_proofs": list(self.missing_proofs),
+            "safe_default": self.safe_default,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class FiFiTableRowCellResidual:
     """Bounded evidence for a non-exact table/list row or cell comparison.
 
@@ -1640,6 +1723,7 @@ class FiFiEventRow:
     source_furniture_witness: FiFiSourceFurnitureWitness | None = None
     event_ctsf_witness: FiFiEventCTSFEqualityWitness | None = None
     source_text_quality_witness: FiFiSourceTextQualityWitness | None = None
+    alignment_ordinal_witness: FiFiAlignmentOrdinalWitness | None = None
     table_projection_witness_ids: tuple[str, ...] = ()
     repeal_witness: FiFiRepealWitness | None = None
     idempotent_repeat_proof: FiFiIdempotentRepeatProof | None = None
@@ -1696,6 +1780,13 @@ class FiFiEventRow:
         ):
             raise TypeError(
                 "source_text_quality_witness must be FiFiSourceTextQualityWitness"
+            )
+        if (
+            self.alignment_ordinal_witness is not None
+            and not isinstance(self.alignment_ordinal_witness, FiFiAlignmentOrdinalWitness)
+        ):
+            raise TypeError(
+                "alignment_ordinal_witness must be FiFiAlignmentOrdinalWitness"
             )
         if not all(isinstance(item, str) and item for item in self.table_projection_witness_ids):
             raise TypeError("table_projection_witness_ids must contain non-empty strings")
@@ -1789,6 +1880,11 @@ class FiFiEventRow:
             "source_text_quality_witness": (
                 self.source_text_quality_witness.to_dict()
                 if self.source_text_quality_witness is not None
+                else None
+            ),
+            "alignment_ordinal_witness": (
+                self.alignment_ordinal_witness.to_dict()
+                if self.alignment_ordinal_witness is not None
                 else None
             ),
             "table_projection_witness_ids": list(self.table_projection_witness_ids),
@@ -3668,6 +3764,58 @@ def _source_text_quality_witness(
     )
 
 
+def _alignment_ordinal_witness(
+    event: SemanticDiffEvent,
+    *,
+    source_manifestation_id: str = "",
+    source_text_quality_witness: FiFiSourceTextQualityWitness | None = None,
+) -> FiFiAlignmentOrdinalWitness | None:
+    """Own ordinal-fallback pairings as bounded, unresolved evidence."""
+
+    if _event_value(event, "match_basis") != "ordinal_fallback":
+        return None
+    left_text = _event_value(event, "left_text")
+    right_text = _event_value(event, "right_text")
+    left_alphanumeric = "".join(character.casefold() for character in left_text if character.isalnum())
+    right_alphanumeric = "".join(character.casefold() for character in right_text if character.isalnum())
+    left_digits = "".join(character for character in left_text if character.isdigit())
+    right_digits = "".join(character for character in right_text if character.isdigit())
+    left_letters = "".join(character.casefold() for character in left_text if character.isalpha())
+    right_letters = "".join(character.casefold() for character in right_text if character.isalpha())
+    if source_text_quality_witness is not None:
+        profile: Literal[
+            "single_token_source_quality_candidate",
+            "punctuation_or_spacing",
+            "citation_digit_discrepancy",
+            "mixed_surface",
+        ] = "single_token_source_quality_candidate"
+    elif left_alphanumeric == right_alphanumeric:
+        profile = "punctuation_or_spacing"
+    elif left_digits != right_digits and left_letters == right_letters:
+        profile = "citation_digit_discrepancy"
+    else:
+        profile = "mixed_surface"
+    return FiFiAlignmentOrdinalWitness(
+        rule_id=FI_ALIGNMENT_ORDINAL_RULE_ID,
+        semantic_path=_event_path(event),
+        event_kind=_event_value(event, "kind"),
+        match_basis="ordinal_fallback",
+        change_profile=profile,
+        left_text_digest="sha256:" + hashlib.sha256(left_text.encode("utf-8")).hexdigest(),
+        right_text_digest="sha256:" + hashlib.sha256(right_text.encode("utf-8")).hexdigest(),
+        left_preview=left_text[:400],
+        right_preview=right_text[:400],
+        left_digit_sequence=left_digits,
+        right_digit_sequence=right_digits,
+        source_manifestation_id=source_manifestation_id,
+        related_source_quality_rule_id=(
+            source_text_quality_witness.rule_id
+            if source_text_quality_witness is not None
+            else ""
+        ),
+    )
+
+
 def _coordinate(
     *,
     mode: str,
@@ -4000,6 +4148,17 @@ def attribute_fi_fi_comparisons(
                 if cause is FiFiCause.SOURCE_FOOTING_GAP and commensurable
                 else None
             )
+            alignment_ordinal_witness = _alignment_ordinal_witness(
+                event,
+                source_manifestation_id=replay_manifestation_id,
+                source_text_quality_witness=source_text_quality_witness,
+            )
+            if alignment_ordinal_witness is not None:
+                missing_proofs = tuple(
+                    dict.fromkeys(
+                        (*missing_proofs, *alignment_ordinal_witness.missing_proofs)
+                    )
+                )
             events.append(
                 FiFiEventRow(
                     event_id=fingerprint,
@@ -4044,6 +4203,7 @@ def attribute_fi_fi_comparisons(
                     source_furniture_witness=source_furniture_witness,
                     event_ctsf_witness=event_ctsf_witness,
                     source_text_quality_witness=source_text_quality_witness,
+                    alignment_ordinal_witness=alignment_ordinal_witness,
                     table_projection_witness_ids=tuple(
                         witness.witness_id for witness in event_table_witnesses
                     ),
@@ -4556,6 +4716,7 @@ __all__ = [
     "FI_TEXT_PATCH_MATCH_RULE_ID",
     "FI_SOURCE_FOOTING_GAP_RULE_ID",
     "FI_SOURCE_TEXT_QUALITY_RULE_ID",
+    "FI_ALIGNMENT_ORDINAL_RULE_ID",
     "FI_SOURCE_FURNITURE_RULE_ID",
     "FI_TABLE_PROJECTION_RULE_ID",
     "FI_TABLE_ANCHOR_INTRO_ELISION_RULE_ID",
@@ -4566,6 +4727,7 @@ __all__ = [
     "FiFiCause",
     "FiFiEvidenceReason",
     "FiFiEventCTSFEqualityWitness",
+    "FiFiAlignmentOrdinalWitness",
     "FiFiCheckpointWitness",
     "FiFiCorpusLedger",
     "FiFiEventRow",
