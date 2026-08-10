@@ -152,6 +152,32 @@ def test_proof_surface_projection_rejects_untyped_report_claim_flags() -> None:
         )
 
 
+def test_proof_surface_projection_rejects_untyped_reference_values() -> None:
+    with pytest.raises(TypeError, match="ProofSurface.witness_refs must contain strings"):
+        proof_surface_from_evidence_report(
+            cast(
+                Any,
+                {
+                    "jurisdiction": "fi",
+                    "report_kind": "test_report",
+                    "rows": [{"row_id": "row-1", "witness_refs": [1]}],
+                },
+            )
+        )
+
+    with pytest.raises(TypeError, match="ProofSurface.assertion_ref must be a string or sequence"):
+        proof_surface_from_evidence_report(
+            cast(
+                Any,
+                {
+                    "jurisdiction": "fi",
+                    "report_kind": "test_report",
+                    "rows": [{"row_id": "row-1", "assertion_ref": object()}],
+                },
+            )
+        )
+
+
 def test_static_finland_source_pathology_codes_are_explicitly_registered() -> None:
     source_pathology_path = Path("src/lawvm/finland/source_pathology.py")
     tree = ast.parse(source_pathology_path.read_text(encoding="utf-8"))
