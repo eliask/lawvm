@@ -2882,6 +2882,48 @@ def test_mutation_boundary_mapping_roundtrip_preserves_optional_witness_fields()
     assert row["detail"] == {"witness": "typed"}
 
 
+def test_mutation_boundary_proof_rejects_nonstring_detail_keys() -> None:
+    proof = MutationBoundaryProof(
+        proof_id="proof-detail-keys",
+        jurisdiction="fi",
+        materialization_surface="finland_strict_report",
+        operation_id="op-detail-keys",
+        owner_phase="replay_apply",
+        rule_id="mutation_boundary_path_set_proved",
+        boundary_proof_status="proved",
+        safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
+        forbidden_shortcuts=("mutation_boundary_report_as_replay_authorization",),
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"mutation_boundary_proof\.typed_detail_mapping",
+    ):
+        replace(proof, detail=cast(Any, {1: "malformed witness"}))
+
+
+def test_mutation_boundary_mapping_rejects_present_malformed_detail() -> None:
+    payload = MutationBoundaryProof(
+        proof_id="proof-present-detail",
+        jurisdiction="fi",
+        materialization_surface="finland_strict_report",
+        operation_id="op-present-detail",
+        owner_phase="replay_apply",
+        rule_id="mutation_boundary_path_set_proved",
+        boundary_proof_status="proved",
+        safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
+        forbidden_shortcuts=("mutation_boundary_report_as_replay_authorization",),
+    ).to_dict()
+
+    for detail in (None, {1: "malformed witness"}):
+        malformed = {**payload, "detail": detail}
+        with pytest.raises(
+            TypeError,
+            match=r"mutation_boundary_proof\.typed_detail_mapping",
+        ):
+            mutation_boundary_evidence_report(cast(Any, malformed), jurisdiction="fi")
+
+
 @pytest.mark.parametrize(
     ("field_name", "field_value", "message"),
     (

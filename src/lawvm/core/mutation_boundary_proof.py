@@ -41,6 +41,7 @@ from lawvm.core.mutation_boundary import (
 from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_sequence,
+    require_string_key_mapping,
     require_typed_rows,
 )
 from lawvm.core.provenance import OperationSource
@@ -64,6 +65,7 @@ TRANSITION_BOUNDARY_PROOF_ID_DOMAIN = (
 TRANSITION_BOUNDARY_MATERIALIZATION_SURFACE = "lawvm.core.ir.IRNode"
 TRANSITION_BOUNDARY_OWNER_PHASE = "transition_account_preflight"
 TRANSITION_BOUNDARY_SAFE_DEFAULT = "block"
+MUTATION_BOUNDARY_DETAIL_RULE_ID = "mutation_boundary_proof.typed_detail_mapping"
 
 _VALID_STATUSES = frozenset(MutationBoundaryProofStatus.__args__)
 _UNRESOLVED_RESULT_CODES = frozenset(
@@ -186,9 +188,13 @@ class MutationBoundaryProof:
         object.__setattr__(self, "safe_default", _required_string("safe_default", self.safe_default))
         if not self.forbidden_shortcuts:
             raise ValueError("MutationBoundaryProof.forbidden_shortcuts is required")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("MutationBoundaryProof.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="MutationBoundaryProof",
+            field_name="detail",
+            rule_id=MUTATION_BOUNDARY_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     @classmethod
     def from_mutation_invariant_report(
@@ -923,7 +929,9 @@ def _mutation_boundary_proof(value: MutationBoundaryProof | Mapping[str, Any]) -
         path_set_invariant_holds=_mapping_bool(value, "path_set_invariant_holds", default=True),
         safe_default=_mapping_required_string(value, "safe_default"),
         forbidden_shortcuts=_mapping_string_sequence(value, "forbidden_shortcuts"),
-        detail=_mapping_or_empty(value.get("detail")),
+        detail=_mapping_or_empty(
+            value["detail"] if "detail" in value else {},
+        ),
     )
 
 
@@ -1097,11 +1105,12 @@ def _report_jurisdiction(rows: tuple[MutationBoundaryProof, ...]) -> str:
 
 
 def _mapping_or_empty(value: Any) -> Mapping[str, Any]:
-    if value is None:
-        return {}
-    if not isinstance(value, Mapping):
-        raise TypeError("MutationBoundaryProof.detail must be a mapping")
-    return dict(value)
+    return require_string_key_mapping(
+        value,
+        owner="MutationBoundaryProof",
+        field_name="detail",
+        rule_id=MUTATION_BOUNDARY_DETAIL_RULE_ID,
+    )
 
 
 def _counts(values: Any) -> dict[str, int]:
