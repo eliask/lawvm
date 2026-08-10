@@ -323,7 +323,7 @@ focused claim/archive/replay set is 100 passed. The opt-in canary is status OK
 with 723 operations, 2,718 effects, 3,055 lowering observations, zero blocking
 lowering or authority rejections, 98.4% commenced replay EID, effect-accounting
 PASS, and guard-liveness PASS. The full UK shard was not rerun for this small
-claim-carrier wave; the affected CI gate remains red only on the known optional
+claim-carrier wave; the full schedule compiler is now 1,464 passed. The affected CI gate remains red only on the known optional
 PDF/image dependency imports (24 unrelated Ty diagnostics).
 
 Targeted Ruff/Ty are clean. The affected CI gate reaches the repository-wide

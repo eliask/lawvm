@@ -3190,5 +3190,6 @@ without widening an untyped provenance lane; the conservative parser rejection
 is retained as evidence and is downgraded only with the named claim witness.
 With no authored claim, lowering and the manual frontier remain unchanged, and
 the persisted row remains ``proposed``. The focused claim/archive/replay set is
-100 passed; the source-first canary is status OK (723 operations, zero blocking
-lowering/authority rejections, effect-accounting and guard-liveness PASS).
+100 passed; the full schedule compiler is 1,464 passed; and the source-first
+canary is status OK (723 operations, zero blocking lowering/authority
+rejections, effect-accounting and guard-liveness PASS).
