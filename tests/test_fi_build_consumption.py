@@ -380,6 +380,64 @@ def test_validate_build_consumption_rejects_malformed_manifest_subject_ids(
         )
 
 
+@pytest.mark.parametrize("bad_expansion_flag", ["false", 0, 1, None, ()])
+def test_validate_build_consumption_rejects_coerced_expansion_flag(
+    bad_expansion_flag: object,
+) -> None:
+    """A malformed policy flag must not authorize dependency expansion."""
+    builder = GraphBuilder(
+        attestation_kind_registry_hash_val=attestation_kind_registry_hash()
+    )
+    captured: list[BuildRecord] = []
+    ref = persist_taintable_build_artifact(
+        graph_builder=builder,
+        artifact_ref=_artifact_ref("expansion-flag-shape"),
+        build_kind="export",
+        build_schema="lawvm.test_export.v0",
+        consumed_assertion_ids=("assert-a",),
+        record_sink=captured.append,
+    )
+    graph = builder.finalize()
+    (record,) = captured
+
+    with pytest.raises(
+        BuildConsumptionError,
+        match=r"artifact_manifest\.allows_dependency_expansion",
+    ):
+        validate_build_consumption(
+            graph,
+            ref,
+            {
+                "consumed_subject_ids": ("assert-a",),
+                "allows_dependency_expansion": bad_expansion_flag,
+            },
+            build_record=record,
+        )
+
+
+def test_validate_build_consumption_rejects_missing_manifest_subject_ids() -> None:
+    builder = GraphBuilder(
+        attestation_kind_registry_hash_val=attestation_kind_registry_hash()
+    )
+    captured: list[BuildRecord] = []
+    ref = persist_taintable_build_artifact(
+        graph_builder=builder,
+        artifact_ref=_artifact_ref("missing-manifest-subjects"),
+        build_kind="export",
+        build_schema="lawvm.test_export.v0",
+        consumed_assertion_ids=(),
+        record_sink=captured.append,
+    )
+    graph = builder.finalize()
+    (record,) = captured
+
+    with pytest.raises(
+        BuildConsumptionError,
+        match=r"artifact_manifest is missing required field",
+    ):
+        validate_build_consumption(graph, ref, {}, build_record=record)
+
+
 # ---------------------------------------------------------------------------
 # Ported: test_retraction_emits_taint_report
 # (legacy asserted a written taint-report file; now the production recorder
@@ -680,6 +738,27 @@ def test_edge_payload_build_id_mismatch_refuses_query(tmp_path: Path) -> None:
     )
     graph = builder.finalize()
     with pytest.raises(BuildConsumptionError):
+        project_retraction_taint(graph, ("some-assertion",), {}, {})
+
+
+def test_edge_payload_scalar_build_id_refuses_query() -> None:
+    """A scalar build id must not compare equal through string coercion."""
+    from lawvm.core.provenance_graph import GraphEdge, _sha256
+
+    builder = GraphBuilder(
+        attestation_kind_registry_hash_val=attestation_kind_registry_hash()
+    )
+    builder.add_edge(
+        GraphEdge(
+            edge_id=_sha256("scalar-build-id-edge"),
+            edge_type="consumed_by_build",
+            src_node_id="some-assertion",
+            dst_node_id="123",
+            payload={"build_id": 123},
+        )
+    )
+    graph = builder.finalize()
+    with pytest.raises(BuildConsumptionError, match="edge_payload_shape"):
         project_retraction_taint(graph, ("some-assertion",), {}, {})
 
 

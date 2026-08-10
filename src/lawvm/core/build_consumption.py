@@ -64,6 +64,10 @@ BUILD_CONSUMPTION_EDGE_SCHEMA = "lawvm.consumed_by_build.v0"
 BUILD_CONSUMPTION_MANIFEST_SUBJECT_IDS_RULE_ID = (
     "build_consumption.manifest_subject_ids"
 )
+BUILD_CONSUMPTION_MANIFEST_EXPANSION_RULE_ID = (
+    "build_consumption.manifest_expansion_flag"
+)
+BUILD_CONSUMPTION_EDGE_PAYLOAD_RULE_ID = "build_consumption.edge_payload_shape"
 
 BuildKind = Literal["cert", "bench", "export", "response"]
 _BUILD_KINDS: frozenset[str] = frozenset({"cert", "bench", "export", "response"})
@@ -305,6 +309,28 @@ def _manifest_subject_ids(value: object) -> tuple[str, ...]:
             )
         values.append(subject_id)
     return tuple(values)
+
+
+def _manifest_allows_dependency_expansion(value: object) -> bool:
+    """Validate the optional dependency-expansion policy flag.
+
+    The flag is a policy input, not display metadata: truthiness coercion would
+    turn JSON ``"false"`` or ``1`` into permission to admit undeclared edges.
+    A missing field is the explicit safe default (no expansion); a present
+    field must be an exact boolean.
+    """
+    if value is _MISSING_MANIFEST_FIELD:
+        return False
+    if type(value) is not bool:
+        raise BuildConsumptionError(
+            "artifact_manifest.allows_dependency_expansion must be an exact bool; "
+            f"got {type(value).__name__}; "
+            f"rule_id={BUILD_CONSUMPTION_MANIFEST_EXPANSION_RULE_ID}"
+        )
+    return value
+
+
+_MISSING_MANIFEST_FIELD = object()
 
 
 # ---------------------------------------------------------------------------
@@ -600,7 +626,19 @@ def _consumption_edges_by_build(graph: ProvenanceGraph) -> dict[str, list[GraphE
     for edge in graph.edges:
         if edge.edge_type != "consumed_by_build":
             continue
-        payload_build_id = str(edge.payload.get("build_id", ""))
+        if not isinstance(edge.payload, Mapping):
+            raise BuildConsumptionError(
+                f"consumed_by_build edge {edge.edge_id} payload must be a mapping; "
+                f"rule_id={BUILD_CONSUMPTION_EDGE_PAYLOAD_RULE_ID}"
+            )
+        payload_build_id = edge.payload.get("build_id")
+        if type(payload_build_id) is not str or not payload_build_id:
+            raise BuildConsumptionError(
+                f"consumed_by_build edge {edge.edge_id} payload.build_id must be an "
+                "exact non-empty string; "
+                f"got {type(payload_build_id).__name__}; "
+                f"rule_id={BUILD_CONSUMPTION_EDGE_PAYLOAD_RULE_ID}"
+            )
         if payload_build_id != edge.dst_node_id:
             raise BuildConsumptionError(
                 f"consumed_by_build edge {edge.edge_id} has payload.build_id="
@@ -734,8 +772,24 @@ def validate_build_consumption(
     The BuildRecord content is passed explicitly because graph nodes commit
     to it only by hash (same pattern as the kernel's ``attestation_index``).
     """
-    manifest_ids = _manifest_subject_ids(artifact_manifest["consumed_subject_ids"])
-    allows_expansion = bool(artifact_manifest.get("allows_dependency_expansion", False))
+    if not isinstance(artifact_manifest, Mapping):
+        raise BuildConsumptionError(
+            "artifact_manifest must be a mapping; "
+            f"rule_id={BUILD_CONSUMPTION_MANIFEST_SUBJECT_IDS_RULE_ID}"
+        )
+    try:
+        raw_manifest_ids = artifact_manifest["consumed_subject_ids"]
+    except KeyError as exc:
+        raise BuildConsumptionError(
+            "artifact_manifest is missing required field 'consumed_subject_ids'; "
+            f"rule_id={BUILD_CONSUMPTION_MANIFEST_SUBJECT_IDS_RULE_ID}"
+        ) from exc
+    manifest_ids = _manifest_subject_ids(raw_manifest_ids)
+    allows_expansion = _manifest_allows_dependency_expansion(
+        artifact_manifest.get(
+            "allows_dependency_expansion", _MISSING_MANIFEST_FIELD
+        )
+    )
 
     if build_record.build_id != build_ref.build_id:
         raise BuildConsumptionError(
