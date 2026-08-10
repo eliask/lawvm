@@ -225,10 +225,33 @@ class TemporalOperationSelectionRow:
     source_stamp_agreement: TemporalSourceStampAgreement
 
     def __post_init__(self) -> None:
-        selected_ids = set(self.selected_event_ids)
-        claimed_ids = set(self.claimed_event_ids)
-        conflicted_ids = set(self.invalid_event_ids)
-        superseded_ids = set(self.superseded_event_ids)
+        selected_event_ids = self.selected_event_ids
+        claimed_event_ids = tuple(self.claimed_event_ids)
+        invalid_event_ids = tuple(self.invalid_event_ids)
+        superseded_event_ids = tuple(self.superseded_event_ids)
+        for field_name, values in (
+            ("selected_event_ids", selected_event_ids),
+            ("claimed_event_ids", claimed_event_ids),
+            ("invalid_event_ids", invalid_event_ids),
+            ("superseded_event_ids", superseded_event_ids),
+        ):
+            if len(values) != len(set(values)):
+                raise ValueError(
+                    "TemporalOperationSelectionRow "
+                    f"{field_name} must not contain duplicate event IDs"
+                )
+        if tuple(
+            source.event_id for source in self.selected_event_sources
+        ) != selected_event_ids:
+            raise ValueError(
+                "TemporalOperationSelectionRow selected_event_sources must "
+                "provide exactly one source witness for each selected event "
+                "in selected-event order"
+            )
+        selected_ids = set(selected_event_ids)
+        claimed_ids = set(claimed_event_ids)
+        conflicted_ids = set(invalid_event_ids)
+        superseded_ids = set(superseded_event_ids)
         dispositions = (selected_ids, conflicted_ids, superseded_ids)
         if any(
             left.intersection(right)
@@ -248,6 +271,26 @@ class TemporalOperationSelectionRow:
             for supersession in self.supersessions
             for event_id in supersession.superseded_group_event_ids
         }
+        witnessed_superseded_sequence = tuple(
+            event_id
+            for supersession in self.supersessions
+            for event_id in supersession.superseded_group_event_ids
+        )
+        exact_event_sequence = tuple(
+            supersession.exact_event_id for supersession in self.supersessions
+        )
+        if len(witnessed_superseded_sequence) != len(
+            set(witnessed_superseded_sequence)
+        ):
+            raise ValueError(
+                "TemporalOperationSelectionRow supersession witnesses must "
+                "not cite one superseded event more than once"
+            )
+        if len(exact_event_sequence) != len(set(exact_event_sequence)):
+            raise ValueError(
+                "TemporalOperationSelectionRow supersessions must not cite "
+                "one exact event more than once"
+            )
         if witnessed_superseded_ids != superseded_ids:
             raise ValueError(
                 "TemporalOperationSelectionRow supersession witnesses must "
@@ -392,6 +435,62 @@ class TemporalEventSelectionAccount:
                 "TemporalEventSelectionAccount unaddressable operation "
                 "identities do not match its operation inputs"
             )
+        input_event_id_counts: dict[str, int] = {}
+        for event in self.input_events:
+            input_event_id_counts[event.event_id] = (
+                input_event_id_counts.get(event.event_id, 0) + 1
+            )
+        expected_duplicate_event_ids = tuple(
+            sorted(
+                event_id
+                for event_id, count in input_event_id_counts.items()
+                if count > 1
+            )
+        )
+        if self.duplicate_event_ids != expected_duplicate_event_ids:
+            raise ValueError(
+                "TemporalEventSelectionAccount duplicate event IDs do not "
+                "match its input events"
+            )
+        unique_event_ids = tuple(event.event_id for event in self.unique_events)
+        if len(unique_event_ids) != len(set(unique_event_ids)):
+            raise ValueError(
+                "TemporalEventSelectionAccount unique_events must contain "
+                "each event identity at most once"
+            )
+        expected_unique_event_ids = {
+            event_id
+            for event_id, count in input_event_id_counts.items()
+            if count == 1
+        }
+        if set(unique_event_ids) != expected_unique_event_ids:
+            raise ValueError(
+                "TemporalEventSelectionAccount unique_events must contain "
+                "exactly the non-duplicate input event identities"
+            )
+        expected_unique_events = {
+            event.event_id: event
+            for event in self.input_events
+            if input_event_id_counts[event.event_id] == 1
+        }
+        actual_unique_events = {
+            event.event_id: event for event in self.unique_events
+        }
+        if actual_unique_events != expected_unique_events:
+            raise ValueError(
+                "TemporalEventSelectionAccount unique_events must preserve "
+                "the exact non-duplicate input event records"
+            )
+        for field_name, values in (
+            ("selected_event_ids", self.selected_event_ids),
+            ("claimed_event_ids", self.claimed_event_ids),
+            ("invalid_event_ids", self.invalid_event_ids),
+        ):
+            if len(values) != len(set(values)):
+                raise ValueError(
+                    "TemporalEventSelectionAccount "
+                    f"{field_name} must not contain duplicate event IDs"
+                )
         selected_ids = set(self.selected_event_ids)
         claimed_ids = set(self.claimed_event_ids)
         invalid_ids = set(self.invalid_event_ids)
@@ -405,6 +504,24 @@ class TemporalEventSelectionAccount:
         if selected_ids.intersection(invalid_ids):
             raise ValueError(
                 "TemporalEventSelectionAccount event cannot be selected and invalid"
+            )
+        if claimed_ids.intersection(invalid_ids):
+            raise ValueError(
+                "TemporalEventSelectionAccount event cannot be claimed and "
+                "globally invalid"
+            )
+        unique_event_by_id = {
+            event.event_id: event for event in self.unique_events
+        }
+        if any(
+            standalone.event_id != standalone.event.event_id
+            or standalone.event_id not in unique_event_by_id
+            or unique_event_by_id[standalone.event_id] != standalone.event
+            for standalone in self.standalone_events
+        ):
+            raise ValueError(
+                "TemporalEventSelectionAccount standalone events must cite "
+                "their matching unique input event"
             )
         if standalone_ids.intersection(
             selected_ids | claimed_ids | invalid_ids
