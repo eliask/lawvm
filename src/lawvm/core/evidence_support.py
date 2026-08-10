@@ -10,6 +10,7 @@ not treat it as a public stable product contract.
 """
 from __future__ import annotations
 
+import math
 import re
 from typing import Any, Iterable, Mapping
 
@@ -129,19 +130,51 @@ def best_section_similarity(
 
 
 def has_negligible_blame_drop_on_preexisting_residue(support: Mapping[str, Any]) -> bool:
-    baseline_score = float(support.get("baseline_score") or 0.0)
-    first_bad_source = str(support.get("first_bad_source") or "")
-    blame_source = str(support.get("blame_source") or "")
-    before_score = support.get("blame_before_score")
-    after_score = support.get("blame_after_score")
+    """Return whether a typed bisect witness supports negligible blame drop.
+
+    Missing optional witness fields mean that the support is unavailable and
+    therefore return ``False``.  A present field with the wrong representation
+    is different: coercing ``"0.5"`` or swallowing a malformed score would
+    silently alter evidence attribution, so the raw-to-evidence boundary fails
+    loudly with a field-specific diagnostic.
+    """
+    if not isinstance(support, Mapping):
+        raise TypeError("EvidenceSupport.support must be a mapping")
+    baseline_score = _optional_score(support, "baseline_score") or 0.0
+    first_bad_source = _optional_string(support, "first_bad_source")
+    blame_source = _optional_string(support, "blame_source")
+    before_score = _optional_score(support, "blame_before_score")
+    after_score = _optional_score(support, "blame_after_score")
     if not first_bad_source or not blame_source or first_bad_source == blame_source:
         return False
     if baseline_score > _PREEXISTING_LOW_BASELINE_SCORE:
         return False
     if before_score is None or after_score is None:
         return False
-    try:
-        delta = float(before_score) - float(after_score)
-    except (TypeError, ValueError):
-        return False
+    delta = before_score - after_score
     return 0.0 <= delta <= _NEGLIGIBLE_BLAME_DROP_EPS
+
+
+def _optional_string(support: Mapping[str, Any], field_name: str) -> str:
+    value = support.get(field_name)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise TypeError(f"EvidenceSupport.{field_name} must be a string when present")
+    return value
+
+
+def _optional_score(support: Mapping[str, Any], field_name: str) -> float | None:
+    value = support.get(field_name)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise TypeError(
+            f"EvidenceSupport.{field_name} must be a finite number in [0, 1] when present"
+        )
+    score = float(value)
+    if not math.isfinite(score) or not 0.0 <= score <= 1.0:
+        raise ValueError(
+            f"EvidenceSupport.{field_name} must be a finite number in [0, 1] when present"
+        )
+    return score
