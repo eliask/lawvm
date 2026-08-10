@@ -7,7 +7,11 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.core.proof_surfaces import ProofSurface, ProofSurfaceRow
+from lawvm.core.proof_surfaces import (
+    ProofSurface,
+    ProofSurfaceRow,
+    proof_surface_from_evidence_report,
+)
 
 
 def _row() -> ProofSurfaceRow:
@@ -85,3 +89,30 @@ def test_proof_surface_keeps_empty_optional_metadata_typed() -> None:
     assert row.authorization_ref == ""
     assert row.frontier_ref == ""
     assert surface.profile_id == ""
+
+
+def test_proof_surface_projection_rejects_malformed_source_witness_sequence() -> None:
+    report = {
+        "jurisdiction": "fi",
+        "report_kind": "test_report",
+        "rows": [{"row_id": "row-1", "source_witnesses": {"artifact_id": "a"}}],
+    }
+
+    with pytest.raises(TypeError, match=r"proof_surfaces\.source_witness_sequence"):
+        proof_surface_from_evidence_report(cast(Any, report))
+
+
+def test_proof_surface_projection_rejects_dropped_source_witness_entry() -> None:
+    report = {
+        "jurisdiction": "fi",
+        "report_kind": "test_report",
+        "rows": [
+            {
+                "row_id": "row-1",
+                "source_witnesses": [{"artifact_id": "a"}, "malformed"],
+            }
+        ],
+    }
+
+    with pytest.raises(TypeError, match=r"source_witnesses\[1\].*proof_surfaces\.source_witness_sequence"):
+        proof_surface_from_evidence_report(cast(Any, report))
