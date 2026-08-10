@@ -1374,6 +1374,26 @@ class TestAdversarialTimingUSAmendatoryFamily:
             f"(ceiling {_CEILING_MS} ms); segments chain may have regressed"
         )
 
+    def test_following_section_list_parser_adversarial_is_fast(self) -> None:
+        from lawvm.us_federal.amendatory import _following_section_list_items
+
+        # A malformed target token with a 5K-character alphanumeric run must not
+        # make the list recognizer backtrack over the whole clause. The item token
+        # is explicitly bounded and the parser should hold the incomplete list out.
+        text = (
+            "The following sections of title 10, United States Code, are amended by "
+            "striking the following:(1) Section "
+            + ("A" * 5000)
+        )
+        t0 = time.perf_counter()
+        parsed = _following_section_list_items(text)
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert parsed is None
+        assert elapsed_ms < _CEILING_MS, (
+            f"US following-section-list parser adversarial: {elapsed_ms:.1f} ms "
+            f"(ceiling {_CEILING_MS} ms); bounded target token may have regressed"
+        )
+
     # --- Wave 5 migration patterns (compile_classifier_regex) -------------------
 
     def test_section_effective_scope_re_adversarial_is_fast(self) -> None:
@@ -1475,6 +1495,28 @@ class TestAdversarialTimingUSAmendatoryFamily:
             f"regressed back to .*?"
         )
 
+    def test_inverted_tail_strike_recognizers_adversarial_are_fast(self) -> None:
+        from lawvm.us_federal.amendatory import (
+            _INVERTED_TAIL_STRIKE_ANCHOR_RE,
+            _INVERTED_TAIL_STRIKE_RE,
+        )
+
+        # Worst case for both inverted-order classifiers: the opening quote is
+        # followed by a long unterminated operand, so neither the close quote nor
+        # the ``and inserting`` suffix can be proven. Each bounded capture must
+        # reject in a tight, source-independent time budget.
+        text = 'striking all that follows "' + "x" * 5000
+        t0 = time.perf_counter()
+        matches = list(_INVERTED_TAIL_STRIKE_RE.finditer(text))
+        matches += list(_INVERTED_TAIL_STRIKE_ANCHOR_RE.finditer(text))
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert matches == []
+        assert elapsed_ms < _CEILING_MS, (
+            f"US inverted tail-strike classifiers adversarial: {elapsed_ms:.1f} ms "
+            f"(ceiling {_CEILING_MS} ms); bounded inverted operands may have "
+            f"regressed back to .*?"
+        )
+
     def test_title_only_prose_re_adversarial_is_fast(self) -> None:
         from lawvm.us_federal.amendatory import _TITLE_ONLY_PROSE_RE
 
@@ -1508,6 +1550,110 @@ class TestAdversarialTimingUSAmendatoryFamily:
         assert elapsed_ms < _CEILING_MS, (
             f"US _REDESIGNATE_DESTINATION_RE adversarial: {elapsed_ms:.1f} ms "
             f"(ceiling {_CEILING_MS} ms); prefilter may have regressed"
+        )
+
+    def test_redesignate_bare_context_destination_re_adversarial_is_fast(self) -> None:
+        from lawvm.us_federal.amendatory import _REDESIGNATE_BARE_CONTEXT_DESTINATION_RE
+
+        # The singular lineage-marker recognizer is intentionally bounded to
+        # the exact comma-bounded shape; a long body without the destination
+        # must not induce repeated backtracking.
+        text = "redesignating paragraph (7), as so redesignated, as paragraph (8)" + "x" * 5000
+        t0 = time.perf_counter()
+        matches = list(_REDESIGNATE_BARE_CONTEXT_DESTINATION_RE.finditer(text))
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert len(matches) == 1
+        assert elapsed_ms < _CEILING_MS, (
+            f"US _REDESIGNATE_BARE_CONTEXT_DESTINATION_RE adversarial: "
+            f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
+        )
+
+    def test_redesignate_explicit_parent_context_residual_regexes_are_fast(self) -> None:
+        from lawvm.us_federal.amendatory import (
+            _REDESIGNATE_BARE_LINEAGE_MODIFIER_RE,
+            _REDESIGNATE_DESIGNATION_CONTEXT_RE,
+            _REDESIGNATE_EXPLICIT_PARENT_RE,
+            _REDESIGNATE_OPERAND_DESCRIPTOR_RE,
+            _REDESIGNATE_COMPOUND_CHAIN_SPLIT_RE,
+            _REDESIGNATE_SUCH_PARENT_RE,
+            _REDESIGNATE_PAIRED_PARENT_HEAD_RE,
+            _REDESIGNATE_PAIRED_PARENT_OF_RE,
+            _REDESIGNATE_PAIRED_PARENT_AS_RE,
+            _REDESIGNATE_PAIRED_PARENT_DESTINATION_HEAD_RE,
+            _REDESIGNATE_PAIRED_PARENT_RESPECTIVELY_RE,
+            _REDESIGNATE_EACH_PARENT_HEAD_RE,
+            _REDESIGNATE_EACH_PARENT_OF_RE,
+            _REDESIGNATE_EACH_PARENT_AS_RE,
+        )
+
+        # These residual-shape recognizers run only after the ordinary
+        # redesignation parsers miss.  Keep their bounded scans cheap even on a
+        # malformed long tail.
+        cases = (
+            (_REDESIGNATE_EXPLICIT_PARENT_RE, " clauses (i) and (ii) of paragraph (3)"),
+            (_REDESIGNATE_BARE_LINEAGE_MODIFIER_RE, " as so redesignated, "),
+            (
+                _REDESIGNATE_DESIGNATION_CONTEXT_RE,
+                " as designated by the amendment made by subparagraph (A), ",
+            ),
+            (
+                _REDESIGNATE_OPERAND_DESCRIPTOR_RE,
+                " (relating to limitations on subcontracting)",
+            ),
+            (_REDESIGNATE_COMPOUND_CHAIN_SPLIT_RE, ", redesignating "),
+            (_REDESIGNATE_SUCH_PARENT_RE, " of such subparagraph (A)"),
+            (_REDESIGNATE_PAIRED_PARENT_HEAD_RE, "redesignating clauses "),
+            (_REDESIGNATE_PAIRED_PARENT_OF_RE, " of paragraphs "),
+            (_REDESIGNATE_PAIRED_PARENT_AS_RE, " (as so redesignated) as "),
+            (_REDESIGNATE_PAIRED_PARENT_DESTINATION_HEAD_RE, "subparagraphs "),
+            (_REDESIGNATE_PAIRED_PARENT_RESPECTIVELY_RE, " respectively "),
+            (_REDESIGNATE_EACH_PARENT_HEAD_RE, "redesignating subclauses "),
+            (_REDESIGNATE_EACH_PARENT_OF_RE, " of each of subparagraphs "),
+            (_REDESIGNATE_EACH_PARENT_AS_RE, " as clauses "),
+        )
+        for regex, fragment in cases:
+            text = "redesignating " + "x" * 5000 + fragment + "x" * 5000
+            t0 = time.perf_counter()
+            list(regex.finditer(text))
+            elapsed_ms = (time.perf_counter() - t0) * 1000
+            assert elapsed_ms < _CEILING_MS, (
+                f"US {regex.pattern!r} adversarial: {elapsed_ms:.1f} ms "
+                f"(ceiling {_CEILING_MS} ms)"
+            )
+
+    def test_explicit_parent_strike_prefilters_are_fast(self) -> None:
+        from lawvm.us_federal.amendatory import (
+            _STRIKE_UNIT_EXPLICIT_PARENT_HEAD_RE,
+            _STRIKE_UNIT_EXPLICIT_PARENT_OF_RE,
+        )
+
+        cases = (
+            (_STRIKE_UNIT_EXPLICIT_PARENT_HEAD_RE, "by striking " + "x" * 5000),
+            (
+                _STRIKE_UNIT_EXPLICIT_PARENT_OF_RE,
+                " clauses " + "x" * 5000,
+            ),
+        )
+        for regex, text in cases:
+            t0 = time.perf_counter()
+            list(regex.finditer(text))
+            elapsed_ms = (time.perf_counter() - t0) * 1000
+            assert elapsed_ms < _CEILING_MS, (
+                f"US {regex.pattern!r} adversarial: {elapsed_ms:.1f} ms "
+                f"(ceiling {_CEILING_MS} ms)"
+            )
+
+    def test_historical_range_typo_prefilter_is_fast(self) -> None:
+        from lawvm.us_federal.amendatory import _STRIKE_UNIT_RANGE_THOUGH_RE
+
+        text = "by striking paragraphs (2) " + "x" * 5000
+        t0 = time.perf_counter()
+        matches = list(_STRIKE_UNIT_RANGE_THOUGH_RE.finditer(text))
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert matches == []
+        assert elapsed_ms < _CEILING_MS, (
+            f"US {_STRIKE_UNIT_RANGE_THOUGH_RE.pattern!r} adversarial: "
+            f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
         )
 
 

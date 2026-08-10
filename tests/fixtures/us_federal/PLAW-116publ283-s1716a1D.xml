@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dA/tXVII/s1716">
+      <num value="1716">SEC. 1716. </num>
+      <heading>SUBPOENA AUTHORITY.</heading>
+      <subsection identifier="/us/pl/116/283/dA/tXVII/s1716/a" role="instruction">
+        <num value="a">(a) </num>
+        <heading>In General.—</heading>
+        <chapeau>
+          Section 2209 of the Homeland Security Act of 2002
+          (<ref href="/us/usc/t6/s659">6 U.S.C. 659</ref>)
+          <amendingAction type="amend">is amended</amendingAction>—
+        </chapeau>
+        <paragraph identifier="/us/pl/116/283/dA/tXVII/s1716/a/1">
+          <num value="1">(1) </num>
+          <chapeau>in subsection (a)—</chapeau>
+          <subparagraph identifier="/us/pl/116/283/dA/tXVII/s1716/a/1/D">
+            <num value="D">(D) </num>
+            <content>by <amendingAction type="redesignate">redesignating</amendingAction>
+              paragraph (7), as so redesignated, as paragraph (8); and
+            </content>
+          </subparagraph>
+        </paragraph>
+      </subsection>
+    </section>
+  </main>
+</pLaw>

@@ -138,6 +138,112 @@ def test_subsection_split_maps_pinned_convention(fixture_bytes: bytes) -> None:
     assert {"subsection", "paragraph", "subparagraph", "clause"} <= kinds
 
 
+def test_subsection_head_is_typed_parent_for_flat_body_paragraphs() -> None:
+    """Publisher subsection headings remain addressable when body markers omit ``(a)``."""
+    htm = b"""\
+<html xmlns="http://www.w3.org/1999/xhtml"><head>
+<!-- AUTHORITIES-USC-TITLE-ENUM:50 -->
+</head><body><div>
+<!-- expcite:TITLE 50-SYNTHETIC!@!Sec. 98g -->
+<h3 class="section-head">&sect;98g. Heading witness</h3>
+<!-- field-start:statute -->
+<h4 class="subsection-head">(a) First heading</h4>
+<p class="statutory-body">(1) First paragraph.</p>
+<p class="statutory-body-1em">(A) First branch.</p>
+<p class="statutory-body">(2) Second paragraph.</p>
+<h4 class="subsection-head">(b) Second heading</h4>
+<p class="statutory-body">Unnumbered subsection body.</p>
+<!-- field-end:statute -->
+<!-- field-start:sourcecredit -->
+<p class="source-credit">(Synthetic.)</p>
+<!-- field-end:sourcecredit -->
+</div></body></html>
+"""
+    doc = parse_usc_title_document(htm, title=50, year="2022")
+    section = doc.section_by_number("98g")
+    assert section is not None
+    assert "First heading" not in section.statutory_text
+    assert section.paragraphs[0].source_parent_path == (("subsection", "a"),)
+    assert section.paragraphs[-1].source_parent_path == (("subsection", "b"),)
+
+    nodes, findings = split_statutory_subsections(section)
+    assert findings == []
+    addresses = {node.address.path[2:] for node in nodes}
+    assert (("subsection", "a"), ("paragraph", "1")) in addresses
+    assert (
+        ("subsection", "a"),
+        ("paragraph", "1"),
+        ("subparagraph", "A"),
+    ) in addresses
+    assert (("subsection", "b"),) in addresses
+
+
+def test_split_run_in_dash_marker_chain_preserves_nested_levels() -> None:
+    # OLRC run-in heads commonly flatten ``(1)(A)`` after a catchline dash into
+    # one source paragraph.  The complete marker chain is still typed structure;
+    # dropping (A) makes the following ``(i)`` look like a new subsection and
+    # loses later paragraph targets (the real Title 10 §2484 shape).
+    paragraphs = (
+        UscStatutoryParagraph(
+            indent_depth=0,
+            css_class="statutory-body",
+            text="(h) Head.—(1)(A) Alpha.",
+        ),
+        UscStatutoryParagraph(
+            indent_depth=1,
+            css_class="statutory-body-1em",
+            text="(i) First clause.",
+        ),
+        UscStatutoryParagraph(
+            indent_depth=1,
+            css_class="statutory-body-1em",
+            text="(ii) Second clause.",
+        ),
+        UscStatutoryParagraph(
+            indent_depth=0,
+            css_class="statutory-body",
+            text="(B) Beta.",
+        ),
+        UscStatutoryParagraph(
+            indent_depth=0,
+            css_class="statutory-body",
+            text="(2)(A) Second paragraph.",
+        ),
+    )
+    section = UscSection(
+        title=10,
+        section="2484",
+        heading="",
+        address=usc_section_address(10, "2484"),
+        statutory_text=" ".join(paragraph.text for paragraph in paragraphs),
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=paragraphs,
+    )
+    nodes, findings = split_statutory_subsections(section)
+    assert findings == []
+    addresses = {node.address for node in nodes}
+    assert LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2484"),
+            ("subsection", "h"),
+            ("paragraph", "1"),
+            ("subparagraph", "A"),
+            ("clause", "i"),
+        )
+    ) in addresses
+    assert LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2484"),
+            ("subsection", "h"),
+            ("paragraph", "2"),
+            ("subparagraph", "A"),
+        )
+    ) in addresses
+
+
 def test_indent_class_histogram_excludes_editorial(fixture_bytes: bytes) -> None:
     doc = parse_usc_title_document(fixture_bytes, year="2023")
     classes = summarize_indent_classes(doc)
@@ -922,3 +1028,35 @@ def test_synthetic_usc_section_trailing_quote_boundary_stays_on_adjacent_node() 
     # Both nodes are substrings of the whole text.
     assert first.text in section.statutory_text
     assert second.text in section.statutory_text
+
+
+def test_synthetic_usc_section_quote_boundaries_do_not_split_cross_references() -> None:
+    """Repeated USLM quote markers are structural; prose parentheses are not.
+
+    A newly inserted section can carry ``“(a) ... subsection (b) ... “(b)``.
+    The whitespace-only scanner used to treat the reference ``(b)`` as the next
+    sibling and overwrite subsection (a)'s typed span, so a later amend-to-read
+    of (a) erased every sibling.  The quote boundary is source-owned evidence
+    for the sibling split; the reference remains part of (a)'s text.
+    """
+    payload = (
+        "“(a) In this section, subsection (b) applies to the person. "
+        "“(b) The Secretary shall prescribe regulations.”"
+    )
+    section = synthetic_usc_section(title=10, section="1044e", text=payload)
+    nodes, findings = split_statutory_subsections(section)
+    # The opening quote is carried as an unenumerated wrapper and remains a
+    # typed source-ambiguity witness; it must not change the sibling split.
+    assert findings == [
+        {
+            "rule_id": "us_usc_subsection_parse_ambiguous",
+            "section": "1044e",
+            "reason": "statutory text precedes the first enumerated marker",
+            "text_preview": "“",
+        }
+    ]
+    by_addr = {n.address.path[2:]: n for n in nodes}
+    assert (("subsection", "a"),) in by_addr
+    assert (("subsection", "b"),) in by_addr
+    assert "subsection (b) applies" in by_addr[(("subsection", "a"),)].text
+    assert by_addr[(("subsection", "b"),)].text.startswith("(b) The Secretary")

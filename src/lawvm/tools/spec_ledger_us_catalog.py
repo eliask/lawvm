@@ -123,6 +123,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "text in the target section; a quoted block payload replaces the whole struck "
         "unit."
     ),
+    "us_amend_strike_insert_unquoted_reference": (
+        "A strike/insert with one quoted OLD operand and a bare NEW section reference "
+        "is admitted only when the extracted quote, bounded citation grammar, and "
+        "resolved text target agree; other unquoted replacements remain residuals."
+    ),
     "us_amend_strike_insert_contextual_anchor": (
         "A 'strike <old> after/before <context> and insert <new>' instruction "
         "replaces the quoted old token at the explicitly quoted context boundary; "
@@ -139,7 +144,16 @@ _US_RULE_SPECS: Dict[str, str] = {
     "us_amend_strike_insert_tail": (
         "An open-ended 'striking <anchor> and all that follows and inserting <text>' "
         "instruction deletes from the anchor through the end of the target node and "
-        "inserts the supplied replacement text."
+        "inserts the supplied replacement text.  The inverted wording "
+        "'striking all that follows <anchor> and inserting <text>' preserves the "
+        "source-owned anchor and replaces only its tail."
+    ),
+    "us_amend_strike_insert_tail_punctuation_word": (
+        "An open-ended tail strike whose replacement is a mapped punctuation word "
+        "('a period', 'a semicolon', 'a comma', or 'a colon') deletes from the "
+        "single extracted quoted anchor through the end of the resolved target "
+        "node and inserts that punctuation character; malformed or compound "
+        "punctuation clauses remain typed residuals."
     ),
     "us_amend_strike_insert_through_tail": (
         "A bounded 'striking <anchor> and all that follows through <end> [and inserting "
@@ -155,17 +169,70 @@ _US_RULE_SPECS: Dict[str, str] = {
         "inclusive bounded span and replaces it with that typed payload; missing bounds "
         "remain a residual rather than widening to an open-ended delete."
     ),
+    "us_amend_strike_insert_through_tail_end_punctuation": (
+        "A bounded tail strike whose source names the terminal period/semicolon/comma/"
+        "colon at the end lowers to a typed rightmost punctuation endpoint plus the "
+        "single quotedContent replacement; non-terminal or malformed endpoints remain "
+        "a residual rather than widening to an open-ended delete."
+    ),
+    "us_amend_strike_insert_through_structural_end": (
+        "A bounded strike-and-insert whose right edge is the typed end of a named "
+        "structural child deletes only through that child boundary and carries the "
+        "replacement as a typed payload; an absent or ambiguous child remains held out."
+    ),
+    "us_amend_strike_redesignate_compound": (
+        "A compound strike-and-redesignate instruction lowers the independently "
+        "parsed strike members before the paired redesignations, preserving source "
+        "order and retaining a typed finding when either family is not safely lowerable."
+    ),
     "us_amend_insert_after_quoted_content": (
         "An insert-after phrase with one extracted quotedText anchor and a quotedContent "
         "replacement lowers to a bounded TEXT_PATCH only when the surface anchor "
         "matches that typed operand; an anchor mismatch remains a residual rather than "
         "granting raw-text capture replay authority."
     ),
+    "us_amend_insert_before_quoted_content": (
+        "An insert-before phrase with one extracted quotedText anchor and a quotedContent "
+        "replacement lowers to a bounded TEXT_PATCH only when the typed anchor is "
+        "proven; an absent or mismatched anchor remains a residual."
+    ),
     "us_amend_strike_insert_end_punctuation": (
         "A 'striking the period/semicolon/comma at the end and inserting <punct>' "
         "instruction replaces the terminal punctuation of the target node with the "
         "inserted punctuation character rather than doing a first-occurrence string "
         "replace."
+    ),
+    "us_amend_strike_duplicate_punctuation": (
+        "A 'striking the comma that immediately follows another comma' instruction "
+        "replaces the explicitly identified repeated punctuation pair (`,,`) with "
+        "one punctuation mark inside the resolved target node; unequal punctuation "
+        "words and compound tails stay out of this lowering family."
+    ),
+    "us_amend_strike_second_period_at_end": (
+        "A 'striking the second period at the end' instruction replaces the typed "
+        "terminal duplicate-period pair (`..`) with one period inside the resolved "
+        "target node; compound tails and non-terminal source shapes stay out of "
+        "this lowering family."
+    ),
+    "us_amend_strike_punct_after_dash": (
+        "A 'striking the period after the dash' instruction replaces the exact U.S. "
+        "Code em-dash/full-stop pair (`—.`) with the em dash (`—`) in the resolved "
+        "target node; compound tails stay out of this lowering family."
+    ),
+    "us_amendatory_strike_duplicate_punctuation_unrecognized": (
+        "A duplicate-punctuation strike that reaches lowering without two equal, "
+        "mapped punctuation operands is retained as a typed parser residual rather "
+        "than emitting a guessed text patch."
+    ),
+    "us_amendatory_strike_second_period_at_end_unrecognized": (
+        "A terminal second-period strike that reaches lowering without a complete "
+        "source-owned suffix is retained as a typed parser residual rather than "
+        "emitting a guessed duplicate-period patch."
+    ),
+    "us_amendatory_strike_punct_after_dash_unrecognized": (
+        "A period-after-dash strike that reaches lowering without a complete, "
+        "source-owned terminal clause is retained as a typed parser residual rather "
+        "than emitting a guessed punctuation patch."
     ),
     "us_amend_strike_insert_punctuation_word": (
         "A 'striking <old> and inserting a semicolon/comma/period' instruction maps "
@@ -177,6 +244,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "all-occurrence replacement (TextSelector.occurrence=-1), not a single-occurrence "
         "replace. The phrase is recognized by a named compile_classifier_regex (AGENTS.md "
         "§1.11/§2.4), not a raw substring check."
+    ),
+    "us_amend_text_replace_explicit_occurrence": (
+        "An amendatory clause that names an explicit occurrence (for example, "
+        "the second occurrence) carries that ordinal into TextSelector rather than "
+        "letting replay choose a Python-order match."
+    ),
+    "us_amend_relative_plural_section_target": (
+        "A plural relative section head is expanded only over its explicitly "
+        "enumerated source sections, preserving one typed target and operation per "
+        "member instead of broadening to a live-tree container."
     ),
     "us_amend_insert_end_punctuation": (
         "An 'inserting <text> before/after the period/semicolon/comma at the end' "
@@ -196,15 +273,77 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'insert <new> after <anchor>' instruction places the new text immediately "
         "after the quoted anchor text in the target section."
     ),
+    "us_amend_insert_after_unquoted_anchor": (
+        "A narrow 'insert after <lexical anchor> the following <quoted text>' "
+        "instruction admits one source-captured single-word anchor and one exact "
+        "quoted replacement on a resolved USC section/subunit; compound or "
+        "mismatched forms remain typed residuals."
+    ),
+    "us_amend_insert_before_unquoted_item_anchor": (
+        "A narrow 'insert before the item relating to <description> the following "
+        "new item' instruction admits one bounded source-captured list-item anchor "
+        "and one exact quoted replacement on a resolved USC section/subunit; "
+        "compound or mismatched forms remain typed residuals."
+    ),
+    "us_amend_strike_insert_structural_unit_list_partial_payload": (
+        "A strike-and-insert structural list may carry a typed payload for only "
+        "a source-ordered subset of the struck labels; those members become "
+        "REPLACEs and the remaining named siblings become REPEALs in one atomic "
+        "group, while extra or out-of-order payload labels remain residuals."
+    ),
+    "us_amend_strike_insert_structural_unit_range_partial_payload": (
+        "A strike-and-insert structural range may carry a typed payload for only "
+        "a source-ordered subset of the struck labels; those members become "
+        "REPLACEs and the remaining named range members become REPEALs in one "
+        "atomic group, while extra or out-of-order payload labels remain residuals."
+    ),
+    "us_amend_strike_insert_tail_subsection_end_payload": (
+        "A tail strike whose source endpoint is the end of the exact resolved "
+        "subsection admits one quoted OLD anchor plus one typed quotedContent "
+        "replacement through the existing tail materializer; child targets and "
+        "compound action tails remain residuals."
+    ),
+    "us_amend_strike_insert_tail_subsection_end_quoted": (
+        "A tail strike whose source endpoint is the end of the exact resolved "
+        "subsection admits one quoted OLD anchor plus one quoted NEW replacement "
+        "through the existing tail materializer; payload-channel mixing, child "
+        "targets, and compound action tails remain residuals."
+    ),
     "us_amend_insert_before_anchor": (
         "An 'insert <new> before <anchor>' instruction places the new text immediately "
         "before the quoted anchor text in the target section."
+    ),
+    "us_amend_strike_punct_after_quoted": (
+        "A punctuation strike after a quoted anchor removes the exact anchored "
+        "punctuation pair, preserving the quoted context instead of deleting the "
+        "first matching punctuation mark in the section."
+    ),
+    "us_amend_strike_insert_structural_unit_list": (
+        "A strike-and-insert over an explicit structural-unit list emits one typed "
+        "replacement per named child; unlisted siblings and the enclosing parent "
+        "remain untouched."
+    ),
+    "us_amend_redesignate_insert_compound": (
+        "A compound redesignation followed by an insert lowers the typed "
+        "redesignation prefix while retaining the secondary insert as a named "
+        "residual rather than silently dropping or fusing the two actions."
+    ),
+    "us_amend_insert_redesignate_compound": (
+        "An insert-first compound with a bounded sibling redesignation "
+        "parenthetical emits one typed INSERT plus high-end-first RENUMBER "
+        "members after the payload, anchor, and shared-parent proofs agree."
     ),
     "us_amend_target_title_from_plaw_metadata": (
         "A bare 'Section N(...)' amendatory target whose title was supplied by the "
         "Public Law's own short-title preamble (the dc:title metadata) because the "
         "instruction text and sidenote classification omitted the title. Used only "
         "when the preamble names exactly one USC title and no explicit title was present."
+    ),
+    "us_amend_target_explicit_subunit_scope": (
+        "A singular amendatory chapeau that names a structural child explicitly "
+        "(for example, 'Paragraph (5) of subsection (a) is amended' or "
+        "'Subsection (b) is amended') refines the inherited section target to that "
+        "typed USC sub-unit without overwriting sibling provisions."
     ),
     "us_amend_plaw_metadata_scope_conflict": (
         "A Public Law's short-title preamble named exactly one USC title, but other "
@@ -213,9 +352,40 @@ _US_RULE_SPECS: Dict[str, str] = {
         "in that law, so metadata title inference is withheld and those targets stay "
         "unresolved rather than risk cross-title target hijacking."
     ),
+    "us_dry_run_recovered_text_anchor_apostrophe_variant": (
+        "When a text-patch operand's straight/curly apostrophe spelling differs from "
+        "the already-resolved target node, a unique spelling variant may recover the "
+        "anchor; multiple candidates remain refused rather than widening the search."
+    ),
+    "us_dry_run_idempotent_text_insert_already_present": (
+        "When a typed bounded insert-after/before operation's unique target anchor is "
+        "already immediately followed or preceded by the exact inserted operand, the "
+        "materializer preserves the existing text and emits a typed no-op observation "
+        "instead of duplicating the source-witnessed phrase; each-place and ambiguous "
+        "anchors remain ordinary text patches."
+    ),
+    "us_dry_run_insert_after_node_before_unlabeled_tail": (
+        "When a lowered structural INSERT_NODE_AFTER names a typed anchor followed by "
+        "an unlabeled source-tree flush node, the materializer inserts the new sibling "
+        "before that flush tail, carries the exact preserved tail as a typed witness, "
+        "and leaves direct calls without the lowerer's witness on the established "
+        "full-subtree path."
+    ),
+    "us_dry_run_refused_append_selector_shape": (
+        "A US APPEND text patch whose selector is not the explicit TEXT_END/zero-"
+        "occurrence shape is refused with a typed diagnostic rather than silently "
+        "turning the append into an empty replacement."
+    ),
     "us_amend_add_at_end": (
         "An 'add at the end' instruction appends the quoted payload (a block or a "
         "string) as a new child at the end of the target section."
+    ),
+    "us_amend_add_at_end_punctuation": (
+        "An 'adding/inserting a period/semicolon/comma/colon at the end' instruction "
+        "lowers to a typed TEXT_END append on the resolved target node, including a "
+        "source-named subsection/paragraph endpoint; unsupported punctuation words "
+        "and compound tails remain a missing-payload residual rather than an empty "
+        "or guessed append."
     ),
     "us_amend_add_at_end_new_sections": (
         "An 'add at the end the following' instruction whose payload opens with one "
@@ -226,6 +396,17 @@ _US_RULE_SPECS: Dict[str, str] = {
     "us_amend_to_read": (
         "An 'amend ... to read as follows' instruction replaces the whole target "
         "section subtree with the quoted replacement block."
+    ),
+    "us_amend_to_read_source_catchline_projection": (
+        "A typed amend-to-read payload may carry the matching Statutes-at-Large "
+        "SEC. catchline before the codified replacement body; when the source "
+        "chapeau proves that identity, the catchline is projected off the legal "
+        "payload and retained as a strict-rejectable witness."
+    ),
+    "us_amend_act_section_reference_mapping": (
+        "A source chapeau that names an Act-relative section and its codified USC "
+        "section emits one typed mapping as comparison evidence; the mapping never "
+        "rewrites the payload or grants replay authority."
     ),
     "us_amend_repeal": (
         "A repeal instruction removes the target section (no quoted payload; the "
@@ -246,16 +427,68 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A 'redesignating <X> through <Y> as <X'> through <Y'>' instruction emits one "
         "RENUMBER per member of the range, relabelling only each node's leading enumerator."
     ),
+    "us_amend_redesignate_range_through_typo": (
+        "A source-published redesignation range using the connector 'though' "
+        "instead of 'through' is admitted only through a named historical-tolerance "
+        "normalization; each bounded member emits a RENUMBER and the typo remains "
+        "a strict-rejectable finding."
+    ),
     "us_amend_redesignate_pairs": (
         "A 'redesignating <A>, <B>, and <C> as <X>, <Y>, and <Z>, respectively' "
         "instruction maps in source order and emits one RENUMBER per pair, relabelling "
         "only each node's leading enumerator."
     ),
+    "us_amend_redesignate_mixed_list": (
+        "A 'redesignating <range>, <label>, and <label> as <range>, <label>, and "
+        "<label>, respectively' instruction expands only bounded numeric or "
+        "single-letter ranges (including repeated same-kind range groups), requires "
+        "equal unique cardinality, and emits one source-order RENUMBER per explicit "
+        "pair."
+    ),
+    "us_amend_redesignate_explicit_parent_context": (
+        "A redesignation whose operands explicitly name one singular parent "
+        "(`of/in <kind> (label)`) extends the resolved enclosing target with that "
+        "typed parent before emitting range/pair RENUMBERs; plural and cross-product "
+        "parent scopes remain residual."
+    ),
+    "us_amend_redesignate_operand_descriptor": (
+        "A redesignation source list may carry bounded `(relating to ...)` "
+        "descriptors after labels; the descriptors are presentation context, so "
+        "the typed pair parser lowers the named labels while preserving this "
+        "normalization witness."
+    ),
+    "us_amend_redesignate_compound_chain": (
+        "A two-stage redesignation chain first relabels one paired sibling list "
+        "and then relabels an equal-sized child list under the first destination "
+        "named by a singular `of such <kind> (label)` context; the typed parser "
+        "emits one nested RENUMBER per explicit pair and refuses mismatched or "
+        "plural parent scopes."
+    ),
+    "us_amend_redesignate_nested_compound": (
+        "A nested redesignation whose first source writes a two-level unit as "
+        "`<kind> (outer)(inner)` validates that exact path against the resolved "
+        "target, moves it to the named destination, and then relabels the equal-"
+        "sized child list under that new destination; an absent or mismatched "
+        "target stays a typed residual rather than guessing the inner level."
+    ),
+    "us_amend_redesignate_paired_parent_context": (
+        "A redesignation whose child, parent, and destination lists have equal "
+        "cardinality, with an explicit `(as so redesignated)` parent marker, is "
+        "paired by source order under each named parent; without that witness or "
+        "with mismatched counts the plural parent remains a typed residual."
+    ),
+    "us_amend_redesignate_each_parent_context": (
+        "A redesignation using `each of <parent list>` applies the equal-sized "
+        "child/destination pairs independently under every explicitly named "
+        "parent, emitting the resulting cross-product; plural parents without "
+        "the `each of` construction remain residual."
+    ),
     "us_amend_redesignate_range_cross_kind": (
-        "A 'redesignating <digital-range> as <alpha-range>' instruction (e.g. "
-        "paragraphs (1)-(6) as subparagraphs (A)-(F)) enumerates the cross-kind "
-        "pairs by mapping each digit to its alphabet position and emits one "
-        "RENUMBER per pair with differing from/to kinds."
+        "A 'redesignating <range> as <range>' instruction whose from/to kinds "
+        "differ (e.g. paragraphs (1)-(6) as subparagraphs (A)-(F), or the "
+        "reverse subparagraphs (A)-(F) as paragraphs (1)-(6)) enumerates the "
+        "cross-kind pairs by mapping digit and single-letter alpha positions and "
+        "emits one RENUMBER per pair with differing from/to kinds."
     ),
     "us_amend_redesignate_multi_kind_pairs": (
         "A compound 'redesignating <kind-a> <labels> and <kind-b> <labels> as "
@@ -295,9 +528,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A 'redesignating chapter N as chapter M' instruction emits a chapter-level "
         "RENUMBER."
     ),
+    "us_amend_redesignate_subchapter": (
+        "A 'redesignating subchapter N as subchapter M' instruction emits a "
+        "chapter-scoped RENUMBER; a non-chapter target remains unresolved."
+    ),
     "us_amend_redesignate_such": (
         "A 'redesignating such section as section N' instruction emits a RENUMBER "
-        "where the source is named by reference ('such') rather than explicit label."
+        "where the source is named by reference ('such') rather than explicit label; "
+        "the resolved target must already be that exact source leaf, otherwise the "
+        "parent-only scope remains a typed residual rather than manufacturing a child "
+        "address."
     ),
     "us_amendatory_chapter_analysis_strike": (
         "A 'striking the item relating to section N' in the chapter table of sections "
@@ -308,9 +548,57 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A 'by striking section N' whole-section strike targets the section as a unit; "
         "held out as a typed finding when the section is not in the before edition."
     ),
+    "us_amend_repeal_section_number": (
+        "A bare 'by striking section N' instruction lowers to a whole-section "
+        "REPEAL only when one typed title scope is proven and the resolved target "
+        "is exactly section N; unscoped or mismatched forms remain a residual."
+    ),
     "us_amend_insert_node_before_unit": (
         "An 'inserting before <unit> the following' instruction splices a new node "
         "positioned before the named anchor unit (mirrors RULE_INSERT_NODE_AFTER)."
+    ),
+    "us_amend_insert_at_end_subunit": (
+        "An 'inserting at the end of <typed child> the following' instruction "
+        "appends its one inline quotedText or typed quotedContent payload to the "
+        "explicitly named child node; absent or mismatched child/payload proof "
+        "remains a residual."
+    ),
+    "us_amend_insert_after_section_heading": (
+        "An 'inserting after the heading the following new subsection' instruction "
+        "prefixes the typed subsection payload to the named section body, preserving "
+        "the heading as an outside-text structural anchor."
+    ),
+    "us_amend_insert_after_container_heading": (
+        "An 'inserting after the heading for <container> the following new section' "
+        "instruction uses the typed container as placement evidence and the payload's "
+        "single section catchline as the created section identity."
+    ),
+    "us_amendatory_insert_after_heading_missing_proof": (
+        "A heading-anchored insert was recognized but lacked a matching typed target "
+        "or quotedContent payload proof; it remains a strict-rejectable residual "
+        "rather than widening into a section or phrase mutation."
+    ),
+    "us_amend_normalize_structural_quote_markers": (
+        "A typed heading-anchored payload whose publisher wrapper quotes are placed "
+        "immediately before structural markers has those marker-leading quotes "
+        "normalized before replay; ordinary interior statutory quote marks remain "
+        "source text."
+    ),
+    "us_amendatory_structural_quote_marker_normalized": (
+        "A heading-anchored payload required the named structural-quote normalization "
+        "rule; the source witness and normalized text are retained as a finding "
+        "rather than silently changing the payload."
+    ),
+    "us_amend_target_inherited_from_prior_sibling": (
+        "A 'Such section' amendatory sibling inherits exactly one unique USC target "
+        "from the immediately prior amendatory branch in the same source scope; "
+        "conflicting prior targets remain unresolved."
+    ),
+    "us_dry_run_refused_conflicting_whole_section_inserts_same_target": (
+        "When two source-owned whole-section INSERT candidates name the same USC "
+        "section catchline but carry incompatible typed payloads, the dry-run "
+        "refuses every candidate and preserves the payload witnesses instead of "
+        "selecting or concatenating a body by sequence order."
     ),
     "us_amend_insert_punct_word_anchor": (
         "An 'inserting a comma/semicolon/period after/before <quoted>' instruction "
@@ -318,11 +606,13 @@ _US_RULE_SPECS: Dict[str, str] = {
     ),
     "us_amendatory_designation_anchor_insert": (
         "Classifier id for recognizing 'inserting after the designation of <unit>' "
-        "shapes that target the OLRC editorial designation apparatus."
+        "or 'after the enumerator' shapes that target the OLRC editorial "
+        "designation apparatus."
     ),
     "us_amendatory_designation_anchor_insert_not_section_representable": (
-        "An 'inserting after the designation of <unit>' instruction targets the "
-        "OLRC structural designation; not representable as a section-text patch."
+        "An 'inserting after the designation of <unit>' or 'after the enumerator' "
+        "instruction targets the OLRC structural designation; not representable "
+        "as a section-text patch."
     ),
     "us_amendatory_sentence_anchor_insert_not_section_representable": (
         "An 'inserting after the first/second/last sentence' instruction names a "
@@ -337,15 +627,64 @@ _US_RULE_SPECS: Dict[str, str] = {
         "node from the section body; striking an absent node is a typed no-op refusal, "
         "never an over-broad deletion."
     ),
+    "us_amend_strike_structural_unit_ordinal_dropped": (
+        "A 'strike the first/second/... paragraph (X)' instruction lowers the named "
+        "structural node while retaining a typed finding that LegalAddress cannot "
+        "encode the ordinal occurrence among duplicate labels; strict consumers may "
+        "reject the candidate rather than silently selecting a sibling."
+    ),
     "us_amend_strike_structural_unit_list": (
-        "A 'strike subsections (a), (c), and (g)' instruction emits one REPEAL per named "
-        "member node; each removes its own located span (order-independent), and a "
-        "future-effective/sunset strike is refused (owned by the temporal layer)."
+        "A 'strike subsections (a), (c), and (g)' or nested '(6)(E)' list emits one "
+        "REPEAL per source-named child chain; each removes its own located span "
+        "(order-independent), and a future-effective/sunset strike is refused "
+        "(owned by the temporal layer)."
+    ),
+    "us_amend_strike_structural_unit_mixed_range_list": (
+        "A 'strike subsections (d) through (h) and subsection (j)' instruction expands "
+        "the bounded range and repeated-kind sibling list into one REPEAL per unique "
+        "source-order child; a kind mismatch or malformed separator remains residual."
+    ),
+    "us_amend_strike_structural_unit_explicit_parent_context": (
+        "A 'strike clauses (i) and (ii) of paragraph (1)(B)' instruction resolves the "
+        "singular explicit parent chain before emitting one REPEAL per child; plural "
+        "parent lists and conflicting scope remain unlowered rather than being attached "
+        "to a guessed container."
     ),
     "us_amend_strike_structural_unit_range": (
         "A 'strike paragraphs (1) through (6)' instruction emits one REPEAL per member "
         "of the contiguous range; numeric and single-letter alpha ranges are enumerable "
         "from arithmetic, multi-char roman-numeral ranges are not and stay unlowered."
+    ),
+    "us_amend_strike_insert_structural_unit_range": (
+        "A 'strike paragraphs (1) through (4) and insert the following new paragraphs' "
+        "instruction replaces one typed payload node per named range member, preserving "
+        "the enclosing subsection's unmentioned lead-in and siblings."
+    ),
+    "us_amendatory_strike_insert_structural_unit_range_payload_unresolved": (
+        "A structural strike-and-insert range is held out when its quotedContent block "
+        "does not expose exactly one typed child payload per named range member; the "
+        "lowerer never widens the mutation to the enclosing node."
+    ),
+    "us_amend_strike_structural_unit_range_through_typo": (
+        "A source-published 'paragraphs (2) though (5)' range is admitted only through "
+        "a named historical-tolerance normalization to the ordinary contiguous REPEAL "
+        "family; every candidate carries a strict-rejectable finding preserving the typo."
+    ),
+    "us_amend_following_section_list": (
+        "A 'following sections of title N ... are amended' instruction with a complete "
+        "consecutive (1) Section ... (2) Section ... list emits one explicitly targeted "
+        "operation per listed USC section, even when the list follows quoted operands; "
+        "an incomplete or non-consecutive list remains target-unresolved."
+    ),
+    "us_amend_relative_sibling_title_scope": (
+        "A relative 'of such title' section head inherits a title only from an "
+        "explicit target in the same amendatory sibling group when that group "
+        "proves exactly one title; conflicting sibling titles remain unresolved."
+    ),
+    "us_amend_explicit_subunit_target_list": (
+        "An explicit 'in subsections (a)(2) and (c), by ...' chapeau fans a "
+        "phrase operation into one typed target per listed sub-unit; incomplete "
+        "or malformed lists remain on the ordinary unresolved path."
     ),
     "us_amend_strike_compound_held_out": (
         "A compound 'strike <unit> AND <other-action> Y' instruction lowers only the "
@@ -363,6 +702,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'insert after <anchor> the following: <block>' instruction splices the quoted "
         "payload node immediately after the anchor node in the section body."
     ),
+    "us_amend_insert_node_explicit_subunit_scope": (
+        "When an anchored structural insert names a subsection/paragraph/etc. "
+        "predecessor and its typed payload opens with the new sibling label, the "
+        "operation carries that sibling address separately from the placement "
+        "anchor, preventing same-section inserts from collapsing onto the host."
+    ),
     "us_amend_insert_after_table_of_sections": (
         "An 'insert after the table of sections the following new section' instruction "
         "retains the chapter/table as an evidence anchor but targets the newly created "
@@ -378,6 +723,20 @@ _US_RULE_SPECS: Dict[str, str] = {
     "us_amendatory_target_unresolved": (
         "A classified amendatory instruction whose target address could not be "
         "resolved to a concrete USC location."
+    ),
+    "us_amendatory_prior_sibling_target_ambiguous": (
+        "A 'Such section' branch had conflicting prior amendatory target witnesses; "
+        "the lowerer preserves the ambiguity and emits no guessed target."
+    ),
+    "us_amend_cross_act_effective_date_resolved": (
+        "A cross-Act commencement condition is carried on the typed operation only "
+        "after the cited Public Law/title has an explicit, unambiguous title-level "
+        "effective-date witness."
+    ),
+    "us_amendatory_cross_act_effective_date_resolved": (
+        "A source instruction's pending cross-Act commencement condition was resolved "
+        "from the cited Public Law/title witness; absent or conflicting witnesses keep "
+        "the operation pending rather than defaulting to enactment."
     ),
     "us_amendatory_target_non_us_code": (
         "An amendatory instruction whose target is not a positive-law US Code title "
@@ -441,9 +800,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "subjects cannot be collapsed into one safe flat splice."
     ),
     "us_amendatory_nested_anchor_section_insert_not_representable": (
-        "A nested paragraph-of-subsection anchor and a newly created section are "
-        "distinct mutation subjects; held out until the replay kernel can carry "
-        "both without mis-anchoring the insert."
+        "A nested paragraph/subsection anchor that fails the host-section/catchline "
+        "proof remains a typed residual; the lowerer must not widen or hijack the "
+        "target when the two mutation subjects cannot be proven to agree."
+    ),
+    "us_amend_insert_nested_section_after_host": (
+        "A nested paragraph/subsection insertion is normalized to an AFTER insert "
+        "anchored on the explicitly named host section only when the resolved host, "
+        "source section label, direction, and exactly one distinct payload catchline "
+        "agree. The accepted candidate retains a strict-rejectable finding for the "
+        "source-shape recovery; failed proof stays in the nested-anchor residual."
     ),
     "us_amendatory_insert_after_table_of_sections": (
         "Classifier id for the statutory-section form 'inserting after the table "
@@ -465,14 +831,30 @@ _US_RULE_SPECS: Dict[str, str] = {
         "node's heading, not its body; structural at sub-section granularity, not a "
         "section-text patch."
     ),
+    "us_amendatory_heading_insert_not_section_representable": (
+        "A 'the heading of such section is amended by inserting' instruction edits "
+        "the heading surface, not the statutory body; hold it out rather than "
+        "applying the heading operand to a matching body phrase."
+    ),
+    "us_amendatory_heading_capitalization_not_section_representable": (
+        "A 'heading ... is amended by capitalizing' instruction edits the OLRC "
+        "heading surface, not the running statutory body; it remains a typed "
+        "residual rather than becoming a word-level body patch."
+    ),
+    "us_amendatory_heading_replace_not_section_representable": (
+        "A heading-only amend-to-read instruction is not a replacement of the "
+        "section body; it remains a typed residual instead of overwriting the "
+        "enclosing statutory node."
+    ),
     "us_amendatory_tail_strike_not_section_representable": (
         "A 'strike <anchor> and all that follows' instruction is an open-ended tail "
         "deletion not representable as a bounded text patch."
     ),
     "us_amendatory_formatting_only_not_text_representable": (
         "A 'moving X ems to the left/right' or 'aligning the margin' or 'indenting "
-        "appropriately' formatting directive changes the OLRC rendering, not the "
-        "statutory text; LawVM's text-level op set has no INDENT."
+        "appropriately' formatting directive (including the parenthesized 'by "
+        "moving the subclauses X ems' transport form) changes the OLRC rendering, "
+        "not the statutory text; LawVM's text-level op set has no INDENT."
     ),
     "us_amendatory_through_tail_strike_not_section_representable": (
         "A 'strike <anchor> and all that follows through <end>' instruction deletes a "
@@ -500,10 +882,54 @@ _US_RULE_SPECS: Dict[str, str] = {
         "classifier. The catch-all for the witness_rule_id default when no family branch "
         "produced an op or named finding — never silently dropped."
     ),
+    "us_amendatory_named_act_target_unresolved": (
+        "A named-Act amendment whose Act-name/Table-III evidence does not prove one "
+        "codified USC target remains unresolved; the later Public-Law classification "
+        "table cannot hijack that subject."
+    ),
+    "us_amendatory_strike_insert_structural_unit_list_payload_unresolved": (
+        "A structural strike-and-insert list whose quoted payload cannot be paired "
+        "one-for-one with the named units remains a typed residual rather than "
+        "replacing the enclosing parent or silently dropping a member."
+    ),
+    "us_amendatory_strike_punct_after_quoted_unrecognized": (
+        "A punctuation-after-quoted strike whose typed recognizer cannot prove both "
+        "the quoted anchor and punctuation operand remains a parser residual, not "
+        "a guessed text patch."
+    ),
+    "us_amendatory_insert_action_prose": (
+        "Classifier for insert-action prose; it only routes the source clause into "
+        "the typed insert recognizer and never authorizes replay by surface text."
+    ),
+    "us_amendatory_explicit_text_occurrence": (
+        "Classifier for an explicit occurrence ordinal; the ordinal is admitted "
+        "only through the typed text-selector parser."
+    ),
+    "us_amendatory_both_places": (
+        "Classifier for the source phrase 'both places it appears'; it routes to "
+        "the typed all-occurrence selector and is not itself replay authority."
+    ),
+    "us_amend_local_effective_date_reference": (
+        "A local effective-date reference that is recognized but not reduced to a "
+        "concrete date is carried as typed pending-condition evidence rather than "
+        "defaulting the amendment to enactment."
+    ),
+    "us_amendatory_applicability_at_enactment": (
+        "A sibling Effective Date clause that says the amendments made by this "
+        "section or Act shall apply to matters keyed to the date of enactment is "
+        "case/applicability metadata, not a later text-effective date; covered "
+        "amendatory operations remain commenced at enactment and carry an "
+        "auditable observation."
+    ),
     "us_amendatory_insert_after_missing_operands": (
         "An 'inserting after <anchor>' instruction matched the insert_after family but "
         "the operand extractor could not surface both the inserted text and the anchor "
         "text. Held out rather than guessed."
+    ),
+    "us_amendatory_dashed_section_insert_missing_proof": (
+        "A dashed section-anchor insert was recognized, but the inherited host and "
+        "the payload's SEC. catchline do not yet prove one legal placement. It is "
+        "held out rather than hijacking the target or inventing a new section."
     ),
     "us_amendatory_insert_after_table_of_sections_missing_catchline": (
         "A table-of-sections anchored insert carried no single explicit section "
@@ -518,6 +944,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A 'strike-and-insert' instruction missing the two quoted strings or quoted "
         "block payload the form requires. Held out rather than guess the operand assignment."
     ),
+    "us_amendatory_strike_insert_unquoted_reference_unparsed": (
+        "A quoted-OLD/bare-section-reference strike-and-insert matched the surface "
+        "shape but its extracted quote, payload channel, or resolved text target did "
+        "not prove the bounded patch; it remains a typed residual."
+    ),
+    "us_amendatory_strike_after_punctuation_tail_not_section_representable": (
+        "A strike-and-insert that removes everything after a named punctuation mark is "
+        "a punctuation-bounded tail mutation, not an ordinary two-operand text patch; "
+        "it remains a strict-rejectable residual until its endpoint is typed."
+    ),
     "us_amendatory_add_at_end_missing_payload": (
         "An 'add at the end' instruction with no quoted payload operand. Held out rather "
         "than emit an empty append."
@@ -530,6 +966,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An open-ended tail strike-insert ('striking X and all that follows and inserting "
         "Y') missing the matched old/new quoted pair. Held out rather than guess at the "
         "open-ended deletion."
+    ),
+    "us_amendatory_chapter_analysis_ordinal_strike": (
+        "An editorial table-of-sections strike that names an ordinal section (for "
+        "example, the second section) is classified as chapter-analysis residue "
+        "rather than treated as a body-text strike."
     ),
     "us_amendatory_end_punct_insert_no_quoted_capture": (
         "An end-punctuation insert ('inserting ... before/after the period') whose regex "
@@ -545,6 +986,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A punctuation-word strike-insert ('striking <old> and inserting a semicolon/comma/"
         "period') whose ins_word did not map to a known punctuation character. Held out "
         "rather than guess at the character mapping."
+    ),
+    "us_amend_strike_punct_word_anchor": (
+        "A punctuation-word anchor edit ('striking the colon after 'X' and inserting a "
+        "period') replaces the exact anchored pair X: with X. (or the corresponding "
+        "known punctuation pair), preserving the prose anchor and punctuation semantics."
+    ),
+    "us_amendatory_strike_punct_word_anchor_compound": (
+        "A punctuation-word anchor prefix is followed by another amendment clause; the "
+        "single text patch is held out rather than allowing the generic two-quoted swap "
+        "to consume only the first clause and silently drop the tail."
     ),
     "us_amendatory_table_redesignate_ambiguous_title": (
         "A 'redesignating the sections as described in the table' instruction whose "
@@ -577,6 +1028,26 @@ _US_RULE_SPECS: Dict[str, str] = {
         "benign oracle_suspect family. The before text is preserved; never repaired to "
         "the oracle."
     ),
+    "us_dry_run_preserved_run_in_parent_marker": (
+        "A source-text run retained in a parent section after a child operation is "
+        "materialized is emitted as a typed preservation marker, not silently "
+        "discarded or treated as an unrelated sibling mutation."
+    ),
+    "us_dry_run_renumber_run_in_marker_projection": (
+        "A cross-level redesignation whose source-tree span owns a complete run-in "
+        "marker path is projected by rebuilding only that typed marker run; the "
+        "migration remains explicit and no surrounding prose is reinterpreted."
+    ),
+    "us_dry_run_residual_heading_not_section_representable": (
+        "A heading-only source mutation is not representable by the section-body "
+        "materializer; the dry-run preserves the body and emits a typed residual "
+        "instead of applying heading text to a matching body phrase."
+    ),
+    "us_dry_run_residual_oracle_duplicate_section_label": (
+        "Duplicate oracle section labels are retained as competing witnesses and "
+        "classified as oracle-suspect; the dry-run never selects a winner by "
+        "dictionary or iteration order."
+    ),
     "us_dry_run_residual_oracle_changed_section_not_claimed": (
         "Contradiction (missing_source): the oracle changed a section the kernel never "
         "claimed — the honest lowering/coverage gap, no op was emitted for it."
@@ -594,6 +1065,17 @@ _US_RULE_SPECS: Dict[str, str] = {
         "evidence lanes are projected through an explicit precedence into a disjoint "
         "oracle-changed-section partition; shadowed lanes remain typed observations "
         "and never inflate coverage or source-present denominators."
+    ),
+    "us_same_moment_cross_act_incompatible_payload_ambiguous": (
+        "Two affecting Public Laws change the same section at the same effective "
+        "moment with incompatible whole-target payloads; the ordering seam emits a "
+        "blocking ambiguity and the spec ledger records the finding without treating "
+        "sequence order as a proved legal precedence."
+    ),
+    "us_same_moment_cross_act_incompatible_payload_withheld": (
+        "A blocking same-moment cross-act ambiguity with no validated precedence "
+        "claim conserves every participating operation as a typed refusal before "
+        "section replay; no participant is silently selected by sequence order."
     ),
     "us_dry_run_residual_match_text_not_found_in_before_section": (
         "Contradiction: an op's quoted match_text was not found in the before/running "
@@ -616,6 +1098,14 @@ _US_RULE_SPECS: Dict[str, str] = {
         "empty ``lawvm_wrong``. The surviving composition is preserved; the section is a "
         "missing_source (cnf_unsupported) resolver gap, never a wrong materialization."
     ),
+    "us_dry_run_residual_text_target_node_absent_in_before_edition": (
+        "Capability gap: a text-patch anchor was explicitly refused because the "
+        "source-named text is absent from the initial before edition, while another "
+        "sibling operation still composed the changed section. Preserve the landed "
+        "source-faithful text and classify the remaining mismatch as missing_source; "
+        "the per-op refusal remains a separate visible witness and an anchor consumed "
+        "by an earlier sibling stays a replay/order residual."
+    ),
     "us_dry_run_recovered_bare_leaf_target_via_unique_suffix_match": (
         "A sub-section-scoped op whose target address has a bare-leaf path (paragraph/"
         "subparagraph/clause without its parent subsection prefix) was recovered by "
@@ -623,6 +1113,19 @@ _US_RULE_SPECS: Dict[str, str] = {
         "node ended with the target's segments, so the bare leaf was unambiguously "
         "resolved. When multiple nodes match the suffix, the existing §1.1 refusal "
         "fires (no silent target hijacking)."
+    ),
+    "us_dry_run_recovered_subsection_target_via_case_normalized_label": (
+        "A sub-section-scoped op whose typed label differs from the source marker only"
+        " by canonical case/label normalization may resolve to that source node when"
+        " the complete structural path is unique; duplicate normalized paths remain"
+        " unresolved rather than selecting a source node by iteration order."
+    ),
+    "us_dry_run_recovered_subsection_target_via_intervening_source_container": (
+        "A source edition may expose an explicitly cited child under an intervening"
+        " run-in container (for example subsection (d), paragraph (1), subparagraph"
+        " (A)) while the amendatory citation names subsection (d), subparagraph (A)."
+        " Resolve only the unique ordered same-parent source path; duplicate children"
+        " remain unresolved rather than widening the citation scope."
     ),
     "us_dry_run_recovered_text_anchor_article_variant": (
         "A text op whose exact quoted match_text is absent from the located target node "
@@ -672,6 +1175,75 @@ _US_RULE_SPECS: Dict[str, str] = {
         "The dry-run keeps the source-authorized strike and classifies the retained "
         "oracle phrase as oracle_suspect rather than suppressing the operation."
     ),
+    "us_dry_run_residual_oracle_cross_reference_rekey": (
+        "Contradiction: an active source operation explicitly witnesses a USC section "
+        "reference rekey (for example, section 2432 to section 4351), while a separate "
+        "source-faithful section retains the old reference and the OLRC after-edition "
+        "renders the rekey editorially. The dry-run keeps the enacted text and types "
+        "the oracle-only cross-reference projection as oracle_suspect."
+    ),
+    "us_dry_run_residual_oracle_act_section_reference_rekey": (
+        "Contradiction: a typed Act-relative-to-USC section mapping proves that the "
+        "OLRC after-edition rekeyed a cross-reference while the enacted payload "
+        "retains the source label; classify only that complete comparison projection "
+        "as oracle_suspect and never mutate replay text."
+    ),
+    "us_dry_run_residual_oracle_act_section_insert_catchline_rekey": (
+        "Contradiction: a typed inserted section carries both its enacted catchline "
+        "and an Act-relative reference, while the OLRC after-edition drops the "
+        "catchline and rekeys that reference; preserve both source pieces and type "
+        "only the complete oracle projection as oracle_suspect."
+    ),
+    "us_dry_run_residual_oracle_citation_suffix_cleanup": (
+        "Contradiction: the OLRC after-edition drops only the courtesy 'United States "
+        "Code' suffix from a typed source citation; preserve the enacted citation and "
+        "classify this exact comparison-only cleanup as oracle_suspect."
+    ),
+    "us_dry_run_residual_oracle_subsection_heading_projection": (
+        "Contradiction: a typed subsection replacement owns its enacted heading while "
+        "the section-text oracle starts at the first paragraph; preserve the heading "
+        "and classify only the complete heading projection as oracle_suspect."
+    ),
+    "us_dry_run_residual_oracle_retained_source_text_patch": (
+        "Contradiction: an explicit source-backed, unique text replacement lands in "
+        "the materialized section while the OLRC after-edition retains the exact "
+        "before text. The dry-run keeps the source-faithful replacement and types "
+        "the oracle retention as oracle_suspect; ambiguous or mis-routed patches "
+        "remain lawvm_wrong."
+    ),
+    "us_dry_run_residual_oracle_punctuation_after_source_patch": (
+        "Contradiction: the OLRC after-edition removes exactly one comma immediately "
+        "after a source-backed replacement boundary, while the enacted source keeps "
+        "that comma. The dry-run preserves source-faithful punctuation and types the "
+        "closed one-comma projection as oracle_suspect; any additional text gap stays "
+        "lawvm_wrong."
+    ),
+    "us_dry_run_residual_oracle_boundary_space_after_source_patch": (
+        "Contradiction: a source-backed replacement crosses a word boundary without a "
+        "leading space (for example, `titleas`), while the OLRC after-edition restores "
+        "one courtesy space. The dry-run preserves the enacted materialization and "
+        "classifies only this exact one-space oracle projection as oracle_suspect; any "
+        "second difference remains lawvm_wrong."
+    ),
+    "us_dry_run_residual_oracle_enacted_date_expansion_after_source_patch": (
+        "Contradiction: a source-backed replacement names a future enactment date, "
+        "while the OLRC after-edition renders the exact enacted calendar date. The "
+        "dry-run preserves the source-faithful phrase and classifies only the unique "
+        "typed date expansion as oracle_suspect; any second difference remains "
+        "lawvm_wrong."
+    ),
+    "us_dry_run_residual_oracle_probable_intent_substitution": (
+        "Contradiction: an OLRC amendments note explicitly records that a source "
+        "substitution was executed in multiple structural locations to reflect "
+        "Congress's probable intent. The dry-run preserves the typed source "
+        "operation and classifies this exact comparison gap as oracle_suspect; the "
+        "note never broadens replay scope."
+    ),
+    "us_dry_run_oracle_probable_intent_substitution": (
+        "Classifier safety id for the bounded OLRC probable-intent note recognizer; "
+        "the recognizer only routes typed note evidence into comparison-side "
+        "classification and never grants replay authority."
+    ),
     "us_dry_run_surface_not_effect_execution_authorization": (
         "Invariant: the dry-run surface never authorizes actual replay — the gate is "
         "always closed (effect_execution_authorization is False)."
@@ -697,6 +1269,21 @@ _US_RULE_SPECS: Dict[str, str] = {
         "Refusal: an insert-before payload names a structural sibling already "
         "occupied in the running source tree; the dry-run refuses instead of "
         "silently overwriting that node."
+    ),
+    "us_dry_run_renumber_occupied_destination_pending_crosswalk": (
+        "When a source redesignation maps a node onto an occupied destination, the "
+        "displaced source node is retained as a typed pending migration crosswalk "
+        "instead of being silently dropped from the live index."
+    ),
+    "us_dry_run_renumber_pending_destination_crosswalk_activated": (
+        "A pending redesignation crosswalk activates only after the incumbent "
+        "destination node has itself moved and the source node's running text is "
+        "still present; activation emits a typed migration observation."
+    ),
+    "us_dry_run_section_renumber_vacated_destination": (
+        "A source section redesignation whose destination is vacated later in the "
+        "same replay wave remains a typed migration observation and is not treated "
+        "as an occupied-destination overwrite."
     ),
     "us_dry_run_refused_text_op_missing_text_patch": (
         "Refusal: a text op carries no text patch (no match/replacement) — nothing to "
@@ -731,6 +1318,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "enacted exceptions protect (AIA sec 20(j)(2) lists whole sections, sub-units, "
         "and first-instance carve-outs), so the op (or its per-section application) "
         "is refused as typed — never a wrong strike (#220)."
+    ),
+    "us_dry_run_refused_each_place_no_applicable_section": (
+        "Refusal: an owned container-scope each-place text patch has no applicable "
+        "before-edition section carrying its quoted anchor (or every candidate is "
+        "explicitly exempted). The operation remains visible with the considered "
+        "and exempted section witness instead of disappearing as an empty fan-out."
     ),
     "us_each_place_strike_exception": (
         "ScopePredicate dimension carried on a whole-title each-place strike op "
@@ -989,10 +1582,31 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A non-positive-law amendment maps only to a note (not an operative classified "
         "section) — out of the operative-section frame."
     ),
+    "us_table3_loader_loaded": (
+        "The optional farchive-backed Table III source was acquired and indexed; "
+        "the capability boundary records the source locator and byte footing."
+    ),
+    "us_table3_loader_disabled": (
+        "The default Table III capability was explicitly disabled by configuration; "
+        "resolution remains on the safe inherit-or-refuse baseline."
+    ),
+    "us_table3_loader_unavailable": (
+        "The optional Table III source or member was absent; the safe fallback stays "
+        "available while the missing capability remains a typed acquisition outcome."
+    ),
+    "us_table3_loader_failed": (
+        "Table III source acquisition failed at the archive boundary; the resolver "
+        "falls back without hiding the named exception and source locator."
+    ),
     # --- Effect scan ------------------------------------------------------------------
     "us_effect_scan_law_does_not_target_title": (
         "A scanned public law produced no effect candidates against the title under "
         "study (it does not amend that title)."
+    ),
+    "us_effect_scan_source_unavailable": (
+        "The archive enumerated a public-law locator but could not provide its source "
+        "bytes; the candidate scan records a typed acquisition residual instead of "
+        "silently dropping that law."
     ),
     # --- Bench window typed skips -----------------------------------------------------
     "us_bench_window_edition_not_in_archive": (
@@ -1023,71 +1637,160 @@ _US_RULE_SPECS: Dict[str, str] = {
 # differently); the structural/refusal/import/skip facts are certain.
 _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_unquoted_reference": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_contextual_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_reconstituted_target_label": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_tail": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_tail_punctuation_word": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail_payload": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_through_tail_end_punctuation": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_through_structural_end": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_redesignate_compound": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_quoted_content": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_before_quoted_content": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_quoted_at_end": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_second_period_at_end": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_after_unquoted_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_before_unquoted_item_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_structural_unit_list_partial_payload": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_structural_unit_range_partial_payload": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_tail_subsection_end_payload": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_tail_subsection_end_quoted": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_before_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_punct_after_quoted": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_structural_unit_list": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_insert_compound": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_redesignate_compound": US_CONFIDENCE_HEURISTIC,
+    "us_amend_text_replace_explicit_occurrence": US_CONFIDENCE_HEURISTIC,
+    "us_amend_relative_plural_section_target": US_CONFIDENCE_HEURISTIC,
     "us_amend_target_title_from_plaw_metadata": US_CONFIDENCE_HEURISTIC,
+    "us_amend_target_explicit_subunit_scope": US_CONFIDENCE_CERTAIN,
     "us_amend_plaw_metadata_scope_conflict": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_recovered_text_anchor_apostrophe_variant": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_idempotent_text_insert_already_present": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_insert_after_node_before_unlabeled_tail": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_refused_append_selector_shape": US_CONFIDENCE_CERTAIN,
+    "us_amend_relative_sibling_title_scope": US_CONFIDENCE_HEURISTIC,
     "us_amend_add_at_end": US_CONFIDENCE_HEURISTIC,
+    "us_amend_add_at_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_add_at_end_new_sections": US_CONFIDENCE_HEURISTIC,
     "us_amend_to_read": US_CONFIDENCE_HEURISTIC,
+    "us_amend_to_read_source_catchline_projection": US_CONFIDENCE_HEURISTIC,
+    "us_amend_act_section_reference_mapping": US_CONFIDENCE_HEURISTIC,
     "us_amend_repeal": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_range_through_typo": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_pairs": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_mixed_list": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_explicit_parent_context": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_operand_descriptor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_compound_chain": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_nested_compound": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_paired_parent_context": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_each_parent_context": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_table": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range_roman": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_section": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_chapter": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_subchapter": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_such": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_chapter_analysis_strike": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_section_number_strike": US_CONFIDENCE_HEURISTIC,
+    "us_amend_repeal_section_number": US_CONFIDENCE_CERTAIN,
+    "us_amend_local_effective_date_reference": US_CONFIDENCE_CERTAIN,
+    "us_amendatory_applicability_at_enactment": US_CONFIDENCE_CERTAIN,
     "us_amend_insert_node_before_unit": US_CONFIDENCE_HEURISTIC,
+    "us_amend_normalize_structural_quote_markers": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_structural_quote_marker_normalized": US_CONFIDENCE_HEURISTIC,
+    "us_amend_target_inherited_from_prior_sibling": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_prior_sibling_target_ambiguous": US_CONFIDENCE_CERTAIN,
+    "us_amend_cross_act_effective_date_resolved": US_CONFIDENCE_CERTAIN,
+    "us_amendatory_cross_act_effective_date_resolved": US_CONFIDENCE_CERTAIN,
+    "us_amendatory_heading_replace_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_named_act_target_unresolved": US_CONFIDENCE_CERTAIN,
+    "us_amendatory_strike_insert_structural_unit_list_payload_unresolved": US_CONFIDENCE_CERTAIN,
+    "us_amendatory_strike_punct_after_quoted_unrecognized": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_insert_action_prose": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_explicit_text_occurrence": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_both_places": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_refused_conflicting_whole_section_inserts_same_target": US_CONFIDENCE_CERTAIN,
     "us_dry_run_refused_insert_destination_occupied": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_renumber_occupied_destination_pending_crosswalk": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_renumber_pending_destination_crosswalk_activated": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_section_renumber_vacated_destination": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_preserved_run_in_parent_marker": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_renumber_run_in_marker_projection": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_residual_heading_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_duplicate_section_label": US_CONFIDENCE_CERTAIN,
     "us_amend_insert_punct_word_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_designation_anchor_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_designation_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_sentence_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_heading_capitalization_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_following": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range_cross_kind": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_multi_kind_pairs": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_ordinal_dropped": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_compound_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_structural_unit": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_structural_unit_ordinal_dropped": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_structural_unit_list": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_structural_unit_mixed_range_list": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_structural_unit_explicit_parent_context": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_structural_unit_range": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_structural_unit_range": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_insert_structural_unit_range_payload_unresolved": US_CONFIDENCE_CERTAIN,
+    "us_amend_strike_structural_unit_range_through_typo": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_compound_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_compound_other_action_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_after_unit": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_node_explicit_subunit_scope": US_CONFIDENCE_CERTAIN,
     "us_amend_insert_after_table_of_sections": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_punctuation_word": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_punct_word_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_punct_after_dash": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_materialized_text_mismatch_with_oracle": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_section_partition_overlap": US_CONFIDENCE_CERTAIN,
     "us_dry_run_residual_source_truncated_payload": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_olrc_grammar_cleanup": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_retained_title_scope_strike": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_cross_reference_rekey": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_act_section_reference_rekey": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_act_section_insert_catchline_rekey": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_citation_suffix_cleanup": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_subsection_heading_projection": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_retained_source_text_patch": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_punctuation_after_source_patch": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_probable_intent_substitution": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_oracle_probable_intent_substitution": US_CONFIDENCE_CERTAIN,
     "us_dry_run_recovered_bare_leaf_target_via_unique_suffix_match": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_recovered_subsection_target_via_case_normalized_label": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_recovered_subsection_target_via_intervening_source_container": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_text_anchor_article_variant": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_deferred_amend_to_read": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_unrecognized_redesignate_shape": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_unrecognized_form": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_insert_after_missing_operands": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_dashed_section_insert_missing_proof": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_after_punctuation_tail_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_insert_after_table_of_sections_missing_catchline": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_contextual_strike_insert_unparsed": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_no_quoted_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_duplicate_punctuation_unrecognized": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_second_period_at_end_unrecognized": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_punct_after_dash_unrecognized": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_insert_unquoted_reference_unparsed": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_add_at_end_missing_payload": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_amend_to_read_missing_payload": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_tail_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_chapter_analysis_ordinal_strike": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_end_punct_insert_no_quoted_capture": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_chapter_analysis_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_chapter_table_insert": US_CONFIDENCE_HEURISTIC,
@@ -1098,9 +1801,11 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_subsection_range_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_nested_anchor_section_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_nested_anchor_section_insert_not_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_nested_section_after_host": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_insert_after_table_of_sections": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_end_punct_strike_insert_regex_miss": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_punct_word_unrecognized": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_punct_word_anchor_compound": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_table_redesignate_ambiguous_title": US_CONFIDENCE_HEURISTIC,
     "us_nonpositive_target_via_paren": US_CONFIDENCE_HEURISTIC,
     "us_nonpositive_target_via_href": US_CONFIDENCE_HEURISTIC,

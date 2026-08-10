@@ -60,6 +60,7 @@ from lawvm.us_federal.dry_run import (
 )
 from lawvm.us_federal.spec_ledger_adapter import (
     US_LEGACY_UNKNOWN,
+    _amendatory_report_witness_firings,
     build_us_spec_ledger,
     build_us_spec_ledger_parallel,
     ledger_to_dict,
@@ -254,6 +255,28 @@ def _synthetic_report() -> USDryRunReport:
     )
 
 
+def test_amendatory_ledger_firings_count_every_compound_operation() -> None:
+    """The spec-ledger witness stream preserves range members, not just the primary."""
+    from lawvm.us_federal.amendatory import lower_plaw_amendatory
+
+    uslm = (
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm">'
+        "<meta><congress>116</congress><docNumber>900</docNumber>"
+        "<approvedDate>2020-01-01</approvedDate></meta><main>"
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsections (i) through (k) as subsections (j) through (l), respectively.'
+        '</content></section>'
+        "</main></lawDoc>"
+    ).encode()
+    report = lower_plaw_amendatory(uslm)
+
+    firings = _amendatory_report_witness_firings(report)
+    assert firings["us_amend_redesignate_range"] == 3
+
+
 def test_agree_corroborates_residual_contradicts_refusal_only_fires() -> None:
     report = _synthetic_report()
     inputs = us_ledger_inputs_from_reports([_result(report)])
@@ -281,6 +304,78 @@ def test_agree_corroborates_residual_contradicts_refusal_only_fires() -> None:
         d for d in inp.divergences if d.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
     ]
     assert agree_divs == []
+
+
+def test_ordinary_lowering_findings_fire_without_double_counting_external_witnesses() -> None:
+    """A report-only projection preserves residual findings exactly once."""
+    from lawvm.us_federal.amendatory import USAmendatoryFinding
+
+    finding = USAmendatoryFinding(
+        rule_id="us_amendatory_unlowered",
+        message="synthetic unsupported source form",
+        statute_id="PL 99-905",
+        instruction_id="i1",
+        raw_text="Section 10 is amended by an unsupported source form.",
+    )
+    report = replace(
+        _base_fixture_report(),
+        rows=(),
+        refusals=(),
+        oracle_changed_sections=(),
+        claimed_sections=(),
+        sunset_reversions=(),
+        sunset_findings=(),
+        lowering_findings=(finding,),
+    )
+    result = _result(report)
+
+    direct = us_ledger_inputs_from_reports([result])
+    assert direct[0].rule_firings["us_amendatory_unlowered"] == 1
+
+    # The normal bench path supplies the re-derived amendatory witness map, which
+    # already includes report findings.  The projection must not add a second copy.
+    with_external = us_ledger_inputs_from_reports(
+        [result],
+        amendatory_firings={result.window.key: {"us_amendatory_unlowered": 1}},
+    )
+    assert with_external[0].rule_firings["us_amendatory_unlowered"] == 1
+
+
+def test_same_moment_findings_fire_without_inventing_oracle_divergence() -> None:
+    """Blocking precedence ambiguity is conserved as a firing-only ledger lane."""
+    from lawvm.replay_adjudication import CompileAdjudication
+    from lawvm.us_federal.us_ordering import US_SAME_MOMENT_CONFLICT_KIND
+
+    finding = CompileAdjudication(
+        kind=US_SAME_MOMENT_CONFLICT_KIND,
+        message="same-moment payload conflict",
+        source_statute="PL 99-100",
+        blocking=True,
+        phase="apply",
+        detail={
+            "rule_id": US_SAME_MOMENT_CONFLICT_KIND,
+            "detail": {
+                "effective_date": "2024-01-01",
+                "affected_target": "title:11/section:40",
+                "conflicting_affecting_acts": ("PL 99-100", "PL 99-101"),
+            },
+        },
+    )
+    report = replace(
+        _base_fixture_report(),
+        rows=(),
+        refusals=(),
+        oracle_changed_sections=(),
+        claimed_sections=(),
+        sunset_reversions=(),
+        sunset_findings=(),
+        same_moment_findings=(finding,),
+    )
+
+    inputs = us_ledger_inputs_from_reports([_result(report)])
+    assert len(inputs) == 1
+    assert inputs[0].rule_firings[US_SAME_MOMENT_CONFLICT_KIND] == 1
+    assert inputs[0].divergences == []
 
 
 def test_uncataloged_rule_is_a_loud_legacy_unknown_blind_spot() -> None:

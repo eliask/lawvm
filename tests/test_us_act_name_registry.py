@@ -6,7 +6,7 @@ Two layers:
   normalization (article/`, as amended` tail/diacritics/curly quotes), the
   single-act RESOLVED case, the multi-act AMBIGUOUS refusal (§1.7), the UNMAPPED
   refusal, the ``Section <sec> of the <Act Name>`` citation parser, and the
-  end-to-end act-name -> Table III lane wired into
+  explicit Public Law and registry-backed act-name -> Table III lanes wired into
   :func:`resolve_nonpositive_target` (which only fires when the GPO href/paren and
   direct-Table III channels miss).
 - REAL CORPUS: when the packaged registry and the farchive Table III are present,
@@ -142,6 +142,27 @@ def test_parse_named_act_citation_stops_name_at_act_head() -> None:
     assert cite is not None
     assert cite.act_name == "Securities Act of 1933"
     assert cite.act_section == "5"
+    assert cite.origin_act_key == ""
+
+
+def test_parse_named_act_citation_carries_explicit_public_law_key() -> None:
+    cite = parse_named_act_citation(
+        "Section 4(b) of the Example Act of 2020 "
+        "(Public Law 116–5; 134 Stat. 10) is amended"
+    )
+    assert cite is not None
+    assert cite.act_name == "Example Act of 2020"
+    assert cite.act_section == "4(b)"
+    assert cite.origin_act_key == "116-5"
+
+
+def test_parse_named_act_citation_does_not_scan_quoted_payload_for_public_law() -> None:
+    cite = parse_named_act_citation(
+        "Section 4(b) of the Example Act of 2020 is amended by inserting "
+        "“Public Law 116–5”"
+    )
+    assert cite is not None
+    assert cite.origin_act_key == ""
 
 
 def test_parse_named_act_citation_none_without_named_act() -> None:
@@ -182,6 +203,39 @@ def test_act_name_lane_resolves_when_other_channels_miss() -> None:
     assert w.act_name == "Securities Act of 1933"
     assert w.act_name_key == "38"
     assert w.table3_usckey == "k77e"
+
+
+def test_public_law_key_lane_resolves_without_popular_name_registry() -> None:
+    # The explicit Public Law is a stronger source witness than a guessed name
+    # expansion. This synthetic row proves the lane can close a registry gap while
+    # Table III remains the sole codification authority.
+    table3 = Table3Resolver(
+        [
+            Table3Record(
+                act_num="116-5",
+                act_congress="116",
+                act_section="4",
+                usc_title="15",
+                usc_section="777",
+                status="",
+                public_law="5",
+                usckey="k777",
+            )
+        ]
+    )
+    w = resolve_nonpositive_target(
+        target_phrase=(
+            "Section 4(b) of the Example Act of 2020 "
+            "(Public Law 116–5; 134 Stat. 10)"
+        ),
+        table3=table3,
+        act_name_registry=None,
+    )
+    assert w.resolve_status is NonPositiveResolveStatus.ACT_NAME_TABLE3
+    assert w.rule_id == RULE_ACT_NAME_TABLE3
+    assert w.address == LegalAddress(path=(("title", "15"), ("section", "777")))
+    assert w.act_name_key == "116-5"
+    assert w.table3_usckey == "k777"
 
 
 def test_act_name_lane_does_not_preempt_existing_paren_channel() -> None:

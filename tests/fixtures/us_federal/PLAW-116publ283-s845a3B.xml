@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dA/tVIII/stD/s845">
+      <num value="845">SEC. 845. </num>
+      <subsection identifier="/us/pl/116/283/dA/tVIII/stD/s845/a">
+        <num value="a">(a) </num>
+        <chapeau>
+          <ref href="/us/usc/t10/s2534">Section 2534 of title 10, United States Code</ref>,
+          <amendingAction type="amend">is amended</amendingAction>—
+        </chapeau>
+        <paragraph identifier="/us/pl/116/283/dA/tVIII/stD/s845/a/3">
+          <num value="3">(3) </num>
+          <chapeau>in subsection (c)—</chapeau>
+          <subparagraph identifier="/us/pl/116/283/dA/tVIII/stD/s845/a/3/B">
+            <num value="B">(B) </num>
+            <content>by <amendingAction type="delete">striking</amendingAction> paragraphs (2) though (5);</content>
+          </subparagraph>
+        </paragraph>
+      </subsection>
+    </section>
+  </main>
+</pLaw>

@@ -33,42 +33,95 @@ from lawvm.core.ir import (
 )
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
+    APPLICABILITY_AT_ENACTMENT_RULE_ID,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
+    HEADING_REPLACE_FINDING_RULE_ID,
+    HEADING_INSERT_FINDING_RULE_ID,
+    NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID,
+    INSERT_AFTER_HEADING_MISSING_PROOF_FINDING_RULE_ID,
     RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
+    RULE_INSERT_AFTER_CONTAINER_HEADING,
+    RULE_INSERT_AFTER,
+    RULE_INSERT_AFTER_SECTION_HEADING,
+    RULE_STRIKE_REDESIGNATE_COMPOUND,
+    RULE_STRIKE_UNIT_LIST,
+    RULE_INSERT_BEFORE_QUOTED_CONTENT,
     RULE_INSERT_END_PUNCT,
+    RULE_INSERT_NODE_AFTER,
+    RULE_ADD_AT_END,
+    RULE_AMEND_TO_READ_SOURCE_CATCHLINE,
+    RULE_EXPLICIT_SUBUNIT_SCOPE,
+    RULE_EXPLICIT_TEXT_OCCURRENCE,
+    RULE_RELATIVE_SIBLING_TITLE_SCOPE,
+    RULE_REPEAL_SECTION_NUMBER,
+    RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
+    RULE_STRIKE_INSERT,
+    RULE_STRIKE_INSERT_TAIL,
+    RULE_STRIKE_INSERT_END_PUNCT,
     RULE_STRIKE_INSERT_CONTEXTUAL,
+    RULE_STRIKE_INSERT_UNIT_LIST,
+    RULE_STRIKE_INSERT_UNIT_RANGE,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
+    RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
     SENTENCE_STRIKE_FINDING_RULE_ID,
     UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE,
     US_EACH_PLACE_STRIKE_EXCEPTION_DIMENSION,
+    USActSectionReferenceMapping,
     lower_plaw_amendatory,
 )
 from lawvm.us_federal.dry_run import (
     DISPOSITION_LAWVM_WRONG,
     DISPOSITION_MISSING_SOURCE,
+    DISPOSITION_OVER_MATERIALIZED,
     DISPOSITION_ORACLE_SUSPECT,
+    DISPOSITION_SUNSET_REVERSION,
     US_DRY_RUN_NOT_EFFECT_EXECUTION_AUTHORIZATION_RULE_ID,
     US_DRY_RUN_REFUSED_INSERT_DESTINATION_OCCUPIED_RULE_ID,
+    US_DRY_RUN_REFUSED_CONFLICTING_WHOLE_SECTION_INSERTS_RULE_ID,
     US_DRY_RUN_REFUSED_SECTION_NOT_IN_BEFORE_RULE_ID,
     US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
     US_DRY_RUN_REFUSED_TARGET_NOT_TITLE_RULE_ID,
     US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID,
     US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID,
+    US_DRY_RUN_REFUSED_EACH_PLACE_NO_APPLICABLE_SECTION_RULE_ID,
     US_DRY_RUN_DEFERRED_OP_INFLATED_AS_MISSING_SOURCE_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_INSERT_CATCHLINE_REKEY_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_BOUNDARY_SPACE_AFTER_SOURCE_PATCH_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_ENACTED_DATE_EXPANSION_AFTER_SOURCE_PATCH_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID,
+    US_DRY_RUN_RESIDUAL_CLAIMED_BUT_ORACLE_UNCHANGED_RULE_ID,
+    US_DRY_RUN_RESIDUAL_OVER_MATERIALIZED_MIS_ROUTE_RULE_ID,
     US_DRY_RUN_RESIDUAL_OLRC_GRAMMAR_CLEANUP_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_TITLE_SCOPE_STRIKE_RULE_ID,
     US_DRY_RUN_RESIDUAL_SOURCE_TRUNCATED_PAYLOAD_RULE_ID,
     US_DRY_RUN_RESIDUAL_SUBSECTION_NODE_NOT_LOCATED_RULE_ID,
     US_DRY_RUN_RESIDUAL_PARTIAL_COMPOSITION_MID_CHAIN_GAP_RULE_ID,
+    US_DRY_RUN_RESIDUAL_TEXT_TARGET_NODE_ABSENT_RULE_ID,
     US_DRY_RUN_RESIDUAL_SOURCE_TREE_PARSE_AMBIGUOUS_RULE_ID,
     US_DRY_RUN_RESIDUAL_TARGET_ANCESTOR_ABSENT_IN_SOURCE_TREE_RULE_ID,
     US_DRY_RUN_RESIDUAL_TARGET_LEVEL_ABSENT_IN_SOURCE_TREE_RULE_ID,
     US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+    US_DRY_RUN_RESIDUAL_HEADING_NOT_SECTION_REPRESENTABLE_RULE_ID,
+    US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID,
+    US_DRY_RUN_RENUMBER_RUN_IN_MARKER_PROJECTION_RULE_ID,
+    US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID,
     US_DRY_RUN_SECTION_AGREES_RULE_ID,
     US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID,
+    US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID,
+    US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID,
+    US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID,
     US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID,
+    US_DRY_RUN_IDEMPOTENT_TEXT_INSERT_ALREADY_PRESENT_RULE_ID,
+    US_DRY_RUN_INSERT_AFTER_NODE_BEFORE_UNLABELED_TAIL_RULE_ID,
     USDryRunConservedAccount,
     USDryRunRefusal,
     USDryRunReport,
@@ -76,21 +129,35 @@ from lawvm.us_federal.dry_run import (
     USDryRunSectionRow,
     USDryRunTargetRecovery,
     USDryRunTextAnchorRecovery,
+    USDryRunIdempotentTextInsertObservation,
+    USDryRunInsertAfterUnlabeledTailObservation,
+    USDryRunHeadingProjection,
     USDryRunWindowError,
+    _heading_projection_matches,
     _has_source_truncated_clause_payload,
+    _has_source_truncated_section_insert_payload,
+    _has_source_truncated_headingless_subsection_payload,
     _index_node_text,
     _locate_subsection_text,
     _locate_subsection_text_resolved,
     _materialize_one,
     _norm_editorial,
     _replace_token_tail_in_text,
+    _renumber_destination_used_later,
     _running_node_text,
     _subsection_segments,
     build_us_dry_run,
     build_us_dry_run_conserved_account,
 )
+from lawvm.us_federal.sunset import US_SUNSET_REVERSION_RULE_ID
 from lawvm.us_federal.us_ordering import US_SAME_MOMENT_CONFLICT_KIND
-from lawvm.us_federal.source_tree import UscSection, parse_usc_title_document, synthetic_usc_section, split_statutory_subsections
+from lawvm.us_federal.source_tree import (
+    UscSection,
+    UscStatutoryParagraph,
+    parse_usc_title_document,
+    synthetic_usc_section,
+    split_statutory_subsections,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "us_federal"
 BEFORE_HTM = (FIXTURES / "usc-dryrun-before.htm").read_bytes()
@@ -106,6 +173,250 @@ def _build(plaw_blobs: dict[str, bytes] | None = None) -> USDryRunReport:
         title=99,
         before_year="2023",
         after_year="2024",
+    )
+
+
+def test_claimed_expired_target_is_sunset_classified_but_live_target_stays_billable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The claimed sunset lane requires every operation target to expire.
+
+    The first production-path run edits subsection (d), which the after edition
+    has removed; the prior edition and temporal notes prove a reversion.  The
+    nearby negative keeps subsection (d) alive while retaining the same prior-text
+    resemblance, so the source operation remains a billable mismatch.
+    """
+
+    def _edition(body: str, notes: str = "") -> bytes:
+        return (
+            "<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 10 -->"
+            "<!-- field-start:head --><h3 class=\"section-head\">&sect;10. Temporary</h3>"
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f"{body}"
+            "<!-- field-end:statute -->"
+            f"{notes}</div></body></html>"
+        ).encode()
+
+    notes = (
+        '<h4 class="note-head">Effective Date of 2024 Amendment</h4>'
+        '<p class="note-body">The overlay is effective on the date that is '
+        "1 year after Jan. 1, 2023.</p>"
+        '<h4 class="note-head">Amendments</h4>'
+        '<p class="note-body">The temporary subsection ceased to be effective; '
+        "after reversion, the text read as the permanent form.</p>"
+    )
+    operation = LegalOperation(
+        op_id="PL 99-1/s1",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(("title", "99"), ("section", "10"), ("subsection", "d"))
+        ),
+        source=OperationSource(
+            statute_id="PL 99-1",
+            enacted="2024-01-01",
+            raw_text="Section 10(d) is amended by striking Temporary and inserting Temporary amended.",
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Temporary"),
+            replacement="Temporary amended",
+        ),
+        witness_rule_id="synthetic_temporary_overlay_patch",
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        findings = ()
+        title_targets = ("title 99",)
+
+        @staticmethod
+        def operations() -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *_args, **_kwargs: _Report(),
+    )
+
+    before = _edition(
+        '<p class="statutory-body">(a) Permanent.</p>'
+        '<p class="statutory-body">(d) Temporary.</p>'
+    )
+    prior = _edition('<p class="statutory-body">(a) Permanent.</p>')
+    after = _edition('<p class="statutory-body">(a) Permanent.</p>', notes)
+    report = build_us_dry_run(
+        before_htm=before,
+        after_htm=after,
+        plaw_blobs={"PL 99-1": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+        prior_edition_htms={"2022": prior},
+    )
+    row = next(row for row in report.rows if row.section_key == "99:10")
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.rule_id == US_SUNSET_REVERSION_RULE_ID
+    assert row.disposition == DISPOSITION_SUNSET_REVERSION
+    assert report.sunset_reversions
+    assert report.sunset_reversions[0].witness.sunset_date == "2024-01-01"
+
+    # Nearby valid shape: the target survives in the after edition.  Even though
+    # the after text still matches the prior witness, the source op is not an
+    # expired overlay and must remain a replay residual.
+    after_live = _edition(
+        '<p class="statutory-body">(a) Permanent.</p>'
+        '<p class="statutory-body">(d) Expected.</p>',
+        notes,
+    )
+    live_report = build_us_dry_run(
+        before_htm=before,
+        after_htm=after_live,
+        plaw_blobs={"PL 99-1": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+        prior_edition_htms={"2022": after_live},
+    )
+    live_row = next(row for row in live_report.rows if row.section_key == "99:10")
+    assert live_row.disposition == DISPOSITION_LAWVM_WRONG
+    assert not live_report.sunset_reversions
+
+
+def test_probable_intent_note_classifies_source_substitution_as_oracle_suspect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An OLRC probable-intent note is an oracle witness, never replay scope."""
+
+    def _edition(body: str, notes: str = "") -> bytes:
+        return (
+            "<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 10 -->"
+            "<!-- field-start:head --><h3 class=\"section-head\">&sect;10. Terms</h3>"
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f"<p class=\"statutory-body\">{body}</p>"
+            "<!-- field-end:statute -->"
+            f"{notes}</div></body></html>"
+        ).encode()
+
+    operation = LegalOperation(
+        op_id="PL 99-2/s1",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "10"))),
+        source=OperationSource(
+            statute_id="PL 99-2",
+            enacted="2024-01-01",
+            raw_text=(
+                "Section 10 is amended by striking old term and inserting new term."
+            ),
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old term"),
+            replacement="new term",
+        ),
+        witness_rule_id="synthetic_probable_intent_substitution",
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        findings = ()
+        title_targets = ("title 99",)
+
+        @staticmethod
+        def operations() -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *_args, **_kwargs: _Report(),
+    )
+    probable_intent_note = (
+        '<h4 class="note-head">Amendments</h4>'
+        '<p class="note-body">The substitution was executed by making the '
+        "substitution in the introductory provisions and subparagraph (A), to "
+        "reflect the probable intent of Congress. The terms “new term” for “old "
+        'term” were used.</p>'
+    )
+    report = build_us_dry_run(
+        before_htm=_edition("(a) old term and old term."),
+        after_htm=_edition("(a) new term and new term.", probable_intent_note),
+        plaw_blobs={"PL 99-2": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = next(item for item in report.rows if item.section_key == "99:10")
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID
+    assert report.section_partition().oracle_suspect == frozenset({"99:10"})
+    assert report.oracle_editorial_findings[0].operation_ids == (operation.op_id,)
+    assert "probable intent of Congress" in report.oracle_editorial_findings[0].note_text
+    assert report.to_jsonable()["summary"]["oracle_editorial_finding_count"] == 1
+    assert report.effect_execution_authorization is False
+
+    # Nearby negative: without the source-owned editorial note, the same
+    # repeated-phrase mismatch remains a billable materialization residual.
+    no_note_report = build_us_dry_run(
+        before_htm=_edition("(a) old term and old term."),
+        after_htm=_edition("(a) new term and new term."),
+        plaw_blobs={"PL 99-2": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    no_note_row = next(item for item in no_note_report.rows if item.section_key == "99:10")
+    assert no_note_row.disposition == DISPOSITION_LAWVM_WRONG
+    assert not no_note_report.oracle_editorial_findings
+
+
+def test_duplicate_oracle_section_label_is_typed_without_selecting_a_winner() -> None:
+    """A duplicate after-edition label remains an oracle residual, not a replay bug.
+
+    The first §10 candidate is the source-faithful 19-year materialization.  A
+    second candidate under the same label deliberately carries a stale 17-year
+    body.  A last-write dictionary projection used to compare against the stale
+    body and bill the valid source patch as ``lawvm_wrong``; the production dry-run
+    now retains both candidates and emits the duplicate-label witness.
+    """
+    first_start = AFTER_HTM.index(
+        b"<!-- expcite:TITLE 99-SYNTHETIC!@!CHAPTER 1-PROVISIONS!@!Sec. 10 -->"
+    )
+    second_start = AFTER_HTM.index(
+        b"<!-- expcite:TITLE 99-SYNTHETIC!@!CHAPTER 1-PROVISIONS!@!Sec. 20 -->"
+    )
+    duplicate = AFTER_HTM[first_start:second_start].replace(
+        b"19-year", b"17-year", 1
+    )
+    after_with_duplicate = (
+        AFTER_HTM[:second_start] + duplicate + AFTER_HTM[second_start:]
+    )
+
+    report = build_us_dry_run(
+        before_htm=BEFORE_HTM,
+        after_htm=after_with_duplicate,
+        plaw_blobs={"PL 99-2": PLAW_STRIKE_INSERT},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+
+    row = next(row for row in report.rows if row.section_key == "99:10")
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    witness = next(
+        witness
+        for witness in report.duplicate_section_witnesses
+        if witness.section_key == "99:10" and witness.edition_year == "2024"
+    )
+    assert witness.candidate_text_lengths == (
+        len(row.materialized_text),
+        len(row.oracle_text),
     )
 
 
@@ -609,6 +920,70 @@ def test_strike_insert_op_materializes_in_agreement_with_oracle() -> None:
     assert "15-year" not in agree.materialized_text
 
 
+def test_following_sections_fanout_replays_each_enumerated_section_in_agreement() -> None:
+    # End-to-end witness for PL 116-283 §611(b)/(d): the source list appears after
+    # the quoted operands, but each enumerated section must still receive the same
+    # node-scoped patch. A single bare-title op would leave both oracle changes in
+    # the missing-source partition; a broad title-wide patch would violate scope.
+    def _htm(first: str, second: str) -> bytes:
+        def _section(number: str, text: str) -> str:
+            return (
+                f'<!-- expcite:TITLE 10-SYNTHETIC!@!CHAPTER 1!@!Sec. {number} -->'
+                '<!-- field-start:head --><h3 class="section-head">'
+                f'&sect;{number}. Test section</h3><!-- field-end:head -->'
+                '<!-- field-start:statute --><p class="statutory-body">'
+                f"{text}</p><!-- field-end:statute -->"
+                '<!-- field-start:sourcecredit --><p class="source-credit">'
+                '(Pub. L. 116&ndash;283, Jan. 1, 2021, 100 Stat. 1.)'
+                "</p><!-- field-end:sourcecredit -->"
+            )
+
+        return (
+            '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Title 10 '
+            'fan-out witness</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head>'
+            "<body><div>"
+            + _section("2130a", first)
+            + _section("16302", second)
+            + "</div></body></html>"
+        ).encode("utf-8")
+
+    plaw = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<uslm xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        "<congress>116</congress><docNumber>283</docNumber>"
+        "<approvedDate>2021-01-01</approvedDate></meta><main>"
+        '<section identifier="/us/pl/116/283/s1"><num>SEC. 1. </num><content>'
+        "The following sections of title 10, United States Code, are amended by "
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new</quotedText>”:(1) Section 2130a(a)(1), relating to nurses. '
+        '(2) Section 16302(d), relating to loans.'
+        "</content></section></main></uslm>"
+    ).encode("utf-8")
+
+    report = build_us_dry_run(
+        before_htm=_htm("(a) (1) old.", "(d) old."),
+        after_htm=_htm("(a) (1) new.", "(d) new."),
+        plaw_blobs={"PL 116-283": plaw},
+        title=10,
+        before_year="2020",
+        after_year="2021",
+    )
+    rows = {row.section_key: row for row in report.rows}
+    assert set(rows) == {"10:2130a", "10:16302"}
+    for key in rows:
+        row = rows[key]
+        assert row.row_status == USDryRunRowStatus.AGREE
+        assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+        assert row.materialized_text == row.oracle_text
+        assert "new" in row.materialized_text
+        assert "old" not in row.materialized_text
+    north_star = report.north_star()
+    assert north_star["sections_materialized_in_agreement"] == 2
+    assert north_star["missing_source_sections"] == []
+
+
 def test_missing_source_section_is_the_honest_lowering_gap() -> None:
     report = _build()
     ns = report.north_star()
@@ -774,6 +1149,60 @@ def _plaw_bytes_with_target_and_strike(title: int, section: str, struck: str) ->
     ).encode("utf-8")
 
 
+def _plaw_bytes_insert_after_already_present() -> bytes:
+    """PL 112-274-shaped typed insert-after witness for §123(a)."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<uslm xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        "<congress>112</congress><docNumber>274</docNumber>"
+        "<approvedDate>2013-01-14</approvedDate></meta><main><section><num>1</num>"
+        '<content><ref href="/us/usc/t35/s123/a">Section 123(a) of title 35, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>of this title</quotedText>” after '
+        '“<quotedText>For purposes</quotedText>”.</content></section></main></uslm>'
+    ).encode("utf-8")
+
+
+def _usc_html_for_idempotent_insert() -> bytes:
+    return (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        '<title>U.S.C. Title 35 synthetic idempotent insert</title>'
+        "<!-- AUTHORITIES-USC-TITLE-ENUM:35 -->"
+        "</head><body><div>"
+        "<!-- expcite:TITLE 35-SYNTHETIC!@!CHAPTER 1-PROVISIONS!@!Sec. 123 -->"
+        "<!-- field-start:head --><h3 class=\"section-head\">&sect;123. Micro entity</h3>"
+        "<!-- field-end:head --><!-- field-start:statute -->"
+        '<p class="statutory-body">(a) For purposes of this title, the term means a '
+        "micro entity.</p>"
+        "<!-- field-end:statute --><!-- field-start:sourcecredit -->"
+        '<p class="source-credit">(Pub. L. 112–29, Sept. 16, 2011.)</p>'
+        "<!-- field-end:sourcecredit --></div></body></html>"
+    ).encode("utf-8")
+
+
+def test_idempotent_insert_is_visible_on_the_full_dry_run_path() -> None:
+    """Guard-liveness: the production lower→materialize path emits the witness."""
+    html = _usc_html_for_idempotent_insert()
+    report = build_us_dry_run(
+        before_htm=html,
+        after_htm=html,
+        plaw_blobs={"PL 112-274": _plaw_bytes_insert_after_already_present()},
+        title=35,
+        before_year="2010",
+        after_year="2012",
+    )
+
+    row = {item.section_key: item for item in report.rows}["35:123"]
+    assert row.materialized_text == row.oracle_text
+    assert "of this title of this title" not in row.materialized_text
+    observations = report.idempotent_text_insertions
+    assert len(observations) == 1
+    assert observations[0].op_id
+    assert observations[0].target_address == "title:35/section:123/subsection:a"
+    assert report.to_jsonable()["summary"]["idempotent_text_insert_count"] == 1
+
+
 def test_strike_anchor_absent_from_the_section_is_refused_never_fuzzy_matched() -> None:
     # Strike a phrase that does not occur in section 10's before text: the target
     # node this op edits is absent from the window's before edition. We never
@@ -836,6 +1265,37 @@ def test_structural_repeal_op_is_refused_at_section_text_granularity() -> None:
     refusal = _materialize_one(op, "section 10 before text")
     from lawvm.us_federal.dry_run import USDryRunRefusal
 
+    assert isinstance(refusal, USDryRunRefusal)
+    assert refusal.rule_id == US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID
+
+
+def test_whole_section_repeal_materializes_empty_only_for_exact_source_section() -> None:
+    section = _section77_before()
+    op = LegalOperation(
+        op_id="synthetic-repeal-section-77",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(
+            ("title", "11"),
+            ("section", "77"),
+        )),
+    )
+    outcome = _materialize_one(op, section.statutory_text, before_section=section)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    assert outcome == ("", "", "")
+
+    # A container target must not inherit section-level deletion merely because
+    # a section source node was supplied to the materializer.
+    chapter_op = replace(
+        op,
+        op_id="synthetic-repeal-chapter",
+        target=LegalAddress(path=(("title", "11"), ("chapter", "3"))),
+    )
+    refusal = _materialize_one(
+        chapter_op,
+        section.statutory_text,
+        before_section=section,
+    )
     assert isinstance(refusal, USDryRunRefusal)
     assert refusal.rule_id == US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID
 
@@ -1012,6 +1472,362 @@ def test_locate_subsection_text_resolved_refuses_when_suffix_match_is_ambiguous(
     )
     resolved = _locate_subsection_text_resolved(section, bare_leaf)
     assert resolved is None
+
+
+def _intervening_source_container_section(*, duplicate_child: bool = False) -> UscSection:
+    """Build a flat-edition witness with a source-only paragraph container.
+
+    The amendatory citation can name ``subsection:d/subparagraph:A`` while the
+    annual source exposes ``subsection:d/paragraph:1/subparagraph:A``.  The
+    leading paragraph (1) outside ``(d)`` seeds the marker resolver so the
+    deliberately ambiguous single-letter subsection opener is still typed.
+    """
+    paragraphs = [
+        UscStatutoryParagraph(1, "statutory-body-1em", "(1) Prefix context."),
+        UscStatutoryParagraph(0, "statutory-body", "(d) Defined—"),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(1) Existing intro."),
+        UscStatutoryParagraph(2, "statutory-body-2em", "(A) alpha; or"),
+        UscStatutoryParagraph(2, "statutory-body-2em", "(B) beta."),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(2) Existing removed."),
+    ]
+    if duplicate_child:
+        paragraphs.extend(
+            (
+                UscStatutoryParagraph(1, "statutory-body-1em", "(3) Another container."),
+                UscStatutoryParagraph(2, "statutory-body-2em", "(A) duplicate."),
+            )
+        )
+    paragraphs.append(UscStatutoryParagraph(0, "statutory-body", "(e) Next."))
+    return UscSection(
+        title=10,
+        section="2036-container",
+        heading="",
+        address=LegalAddress(
+            path=(("title", "10"), ("section", "2036-container"))
+        ),
+        statutory_text=" ".join(paragraph.text for paragraph in paragraphs),
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=tuple(paragraphs),
+    )
+
+
+def test_target_recovery_preserves_explicit_parent_through_source_container() -> None:
+    section = _intervening_source_container_section()
+    target = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2036-container"),
+            ("subsection", "d"),
+            ("subparagraph", "A"),
+        )
+    )
+    resolved = _locate_subsection_text_resolved(section, target)
+    assert resolved is not None
+    assert resolved.text == "(A) alpha; or"
+    assert resolved.resolved_segments == (
+        ("subsection", "d"),
+        ("paragraph", "1"),
+        ("subparagraph", "A"),
+    )
+    assert resolved.recovery_rule_id == (
+        US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID
+    )
+
+
+def test_target_recovery_refuses_duplicate_intervening_source_containers() -> None:
+    section = _intervening_source_container_section(duplicate_child=True)
+    target = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2036-container"),
+            ("subsection", "d"),
+            ("subparagraph", "A"),
+        )
+    )
+    # The explicit subsection scope is not enough to choose between two source
+    # containers; §1.1 keeps the target unresolved instead of taking the first
+    # dictionary/source occurrence.
+    assert _locate_subsection_text_resolved(section, target) is None
+
+
+def test_parent_add_at_end_preserves_source_container_paths_for_renumbering() -> None:
+    section = _intervening_source_container_section()
+    section_path = (("title", "10"), ("section", "2036-container"))
+
+    def address(*segments: tuple[str, str]) -> LegalAddress:
+        return LegalAddress(path=section_path + segments)
+
+    operations = (
+        LegalOperation(
+            op_id="container-patch",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=address(("subsection", "d")),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="(1) Existing intro.", occurrence=1),
+                replacement="Existing intro.",
+            ),
+        ),
+        LegalOperation(
+            op_id="container-repeal",
+            sequence=2,
+            action=StructuralAction.REPEAL,
+            target=address(("subsection", "d"), ("paragraph", "2")),
+        ),
+        LegalOperation(
+            op_id="container-renumber-a",
+            sequence=3,
+            action=StructuralAction.RENUMBER,
+            target=address(("subsection", "d"), ("subparagraph", "A")),
+            destination=address(("subsection", "d"), ("paragraph", "1")),
+        ),
+        LegalOperation(
+            op_id="container-renumber-b",
+            sequence=3,
+            action=StructuralAction.RENUMBER,
+            target=address(("subsection", "d"), ("subparagraph", "B")),
+            destination=address(("subsection", "d"), ("paragraph", "2")),
+        ),
+        LegalOperation(
+            op_id="container-patch-renumbered-b",
+            sequence=4,
+            action=StructuralAction.TEXT_PATCH,
+            target=address(("subsection", "d"), ("paragraph", "2")),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="beta.", occurrence=1),
+                replacement="beta amended.",
+            ),
+        ),
+        LegalOperation(
+            op_id="container-add-at-end",
+            sequence=5,
+            action=StructuralAction.INSERT,
+            target=address(("subsection", "d")),
+            anchor=address(("subsection", "d")),
+            payload=IRNode(kind=IRNodeKind.CONTENT, text="(3) New paragraph."),
+        ),
+    )
+    nodes, findings = split_statutory_subsections(section)
+    assert findings == []
+    overrides = {_subsection_segments(node.address): node.text for node in nodes}
+    running = section.statutory_text
+    recoveries: list[USDryRunTargetRecovery] = []
+    pending_rekeys = []
+    observations = []
+    for index, operation in enumerate(operations):
+        outcome = _materialize_one(
+            operation,
+            running,
+            before_section=section,
+            node_overrides=overrides,
+            recoveries=recoveries,
+            pending_rekeys=pending_rekeys,
+            migration_observations=observations,
+            rekey_destination=_renumber_destination_used_later(
+                operation,
+                operations[index + 1 :],
+                section,
+                operations[:index],
+            ),
+        )
+        assert not isinstance(outcome, USDryRunRefusal), outcome
+        materialized, signal_rule_id, disposition = outcome
+        assert signal_rule_id == ""
+        assert disposition == ""
+        running = materialized
+
+    assert "(1) alpha;" in running
+    assert "(2) beta amended." in running
+    assert "(3) New paragraph." in running
+    # Paragraph (1) remains an occupied native destination in this synthetic
+    # witness, so the A→(1) lineage stays pending; it is visible through the
+    # typed migration observation rather than overwriting that incumbent.
+    assert len(pending_rekeys) == 1
+    assert pending_rekeys[0].to_address.endswith("/paragraph:1")
+    assert observations[0].state == "pending"
+    assert {
+        recovery.rule_id
+        for recovery in recoveries
+        if recovery.op_id.startswith("container-renumber")
+    } == {
+        US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID
+    }
+
+
+def test_parent_append_follows_vacated_destination_after_compound_renumber() -> None:
+    """A later parent append must see a child rekeyed by an earlier compound act."""
+    section_path = (("title", "23"), ("section", "608-append-rekey"))
+    paragraphs = (
+        UscStatutoryParagraph(0, "statutory-body", "(a) Funding.—"),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(3) Existing."),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(4) Removed."),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(5) Availability."),
+    )
+    section = UscSection(
+        title=23,
+        section="608-append-rekey",
+        heading="",
+        address=LegalAddress(path=section_path),
+        statutory_text=" ".join(paragraph.text for paragraph in paragraphs),
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=paragraphs,
+    )
+
+    def address(*segments: tuple[str, str]) -> LegalAddress:
+        return LegalAddress(path=section_path + segments)
+
+    operations = (
+        LegalOperation(
+            op_id="compound-repeal-4",
+            sequence=1,
+            action=StructuralAction.REPEAL,
+            target=address(("subsection", "a"), ("paragraph", "4")),
+        ),
+        LegalOperation(
+            op_id="compound-renumber-5-to-4",
+            sequence=1,
+            action=StructuralAction.RENUMBER,
+            target=address(("subsection", "a"), ("paragraph", "5")),
+            destination=address(("subsection", "a"), ("paragraph", "4")),
+        ),
+        LegalOperation(
+            op_id="compound-append-5",
+            sequence=2,
+            action=StructuralAction.INSERT,
+            target=address(("subsection", "a")),
+            anchor=address(("subsection", "a")),
+            payload=IRNode(kind=IRNodeKind.PARAGRAPH, text="(5) New administrative costs."),
+            witness_rule_id=RULE_ADD_AT_END,
+        ),
+    )
+    overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+    running = section.statutory_text
+    for index, operation in enumerate(operations):
+        outcome = _materialize_one(
+            operation,
+            running,
+            before_section=section,
+            node_overrides=overrides,
+            rekey_destination=_renumber_destination_used_later(
+                operation,
+                operations[index + 1 :],
+                section,
+                operations[:index],
+            ),
+        )
+        assert not isinstance(outcome, USDryRunRefusal), outcome
+        running, signal_rule_id, disposition = outcome
+        assert signal_rule_id == ""
+        assert disposition == ""
+
+    assert running.index("(4) Availability.") < running.index(
+        "(5) New administrative costs."
+    )
+    assert "(4) Removed." not in running
+
+
+def test_renumber_resolves_case_normalized_source_marker_and_preserves_style() -> None:
+    """A typed lowerer address may lowercase a source tree's uppercase marker.
+
+    The source path is unique, so the case-only identity recovery is admissible;
+    an ambiguity would stay unresolved.  The relabel keeps the source marker's
+    uppercase presentation instead of emitting a lowercase statutory token.
+    """
+    section = synthetic_usc_section(
+        title=10,
+        section="2036-case",
+        text=(
+            "(g) Definitions. (2) Covered subjects means— "
+            "(J) quantum information sciences; (K) cybersecurity."
+        ),
+    )
+    target = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2036-case"),
+            ("subsection", "g"),
+            ("paragraph", "2"),
+            ("subparagraph", "j"),
+        )
+    )
+    destination = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2036-case"),
+            ("subsection", "g"),
+            ("paragraph", "2"),
+            ("subparagraph", "q"),
+        )
+    )
+    op = LegalOperation(
+        op_id="case-normalized-renumber",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=target,
+        destination=destination,
+    )
+    nodes, findings = split_statutory_subsections(section)
+    assert findings == []
+    overrides = {_subsection_segments(node.address): node.text for node in nodes}
+    recoveries: list[USDryRunTargetRecovery] = []
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=overrides,
+        recoveries=recoveries,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, rule_id, disposition = outcome
+    assert rule_id == ""
+    assert disposition == ""
+    assert "(Q) quantum information sciences" in materialized
+    assert "(J) quantum information sciences" not in materialized
+    assert recoveries == [
+        USDryRunTargetRecovery(
+            op_id="case-normalized-renumber",
+            target_address=str(target),
+            target_segments=_subsection_segments(target),
+            resolved_node_segments=(
+                ("subsection", "g"),
+                ("paragraph", "2"),
+                ("subparagraph", "J"),
+            ),
+            rule_id=US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID,
+        )
+    ]
+    assert recoveries[0].to_jsonable()["rule_id"] == (
+        US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID
+    )
+
+
+def test_case_normalized_target_refuses_duplicate_identity_paths() -> None:
+    """Case normalization must not choose between duplicate source identities."""
+    section = synthetic_usc_section(
+        title=10,
+        section="2036-case-amb",
+        text=(
+            "(g) Definitions. (2) Covered subjects means— "
+            "(J) first spelling; (J) duplicate spelling."
+        ),
+    )
+    target = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2036-case-amb"),
+            ("subsection", "g"),
+            ("paragraph", "2"),
+            ("subparagraph", "j"),
+        )
+    )
+    assert _locate_subsection_text_resolved(section, target) is None
 
 
 def test_locate_subsection_text_backwards_compatible_wrapper_still_returns_text() -> None:
@@ -1206,6 +2022,77 @@ def test_repeated_bare_leaf_patches_compose_via_resolved_node_overrides() -> Non
     )
 
 
+def test_subsection_replace_uses_next_typed_boundary_after_section_patch_growth() -> None:
+    # A section-level patch may grow a child span before a later structural
+    # replacement targets that child.  The stale override length must not become
+    # the replacement boundary; the next typed subsection marker owns the seam.
+    section = synthetic_usc_section(
+        title=10,
+        section="2168",
+        text=(
+            "(a) The Defense Language Institute has a long established statutory "
+            "lead-in for this synthetic witness before Old wording. "
+            "(b) Keep this sibling."
+        ),
+    )
+    section_target = LegalAddress(path=(("title", "10"), ("section", "2168")))
+    subsection_target = LegalAddress(
+        path=(("title", "10"), ("section", "2168"), ("subsection", "a"))
+    )
+    grow = LegalOperation(
+        op_id="section-grow",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=section_target,
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Old wording"),
+            replacement="Expanded old wording",
+        ),
+    )
+    replace = LegalOperation(
+        op_id="subsection-replace",
+        sequence=2,
+        action=StructuralAction.REPLACE,
+        target=subsection_target,
+        payload=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="a",
+            text=(
+                "(a) The Defense Language Institute has a long established "
+                "statutory lead-in for this synthetic witness before New wording."
+            ),
+        ),
+    )
+    nodes, _ = split_statutory_subsections(section)
+    overrides = {_subsection_segments(node.address): node.text for node in nodes}
+    first = _materialize_one(
+        grow,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=overrides,
+    )
+    assert not isinstance(first, USDryRunRefusal), first
+    running, rule_id, disposition = first
+    assert rule_id == ""
+    assert disposition == ""
+    second = _materialize_one(
+        replace,
+        running,
+        before_section=section,
+        node_overrides=overrides,
+    )
+    assert not isinstance(second, USDryRunRefusal), second
+    materialized, rule_id, disposition = second
+    assert rule_id == ""
+    assert disposition == ""
+    assert materialized == (
+        "(a) The Defense Language Institute has a long established statutory "
+        "lead-in for this synthetic witness before New wording. (b) Keep this "
+        "sibling."
+    )
+
+
 def test_build_us_dry_run_carries_target_recoveries_through_the_report() -> None:
     # The §0 ownership surface: when the suffix-match recovery fires inside
     # ``_materialize_one``, the typed ``USDryRunTargetRecovery`` observation MUST
@@ -1267,6 +2154,98 @@ def test_build_us_dry_run_default_report_has_no_target_recoveries() -> None:
     assert report.text_anchor_recoveries == ()
     assert report.to_jsonable()["summary"]["text_anchor_recovery_count"] == 0
     assert report.to_jsonable()["text_anchor_recoveries"] == []
+    assert report.idempotent_text_insertions == ()
+    assert report.to_jsonable()["summary"]["idempotent_text_insert_count"] == 0
+    assert report.to_jsonable()["idempotent_text_insertions"] == []
+
+
+def test_idempotent_insert_after_already_present_is_typed_and_non_mutating() -> None:
+    """A typed insert-after must not duplicate a phrase already in its node."""
+    section = synthetic_usc_section(
+        title=35,
+        section="123",
+        text="(a) For purposes of this title, the term means a micro entity.",
+    )
+    op = LegalOperation(
+        op_id="synthetic-idempotent-insert",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("title", "35"),
+                ("section", "123"),
+                ("subsection", "a"),
+            )
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="For purposes"),
+            replacement="For purposes of this title",
+        ),
+        witness_rule_id=RULE_INSERT_AFTER,
+    )
+    observations: list[USDryRunIdempotentTextInsertObservation] = []
+
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        idempotent_text_insertions=observations,
+    )
+
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    assert outcome == (section.statutory_text, "", "")
+    assert len(observations) == 1
+    observation = observations[0]
+    assert observation.rule_id == (
+        US_DRY_RUN_IDEMPOTENT_TEXT_INSERT_ALREADY_PRESENT_RULE_ID
+    )
+    assert observation.direction == "after"
+    assert observation.anchor_text == "For purposes"
+    assert observation.inserted_text == " of this title"
+    assert "of this title of this title" not in outcome[0]
+
+
+def test_idempotent_insert_observation_does_not_suppress_missing_insert() -> None:
+    """The same typed insert still lands when its exact suffix is absent."""
+    section = synthetic_usc_section(
+        title=35,
+        section="123",
+        text="(a) For purposes, the term means a micro entity.",
+    )
+    op = LegalOperation(
+        op_id="synthetic-ordinary-insert",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("title", "35"),
+                ("section", "123"),
+                ("subsection", "a"),
+            )
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="For purposes"),
+            replacement="For purposes of this title",
+        ),
+        witness_rule_id=RULE_INSERT_AFTER,
+    )
+    observations: list[USDryRunIdempotentTextInsertObservation] = []
+
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        idempotent_text_insertions=observations,
+    )
+
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "(a) For purposes of this title, the term means a micro entity."
+    assert observations == []
 
 
 def test_build_us_dry_run_carries_same_moment_findings_through_the_report(
@@ -1339,6 +2318,17 @@ def test_build_us_dry_run_carries_same_moment_findings_through_the_report(
         "PL 99-100",
         "PL 99-101",
     }
+    assert {
+        refusal.op_id for refusal in report.refusals
+        if refusal.rule_id.endswith("_withheld")
+    } == {
+        "PL 99-100#replace-10",
+        "PL 99-101#replace-10",
+    }
+    assert not any(
+        row.op_id in {"PL 99-100#replace-10", "PL 99-101#replace-10"}
+        for row in report.rows
+    )
 
     payload = report.to_jsonable()
     serialized = payload["same_moment_findings"][0]
@@ -1350,6 +2340,165 @@ def test_build_us_dry_run_carries_same_moment_findings_through_the_report(
         "PL 99-100#replace-10",
         "PL 99-101#replace-10",
     }
+
+
+def test_conflicting_whole_section_inserts_are_refused_before_synthetic_seed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Same-target section bodies stay an explicit ambiguity, never concatenation."""
+
+    class _LoweredReport:
+        enacted = "2024-01-01"
+        instructions = ()
+
+        def __init__(self, *ops: LegalOperation) -> None:
+            self._ops = ops
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return self._ops
+
+    def _insert_op(statute_id: str, section: str, body: str, sequence: int) -> LegalOperation:
+        return LegalOperation(
+            op_id=f"{statute_id}#insert-{section}",
+            sequence=sequence,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=(("title", "99"), ("section", section))),
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label=section,
+                text=f"§ {section}. {body}",
+            ),
+            source=OperationSource(
+                statute_id=statute_id,
+                enacted="2024-01-01",
+                effective="",
+            ),
+        )
+
+    lowered = _LoweredReport(
+        _insert_op("PL 99-200", "30", "Alpha body.", 1),
+        _insert_op("PL 99-201", "30", "Beta body.", 1),
+    )
+
+    def _fake_lower(
+        _blob: bytes,
+        *,
+        statute_id: str,
+        enacted: str = "",
+        proof_title: str = "",
+        classification_index: object = None,
+    ) -> _LoweredReport:
+        assert enacted == ""
+        assert proof_title == "99"
+        assert classification_index is None
+        return lowered
+
+    monkeypatch.setattr("lawvm.us_federal.dry_run.lower_plaw_amendatory", _fake_lower)
+
+    report = build_us_dry_run(
+        before_htm=BEFORE_HTM,
+        after_htm=AFTER_HTM,
+        plaw_blobs={"PL 99-200": b"<plaw/>", "PL 99-201": b"<plaw/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+
+    refusals = [
+        refusal
+        for refusal in report.refusals
+        if refusal.rule_id == US_DRY_RUN_REFUSED_CONFLICTING_WHOLE_SECTION_INSERTS_RULE_ID
+    ]
+    assert {refusal.op_id for refusal in refusals} == {
+        "PL 99-200#insert-30",
+        "PL 99-201#insert-30",
+    }
+    assert all(refusal.target_address == "title:99/section:30" for refusal in refusals)
+    assert all(
+        set(refusal.detail["conflicting_op_ids"])
+        == {"PL 99-200#insert-30", "PL 99-201#insert-30"}
+        for refusal in refusals
+    )
+    # Section 30 exists only in the after fixture.  Refusing both candidates
+    # leaves the oracle change as the ordinary missing-source boundary residual;
+    # no concatenated synthetic section is claimed or materialized.
+    assert "99:30" not in report.claimed_sections
+    assert "99:30" not in {row.section_key for row in report.rows}
+    residuals = report.agreement_surface()["residuals"]
+    assert any(
+        residual["detail"]["section_key"] == "99:30"
+        and residual["detail"]["disposition"] == DISPOSITION_MISSING_SOURCE
+        for residual in residuals
+    )
+
+
+def test_whole_section_insert_conflict_guard_does_not_group_distinct_targets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Different new-section targets remain independently seedable."""
+
+    class _LoweredReport:
+        enacted = "2024-01-01"
+        instructions = ()
+
+        def __init__(self, *ops: LegalOperation) -> None:
+            self._ops = ops
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return self._ops
+
+    def _insert_op(section: str, body: str, sequence: int) -> LegalOperation:
+        return LegalOperation(
+            op_id=f"PL 99-202#insert-{section}",
+            sequence=sequence,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=(("title", "99"), ("section", section))),
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label=section,
+                text=f"§ {section}. {body}",
+            ),
+            source=OperationSource(
+                statute_id="PL 99-202",
+                enacted="2024-01-01",
+                effective="",
+            ),
+        )
+
+    lowered = _LoweredReport(
+        _insert_op("30", "Alpha body.", 1),
+        _insert_op("31", "Beta body.", 2),
+    )
+
+    def _fake_lower(
+        _blob: bytes,
+        *,
+        statute_id: str,
+        enacted: str = "",
+        proof_title: str = "",
+        classification_index: object = None,
+    ) -> _LoweredReport:
+        assert statute_id == "PL 99-202"
+        assert enacted == ""
+        assert proof_title == "99"
+        assert classification_index is None
+        return lowered
+
+    monkeypatch.setattr("lawvm.us_federal.dry_run.lower_plaw_amendatory", _fake_lower)
+    report = build_us_dry_run(
+        before_htm=BEFORE_HTM,
+        after_htm=AFTER_HTM,
+        plaw_blobs={"PL 99-202": b"<plaw/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+
+    assert not any(
+        refusal.rule_id == US_DRY_RUN_REFUSED_CONFLICTING_WHOLE_SECTION_INSERTS_RULE_ID
+        for refusal in report.refusals
+    )
+    assert {row.section_key for row in report.rows} >= {"99:30", "99:31"}
 
 
 def test_sentence_surgery_finding_reclassifies_same_section_mismatch_as_missing_source(
@@ -1553,6 +2702,189 @@ def _build_real_title23_2020_2022_report_or_skip() -> USDryRunReport:
     return report
 
 
+def test_real_title23_210_structural_end_tail_replaces_parent_prefix_only() -> None:
+    # Real-corpus witness: PL 116-92 §2808(1) strikes through the end of paragraph
+    # (1) in subsection (a), while the typed payload carries the new subsection
+    # heading and paragraph.  The operation must preserve paragraph (2) and the
+    # later subsection operations; the remaining smart-quote transport markers in
+    # §2808(3)(D)'s phrase payload are an oracle-suspect projection residual.
+    if not _usc_editions_present((2018, 2020), 23):
+        pytest.skip(
+            "USC 2018/2020 Title 23 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl11692 = read_plaw_locator(archive, plaw_locator(116, 92))
+        locators = derive_window_law_locators(
+            archive, title=23, before_year=2018, after_year=2020
+        )
+        assert pl11692 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=23,
+            before_year=2018,
+            after_year=2020,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl11692,
+        statute_id="PL 116-92",
+        enacted="2020-01-01",
+        proof_title="23",
+    )
+    replacement = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s2808/1")
+    )
+    assert replacement.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END
+    assert replacement.operation is not None
+    assert str(replacement.operation.target) == (
+        "title:23/section:210/subsection:a"
+    )
+    assert replacement.operation.payload is not None
+    assert replacement.operation.payload.kind is IRNodeKind.SUBSECTION
+    assert replacement.operation.payload.text.startswith("(a) Authorization.—")
+
+    row = {item.section_key: item for item in report.rows}["23:210"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert row.materialized_text.startswith("(a) Authorization.—")
+    assert "(2) If it is determined that an action of the Department of Defense" in (
+        row.materialized_text
+    )
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+
+
+def test_real_title18_2423_nested_end_punct_preserves_existing_definition() -> None:
+    # Real-corpus witness: PL 114-22 §111(a)(3) replaces only the period at the
+    # end of subsection (f), but its nested quotedContent payload begins with a
+    # repeated smart-quote marker.  Before this fix the payload was misrouted as
+    # a whole-subsection REPLACE, deleting the existing definition paragraphs.
+    if not _usc_editions_present((2014, 2016), 18):
+        pytest.skip(
+            "USC 2014/2016 Title 18 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl11422 = read_plaw_locator(archive, plaw_locator(114, 22))
+        locators = derive_window_law_locators(
+            archive, title=18, before_year=2014, after_year=2016
+        )
+        assert pl11422 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=18,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl11422,
+        statute_id="PL 114-22",
+        enacted="2015-05-29",
+        proof_title="18",
+    )
+    terminal = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s111/a/3")
+    )
+    assert terminal.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    assert terminal.operation is not None
+    assert terminal.operation.action is StructuralAction.TEXT_PATCH
+    patch = terminal.operation.text_patch
+    assert patch is not None
+    assert patch.selector.match_text == "."
+    assert patch.replacement is not None
+    assert patch.replacement.startswith("; or")
+
+    row = {item.section_key: item for item in report.rows}["18:2423"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "(f) Definition.—" in row.materialized_text
+    assert "(3) production of child pornography" in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+
+
+def test_real_title18_3014_add_at_end_stays_inside_patched_paragraph() -> None:
+    """PL 114-22's new §3014 list keeps its later ``(D)`` in ``(e)(1)``.
+
+    The source first inserts the whole section, then patches duplicate ``(B)``
+    and ``(C)`` text before adding ``(D)`` at the end of paragraph (1).  The
+    live typed child index must win over the stale before-section spans, whose
+    identical text also appears under subsection (h).
+    """
+    if not _usc_editions_present((2014, 2016), 18):
+        pytest.skip(
+            "USC 2014/2016 Title 18 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_usc_annual,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=18,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={"PL 114-22": plaw_locator(114, 22)},
+        )
+        after_blob = read_usc_annual(archive, 2016, 18)
+    finally:
+        archive.close()
+
+    assert after_blob is not None
+    after_doc = parse_usc_title_document(after_blob, title=18, year="2016")
+    after_section = after_doc.section_by_number("3014")
+    assert after_section is not None
+    assert any(
+        "Subsec. (e)(1)(D)" in note.text for note in after_section.notes
+    )
+
+    row = {item.section_key: item for item in report.rows}["18:3014"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    d_marker = "(D) section 106 of the PROTECT Our Children Act of 2008"
+    assert row.materialized_text.count(d_marker) == 1
+    assert row.materialized_text.index(d_marker) < row.materialized_text.index(
+        "(2) Limitation."
+    )
+    assert row.materialized_text.index(d_marker) < row.materialized_text.index(
+        "(h) Health or Medical Services."
+    )
+
+
 def test_real_title23_sentence_scoped_punct_insert_is_missing_source_when_archive_present() -> None:
     report = _build_real_title23_2020_2022_report_or_skip()
 
@@ -1574,6 +2906,542 @@ def test_real_title23_insert_after_subsection_tail_is_oracle_suspect_when_archiv
         "in that foreign country. (g) Waivers"
     ) in row.materialized_text
     assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+
+
+def test_real_title18_2243_adding_after_subsection_replays_before_redesignated_siblings() -> None:
+    # Real-corpus witness: PL 117-103 §1202(c)(1)(C) says ``adding after
+    # subsection (b)``.  The source placement must survive the same-wave
+    # redesignation of (c)/(d), leaving the new (c) before the migrated (d)/(e).
+    if not _usc_editions_present((2020, 2022), 18):
+        pytest.skip(
+            "USC 2020/2022 Title 18 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl117103 = read_plaw_locator(archive, plaw_locator(117, 103))
+        locators = derive_window_law_locators(
+            archive, title=18, before_year=2020, after_year=2022
+        )
+        assert pl117103 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=18,
+            before_year=2020,
+            after_year=2022,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl117103,
+        statute_id="PL 117-103",
+        enacted="2022-03-15",
+        proof_title="18",
+    )
+    added = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s1202/c/1/C")
+    )
+    assert added.action == "insert_after"
+    assert added.witness_rule_id == RULE_INSERT_NODE_AFTER
+    assert added.operation is not None
+    assert str(added.operation.anchor) == "title:18/section:2243/subsection:b"
+    assert str(added.operation.target) == "title:18/section:2243/subsection:c"
+
+    row = {item.section_key: item for item in report.rows}["18:2243"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.disposition == ""
+    inserted = row.materialized_text.index("(c) Of an Individual in Federal Custody")
+    defenses = row.materialized_text.index("(d) Defenses")
+    state_of_mind = row.materialized_text.index("(e) State of Mind Proof Requirement")
+    assert inserted < defenses < state_of_mind
+    assert row.materialized_text == row.oracle_text
+
+
+def test_real_title23_608_redesignated_paragraph_replacement_preserves_siblings() -> None:
+    # Real-corpus witness: PL 117-58 §12001(i)(1)(C) says ``striking paragraph
+    # (6) (as so redesignated)``.  The qualifier must not widen a paragraph
+    # replacement into a whole-subsection replacement; the surrounding funding
+    # paragraphs and the newly inserted paragraph (4) must survive.
+    if not _usc_editions_present((2020, 2022), 23):
+        pytest.skip(
+            "USC 2020/2022 Title 23 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl11758 = read_plaw_locator(archive, plaw_locator(117, 58))
+        locators = derive_window_law_locators(
+            archive, title=23, before_year=2020, after_year=2022
+        )
+        assert pl11758 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=23,
+            before_year=2020,
+            after_year=2022,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl11758,
+        statute_id="PL 117-58",
+        enacted="2021-11-15",
+        proof_title="23",
+    )
+    replacement = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s12001/i/1/C")
+    )
+    assert replacement.action == "strike_insert"
+    assert replacement.witness_rule_id == RULE_STRIKE_INSERT
+    assert replacement.operation is not None
+    assert str(replacement.operation.target) == (
+        "title:23/section:608/subsection:a/paragraph:6"
+    )
+
+    row = {item.section_key: item for item in report.rows}["23:608"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "(1) Spending and borrowing authority" in row.materialized_text
+    assert "(4) Limitation for certain projects" in row.materialized_text
+    assert "(6) Administrative costs" in row.materialized_text
+
+
+def test_real_title23_608_compound_strike_redesignate_replays_in_source_order() -> None:
+    # Real-corpus witness: PL 114-94 §2001(g)(2)(C) strikes paragraphs (4) and
+    # (6), then redesignates paragraph (5) as paragraph (4).  The typed compound
+    # lowerer must free the destination before the renumber and let the following
+    # add-at-end paragraph (5) land after the renamed paragraph (4).
+    if not _usc_editions_present((2014, 2016), 23):
+        pytest.skip(
+            "USC 2014/2016 Title 23 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl11494 = read_plaw_locator(archive, plaw_locator(114, 94))
+        locators = derive_window_law_locators(
+            archive, title=23, before_year=2014, after_year=2016
+        )
+        assert pl11494 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=23,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl11494,
+        statute_id="PL 114-94",
+        enacted="2015-12-04",
+        proof_title="23",
+    )
+    compound = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s2001/g/2/C")
+    )
+    members = tuple(
+        operation
+        for operation in (compound.operation, *compound.extra_operations)
+        if operation is not None
+    )
+    assert compound.witness_rule_id == RULE_STRIKE_UNIT_LIST
+    assert [operation.action for operation in members] == [
+        StructuralAction.REPEAL,
+        StructuralAction.REPEAL,
+        StructuralAction.RENUMBER,
+    ]
+    assert str(members[0].target) == "title:23/section:608/subsection:a/paragraph:4"
+    assert str(members[1].target) == "title:23/section:608/subsection:a/paragraph:6"
+    assert str(members[2].target) == "title:23/section:608/subsection:a/paragraph:5"
+    assert (
+        str(members[2].destination)
+        == "title:23/section:608/subsection:a/paragraph:4"
+    )
+    assert all(
+        RULE_STRIKE_REDESIGNATE_COMPOUND in operation.provenance_tags
+        for operation in members
+    )
+    assert compound.finding is None
+
+    row = {item.section_key: item for item in report.rows}["23:608"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.disposition == ""
+    assert row.materialized_text == row.oracle_text
+    assert "(4) Availability" in row.materialized_text
+    assert "(5) Administrative costs" in row.materialized_text
+    assert "0.50 percent for each fiscal year" not in row.materialized_text
+
+
+def test_real_title23_147_subsection_range_insert_preserves_prior_siblings() -> None:
+    # Real-corpus witness: PL 114-94 §1112(a)(2) replaces subsections (d)–(g)
+    # and appends (h)–(j) with ``inserting the following:`` (no ``new
+    # subsections`` noun).  A whole-section REPLACE used to erase (a)–(c);
+    # the typed range family now emits child replacements plus anchored inserts.
+    if not _usc_editions_present((2014, 2016), 23):
+        pytest.skip(
+            "USC 2014/2016 Title 23 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl11494 = read_plaw_locator(archive, plaw_locator(114, 94))
+        locators = derive_window_law_locators(
+            archive, title=23, before_year=2014, after_year=2016
+        )
+        assert pl11494 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=23,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl11494,
+        statute_id="PL 114-94",
+        enacted="2015-12-04",
+        proof_title="23",
+    )
+    replacement = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s1112/a/2")
+    )
+    assert replacement.action == "strike_insert"
+    assert replacement.witness_rule_id == RULE_STRIKE_INSERT_UNIT_RANGE
+    assert replacement.operation is not None
+    assert str(replacement.operation.target) == (
+        "title:23/section:147/subsection:d"
+    )
+    assert len(replacement.extra_operations) == 6
+    assert [
+        op.action for op in (replacement.operation, *replacement.extra_operations)
+        if op is not None
+    ] == [
+        StructuralAction.REPLACE,
+        StructuralAction.REPLACE,
+        StructuralAction.REPLACE,
+        StructuralAction.REPLACE,
+        StructuralAction.INSERT,
+        StructuralAction.INSERT,
+        StructuralAction.INSERT,
+    ]
+
+    row = {item.section_key: item for item in report.rows}["23:147"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "(a) Program.—" in row.materialized_text
+    assert "(b) Federal Share.—" in row.materialized_text
+    assert "(c) Distribution of Funds.—" in row.materialized_text
+    assert "(d) Formula.—" in row.materialized_text
+    assert "(j) Applicability.—" in row.materialized_text
+    assert "$67,000,000 for each of fiscal years 2013 and 2014" not in row.materialized_text
+
+
+def test_real_title23_133_subsection_list_insert_preserves_prior_siblings() -> None:
+    # Real-corpus witness: PL 114-94 §1109(b)(1) replaces subsections (a)–(d)
+    # with ``inserting the following`` (no ``new subsections`` noun).  A
+    # whole-section REPLACE used to erase the untouched later siblings; the
+    # typed list family now emits four child replacements and leaves the
+    # later repeal/renumber/add-at-end sequence visible to replay.
+    if not _usc_editions_present((2014, 2016), 23):
+        pytest.skip(
+            "USC 2014/2016 Title 23 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl11494 = read_plaw_locator(archive, plaw_locator(114, 94))
+        locators = derive_window_law_locators(
+            archive, title=23, before_year=2014, after_year=2016
+        )
+        assert pl11494 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=23,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl11494,
+        statute_id="PL 114-94",
+        enacted="2015-12-04",
+        proof_title="23",
+    )
+    replacement = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s1109/b/1")
+    )
+    assert replacement.action == "strike_insert"
+    assert replacement.witness_rule_id == RULE_STRIKE_INSERT_UNIT_LIST
+    assert replacement.operation is not None
+    assert str(replacement.operation.target) == (
+        "title:23/section:133/subsection:a"
+    )
+    assert len(replacement.extra_operations) == 3
+    assert [
+        op.action for op in (replacement.operation, *replacement.extra_operations)
+        if op is not None
+    ] == [StructuralAction.REPLACE] * 4
+
+    row = {item.section_key: item for item in report.rows}["23:133"]
+    # The archive's enacted payload is intentionally truncated in one source
+    # lane; preserve that residual while proving the sibling-safe replay did
+    # not remain a LawVM structural mismatch.
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_SOURCE_TRUNCATED_PAYLOAD_RULE_ID
+    assert "(a) Establishment" in row.materialized_text
+    assert "(b) Eligible Projects" in row.materialized_text
+    assert "(c) Location of Projects" in row.materialized_text
+    assert "(d) Allocations of Apportioned Funds to Areas Based on Population" in row.materialized_text
+    assert "(i) Treatment of Projects" in row.materialized_text
+
+
+def test_real_title23_143_nested_targets_preserve_paragraph_siblings() -> None:
+    # Real-corpus witness: PL 114-94 §1110 targets paragraph (2)(A), the
+    # heading for paragraph (8), and paragraph (9) inside §143(b).  Flattening
+    # any of those operands to subsection (b) either erased paragraph (2)(B) or
+    # applied a text patch to the first matching phrase.  The typed nested
+    # target/scope chain keeps all three edits at their named nodes.
+    if not _usc_editions_present((2014, 2016), 23):
+        pytest.skip(
+            "USC 2014/2016 Title 23 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl11494 = read_plaw_locator(archive, plaw_locator(114, 94))
+        locators = derive_window_law_locators(
+            archive, title=23, before_year=2014, after_year=2016
+        )
+        assert pl11494 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=23,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl11494,
+        statute_id="PL 114-94",
+        enacted="2015-12-04",
+        proof_title="23",
+    )
+    nested = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s1110/1")
+    )
+    heading = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s1110/2")
+    )
+    paragraph = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s1110/3")
+    )
+    assert nested.operation is not None
+    assert str(nested.operation.target) == (
+        "title:23/section:143/subsection:b/paragraph:2/subparagraph:A"
+    )
+    assert heading.operation is not None
+    assert str(heading.operation.target) == (
+        "title:23/section:143/subsection:b/paragraph:8"
+    )
+    assert paragraph.operation is not None
+    assert str(paragraph.operation.target) == (
+        "title:23/section:143/subsection:b/paragraph:9"
+    )
+
+    row = {item.section_key: item for item in report.rows}["23:143"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.disposition == ""
+    assert row.materialized_text == row.oracle_text
+    assert "(2) Funding" in row.materialized_text
+    assert "(B) Allocation of funds" in row.materialized_text
+
+    # The same scope grammar is exercised by §610's nested paragraph chain and
+    # its ``(as so redesignated)`` paragraph-6 patch.  The body is source-faithful
+    # after the typed targets land; the remaining presentation residual is
+    # oracle-suspect, not a replay mismatch.
+    nested_d = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s2001/i/2/A")
+    )
+    redesignated_f = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s2001/i/2/F")
+    )
+    assert nested_d.operation is not None
+    assert str(nested_d.operation.target) == (
+        "title:23/section:610/subsection:d/paragraph:1/subparagraph:A"
+    )
+    assert redesignated_f.operation is not None
+    assert str(redesignated_f.operation.target) == (
+        "title:23/section:610/subsection:d/paragraph:6"
+    )
+    row610 = {item.section_key: item for item in report.rows}["23:610"]
+    assert row610.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row610.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert _norm_editorial(row610.materialized_text) == _norm_editorial(row610.oracle_text)
+
+
+def test_real_title23_130_bounded_tail_insert_replays_body_without_lawvm_wrong() -> None:
+    # Real-corpus witness: PL 117-58 §11108(a)(2)(A) inserts a replacement after
+    # a bounded tail whose first anchor is qualified by ``in the matter preceding
+    # clause (i)``.  The typed through-tail operands must replace all five old
+    # clauses while preserving paragraph (1)'s surrounding siblings.  The
+    # section heading is a separate, explicitly held-out projection, so this
+    # regression asserts the honest ``missing_source`` residual rather than
+    # laundering it into a replay mismatch.
+    if not _usc_editions_present((2020, 2022), 23):
+        pytest.skip(
+            "USC 2020/2022 Title 23 editions not present in the canonical archive"
+        )
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl11758 = read_plaw_locator(archive, plaw_locator(117, 58))
+        locators = derive_window_law_locators(
+            archive, title=23, before_year=2020, after_year=2022
+        )
+        assert pl11758 is not None
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=23,
+            before_year=2020,
+            after_year=2022,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    lowered = lower_plaw_amendatory(
+        pl11758,
+        statute_id="PL 117-58",
+        enacted="2021-11-15",
+        proof_title="23",
+    )
+    replacement = next(
+        instruction
+        for instruction in lowered.instructions
+        if instruction.instruction_id.endswith("/s11108/a/2/A")
+    )
+    assert replacement.action == "strike_insert"
+    assert replacement.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_TAIL
+    assert replacement.operation is not None
+    assert str(replacement.operation.target) == (
+        "title:23/section:130/subsection:e/paragraph:1/subparagraph:A"
+    )
+    assert replacement.operation.text_patch is not None
+    patch = replacement.operation.text_patch
+    assert patch.replacement is not None
+    assert patch.selector.match_text == (
+        "and the installation of protective devices at railway-highway crossings"
+    )
+    assert patch.selector.end_match_text == "2020."
+    assert patch.replacement.startswith(
+        ", the installation of protective devices at railway-highway crossings"
+    )
+
+    row = {item.section_key: item for item in report.rows}["23:130"]
+    assert row.disposition == DISPOSITION_MISSING_SOURCE
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_HEADING_NOT_SECTION_REPRESENTABLE_RULE_ID
+    assert "(e) Funds for Protective Devices" in row.materialized_text
+    assert "(A) Set aside" in row.materialized_text
+    assert "not less than $245,000,000 for each of fiscal years 2022 through 2026" in row.materialized_text
+    assert "$225,000,000 for fiscal year 2016" not in row.materialized_text
+    assert "(B) Reducing trespassing fatalities and injuries" in row.materialized_text
 
 
 def test_real_title23_section102_structural_payload_phrase_swap_agrees_when_archive_present() -> None:
@@ -1800,6 +3668,562 @@ def _usc_editions_present(years: tuple[int, ...], title: int) -> bool:
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2010, 2012), 42),
+    reason="canonical USC 2010/2012 Title 42 editions not present in the archive",
+)
+def test_real_title42_11319_inverted_tail_strike_insert_replays() -> None:
+    """PL 112-10 §2255 must cut the stale tail after ``on``.
+
+    The instruction's inverted order (``striking all that follows "on" and
+    inserting ...``) previously fell through to an ordinary phrase swap,
+    leaving the old date in the materialized section.  This archive-backed
+    production-path assertion pins the source instruction and the final
+    section row, not just the synthetic parser witness.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=42, before_year=2010, after_year=2012
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=42,
+            before_year=2010,
+            after_year=2012,
+            plaw_locators=locators,
+        )
+        pl11210 = read_plaw(archive, 112, 10)
+    finally:
+        archive.close()
+
+    assert pl11210 is not None
+    lowered = lower_plaw_amendatory(
+        pl11210,
+        statute_id="PL 112-10",
+        enacted="2011-03-02",
+        proof_title="42",
+    )
+    instruction = next(
+        item
+        for item in lowered.instructions
+        if item.instruction_id == "PL 112-10#instr69"
+    )
+    assert instruction.operation is not None
+    assert instruction.witness_rule_id == RULE_STRIKE_INSERT_TAIL
+    assert instruction.operation.text_patch is not None
+    assert instruction.operation.text_patch.selector.match_text == "on"
+    assert instruction.operation.text_patch.replacement == "on October 1, 2013."
+
+    row = next(item for item in report.rows if item.section_key == "42:11319")
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_LAWVM_WRONG
+    assert row.materialized_text == (
+        "The Council shall cease to exist, and the requirements of this subchapter "
+        "shall terminate, on October 1, 2013."
+    )
+    assert "October 1, 2010" not in row.materialized_text
+    assert "October 1, 2015" in row.oracle_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2016, 2018), 11),
+    reason="canonical USC 2016/2018 Title 11 editions not present in the archive",
+)
+def test_real_title11_2016_2018_applicability_at_enactment_is_not_deferred() -> None:
+    """PL 115-72 §1005 stays in the replay claim set at the 2018 edition.
+
+    Its ``Effective Date`` subsection governs bankruptcy-case applicability on
+    enactment.  Before the typed scope distinction, all four changed sections
+    were classified as deferred and the mutation-boundary proof was unresolved.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=11, before_year=2016, after_year=2018
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=11,
+            before_year=2016,
+            after_year=2018,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    assert set(report.claimed_sections) == {
+        "11:1222",
+        "11:1228",
+        "11:1229",
+        "11:1232",
+    }
+    north_star = report.north_star()
+    assert north_star["deferred_op_sections"] == []
+    assert report.boundary_proof.boundary_proof_status == "proved"
+    assert any(
+        finding.rule_id == APPLICABILITY_AT_ENACTMENT_RULE_ID
+        for finding in report.lowering_findings
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_98g_compound_tail_preserves_later_paragraphs() -> None:
+    """PL 118-31 §1411(e)(2)(B) must not tank §98g after paragraph (2)."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        assert locators == {"PL 118-31": "us://plaw/118/publ31.xml"}
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:98g"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.materialized_text == row.oracle_text
+    assert "(3) Investigations under paragraph (1)" in row.materialized_text
+    assert "determine and develop new domestic sources" not in row.materialized_text
+    assert "/us/pl/118/31/dA/tXIV/stB/s1411/e/2/B/i" in row.op_id
+    assert "/us/pl/118/31/dA/tXIV/stB/s1411/e/2/B/ii" in row.op_id
+    assert not any(
+        "/us/pl/118/31/dA/tXIV/stB/s1411/e/2/B/" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_98h6_projects_slip_law_catchline_before_replay() -> None:
+    """PL 118-31 §1411(e)(1) keeps ``SEC. 15.`` out of the USC body payload.
+
+    The source chapeau names Section 15 of the National Strategic and Critical
+    Materials Stock Piling Act, while the typed target is 50 U.S.C. §98h–6.  The
+    Statutes-at-Large catchline is therefore source metadata; this end-to-end
+    assertion drives the archive → lowerer → replay path and guards against a
+    late dry-run text rescan reintroducing it.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        assert locators == {"PL 118-31": "us://plaw/118/publ31.xml"}
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:98h–6"]
+    assert "/us/pl/118/31/dA/tXIV/stB/s1411/e/1" == row.op_id
+    assert "SEC. 15. DEVELOPMENT" not in row.materialized_text
+    assert "(a) Duties.—" in row.materialized_text
+    assert any(
+        finding.rule_id == RULE_AMEND_TO_READ_SOURCE_CATCHLINE
+        for finding in report.lowering_findings
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_98h3_citation_suffix_is_oracle_projection() -> None:
+    """PL 118-31 §1411(e)(2)(C) carries one OLRC citation-suffix cleanup."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        assert locators == {"PL 118-31": "us://plaw/118/publ31.xml"}
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:98h–3"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "section 4801 of title 10, United States Code" in row.materialized_text
+    assert "section 4801 of title 10, United States Code" not in row.oracle_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_98a_act_section_reference_is_oracle_projection() -> None:
+    """PL 118-31 §1411(a) retains an Act-relative section 6 citation."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        assert locators == {"PL 118-31": "us://plaw/118/publ31.xml"}
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:98a"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "section 6(a)(5)" in row.materialized_text
+    assert "section 98e(a)(5) of this title" in row.oracle_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_3032_act_reference_and_catchline_projection() -> None:
+    """PL 118-31 §7310(a) proves 103K→3034b while OLRC drops the catchline."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        assert locators == {"PL 118-31": "us://plaw/118/publ31.xml"}
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:3032"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_INSERT_CATCHLINE_REKEY_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "(d) Prohibition on Simultaneous Service" in row.materialized_text
+    assert "section 103K" in row.materialized_text
+    assert "(d) Prohibition on Simultaneous Service" not in row.oracle_text
+    assert "section 3034b of this title" in row.oracle_text
+    mapping = next(
+        item
+        for item in report.act_section_reference_mappings
+        if item.act_section == "103K"
+    )
+    assert mapping.target == LegalAddress(
+        path=(("title", "50"), ("section", "3034b"))
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_1528_subsection_heading_is_oracle_projection() -> None:
+    """PL 118-31 §1061(f) carries a subsection catchline outside the oracle body."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        assert locators == {"PL 118-31": "us://plaw/118/publ31.xml"}
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:1528"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "(a) Notification.—" in row.materialized_text
+    assert "(a) Notification.—" not in row.oracle_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_98h1_absent_text_anchor_is_a_source_gap_not_replay_bug() -> None:
+    """PL 118-31 §1411(c)(i) names an Act-relative anchor absent in the USC edition.
+
+    The neighboring §1411(c)(ii) patch still lands on §98h–1, so the section is
+    materially composed.  The refused c(i) anchor must remain visible and type the
+    surviving mismatch as a source-footing gap; billing the whole row as
+    ``lawvm_wrong`` would erase the exact lowering/frontier witness.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        assert locators == {"PL 118-31": "us://plaw/118/publ31.xml"}
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:98h–1"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_TARGET_NODE_ABSENT_RULE_ID
+    assert row.disposition == DISPOSITION_MISSING_SOURCE
+    assert row.materialized_text != ""
+    assert row.materialized_text != row.oracle_text
+    assert "/us/pl/118/31/dA/tXIV/stB/s1411/c/1/C/ii" in row.op_id
+    refusal = next(
+        item
+        for item in report.refusals
+        if item.op_id.endswith("/s1411/c/1/C/i")
+    )
+    assert refusal.rule_id == US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID
+    assert "required by section 11(a)(2) of this Act" in refusal.message
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_3519_boundary_space_is_oracle_projection() -> None:
+    """PL 118-31 §7901(g)(5) leaves one source replacement boundary unspaced."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:3519"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_BOUNDARY_SPACE_AFTER_SOURCE_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "titleas a participant" in row.materialized_text
+    assert "title as a participant" in row.oracle_text
+    assert "/us/pl/118/31/dG/tIX/s7901/g/5" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_3368_enacted_date_is_oracle_projection() -> None:
+    """PL 118-31 §7327(d) resolves an enacted-date phrase in the OLRC text."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:3368"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_ENACTED_DATE_EXPANSION_AFTER_SOURCE_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "until the date of the enactment" in row.materialized_text
+    assert "until December 22, 2023" in row.oracle_text
+    assert "/us/pl/118/31/dG/tIII/stA/s7327/d" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2006, 2008), 11),
+    reason="canonical USC 2006/2008 Title 11 editions not present in the archive",
+)
+def test_real_title11_783_probable_intent_note_is_oracle_suspect() -> None:
+    # PL 110-289 §1604(b)(3) says only "striking bridge bank and inserting bridge
+    # depository institution".  The 2008 USC note records that OLRC executed the
+    # substitution in both the introductory provision and subparagraph (A) "to
+    # reflect the probable intent of Congress".  Preserve the source operation's
+    # first-match materialization and classify the editorial expansion as a typed
+    # oracle residual; never widen the operation from the annual-edition text.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive,
+            title=11,
+            before_year=2006,
+            after_year=2008,
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=11,
+            before_year=2006,
+            after_year=2008,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["11:783"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID
+    assert "bridge bank" in row.materialized_text
+    assert "bridge bank" not in row.oracle_text
+    finding = next(
+        item for item in report.oracle_editorial_findings if item.section_key == "11:783"
+    )
+    assert finding.operation_ids == (row.op_id,)
+    assert "probable intent of Congress" in finding.note_text
+    assert "11:783" in report.section_partition().oracle_suspect
+    assert report.effect_execution_authorization is False
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2006, 2008), 11),
+    reason="canonical USC 2006/2008 Title 11 editions not present in the archive",
+)
+def test_real_title11_104_nested_redesignation_materializes_in_agreement() -> None:
+    # Real-corpus witness: PL 110-406 §7 redesignates subsection (b)(1) as
+    # subsection (a), its subparagraphs as paragraphs, and the remaining nested
+    # paragraphs as subsections (b)/(c).  The first move owns a flattened ``(b)(1)``
+    # run-in span, so the materializer must project the typed cross-level marker
+    # move and retain every child migration before comparing with the 2008 oracle.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive,
+            title=11,
+            before_year=2006,
+            after_year=2008,
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=11,
+            before_year=2006,
+            after_year=2008,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["11:104"]
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert "#n0" in row.op_id and "#n1" in row.op_id and "#n2" in row.op_id
+    assert "11:104" in report.section_partition().agreement
+    assert any(
+        observation.rule_id == US_DRY_RUN_RENUMBER_RUN_IN_MARKER_PROJECTION_RULE_ID
+        and observation.state == "materialized"
+        and observation.to_address.endswith("subsection:a")
+        for observation in report.migration_observations
+    )
+    assert not any(
+        "y69f310a" in refusal.op_id and "104" in refusal.target_address
+        for refusal in report.refusals
+    )
+    assert report.effect_execution_authorization is False
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2020, 2022), 18),
     reason="canonical USC 2020/2022 Title 18 editions not present in the archive",
 )
@@ -1893,6 +4317,54 @@ def test_real_pl117_103_title18_2242_preserves_terminal_semicolon_word_boundary(
     assert disposition == ""
     assert "; or" in materialized
     assert ";or" not in materialized
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl117_103_title18_2242_insert_precedes_flush_tail_in_full_window():
+    # Full production-path witness: PL 117-103 §1202(b)(1)-(3) first edits the
+    # terminal ``or``/semicolon and then inserts paragraph (3) after paragraph
+    # (2).  The annual source exposes the trailing ``or attempts ...`` as an
+    # unlabeled flush node, so the new paragraph must land before that tail.
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=18,
+            before_year=2020,
+            after_year=2022,
+            plaw_locators={"PL 117-103": plaw_locator(117, 103)},
+            enacted="2022-03-15",
+        )
+    finally:
+        archive.close()
+
+    row = {r.section_key: r for r in report.rows}["18:2242"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert (
+        "(B) is physically incapable of declining participation in, or "
+        "communicating unwillingness to engage in, that sexual act; (3) engages "
+        "in a sexual act with another person without that other person’s consent"
+    ) in row.materialized_text
+    assert "; or (3) engages" in row.materialized_text
+    assert "; (3) engages" not in row.materialized_text
+    assert "; or or attempts to do so" not in row.materialized_text
+    observations = [
+        observation
+        for observation in report.insert_after_tail_observations
+        if observation.anchor_address.endswith("/paragraph:2")
+    ]
+    assert len(observations) == 1
+    assert (
+        observations[0].rule_id
+        == US_DRY_RUN_INSERT_AFTER_NODE_BEFORE_UNLABELED_TAIL_RULE_ID
+    )
+    assert observations[0].preserved_tail.startswith("or attempts to do so")
 
 
 @pytest.mark.skipif(
@@ -2104,6 +4576,60 @@ def test_real_title11_2018_2020_window_composes_multi_law_amendments() -> None:
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2020, 2022), 11),
+    reason="USC 2020/2022 Title 11 editions not present in the canonical archive",
+)
+def test_real_title11_1329_expired_overlay_is_typed_sunset_reversion() -> None:
+    # PL 117-5's only 2020->2022 operation edits §1329(d)(1), but the after
+    # edition has removed the temporary (d)/(e) overlays and exactly matches the
+    # 2018 permanent section.  The claimed operation must therefore be carried as
+    # a temporal sunset residual, not billed as a replay defect.  The materialized
+    # text remains source-faithful and replay stays blocked.
+    from lawvm.tools.us_anchor_manifest import _repo_root
+    from lawvm.us_federal.bench import DEFAULT_CORPUS_PATH, derive_window_law_locators, load_corpus
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    window = next(
+        item
+        for item in load_corpus(_repo_root() / DEFAULT_CORPUS_PATH)
+        if item.key == "title11:2020->2022"
+    )
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive,
+            title=window.title,
+            before_year=window.before_year,
+            after_year=window.after_year,
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=window.title,
+            before_year=window.before_year,
+            after_year=window.after_year,
+            plaw_locators=locators,
+            prior_edition_years=window.prior_edition_years,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["11:1329"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.rule_id == US_SUNSET_REVERSION_RULE_ID
+    assert row.disposition == DISPOSITION_SUNSET_REVERSION
+    assert "(d)(1)" in row.materialized_text
+    assert "(d)(1)" not in row.oracle_text
+    classification = next(
+        item for item in report.sunset_reversions if item.section == "1329"
+    )
+    assert classification.witness.reverts_to_edition_year == "2018"
+    assert classification.witness.sunset_date == "2022-03-27"
+    assert report.effect_execution_authorization is False
+
+
+@pytest.mark.skipif(
     not _canonical_archive_available(),
     reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
 )
@@ -2129,24 +4655,85 @@ def test_real_pl118_42_lowers_one_title11_text_replace_op() -> None:
     assert op.text_patch.kind is TextPatchKindEnum.REPLACE
 
 
-@pytest.mark.xfail(
-    reason="Pre-existing target-resolution gap: PL 116-283 §501(c)(2) strike_insert for 10 U.S.C. 526(b)(3)(A) resolves with empty phrase/href and is unlowered.",
-)
+def test_relative_sibling_title_scope_replays_only_the_named_subparagraph() -> None:
+    # Synthetic end-to-end witness for PL 116-283 §501(c)(1)/(2): lowering must
+    # obtain title 10 from the explicit sibling, then replay the relative §526
+    # patch only inside (b)(3)(A), leaving the neighboring 20/68/144 values intact.
+    pl = (
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm">'
+        '<meta><congress>116</congress><docNumber>900</docNumber>'
+        '<approvedDate>2021-01-01</approvedDate></meta><main>'
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/c"><num value="c">(c) </num>'
+        '<paragraph identifier="/us/pl/116/900/s1/c/1"><num value="1">(1) </num>'
+        '<content><ref href="/us/usc/t10/s525/a/1/A">Section 525(a)(1)(A) of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>7</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>8</quotedText>”.</content></paragraph>'
+        '<paragraph identifier="/us/pl/116/900/s1/c/2"><num value="2">(2) </num>'
+        '<content>Section 526(b)(3)(A) of such title '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>20</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>19</quotedText>”.</content></paragraph>'
+        '</subsection></section></main></lawDoc>'
+    ).encode("utf-8")
+    lowered = lower_plaw_amendatory(
+        pl, statute_id="PL 116-283", enacted="2021-01-01", proof_title="10"
+    )
+    instr = next(i for i in lowered.instructions if i.instruction_id.endswith("/s1/c/2"))
+    assert instr.operation is not None
+    assert RULE_RELATIVE_SIBLING_TITLE_SCOPE in instr.operation.provenance_tags
+
+    section = synthetic_usc_section(
+        title=10,
+        section="526",
+        text=(
+            "(a) General provisions. "
+            "(b) Strength limitations. "
+            "(1) The first limit. "
+            "(2) The second limit. "
+            "(3) (A) The grade of general may not exceed 20; "
+            "(B) The grade of lieutenant may not exceed 68; "
+            "(C) The grade of colonel may not exceed 144."
+        ),
+    )
+    nodes, _ = split_statutory_subsections(section)
+    node_overrides = {_subsection_segments(node.address): node.text for node in nodes}
+    outcome = _materialize_one(
+        instr.operation,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "may not exceed 19;" in materialized
+    assert "may not exceed 68;" in materialized
+    assert "may not exceed 144." in materialized
+
+
 @pytest.mark.skipif(
     not _usc_editions_present((2018, 2020), 10),
     reason="USC 2018/2020 Title 10 editions not present in the canonical archive",
 )
-def test_real_title10_526_strike_is_node_scoped_and_section_stays_a_typed_residual() -> None:
+def test_real_title10_526_strike_is_node_scoped_and_source_typo_fix_replays() -> None:
     # §526(b)(3)(A) "may not exceed 20" -> "may not exceed 19" (NDAA FY2021,
     # PL 116-283 §501). The strike anchor "20" recurs all over the section
     # (122004, 120 days, January 1, 2014, December 31, 2022, ...). A whole-section
     # string replace would hit the wrong "20". The op is node-scoped to (b)(3)(A),
     # so ONLY that clause's "20" becomes "19" and every other "20" is untouched.
     #
-    # The section nonetheless stays a typed residual: the 2020 edition ALSO fixed
-    # a pre-existing typo in subsection (k) ("number of" -> "the number of"), an
-    # OLRC editorial correction that is NOT in our window's public law. We never
-    # fabricate that "the" to force agreement (Prime Directive).
+    # The sibling-title scope resolver supplies title 10 for §501(c)(2), so the
+    # section-level operation is now lowered.  PL 116-92 §1731(a)(17), also in
+    # this window, independently supplies the subsection-(k) ``number of`` →
+    # ``the number of`` correction; the source witness is replayed rather than
+    # treated as an editorial oracle change.
     from lawvm.us_federal.bench import derive_window_law_locators
     from lawvm.us_federal.sources import open_us_federal_farchive
     from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
@@ -2175,26 +4762,521 @@ def test_real_title10_526_strike_is_node_scoped_and_section_stays_a_typed_residu
     # The (b)(3)(B)/(C) limits keeping "68" and "144" prove no over-broad strike.
     assert "may not exceed 68;" in row.materialized_text
     assert "may not exceed 144." in row.materialized_text
-    # No false agreement: subsection (k) genuinely differs in the editions.
-    assert row.row_status == "residual"
-    assert row.disposition == DISPOSITION_LAWVM_WRONG
-    assert "shall not apply to number of" in row.materialized_text
+    # PL 116-92 §1731(a)(17) is in this 2018→2020 window and explicitly inserts
+    # ``the`` before ``number of general officers`` in subsection (k).  The
+    # source-backed text patch must therefore replay to agreement; treating it as
+    # an OLRC-only correction would be over-retention of a legal amendment.
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.disposition == ""
     assert "shall not apply to the number of" in row.oracle_text
+    assert "shall not apply to the number of" in row.materialized_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2010, 2012), 35),
+    reason="USC 2010/2012 Title 35 editions not present in the canonical archive",
+)
+def test_real_title35_section123_does_not_duplicate_already_present_insert() -> None:
+    """PL 112-29's new §123 plus PL 112-274's clerical insert compose once."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=35, before_year=2010, after_year=2012
+        )
+        assert locators
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=35,
+            before_year=2010,
+            after_year=2012,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["35:123"]
+    assert row.disposition != DISPOSITION_LAWVM_WRONG
+    assert "For purposes of this title of this title" not in row.materialized_text
+    matching = [
+        observation
+        for observation in report.idempotent_text_insertions
+        if observation.target_address == "title:35/section:123/subsection:a"
+        and observation.anchor_text == "For purposes"
+        and observation.inserted_text == " of this title"
+    ]
+    assert len(matching) == 1
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2010, 2012), 35),
+    reason="USC 2010/2012 Title 35 editions not present in the canonical archive",
+)
+def test_real_title35_whole_title_each_place_strike_replays_before_comparison() -> None:
+    """PL 112-29 §20(j)'s title-wide strike is not an unresolved residual.
+
+    The source chapeau is flattened without a target ref.  Its typed title-scope
+    resolver must fan the operation onto §121, where the enacted strike and the
+    later AIA patch compose to the after-edition body.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=35, before_year=2010, after_year=2012
+        )
+        assert locators
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=35,
+            before_year=2010,
+            after_year=2012,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["35:121"]
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert "PL 112-29#instr153@s121" in row.op_id
+    assert "of this title" not in row.materialized_text
+    assert "of this title" not in row.oracle_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_usc_reference_rekeys_are_oracle_projections() -> None:
+    """PL 113-291's complete U.S.C. rekeys explain two OLRC-only residuals.
+
+    Sections 231 and 2409 retain the old cross-references in the enacted
+    materialization, while the same active source window explicitly rekeys
+    those citations elsewhere.  The source-faithful text stays untouched; only
+    the comparison row is classified as an oracle projection.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    rows = {row.section_key: row for row in report.rows}
+    section231 = rows["10:231"]
+    assert section231.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID
+    assert section231.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "50 U.S.C. 404a" in section231.materialized_text
+    assert "50 U.S.C. 3043" in section231.oracle_text
+
+    section2409 = rows["10:2409"]
+    assert section2409.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID
+    assert section2409.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "50 U.S.C. 401a(4)" in section2409.materialized_text
+    assert "50 U.S.C. 3003(4)" in section2409.oracle_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2926_catchline_only_insert_is_source_truncated() -> None:
+    # Real-corpus witness: PL 113-291 §901(g)(1)(A) carries only the §2926
+    # catchline in its typed whole-section INSERT.  The 2014 Code supplies the
+    # statutory body, so the residual must stay on the source/oracle surface
+    # instead of treating the catchline-only materialization as a replay failure.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:2926"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_SOURCE_TRUNCATED_PAYLOAD_RULE_ID
+    assert row.before_text == ""
+    assert row.materialized_text == "§ 2926. Operational energy activities"
+    assert row.oracle_text.startswith("(a) Alternative Fuel Activities.—")
+    assert "/us/pl/113/291/dA/tIX/stA/s901/g/1/A" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="USC 2014/2016 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2330a_section_terminal_payload_replays_in_window() -> None:
+    # Production-path witness: PL 114-328 §812(b) replaces §2330a's terminal
+    # period with a typed quotedContent block.  The section row must include that
+    # source operation and the inserted service-acquisition text; it must not
+    # silently disappear merely because the payload has nested paragraphs.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2014, after_year=2016
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:2330a"]
+    assert "/us/pl/114/328/dA/tVIII/stC/s812/b" in row.op_id
+    assert (
+        "for services in the following service acquisition portfolio groups:"
+        in row.materialized_text
+    )
+    assert "Logistics management services." in row.materialized_text
+    assert row.oracle_changed is True
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2018, 2020), 10),
+    reason="USC 2018/2020 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2890a_titled_anchor_insert_is_accounted_in_window() -> None:
+    # Production-path witness: PL 116-92 §3012(a) inserts new §2890a after
+    # §2890 ``of such title``.  The 2020 oracle does not expose a §2890a row, so
+    # this test deliberately asserts the typed over-materialization residual:
+    # the source operation is present and materialized, while the oracle gap is
+    # charged as a LawVM-side comparison residual rather than laundered as an
+    # agreement or silently dropped.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2018, after_year=2020
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2018,
+            after_year=2020,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    assert "10:2890a" in report.claimed_sections
+    row = {item.section_key: item for item in report.rows}["10:2890a"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_OVER_MATERIALIZED
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_OVER_MATERIALIZED_MIS_ROUTE_RULE_ID
+    assert row.oracle_changed is False
+    assert "/us/pl/116/92/dB/tXXX/stA/s3012/a" in row.op_id
+    assert "Chief Housing Officer" in row.materialized_text
+    assert row.oracle_text == ""
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_retained_source_patch_is_oracle_projection() -> None:
+    # PL 113-67 §403(b) explicitly changes the unique ``paragraph (3)``
+    # reference in §1410(1).  PL 113-76 §10001(b)(1) supplies two source-backed
+    # replacements in §1413a(b)(3).  The after-edition retains both exact before
+    # texts; the source-faithful patches are therefore oracle-retention residuals.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:1410"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "paragraph (3) or (4)" in row.materialized_text
+    assert "paragraph (3) or (4)" not in row.oracle_text
+    assert "/us/pl/113/67/dA/tIV/s403/b" in row.op_id
+
+    row_1413a = {item.section_key: item for item in report.rows}["10:1413a"]
+    assert row_1413a.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID
+    assert row_1413a.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "with adjustment under paragraph (2) of section 1401a(b)" in row_1413a.materialized_text
+    assert "with adjustment under paragraph (2) of section 1401a(b)" not in row_1413a.oracle_text
+    assert "/us/pl/113/76/dC/tX/s10001/b/1/A" in row_1413a.op_id
+    assert "/us/pl/113/76/dC/tX/s10001/b/1/B" in row_1413a.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_source_patch_boundary_comma_is_oracle_projection() -> None:
+    # PL 113-291 §1071(c)(5)(A) supplies the source replacement ending at
+    # ``(50 U.S.C. 3024)``.  The enacted text retains the following comma while
+    # OLRC removes exactly that boundary comma and re-renders quotes.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:429"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "(50 U.S.C. 3024), and transfers" in row.materialized_text
+    assert "(50 U.S.C. 3024) and transfers" in row.oracle_text
+    assert "/us/pl/113/291/dA/tX/stG/s1071/c/5/A" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_8744_nested_relative_sibling_scope_replays() -> None:
+    # PL 113-66 §562(b) carries the Air Force target as ``Section 8744 of such
+    # title`` on a sibling subsection. Its nested leaves name paragraph/subsection
+    # operands but omit the section; the typed sibling-title scope must thread the
+    # section through that parent so the 3→5 and 2→3 changes are not lost.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:8744"]
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert "within five years after the date of the act" in row.materialized_text
+    assert "within three years after the distinguished service" in row.materialized_text
+    assert "/us/pl/113/66/dA/tV/stG/s562/b/1/A" in row.op_id
+    assert "/us/pl/113/66/dA/tV/stG/s562/b/2" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_533_explicit_subunit_list_replays_each_named_scope() -> None:
+    # PL 113-66 §502(1) owns two distinct phrase edits: ``subsection (a)(2)``
+    # and ``subsection (c)``.  The source-faithful materialization therefore
+    # contains both ``subsection (b) or (g)`` changes; the remaining smart-quote
+    # wrapper is an OLRC projection residual, not a replay defect.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:533"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert row.materialized_text.count("subsection (b) or (g)") == 2
+    assert "/us/pl/113/66/dA/tV/stA/s502/1#t0" in row.op_id
+    assert "/us/pl/113/66/dA/tV/stA/s502/1#t1" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_1044e_section_insert_preserves_all_subsections() -> None:
+    """PL 113-66 §1716's new §1044e remains addressable through later edits.
+
+    The quoted section contains (a)--(h), including prose references such as
+    ``subsection (a)(2)``.  The typed synthetic seed must keep those references
+    inside their parent and must not let the later subsection-(a) replacement
+    erase (b)--(h).  PL 113-291's subsection-(f) each-place patch also reaches
+    the nested paragraph occurrence.  The remaining quote/spacing difference is
+    the known OLRC editorial projection, not a replay mutation.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:1044e"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert all(f"({label})" in row.materialized_text for label in "abcdefgh")
+    assert row.materialized_text.count(
+        "eligible for military legal assistance under section 1044"
+    ) == 1
+    assert row.materialized_text.count("described in subsection (a)(2)") == 2
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/66/dA/tXVII/stB/s1716/a/1" in row.op_id
+    assert "/us/pl/113/291/dA/tV/stD/s533/a" in row.op_id
+    assert "/us/pl/113/291/dA/tV/stD/s533/b" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2484_named_subsection_replace_preserves_section_body() -> None:
+    """PL 113-291 §631 replaces §2484(f), not the enclosing section.
+
+    The flat USLM section starts with a ``SEC. 631`` catchline before the
+    operative content.  Target refinement must read the typed content carrier;
+    otherwise the replacement leaves only the new (f) body and silently deletes
+    subsections (a)--(e).  Curly-quote/spacing projection remains editorial.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:2484"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "(a) In General" in row.materialized_text
+    assert "(b) Authorized Commissary Merchandise Categories" in row.materialized_text
+    assert "(f) Procurement of Commercial Items Using Procedures" in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/291/dA/tVI/stD/s631" in row.op_id
+    assert not any(
+        "/us/pl/113/291/dA/tVI/stD/s631" in refusal.op_id
+        for refusal in report.refusals
+    )
 
 
 @pytest.mark.skipif(
     not _usc_editions_present((2020, 2022), 10),
     reason="USC 2020/2022 Title 10 editions not present in the canonical archive",
 )
-def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -> None:
-    # Real-corpus witness: PL 117-81 redesignates paragraph (10) of §482(b) as
-    # paragraph (11), then inserts a new paragraph (10). PL 117-263 subsequently
-    # redesignates that newly named paragraph (11) as paragraph (12). Resolving
-    # every RENUMBER against the pristine 2020 tree left ``(11)`` in materialized
-    # text and was typed lawvm_wrong; the running-node index now carries the chain.
+def test_real_title10_2925_parent_replace_consumes_renumbered_tail() -> None:
+    """PL 117-81's (8)->(10) tail is inside PL 117-263's later §2925(a) replace."""
     from lawvm.us_federal.bench import derive_window_law_locators
-    from lawvm.us_federal.sources import open_us_federal_farchive
     from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
 
     archive = open_us_federal_farchive(readonly=True)
     try:
@@ -2212,6 +5294,1677 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     finally:
         archive.close()
 
+    row = {item.section_key: item for item in report.rows}["10:2925"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "(10) At the discretion of the Secretary of Defense" not in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/117/81/dA/tIII/stB/s311/i/1/A" in row.op_id
+    assert "/us/pl/117/263/dA/tIII/stB/s314/b/1/B#r0" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2229_nested_paragraph_patch_uses_typed_replacement_payload() -> None:
+    # PL 113-66 §321 replaces subsection (a) of §2229 with typed paragraphs;
+    # PL 113-291 §322 then patches paragraph (1).  The replacement payload's
+    # paragraph (2) cites paragraph (1), so a flattened marker scan would index
+    # that prose reference as the target and refuse §322.  The source-owned typed
+    # descendants keep the follow-on patch scoped to paragraph (1).
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl113291 = read_plaw(archive, 113, 291)
+    finally:
+        archive.close()
+
+    assert pl113291 is not None
+    lowered = lower_plaw_amendatory(
+        pl113291,
+        statute_id="PL 113-291",
+        enacted="2014-12-19",
+        proof_title="10",
+    )
+    patch_instruction = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s322")
+    )
+    assert patch_instruction.operation is not None
+    assert patch_instruction.operation.target == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2229"),
+            ("subsection", "a"),
+            ("paragraph", "1"),
+        )
+    )
+
+    row = {item.section_key: item for item in report.rows}["10:2229"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "support for crisis response elements" in row.materialized_text
+    assert "service requirements, support for crisis response elements, and" in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/291/dA/tIII/stC/s322" in row.op_id
+    assert not any("/us/pl/113/291/dA/tIII/stC/s322" in refusal.op_id for refusal in report.refusals)
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_1553_relative_section_and_second_occurrence_replay() -> None:
+    # PL 113-291 §521(b)(1) says to strike the phrase in the second place it
+    # appears; §521(b)(2) then says ``Such section`` and therefore remains on
+    # §1553, not the preceding §1552 branch.  Both source-owned facts must reach
+    # replay: the first phrase stays unchanged, the second changes, and the new
+    # subsection (e) is appended to §1553.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl113291 = read_plaw(archive, 113, 291)
+    finally:
+        archive.close()
+
+    assert pl113291 is not None
+    lowered = lower_plaw_amendatory(
+        pl113291,
+        statute_id="PL 113-291",
+        enacted="2014-12-19",
+        proof_title="10",
+    )
+    b1 = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s521/b/1")
+    )
+    b2 = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s521/b/2")
+    )
+    expected = LegalAddress(path=(("title", "10"), ("section", "1553")))
+    assert b1.target_address == expected
+    assert b2.target_address == expected
+    assert b1.operation is not None and b1.operation.text_patch is not None
+    assert b1.operation.text_patch.selector.occurrence == 1
+    assert RULE_EXPLICIT_TEXT_OCCURRENCE in b1.operation.provenance_tags
+    assert b2.operation is not None and b2.operation.target == expected
+
+    row = {item.section_key: item for item in report.rows}["10:1553"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "diagnosed by a physician, clinical psychologist, or psychiatrist" in row.materialized_text
+    assert "shall include a member who is a clinical psychologist or psychiatrist, or a physician" in row.materialized_text
+    assert "(e) In the case of a former member" in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/291/dA/tV/stC/s521/b/1" in row.op_id
+    assert "/us/pl/113/291/dA/tV/stC/s521/b/2" in row.op_id
+    assert not any(
+        "/us/pl/113/291/dA/tV/stC/s521/b/2" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2872a_through_tail_payload_does_not_retain_old_tail() -> None:
+    # PL 113-66 §2804(1) replaces paragraph (c)(2) through the quoted
+    # ``was paid.`` anchor with a typed quotedContent block.  The payload form
+    # must use the same bounded through-tail dispatcher as the all-quoted form;
+    # otherwise the old ``credited ... was paid`` tail survives in addition to
+    # the enacted replacement.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:2872a"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "under subsection (a). (3) Amounts credited under paragraph (2)" in row.materialized_text
+    assert "under subsection (a). credited to the appropriation" not in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/66/dB/tXXVIII/stA/s2804/1" in row.op_id
+    assert "/us/pl/113/66/dB/tXXVIII/stA/s2804/2" in row.op_id
+    assert not any(
+        "/us/pl/113/66/dB/tXXVIII/stA/s2804/1" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2364_cross_kind_redesignation_with_lineage_layout_tail_replays() -> None:
+    # PL 113-291 §213(2)(C) redesignates subparagraphs (A)/(B) as paragraphs
+    # (1)/(2).  The enacted sentence appends the presentation-only clause
+    # ``and moving such paragraphs, as so redesignated, 2 ems to the left``;
+    # that lineage marker must be stripped by the formatting-tail recognizer,
+    # while the two typed RENUMBER operations remain source-authorized.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl113291 = read_plaw(archive, 113, 291)
+    finally:
+        archive.close()
+
+    assert pl113291 is not None
+    lowered = lower_plaw_amendatory(
+        pl113291,
+        statute_id="PL 113-291",
+        enacted="2014-12-19",
+        proof_title="10",
+    )
+    instruction = next(
+        item
+        for item in lowered.instructions
+        if item.instruction_id.endswith("/s213/2/C")
+    )
+    assert instruction.operation is not None
+    assert instruction.finding is None
+    ops = (instruction.operation, *instruction.extra_operations)
+    assert [
+        (str(op.target), str(op.destination))
+        for op in ops
+    ] == [
+        (
+            "title:10/section:2364/subsection:c/subparagraph:A",
+            "title:10/section:2364/subsection:c/paragraph:1",
+        ),
+        (
+            "title:10/section:2364/subsection:c/subparagraph:B",
+            "title:10/section:2364/subsection:c/paragraph:2",
+        ),
+    ]
+
+    row = {item.section_key: item for item in report.rows}["10:2364"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "— (1) basic research; or (2) applied research" in row.materialized_text
+    assert "— (A) basic research; or (B) applied research" not in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/291/dA/tII/stB/s213/2/C" in row.op_id
+    assert not any(
+        "/us/pl/113/291/dA/tII/stB/s213/2/C" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+    note_instruction = next(
+        item
+        for item in lowered.instructions
+        if item.instruction_id.endswith("/s538")
+    )
+    assert note_instruction.operation is None
+    assert note_instruction.target_address is None
+    assert note_instruction.finding is not None
+    assert note_instruction.finding.rule_id == NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID
+    assert "classification row was not used" in note_instruction.finding.message
+    assert "10:854" not in {item.section_key for item in report.rows}
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_849_article_citation_keeps_subsection_scope() -> None:
+    """PL 113-291 §532's article parenthetical does not widen §849(a)."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:849"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "(a)(1) At any time after charges" in row.materialized_text
+    assert "(3) If a deposition is to be taken" in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/291/dA/tV/stD/s532" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_691_range_strike_insert_preserves_subsection_lead_in() -> None:
+    # PL 113-66 §402 and PL 113-291 §402 each strike only paragraphs (1)--(4)
+    # of §691(b).  The lead-in sentence in subsection (b) is outside that range
+    # and must survive both child-level replacements.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:691"]
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert "Unless otherwise provided by law" in row.materialized_text
+    assert "(1) For the Army, 490,000." in row.materialized_text
+    assert "(4) For the Air Force, 310,900." in row.materialized_text
+    assert "/us/pl/113/66/dA/tIV/stA/s402/a#p0" in row.op_id
+    assert "/us/pl/113/291/dA/tIV/stA/s402#p0" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_9362_list_strike_insert_preserves_untouched_subsections() -> None:
+    # PL 113-291 §554 strikes only subsections (e)--(g), then supplies new
+    # subsections (e)--(i).  The typed child list must retain existing (a)--(d)
+    # and anchor the new (h)/(i) siblings after the replaced (g), rather than
+    # replacing the whole §9362 body with the quoted block.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:9362"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    for label in "abcdefghi":
+        assert f"({label})" in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/291/dA/tV/stE/s554#r0" in row.op_id
+    assert "/us/pl/113/291/dA/tV/stE/s554#i4" in row.op_id
+    assert not any(
+        "/us/pl/113/291/dA/tV/stE/s554" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_1501_named_subsection_scope_preserves_other_subsections() -> None:
+    # PL 113-291 §916(a) amends only subsection (a) of §1501.  The source
+    # citation names the enclosing section, so a section-wide REPLACE would
+    # silently delete the surviving (b)–(f) text.  The typed explicit-scope
+    # refinement keeps the source-owned subsection target; the remaining
+    # smart-quote wrapper is an OLRC projection residual, not replay authority.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl113291 = read_plaw(archive, 113, 291)
+    finally:
+        archive.close()
+
+    assert pl113291 is not None
+    lowered = lower_plaw_amendatory(
+        pl113291,
+        statute_id="PL 113-291",
+        enacted="2014-12-19",
+        proof_title="10",
+    )
+    instruction = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s916/a")
+    )
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "1501"),
+            ("subsection", "a"),
+        )
+    )
+    assert instruction.target_address == expected
+    assert instruction.operation is not None
+    assert instruction.operation.target == expected
+    assert instruction.operation.action is StructuralAction.REPLACE
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in instruction.operation.provenance_tags
+
+    row = {item.section_key: item for item in report.rows}["10:1501"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert len(row.materialized_text) > 6000
+    for label in ("(b) Uniform DoD Procedures", "(c)", "(d) Primary Next of Kin", "(e) Termination", "(f) Secretary Concerned"):
+        assert label in row.materialized_text
+    assert "/us/pl/113/291/dA/tIX/stB/s916/a" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_14701_nested_paragraph_amendments_stay_inside_paragraph_one() -> None:
+    # PL 113-291 §511's parent chapeau explicitly scopes subsection (a)(1),
+    # while its three child edits omit the target.  A section-level fallback
+    # appends new subparagraphs (B)/(C) after unrelated paragraphs (2)--(7),
+    # and leaves the preceding replacement as ``(1) (A)``.  Threading the typed
+    # parent scope keeps all three edits in paragraph (1); the remaining quote
+    # wrappers are the known OLRC projection residual.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl113291 = read_plaw(archive, 113, 291)
+    finally:
+        archive.close()
+
+    assert pl113291 is not None
+    lowered = lower_plaw_amendatory(
+        pl113291,
+        statute_id="PL 113-291",
+        enacted="2014-12-19",
+        proof_title="10",
+    )
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "14701"),
+            ("subsection", "a"),
+            ("paragraph", "1"),
+        )
+    )
+    for suffix in ("/s511/a/1", "/s511/a/2", "/s511/a/3"):
+        instruction = next(
+            item for item in lowered.instructions if item.instruction_id.endswith(suffix)
+        )
+        assert instruction.target_address == expected
+        assert instruction.operation is not None
+        assert instruction.operation.target == expected
+        assert RULE_EXPLICIT_SUBUNIT_SCOPE in instruction.operation.provenance_tags
+
+    row = {item.section_key: item for item in report.rows}["10:14701"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    text = row.materialized_text
+    assert text.index("(B) A reserve officer covered") < text.index(
+        "(2) A reserve officer"
+    )
+    assert text.index("(C) The consideration") < text.index("(2) A reserve officer")
+    assert text.index("(b) Continuation of Health Professions Officers") < text.index(
+        "(c) Regulations"
+    )
+    assert "/us/pl/113/291/dA/tV/stB/s511/a/3" in row.op_id
+    assert not any(
+        "/us/pl/113/291/dA/tV/stB/s511" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_437_bare_insert_preserves_through_tail_replacement() -> None:
+    # PL 113-66 §921(c)(2)(A) types only ``striking`` and spells the replacement
+    # connector as the bare infinitive ``and insert``.  The classifier must keep
+    # this in the bounded strike-insert family; pure-strike routing would delete
+    # the span and lose ``The Secretary`` from subsection (b).
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl11366 = read_plaw(archive, 113, 66)
+    finally:
+        archive.close()
+
+    assert pl11366 is not None
+    lowered = lower_plaw_amendatory(
+        pl11366,
+        statute_id="PL 113-66",
+        enacted="2013-12-26",
+        proof_title="10",
+    )
+    instruction = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s921/c/2/A")
+    )
+    assert instruction.action == "strike_insert"
+    assert instruction.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_TAIL
+    assert instruction.operation is not None
+    patch = instruction.operation.text_patch
+    assert patch is not None
+    assert patch.kind is TextPatchKindEnum.REPLACE
+    assert patch.replacement == "The Secretary"
+
+    row = {item.section_key: item for item in report.rows}["10:437"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "(b) Current Information.—The Secretary of Defense shall ensure" in row.materialized_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2419_rekey_moves_old_section_before_reinsertion() -> None:
+    """PL 113-66 §1611(a) vacates §2419 before inserting the new §2419."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    rows = {row.section_key: row for row in report.rows}
+    new_section = rows["10:2419"]
+    old_section = rows["10:2420"]
+    assert new_section.before_text == ""
+    assert "The Secretary of Defense shall prescribe regulations" not in (
+        new_section.materialized_text
+    )
+    assert _norm_editorial(new_section.materialized_text) == _norm_editorial(
+        new_section.oracle_text
+    )
+    assert old_section.row_status == USDryRunRowStatus.AGREE
+    assert old_section.materialized_text == (
+        "The Secretary of Defense shall prescribe regulations to carry out this chapter."
+    )
+    assert any(
+        observation.rule_id
+        == US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID
+        and observation.from_address.endswith("section:2419")
+        and observation.to_address.endswith("section:2420")
+        for observation in report.migration_observations
+    )
+    assert not any(
+        "s1611/a/1/A" in refusal.op_id for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2413_2414_nested_relative_scopes_and_lists_replay() -> None:
+    """PL 113-66 §1611/§1612 keeps nested relative scopes and paragraph lists.
+
+    The ``of such title`` chapeaux in §1611 are nested under an earlier explicit
+    Title 10 sibling.  §1612 then names paragraphs (1) and (4) together; both
+    typed targets must land before the section-level comparison is made.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    rows = {row.section_key: row for row in report.rows}
+    section_2413 = rows["10:2413"]
+    assert section_2413.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert _norm_editorial(
+        section_2413.materialized_text
+    ) == _norm_editorial(section_2413.oracle_text)
+    assert "not more than one-half" not in section_2413.materialized_text
+    assert section_2413.materialized_text.count("65 percent") == 2
+    assert "75 percent" in section_2413.materialized_text
+    assert "/s1611/c/1/A" in section_2413.op_id
+    assert "/s1611/c/2" in section_2413.op_id
+
+    section_2414 = rows["10:2414"]
+    assert section_2414.row_status is USDryRunRowStatus.AGREE
+    assert section_2414.disposition == ""
+    assert section_2414.materialized_text == section_2414.oracle_text
+    assert section_2414.materialized_text.count("$750,000") == 2
+    assert "$600,000" not in section_2414.materialized_text
+    assert "/s1612/b/1#t0" in section_2414.op_id
+    assert "/s1612/b/1#t1" in section_2414.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_949f_949m_add_at_end_subunit_scopes_replay() -> None:
+    """PL 113-66 §1031 appends new text inside subsection (b), not section tails."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl11366 = read_plaw(archive, 113, 66)
+    finally:
+        archive.close()
+
+    assert pl11366 is not None
+    lowered = lower_plaw_amendatory(
+        pl11366,
+        statute_id="PL 113-66",
+        enacted="2013-12-26",
+        proof_title="10",
+    )
+    for suffix, expected_target in (
+        (
+            "/s1031/b/2",
+            LegalAddress(
+                path=(("title", "10"), ("section", "949f"), ("subsection", "b"))
+            ),
+        ),
+        (
+            "/s1031/c/2",
+            LegalAddress(
+                path=(("title", "10"), ("section", "949m"), ("subsection", "b"))
+            ),
+        ),
+    ):
+        instruction = next(
+            item for item in lowered.instructions if item.instruction_id.endswith(suffix)
+        )
+        assert instruction.operation is not None
+        assert instruction.operation.target == expected_target
+        assert RULE_EXPLICIT_SUBUNIT_SCOPE in instruction.operation.provenance_tags
+
+    rows = {row.section_key: row for row in report.rows}
+    section_949f = rows["10:949f"]
+    assert section_949f.row_status is USDryRunRowStatus.AGREE
+    assert section_949f.materialized_text == section_949f.oracle_text
+    assert "justice. (c) Challenges Against Additional Members" in section_949f.materialized_text
+    assert "/s1031/b/2" in section_949f.op_id
+
+    section_949m = rows["10:949m"]
+    assert section_949m.row_status is USDryRunRowStatus.AGREE
+    assert section_949m.materialized_text == section_949m.oracle_text
+    assert "vote is taken. (4) The primary members present" in section_949m.materialized_text
+    assert "/s1031/c/2" in section_949m.op_id
+    assert not any(
+        suffix in refusal.op_id
+        for suffix in ("/s1031/b/2", "/s1031/c/2")
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_142_conditional_subsection_repeal_is_deferred_before_effective_date() -> None:
+    """PL 113-291 §901(j)(1)(B) is gated by §901(a)(1)'s later date."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:142"]
+    # The 2014 edition predates the source's §901(a)(1) commencement date, so
+    # the conditional subsection repeal remains a typed deferred refusal. Its
+    # retained (c) text is source-faithful; only OLRC quote normalization remains.
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "(c) The Chief Information Officer takes precedence" in row.materialized_text
+    assert not any(
+        item.section_key == "10:142" and item.disposition == DISPOSITION_LAWVM_WRONG
+        for item in report.rows
+    )
+    refusals = [
+        refusal
+        for refusal in report.refusals
+        if refusal.op_id.endswith("/s901/j/1/B")
+    ]
+    assert len(refusals) == 1
+    assert refusals[0].rule_id == US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_488_rekeys_and_reinserts_the_vacated_subsection() -> None:
+    """PL 113-66 §1072(a)(2) composes a rekey with a new subsection (b)."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:488"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "(b) Periods Covered by Strategic Plan" in row.materialized_text
+    assert "/s1072/a/2" in row.op_id
+    assert not any("/s1072/a/2" in refusal.op_id for refusal in report.refusals)
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_138c_relative_section_repeal_materializes_absence() -> None:
+    """PL 113-291 §901(g)(2) repeals 10 U.S.C. §138c by relative title scope."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:138c"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.materialized_text == ""
+    assert row.oracle_text == ""
+    assert "/s901/g/2" in row.op_id
+    assert not any("/s901/g/2" in refusal.op_id for refusal in report.refusals)
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="canonical USC 2014/2016 Title 10 editions not present in the archive",
+)
+def test_real_title10_2434_bare_section_repeal_materializes_absence() -> None:
+    """PL 114-328 §842(c)(1) repeals §2434 by its bare section number.
+
+    The enacted 'by striking section 2434' has no 'of title' tail, while
+    the PLAW preamble supplies a unique title-10 scope. The typed lowering must
+    therefore authorize exactly that section-level repeal; the 2016 USC's
+    explicit Repealed node is the independent end-to-end witness.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2014, after_year=2016
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+        plaw = read_plaw(archive, 114, 328)
+    finally:
+        archive.close()
+
+    assert plaw is not None
+    lowered = lower_plaw_amendatory(
+        plaw,
+        statute_id="PL 114-328",
+        enacted="2016-12-23",
+        proof_title="10",
+    )
+    instruction = next(
+        item
+        for item in lowered.instructions
+        if item.instruction_id.endswith("/s842/c/1")
+    )
+    assert instruction.operation is not None
+    assert instruction.witness_rule_id == RULE_REPEAL_SECTION_NUMBER
+    assert instruction.operation.action is StructuralAction.REPEAL
+    assert instruction.operation.target == LegalAddress(
+        path=(("title", "10"), ("section", "2434"))
+    )
+
+    row = {item.section_key: item for item in report.rows}["10:2434"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert row.materialized_text == ""
+    assert row.oracle_text == ""
+    assert "/us/pl/114/328/dA/tVIII/stD/s842/c/1" in row.op_id
+    assert not any(
+        "/us/pl/114/328/dA/tVIII/stD/s842/c/1" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="canonical USC 2014/2016 Title 10 editions not present in the archive",
+)
+def test_real_title10_2674_subsection_repeal_does_not_delete_section() -> None:
+    """PL 114-328 §2829E(a)(4) repeals only §2674(g), not §2674 itself."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2014, after_year=2016
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+        plaw = read_plaw(archive, 114, 328)
+    finally:
+        archive.close()
+
+    assert plaw is not None
+    lowered = lower_plaw_amendatory(
+        plaw,
+        statute_id="PL 114-328",
+        enacted="2016-12-23",
+        proof_title="10",
+    )
+    repeal = next(
+        item
+        for item in lowered.instructions
+        if item.instruction_id.endswith("/s2829E/a/4")
+    )
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2674"),
+            ("subsection", "g"),
+        )
+    )
+    assert repeal.target_address == expected
+    assert repeal.operation is not None
+    assert repeal.operation.target == expected
+    assert repeal.operation.action is StructuralAction.REPEAL
+    row = {item.section_key: item for item in report.rows}["10:2674"]
+    assert row.materialized_text
+    assert "Pentagon Reservation" in row.materialized_text
+    assert "(g) For purposes of subsections" not in row.materialized_text
+    assert "/us/pl/114/328/dB/tXXVIII/stC/s2829E/a/4" in row.op_id
+    assert not any(
+        "/us/pl/114/328/dB/tXXVIII/stC/s2829E/a/4" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2695_sentence_replacement_stays_missing_source() -> None:
+    """PL 113-291 §2812's first-sentence replacement is held out explicitly.
+
+    The source also patches the second sentence.  The first instruction names a
+    sentence ordinal and carries its replacement in ``<quotedContent>``; treating
+    that block as a whole-subsection replacement would erase the surviving second
+    sentence and turn a lowering frontier into a replay bug.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:2695"]
+    assert row.disposition == DISPOSITION_MISSING_SOURCE
+    assert row.rule_id == SENTENCE_STRIKE_FINDING_RULE_ID
+    assert "/us/pl/113/291/dB/tXXVIII/stB/s2812/a/2" in row.op_id
+    assert "/us/pl/113/291/dB/tXXVIII/stB/s2812/a/1" not in row.op_id
+    assert "Amounts collected under subsection (a)" in row.materialized_text
+    assert "Amounts collected by the Secretary" not in row.materialized_text
+    assert "10:2695" in report.lowering_sentence_strike_sections
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_407_nested_scope_and_punctuation_strike_replay() -> None:
+    """PL 113-291 §1041/§1071 stays inside §407's named child nodes."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl113291 = read_plaw(archive, 113, 291)
+    finally:
+        archive.close()
+
+    assert pl113291 is not None
+    lowered = lower_plaw_amendatory(
+        pl113291,
+        statute_id="PL 113-291",
+        enacted="2014-12-19",
+        proof_title="10",
+    )
+    nested = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s1041/b/1")
+    )
+    expected_target = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "407"),
+            ("subsection", "e"),
+            ("paragraph", "2"),
+        )
+    )
+    assert nested.target_address == expected_target
+    assert nested.operation is not None
+    assert nested.operation.target == expected_target
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in nested.operation.provenance_tags
+
+    row = {item.section_key: item for item in report.rows}["10:407"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "small arms, and light weapons, including man-portable air-defense systems" in row.materialized_text
+    assert "as applicable, (unless" not in row.materialized_text
+    assert "as applicable (unless" in row.materialized_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_491_subsection_repeal_removes_nested_paragraphs() -> None:
+    """PL 113-66 §1052(b)(1) repeals §491(c), including its child paragraphs."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:491"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert "Notification of Anomalies" not in row.materialized_text
+    assert "In this subsection, the term “anomaly”" not in row.materialized_text
+    assert (
+        "(c) Reports on 2010 Nuclear Posture Review Implementation Study Decisions"
+        in row.materialized_text
+    )
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/66/dA/tX/stF/s1052/b/1" in row.op_id
+    assert not any(
+        refusal.op_id.endswith("/s1052/b/1") for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_1482_relative_such_title_amendments_replay() -> None:
+    """PL 113-66 §651(b)/(c) resolves through §651(a)(1)'s nested title witness."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl11366 = read_plaw(archive, 113, 66)
+    finally:
+        archive.close()
+
+    assert pl11366 is not None
+    lowered = lower_plaw_amendatory(
+        pl11366,
+        statute_id="PL 113-66",
+        enacted="2013-12-26",
+        proof_title="10",
+    )
+    b = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s651/b")
+    )
+    c = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s651/c")
+    )
+    assert b.operation is not None
+    assert RULE_RELATIVE_SIBLING_TITLE_SCOPE in b.operation.provenance_tags
+    assert c.operation is None
+    assert c.finding is not None
+    assert c.finding.rule_id == SENTENCE_STRIKE_FINDING_RULE_ID
+    assert c.target_address == LegalAddress(
+        path=(('title', '10'), ('section', '1482'), ('subsection', 'f'))
+    )
+
+    row = {item.section_key: item for item in report.rows}["10:1482"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_MISSING_SOURCE
+    assert row.rule_id == SENTENCE_STRIKE_FINDING_RULE_ID
+    assert "or inurnment" in row.materialized_text
+    # §651(c) is an ordinal sentence surgery held out by the lowerer; the
+    # unresolved first sentence must remain source-faithful rather than being
+    # replaced at subsection granularity.
+    assert "all other expenses authorized to be paid under this subsection" in row.materialized_text
+    assert "/us/pl/113/66/dA/tVI/stF/s651/b" in row.op_id
+    assert "/us/pl/113/66/dA/tVI/stF/s651/c" not in row.op_id
+    assert "10:1482" in report.lowering_sentence_strike_sections
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_7306_nested_such_section_edits_replay() -> None:
+    """PL 113-66 §1022(c) inherits §7306 across child-target witnesses."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl11366 = read_plaw(archive, 113, 66)
+    finally:
+        archive.close()
+
+    assert pl11366 is not None
+    lowered = lower_plaw_amendatory(
+        pl11366,
+        statute_id="PL 113-66",
+        enacted="2013-12-26",
+        proof_title="10",
+    )
+    expected_subsection = LegalAddress(
+        path=(("title", "10"), ("section", "7306"), ("subsection", "c"))
+    )
+    for suffix in ("/s1022/c/1/A", "/s1022/c/1/B", "/s1022/c/2"):
+        instruction = next(
+            item for item in lowered.instructions if item.instruction_id.endswith(suffix)
+        )
+        assert instruction.target_address == expected_subsection
+        assert instruction.operation is not None
+        assert instruction.operation.target == expected_subsection
+        assert RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING in instruction.operation.provenance_tags
+
+    heading_instruction = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s1022/e/1")
+    )
+    assert heading_instruction.target_address == LegalAddress(
+        path=(("title", "10"), ("section", "7306"))
+    )
+    assert heading_instruction.operation is None
+    assert heading_instruction.finding is not None
+    assert heading_instruction.finding.rule_id == HEADING_REPLACE_FINDING_RULE_ID
+
+    row = {item.section_key: item for item in report.rows}["10:7306"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "No Cost to United States" not in row.materialized_text
+    assert "No Cost to Department of Defense" in row.materialized_text
+    assert "maintenance and preservation of that vessel" in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/113/66/dA/tX/stC/s1022/c/1/A" in row.op_id
+    assert "/us/pl/113/66/dA/tX/stC/s1022/c/1/B" in row.op_id
+    assert "/us/pl/113/66/dA/tX/stC/s1022/c/2" in row.op_id
+    assert "/us/pl/113/66/dA/tX/stC/s1022/e/1" not in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_846_prefix_insert_composes_before_heading_gap() -> None:
+    """PL 113-66 §1704's adjacent quote boundary must preserve the anchor.
+
+    The first operation is serialized as ``</quotedText>”before “`` and was
+    previously misclassified as add-at-end, dropping ``The trial counsel`` and
+    leaving the later subsection-(b) insert after ``(c)``.  The typed phrase
+    patch now composes all three source operations in order.  PL 113-291's
+    heading-only change remains an explicit, strict-rejectable capability gap;
+    it is carried as a heading projection rather than guessed into body text.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:846"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_MISSING_SOURCE
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_HEADING_NOT_SECTION_REPRESENTABLE_RULE_ID
+    assert row.materialized_text.startswith(
+        "(a) Opportunity To Obtain Witnesses and Other Evidence.—The counsel"
+    )
+    assert row.materialized_text.find("(b) Defense Counsel Interview") < row.materialized_text.find(
+        "(c) Process"
+    )
+    assert "/us/pl/113/66/dA/tXVII/stA/s1704/1" in row.op_id
+    assert "/us/pl/113/66/dA/tXVII/stA/s1704/3" in row.op_id
+    heading = [
+        item for item in report.heading_projections if item.section_key == "10:846"
+    ]
+    assert len(heading) == 1
+    assert heading[0].old_text == "Defense Counsel"
+    assert heading[0].new_text == "Counsel for Accused"
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_1488_before_following_heading_inserts_replay() -> None:
+    """PL 113-291 §594's before/following headings stay inside §1488.
+
+    The two source instructions carry one typed quotedText anchor and a
+    quotedContent heading payload.  They previously fell into the generic
+    unsupported insert receipt, so §1488 retained its old unlabelled body.
+    The new relative recognizer composes both headings with the existing strike
+    and append operations; the remaining quote around ``(2)`` is an editorial
+    projection residual.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl113291 = read_plaw(archive, 113, 291)
+    finally:
+        archive.close()
+
+    assert pl113291 is not None
+    lowered = lower_plaw_amendatory(
+        pl113291,
+        statute_id="PL 113-291",
+        enacted="2014-12-19",
+        proof_title="10",
+    )
+    for suffix, anchor, heading in (
+        (
+            "/s594/b/1",
+            "If a cemetery",
+            "(a) Removal Upon Discontinuance of Installation Cemetery.—",
+        ),
+        (
+            "/s594/b/3",
+            "With respect to",
+            "(b) Removal From Temporary Interment or Abandoned Grave or Cemetery.—",
+        ),
+    ):
+        instruction = next(
+            item for item in lowered.instructions if item.instruction_id.endswith(suffix)
+        )
+        assert instruction.instruction_status == "accepted"
+        assert instruction.witness_rule_id == RULE_INSERT_BEFORE_QUOTED_CONTENT
+        assert instruction.operation is not None
+        patch = instruction.operation.text_patch
+        assert patch is not None
+        assert patch.selector.match_text == anchor
+        assert patch.replacement == heading + anchor
+
+    row = {item.section_key: item for item in report.rows}["10:1488"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert row.materialized_text.startswith(
+        "(a) Removal Upon Discontinuance of Installation Cemetery.—If a cemetery"
+    )
+    assert row.materialized_text.find("(b) Removal From Temporary Interment") < row.materialized_text.find(
+        "(c) Removal of Remains"
+    )
+    assert "/us/pl/113/291/dA/tV/stI/s594/b/1" in row.op_id
+    assert "/us/pl/113/291/dA/tV/stI/s594/b/3" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_5942_nested_marker_spacing_is_oracle_suspect() -> None:
+    """PL 113-291 §507's marker insertion is an OLRC spacing projection."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:5942"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "(a) (1)" in row.materialized_text
+    assert "(a)(1)" in row.oracle_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2012, 2014), 10),
+    reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_638a_nested_such_section_scope_replays_both_subparagraphs() -> None:
+    # PL 113-66 §503(a)(2) says ``Subparagraph (B) of such section`` inside the
+    # same amendatory branch whose prior sibling explicitly targets §638a(b)(2).
+    # The source-owned direct-sibling recovery and compact §638a(b)(2) scope keep
+    # both child replacements inside their named subparagraphs.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2012, after_year=2014
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2012,
+            after_year=2014,
+            plaw_locators=locators,
+        )
+        pl11366 = read_plaw(archive, 113, 66)
+    finally:
+        archive.close()
+
+    assert pl11366 is not None
+    lowered = lower_plaw_amendatory(
+        pl11366,
+        statute_id="PL 113-66",
+        enacted="2013-12-26",
+        proof_title="10",
+    )
+    a1 = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s503/a/1")
+    )
+    a2 = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s503/a/2")
+    )
+    expected_a1 = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "638a"),
+            ("subsection", "b"),
+            ("paragraph", "2"),
+            ("subparagraph", "a"),
+        )
+    )
+    expected_a2 = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "638a"),
+            ("subsection", "b"),
+            ("paragraph", "2"),
+            ("subparagraph", "b"),
+        )
+    )
+    assert a1.target_address == expected_a1
+    assert a2.target_address == expected_a2
+    assert a1.operation is not None
+    assert a2.operation is not None
+    assert a1.operation.target == expected_a1
+    assert a2.operation.target == expected_a2
+    assert RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING in a2.operation.provenance_tags
+    assert a2.finding is not None
+    assert a2.finding.rule_id == RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING
+
+    row = {item.section_key: item for item in report.rows}["10:638a"]
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert "/us/pl/113/66/dA/tV/stA/s503/a/2" in row.op_id
+
+    # The same 2012→2014 window carries PL 113-291 §502(b)'s paragraph
+    # replacement on §638.  Its run-in source node starts ``(b)(1)`` while the
+    # quoted child payload starts ``(1)(A)``; preserve the parent marker and
+    # classify the remaining quote/spacing projection on the oracle side.
+    row638 = {item.section_key: item for item in report.rows}["10:638"]
+    assert row638.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "(b)(1)(A)" in row638.materialized_text
+    assert _norm_editorial(row638.materialized_text) == _norm_editorial(row638.oracle_text)
+    projections = {
+        observation.target_address: observation
+        for observation in report.structural_projections
+    }
+    projection = projections["title:10/section:638/subsection:b/paragraph:1"]
+    assert projection.rule_id == US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID
+    assert projection.preserved_prefix == "(b)"
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2020, 2022), 10),
+    reason="USC 2020/2022 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -> None:
+    # Real-corpus witness: PL 117-81 redesignates paragraph (10) of §482(b) as
+    # paragraph (11), then inserts a new paragraph (10). PL 117-263 subsequently
+    # redesignates that newly named paragraph (11) as paragraph (12). Resolving
+    # every RENUMBER against the pristine 2020 tree left ``(11)`` in materialized
+    # text and was typed lawvm_wrong; the running-node index now carries the chain.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl11781 = read_plaw_locator(archive, plaw_locator(117, 81))
+        pl117263 = read_plaw_locator(archive, plaw_locator(117, 263))
+        assert pl11781 is not None
+        assert pl117263 is not None
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2020, after_year=2022
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2020,
+            after_year=2022,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    # PL 117-81 §351(c) is the real ``Subsection (e) of such section, as
+    # redesignated by subsection (b)(2)`` witness.  The source's section-level
+    # href is refined by the typed singular scope; the lineage qualifier must
+    # not leave a whole-section REPLACE candidate behind.
+    lowered_351 = lower_plaw_amendatory(
+        pl11781,
+        statute_id="PL 117-81",
+        enacted="2021-12-27",
+        proof_title="10",
+    )
+    c351 = next(
+        instruction
+        for instruction in lowered_351.instructions
+        if instruction.instruction_id.endswith("/s351/c")
+    )
+    assert c351.target_address == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2926"),
+            ("subsection", "e"),
+        )
+    )
+    assert c351.operation is not None
+    assert c351.operation.target == c351.target_address
+    assert c351.operation.action is StructuralAction.REPLACE
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in c351.operation.provenance_tags
+
+    # The same real source artifact is inspected at the lowering waist: the
+    # section-level href is refined by each singular operand exactly once, while
+    # the quoted ``in subparagraph (A)—`` payload in b/1 cannot hijack the prior-
+    # sibling section target.
+    lowered_263 = lower_plaw_amendatory(
+        pl117263,
+        statute_id="PL 117-263",
+        enacted="2022-12-23",
+        proof_title="10",
+    )
+    a1 = next(i for i in lowered_263.instructions if i.instruction_id.endswith("/s716/a/1"))
+    a2 = next(i for i in lowered_263.instructions if i.instruction_id.endswith("/s716/a/2"))
+    b1 = next(i for i in lowered_263.instructions if i.instruction_id.endswith("/s716/b/1"))
+    heading_1022 = next(i for i in lowered_263.instructions if i.instruction_id.endswith("/s1022/b/1"))
+    assert a1.operation is not None
+    assert a2.operation is not None
+    assert b1.operation is not None
+    assert str(a1.operation.target) == "title:10/section:1079b/subsection:b"
+    assert str(a2.operation.target) == "title:10/section:1079b/subsection:c"
+    assert str(a2.operation.destination) == "title:10/section:1079b/subsection:d"
+    assert str(b1.target_address) == "title:10/section:1079b"
+    assert str(b1.operation.target) == "title:10/section:1079b/subsection:c"
+    assert str(b1.operation.anchor) == "title:10/section:1079b/subsection:b"
+    assert "subparagraph:A" not in str(b1.operation.target)
+    assert b1.finding is not None
+    assert b1.finding.rule_id == "us_amend_target_inherited_from_prior_sibling"
+    assert heading_1022.operation is None
+    assert heading_1022.instruction_status.value == "unsupported"
+    assert heading_1022.finding is not None
+    assert heading_1022.finding.rule_id == HEADING_INSERT_FINDING_RULE_ID
+
+    # The paired §1022(a) body insertion remains the sole legal-state mutation.
+    # The heading-only sibling must not patch the first body occurrence a second
+    # time; this node-level witness prevents the old duplicated phrase from
+    # returning under a later parser refactor.
+    section_8026 = {item.section_key: item for item in report.rows}["10:8026"]
+    assert section_8026.row_status is USDryRunRowStatus.AGREE
+    phrase = "or amphibious force structure and capability"
+    assert section_8026.materialized_text.count(phrase) == 1
+    assert section_8026.materialized_text == section_8026.oracle_text
+
+    # §556(a)(2) replaces the complete subsection (a) subtree after §556(a)(1)
+    # grows the same node's text.  The live-span resolver must use the typed
+    # ``(b)`` boundary, not the stale pre-patch length, or it leaves a duplicate
+    # terminal ``that degree.`` tail behind.
+    section_2168 = {item.section_key: item for item in report.rows}["10:2168"]
+    assert section_2168.disposition != DISPOSITION_LAWVM_WRONG
+    assert "degree.that degree." not in section_2168.materialized_text
+    assert _norm_editorial(section_2168.materialized_text) == _norm_editorial(
+        section_2168.oracle_text
+    )
+
+    # The 2022 annual edition carries two distinct §4094 bodies under the same
+    # label (the new PL 117-263 insertion and the older transferred §2358c body).
+    # The source-faithful insertion matches one candidate; retaining both source
+    # candidates keeps the residual on the oracle side instead of charging a
+    # last-write dictionary projection as a replay defect.
+    section_4094 = {item.section_key: item for item in report.rows}["10:4094"]
+    assert section_4094.row_status is USDryRunRowStatus.RESIDUAL
+    assert section_4094.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert (
+        section_4094.rule_id
+        == US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID
+    )
+    duplicate_4094 = [
+        witness
+        for witness in report.duplicate_section_witnesses
+        if witness.section_key == "10:4094" and witness.edition_year == "2022"
+    ]
+    assert len(duplicate_4094) == 1
+    assert duplicate_4094[0].candidate_count == 2
+
     row = {item.section_key: item for item in report.rows}["10:482"]
     assert row.row_status == USDryRunRowStatus.RESIDUAL
     assert row.disposition == DISPOSITION_ORACLE_SUSPECT
@@ -2222,6 +6975,148 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     # difference; the structural chain itself now agrees under the projection.
     assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
 
+    # §2926 no longer refuses the c/whole-section candidate as an absent
+    # ancestor.  Its remaining source-truncated payload is an honest
+    # oracle-suspect residual, not a target-resolution failure.
+    section_2926 = {item.section_key: item for item in report.rows}["10:2926"]
+    assert section_2926.row_status == USDryRunRowStatus.RESIDUAL
+    assert section_2926.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert section_2926.rule_id == US_DRY_RUN_RESIDUAL_SOURCE_TRUNCATED_PAYLOAD_RULE_ID
+    assert not any(
+        refusal.rule_id == US_DRY_RUN_RESIDUAL_TARGET_ANCESTOR_ABSENT_IN_SOURCE_TREE_RULE_ID
+        and "s351/c" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+    # PL 117-81 §631 is the real run-in ``(1)(A)`` source-tree witness.  The
+    # nested marker chain now locates paragraph (5), so both §631 operations
+    # compose.  The remaining residual is the source-truncated quoted payload,
+    # not a parser ambiguity that blocks an unrelated node.
+    section_2484 = {item.section_key: item for item in report.rows}["10:2484"]
+    assert section_2484.row_status == USDryRunRowStatus.RESIDUAL
+    assert section_2484.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert section_2484.rule_id == US_DRY_RUN_RESIDUAL_SOURCE_TRUNCATED_PAYLOAD_RULE_ID
+    assert "/us/pl/117/81/dA/tVI/stD/s631/1" in section_2484.op_id
+    assert "/us/pl/117/81/dA/tVI/stD/s631/2" in section_2484.op_id
+
+    # PL 117-81 §1042 is the companion source-container witness: the annual
+    # edition renders (A)/(B) under a run-in paragraph, while the amendment
+    # redesignates those subparagraphs directly as paragraphs (1)/(2) after
+    # repealing the incumbent paragraph (2).  The parent add-at-end must not
+    # rebuild the mutated subsection from prose and lose that lineage.
+    section_130f = {item.section_key: item for item in report.rows}["10:130f"]
+    assert section_130f.row_status == USDryRunRowStatus.AGREE
+    assert section_130f.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert "(1) a lethal operation or capture operation" in section_130f.materialized_text
+    assert "(2) an operation conducted by the armed forces" in section_130f.materialized_text
+    assert "(3) an operation conducted by the armed forces to free" in section_130f.materialized_text
+    assert {
+        recovery.rule_id
+        for recovery in report.target_recoveries
+        if "s1042/3#p" in recovery.op_id
+    } == {
+        US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID
+    }
+
+    # Real-corpus heading-placement witnesses from PL 117-81 §716(a)(2) and
+    # §215(a): §1110 receives the new subsection at the body start, while §4121 is
+    # seeded from the statutory subchapter-heading payload.  Their structure is
+    # source-faithful; the remaining residual is only the publisher's quote-mark
+    # projection, so it is classified oracle_suspect rather than repaired.
+    heading_insert_row = {item.section_key: item for item in report.rows}["10:1110"]
+    assert heading_insert_row.row_status == USDryRunRowStatus.RESIDUAL
+    assert heading_insert_row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert heading_insert_row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "/us/pl/117/81/dA/tVII/stB/s716/a/2" in heading_insert_row.op_id
+    assert _norm_editorial(heading_insert_row.materialized_text) == _norm_editorial(
+        heading_insert_row.oracle_text
+    )
+    section_1079b = {item.section_key: item for item in report.rows}["10:1079b"]
+    assert section_1079b.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert _norm_editorial(section_1079b.materialized_text) == _norm_editorial(
+        section_1079b.oracle_text
+    )
+    migration_witnesses = [
+        observation
+        for observation in report.migration_observations
+        if "/us/pl/117/81/dA/tVII/stB/s716/a/1#p0" in observation.op_id
+    ]
+    assert {observation.state for observation in migration_witnesses} == {
+        "pending",
+        "activated",
+    }
+    container_insert_row = {item.section_key: item for item in report.rows}["10:4121"]
+    assert container_insert_row.row_status == USDryRunRowStatus.RESIDUAL
+    assert container_insert_row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert container_insert_row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "/us/pl/117/81/dA/tII/stB/s215/a" in container_insert_row.op_id
+    assert _norm_editorial(container_insert_row.materialized_text) == _norm_editorial(
+        container_insert_row.oracle_text
+    )
+    assert not any(
+        "/us/pl/117/81/dA/tII/stB/s215/a" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+    # PL 117-81 §511 is the real case-normalization witness: the lowerer emits
+    # lowercase subparagraph labels (j-m), while the 2020 source tree renders
+    # uppercase markers (J-M).  The four redesignations must land, retain the
+    # source marker style, and expose one typed recovery each rather than being
+    # refused as absent targets.
+    case_row = {item.section_key: item for item in report.rows}["10:2036"]
+    assert case_row.row_status == USDryRunRowStatus.AGREE
+    assert "(J) quantum information sciences" in case_row.materialized_text
+    assert "(N) other subjects" in case_row.materialized_text
+    assert "/us/pl/117/81/dA/tV/stB/s511/1#r0" in case_row.op_id
+    case_recoveries = [
+        recovery
+        for recovery in report.target_recoveries
+        if "/us/pl/117/81/dA/tV/stB/s511/1" in recovery.op_id
+    ]
+    assert len(case_recoveries) == 4
+    assert {
+        recovery.rule_id for recovery in case_recoveries
+    } == {US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID}
+
+    # PL 117-81 §539C is a non-amendatory effective-date section in Part 1.  It
+    # governs §533's §801 amendments, whose source date is after the 2022
+    # edition's enacted-through cutoff.  The two §533 operations must therefore
+    # remain visible as typed deferred refusals; applying them would falsely
+    # claim a §801 change that is absent from the after-edition.
+    section_801_refusals = [
+        refusal
+        for refusal in report.refusals
+        if "/us/pl/117/81/dA/tV/stD/pt1/s533/" in refusal.op_id
+    ]
+    assert len(section_801_refusals) == 2
+    assert {
+        refusal.rule_id for refusal in section_801_refusals
+    } == {US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID}
+    assert {refusal.detail["effective"] for refusal in section_801_refusals} == {
+        "2023-12-27"
+    }
+    assert "10:801" not in {item.section_key for item in report.rows}
+
+    # PL 117-81 §621 uses the same family with a one-year period (2022-12-27),
+    # which is already in force for this after-edition.  It must not remain on
+    # the temporal-refusal lane merely because the source spells out ``one``.
+    assert not any(
+        refusal.op_id.startswith("/us/pl/117/81/dA/tVI/stC/s621/")
+        and refusal.rule_id == US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID
+        for refusal in report.refusals
+    )
+
+    # PL 117-81 §1702(k)(3)(A) supplies an explicit source witness for the
+    # codification rekey ``section 2432`` -> ``section 4351``.  §1734 itself
+    # retains the enacted old reference, while OLRC projects the rekey into the
+    # 2022 edition.  This is an oracle-only cross-reference residual, not a
+    # license to rewrite the source-faithful materialization.
+    cross_reference_row = {item.section_key: item for item in report.rows}["10:1734"]
+    assert cross_reference_row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert cross_reference_row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID
+    assert "section 2432" in cross_reference_row.materialized_text
+    assert "section 4351" in cross_reference_row.oracle_text
+
     # The same window carries an occupied-destination chain in §619: source
     # paragraphs (4) and (5) are mapped to (5) and (6), respectively. The live
     # crosswalk must not overwrite the original paragraph (5), and the complete
@@ -2230,6 +7125,53 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
     assert occupied_row.row_status == USDryRunRowStatus.AGREE
     assert "/us/pl/117/81/dA/tV/stA/s502/2#p0" in occupied_row.op_id
     assert "/us/pl/117/81/dA/tV/stA/s502/2#p1" in occupied_row.op_id
+
+    # PL 117-263 §553 is the real-corpus witness for explicit singular sub-unit
+    # scope.  The edits must remain confined to their named sub-units: the
+    # surrounding subsection/paragraph structure survives even though the rows
+    # retain independent source/oracle residuals (curly-quote and apostrophe
+    # editorial differences are not replay authority).
+    for key, person in (("10:7448", "cadet"), ("10:8459", "midshipman"), ("10:9448", "cadet")):
+        scoped_row = {item.section_key: item for item in report.rows}[key]
+        assert f"with respect to a {person}" in scoped_row.materialized_text
+        assert "(a) Each" in scoped_row.materialized_text
+        assert "(b)(1)" in scoped_row.materialized_text
+        assert "(c)" in scoped_row.materialized_text
+        assert scoped_row.disposition == DISPOSITION_ORACLE_SUSPECT
+        assert _norm_editorial(scoped_row.materialized_text) == _norm_editorial(
+            scoped_row.oracle_text
+        )
+
+    # PL 117-263 §545(a)(3) is future/conditional at this edition cutoff, so
+    # the temporal refusal must retain the new subsection's typed target rather
+    # than collapsing back to the host section §1044f.  This is the replay-path
+    # witness for the insert-after sibling-target elaboration.
+    sibling_refusal = next(
+        refusal
+        for refusal in report.refusals
+        if refusal.op_id.endswith("/s545/a/3")
+    )
+    assert sibling_refusal.target_address == (
+        "title:10/section:1044f/subsection:c"
+    )
+
+    # PL 117-263 separately adds two incompatible whole-section bodies under
+    # the same enacted §398 catchline.  The dry-run must preserve both source
+    # candidates as typed refusals; selecting one or concatenating both would
+    # make the result depend on source sequence order.
+    section_398_refusals = [
+        refusal
+        for refusal in report.refusals
+        if refusal.rule_id
+        == US_DRY_RUN_REFUSED_CONFLICTING_WHOLE_SECTION_INSERTS_RULE_ID
+        and refusal.target_address == "title:10/section:398"
+    ]
+    assert {refusal.op_id for refusal in section_398_refusals} == {
+        "/us/pl/117/263/dA/tX/stF/s1052/a",
+        "/us/pl/117/263/dA/tXV/stD/s1551/a",
+    }
+    assert "10:398" not in report.claimed_sections
+    assert "10:398" not in {row.section_key for row in report.rows}
 
 
 @pytest.mark.skipif(
@@ -2358,6 +7300,106 @@ def _title11_plaw_insert_section_12() -> bytes:
     ).encode("utf-8")
 
 
+def _title10_before_with_section_4501() -> bytes:
+    return (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        '<title>T10 before</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        '<!-- expcite:TITLE 10!@!CHAPTER 220!@!Sec. 4501 -->'
+        '<!-- field-start:head --><h3 class="section-head">&sect;4501. Host</h3>'
+        '<!-- field-end:head --><!-- field-start:statute -->'
+        '<p class="statutory-body">(a) (1) Existing.</p>'
+        '<!-- field-end:statute --></div></body></html>'
+    ).encode("utf-8")
+
+
+def _title10_after_with_section_4502() -> bytes:
+    return (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        '<title>T10 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        '<!-- expcite:TITLE 10!@!CHAPTER 220!@!Sec. 4501 -->'
+        '<!-- field-start:head --><h3 class="section-head">&sect;4501. Host</h3>'
+        '<!-- field-end:head --><!-- field-start:statute -->'
+        '<p class="statutory-body">(a) (1) Existing.</p>'
+        '<!-- field-end:statute -->'
+        '<!-- expcite:TITLE 10!@!CHAPTER 220!@!Sec. 4502 -->'
+        '<!-- field-start:head --><h3 class="section-head">&sect;4502. New matter</h3>'
+        '<!-- field-end:head --><!-- field-start:statute -->'
+        '<p class="statutory-body">Text.</p>'
+        '<!-- field-end:statute --></div></body></html>'
+    ).encode("utf-8")
+
+
+def _title10_before_with_section_1110() -> bytes:
+    return (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        '<title>T10 before</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        '<!-- expcite:TITLE 10!@!CHAPTER 55!@!Sec. 1110 -->'
+        '<!-- field-start:head --><h3 class="section-head">&sect;1110. Anthrax vaccine procedures</h3>'
+        '<!-- field-end:head --><!-- field-start:statute -->'
+        '<p class="statutory-body">(b) Existing b. (c) Existing c.</p>'
+        '<!-- field-end:statute --></div></body></html>'
+    ).encode("utf-8")
+
+
+def _title10_after_with_section_1110() -> bytes:
+    return (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        '<title>T10 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        '<!-- expcite:TITLE 10!@!CHAPTER 55!@!Sec. 1110 -->'
+        '<!-- field-start:head --><h3 class="section-head">&sect;1110. Vaccine information and anthrax procedures</h3>'
+        '<!-- field-end:head --><!-- field-start:statute -->'
+        '<p class="statutory-body">(a) New vaccine system. (b) Existing b. (c) Existing c.</p>'
+        '<!-- field-end:statute --></div></body></html>'
+    ).encode("utf-8")
+
+
+def _title10_plaw_insert_after_section_heading() -> bytes:
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        '<congress>117</congress><docNumber>81</docNumber>'
+        '<approvedDate>2021-12-27</approvedDate></meta><main>'
+        '<section identifier="/us/pl/117/81/dA/tVII/stB/s716/a/2">'
+        '<num value="2">(2)</num><content>'
+        '<ref href="/us/usc/t10/s1110">Section 1110 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after the heading '
+        'the following new subsection:<quotedContent><subsection>'
+        '<num value="a">(a) </num><content>New vaccine system.</content>'
+        '</subsection></quotedContent>.</content></section></main></lawDoc>'
+    ).encode("utf-8")
+
+
+def _title10_after_with_section_4121() -> bytes:
+    return (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        '<title>T10 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        '<!-- expcite:TITLE 10!@!CHAPTER 303!@!Sec. 4121 -->'
+        '<!-- field-start:head --><h3 class="section-head">&sect;4121. Science and technology laboratories</h3>'
+        '<!-- field-end:head --><!-- field-start:statute -->'
+        '<p class="statutory-body">(a) The Secretary may designate a laboratory.</p>'
+        '<!-- field-end:statute --></div></body></html>'
+    ).encode("utf-8")
+
+
+def _title10_plaw_insert_after_container_heading() -> bytes:
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        '<congress>117</congress><docNumber>81</docNumber>'
+        '<approvedDate>2021-12-27</approvedDate></meta><main>'
+        '<section identifier="/us/pl/117/81/dA/tII/stB/s215/a">'
+        '<num value="a">(a)</num><content>'
+        '<ref href="/us/usc/t10/c303/schIII">Subchapter III of chapter 303 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after the heading for '
+        'subchapter III the following new section:<quotedContent><section>'
+        '<num value="4121">§ 4121. Science and technology laboratories</num>'
+        '<content>(a) The Secretary may designate a laboratory.</content>'
+        '</section></quotedContent>.</content></section></main></lawDoc>'
+    ).encode("utf-8")
+
+
 def _title11_after_with_new_section_12_and_title_strike() -> bytes:
     return (
         '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
@@ -2417,6 +7459,118 @@ def test_new_section_insert_after_section_materializes_in_agreement() -> None:
     assert ns["sections_materialized_in_agreement"] == 1
     assert ns["coverage_fraction"] == pytest.approx(1.0)
     assert ns["missing_source_sections"] == []
+
+
+def test_real_nested_anchor_new_section_materializes_in_agreement() -> None:
+    # Full production seam: the real PL 116-283 §1856(d) source lowers through
+    # the nested-anchor recovery, Phase 1a seeds the absent §4502, and the section
+    # INSERT materializer projects the payload catchline off the body surface.
+    report = build_us_dry_run(
+        before_htm=_title10_before_with_section_4501(),
+        after_htm=_title10_after_with_section_4502(),
+        plaw_blobs={
+            "PL 116-283": (FIXTURES / "PLAW-116publ283-s1856d.xml").read_bytes()
+        },
+        title=10,
+        before_year="2018",
+        after_year="2020",
+    )
+    assert "10:4502" in report.claimed_sections
+    rows = {row.section_key: row for row in report.rows}
+    row = rows["10:4502"]
+    assert row.row_status == "agree"
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.materialized_text == "Text."
+    assert all("section:4502" not in refusal.target_address for refusal in report.refusals)
+    assert report.north_star()["sections_materialized_in_agreement"] == 1
+
+
+def test_section_heading_insert_prefixes_typed_subsection_in_production_path() -> None:
+    # PL 117-81 §716(a)(2) / 10 U.S.C. §1110: the source places a new subsection
+    # after the section heading.  The heading is outside the section-text oracle,
+    # so the typed subsection must be the first body sibling, not an append to the
+    # old (b)/(c) body and not a phrase-level fallback.
+    report = build_us_dry_run(
+        before_htm=_title10_before_with_section_1110(),
+        after_htm=_title10_after_with_section_1110(),
+        plaw_blobs={
+            "PL 117-81": _title10_plaw_insert_after_section_heading()
+        },
+        title=10,
+        before_year="2020",
+        after_year="2022",
+    )
+    row = {item.section_key: item for item in report.rows}["10:1110"]
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.materialized_text == "(a) New vaccine system. (b) Existing b. (c) Existing c."
+    assert row.action == StructuralAction.INSERT.value
+    assert not any(
+        refusal.rule_id == US_DRY_RUN_REFUSED_INSERT_DESTINATION_OCCUPIED_RULE_ID
+        for refusal in report.refusals
+    )
+
+
+def test_container_heading_insert_seeds_payload_section_without_editorial_fallback() -> None:
+    # PL 117-81 §215(a): a statutory subchapter heading places a new section.  The
+    # typed container anchor is retained as evidence while the §4121 catchline owns
+    # the created section target, reusing the proven whole-section insert path.
+    report = build_us_dry_run(
+        before_htm=_title10_before_with_section_4501(),
+        after_htm=_title10_after_with_section_4121(),
+        plaw_blobs={
+            "PL 117-81": _title10_plaw_insert_after_container_heading()
+        },
+        title=10,
+        before_year="2020",
+        after_year="2022",
+    )
+    row = {item.section_key: item for item in report.rows}["10:4121"]
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.materialized_text == "(a) The Secretary may designate a laboratory."
+    assert report.claimed_sections == ("10:4121",)
+
+
+def test_heading_of_part_editorial_insert_stays_typed_residual() -> None:
+    # Editorial table/chapter placement is deliberately not the statutory
+    # section-heading family.  This nearby shape must not gain replay authority by
+    # substring similarity alone.
+    xml = (
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        '<congress>117</congress><docNumber>81</docNumber>'
+        '<approvedDate>2021-12-27</approvedDate></meta><main>'
+        '<section identifier="/us/pl/117/81/dA/tXVII/s1701/n/1/B">'
+        '<num value="B">(B)</num><content>'
+        '<ref href="/us/usc/t10/pt4">Part IV of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after the heading of '
+        'part IV the following: <quotedContent>Chapter 1—General Provisions</quotedContent>.'
+        '</content></section></main></lawDoc>'
+    ).encode("utf-8")
+    lowered = lower_plaw_amendatory(
+        xml, statute_id="PL 117-81", enacted="2021-12-27", proof_title="10"
+    )
+    instruction = lowered.instructions[0]
+    assert instruction.operation is None
+    assert instruction.witness_rule_id != RULE_INSERT_AFTER_SECTION_HEADING
+    assert instruction.witness_rule_id != RULE_INSERT_AFTER_CONTAINER_HEADING
+    assert instruction.finding is not None
+    assert instruction.finding.rule_id != INSERT_AFTER_HEADING_MISSING_PROOF_FINDING_RULE_ID
+
+    # A recognized statutory heading form with an unstructured payload takes the
+    # named proof-residual lane and remains strict-rejectable.
+    malformed = (
+        _title10_plaw_insert_after_section_heading()
+        .replace(b"(a) ", b"New vaccine system. ")
+    )
+    malformed_report = lower_plaw_amendatory(
+        malformed, statute_id="PL 117-81", enacted="2021-12-27", proof_title="10"
+    )
+    malformed_instruction = malformed_report.instructions[0]
+    assert malformed_instruction.operation is None
+    assert malformed_instruction.finding is not None
+    assert malformed_instruction.finding.rule_id == INSERT_AFTER_HEADING_MISSING_PROOF_FINDING_RULE_ID
 
 
 def test_table_anchored_section_insert_projects_off_payload_catchline() -> None:
@@ -2526,6 +7680,193 @@ def test_title_each_place_strike_reaches_same_window_inserted_section(
     assert "section 252 for reissued patents" in row.materialized_text
     assert "of this title" not in row.materialized_text
     assert "title-strike-of-this-title@s12" in row.op_id
+    assert not any(
+        refusal.rule_id == US_DRY_RUN_REFUSED_EACH_PLACE_NO_APPLICABLE_SECTION_RULE_ID
+        for refusal in report.refusals
+    )
+
+
+def test_container_each_place_with_no_matching_before_section_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An owned empty fan-out stays visible instead of silently vanishing.
+
+    The operation is deliberately well-formed (bare-title scope, typed
+    all-occurrence predicate, and an explicit ``each place`` source witness),
+    but its quoted anchor is absent from every before-edition section.  The
+    full dry-run path must retain a typed refusal; treating the empty ``sections``
+    tuple as a successful no-op would violate replay conservation (§1.8).
+    """
+    operation = LegalOperation(
+        op_id="PL 116-903/no-matching-anchor",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "11"),)),
+        source=OperationSource(
+            statute_id="PL 116-903",
+            enacted="2024-01-01",
+            raw_text=(
+                'Title 11, United States Code, is amended by striking '
+                '"term absent everywhere" each place that term appears.'
+            ),
+        ),
+        applicability=(
+            ScopePredicate(
+                dimension=US_EACH_PLACE_STRIKE_EXCEPTION_DIMENSION,
+                includes=frozenset(),
+            ),
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.DELETE,
+            selector=TextSelector(match_text="term absent everywhere", occurrence=-1),
+        ),
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        findings = ()
+        title_targets = ("title 11",)
+
+        @staticmethod
+        def operations() -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *_args, **_kwargs: _Report(),
+    )
+
+    before = _title11_before_with_section_10()
+    report = build_us_dry_run(
+        before_htm=before,
+        after_htm=before,
+        plaw_blobs={"PL 116-903": b"<lawDoc/>"},
+        title=11,
+        before_year="2023",
+        after_year="2024",
+    )
+
+    refusals = [
+        refusal
+        for refusal in report.refusals
+        if refusal.rule_id == US_DRY_RUN_REFUSED_EACH_PLACE_NO_APPLICABLE_SECTION_RULE_ID
+    ]
+    assert len(refusals) == 1
+    refusal = refusals[0]
+    assert refusal.op_id == operation.op_id
+    assert refusal.target_address == "title:11"
+    assert refusal.detail == {
+        "match_text": "term absent everywhere",
+        "considered_sections": ["10"],
+        "exempted_sections": [],
+        "resolution": "no_applicable_container_section",
+    }
+    assert report.rows == ()
+    assert report.claimed_sections == ()
+    assert report.to_jsonable()["summary"]["sections_refused"] == 1
+
+
+def test_build_us_dry_run_preserves_ordinary_lowering_findings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ordinary lowerer findings survive the dry-run report and account waist."""
+    from lawvm.us_federal.amendatory import (
+        USAmendatoryFinding,
+        USAmendatoryReport,
+        USAmendmentInstruction,
+        USInstructionStatus,
+    )
+
+    finding = USAmendatoryFinding(
+        rule_id="us_amendatory_unlowered",
+        message="synthetic unsupported source form",
+        statute_id="PL 99-905",
+        instruction_id="i1",
+        target_phrase="Section 10 of title 99, United States Code",
+        raw_text="Section 10 is amended by an unsupported source form.",
+    )
+    instruction = USAmendmentInstruction(
+        instruction_id="i1",
+        instruction_status=USInstructionStatus.UNSUPPORTED,
+        witness_rule_id=finding.rule_id,
+        target_phrase=finding.target_phrase,
+        target_address=LegalAddress(path=(("title", "99"), ("section", "10"))),
+        finding=finding,
+        raw_text=finding.raw_text,
+    )
+    lowered = USAmendatoryReport(
+        statute_id="PL 99-905",
+        enacted="2024-01-01",
+        title_targets=("title 99",),
+        instructions=(instruction,),
+        findings=(finding,),
+    )
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *_args, **_kwargs: lowered,
+    )
+
+    report = build_us_dry_run(
+        before_htm=BEFORE_HTM,
+        after_htm=BEFORE_HTM,
+        plaw_blobs={"PL 99-905": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+
+    assert report.lowering_findings == (finding,)
+    assert report.summary()["lowering_finding_count"] == 1
+    assert report.summary()["lowering_finding_rule_counts"] == {
+        "us_amendatory_unlowered": 1
+    }
+    payload = report.to_jsonable()
+    assert payload["lowering_findings"] == [finding.to_jsonable()]
+    compact = report.to_jsonable(summary_only=True)
+    assert compact["summary"]["lowering_finding_count"] == 1
+
+    account = build_us_dry_run_conserved_account(report)
+    assert account.lowering_findings == (finding,)
+    assert account.lowering_finding_count == 1
+
+
+def test_conserved_account_preserves_non_section_findings() -> None:
+    """The accounting waist retains temporal and ordering findings too."""
+    from lawvm.replay_adjudication import CompileAdjudication
+    from lawvm.us_federal.sunset import US_SUNSET_AMBIGUOUS_RULE_ID, SunsetFinding
+
+    same_moment = CompileAdjudication(
+        kind=US_SAME_MOMENT_CONFLICT_KIND,
+        message="same-moment payload conflict",
+        source_statute="",
+        blocking=True,
+        phase="apply",
+        detail={
+            "rule_id": US_SAME_MOMENT_CONFLICT_KIND,
+            "detail": {
+                "effective_date": "2024-01-01",
+                "affected_target": "title:99/section:10",
+            },
+        },
+    )
+    sunset = SunsetFinding(
+        title=99,
+        section="40",
+        rule_id=US_SUNSET_AMBIGUOUS_RULE_ID,
+        reason="temporal note does not prove reversion",
+        note_text="A temporary provision may cease to have effect.",
+    )
+    report = replace(
+        _build(),
+        sunset_findings=(sunset,),
+        same_moment_findings=(same_moment,),
+    )
+
+    account = build_us_dry_run_conserved_account(report)
+    assert account.sunset_findings == (sunset,)
+    assert account.sunset_finding_count == 1
+    assert account.same_moment_findings == (same_moment,)
+    assert account.same_moment_finding_count == 1
 
 
 def test_oracle_retained_same_window_title_strike_is_oracle_suspect(
@@ -2780,6 +8121,40 @@ def _nonpositive_title15_plaw() -> bytes:
     ).encode("utf-8")
 
 
+def _nonpositive_title15_flattened_named_act_plaw() -> bytes:
+    """A converter-flattened named-act target with no USC ref/href."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<uslm xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        "<congress>117</congress><docNumber>6</docNumber>"
+        "<approvedDate>2022-01-01</approvedDate></meta><main>"
+        '<section><num value="1">SEC. 1. </num><content>'
+        "Section 5 of the Securities Act of 1933 is amended by "
+        '<amendingAction type="delete">striking</amendingAction> '
+        "“<quotedText>15-day</quotedText>” and "
+        '<amendingAction type="insert">inserting</amendingAction> '
+        "“<quotedText>19-day</quotedText>”.</content></section>"
+        "</main></uslm>"
+    ).encode("utf-8")
+
+
+def _classification_title15_bare_section_plaw() -> bytes:
+    """A bare PL-section target whose USC address comes only from OLRC mapping."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<uslm xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        "<congress>117</congress><docNumber>7</docNumber>"
+        "<approvedDate>2022-01-01</approvedDate></meta><main>"
+        '<section identifier="/us/pl/117/7/s1"><num value="1">SEC. 1. </num>'
+        "<content>Section 7 is amended by "
+        '<amendingAction type="delete">striking</amendingAction> '
+        "“<quotedText>15-day</quotedText>” and "
+        '<amendingAction type="insert">inserting</amendingAction> '
+        "“<quotedText>19-day</quotedText>”.</content></section>"
+        "</main></uslm>"
+    ).encode("utf-8")
+
+
 def test_nonpositive_title15_act_section_amendment_materializes_in_agreement() -> None:
     report = build_us_dry_run(
         before_htm=_nonpositive_title15_before(),
@@ -2804,6 +8179,114 @@ def test_nonpositive_title15_act_section_amendment_materializes_in_agreement() -
     # and no §636 over-claim in the boundary).
     assert "15:636" not in rows
     assert "15:636" not in report.claimed_sections
+    assert report.effect_execution_authorization is False
+
+
+def test_nonpositive_flattened_named_act_materializes_in_agreement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ref-less named-act lane survives lowering and section materialization.
+
+    The registry/Table III rows are grounded test witnesses; the dry-run still
+    reports ``effect_execution_authorization=False`` and never promotes this
+    agreement into replay authority.
+    """
+    from lawvm.us_federal.act_name_registry import PopularNameRegistry
+    from lawvm.us_federal.import_table3 import Table3Record
+    from lawvm.us_federal.table3 import Table3Resolver
+
+    registry = PopularNameRegistry(
+        [
+            {
+                "name": "Securities Act of 1933",
+                "acts": [
+                    {
+                        "raw_name": "Securities Act of 1933",
+                        "act_key": "38",
+                        "usc_title": "15",
+                        "usc_node": "/us/usc/t15/s77e",
+                        "origin_ref": "/us/act/1933-05-27/ch38",
+                    }
+                ],
+            }
+        ]
+    )
+    table3 = Table3Resolver(
+        [
+            Table3Record(
+                act_num="38",
+                act_congress="73",
+                act_section="5",
+                usc_title="15",
+                usc_section="77e",
+                status="",
+                public_law="22",
+                usckey="k77e",
+            )
+        ]
+    )
+    monkeypatch.setattr(
+        "lawvm.us_federal.act_name_registry.load_default_act_name_registry",
+        lambda: registry,
+    )
+    monkeypatch.setattr(
+        "lawvm.us_federal.table3.load_default_table3_resolver",
+        lambda: table3,
+    )
+
+    report = build_us_dry_run(
+        before_htm=_nonpositive_title15_before(),
+        after_htm=_nonpositive_title15_after(),
+        plaw_blobs={"PL 117-6": _nonpositive_title15_flattened_named_act_plaw()},
+        title=15,
+        before_year="2020",
+        after_year="2022",
+    )
+
+    rows = {row.section_key: row for row in report.rows}
+    assert report.oracle_changed_sections == ("15:77e",)
+    assert report.claimed_sections == ("15:77e",)
+    assert rows["15:77e"].row_status == "agree"
+    assert rows["15:77e"].rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert "19-day" in rows["15:77e"].materialized_text
+    assert "15-day" not in rows["15:77e"].materialized_text
+    assert report.effect_execution_authorization is False
+
+
+def test_classification_table_bare_target_materializes_in_agreement() -> None:
+    """The classification-only target survives the complete dry-run seam."""
+    from lawvm.us_federal.classification_tables import (
+        ClassificationEntry,
+        ClassificationIndex,
+    )
+
+    classification = ClassificationIndex(
+        [
+            ClassificationEntry(
+                pl_congress=117,
+                pl_number=7,
+                pl_section="1",
+                usc_title=15,
+                usc_section="77e",
+            )
+        ]
+    )
+    report = build_us_dry_run(
+        before_htm=_nonpositive_title15_before(),
+        after_htm=_nonpositive_title15_after(),
+        plaw_blobs={"PL 117-7": _classification_title15_bare_section_plaw()},
+        title=15,
+        before_year="2020",
+        after_year="2022",
+        classification_index=classification,
+    )
+    rows = {row.section_key: row for row in report.rows}
+    assert report.oracle_changed_sections == ("15:77e",)
+    assert report.claimed_sections == ("15:77e",)
+    assert rows["15:77e"].row_status == "agree"
+    assert rows["15:77e"].rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert "19-day" in rows["15:77e"].materialized_text
+    assert "15-day" not in rows["15:77e"].materialized_text
     assert report.effect_execution_authorization is False
 
 
@@ -2899,6 +8382,38 @@ def test_absent_anchor_on_a_later_composed_op_is_refused_not_a_section_tanking_r
     assert US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID in refusal_rules
 
 
+def test_absent_anchor_from_before_with_sibling_mismatch_is_a_source_gap() -> None:
+    # A source operation names an anchor that is absent from the initial before
+    # edition, while a sibling operation still lands on the same section.  The
+    # refusal is a lowering/source-footing witness, not a reason to charge the
+    # surviving composition as a replay bug.  The nearby test above proves the
+    # distinction: an anchor consumed by an earlier sibling was present in the
+    # before edition and remains a lawvm_wrong order/resolution residual.
+    pl3 = _plaw_bytes_strike_insert(
+        congress=99, number=3, title=99, section="10", struck="15-year", inserted="17-year"
+    )
+    absent = _plaw_bytes_strike_insert(
+        congress=99,
+        number=4,
+        title=99,
+        section="10",
+        struck="anchor absent from before",
+        inserted="99-year",
+    )
+    report = _build({"PL 99-3": pl3, "PL 99-4": absent})
+    row = {item.section_key: item for item in report.rows}["99:10"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_TARGET_NODE_ABSENT_RULE_ID
+    assert row.disposition == DISPOSITION_MISSING_SOURCE
+    assert row.materialized_text != ""
+    assert "17-year" in row.materialized_text
+    assert any(
+        item.rule_id == US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID
+        and "anchor absent from before" in item.message
+        for item in report.refusals
+    )
+
+
 # ---------------------------------------------------------------------------
 # Sub-section structural REPLACE/INSERT is refused (not wrong-materialized)
 # ---------------------------------------------------------------------------
@@ -2984,6 +8499,52 @@ def test_subsection_replace_op_materializes_at_the_target_node() -> None:
     assert "first subsection mentions a 15-year" in materialized
 
 
+def test_subsection_replace_preserves_run_in_parent_marker_projection() -> None:
+    # Annual-edition run-in text can expose paragraph (1) as ``(b)(1)`` on the
+    # same source span. A child payload repeats ``(1)`` but must not erase the
+    # source-owned subsection marker when projected back to section text.
+    section = synthetic_usc_section(
+        title=11,
+        section="78",
+        text="(a) first. (b)(1) old paragraph. (2) other.",
+    )
+    op = LegalOperation(
+        op_id="synthetic-run-in-parent-marker",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("title", "11"),
+                ("section", "78"),
+                ("subsection", "b"),
+                ("paragraph", "1"),
+            )
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="1",
+            text="(1)(A) rewritten paragraph.",
+        ),
+    )
+    projections = []
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        structural_projections=projections,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "(b)(1)(A) rewritten paragraph." in materialized
+    assert "(b)(1) old paragraph." not in materialized
+    assert len(projections) == 1
+    assert projections[0].rule_id == US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID
+    assert projections[0].preserved_prefix == "(b)"
+    assert projections[0].payload_marker == "(1)"
+
+
 def test_structural_subsection_replace_consumes_target_descendant_subtree() -> None:
     # A whole-unit amend-to-read owns the named subsection and every descendant.
     # Leaving the old paragraph children behind would create a hybrid that no
@@ -3026,6 +8587,168 @@ def test_structural_subsection_replace_consumes_target_descendant_subtree() -> N
     # overrides from the before edition.
     assert (("subsection", "b"), ("paragraph", "1")) not in node_overrides
     assert (("subsection", "b"), ("paragraph", "2")) not in node_overrides
+
+
+def test_renumbered_child_is_consumed_by_later_ancestor_replace() -> None:
+    """A parent replacement must own a child renamed earlier in the same wave."""
+    section = synthetic_usc_section(
+        title=11,
+        section="79",
+        text="(a) Existing heading. (7) Existing paragraph. (8) Legacy tail. (b) Untouched.",
+    )
+    operations = (
+        LegalOperation(
+            op_id="synthetic-renumber-child",
+            sequence=1,
+            action=StructuralAction.RENUMBER,
+            target=LegalAddress(
+                path=(
+                    ("title", "11"),
+                    ("section", "79"),
+                    ("subsection", "a"),
+                    ("paragraph", "8"),
+                )
+            ),
+            destination=LegalAddress(
+                path=(
+                    ("title", "11"),
+                    ("section", "79"),
+                    ("subsection", "a"),
+                    ("paragraph", "10"),
+                )
+            ),
+        ),
+        LegalOperation(
+            op_id="synthetic-replace-parent-after-renumber",
+            sequence=2,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(("title", "11"), ("section", "79"), ("subsection", "a"))
+            ),
+            payload=IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="a",
+                text="(a) Rewritten parent.",
+            ),
+        ),
+    )
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+    running = section.statutory_text
+    pending_rekeys = []
+    observations = []
+    for index, operation in enumerate(operations):
+        outcome = _materialize_one(
+            operation,
+            running,
+            before_section=section,
+            node_overrides=node_overrides,
+            pending_rekeys=pending_rekeys,
+            migration_observations=observations,
+            rekey_destination=_renumber_destination_used_later(
+                operation,
+                operations[index + 1 :],
+                section,
+                operations[:index],
+            ),
+        )
+        assert not isinstance(outcome, USDryRunRefusal), outcome
+        materialized, signal_rule_id, disposition = outcome
+        assert signal_rule_id == ""
+        assert disposition == ""
+        running = materialized
+
+    assert running == "(a) Rewritten parent. (b) Untouched."
+    assert "Legacy tail" not in running
+
+
+def test_subsection_replace_indexes_typed_payload_children_not_prose_markers() -> None:
+    # The replacement payload carries real paragraph children.  Paragraph (2)'s
+    # prose cites paragraph (1); a flattened marker scan would overwrite the
+    # paragraph-(1) index with that cross-reference.  The typed payload tree must
+    # leave both child spans addressable for a follow-on patch.
+    section = _section77_before()
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+    target = LegalAddress(
+        path=(("title", "11"), ("section", "77"), ("subsection", "b"))
+    )
+    payload = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="b",
+        text=(
+            "(b) rewritten—(1) first child remains; (2) second child references "
+            "paragraph (1)."
+        ),
+        children=(
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="1",
+                text="(1) first child remains;",
+            ),
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="2",
+                text="(2) second child references paragraph (1).",
+            ),
+        ),
+    )
+    replace = LegalOperation(
+        op_id="typed-payload-subsection-replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=payload,
+    )
+    first = _materialize_one(
+        replace,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(first, USDryRunRefusal), first
+    running, signal_rule_id, disposition = first
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert node_overrides[("subsection", "b"), ("paragraph", "1")] == "(1) first child remains;"
+    assert node_overrides[("subsection", "b"), ("paragraph", "2")].startswith(
+        "(2) second child references"
+    )
+
+    patch = LegalOperation(
+        op_id="typed-payload-paragraph-patch",
+        sequence=2,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("title", "11"),
+                ("section", "77"),
+                ("subsection", "b"),
+                ("paragraph", "1"),
+            )
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="first child remains;"),
+            replacement="first child changed;",
+        ),
+    )
+    second = _materialize_one(
+        patch,
+        running,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(second, USDryRunRefusal), second
+    patched, patch_rule_id, patch_disposition = second
+    assert patch_rule_id == ""
+    assert patch_disposition == ""
+    assert "(1) first child changed;" in patched
+    assert "(2) second child references paragraph (1)." in patched
 
 
 def test_subsection_op_without_locatable_node_is_typed_residual_not_wrong_materialization() -> None:
@@ -3256,6 +8979,96 @@ def test_article_variant_text_anchor_recovery_refuses_ambiguous_variant() -> Non
     assert recoveries == []
 
 
+def test_apostrophe_variant_text_anchor_recovery_edits_unique_target_node() -> None:
+    # Real USLM/USC witness shape: the Public Law operand uses a curly
+    # apostrophe (``officer’s``), while the annual USC source node uses ASCII
+    # ``officer's``.  Only the already-resolved subsection is eligible for this
+    # representation recovery, and the observation remains typed.
+    before = (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        "<title>T10</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>"
+        "<!-- expcite:TITLE 10!@!CHAPTER 1!@!Sec. 7448 -->"
+        '<!-- field-start:head --><h3 class="section-head">&sect;7448. Academy</h3>'
+        "<!-- field-end:head --><!-- field-start:statute -->"
+        '<p class="statutory-body">(b) In this section, the officer\'s term is fixed.</p>'
+        '<p class="statutory-body-1em">(1) The term applies to the Academy.</p>'
+        "<!-- field-end:statute --></div></body></html>"
+    ).encode("utf-8")
+    doc = parse_usc_title_document(before, title=10, year="2020")
+    section = doc.section_by_number("7448")
+    assert section is not None
+    op = LegalOperation(
+        op_id="apostrophe-variant-anchor",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(("title", "10"), ("section", "7448"), ("subsection", "b"))
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="officer’s"),
+            replacement="cadet’s",
+        ),
+    )
+    recoveries: list[USDryRunTextAnchorRecovery] = []
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        text_anchor_recoveries=recoveries,
+    )
+    assert not isinstance(outcome, USDryRunRefusal)
+    materialized, signal_rule_id, _disp = outcome
+    assert signal_rule_id == ""
+    assert "the cadet’s term" in materialized
+    assert len(recoveries) == 1
+    recovery = recoveries[0]
+    assert recovery.recovered_match_text == "officer's"
+    assert recovery.reason_code == "apostrophe_variant_unique"
+    assert recovery.to_jsonable()["rule_id"] == (
+        US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID
+    )
+
+
+def test_apostrophe_variant_text_anchor_recovery_refuses_ambiguous_variant() -> None:
+    before = (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        "<title>T10</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>"
+        "<!-- expcite:TITLE 10!@!CHAPTER 1!@!Sec. 7448 -->"
+        '<!-- field-start:head --><h3 class="section-head">&sect;7448. Academy</h3>'
+        "<!-- field-end:head --><!-- field-start:statute -->"
+        '<p class="statutory-body">(b) The officer\'s term and officer\'s rank are fixed.</p>'
+        '<p class="statutory-body-1em">(1) The term applies to the Academy.</p>'
+        "<!-- field-end:statute --></div></body></html>"
+    ).encode("utf-8")
+    doc = parse_usc_title_document(before, title=10, year="2020")
+    section = doc.section_by_number("7448")
+    assert section is not None
+    op = LegalOperation(
+        op_id="apostrophe-variant-ambiguous",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(("title", "10"), ("section", "7448"), ("subsection", "b"))
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="officer’s"),
+            replacement="cadet’s",
+        ),
+    )
+    recoveries: list[USDryRunTextAnchorRecovery] = []
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        text_anchor_recoveries=recoveries,
+    )
+    assert isinstance(outcome, USDryRunRefusal)
+    assert outcome.rule_id == US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID
+    assert recoveries == []
+
+
 def test_node_scoped_each_place_patch_with_repeated_anchor_replaces_every_node_occurrence() -> None:
     # An each-place patch (occurrence == -1) is unambiguous by construction: it
     # replaces EVERY occurrence of the anchor inside the located node, and only that
@@ -3283,6 +9096,51 @@ def test_node_scoped_each_place_patch_with_repeated_anchor_replaces_every_node_o
     # (a)'s "The number of seats" is untouched; (b)(1)'s two anchors both relabelled.
     assert "The number of seats is fixed." in materialized
     assert "the count of members shall not exceed the count set by rule;" in materialized
+
+
+def test_subsection_each_place_patch_reaches_parent_and_child_nodes() -> None:
+    """An each-place amendment owns the complete named subsection subtree."""
+    section = synthetic_usc_section(
+        title=10,
+        section="1044e",
+        text=(
+            "(a) An outside token remains. "
+            "(b) The parent token appears once. "
+            "(1) The child token appears twice: token."
+        ),
+    )
+    nodes, _findings = split_statutory_subsections(section)
+    node_overrides = {_subsection_segments(node.address): node.text for node in nodes}
+    op = LegalOperation(
+        op_id="subsection-each-place-parent-and-child",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("title", "10"),
+                ("section", "1044e"),
+                ("subsection", "b"),
+            )
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="token", occurrence=-1),
+            replacement="term",
+        ),
+    )
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "(a) An outside token remains." in materialized
+    assert "(b) The parent term appears once." in materialized
+    assert "(1) The child term appears twice: term." in materialized
 
 
 def test_unlocated_subsection_last_occurrence_patch_does_not_fallback_to_section_final_period() -> None:
@@ -3437,6 +9295,61 @@ def test_through_tail_patch_can_span_target_heading_into_descendant() -> None:
     assert "(2) Written notice shall be retained." in materialized
 
 
+def test_open_tail_patch_removes_typed_descendants_but_preserves_next_sibling() -> None:
+    """An open-ended tail owns the target subtree, not the enclosing section.
+
+    This is the synthetic witness for the PL 118-31 §1411(e)(2)(B)(ii) shape:
+    paragraph (2)'s child list is part of ``all that follows``, while paragraph
+    (3) is a later sibling and must survive.
+    """
+    section = synthetic_usc_section(
+        title=50,
+        section="98g",
+        text=(
+            "(a) Materials.— (1) Keep this paragraph. "
+            "(2) Replace from here— (A) old branch. (B) old branch. "
+            "(3) Later paragraph survives."
+        ),
+    )
+    nodes, findings = split_statutory_subsections(section)
+    assert findings == []
+    node_overrides = {_subsection_segments(n.address): n.text for n in nodes}
+    op = LegalOperation(
+        op_id="open-tail-subtree",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("title", "50"),
+                ("section", "98g"),
+                ("subsection", "a"),
+                ("paragraph", "2"),
+            )
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Replace from here—"),
+            replacement="New paragraph body.",
+        ),
+        provenance_tags=("us_amendatory", RULE_STRIKE_INSERT_TAIL),
+    )
+
+    outcome = _materialize_one(
+        op,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "New paragraph body." in materialized
+    assert "old branch" not in materialized
+    assert "(3) Later paragraph survives." in materialized
+
+
 def test_insert_after_subsection_splices_after_unlabeled_tail_descendant() -> None:
     # PL 117-58 §11513 / 23:313 witness: subsection (f)'s final legal text is an
     # unlabeled tail paragraph after paragraphs (1) and (2). "Inserting after
@@ -3490,6 +9403,220 @@ def test_insert_after_subsection_splices_after_unlabeled_tail_descendant() -> No
     ) in materialized
 
 
+def test_lowered_insert_after_paragraph_splices_before_unlabeled_tail() -> None:
+    # A source ``statutory-body-block`` flush node is a typed continuation after
+    # paragraph (2), not part of paragraph (2)'s structural span.  The lowerer's
+    # explicit INSERT_NODE_AFTER witness therefore places a new paragraph (3)
+    # before that tail.  Direct callers without the witness keep the historical
+    # full-subtree behavior pinned by the neighboring regression.
+    paragraphs = (
+        UscStatutoryParagraph(0, "statutory-body", "(b) Defined—"),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(1) First item;"),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(2) Second item—"),
+        UscStatutoryParagraph(2, "statutory-body-2em", "(A) First branch;"),
+        UscStatutoryParagraph(2, "statutory-body-2em", "(B) Second branch;"),
+        UscStatutoryParagraph(1, "statutory-body-block", "or attempts to do so."),
+        UscStatutoryParagraph(0, "statutory-body", "(c) Next."),
+    )
+    section = UscSection(
+        title=18,
+        section="2242-synthetic-tail",
+        heading="",
+        address=LegalAddress(
+            path=(("title", "18"), ("section", "2242-synthetic-tail"))
+        ),
+        statutory_text=" ".join(p.text for p in paragraphs),
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=paragraphs,
+    )
+    anchor = LegalAddress(
+        path=(
+            ("title", "18"),
+            ("section", "2242-synthetic-tail"),
+            ("subsection", "b"),
+            ("paragraph", "2"),
+        )
+    )
+    operation = LegalOperation(
+        op_id="insert-before-flush-tail",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(
+                ("title", "18"),
+                ("section", "2242-synthetic-tail"),
+                ("paragraph", "3"),
+            )
+        ),
+        anchor=anchor,
+        payload=IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="3",
+            text="(3) Inserted item;",
+        ),
+        witness_rule_id=RULE_INSERT_NODE_AFTER,
+    )
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+    observations: list[USDryRunInsertAfterUnlabeledTailObservation] = []
+    outcome = _materialize_one(
+        operation,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+        insert_after_tail_observations=observations,
+    )
+
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert (
+        "(2) Second item— (A) First branch; (B) Second branch; "
+        "(3) Inserted item; or attempts to do so."
+        in materialized
+    )
+    assert (
+        "(2) Second item— (A) First branch; (B) Second branch; "
+        "or attempts to do so. (3) Inserted item;"
+        not in materialized
+    )
+    assert len(observations) == 1
+    observation = observations[0]
+    assert (
+        observation.rule_id
+        == US_DRY_RUN_INSERT_AFTER_NODE_BEFORE_UNLABELED_TAIL_RULE_ID
+    )
+    assert observation.preserved_tail == "or attempts to do so."
+
+
+def test_build_reports_insert_after_tail_observation_on_synthetic_window() -> None:
+    # Full Acquire→Parse→Lower→Replay→Compare witness for the same source shape.
+    # The synthetic Public Law supplies the typed INSERT_NODE_AFTER operation; the
+    # annual-edition HTML supplies a real ``statutory-body-block`` flush node.
+    def _htm(*, include_insert: bool) -> bytes:
+        inserted = (
+            '<p class="statutory-body-1em">(3) Inserted item.</p>'
+            if include_insert
+            else ""
+        )
+        return (
+            '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Title 18 '
+            'tail witness</title><!-- AUTHORITIES-USC-TITLE-ENUM:18 --></head><body><div>'
+            '<!-- expcite:TITLE 18!@!CHAPTER 1!@!Sec. 2242 -->'
+            '<h3 class="section-head">&sect;2242. Tail witness</h3>'
+            '<!-- field-start:statute -->'
+            '<p class="statutory-body-1em">(1) First item.</p>'
+            '<p class="statutory-body-1em">(2) Second item—</p>'
+            '<p class="statutory-body-2em">(A) First branch;</p>'
+            '<p class="statutory-body-2em">(B) Second branch;</p>'
+            + inserted
+            + '<p class="statutory-body-block">or attempts to do so.</p>'
+            '<!-- field-end:statute -->'
+            '<!-- field-start:sourcecredit --><p class="source-credit">'
+            '(Synthetic source.)</p><!-- field-end:sourcecredit -->'
+            '</div></body></html>'
+        ).encode("utf-8")
+
+    plaw = (
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        '<congress>117</congress><docNumber>900</docNumber>'
+        '<approvedDate>2021-01-01</approvedDate></meta><main>'
+        '<section identifier="/us/pl/117/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t18/s2242">Section 2242 of title 18, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="insert">inserting</amendingAction> after paragraph '
+        '(2) the following new paragraph:<quotedContent><paragraph><num value="3">'
+        '“(3) </num><content>Inserted item.</content></paragraph></quotedContent>.'
+        '</content></section></main></lawDoc>'
+    ).encode("utf-8")
+    before = _htm(include_insert=False)
+    after = _htm(include_insert=True)
+    report = build_us_dry_run(
+        before_htm=before,
+        after_htm=after,
+        plaw_blobs={"PL 117-900": plaw},
+        title=18,
+        before_year="2020",
+        after_year="2021",
+    )
+    row = {item.section_key: item for item in report.rows}["18:2242"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    branch_end = row.materialized_text.index("(B) Second branch;")
+    inserted_at = row.materialized_text.index("(3) Inserted item.")
+    tail_at = row.materialized_text.index("or attempts to do so.")
+    assert branch_end < inserted_at < tail_at
+    assert "(B) Second branch; or attempts" not in row.materialized_text
+    assert len(report.insert_after_tail_observations) == 1
+    assert (
+        report.insert_after_tail_observations[0].rule_id
+        == US_DRY_RUN_INSERT_AFTER_NODE_BEFORE_UNLABELED_TAIL_RULE_ID
+    )
+    assert report.summary()["insert_after_tail_observation_count"] == 1
+    assert len(report.to_jsonable()["insert_after_tail_observations"]) == 1
+
+
+def test_build_lowers_adding_after_subsection_as_source_ordered_insert() -> None:
+    # Full synthetic Acquire→Parse→Lower→Replay→Compare witness for the USLM
+    # ``adding after subsection`` spelling.  The after edition places the typed
+    # payload between the cited predecessor and its next sibling; a generic
+    # add-at-end lowering would leave it after that sibling.
+    def _htm(*, include_insert: bool) -> bytes:
+        inserted = (
+            '<p class="statutory-body-1em">(c) Added subsection.</p>'
+            if include_insert
+            else ""
+        )
+        return (
+            '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Title 18 '
+            'subsection placement witness</title><!-- AUTHORITIES-USC-TITLE-ENUM:18 -->'
+            '</head><body><div>'
+            '<!-- expcite:TITLE 18!@!CHAPTER 113!@!Sec. 2243 -->'
+            '<h3 class="section-head">&sect;2243. Placement witness</h3>'
+            '<!-- field-start:statute -->'
+            '<p class="statutory-body-1em">(a) Existing first subsection.</p>'
+            '<p class="statutory-body-1em">(b) Existing predecessor.</p>'
+            + inserted
+            + '<p class="statutory-body-1em">(d) Existing next sibling.</p>'
+            '<!-- field-end:statute -->'
+            '<!-- field-start:sourcecredit --><p class="source-credit">'
+            '(Synthetic source.)</p><!-- field-end:sourcecredit -->'
+            '</div></body></html>'
+        ).encode("utf-8")
+
+    plaw = (
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        '<congress>117</congress><docNumber>901</docNumber>'
+        '<approvedDate>2021-01-01</approvedDate></meta><main>'
+        '<section identifier="/us/pl/117/901/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t18/s2243">Section 2243 of title 18, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="add">adding</amendingAction> after subsection (b) '
+        'the following new subsection:<quotedContent><subsection><num value="c">'
+        '(c) </num><content>Added subsection.</content></subsection>'
+        '</quotedContent>.</content>'
+        '</section></main></lawDoc>'
+    ).encode("utf-8")
+    report = build_us_dry_run(
+        before_htm=_htm(include_insert=False),
+        after_htm=_htm(include_insert=True),
+        plaw_blobs={"PL 117-901": plaw},
+        title=18,
+        before_year="2020",
+        after_year="2021",
+    )
+    row = {item.section_key: item for item in report.rows}["18:2243"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.disposition == ""
+    assert row.materialized_text.index("(b) Existing predecessor.") < row.materialized_text.index(
+        "(c) Added subsection."
+    ) < row.materialized_text.index("(d) Existing next sibling.")
+
+
 def test_section_level_insert_with_plain_text_payload_still_materializes() -> None:
     # An INSERT whose target IS the section (add-at-end of the section body) remains
     # representable: the payload is appended. Only sub-section targets are refused.
@@ -3528,6 +9655,8 @@ def test_strike_subsection_repeal_removes_the_node_and_recomposes() -> None:
     assert signal_rule_id == ""
     assert "first subsection mentions a 15-year" in materialized
     assert "second subsection has paragraphs" not in materialized
+    assert "the first paragraph mentions a 15-year" not in materialized
+    assert "the second paragraph stands alone" not in materialized
 
 
 def test_strike_subsection_of_an_absent_node_is_refused_not_a_wrong_deletion() -> None:
@@ -3665,6 +9794,167 @@ def test_insert_node_after_a_paragraph_splices_payload_after_the_anchor_node() -
     spliced = materialized.index("(1A) a spliced paragraph;")
     two = materialized.index("second paragraph stands alone.")
     assert one < spliced < two
+
+
+def test_insert_node_after_subsection_binds_repeated_flush_tail_to_anchor() -> None:
+    # Two sibling subsections carry the same unlabeled ``or attempts`` flush
+    # continuation.  The anchor's typed source path must select the occurrence
+    # after subsection (b), not the first equal string in subsection (a).
+    paragraphs = (
+        UscStatutoryParagraph(0, "statutory-body", "(a) First subsection—"),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(1) First item;"),
+        UscStatutoryParagraph(1, "statutory-body-block", "or attempts to do so."),
+        UscStatutoryParagraph(0, "statutory-body", "(b) Second subsection—"),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(1) Second item;"),
+        UscStatutoryParagraph(1, "statutory-body-block", "or attempts to do so."),
+        UscStatutoryParagraph(0, "statutory-body", "(d) Following subsection."),
+    )
+    section = UscSection(
+        title=18,
+        section="2243-repeated-tail",
+        heading="",
+        address=LegalAddress(
+            path=(
+                ("title", "18"),
+                ("section", "2243-repeated-tail"),
+            )
+        ),
+        statutory_text=" ".join(p.text for p in paragraphs),
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=paragraphs,
+    )
+    operation = LegalOperation(
+        op_id="insert-after-subsection-b-repeated-tail",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(
+                ("title", "18"),
+                ("section", "2243-repeated-tail"),
+                ("subsection", "c"),
+            )
+        ),
+        anchor=LegalAddress(
+            path=(
+                ("title", "18"),
+                ("section", "2243-repeated-tail"),
+                ("subsection", "b"),
+            )
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="c",
+            text="(c) Inserted subsection.",
+        ),
+        witness_rule_id=RULE_INSERT_NODE_AFTER,
+    )
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+    outcome = _materialize_one(
+        operation,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    first_tail_at = materialized.index("or attempts to do so.")
+    inserted_at = materialized.index("(c) Inserted subsection.")
+    second_tail_at = materialized.index("or attempts to do so.", first_tail_at + 1)
+    following_at = materialized.index("(d) Following subsection.")
+    assert first_tail_at < second_tail_at < inserted_at < following_at
+
+
+def test_same_wave_paragraph_renumber_insert_replace_preserves_section_siblings() -> None:
+    # Synthetic replay witness for PL 117-58 §12001(i)(1): paragraphs (4)/(5)
+    # move to (5)/(6), a new (4) is inserted, and the now-(6) paragraph is
+    # replaced.  The qualifier-aware lowerer must keep all three operations on
+    # their child nodes, never replace subsection (a) with the final payload.
+    paragraphs = (
+        UscStatutoryParagraph(0, "statutory-body", "(a) Funding.—"),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(1) First."),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(2) Second."),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(3) Third."),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(4) Availability."),
+        UscStatutoryParagraph(1, "statutory-body-1em", "(5) Old administrative costs."),
+        UscStatutoryParagraph(0, "statutory-body", "(b) Contract Authority.—"),
+    )
+    section = UscSection(
+        title=23,
+        section="608-synthetic-chain",
+        heading="",
+        address=LegalAddress(
+            path=(("title", "23"), ("section", "608-synthetic-chain"))
+        ),
+        statutory_text=" ".join(p.text for p in paragraphs),
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=paragraphs,
+    )
+    plaw = (
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta><congress>117</congress>'
+        '<docNumber>902</docNumber><approvedDate>2021-11-15</approvedDate></meta><main>'
+        '<section identifier="/us/pl/117/902/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t23/s608/a">Section 608(a) of title 23, United '
+        'States Code</ref>, <amendingAction type="redesignate">redesignating</amendingAction> '
+        'paragraphs (4) and (5) as paragraphs (5) and (6), respectively;</content></section>'
+        '<section identifier="/us/pl/117/902/s2"><num value="2">SEC. 2. </num>'
+        '<content><ref href="/us/usc/t23/s608/a">Section 608(a) of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="insert">inserting</amendingAction> after paragraph (3) '
+        'the following:<quotedContent><paragraph><num value="4">(4) </num>'
+        '<content>Limitation for certain projects.</content></paragraph></quotedContent>;</content>'
+        '</section>'
+        '<section identifier="/us/pl/117/902/s3"><num value="3">SEC. 3. </num>'
+        '<content><ref href="/us/usc/t23/s608/a">Section 608(a) of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> paragraph (6) '
+        '(as so redesignated) and <amendingAction type="insert">inserting</amendingAction> '
+        'the following:<quotedContent><paragraph><num value="6">(6) </num>'
+        '<content>New administrative costs.</content></paragraph></quotedContent>.</content>'
+        '</section></main></lawDoc>'
+    ).encode("utf-8")
+    lowered = lower_plaw_amendatory(plaw, statute_id="PL 117-902", proof_title="23")
+    operations = lowered.operations()
+    assert [operation.action for operation in operations] == [
+        StructuralAction.RENUMBER,
+        StructuralAction.RENUMBER,
+        StructuralAction.INSERT,
+        StructuralAction.REPLACE,
+    ]
+    assert str(operations[-1].target) == (
+        "title:23/section:608/subsection:a/paragraph:6"
+    )
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+    running = section.statutory_text
+    for operation in operations:
+        outcome = _materialize_one(
+            operation,
+            running,
+            before_section=section,
+            node_overrides=node_overrides,
+        )
+        assert not isinstance(outcome, USDryRunRefusal), outcome
+        running, signal_rule_id, disposition = outcome
+        assert signal_rule_id == ""
+        assert disposition == ""
+    assert "(1) First." in running
+    assert "(3) Third." in running
+    assert "(4) Limitation for certain projects." in running
+    assert "(6) New administrative costs." in running
+    assert "(5) Old administrative costs." not in running
+    assert "(b) Contract Authority.—" in running
+    assert running.index("(3) Third.") < running.index(
+        "(4) Limitation for certain projects."
+    ) < running.index("(5) Availability.")
 
 
 def test_insert_node_before_a_paragraph_prepends_payload_and_preserves_anchor_state() -> None:
@@ -3864,6 +10154,7 @@ def test_insert_after_paragraph_appends_after_full_subtree() -> None:
             path=(("title", "11"), ("section", "9999"), ("subsection", "b"), ("paragraph", "1"))
         ),
         payload=IRNode(kind=IRNodeKind.PARAGRAPH, label="1C", text="(1C) inserted."),
+        witness_rule_id=RULE_INSERT_NODE_AFTER,
     )
     outcome = _materialize_one(
         insert_op, before_text, before_section=section, node_overrides={}
@@ -3875,6 +10166,89 @@ def test_insert_after_paragraph_appends_after_full_subtree() -> None:
     assert "(2) second item." in materialized
     # The wrong placement would splice between the parent intro and subparagraph (A).
     assert "but— (1C) inserted." not in materialized
+
+
+def test_insert_after_patched_subtree_does_not_reuse_duplicate_stale_siblings() -> None:
+    """A live child patch must outrank an identical stale source span.
+
+    The source tree deliberately repeats ``(B)``/``(C)`` under a later
+    subsection.  After changing those children under ``(e)(1)``, an append to
+    that paragraph must use the live typed child overrides; falling back to the
+    pristine duplicate text would widen the anchor into the later subsection.
+    """
+    section = synthetic_usc_section(
+        title=18,
+        section="3014",
+        text=(
+            "(e) Use. (1) In general— (A) alpha; (B) beta; and (C) gamma. "
+            "(2) Limitation. (h) Health. (1) Other— (A) alpha; "
+            "(B) beta; and (C) gamma."
+        ),
+    )
+    nodes, _findings = split_statutory_subsections(section)
+    node_overrides = {
+        _subsection_segments(node.address): node.text for node in nodes
+    }
+    subsection_e = ("title", "18"), ("section", "3014"), ("subsection", "e")
+    paragraph_e1 = (*subsection_e, ("paragraph", "1"))
+    def child_address(label: str) -> LegalAddress:
+        return LegalAddress(path=(*paragraph_e1, ("subparagraph", label)))
+
+    running = section.statutory_text
+    for op in (
+        LegalOperation(
+            op_id="patch-e1-b",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=child_address("B"),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="beta; and", occurrence=-1),
+                replacement="beta;",
+            ),
+        ),
+        LegalOperation(
+            op_id="patch-e1-c",
+            sequence=2,
+            action=StructuralAction.TEXT_PATCH,
+            target=child_address("C"),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="gamma.", occurrence=-1),
+                replacement="gamma; and",
+            ),
+        ),
+        LegalOperation(
+            op_id="append-e1-d",
+            sequence=3,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=paragraph_e1),
+            anchor=LegalAddress(path=paragraph_e1),
+            payload=IRNode(
+                kind=IRNodeKind.SUBPARAGRAPH,
+                label="D",
+                text="(D) delta.",
+            ),
+            witness_rule_id=RULE_ADD_AT_END,
+        ),
+    ):
+        outcome = _materialize_one(
+            op,
+            running,
+            before_section=section,
+            node_overrides=node_overrides,
+        )
+        assert not isinstance(outcome, USDryRunRefusal), outcome
+        running, rule_id, _disposition = outcome
+        assert rule_id == ""
+
+    assert "(A) alpha; (B) beta; (C) gamma; and (D) delta." in running
+    assert "(2) Limitation." in running
+    assert running.index("(D) delta.") < running.index("(2) Limitation.")
+    # The later duplicate list remains untouched; stale source fallback must
+    # never make the first paragraph's append land there.
+    assert running.count("(D) delta.") == 1
+    assert "(h) Health. (1) Other— (A) alpha; (B) beta; and (C) gamma." in running
 
 
 def test_renumber_subsection_relabels_only_the_leading_enumerator() -> None:
@@ -4010,6 +10384,8 @@ def test_renumber_chain_preserves_an_occupied_source_destination() -> None:
         _subsection_segments(node.address): node.text
         for node in split_statutory_subsections(section)[0]
     }
+    pending_rekeys = []
+    migration_observations = []
 
     def paragraph_address(label: str) -> LegalAddress:
         return LegalAddress(
@@ -4033,6 +10409,8 @@ def test_renumber_chain_preserves_an_occupied_source_destination() -> None:
         section.statutory_text,
         before_section=section,
         node_overrides=node_overrides,
+        pending_rekeys=pending_rekeys,
+        migration_observations=migration_observations,
     )
     assert not isinstance(outcome, USDryRunRefusal), outcome
     running, signal, disposition = outcome
@@ -4051,6 +10429,8 @@ def test_renumber_chain_preserves_an_occupied_source_destination() -> None:
         running,
         before_section=section,
         node_overrides=node_overrides,
+        pending_rekeys=pending_rekeys,
+        migration_observations=migration_observations,
     )
     assert not isinstance(outcome, USDryRunRefusal), outcome
     running, signal, disposition = outcome
@@ -4058,6 +10438,70 @@ def test_renumber_chain_preserves_an_occupied_source_destination() -> None:
     assert disposition == ""
     assert "(5) original four." in running
     assert "(6) original five." in running
+    assert not pending_rekeys
+    assert [observation.state for observation in migration_observations] == [
+        "pending",
+        "activated",
+    ]
+
+
+def test_run_in_renumber_stays_pending_when_destination_is_occupied() -> None:
+    # A flattened annual-edition span can expose the parent marker and child
+    # marker together (``(a)(4)``).  Relabelling that full run into an occupied
+    # destination changes the rendered surface but cannot complete the address
+    # migration until the incumbent moves; the production lane must therefore
+    # emit only ``pending`` (not a misleading ``materialized`` state as well).
+    section = synthetic_usc_section(
+        title=11,
+        section="9997",
+        text="(a)(4) source four. (a)(5) incumbent five.",
+    )
+    nodes, findings = split_statutory_subsections(section)
+    assert not findings
+    node_overrides = {
+        _subsection_segments(node.address): node.text for node in nodes
+    }
+    pending_rekeys = []
+    migration_observations = []
+    operation = LegalOperation(
+        op_id="run-in-4-to-5",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(
+            path=(
+                ("title", "11"),
+                ("section", "9997"),
+                ("subsection", "a"),
+                ("paragraph", "4"),
+            )
+        ),
+        destination=LegalAddress(
+            path=(
+                ("title", "11"),
+                ("section", "9997"),
+                ("subsection", "a"),
+                ("paragraph", "5"),
+            )
+        ),
+    )
+    outcome = _materialize_one(
+        operation,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+        pending_rekeys=pending_rekeys,
+        migration_observations=migration_observations,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    running, signal, disposition = outcome
+    assert signal == ""
+    assert disposition == ""
+    assert "(a)(5) source four." in running
+    assert "(a)(5) incumbent five." in running
+    assert len(pending_rekeys) == 1
+    assert [observation.state for observation in migration_observations] == [
+        "pending"
+    ]
 
 
 def test_index_node_text_indexes_run_in_heads() -> None:
@@ -4216,6 +10660,23 @@ def test_norm_editorial_undoes_insert_after_anchor_courtesy_space() -> None:
     assert _norm_editorial(faithful) != _norm_editorial(other)
 
 
+def test_norm_editorial_undoes_adjacent_structural_marker_space() -> None:
+    # PL 113-291 §507 inserts the ``(1)`` marker after an existing ``(a)``
+    # marker.  The enacted surface keeps the anchor-adjacent space while the
+    # consolidated Code joins the nested markers; this is the same narrow
+    # insert-after courtesy family as word/comma anchors.
+    from lawvm.core.comparison_normalization import normalize_inline_comparison_text
+
+    faithful = "(a) (1) To be eligible to command an aircraft carrier."
+    published = "(a)(1) To be eligible to command an aircraft carrier."
+    assert normalize_inline_comparison_text(faithful) != normalize_inline_comparison_text(
+        published
+    )
+    assert _norm_editorial(faithful) == _norm_editorial(published)
+    other = "(a) (2) To be eligible to command an aircraft carrier."
+    assert _norm_editorial(faithful) != _norm_editorial(other)
+
+
 def test_norm_editorial_undoes_hyphenated_compound_line_wrap_space() -> None:
     # F1 case: the enacted USLM quotedText payload preserved a line-wrap space after
     # an intra-word hyphen (``the non- Federal cost share`` — the PL broke
@@ -4288,6 +10749,137 @@ def test_source_truncated_clause_payload_is_detected() -> None:
         "(B) does not include—(i) any member (ii) any debtor."
     )
     assert _has_source_truncated_clause_payload(complete, short_oracle) is False
+
+
+def test_source_truncated_section_insert_requires_typed_catchline_witness() -> None:
+    operation = LegalOperation(
+        op_id="synthetic-section-insert",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="40",
+            text="§ 40. Catchline-only source section",
+        ),
+        source=OperationSource(
+            statute_id="PL 99-1",
+            enacted="2024-01-01",
+            raw_text=(
+                '(A) by adding at the end the following new section:“§ 40. '
+                'Catchline-only source section” ;'
+            ),
+        ),
+    )
+    oracle = "(a) Full statutory body. " + ("The omitted source body continues. " * 8)
+    payload = operation.payload
+    source = operation.source
+    assert payload is not None
+    assert source is not None
+    assert _has_source_truncated_section_insert_payload(
+        before_text="",
+        materialized=payload.text,
+        oracle=oracle,
+        operations=(operation,),
+    )
+
+    # A source witness that actually carries a nested statutory unit is not
+    # catchline-only, even if the materializer is currently shorter than the
+    # after-edition oracle.
+    body_operation = replace(
+        operation,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="40",
+            text="§ 40. Catchline-only source section“(a) Complete body.",
+        ),
+        source=replace(
+            source,
+            raw_text=(
+                '(A) by adding at the end the following new section:“§ 40. '
+                'Catchline-only source section“(a) Complete body.” ;'
+            ),
+        ),
+    )
+    body_payload = body_operation.payload
+    assert body_payload is not None
+    assert not _has_source_truncated_section_insert_payload(
+        before_text="",
+        materialized=body_payload.text,
+        oracle=oracle,
+        operations=(body_operation,),
+    )
+
+
+def test_source_truncated_headingless_subsection_payload_requires_body_witness() -> None:
+    body = "The Assistant Secretary shall maintain the strategy and submit a report."
+    operation = LegalOperation(
+        op_id="synthetic-headingless-subsection",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("title", "99"),
+                ("section", "40"),
+                ("subsection", "e"),
+            )
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="e",
+            text=f"(e) (1) {body}",
+        ),
+        source=OperationSource(
+            statute_id="PL 99-2",
+            enacted="2024-01-01",
+            raw_text=f'(c) subsection (e) is amended to read as follows:“(1) {body}” ;',
+        ),
+    )
+    materialized = f"(e) (1) {body}"
+    oracle = f"(e) Operational Energy Strategy.—(1) {body}"
+    assert _has_source_truncated_headingless_subsection_payload(
+        materialized=materialized,
+        oracle=oracle,
+        operations=(operation,),
+    )
+    # A heading-bearing payload is not source-truncated, even against the same
+    # oracle body; the typed source carrier already owns that heading.
+    heading_operation = replace(
+        operation,
+        payload=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="e",
+            text=f"(e) Existing Heading.—(1) {body}",
+        ),
+    )
+    assert not _has_source_truncated_headingless_subsection_payload(
+        materialized=materialized,
+        oracle=oracle,
+        operations=(heading_operation,),
+    )
+
+
+def test_typed_heading_projection_is_exact_and_not_a_generic_text_fallback() -> None:
+    projection = USDryRunHeadingProjection(
+        section_key="99:40",
+        source_instruction_id="synthetic-heading",
+        source_rule_id=HEADING_REPLACE_FINDING_RULE_ID,
+        old_text="Old Heading",
+        new_text="New Heading",
+        raw_text='replace “Old Heading” with “New Heading”',
+    )
+    materialized = "(a) Old Heading.—The body remains source-faithful."
+    oracle = "(a) New Heading.—The body remains source-faithful."
+
+    # The typed substitution proves the held-out capability gap exactly.
+    assert _heading_projection_matches(materialized, oracle, (projection,))
+    # A nearby body change is not explained by the heading witness; generic
+    # editorial normalization must not turn it into a heading residual.
+    assert not _heading_projection_matches(
+        materialized,
+        "(a) New Heading.—A different body.",
+        (projection,),
+    )
 
 
 def test_quoted_block_insert_residual_is_typed_oracle_suspect_not_lawvm_wrong(
@@ -4445,6 +11037,1088 @@ def test_olrc_grammar_cleanup_after_clause_deletion_is_oracle_suspect(
     negative_row = negative.rows[0]
     assert negative_row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
     assert negative_row.disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_prose_usc_citation_suffix_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A typed source replacement introduces a complete prose-form citation.  The
+    # OLRC surface drops only the courtesy ``, United States Code`` suffix; the
+    # materialized source text remains unchanged and the comparison row carries
+    # the projection finding.
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->"
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></div></body></html>"
+        ).encode("utf-8")
+
+    operation = LegalOperation(
+        op_id="PL 99-403#citation",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old citation", occurrence=1),
+            replacement="section 4801 of title 10, United States Code",
+        ),
+        source=OperationSource(statute_id="PL 99-403", enacted="2024-01-01"),
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+
+    report = build_us_dry_run(
+        before_htm=_htm("The source carries old citation."),
+        after_htm=_htm("The source carries section 4801 of title 10."),
+        plaw_blobs={"PL 99-403": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "United States Code" in row.materialized_text
+    assert "United States Code" not in row.oracle_text
+
+    # A second, unrelated oracle change is not laundered through the suffix
+    # projection; the full-text proof fails and the row remains billable.
+    negative = build_us_dry_run(
+        before_htm=_htm("The source carries old citation."),
+        after_htm=_htm(
+            "The source carries section 4801 of title 10, United States Code "
+            "with a changed ending."
+        ),
+        plaw_blobs={"PL 99-403": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_subsection_heading_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The typed subsection payload owns its enacted catchline, while the
+    # section-text oracle starts at the first typed paragraph body.
+    body_text = "(1) The first paragraph carries the enacted replacement body."
+    subsection_text = "(a) Notification.—" + body_text
+    subsection = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="a",
+        text=subsection_text,
+        children=(IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text=body_text),),
+    )
+    operation = LegalOperation(
+        op_id="PL 99-404#subsection",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("title", "99"), ("section", "40"), ("subsection", "a"))
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text=subsection_text,
+            children=(subsection,),
+        ),
+        source=OperationSource(statute_id="PL 99-404", enacted="2024-01-01"),
+    )
+
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->"
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></div></body></html>"
+        ).encode("utf-8")
+
+    class _Report:
+        enacted = "2024-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=_htm("(a) Old subsection body."),
+        after_htm=_htm(body_text),
+        plaw_blobs={"PL 99-404": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "(a) Notification.—" in row.materialized_text
+    assert "(a) Notification.—" not in row.oracle_text
+
+    negative = build_us_dry_run(
+        before_htm=_htm("(a) Old subsection body."),
+        after_htm=_htm(body_text + " Extra oracle text."),
+        plaw_blobs={"PL 99-404": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_act_section_reference_rekey_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The parent chapeau proves Act section 6 -> 99 U.S.C. section 98e, while a
+    # typed inserted/replacement payload carries the Act-relative reference in a
+    # sibling section.  Dry-run may classify the OLRC rekey only after the typed
+    # mapping, payload witness, and complete comparison agree.
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->"
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></div></body></html>"
+        ).encode("utf-8")
+
+    operation = LegalOperation(
+        op_id="PL 99-405#act-reference",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old", occurrence=1),
+            replacement="section 6(a)(5)",
+        ),
+        source=OperationSource(statute_id="PL 99-405", enacted="2024-01-01"),
+    )
+    mapping = USActSectionReferenceMapping(
+        source_statute_id="PL 99-405",
+        source_instruction_id="PL 99-405#parent-chapeau",
+        source_text="Section 6 of such Act (99 U.S.C. 98e) is amended—",
+        act_section="6",
+        target=LegalAddress(path=(("title", "99"), ("section", "98e"))),
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        instructions = ()
+        reference_mappings = (mapping,)
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=_htm("The source carries old."),
+        after_htm=_htm("The source carries section 98e(a)(5) of this title."),
+        plaw_blobs={"PL 99-405": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "section 6(a)(5)" in row.materialized_text
+    assert "section 98e(a)(5) of this title" in row.oracle_text
+    assert report.act_section_reference_mappings == (mapping,)
+    assert report.summary()["act_section_reference_mapping_count"] == 1
+    assert report.to_jsonable()["act_section_reference_mappings"] == [
+        mapping.to_jsonable()
+    ]
+
+    negative = build_us_dry_run(
+        before_htm=_htm("The source carries old."),
+        after_htm=_htm("The source carries section 99e(a)(5) of this title."),
+        plaw_blobs={"PL 99-405": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_act_reference_rekey_with_inserted_catchline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A typed inserted subsection owns its enacted catchline and Act-relative
+    # reference.  The comparison projection may remove/rekey both only when the
+    # complete oracle text proves that exact composed shape.
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->"
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></div></body></html>"
+        ).encode()
+
+    child_text = (
+        "“(d) Prohibition on Simultaneous Service.—An individual serving under "
+        "section 103K and as another officer.”"
+    )
+    operation = LegalOperation(
+        op_id="PL 99-405#insert-catchline",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text=child_text,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="d",
+                    text=child_text,
+                ),
+            ),
+        ),
+        source=OperationSource(statute_id="PL 99-405", enacted="2024-01-01"),
+    )
+    mapping = USActSectionReferenceMapping(
+        source_statute_id="PL 99-405",
+        source_instruction_id="PL 99-405#parent-chapeau",
+        source_text=(
+            "Section 103G of the National Security Act of 1947 "
+            "(99 U.S.C. 40) is amended—"
+        ),
+        act_section="103K",
+        target=LegalAddress(path=(("title", "99"), ("section", "98e"))),
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        instructions = ()
+        reference_mappings = (mapping,)
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=_htm("Existing."),
+        after_htm=_htm(
+            "Existing. An individual serving under section 98e of this title "
+            "and as another officer."
+        ),
+        plaw_blobs={"PL 99-405": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_INSERT_CATCHLINE_REKEY_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "(d) Prohibition on Simultaneous Service" in row.materialized_text
+    assert "section 103K" in row.materialized_text
+    assert "(d) Prohibition on Simultaneous Service" not in row.oracle_text
+    assert "section 98e of this title" in row.oracle_text
+
+    negative = build_us_dry_run(
+        before_htm=_htm("Existing."),
+        after_htm=_htm(
+            "Existing. (d) Prohibition on Simultaneous Service.—An individual "
+            "serving under section 98e of this title and as another officer."
+        ),
+        plaw_blobs={"PL 99-405": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_cross_reference_rekey_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The source mapping operation on section 41 is a typed witness, not a
+    # comparison guess.  A separate section 40 retains the old reference in its
+    # enacted text while the oracle carries the mapped reference.
+    def _htm(section40: str, section41: str) -> bytes:
+        bodies = []
+        for number, body in (("40", section40), ("41", section41)):
+            bodies.append(
+                f"<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. {number} -->"
+                f'<!-- field-start:head --><h3 class="section-head">&sect;{number}. Test</h3>'
+                "<!-- field-end:head --><!-- field-start:statute -->"
+                f'<p class="statutory-body">{body}</p>'
+                "<!-- field-end:statute -->"
+            )
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body>"
+            + "<div>"
+            + "".join(bodies)
+            + "</div>"
+            + "</body></html>"
+        ).encode("utf-8")
+
+    source = OperationSource(statute_id="PL 99-400", enacted="2023-01-01")
+    state_op = LegalOperation(
+        op_id="PL 99-400#state",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="state", occurrence=1),
+            replacement="State",
+        ),
+        source=source,
+    )
+    mapping_op = LegalOperation(
+        op_id="PL 99-400#section-rekey",
+        sequence=2,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "41"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="section 2432", occurrence=1),
+            replacement="section 4351",
+        ),
+        source=source,
+    )
+
+    class _Report:
+        enacted = "2023-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (state_op, mapping_op)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    before = _htm(
+        "The agency uses section 2432 of this title in its existing state.",
+        "The agency uses section 2432 of this title.",
+    )
+    after = _htm(
+        "The agency uses section 4351 of this title in its existing State.",
+        "The agency uses section 4351 of this title.",
+    )
+    report = build_us_dry_run(
+        before_htm=before,
+        after_htm=after,
+        plaw_blobs={"PL 99-400": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    rows = {row.section_key: row for row in report.rows}
+    assert rows["99:40"].disposition == DISPOSITION_ORACLE_SUSPECT
+    assert rows["99:40"].rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID
+    assert "section 2432" in rows["99:40"].materialized_text
+    assert rows["99:41"].row_status == USDryRunRowStatus.AGREE
+
+    # A different oracle reference is not explained by the witnessed mapping and
+    # remains billable as a normal materialization mismatch.
+    bad_after = _htm(
+        "The agency uses section 9999 of this title in its existing State.",
+        "The agency uses section 4351 of this title.",
+    )
+    negative = build_us_dry_run(
+        before_htm=before,
+        after_htm=bad_after,
+        plaw_blobs={"PL 99-400": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+    # A section-label prefix is not the witnessed reference: ``section 2432a``
+    # must not be rewritten or laundered through the rekey classifier.
+    suffix_negative = build_us_dry_run(
+        before_htm=before,
+        after_htm=_htm(
+            "The agency uses section 2432a of this title in its existing State.",
+            "The agency uses section 4351 of this title.",
+        ),
+        plaw_blobs={"PL 99-400": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert suffix_negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert suffix_negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_usc_reference_rekey_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A complete U.S.C. citation is the source witness.  The mapping section is
+    # amended from the old citation to the new one, while a sibling section
+    # retains the old citation in its enacted text and the oracle applies the
+    # same codification rekey editorially.
+    def _htm(section40: str, section41: str) -> bytes:
+        bodies = []
+        for number, body in (("40", section40), ("41", section41)):
+            bodies.append(
+                f"<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. {number} -->"
+                f'<!-- field-start:head --><h3 class="section-head">&sect;{number}. Test</h3>'
+                "<!-- field-end:head --><!-- field-start:statute -->"
+                f'<p class="statutory-body">{body}</p>'
+                "<!-- field-end:statute -->"
+            )
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body>"
+            + "<div>"
+            + "".join(bodies)
+            + "</div>"
+            + "</body></html>"
+        ).encode("utf-8")
+
+    source = OperationSource(statute_id="PL 99-401", enacted="2023-01-01")
+    state_op = LegalOperation(
+        op_id="PL 99-401#state",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="state", occurrence=1),
+            replacement="State",
+        ),
+        source=source,
+    )
+    mapping_op = LegalOperation(
+        op_id="PL 99-401#usc-rekey",
+        sequence=2,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "41"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="50 U.S.C. 401a(4)", occurrence=1),
+            replacement="50 U.S.C. 3003(4)",
+        ),
+        source=source,
+    )
+
+    class _Report:
+        enacted = "2023-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (state_op, mapping_op)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    before = _htm(
+        "The agency uses (50 U.S.C. 401a(4)) in its existing state.",
+        "The mapping uses (50 U.S.C. 401a(4)).",
+    )
+    after = _htm(
+        "The agency uses (50 U.S.C. 3003(4)) in its existing State.",
+        "The mapping uses (50 U.S.C. 3003(4)).",
+    )
+    report = build_us_dry_run(
+        before_htm=before,
+        after_htm=after,
+        plaw_blobs={"PL 99-401": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    rows = {row.section_key: row for row in report.rows}
+    assert rows["99:40"].disposition == DISPOSITION_ORACLE_SUSPECT
+    assert rows["99:40"].rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID
+    assert "50 U.S.C. 401a(4)" in rows["99:40"].materialized_text
+    assert "50 U.S.C. 3003(4)" in rows["99:40"].oracle_text
+    assert rows["99:41"].row_status == USDryRunRowStatus.AGREE
+
+    # A longer citation is a distinct typed reference, not a prefix match for
+    # the witnessed ``401a(4)`` citation.
+    negative = build_us_dry_run(
+        before_htm=before,
+        after_htm=_htm(
+            "The agency uses (50 U.S.C. 401a(4)(A)) in its existing State.",
+            "The mapping uses (50 U.S.C. 3003(4)).",
+        ),
+        plaw_blobs={"PL 99-401": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_retained_text_patch_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # An explicit source patch changes one unique phrase, but the after-edition
+    # retains the exact before text.  The source patch is the authority for the
+    # materialization; the oracle-retention finding is comparison-only.
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body>"
+            '<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->'
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></body></html>"
+        ).encode("utf-8")
+
+    source = OperationSource(statute_id="PL 99-402", enacted="2023-01-01")
+    operation = LegalOperation(
+        op_id="PL 99-402#retained-patch",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="paragraph (3)"),
+            replacement="paragraph (3) or (4)",
+        ),
+        source=source,
+    )
+    second_operation = LegalOperation(
+        op_id="PL 99-402#retained-patch-2",
+        sequence=2,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="section 101"),
+            replacement="section 102",
+        ),
+        source=source,
+    )
+
+    class _Report:
+        enacted = "2023-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation, second_operation)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    before = _htm("The rule refers to paragraph (3) under section 101.")
+    report = build_us_dry_run(
+        before_htm=before,
+        after_htm=before,
+        plaw_blobs={"PL 99-402": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "paragraph (3) or (4)" in row.materialized_text
+    assert "section 102" in row.materialized_text
+    assert row.oracle_text == row.before_text
+
+    # An ambiguous repeated anchor is not admitted by the projection; the
+    # source patch remains a billable mismatch instead of being laundered as
+    # oracle retention.
+    ambiguous = build_us_dry_run(
+        before_htm=_htm(
+            "paragraph (3) appears twice: paragraph (3) under section 101."
+        ),
+        after_htm=_htm(
+            "paragraph (3) appears twice: paragraph (3) under section 101."
+        ),
+        plaw_blobs={"PL 99-402": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert ambiguous.rows[0].rule_id == US_DRY_RUN_RESIDUAL_CLAIMED_BUT_ORACLE_UNCHANGED_RULE_ID
+    assert ambiguous.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_boundary_comma_cleanup_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The source replacement ends immediately before a comma retained by the
+    # enacted text; OLRC removes exactly that comma.  Only the comparison row is
+    # projected—the materialized punctuation remains source-faithful.
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body>"
+            '<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->'
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></body></html>"
+        ).encode("utf-8")
+
+    operation = LegalOperation(
+        op_id="PL 99-403#punctuation",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old phrase"),
+            replacement="new phrase",
+        ),
+        source=OperationSource(statute_id="PL 99-403", enacted="2023-01-01"),
+    )
+
+    class _Report:
+        enacted = "2023-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=_htm("The old phrase, and the remaining rule."),
+        after_htm=_htm("The new phrase and the remaining rule."),
+        plaw_blobs={"PL 99-403": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "new phrase, and" in row.materialized_text
+
+    # A comma elsewhere in the section is not adjacent to the source boundary;
+    # the same operation must remain a normal mismatch.
+    negative = build_us_dry_run(
+        before_htm=_htm("The old phrase, and another comma, remains."),
+        after_htm=_htm("The new phrase, and another comma remains."),
+        plaw_blobs={"PL 99-403": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_oracle_terminal_period_is_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A source patch must not invent a terminal period the oracle adds."""
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body>"
+            '<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->'
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></body></html>"
+        ).encode("utf-8")
+
+    operation = LegalOperation(
+        op_id="PL 99-404#punctuation",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old phrase"),
+            replacement="new phrase",
+        ),
+        source=OperationSource(statute_id="PL 99-404", enacted="2023-01-01"),
+    )
+
+    class _Report:
+        enacted = "2023-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=_htm("The old phrase"),
+        after_htm=_htm("The new phrase."),
+        plaw_blobs={"PL 99-404": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.materialized_text.endswith("new phrase")
+    assert row.oracle_text.endswith("new phrase.")
+
+    # A terminal period unrelated to the replacement boundary remains a normal
+    # mismatch; the classifier must not launder arbitrary punctuation changes.
+    negative = build_us_dry_run(
+        before_htm=_htm("The old phrase remains. Later."),
+        after_htm=_htm("The new phrase remains. Later"),
+        plaw_blobs={"PL 99-404": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_boundary_space_cleanup_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The enacted replacement drops the leading space carried by a comma-prefixed
+    # match (`, old` -> `new`), so literal source-faithful composition yields
+    # `titlenew`.  OLRC restores one word-boundary space; classify only that exact
+    # comparison projection and never mutate the materialized text.
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body>"
+            '<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 41 -->'
+            '<!-- field-start:head --><h3 class="section-head">&sect;41. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></body></html>"
+        ).encode("utf-8")
+
+    operation = LegalOperation(
+        op_id="PL 99-405#boundary-space",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "41"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text=", old", occurrence=0),
+            replacement="new",
+        ),
+        source=OperationSource(
+            statute_id="PL 99-405",
+            enacted="2023-01-01",
+            raw_text='by striking ", old" and inserting "new"',
+        ),
+    )
+
+    class _Report:
+        enacted = "2023-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=_htm("The title, old phrase remains."),
+        after_htm=_htm("The title new phrase remains."),
+        plaw_blobs={"PL 99-405": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_BOUNDARY_SPACE_AFTER_SOURCE_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "titlenew" in row.materialized_text
+    assert "title new" in row.oracle_text
+
+    # A missing space not witnessed at the source patch boundary must remain a
+    # normal mismatch rather than being laundered into the projection family.
+    negative = build_us_dry_run(
+        before_htm=_htm("The title, old phrase remains."),
+        after_htm=_htm("The title new phrase remains. Additional oracle text."),
+        plaw_blobs={"PL 99-405": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_enacted_date_expansion_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The enacted source names a future enactment date; the OLRC after-edition
+    # resolves that phrase to the exact date carried by OperationSource.enacted.
+    # The source phrase remains the materialized witness.
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body>"
+            '<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 42 -->'
+            '<!-- field-start:head --><h3 class="section-head">&sect;42. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></body></html>"
+        ).encode("utf-8")
+
+    replacement = (
+        "until the date of the enactment of the "
+        "Intelligence Authorization Act for Fiscal Year 2024"
+    )
+    operation = LegalOperation(
+        op_id="PL 99-406#enacted-date",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "42"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="or more frequently as needed", occurrence=0),
+            replacement=replacement,
+        ),
+        source=OperationSource(
+            statute_id="PL 99-406",
+            enacted="2023-12-22",
+            raw_text=(
+                'by striking "or more frequently as needed" and inserting '
+                f'"{replacement}"'
+            ),
+        ),
+    )
+
+    class _Report:
+        enacted = "2023-12-22"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=_htm("The list updates or more frequently as needed."),
+        after_htm=_htm("The list updates until December 22, 2023."),
+        plaw_blobs={"PL 99-406": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_ENACTED_DATE_EXPANSION_AFTER_SOURCE_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert replacement in row.materialized_text
+    assert "December 22, 2023" in row.oracle_text
+
+    # A second oracle difference keeps this source-backed date expansion in the
+    # ordinary replay-bug lane rather than laundering unrelated text.
+    negative = build_us_dry_run(
+        before_htm=_htm("The list updates or more frequently as needed."),
+        after_htm=_htm("The list updates until December 22, 2023. Extra."),
+        plaw_blobs={"PL 99-406": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 23),
+    reason="USC 2014/2016 Title 23 editions not present in the canonical archive",
+)
+def test_real_title23_607_source_patch_terminal_period_is_oracle_projection() -> None:
+    # Real-corpus witness: PL 114-94 §2001(f) replaces ``this chapter`` with
+    # ``the TIFIA program``.  The source-faithful before/after body omits the
+    # terminal period, while the OLRC projection supplies one at the replacement
+    # boundary; classify that one-character oracle surface delta only.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=23, before_year=2014, after_year=2016
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=23,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["23:607"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.materialized_text.endswith("the TIFIA program")
+    assert row.oracle_text.endswith("the TIFIA program.")
+
+
+# ---------------------------------------------------------------------------
+# Section-level rekey followed by reinsertion: preserve both identities
+# ---------------------------------------------------------------------------
+
+
+def test_section_renumber_vacated_destination_is_source_witnessed_and_scoped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A section rekey must move the old body before a new section is inserted.
+
+    The positive case drives the production ``build_us_dry_run`` lane: the
+    source RENUMBER is followed by an exact-catchline INSERT at the vacated
+    label, yielding one agreeing row at each identity and one typed migration
+    observation.  The negative case keeps the destination occupied; the
+    migration rule must stay off and the ordinary structural refusal remains
+    visible instead of overwriting that sibling.
+    """
+
+    def _htm(section_bodies: dict[str, str]) -> bytes:
+        sections = []
+        for number, body in section_bodies.items():
+            sections.append(
+                f"<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. {number} -->"
+                '<!-- field-start:head --><h3 class="section-head">'
+                f"&sect;{number}. Test section</h3><!-- field-end:head -->"
+                '<!-- field-start:statute --><p class="statutory-body">'
+                f"{body}</p><!-- field-end:statute -->"
+                '<!-- field-start:sourcecredit --><p class="source-credit">'
+                "(Pub. L. 99&ndash;1, Jan. 1, 2020, 100 Stat. 1.)"
+                "</p><!-- field-end:sourcecredit -->"
+            )
+        return (
+            '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T99 rekey'
+            "</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            + "".join(sections)
+            + "</div></body></html>"
+        ).encode("utf-8")
+
+    source = OperationSource(statute_id="PL 99-401", enacted="2024-01-01")
+    source_address = LegalAddress(
+        path=(("title", "99"), ("section", "40"))
+    )
+    destination_address = LegalAddress(
+        path=(("title", "99"), ("section", "41"))
+    )
+    renumber = LegalOperation(
+        op_id="PL 99-401#renumber-40-to-41",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=source_address,
+        destination=destination_address,
+        source=source,
+    )
+    insert = LegalOperation(
+        op_id="PL 99-401#insert-40",
+        sequence=2,
+        action=StructuralAction.INSERT,
+        target=source_address,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="40",
+            text="§ 40. New section heading“New body.",
+        ),
+        source=source,
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (renumber, insert)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    positive = build_us_dry_run(
+        before_htm=_htm({"40": "Old body."}),
+        after_htm=_htm({"40": "New body.", "41": "Old body."}),
+        plaw_blobs={"PL 99-401": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    rows = {row.section_key: row for row in positive.rows}
+    assert set(rows) == {"99:40", "99:41"}
+    assert rows["99:40"].row_status == USDryRunRowStatus.AGREE
+    assert rows["99:40"].before_text == ""
+    assert rows["99:40"].materialized_text == "New body."
+    assert rows["99:41"].row_status == USDryRunRowStatus.AGREE
+    assert rows["99:41"].target_address == str(destination_address)
+    assert rows["99:41"].materialized_text == "Old body."
+    assert not positive.refusals
+    assert [observation.rule_id for observation in positive.migration_observations] == [
+        US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID
+    ]
+    assert positive.migration_observations[0].state == "materialized"
+
+    # A populated destination is not a vacated-destination witness.  The
+    # structural RENUMBER stays refused and the later INSERT is not allowed to
+    # consume or overwrite the occupied sibling.
+    negative = build_us_dry_run(
+        before_htm=_htm({"40": "Old body.", "41": "Occupied body."}),
+        after_htm=_htm({"40": "New body.", "41": "Occupied body."}),
+        plaw_blobs={"PL 99-401": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    negative_row = {row.section_key: row for row in negative.rows}["99:40"]
+    assert negative_row.disposition == DISPOSITION_LAWVM_WRONG
+    assert negative_row.materialized_text.startswith("Old body.")
+    assert negative.migration_observations == ()
+    assert any(
+        refusal.rule_id == US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID
+        for refusal in negative.refusals
+    )
 
 
 # ---------------------------------------------------------------------------

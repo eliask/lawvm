@@ -58,6 +58,7 @@ from lawvm.tools.spec_ledger_us_catalog import (
     US_NON_RULE_LITERALS,
     us_confidence,
 )
+from lawvm.us_federal.amendatory import USAmendatoryReport
 from lawvm.us_federal.bench import (
     BenchWindow,
     WindowResult,
@@ -135,14 +136,40 @@ def _amendatory_witness_firings(
         if blob is None:
             continue
         report = lower_plaw_amendatory(blob, statute_id=statute_id)
-        for instruction in report.instructions:
-            rid = instruction.witness_rule_id or ""
-            if rid:
-                firings[rid] += 1
+        for rid, count in _amendatory_report_witness_firings(report).items():
+            firings[rid] += count
         for finding in report.findings:
             rid = finding.rule_id or ""
             if rid:
                 firings[rid] += 1
+    return dict(firings)
+
+
+def _amendatory_report_witness_firings(report: USAmendatoryReport) -> Dict[str, int]:
+    """Count one witness firing for every emitted op member.
+
+    A source instruction can own a primary operation plus ``extra_operations``
+    (for example, one RENUMBER per member of a redesignation range). The ledger
+    describes these as compiled-op firings, so counting only the instruction's
+    primary witness under-reports the evidence stream. Instructions with no
+    operation remain visible through their typed instruction witness.
+    """
+    firings: Dict[str, int] = defaultdict(int)
+    for instruction in report.instructions:
+        operations = (
+            (instruction.operation,)
+            if instruction.operation is not None
+            else ()
+        ) + instruction.extra_operations
+        if operations:
+            for operation in operations:
+                rid = operation.witness_rule_id or instruction.witness_rule_id
+                if rid:
+                    firings[rid] += 1
+            continue
+        rid = instruction.witness_rule_id or ""
+        if rid:
+            firings[rid] += 1
     return dict(firings)
 
 
@@ -168,6 +195,16 @@ def us_ledger_inputs_from_reports(
       the surface's own coverage frontier, reported there.
     - **Sunset findings** (``report.sunset_findings``): an ambiguous temporal residual
       (note present, reversion unproven) -> a firing + a divergence (oracle_suspect).
+    - **Ordinary lowering findings** (``report.lowering_findings``): a typed
+      amendatory residual that has no section-level comparison row -> a firing only.
+      When the optional ``amendatory_firings`` map contains this window, that map is
+      authoritative and already includes the same lowerer's findings, so the report
+      lane is not counted a second time.
+    - **Same-moment findings** (``report.same_moment_findings``): a typed ordering
+      ambiguity with no single oracle section outcome -> a firing only. The finding
+      remains blocking evidence in its own carrier; this ledger does not invent a
+      ``lawvm_wrong``/``oracle_suspect`` divergence for an unresolved precedence
+      question.
 
     ``amendatory_firings`` (optional) maps a window key to its compiled-op witness
     firings (``us_amend_*`` / ``us_amendatory_*``), as produced by
@@ -177,6 +214,7 @@ def us_ledger_inputs_from_reports(
 
     A window that was skipped (no report) contributes nothing.
     """
+    supplied_amendatory_firings = amendatory_firings
     amendatory_firings = amendatory_firings or {}
     inputs: List[StatuteLedgerInput] = []
     for result in results:
@@ -190,6 +228,16 @@ def us_ledger_inputs_from_reports(
         # 0. Compiled-op witness firings (us_amend_* / us_amendatory_*), if supplied.
         for rid, count in amendatory_firings.get(sid, {}).items():
             firings[rid] += count
+
+        # Ordinary lowerer findings have no section-level oracle row, but they remain
+        # typed evidence and therefore must fire in direct report projections.  The
+        # production builders pass a per-window amendatory witness map whose counts
+        # already include these findings; do not double-count that authoritative
+        # re-derived stream.
+        if supplied_amendatory_firings is None or sid not in supplied_amendatory_firings:
+            for finding in report.lowering_findings:
+                if finding.rule_id:
+                    firings[finding.rule_id] += 1
 
         # 1. Per-section materialized-vs-oracle rows.
         for row in report.rows:
@@ -244,6 +292,15 @@ def us_ledger_inputs_from_reports(
                     blame_source="sunset_finding",
                 )
             )
+
+        # Same-moment cross-act conflicts are blocking ordering evidence, not a
+        # section-text oracle comparison. Count the cataloged finding as a firing,
+        # but do not manufacture a divergence or pretend sequence order proved a
+        # legal winner (§1.7).
+        for finding in report.same_moment_findings:
+            rid = finding.kind
+            if rid:
+                firings[rid] += 1
 
         if not firings and not divergences:
             continue

@@ -16,12 +16,14 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any, Iterable
 
 from lawvm.core.ir import LegalOperation
 from lawvm.us_federal.amendatory import (
     USAmendatoryFinding,
     USAmendatoryReport,
+    _operation_jsonable,
     lower_plaw_amendatory,
 )
 from lawvm.us_federal.sources import (
@@ -35,6 +37,32 @@ from lawvm.us_federal.sources import (
 DEFAULT_TITLE_11_CONGRESS_WINDOW = (114, 115, 116, 117, 118)
 
 NO_TITLE_TARGET_RULE_ID = "us_effect_scan_law_does_not_target_title"
+SOURCE_UNAVAILABLE_RULE_ID = "us_effect_scan_source_unavailable"
+
+
+class USCandidateSourceStatus(StrEnum):
+    """Acquisition status for one enumerated Public Law candidate row."""
+
+    LOADED = "loaded"
+    UNAVAILABLE = "unavailable"
+
+
+@dataclass(frozen=True, slots=True)
+class USCandidateSourceFinding:
+    """Typed residual for an enumerated law whose source bytes could not be read."""
+
+    rule_id: str
+    message: str
+    public_law: str
+    locator: str
+
+    def to_jsonable(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "message": self.message,
+            "public_law": self.public_law,
+            "locator": self.locator,
+        }
 
 
 @dataclass(frozen=True)
@@ -44,6 +72,8 @@ class USLawCandidateRow:
     identity: PlawMemberIdentity
     targets_title: bool
     report: USAmendatoryReport | None = None
+    source_status: USCandidateSourceStatus = USCandidateSourceStatus.LOADED
+    source_finding: USCandidateSourceFinding | None = None
 
     @property
     def statute_id(self) -> str:
@@ -53,12 +83,30 @@ class USLawCandidateRow:
         return self.report.operations() if self.report is not None else ()
 
     def to_jsonable(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "public_law": self.identity.public_law_label,
             "locator": self.identity.locator,
             "targets_title": self.targets_title,
+            "source_status": self.source_status,
+            "source_finding": (
+                self.source_finding.to_jsonable()
+                if self.source_finding is not None
+                else None
+            ),
             "coverage": self.report.coverage() if self.report is not None else None,
         }
+        if self.report is not None:
+            # A row is an evidence projection, not just a scoreboard.  Preserve
+            # the instruction carriers (including every ``extra_operations``
+            # member) and typed findings so the JSON waist cannot silently lose
+            # candidate ownership that remains visible in ``report``.
+            report_payload = self.report.to_jsonable()
+            payload["instructions"] = report_payload["instructions"]
+            payload["findings"] = report_payload["findings"]
+        else:
+            payload["instructions"] = []
+            payload["findings"] = []
+        return payload
 
 
 @dataclass(frozen=True)
@@ -76,13 +124,17 @@ class USTitleEffectCandidateReport:
         for row in self.rows:
             if row.report is None:
                 continue
-            for instr in row.report.instructions:
-                if instr.operation is None:
-                    continue
+            # ``report.operations()`` includes every primary and extra member
+            # emitted by a compound/range instruction. Iterating instructions
+            # and reading only ``instr.operation`` silently dropped the rest of
+            # the candidate stream from the title-scoped projection.
+            for operation in row.report.operations():
                 # Only emit candidates whose resolved target is on this title.
-                addr = instr.target_address
-                if addr is not None and addr.path and addr.path[0] == ("title", self.title):
-                    ops.append(instr.operation)
+                if operation.target.path and operation.target.path[0] == (
+                    "title",
+                    self.title,
+                ):
+                    ops.append(operation)
         return tuple(ops)
 
     def findings(self) -> tuple[USAmendatoryFinding, ...]:
@@ -91,6 +143,13 @@ class USTitleEffectCandidateReport:
             if row.report is not None:
                 out.extend(row.report.findings)
         return tuple(out)
+
+    def source_findings(self) -> tuple[USCandidateSourceFinding, ...]:
+        return tuple(
+            row.source_finding
+            for row in self.rows
+            if row.source_finding is not None
+        )
 
     def coverage(self) -> dict[str, Any]:
         targeting = self.title_targeting_rows()
@@ -107,10 +166,18 @@ class USTitleEffectCandidateReport:
         )
         title_ops = len(self.operations())
         finding_rule_counts = Counter(f.rule_id for f in self.findings())
+        source_status_counts = Counter(row.source_status.value for row in self.rows)
+        source_finding_rule_counts = Counter(
+            finding.rule_id for finding in self.source_findings()
+        )
         return {
             "title": self.title,
             "laws_scanned": len(self.rows),
             "laws_targeting_title": len(targeting),
+            "laws_source_unavailable": source_status_counts[
+                USCandidateSourceStatus.UNAVAILABLE.value
+            ],
+            "source_status_counts": dict(sorted(source_status_counts.items())),
             "law_labels_targeting_title": sorted(r.statute_id for r in targeting),
             "instructions_total": total_instr,
             "instructions_lowered": lowered,
@@ -118,6 +185,10 @@ class USTitleEffectCandidateReport:
             "title_candidate_operations": title_ops,
             "finding_rule_counts": dict(sorted(finding_rule_counts.items())),
             "findings_total": len(self.findings()),
+            "source_findings_total": len(self.source_findings()),
+            "source_finding_rule_counts": dict(
+                sorted(source_finding_rule_counts.items())
+            ),
             "replay_claims": False,
             "candidate_claims": True,
         }
@@ -130,12 +201,26 @@ class USTitleEffectCandidateReport:
             "replay_claims": False,
             "candidate_claims": True,
             "coverage": self.coverage(),
+            # Keep the flattened title-scoped op stream and findings alongside
+            # the per-law instruction projections.  Both are evidence only; the
+            # candidate claim never grants replay authority.
+            "operations": [
+                _operation_jsonable(operation) for operation in self.operations()
+            ],
+            "findings": [finding.to_jsonable() for finding in self.findings()],
+            "source_findings": [
+                finding.to_jsonable() for finding in self.source_findings()
+            ],
         }
         if include_rows:
+            # ``laws`` is the historical title-targeting candidate subset.
+            # Keep it focused for consumers that lower/review candidate rows,
+            # but carry the complete scan receipt separately so the
+            # ``laws_scanned`` coverage count cannot hide non-target rows at
+            # the JSON waist.
             payload["laws"] = [r.to_jsonable() for r in self.rows if r.targets_title]
+            payload["scanned_laws"] = [r.to_jsonable() for r in self.rows]
         return payload
-
-
 def _law_targets_title(data: bytes, title: str) -> bool:
     """Witness-anchored detection that a law's amendatory text targets ``title``.
 
@@ -169,6 +254,23 @@ def scan_title_effect_candidates(
             continue
         data = read_plaw_locator(archive, ident.locator)
         if data is None:
+            finding = USCandidateSourceFinding(
+                rule_id=SOURCE_UNAVAILABLE_RULE_ID,
+                message=(
+                    "archive enumerated the Public Law locator but source bytes "
+                    "were unavailable; title targeting and lowering were not attempted"
+                ),
+                public_law=ident.public_law_label,
+                locator=ident.locator,
+            )
+            rows.append(
+                USLawCandidateRow(
+                    identity=ident,
+                    targets_title=False,
+                    source_status=USCandidateSourceStatus.UNAVAILABLE,
+                    source_finding=finding,
+                )
+            )
             continue
         if not _law_targets_title(data, title):
             rows.append(USLawCandidateRow(identity=ident, targets_title=False))

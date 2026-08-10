@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dA/tXVIII/stF/s1850">
+      <num value="1850">SEC. 1850. </num>
+      <subsection identifier="/us/pl/116/283/dA/tXVIII/stF/s1850/k">
+        <num value="k">(k) </num>
+        <paragraph identifier="/us/pl/116/283/dA/tXVIII/stF/s1850/k/6">
+          <num value="6">(6) </num>
+          <chapeau>Paragraph (1) of
+            <ref href="/us/usc/t10/s4377/c">Section 4377(c) of title 10, United States Code</ref>
+            is amended—</chapeau>
+          <subparagraph identifier="/us/pl/116/283/dA/tXVIII/stF/s1850/k/6/B">
+            <num value="B">(B) </num>
+            <content>by <amendingAction type="redesignate">redesignating</amendingAction> subclauses (I) and (II) of each of subparagraphs (A) and (C) as clauses (i) and (ii), respectively;</content>
+          </subparagraph>
+        </paragraph>
+        <paragraph identifier="/us/pl/116/283/dA/tXVIII/stF/s1850/k/7">
+          <num value="7">(7) </num>
+          <chapeau>Paragraph (2) of
+            <ref href="/us/usc/t10/s4377/c">Section 4377(c) of title 10, United States Code</ref>
+            is amended—</chapeau>
+          <subparagraph identifier="/us/pl/116/283/dA/tXVIII/stF/s1850/k/7/C">
+            <num value="C">(C) </num>
+            <content>by <amendingAction type="redesignate">redesignating</amendingAction> subclauses (I) and (II) of each of subparagraphs (A) and (B) as clauses (i) and (ii), respectively.</content>
+          </subparagraph>
+        </paragraph>
+      </subsection>
+    </section>
+  </main>
+</pLaw>

@@ -387,19 +387,605 @@ oracle changed set. The next AGREEMENT-yielding lever is the punctuation
 strike_insert form ("striking the period at the end and inserting '; and'", 16
 remaining) — its strike anchor is descriptive prose, not a quotedText.
 
+## F10 — absent source text anchor with surviving sibling composition — RESOLVED (accounting)
+
+The section-text materializer already refuses a text patch whose exact anchor is
+not present in the before/running edition.  Previously, if another operation on
+the same section still landed, the final changed-oracle mismatch fell through to
+the generic `lawvm_wrong` residual.  That erased the distinction between two
+different witnesses:
+
+- an anchor consumed by an earlier sibling was present in the initial before
+  edition and remains a replay/order residual; and
+- an anchor absent from the initial before edition is a source/lowering frontier,
+  while the sibling's source-faithful composition must be retained.
+
+The dry-run now emits
+`us_dry_run_residual_text_target_node_absent_in_before_edition` for the second
+shape, with `missing_source` disposition.  The original per-operation refusal
+(`us_dry_run_refused_text_or_renumber_target_node_absent_in_before_edition`) and
+its offending anchor remain visible; no text is repaired to the oracle and no
+execution authority is granted.
+
+The synthetic pair `test_absent_anchor_from_before_with_sibling_mismatch` /
+`test_absent_anchor_on_a_later_composed_op_is_refused_not_a_section_tanking_residual`
+pins both sides of the distinction.  The real witness is PL 118-31 §1411(c)(i)
+on Title 50 §98h–1: its Act-relative anchor `required by section 11(a)(2) of
+this Act, including a review of` is absent from the 2022 USC text, while
+§1411(c)(ii) still composes.  The row is now a non-billable `missing_source`
+residual with the refusal carried separately.  In the Title 50 2022→2023
+manifest this reduces `lawvm_wrong` **9 → 8** and increases the accounted
+`missing_source` lane **43 → 44**; the materialized text is byte-for-byte
+unchanged.
+
+## F11 — one source replacement-boundary space — RESOLVED (oracle projection)
+
+PL 118-31 §7901(g)(5) strikes the comma-prefixed source phrase `, as a
+participant` and inserts `as a participant`. Literal source composition therefore
+produces `titleas`; the 2023 Code renders `title as`. The new comparison-only rule
+`us_dry_run_residual_oracle_boundary_space_after_source_patch` admits this shape
+only when a typed, source-backed replacement has the punctuation-plus-space match
+witness and adding exactly one space at one unique candidate closes the full
+materialized/oracle gap. Repeated candidates, unrelated whitespace, or any second
+difference remain `lawvm_wrong`. The source-faithful materialized text is never
+rewritten and the dry-run authority gate remains closed.
+
+Pinned by `test_source_witnessed_boundary_space_cleanup_is_oracle_projection` and
+the real Title 50 §3519 regression
+`test_real_title50_3519_boundary_space_is_oracle_projection`.
+
+## F12 — enacted-date phrase expansion — RESOLVED (oracle projection)
+
+PL 118-31 §7327(d) replaces the source phrase `or more frequently as needed`
+with `until the date of the enactment of the Intelligence Authorization Act for
+Fiscal Year 2024`. Literal source composition preserves that enacted phrase;
+the 2023 Code renders the same boundary as `until December 22, 2023`, the typed
+`OperationSource.enacted` date. The new comparison-only rule
+`us_dry_run_residual_oracle_enacted_date_expansion_after_source_patch` admits the
+shape only when a source-backed `TEXT_PATCH` has the enacted-date phrase, the
+source date formats to exactly one oracle date, and replacing exactly one
+materialized occurrence closes the complete gap. Unparseable/ambiguous dates or
+any second difference remain `lawvm_wrong`; the materialized source phrase is
+never rewritten.
+
+Pinned by `test_source_witnessed_enacted_date_expansion_is_oracle_projection` and
+the real Title 50 §3368 regression
+`test_real_title50_3368_enacted_date_is_oracle_projection`.
+
+## F13 — section redesignation lineage annotation — RESOLVED (lowering)
+
+PL 108-136 §1073(3) says to redesignate section 1063a, **as amended by
+paragraph (2)**, as section 1064. The intervening clause is a source-lineage
+annotation: it identifies the state of the old section, but it is not a second
+redesignation operand. The section-renumber recognizer now strips only this
+comma-bounded `as amended by …` annotation before admitting the typed
+`title:10/section:1063a → title:10/section:1064` `RENUMBER` operation. The raw
+instruction and `OperationSource` remain the evidence witness; an unknown
+connector still emits `us_amendatory_unrecognized_redesignate_shape` rather than
+being normalized by guesswork.
+
+Pinned by the synthetic positive/negative tests and the real
+`PL 108-136#instr353` regression. On the current PL 108-136 lowering, the
+unrecognized-redesignation residual count falls by one while all other residuals
+remain accounted for.
+
+## F14 — qualified following-insert quoted payload — RESOLVED (lowering)
+
+PL 108-136 §601 inserts after `purposes:` **the following new paragraph (1):**
+with a typed `quotedContent` payload. The qualifier is structural evidence, not
+an additional inline phrase operand: the lowerer now admits the source only when
+the typed `quotedText` anchor matches the captured phrase and the payload's
+leading label matches the qualified label. A mismatched label remains the named
+`us_amendatory_insert_after_missing_operands` residual rather than inventing a
+sibling identity. The real operation retains the existing prior-sibling target
+inheritance finding and provenance, so the recovery remains visible to strict
+consumers.
+
+Pinned by the synthetic label-match/mismatch test and the real
+`PL 108-136#instr565` regression. The nested payload's source quote marker is
+preserved in the phrase patch; this change does not perform an editorial text
+normalization.
+
+## F15 — long terminal-punctuation quoted insert — RESOLVED (lowering)
+
+Two real terminal-punctuation instructions were typed as
+`strike_insert_end_punct` but remained in
+`us_amendatory_end_punct_strike_insert_regex_miss`: PL 115-141 §203(i) (2 U.S.C.
+§166(i)) carries a 356-character `the following` replacement, and PL 116-260
+§3210(a)(4) (39 U.S.C. §3210(a)(4)) carries a 303-character replacement. The
+surface recognizer's 300-character quoted-operand bound stopped before the
+typed closing quote, so no terminal `TEXT_PATCH` could be emitted. The bound is
+now a finite 1500 characters, matching the existing long insert budget; the
+operation still requires the typed punctuation construction and preserves the
+source payload verbatim.
+
+Pinned by the synthetic long-operand guard and both archive-gated real
+regressions. This widens coverage of an already-owned construction and does not
+authorize a raw-text or whole-node replacement.
+
+## F16 — singular redesignation operand descriptor — RESOLVED (lowering)
+
+PL 116-260 §6063(c) redesignates subsection (m) of 42 U.S.C. §1395w–104 as
+subsection (n), while identifying the source with the bounded descriptor
+`(relating to program integrity transparency measures)` and an `as added by`
+lineage annotation. The descriptor sanitizer already proved this family for
+paired lists, but the singular destination path did not use it and emitted
+`us_amendatory_unrecognized_redesignate_shape`. The lowering dispatch now tries
+the same typed descriptor normalization for a single destination and tags every
+resulting `RENUMBER` with `us_amend_redesignate_operand_descriptor`; unknown
+parenthetical descriptors remain residual.
+
+Pinned by the synthetic positive/negative descriptor tests and the real
+`PL 116-260` regression. The source lineage remains in the instruction witness;
+only the typed source label and destination authorize the migration.
+
+## F17 — numeric-to-Roman redesignation range — RESOLVED (lowering)
+
+PL 116-260 §9001(B) redesignates paragraphs `(1)` through `(4)` of 42 U.S.C.
+§16391(c) as clauses `(i)` through `(iv)`, respectively, followed by the
+formatting tail `and indenting appropriately`. The bounded Roman enumerator
+already owned Roman-source ranges, but the cross-kind numeric-source path did
+not admit a canonical Roman destination and emitted
+`us_amendatory_unrecognized_redesignate_shape`. Lowering now proves both Roman
+endpoints are canonical and bounded, checks the source/destination spans match,
+and emits high-end-first typed `RENUMBER` operations tagged as a cross-kind
+range. Non-canonical, mismatched, or non-clause Roman destinations remain
+residuals.
+
+Pinned by synthetic positive/negative tests and the archive-gated PL 116-260
+regression. The formatting directive remains in the source witness and does
+not become a legal-state operation.
+
+## F18 — comma-separated redesignation operand lists — RESOLVED (lowering)
+
+PL 116-260's redesignation at 20 U.S.C. §1091 lists source subsections
+"(o), (p), (s), and (t), as" destination subsections "(n), (o), (q), and (r)".
+The existing typed pair-list recognizer already proved the equal-length
+source-order mapping, but required whitespace before "as" and therefore left
+this punctuation variant as us_amendatory_unrecognized_redesignate_shape.
+The recognizer now accepts the witnessed comma separator while preserving the
+same typed operands and us_amend_redesignate_pairs provenance.
+
+Pinned by the synthetic comma-before-as regression and the archive-gated
+PL 116-260 witness. A nearby malformed or unequal list still fails the existing
+typed cardinality checks; punctuation alone never authorizes a new target.
+
+## F19 — insert-first sibling redesignation compound — RESOLVED (lowering)
+
+PL 116-260 §9004 amends 42 U.S.C. §16396 by inserting subsection "(e)" after
+subsection "(d)" and, in the same parenthetical chapeau, redesignating
+subsections "(f)" and "(g)" as "(g)" and "(h)". The ordinary redesignation
+recognizers could not see through the parenthetical after the insert anchor and
+left the whole instruction as an unrecognized redesignation. A bounded
+parenthetical scanner now delegates the sibling list to the existing typed
+pair parser, proves the typed payload label "(e)" and anchor "(d)" share the
+section target, and emits one atomic group: an anchored INSERT followed by
+high-end-first RENUMBER operations. The source-shape recovery remains a
+strict-rejectable finding under us_amend_insert_redesignate_compound; occupied
+payload labels and mismatched parents remain residual.
+
+Pinned by synthetic positive/negative production-path tests and the
+archive-gated PL 116-260 witness.
+
+## F20 — section-boundary structured terminal patch — RESOLVED (lowering)
+
+PL 114-328 §812(b) / 10 U.S.C. §2330a says to strike the period at the end of
+the section and insert a typed `<quotedContent>` block containing four service-
+acquisition paragraphs. The existing structured terminal-punctuation parser
+already proved this source shape for subsection targets, but rejected a section
+target because its structural-unit set intentionally excludes the enclosing
+section. That left the operation as
+`us_amendatory_end_punct_strike_insert_regex_miss`, even though the source owns a
+precise terminal selector and a typed payload.
+
+The parser now admits `section` only in this terminal-punctuation path. It still
+emits a `TEXT_PATCH` with a last-occurrence `"."` selector; it never promotes the
+payload to a whole-section replacement. Missing or untyped quotedContent keeps
+the existing typed residual. The archive witness and a synthetic section-target
+case pin the accepted operation, while the existing raw-quote negative test pins
+the no-authority boundary.
+
+## F21 — titled section-anchor insert — RESOLVED (lowering)
+
+PL 116-92 §§3012–3022 repeatedly insert a new section after a prior section
+`of such title` (for example, §3012(a): “after section 2890 of such title, as
+added by section 3011, the following new section”). The existing structural
+anchor recognizer stopped at the numeric label, so these typed
+`quotedContent` section payloads were left as
+`us_amendatory_insert_after_missing_operands` residuals.
+
+The recognizer now accepts the bounded `of such title` / `of title N` qualifier
+as routing context only. The existing typed proof still requires the resolved
+source container and a payload catchline before emitting an anchored `INSERT`;
+the qualifier cannot supply a target or payload by itself. Synthetic positive and
+missing-payload negatives, the archive-backed PL 116-92 §3012 lowerer, and the
+2018→2020 Title 10 production window pin the operation and its explicit
+over-materialized oracle residual (the available 2020 oracle has no §2890a row).
+
+## F22 — explicit occurrence punctuation-word strike — RESOLVED (lowering)
+
+PL 116-92 §7122(a)(3)(A)/(a)(4)(A) and its conforming amendments say to strike
+`“or” the first place it appears` (or the last place) and insert a comma. The
+existing punctuation-word family recognized only the adjacent
+`“old” and inserting a comma` shape, so these typed occurrence clauses were
+classified as generic `strike_insert` and retained the missing-operands finding.
+
+The bounded surface route now admits the optional occurrence phrase, while the
+existing typed occurrence parser supplies `TextSelector.occurrence` and its
+`Auto`/`Last` mode. Without an occurrence phrase the historical last-occurrence
+behavior is unchanged; malformed nearby wording remains the generic typed
+residual. Synthetic first-occurrence replay and the archive-backed PL 116-92
+first/last witnesses pin both selector modes and provenance.
+
+## F23 — open-ended tail punctuation-word replacement — RESOLVED (lowering)
+
+PL 116-92 §861(b)(1)(D) says to strike `“, including—” and all that follows`
+in subsection (f) of 10 U.S.C. §1724 and insert `a period`. The existing
+open-ended tail parser required a second quoted operand or a typed quotedContent
+payload, so this source-owned punctuation replacement remained a
+`us_amendatory_tail_strike_insert_missing_operands` residual.
+
+The lowerer now admits exactly one typed quoted OLD anchor plus the bounded
+punctuation-word parser, emitting a dedicated tail witness and retaining the
+existing open-ended tail materializer. A punctuation-word prefix with an
+additional payload/compound action, an unmapped word, or an invalid target
+scope stays on the typed residual path rather than becoming a generic phrase
+swap. Synthetic replay, malformed/compound negatives, and the archive-backed
+PL 116-92 §861 witness pin the boundary.
+
+## F24 — unquoted lexical-anchor insert-after — RESOLVED (lowering)
+
+PL 116-92 §1740(b)(2) / 6 U.S.C. §347(c)(2)(B) says to insert after the
+unquoted lexical anchor `review` the following quoted phrase. The generic
+insert-after parser required two quoted operands, so this source-owned phrase
+was previously retained as `us_amendatory_insert_after_missing_operands`.
+
+The lowerer now routes only the bounded `inserting after <single word> the
+following “…”` surface shape into a typed parser. Admission requires one
+resolved USC section/subunit target, exactly one extracted `quotedText` operand,
+exact capture/operand equality, no structural payload, and no compound suffix;
+the emitted `TEXT_PATCH` carries the lexical anchor as its selector and joins
+the replacement through the existing typed insert-after helper. Reserved
+structural words, malformed quotes, and compound tails remain strict-rejectable
+residuals. Synthetic positive/negative replay tests and the archive-backed
+§1740 witness pin the family.
+
+## F25 — partial structural-list replacement with explicit repeals — RESOLVED (lowering)
+
+PL 116-92 §581(a)(3)(A) / 10 U.S.C. §1126(d) strikes paragraphs (1) through
+(4) but supplies a typed replacement payload only for new paragraph (1). The
+remaining struck paragraphs are intentionally removed; requiring one payload
+member per struck label left the instruction as
+`us_amendatory_strike_insert_structural_unit_list_payload_unresolved`.
+
+The lowerer now admits this narrower source shape only when the typed
+`quotedContent` labels are a source-ordered, non-empty subset of the struck
+labels and contain no new sibling. Each payload-labelled member becomes a
+`REPLACE`; each other explicitly struck member becomes a `REPEAL`. The members
+share the existing atomic compound group, so replay cannot retain a struck
+sibling or apply only part of the compound. Extra/out-of-order labels and
+flattened payloads remain the existing strict-rejectable residual. Synthetic
+positive/negative tests and the archive-backed §581 witness pin the boundary.
+
+## F26 — subsection-bounded tail payload — RESOLVED (lowering)
+
+PL 116-283 §2801(d)(1) / 10 U.S.C. §2808(e) strikes `“of the decision”` and
+everything that follows **through the end of the subsection**, then inserts one
+typed `quotedContent` replacement. The generic tail family previously could not
+prove that this endpoint belonged to the exact resolved subsection, so the
+instruction remained `us_amendatory_tail_strike_insert_missing_operands`.
+
+The lowerer now admits this spelling only for an exact subsection target, one
+quoted OLD anchor, one non-empty typed replacement block, and one strike/insert
+action pair. It carries the ordinary tail provenance for the existing
+subtree-bounded materializer and emits
+`us_amend_strike_insert_tail_subsection_end_payload` as the source witness.
+Child targets (such as §3503(C)), missing payloads, and compound tails are
+blocked before generic through-tail branches and remain strict-rejectable typed
+residuals. Synthetic replay, child/compound negatives, and the archive-backed
+§2801 witness pin the boundary; sibling subsection text is preserved in replay.
+
+## F27 — subsection-bounded quoted replacement — RESOLVED (lowering)
+
+PL 116-92 §3506(d)(1)(B) / 46 U.S.C. §53704(a) uses the same source-bounded
+endpoint but carries the NEW text as a second `quotedText` operand (`“facilities”`
+→ `“facilities.”`) rather than a `quotedContent` block. The generic through-tail
+parser could not distinguish that second quote from a right-bound endpoint, so
+the instruction remained `us_amendatory_tail_strike_insert_missing_operands`.
+
+The lowerer now admits this separate channel only for an exact subsection target,
+one non-empty OLD quote, one non-empty NEW quote, no structural payload, and one
+strike/insert action pair. It emits
+`us_amend_strike_insert_tail_subsection_end_quoted` while retaining the ordinary
+tail provenance/materializer. Payload-channel mixing, child targets (including
+§3503(C)), and compound tails remain the existing strict-rejectable residual.
+Synthetic replay and the archive-backed §3506 witness pin the boundary.
+
+## F28 — partial structural-range replacement with explicit repeals — RESOLVED (lowering)
+
+PL 116-260 §1011(a) / 42 U.S.C. §6872 strikes paragraphs (1) through (5) but
+supplies typed replacement payloads only for paragraphs (1) and (2). The full
+range proof required one payload member per struck label, leaving the whole
+instruction as `us_amendatory_strike_insert_structural_unit_range_payload_unresolved`.
+
+The lowerer now admits a strict source-ordered typed subset for an enumerable
+range. Payload-labelled members become `REPLACE`s and the remaining explicitly
+struck range members become `REPEAL`s in one atomic group, preserving the
+mutation boundary and replay conservation. Extra or out-of-order payload labels,
+cross-kind blocks, and non-enumerable ranges remain the existing residual. The
+synthetic replacement/repeal witness, out-of-order negative, and archive-backed
+§1011 case pin the boundary.
+
+## F29 — unquoted terminal punctuation append — RESOLVED (lowering)
+
+PL 116-92 §1731(a)(34) / 10 U.S.C. §2273(b)(1) says to insert a semicolon at
+the end of the target section without a quoted payload. The existing terminal
+punctuation parser recognized the equivalent ``adding a semicolon at the end``
+wording but left the typed ``inserting`` form as
+`us_amendatory_add_at_end_missing_payload`.
+
+The source-family recognizer now admits either typed verb only for a known
+punctuation word and an explicit `TEXT_END` append, refining a source-named
+subsection/paragraph endpoint when present. A compound tail remains a typed
+missing-payload residual, so accepting the punctuation prefix cannot drop the
+rest of the instruction. Synthetic positive/compound witnesses and the
+archive-backed §1731 and §2811 instructions pin the boundary.
+
+## F30 — unquoted statutory-list insert-before — RESOLVED (lowering)
+
+PL 116-92 §902(93)(A) / 5 U.S.C. §5314 says to insert a new item before the
+unquoted list description “the Under Secretary of Defense for Acquisition and
+Sustainment”. The generic insert family required two quoted operands and left
+the instruction as `us_amendatory_insert_after_missing_operands`.
+
+The lowerer now admits this one bounded list-item grammar through a typed parser:
+the captured description, one extracted `quotedText` replacement, a resolved
+USC section/subunit target, and a terminal-only suffix must all agree. The
+operation is a phrase patch using the existing typed before-join helper; payload
+channels, malformed anchors, and compound tails remain residuals. Synthetic
+replay/negative witnesses and the archive-backed §902 instruction pin the rule.
+
+## F31 — payload direction words preserve the unanchored-range residual — RESOLVED (accounting)
+
+PL 116-283 §1055(b)(1)(B) inserts new subsections (a) through (e) into 10 U.S.C.
+§8932, but the child range has no positional anchor and therefore remains the
+existing `us_amendatory_subsection_range_insert_not_section_representable`
+frontier. The full quoted payload includes ordinary enacted wording such as
+“the day before”; the action classifier previously scanned that payload and
+misrouted the instruction to the generic
+`us_amendatory_insert_after_missing_operands` bucket. The classifier now limits
+plain `after`/`before` prefiltering to the unquoted chapeau while retaining the
+typed quoted-operand recognizer for genuine phrase anchors. Synthetic payload
+direction and canonical archive witnesses pin the action-family and residual
+conservation boundary; no host-section append is authorized.
+
+## F32 — terminal punctuation inserts with a leading “following” connector — RESOLVED (lowering)
+
+PL 116-94 §104(f)(2)(A)(ii) uses the source order
+`inserting the following before the period at the end: “…”`. The typed terminal
+punctuation parser already owned the same `TEXT_REPLACE` operation when the
+quoted operand preceded the connector, but this colon-delimited order fell into
+`us_amendatory_insert_after_missing_operands`. The recognizer now accepts the
+bounded leading `the following` and colon separator, while still requiring one
+quoted operand, a known terminal punctuation word, and a terminal-only suffix.
+The emitted replacement preserves the enacted operand (including its source
+period, yielding the witnessed `Board..` surface); synthetic and archive-backed
+witnesses pin the operation and target accounting.
+
+## F33 — leading-following sentence anchors stay typed residuals — RESOLVED (accounting)
+
+PL 116-94 §104(f)(2)(B) says `inserting the following after the first sentence`.
+The inserted text is fully quoted, but the placement subject is a rendered
+sentence ordinal; the section-text waist cannot locate that boundary without an
+editorial guess. The sentence-anchor recognizer now accepts this connector order
+and emits the existing `us_amendatory_sentence_anchor_insert_not_section_representable`
+finding instead of the generic `us_amendatory_insert_after_missing_operands`
+bucket. Payload words such as “before the expiration” remain witness text only.
+Synthetic and canonical archive tests pin the held-out, no-operation boundary.
+
+## F34 — compact “after the enumerator” anchors stay typed residuals — RESOLVED (accounting)
+
+PL 116-94 §501(d)(1)(A) inserts a catchline “after the enumerator.” The
+enumerator is the structural label outside the running statutory body, so a
+section-text phrase selector would either miss the subject or mutate the wrong
+occurrence. The existing designation-anchor recognizer now accepts this compact
+source synonym and emits `us_amendatory_designation_anchor_insert_not_section_representable`
+instead of the generic missing-operands finding. Synthetic and canonical archive
+witnesses pin the no-operation, strict-rejectable boundary.
+
+## F35 — heading capitalization stays a typed residual — RESOLVED (accounting)
+
+PL 116-92 §1114(b)(2) capitalizes selected words in the headings of §§8749 and
+8749a. A heading is outside the running section body, so a word-level text patch
+would have no reliable granularity and could mutate a body occurrence instead.
+The source shape now emits
+`us_amendatory_heading_capitalization_not_section_representable` rather than the
+generic unrecognized-form finding; no operation is authorized. Synthetic and
+canonical archive witnesses pin the strict-rejectable boundary and a nearby
+body-level negative.
+
+## F36 — conforming-margin redesignation tails lower through the existing parser — RESOLVED (coverage)
+
+PL 116-92 §§861(b)(2)(A)(iii) and 870(b)(1) append the presentation-only phrase
+“and conforming the margins accordingly” to otherwise explicit redesignation
+pairs (including the parenthesized form in §870). The redesignation normalizer now
+strips that terminal formatting synonym under an exact end boundary, so the typed
+RENUMBER parser owns the labels while a later semantic connector remains
+untouched. Synthetic, negative, and canonical archive witnesses pin the
+four-member lowering and the no-swallow boundary.
+
+## F37 — bare subchapter redesignations lower at chapter scope — RESOLVED (coverage)
+
+PL 116-283 §8215(c)(1) says “by redesignating subchapter II as subchapter III”
+under Chapter 25 of title 14. The lowering path now recognizes this bare-label
+family and emits a typed chapter-scoped `RENUMBER` from
+`title:14/chapter:25/subchapter:II` to `.../subchapter:III`. A section- or
+title-scoped target does not supply the required parent proof and remains the
+strict-rejectable unrecognized-redesignation residual. Synthetic positive and
+negative witnesses plus the canonical archive witness pin the boundary.
+
+## F38 — comma-separated contiguous redesignation ranges lower — RESOLVED (coverage)
+
+PL 116-92 §3506(d)(2)(B) writes “redesignating subparagraphs (B) through (K),
+as subparagraphs (A) through (J), respectively.” The existing contiguous-range
+parser now admits the bounded comma before `as`; the typed range proof and
+high-end-first replay order are unchanged. A non-title target remains subject
+to the normal proof-title scope finding. Synthetic and canonical archive
+witnesses pin the ten source/destination pairs.
+
+## F39 — bare-colon terminal punctuation inserts lower — RESOLVED (coverage)
+
+PL 116-94 §406(1) says “by striking the period and inserting: ‘, and shall
+deny …’” in subsection (f) of 12 U.S.C. §635. The terminal-punctuation parser
+now admits a bounded colon connector immediately after `inserting`; the typed
+last-period selector and quoted replacement remain unchanged. Synthetic and
+canonical archive witnesses pin the operation, while unrelated semantic tails
+remain outside this punctuation family.
+
+## F40 — mixed range/list redesignations lower by explicit cardinality — RESOLVED (coverage)
+
+PL 116-94 §§302(a)(3) and 1102(a)(1)(C) pair a source list that mixes
+contiguous ranges with individually named paragraphs to a destination list using
+`respectively`. The typed redesignation parser now expands only bounded numeric
+or single-letter ranges, requires unique labels and equal expanded cardinality,
+and emits one `RENUMBER` per source-order pair under
+`us_amend_redesignate_mixed_list`. Malformed counts, non-enumerable ranges, and
+duplicate labels remain the strict-rejectable
+`us_amendatory_unrecognized_redesignate_shape` residual.
+
+Synthetic positive/negative witnesses and the archive-backed PL 116-94 clauses
+pin the operation boundary and both target scopes.
+
+## F41 — mixed range/list structural strikes lower as explicit REPEALs — RESOLVED (coverage)
+
+PL 116-92 §361(b)(4) says `by striking subsections (d) through (h) and
+subsection (j);`. The typed strike parser now expands the bounded range and
+the repeated singular noun only when it agrees with the source head kind,
+emitting one `REPEAL` per subsection under
+`us_amend_strike_structural_unit_mixed_range_list`. A different repeated kind,
+future-effective language, or malformed terminal remains the strict-rejectable
+`us_amendatory_strike_no_quoted_anchor` residual; headings, tables, and flush
+matter stay on their existing typed holdout lanes.
+
+Synthetic positive/negative witnesses and the archive-backed PL 116-92 clause
+pin the six explicit child targets.
+
+## F42 — singular explicit-parent structural strikes lower at the named child — RESOLVED (coverage)
+
+PL 116-94 §212(a)(3)(I)(i) says `by striking paragraph (4) of subsection (a);`.
+The existing explicit-parent structural-strike parser now admits the singular
+child form only when the child noun/cardinality agrees, refines the inherited
+section target with the source-owned subsection parent, and emits a typed
+`REPEAL` at `title:2/section:288/subsection:a/paragraph:4`. Plural parents,
+singular/plural mismatches, conflicting same-level target scope, and descriptive
+tails remain the strict-rejectable `us_amendatory_strike_no_quoted_anchor`
+residual rather than widening to a guessed sibling.
+
+Synthetic positive/negative witnesses and the canonical PL 116-94 archive
+witness pin the child path and the mutation boundary.
+
+## F43 — mixed nested structural strike lists lower as typed child REPEALs — RESOLVED (coverage)
+
+PL 116-94 §1102(a)(1)(B) says `by striking paragraphs (3), (6)(E), (9),
+(10), and (13); and` in 17 U.S.C. §119(a). The existing structural-list parser
+now owns contiguous nested labels: the four paragraph operands remain paragraph
+siblings, while `(6)(E)` is typed as subparagraph `E` under paragraph `6`.
+Malformed separators, future-effective language, and non-descending label chains
+remain the strict-rejectable `us_amendatory_strike_no_quoted_anchor` residual;
+the operation family and `us_amend_strike_structural_unit_list` witness remain
+unchanged.
+
+Synthetic positive/negative witnesses and the canonical PL 116-94 archive
+witness pin all five child paths.
+
+## F44 — reject unscoped `such` redesignations — RESOLVED (invariant)
+
+PL 116-283 §1846(e)(1)(A) says `Subsection (c) of section 2302d of title 10
+is transferred ... and amended—(A) by redesignating such subsection as
+subsection (b); and`. The sibling's inherited target resolves only to
+`title:10/section:2302d`; it does not prove that the source leaf is a
+subsection. The `such <kind>` lowerer now requires an exact source-leaf kind
+match before constructing the destination. A parent-only mismatch therefore
+stays the typed `us_amendatory_unrecognized_redesignate_shape` residual instead
+of emitting the invalid sectionless `title:10/subsection:b` address. Exact
+source-leaf forms such as PL 110-289 §1651 `(E) by redesignating such
+subsection as subsection (b)` remain lowerable. Synthetic and archive-backed
+negative witnesses pin both the residual and the absence of a destination.
+
+## F45 — repeated same-kind redesignation ranges lower as one typed group — RESOLVED (coverage)
+
+PL 116-261 §3(b)(1) says `redesignating paragraphs (1) through (6) and
+paragraphs (7) through (9), as paragraphs (2) through (7) and paragraphs (9)
+through (11), respectively`. The existing mixed-list scanner now accepts
+repeated same-kind markers on both sides, strips only the bounded comma before
+`as`, expands each numeric range, checks unique/equal cardinality, and emits
+nine source-order `RENUMBER` operations under
+`us_amend_redesignate_mixed_list`. A repeated-kind mismatch, malformed range,
+or cardinality mismatch remains the strict-rejectable
+`us_amendatory_unrecognized_redesignate_shape` residual. Synthetic positive and
+negative witnesses plus the canonical PL 116-261 clause pin the nine target and
+destination paths.
+
+## F46 — redesignation ranges preserve the published `though` typo — RESOLVED (historical tolerance)
+
+PL 114-94 §24332(3) / 49 U.S.C. §32304A publishes `subsections (b) through (e)
+as subsections (e) though (h), respectively`. The canonical redesignation range
+parser now admits this exact bounded connector typo through
+`us_amend_redesignate_range_through_typo`, emits one bounded `RENUMBER` per
+source member in collision-safe replay order, and carries a finding with the
+original raw witness so strict
+consumers can reject the historical normalization. Ordinary `through` ranges
+keep `us_amend_redesignate_range`; malformed or non-enumerable ranges remain
+unlowered. Synthetic positive/negative and archive-backed witnesses pin the
+four target/destination pairs.
+
+## F47 — parenthesized `by moving the subclauses` tails stay presentation-only — RESOLVED
+
+PL 114-94 §1120(a)(1)(A) appends `(and by moving the subclauses 2 ems to the
+right)` to a clause-to-subclause redesignation. The existing presentation-only
+layout normalizer now recognizes this parenthesized `by` transport variant,
+strips only that terminal margin directive, and lets the canonical paired
+redesignation parser emit the two typed `RENUMBER` operations. The matcher stays
+restricted to generic plural unit nouns and a terminal em-count, so a named
+semantic move remains untouched. Synthetic layout-tail variants, the existing
+semantic-move negative, and the archive-backed PL 114-94 witness pin the seam.
+
+## F48 — quoted-old / bare-section-reference replacements stay typed — RESOLVED
+
+PL 114-94 §3012(a)(2)(A)(i) says to strike `section 5338(i)` in quotes and insert
+`section 5338(f)` without quotes. The lowerer now admits this narrow one-quoted-OLD
+form only when the extracted quote, bounded section-reference grammar, and resolved
+text target agree; it emits the existing `TEXT_PATCH` shape under
+`us_amend_strike_insert_unquoted_reference`. Mismatched extracted quotes and
+ordinary two-quoted replacements remain on their existing typed lanes. Synthetic
+positive/negative witnesses and the archive-backed PL 114-94 instruction pin the
+selector, replacement, and target address.
+
+## F49 — terminal duplicate-period strikes stay node-scoped — RESOLVED
+
+PL 114-94 §4005(c)(3)(B) says `in subparagraph (D) by striking the second period
+at the end` in 23 U.S.C. §405(d)(7)(D). The lowerer now admits this exact
+source-language family through the typed `us_amend_strike_second_period_at_end`
+rule and emits a terminal `TEXT_PATCH` whose selector is the rightmost `..` pair
+and whose replacement is one period. The operation remains scoped to the
+resolved subparagraph; it does not delete every period in the surrounding
+section. A compound tail or incomplete suffix stays the distinct,
+strict-rejectable `us_amendatory_strike_second_period_at_end_unrecognized`
+residual, and nearby first-period prose does not enter the family. Synthetic
+materialization, negative/strict, and archive-backed PL 114-94 witnesses pin the
+target, selector, and mutation boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
    remaining gap is multiply-amended sections with a still-un-lowered SIBLING op.
-   PL 116-54 (SBRA) leaves 32 of its conforming-amendment instructions un-lowered
-   (the nested "in section X— (A) by striking … (B) by inserting …" form and several
-   "amend to read" sub-section redesignations). Every oracle-changed section
-   dominated by those un-lowered ops (§103, §347, §364, §101, §1325, the §11xx
-   subchapter-V block) cannot reach a full text agreement until the ops exist. The
-   F6/F7/F8/F9 levers are correct and in place; the next AGREEMENT-yielding work is
-   the punctuation strike_insert + non-quotedText strike forms in `amendatory.py`'s
-   `_classify_action` / strike branch. The dry-run sub-section materialization (F8/F9b)
-   is ready to consume those ops once lowered.
+   The current PL 116-54 (SBRA) scan leaves one typed residual: a clerical
+   table-of-subchapters insertion whose actual §1181–§1194 section block already
+   lowers separately. It must remain outside legal state because LawVM has no
+   editorial table node. Across the corpus, the next agreement-yielding work is
+   still the punctuation `strike_insert` + non-quotedText strike forms in
+   `amendatory.py`'s `_classify_action` / strike branch. The dry-run sub-section
+   materialization (F8/F9b) is ready to consume those ops once lowered.
 1. **Editorial-faithfulness + sub-section levers (F6/F7/F8) — DONE.** F7 prunes
    govinfo marginal sidenotes + page stamps from the materialized payload
    (faithfulness fix); F6 folds curly/straight quote shapes in the comparison

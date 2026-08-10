@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dA/tXVIII/stD/s1836">
+      <num value="1836">SEC. 1836. </num>
+      <subsection identifier="/us/pl/116/283/dA/tXVIII/stD/s1836/c" role="instruction">
+        <num value="c">(c) </num>
+        <heading>Heading Amendment.—</heading>
+        <content>The heading of <ref href="/us/usc/t10/s3861">section 3861 of title 10, United States Code</ref>, as so transferred and redesignated, <amendingAction type="amend">is amended</amendingAction> to read as follows:<quotedContent><section><num value="3861">“§ 3861.</num><heading>Research and development contracts: indemnification provisions”</heading></section>
+        </quotedContent>.</content>
+      </subsection>
+    </section>
+  </main>
+</pLaw>

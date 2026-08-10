@@ -1,11 +1,13 @@
-"""U.S. federal dry-run evidence-pack export — one auditable row per residual.
+"""U.S. federal dry-run evidence-pack export — one auditable row per residual or observation.
 
 This module does not re-run lowering, recompute dispositions, or repair residuals.
 It is a faithful PROJECTION of what the dry-run kernel
 (:func:`lawvm.us_federal.dry_run.build_us_dry_run_from_archive`) already emits for a
 window: each per-section agreement/residual row, plus the boundary-level gaps
-(``missing_source`` oracle-changed-but-not-claimed sections, ``sunset_reversion``
-temporal reclassifications) and the typed refusals, become one shared
+(``missing_source`` oracle-changed-but-not-claimed sections, the typed mutation
+boundary proof, ``sunset_reversion`` temporal reclassifications, bounded
+oracle-editorial note findings, and typed non-authoritative observations) and the
+typed refusals, become one shared
 report-query-compatible evidence row.
 
 The point is auditability: the bench currently reports ``lawvm_wrong`` /
@@ -29,10 +31,14 @@ Honesty contract (mirrors the dry-run kernel and AGENTS.md §0/§9):
 The exported rows are :class:`lawvm.core.evidence_contracts.CorpusOperationEvidenceRow`
 (per-section agreements and materialized residuals) and
 :class:`lawvm.core.evidence_contracts.CorpusFindingEvidenceRow` (the boundary
-``missing_source`` gap, the ``sunset_reversion`` temporal reclassification, and the
+``missing_source`` gap, the mutation-boundary proof, the ``sunset_reversion``
+temporal reclassification, ordinary lowering findings, typed recovery/migration observations, heading projections,
+duplicate-label witnesses, oracle-editorial note findings, same-moment
+adjudications, and
 typed refusals — rows that have no single materialized op text). Every finding's
-``rule_id`` is an existing cataloged ``us_…`` witness rule; this module introduces
-no new rule ids.
+``rule_id`` is an existing cataloged
+``us_…`` witness rule;
+this module introduces no new rule ids.
 """
 
 from __future__ import annotations
@@ -42,7 +48,7 @@ import json
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Protocol
 
 from lawvm.core.evidence_contracts import (
     CorpusFindingEvidenceRow,
@@ -51,10 +57,16 @@ from lawvm.core.evidence_contracts import (
     evidence_row_kind,
     evidence_rule_ids,
 )
+from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.replay_adjudication import CompileAdjudication
+from lawvm.us_federal.amendatory import USAmendatoryFinding
 from lawvm.us_federal.dry_run import (
     DISPOSITION_MISSING_SOURCE,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
+    USDryRunDuplicateSectionWitness,
+    USDryRunHeadingProjection,
+    USDryRunOracleEditorialFinding,
     USDryRunReport,
     USDryRunRefusal,
     USDryRunSectionRow,
@@ -63,6 +75,7 @@ from lawvm.us_federal.sunset import (
     DISPOSITION_SUNSET_REVERSION,
     US_SUNSET_REVERSION_RULE_ID,
     SunsetClassification,
+    SunsetFinding,
 )
 
 _FRONTEND_ID = "us_federal"
@@ -71,6 +84,16 @@ _OWNER_PHASE = "dry_run"
 # gate never authorizes replay), so the shared blocking invariant stays trivial.
 _STRICT_WARN = "warn"
 _QUIRKS_RECORD = QuirksDisposition.RECORD_RESIDUAL_WITHOUT_REPAIRING_TO_ORACLE
+
+
+class _USDryRunObservation(Protocol):
+    """Common typed surface for non-authoritative dry-run observations."""
+
+    op_id: str
+    family: str
+    rule_id: str
+
+    def to_jsonable(self) -> dict[str, Any]: ...
 
 
 def _window_dict(report: USDryRunReport) -> dict[str, Any]:
@@ -86,6 +109,46 @@ def _address_tuple(section_key: str) -> list[list[str]]:
     """The pinned USC ``[[title, T], [section, S]]`` address for a section key."""
     title, _, section = section_key.partition(":")
     return [["title", title], ["section", section]]
+
+
+def _observation_finding(
+    report: USDryRunReport,
+    observation: _USDryRunObservation,
+    *,
+    source_unit_id: str,
+    message: str,
+) -> CorpusFindingEvidenceRow:
+    """Project one typed, non-authoritative dry-run observation.
+
+    Observation rows are deliberately findings on the evidence plane: they keep
+    a recovery or migration witness queryable without turning it into replay
+    authority or adding a section-level comparison claim.
+    """
+    window = _window_dict(report)
+    detail = observation.to_jsonable()
+    finding_id = (
+        f"us-dry-run:{window['key']}:{observation.family}:{source_unit_id}:"
+        f"{observation.op_id}:{observation.rule_id}"
+    )
+    return CorpusFindingEvidenceRow(
+        finding_id=finding_id,
+        frontend_id=_FRONTEND_ID,
+        family=observation.family,
+        rule_id=observation.rule_id,
+        phase=_OWNER_PHASE,
+        message=message,
+        source_artifact_id=observation.op_id,
+        source_unit_id=source_unit_id,
+        blocking=False,
+        strict_disposition=_STRICT_WARN,
+        quirks_disposition=_QUIRKS_RECORD,
+        evidence={
+            "window": window,
+            "op_id": observation.op_id,
+            "source_unit_id": source_unit_id,
+            "detail": detail,
+        },
+    )
 
 
 def _section_row_status(row: USDryRunSectionRow) -> CorpusRowStatus:
@@ -172,6 +235,54 @@ def _missing_source_finding(report: USDryRunReport, section_key: str) -> CorpusF
     )
 
 
+def _boundary_proof_finding(
+    report: USDryRunReport, proof: MutationBoundaryProof
+) -> CorpusFindingEvidenceRow:
+    """Project the report's changed-section boundary proof into one finding row.
+
+    The dry-run report already owns the proof that compares the oracle's changed
+    section set with the section set claimed by lowered operations. Keeping only
+    the resulting ``missing_source`` rows would discard the proof's path sets,
+    over-claim witness, and status. Export the typed carrier verbatim as evidence;
+    it remains non-authoritative and never grants replay permission. An unresolved
+    or violated boundary is blocking for any later promotion, even though the
+    evidence-pack itself remains a dry-run projection.
+    """
+    window = _window_dict(report)
+    status = proof.boundary_proof_status
+    blocking = status != "proved"
+    return CorpusFindingEvidenceRow(
+        finding_id=(
+            f"us-dry-run:{window['key']}:mutation_boundary:{proof.operation_id}:"
+            f"{proof.rule_id}"
+        ),
+        frontend_id=_FRONTEND_ID,
+        family="mutation_boundary_proof",
+        rule_id=proof.rule_id,
+        phase=proof.owner_phase,
+        message=(
+            f"mutation boundary proof is {status} for dry-run window "
+            f"{window['key']}"
+        ),
+        source_artifact_id=proof.operation_id,
+        source_unit_id=window["key"],
+        blocking=blocking,
+        strict_disposition="block" if blocking else _STRICT_WARN,
+        quirks_disposition=_QUIRKS_RECORD,
+        evidence={
+            "window": window,
+            "status": status,
+            "path_set_invariant_holds": proof.path_set_invariant_holds,
+            "changed_path_count": len(proof.changed_paths),
+            "selected_target_path_count": len(proof.selected_target_paths),
+            "covered_changed_path_count": len(proof.covered_changed_paths),
+            "unexplained_changed_path_count": len(proof.unexplained_changed_paths),
+            "detail": proof.to_dict(),
+            "replay_claims": False,
+        },
+    )
+
+
 def _sunset_finding(report: USDryRunReport, classification: SunsetClassification) -> CorpusFindingEvidenceRow:
     """An otherwise-missing_source section explained by a temporary-provision expiry."""
     window = _window_dict(report)
@@ -206,6 +317,37 @@ def _sunset_finding(report: USDryRunReport, classification: SunsetClassification
     )
 
 
+def _sunset_ambiguous_finding(
+    report: USDryRunReport, finding: SunsetFinding
+) -> CorpusFindingEvidenceRow:
+    """Project an unproven sunset note as a typed temporal residual."""
+    window = _window_dict(report)
+    section_key = f"{finding.title}:{finding.section}"
+    return CorpusFindingEvidenceRow(
+        finding_id=f"us-dry-run:{window['key']}:{section_key}:sunset_finding:{finding.rule_id}",
+        frontend_id=_FRONTEND_ID,
+        family="temporal_mismatch",
+        rule_id=finding.rule_id,
+        phase=_OWNER_PHASE,
+        message=finding.reason,
+        source_artifact_id=section_key,
+        source_unit_id=section_key,
+        blocking=False,
+        strict_disposition=_STRICT_WARN,
+        quirks_disposition=_QUIRKS_RECORD,
+        evidence={
+            "window": window,
+            "address": _address_tuple(section_key),
+            "section_key": section_key,
+            "disposition": "sunset_note_unproven",
+            "reason": finding.reason,
+            "note_head": finding.note_head,
+            "note_text": finding.note_text,
+            "detail": dict(finding.detail),
+        },
+    )
+
+
 def _refusal_finding(report: USDryRunReport, refusal: USDryRunRefusal) -> CorpusFindingEvidenceRow:
     """A typed refusal (no materialization attempted) carried verbatim."""
     window = _window_dict(report)
@@ -230,14 +372,224 @@ def _refusal_finding(report: USDryRunReport, refusal: USDryRunRefusal) -> Corpus
     )
 
 
+def _lowering_finding(
+    report: USDryRunReport, finding: USAmendatoryFinding
+) -> CorpusFindingEvidenceRow:
+    """Project one ordinary amendatory lowering residual into a finding row.
+
+    These findings have no section-level materialization row, but their typed source
+    witness is still the evidence-pack's subject.  Prefer the source instruction id
+    as the stable unit discriminator; the target phrase is the fallback for findings
+    emitted before an instruction was assigned.
+    """
+    window = _window_dict(report)
+    source_unit_id = finding.instruction_id or finding.target_phrase or finding.statute_id
+    finding_key = finding.instruction_id or finding.target_phrase or finding.rule_id
+    return CorpusFindingEvidenceRow(
+        finding_id=f"us-dry-run:{window['key']}:lowering:{finding_key}:{finding.rule_id}",
+        frontend_id=_FRONTEND_ID,
+        family="lowering",
+        rule_id=finding.rule_id,
+        phase=_OWNER_PHASE,
+        message=finding.message,
+        source_artifact_id=finding.statute_id,
+        source_unit_id=source_unit_id,
+        blocking=False,
+        strict_disposition=_STRICT_WARN,
+        quirks_disposition=_QUIRKS_RECORD,
+        evidence={
+            "window": window,
+            "statute_id": finding.statute_id,
+            "instruction_id": finding.instruction_id,
+            "target_phrase": finding.target_phrase,
+            "target_href": finding.target_href,
+            "raw_text": finding.raw_text,
+        },
+    )
+
+
+def _oracle_editorial_finding(
+    report: USDryRunReport, finding: USDryRunOracleEditorialFinding
+) -> CorpusFindingEvidenceRow:
+    """Project one bounded oracle-note witness into the evidence pack.
+
+    The section row already carries the comparison disposition, but this typed
+    finding owns the source-side explanation and operation binding. Keep both
+    lanes visible; this adds no section claim and never repairs materialized text
+    to the oracle.
+    """
+    window = _window_dict(report)
+    section_key = finding.section_key
+    finding_key = section_key or finding.rule_id
+    return CorpusFindingEvidenceRow(
+        finding_id=(
+            f"us-dry-run:{window['key']}:{finding_key}:oracle_editorial:"
+            f"{finding.rule_id}"
+        ),
+        frontend_id=_FRONTEND_ID,
+        family=finding.family,
+        rule_id=finding.rule_id,
+        phase=_OWNER_PHASE,
+        message="oracle editorial note explains a probable-intent substitution",
+        source_artifact_id=section_key or window["key"],
+        source_unit_id=section_key or window["key"],
+        blocking=False,
+        strict_disposition=_STRICT_WARN,
+        quirks_disposition=_QUIRKS_RECORD,
+        evidence={
+            "window": window,
+            "section_key": section_key,
+            "operation_ids": list(finding.operation_ids),
+            "note_head": finding.note_head,
+            "note_text": finding.note_text,
+            "rule_id": finding.rule_id,
+            "detail": finding.to_jsonable(),
+        },
+    )
+
+
+def _heading_projection_finding(
+    report: USDryRunReport, projection: USDryRunHeadingProjection
+) -> CorpusFindingEvidenceRow:
+    """Project one held-out heading surgery as a typed source finding.
+
+    The section row carries the resulting comparison disposition, while this
+    finding owns the source instruction and exact heading operands that explain
+    why the body-text waist could not authorize a heading mutation. Keep the
+    capability gap visible without adding a second section residual or changing
+    replay authority.
+    """
+    window = _window_dict(report)
+    finding_key = projection.source_instruction_id or projection.section_key
+    return CorpusFindingEvidenceRow(
+        finding_id=(
+            f"us-dry-run:{window['key']}:{finding_key}:heading_projection:"
+            f"{projection.source_rule_id}"
+        ),
+        frontend_id=_FRONTEND_ID,
+        family=projection.family,
+        rule_id=projection.source_rule_id,
+        phase=_OWNER_PHASE,
+        message="heading-only amendment is held out from section-text replay",
+        source_artifact_id=projection.source_instruction_id or projection.section_key,
+        source_unit_id=projection.section_key,
+        blocking=False,
+        strict_disposition=_STRICT_WARN,
+        quirks_disposition=_QUIRKS_RECORD,
+        evidence={
+            "window": window,
+            "section_key": projection.section_key,
+            "source_instruction_id": projection.source_instruction_id,
+            "source_rule_id": projection.source_rule_id,
+            "old_text": projection.old_text,
+            "new_text": projection.new_text,
+            "raw_text": projection.raw_text,
+            "detail": projection.to_jsonable(),
+        },
+    )
+
+
+def _duplicate_section_finding(
+    report: USDryRunReport, witness: USDryRunDuplicateSectionWitness
+) -> CorpusFindingEvidenceRow:
+    """Project one duplicate-label source witness into the evidence pack.
+
+    The section row carries whichever retained candidate the comparison surface
+    used, while this finding keeps the edition, candidate count, and lengths that
+    prove the label was ambiguous. It is evidence only: no candidate is selected
+    or copied into replay state here.
+    """
+    window = _window_dict(report)
+    finding_id = (
+        f"us-dry-run:{window['key']}:{witness.section_key}:"
+        f"duplicate_section:{witness.edition_year}:{witness.rule_id}"
+    )
+    return CorpusFindingEvidenceRow(
+        finding_id=finding_id,
+        frontend_id=_FRONTEND_ID,
+        family="source_shape_ambiguity",
+        rule_id=witness.rule_id,
+        phase=_OWNER_PHASE,
+        message=(
+            f"annual edition {witness.edition_year} retains {witness.candidate_count} "
+            f"candidates for section label {witness.section_key}"
+        ),
+        source_artifact_id=f"{witness.section_key}@{witness.edition_year}",
+        source_unit_id=witness.section_key,
+        blocking=False,
+        strict_disposition=_STRICT_WARN,
+        quirks_disposition=_QUIRKS_RECORD,
+        evidence={
+            "window": window,
+            "section_key": witness.section_key,
+            "edition_year": witness.edition_year,
+            "candidate_count": witness.candidate_count,
+            "candidate_text_lengths": list(witness.candidate_text_lengths),
+            "rule_id": witness.rule_id,
+            "detail": witness.to_jsonable(),
+        },
+    )
+
+
+def _same_moment_finding(
+    report: USDryRunReport, finding: CompileAdjudication
+) -> CorpusFindingEvidenceRow:
+    """Project a blocking same-moment ambiguity into a finding row.
+
+    The cross-act detector leaves ``op_id`` empty because the ambiguity spans a
+    competing set. Build the row identity from its typed witnesses (effective date,
+    target, affecting acts, and conflicting operation ids), never from a report/list
+    ordinal.
+    """
+    window = _window_dict(report)
+    record = finding.detail
+    nested = record.get("detail") if isinstance(record, Mapping) else None
+    detail = nested if isinstance(nested, Mapping) else record
+    effective_date = str(detail.get("effective_date", ""))
+    affected_target = str(detail.get("affected_target", ""))
+    affecting_acts = tuple(
+        sorted(str(act) for act in detail.get("conflicting_affecting_acts", ()))
+    )
+    conflicting_ops = detail.get("conflicting_ops", ())
+    op_ids = tuple(
+        sorted(
+            str(op.get("op_id", ""))
+            for op in conflicting_ops
+            if isinstance(op, Mapping) and op.get("op_id")
+        )
+    )
+    identity_parts = (effective_date, affected_target, *affecting_acts, *op_ids)
+    finding_key = "|".join(part for part in identity_parts if part) or finding.kind
+    source_unit_id = affected_target or "|".join(affecting_acts) or finding.kind
+    return CorpusFindingEvidenceRow(
+        finding_id=f"us-dry-run:{window['key']}:adjudication:{finding.kind}:{finding_key}",
+        frontend_id=_FRONTEND_ID,
+        family=finding.kind,
+        rule_id=finding.kind,
+        phase=finding.phase,
+        message=finding.message,
+        source_artifact_id=finding.source_statute or window["key"],
+        source_unit_id=source_unit_id,
+        blocking=finding.blocking,
+        strict_disposition="block" if finding.blocking else _STRICT_WARN,
+        quirks_disposition=_QUIRKS_RECORD,
+        evidence={
+            "window": window,
+            "kind": finding.kind,
+            "op_id": finding.op_id,
+            "detail": dict(record),
+        },
+    )
+
+
 @dataclass(frozen=True)
 class USEvidencePackReport:
     """Evidence-pack projection of one or more dry-run windows.
 
     ``window_reports`` are the underlying :class:`USDryRunReport` objects (one per
-    bench window). The pack flattens their per-section rows, boundary gaps, and
-    refusals into one report-query-compatible row stream. It makes no replay claim
-    and recomputes nothing.
+    bench window). The pack flattens their per-section rows, boundary gaps,
+    findings, refusals, and typed observations into one report-query-compatible
+    row stream. It makes no replay claim and recomputes nothing.
     """
 
     window_reports: tuple[USDryRunReport, ...]
@@ -247,6 +599,7 @@ class USEvidencePackReport:
         for report in self.window_reports:
             for section_row in report.rows:
                 rows.append(_operation_row(report, section_row))
+            rows.append(_boundary_proof_finding(report, report.boundary_proof))
             # Boundary-level gaps: oracle-changed sections the kernel never claimed.
             # A sunset_reversion is an EXPLAINED change (temporal layer), surfaced as
             # its own finding; the remainder are missing_source.
@@ -254,12 +607,80 @@ class USEvidencePackReport:
             sunset_keys = report.sunset_reversion_section_keys()
             for classification in report.sunset_reversions:
                 rows.append(_sunset_finding(report, classification))
+            for finding in report.sunset_findings:
+                rows.append(_sunset_ambiguous_finding(report, finding))
             for section_key in report.oracle_changed_sections:
                 if section_key in claimed or section_key in sunset_keys:
                     continue
                 rows.append(_missing_source_finding(report, section_key))
             for refusal in report.refusals:
                 rows.append(_refusal_finding(report, refusal))
+            for finding in report.lowering_findings:
+                rows.append(_lowering_finding(report, finding))
+            for observation in report.target_recoveries:
+                rows.append(
+                    _observation_finding(
+                        report,
+                        observation,
+                        source_unit_id=observation.target_address,
+                        message="target-resolution recovery witness",
+                    )
+                )
+            for observation in report.migration_observations:
+                rows.append(
+                    _observation_finding(
+                        report,
+                        observation,
+                        source_unit_id=(
+                            f"{observation.from_address}->{observation.to_address}"
+                        ),
+                        message="migration crosswalk observation",
+                    )
+                )
+            for observation in report.text_anchor_recoveries:
+                rows.append(
+                    _observation_finding(
+                        report,
+                        observation,
+                        source_unit_id=observation.target_address,
+                        message="text-anchor recovery witness",
+                    )
+                )
+            for observation in report.idempotent_text_insertions:
+                rows.append(
+                    _observation_finding(
+                        report,
+                        observation,
+                        source_unit_id=observation.target_address,
+                        message="idempotent text-insertion observation",
+                    )
+                )
+            for observation in report.insert_after_tail_observations:
+                rows.append(
+                    _observation_finding(
+                        report,
+                        observation,
+                        source_unit_id=observation.target_address,
+                        message="insert-after unlabeled-tail observation",
+                    )
+                )
+            for observation in report.structural_projections:
+                rows.append(
+                    _observation_finding(
+                        report,
+                        observation,
+                        source_unit_id=observation.target_address,
+                        message="structural projection observation",
+                    )
+                )
+            for projection in report.heading_projections:
+                rows.append(_heading_projection_finding(report, projection))
+            for witness in report.duplicate_section_witnesses:
+                rows.append(_duplicate_section_finding(report, witness))
+            for finding in report.oracle_editorial_findings:
+                rows.append(_oracle_editorial_finding(report, finding))
+            for finding in report.same_moment_findings:
+                rows.append(_same_moment_finding(report, finding))
         return tuple(rows)
 
     def filtered_evidence_rows(
@@ -310,7 +731,7 @@ class USEvidencePackReport:
         payload: dict[str, Any] = {
             "jurisdiction": "us_federal",
             "report_kind": "dry_run_evidence_pack",
-            "truth_claim": "dry_run_residual_evidence_rows_only_not_actual_replay",
+            "truth_claim": "dry_run_evidence_rows_only_not_actual_replay",
             "replay_claims": False,
             "summary": self.summary(),
             "filters": _jsonable_filters(

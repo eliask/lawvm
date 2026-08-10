@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pLaw xmlns="http://schemas.gpo.gov/xml/uslm"
+      xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <meta>
+    <dc:title>National Defense Authorization Act for Fiscal Year 2021</dc:title>
+    <docNumber>283</docNumber>
+    <approvedDate>2021-01-01</approvedDate>
+    <congress>116</congress>
+  </meta>
+  <main>
+    <section identifier="/us/pl/116/283/dA/tXII/stA/s1206">
+      <num value="1206">SEC. 1206. </num>
+      <heading>MODIFICATION OF AUTHORITY FOR PARTICIPATION IN MULTINATIONAL CENTERS OF EXCELLENCE.</heading>
+      <subsection identifier="/us/pl/116/283/dA/tXII/stA/s1206/a" role="instruction">
+        <num value="a">(a) </num>
+        <heading>In General.—</heading>
+        <chapeau><ref href="/us/usc/t10/s344">Section 344 of title 10, United States Code</ref>, is amended—</chapeau>
+        <paragraph identifier="/us/pl/116/283/dA/tXII/stA/s1206/a/5">
+          <num value="5">(5) </num>
+          <chapeau>in subsection (e)—</chapeau>
+          <subparagraph identifier="/us/pl/116/283/dA/tXII/stA/s1206/a/5/B">
+            <num value="B">(B) </num>
+            <content>by <amendingAction type="redesignate">redesignating</amendingAction> paragraphs (1) through (4) as subparagraphs (A) through (D), respectively, and moving such subparagraphs two ems to the right;</content>
+          </subparagraph>
+        </paragraph>
+      </subsection>
+    </section>
+  </main>
+</pLaw>

@@ -61,6 +61,11 @@ from lawvm.us_federal.sources import (
     list_plaw_identities,
     read_plaw_locator,
 )
+from lawvm.us_federal.table3 import (
+    Table3LoadDiagnostic,
+    Table3LoadStatus,
+    default_table3_load_diagnostic,
+)
 
 _USLM_NS = {"u": "http://schemas.gpo.gov/xml/uslm"}
 
@@ -131,6 +136,22 @@ _PAREN_CITE_RE = re.compile(
     # UNCODIFIED provision (a Statutes-at-Large note / range), not a codified
     # section target. A negative lookahead drops it so it is never mapped.
     r"(?!\s+(?:note\b|et\s+seq))"
+)
+# The note-bearing form is a distinct source citation, not a codified USC
+# address.  Keep it separate from ``_PAREN_CITE_RE`` so the ordinary parser can
+# continue refusing note rows while the named-Act lane can carry an explicit,
+# typed witness that the cited provision is an uncodified note.
+_NOTE_PAREN_CITE_RE = re.compile(
+    # The citation often shares a parenthetical with the originating Public Law
+    # and Statutes-at-Large cites (``(...; 10 U.S.C. 1561 note)``), so anchor at
+    # the typed USC token rather than requiring it to be the first parenthetical
+    # member.
+    r"(?<![0-9A-Za-z])(?P<title>\d+)\s+U\.?\s*S\.?\s*C\.?\s+(?:App\.\s+)?"
+    r"(?P<section>\d+[A-Za-z]*(?:[-‐‑‒–]\d+)?)"
+    r"(?![0-9A-Za-z])"
+    r"(?P<segments>(?:\s*\([0-9A-Za-z]+\))*)"
+    r"\s+note\b",
+    re.IGNORECASE,
 )
 _SEGMENT_RE = re.compile(r"\(([0-9A-Za-z]+)\)")
 
@@ -208,6 +229,7 @@ class NonPositiveTargetWitness:
     target_phrase: str = ""
     table3_usckey: str = ""
     table3_status: str = ""
+    table3_load_diagnostic: Table3LoadDiagnostic | None = None
     act_name: str = ""
     act_name_key: str = ""
 
@@ -235,9 +257,22 @@ class NonPositiveTargetWitness:
             "target_phrase": self.target_phrase,
             "table3_usckey": self.table3_usckey,
             "table3_status": self.table3_status,
+            "table3_load_diagnostic": (
+                self.table3_load_diagnostic.to_jsonable()
+                if self.table3_load_diagnostic is not None
+                else None
+            ),
             "act_name": self.act_name,
             "act_name_key": self.act_name_key,
         }
+
+
+@dataclass(frozen=True, slots=True)
+class UscNoteCitation:
+    """Typed inline citation to an uncodified ``(N U.S.C. M note)`` provision."""
+
+    address: LegalAddress
+    surface: str
 
 
 def parse_usc_paren_cite(text: str) -> LegalAddress | None:
@@ -257,6 +292,29 @@ def parse_usc_paren_cite(text: str) -> LegalAddress | None:
     for i, seg in enumerate(_SEGMENT_RE.findall(match.group("segments") or "")):
         path.append((_label_level(seg, i), seg))
     return LegalAddress(path=tuple(path))
+
+
+def parse_usc_note_cite(text: str) -> UscNoteCitation | None:
+    """Parse an inline ``(N U.S.C. M note)`` citation as a typed note witness.
+
+    A note citation is deliberately not returned by :func:`parse_usc_paren_cite`:
+    it does not authorize mutation of the codified section named by the number.
+    The named-Act resolver uses this carrier to prevent a Table III body landing
+    from overriding the enacted note witness.
+    """
+    match = _NOTE_PAREN_CITE_RE.search(text or "")
+    if match is None:
+        return None
+    path: list[tuple[str, str]] = [
+        ("title", str(int(match.group("title")))),
+        ("section", match.group("section")),
+    ]
+    for i, seg in enumerate(_SEGMENT_RE.findall(match.group("segments") or "")):
+        path.append((_label_level(seg, i), seg))
+    return UscNoteCitation(
+        address=LegalAddress(path=tuple(path)),
+        surface=match.group(0),
+    )
 
 
 def _is_structural_href(href: str) -> bool:
@@ -317,14 +375,31 @@ _NAMED_ACT_CITE_RE = re.compile(
     r"(?P<name>[A-Z][A-Za-z0-9 ,.&'’-]*?(?:Act|Code)(?:\s+of\s+\d{4})?)"
     r"(?=[\s,.;:)\[]|$)"
 )
+# A named-act target may carry the originating Public Law explicitly even when
+# the grounded popular-name registry has no short-title row (older acts and
+# uncodified notes are common examples): ``(Public Law 110–438; 122 Stat. 5000)``.
+# This is a source citation, not a guessed act-name expansion; Table III still
+# authorizes the resulting USC address and holds out ``nt`` rows.
+_PUBLIC_LAW_CITE_RE = re.compile(
+    r"\b(?:Public\s+Law|P\.?\s*L\.?)\s+"
+    r"(?P<congress>\d{1,3})\s*[-–—]\s*(?P<number>\d{1,5})\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True, slots=True)
 class NamedActCitation:
-    """A parsed ``Section <sec> of the <Act Name>`` citation."""
+    """A parsed ``Section <sec> of the <Act Name>`` citation.
+
+    ``origin_act_key`` is populated only when the same unquoted target prose
+    carries an explicit ``Public Law C-N`` citation.  It is an exact source
+    witness for the Table III act key; an empty value means the resolver must
+    use the grounded popular-name registry (or refuse).
+    """
 
     act_name: str
     act_section: str
+    origin_act_key: str = ""
 
 
 def parse_named_act_citation(text: str) -> NamedActCitation | None:
@@ -338,9 +413,30 @@ def parse_named_act_citation(text: str) -> NamedActCitation | None:
     m = _NAMED_ACT_CITE_RE.search(text or "")
     if m is None:
         return None
+    # Keep the public-law scan on the same source surface as the named citation.
+    # The amendatory caller normally supplies the unquoted target prefix; the
+    # explicit end bound also protects direct callers that pass the full clause
+    # from letting a Public Law mention inside a quoted replacement become target
+    # authority.
+    source = text or ""
+    quote_ends = [
+        position
+        for marker in ('"', "“", "‘")
+        for position in (source.find(marker, m.end()),)
+        if position >= 0
+    ]
+    source_end = min(quote_ends, default=len(source))
+    public_law = _PUBLIC_LAW_CITE_RE.search(source, m.end(), source_end)
+    origin_act_key = ""
+    if public_law is not None:
+        origin_act_key = (
+            f"{int(public_law.group('congress'))}-"
+            f"{int(public_law.group('number'))}"
+        )
     return NamedActCitation(
         act_name=m.group("name").strip(),
         act_section=m.group("section").strip(),
+        origin_act_key=origin_act_key,
     )
 
 
@@ -363,18 +459,37 @@ def _resolve_via_act_name(
     target_phrase: str,
     raw_text: str,
 ) -> _ActNameLaneResult:
-    """Resolve a NAMED-act citation to a USC address via registry -> Table III.
+    """Resolve a NAMED-act citation to a USC address via source key -> Table III.
 
     ``address`` is ``None`` unless the act name resolves to exactly one originating
     act key AND Table III classifies that ``(act-key, act-section)`` to a codified
-    address. An AMBIGUOUS/UNMAPPED act name, or an ambiguous/unmapped Table III
-    section, all refuse (``address is None``) — never a guessed mapping (§1.7).
+    address. An explicit Public Law key is preferred; otherwise the grounded
+    popular-name registry supplies the act key. An AMBIGUOUS/UNMAPPED act name,
+    or an ambiguous/unmapped Table III section, all refuse (``address is None``)
+    — never a guessed mapping (§1.7).
     ``name_ambiguous`` distinguishes an act-name §1.7 refusal so the holdout is
     surfaced as a distinct finding rather than a bare ``unmapped``.
     """
     cite = parse_named_act_citation(target_phrase) or parse_named_act_citation(raw_text)
     if cite is None:
         return _ActNameLaneResult(address=None)
+
+    # An explicit Public Law citation is the stronger source witness: it names
+    # the originating Table III act key directly, so it can close the registry
+    # gap for older/uncodified act names.  Table III remains the sole authority
+    # for whether that act-section is codified; an ``nt``/ambiguous/unmapped row
+    # falls through to the grounded-name lane or the existing refusal.
+    if cite.origin_act_key:
+        t3 = _resolve_table3(table3, cite.origin_act_key, cite.act_section)
+        if t3 is not None:
+            return _ActNameLaneResult(
+                address=t3.address,
+                act_name=cite.act_name,
+                act_key=cite.origin_act_key,
+                t3_usckey=t3.usckey,
+                t3_status=t3.usc_status,
+            )
+
     if registry is None:
         from lawvm.us_federal.act_name_registry import load_default_act_name_registry
 
@@ -428,6 +543,24 @@ def _resolve_table3(table3: Any, act_key: str, act_section: str) -> Any:
     if resolution.address is not None:
         return resolution
     return None
+
+
+def _default_table3_load_diagnostic(
+    *, table3: Any, attempted: bool
+) -> Table3LoadDiagnostic | None:
+    """Carry a failed optional default load into the target witness.
+
+    Explicit resolver instances own their own source footing and therefore do
+    not consult the process-wide diagnostic.  The default loader is consulted
+    only when a Table III lookup was actually attempted; a successful load is
+    capability evidence, not a residual to attach to every target.
+    """
+    if table3 is not None or not attempted:
+        return None
+    diagnostic = default_table3_load_diagnostic()
+    if diagnostic is None or diagnostic.status is Table3LoadStatus.LOADED:
+        return None
+    return diagnostic
 
 
 def _annotate_with_table3(
@@ -485,10 +618,11 @@ def resolve_nonpositive_target(
        OUT, never guessed onto a section;
     3. **Act-name -> Table III** (NEW): when every channel above missed and the
        target prose (``target_phrase`` / the dedicated ``act_name_source``) CITES a
-       named act ("section 1902(a) of the Social Security Act"), the
-       :class:`~lawvm.us_federal.act_name_registry.PopularNameRegistry` maps the
-       popular name -> originating act key (grounded in OLRC short-title
-       statements) and Table III runs on ``(originating act key, the ACT's own
+       named act ("section 1902(a) of the Social Security Act"), an explicit
+       ``Public Law C-N`` citation is used as the originating act key when present;
+       otherwise the :class:`~lawvm.us_federal.act_name_registry.PopularNameRegistry`
+       maps the popular name -> originating act key (grounded in OLRC short-title
+       statements). Table III then runs on ``(originating act key, the ACT's own
        section)`` — the join key the structural boundary never knew. This is the
        half that makes the in-corpus Table III join fire (``RULE_ACT_NAME_TABLE3``).
        An AMBIGUOUS name is refused distinctly
@@ -527,13 +661,25 @@ def resolve_nonpositive_target(
 
     paren_t = int(paren_addr.path[0][1]) if paren_addr is not None and paren_addr.path else None
 
+    named_source = act_name_source or target_phrase or raw_text
+    named_citation = parse_named_act_citation(named_source)
+    note_citation = parse_usc_note_cite(named_source)
+    note_named_target = named_citation is not None and note_citation is not None
+
     # Step 2 (NEW): the deterministic Table III classification. Computed once;
     # ``None`` unless a resolver + act key + act-section were supplied AND the
     # lookup yields a *codified* address (uncodified ``nt`` rows stay held out).
-    t3 = _resolve_table3(table3, act_key, act_section)
+    # An explicit named-Act note citation is a stronger source witness than a
+    # classification row that happens to land on a nearby codified section.
+    t3_attempted = bool(not note_named_target and act_key and act_section)
+    t3 = None if note_named_target else _resolve_table3(table3, act_key, act_section)
     t3_addr = t3.address if t3 is not None else None
     t3_usckey = t3.usckey if t3 is not None else ""
     t3_status = t3.usc_status if t3 is not None else ""
+    t3_load_diagnostic = _default_table3_load_diagnostic(
+        table3=table3,
+        attempted=t3_attempted,
+    )
 
     # Both existing channels resolved structurally.
     if paren_addr is not None and href_addr is not None:
@@ -619,12 +765,31 @@ def resolve_nonpositive_target(
     # ambiguous/uncodified section — so this lane only ever yields a codified
     # address, never a guess (§1.7). It is purely ADDITIONAL: it fires only after
     # every existing channel and refusal above has been exhausted.
+    if named_citation is not None and note_citation is not None:
+        # An explicit ``... (N U.S.C. M note)`` is a source-owned note witness.
+        # Do not let a Table III act-section row that happens to land on a nearby
+        # body section turn this note amendment into a codified-body mutation.
+        return NonPositiveTargetWitness(
+            resolve_status=NonPositiveResolveStatus.NOTE_ONLY,
+            rule_id=NOTE_ONLY_FINDING_RULE_ID,
+            address=None,
+            paren_cite=note_citation.surface,
+            paren_title=int(note_citation.address.path[0][1]),
+            target_phrase=target_phrase,
+            act_name=named_citation.act_name,
+            act_name_key=named_citation.origin_act_key,
+        )
     an = _resolve_via_act_name(
         registry=act_name_registry,
         table3=table3,
         target_phrase=target_phrase,
         raw_text=act_name_source or raw_text,
     )
+    if t3_load_diagnostic is None and named_citation is not None and not note_named_target:
+        t3_load_diagnostic = _default_table3_load_diagnostic(
+            table3=table3,
+            attempted=True,
+        )
     if an.address is not None:
         return NonPositiveTargetWitness(
             resolve_status=NonPositiveResolveStatus.ACT_NAME_TABLE3,
@@ -646,6 +811,7 @@ def resolve_nonpositive_target(
             rule_id=ACT_NAME_AMBIGUOUS_FINDING_RULE_ID,
             address=None,
             target_phrase=target_phrase,
+            table3_load_diagnostic=t3_load_diagnostic,
             act_name=an.act_name,
         )
 
@@ -661,12 +827,14 @@ def resolve_nonpositive_target(
             note_href=target_href,
             href_title=href_t,
             target_phrase=target_phrase,
+            table3_load_diagnostic=t3_load_diagnostic,
         )
     return NonPositiveTargetWitness(
         resolve_status=NonPositiveResolveStatus.UNMAPPED,
         rule_id=UNMAPPED_FINDING_RULE_ID,
         address=None,
         target_phrase=target_phrase,
+        table3_load_diagnostic=t3_load_diagnostic,
     )
 
 
@@ -776,6 +944,7 @@ def iter_nonpositive_targets(
             _effective,
             _expires,
             _via_class,
+            _via_sibling_title,
             _scope_text,
         ) in _iter_instruction_units(section):
             if not _amending_actions(unit):
