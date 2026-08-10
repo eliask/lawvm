@@ -135,6 +135,23 @@ def test_proof_surface_projection_rejects_malformed_report_rows() -> None:
         )
 
 
+def test_proof_surface_projection_rejects_untyped_report_claim_flags() -> None:
+    """A serialized flag must not gain truth through Python coercion."""
+
+    with pytest.raises(TypeError, match="ProofSurface.claim_flags.replay_claims must be boolean"):
+        proof_surface_from_evidence_report(
+            cast(
+                Any,
+                {
+                    "jurisdiction": "fi",
+                    "report_kind": "test_report",
+                    "rows": [],
+                    "replay_claims": "false",
+                },
+            )
+        )
+
+
 def test_static_finland_source_pathology_codes_are_explicitly_registered() -> None:
     source_pathology_path = Path("src/lawvm/finland/source_pathology.py")
     tree = ast.parse(source_pathology_path.read_text(encoding="utf-8"))

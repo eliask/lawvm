@@ -382,13 +382,7 @@ def _mapping(value: Any) -> Mapping[str, Any]:
 
 
 def _report_claim_flags(data: Mapping[str, Any]) -> Mapping[str, bool]:
-    return {
-        "replay_claims": bool(data.get("replay_claims")),
-        "canonical_effect_claims": bool(data.get("canonical_effect_claims")),
-        "candidate_effect_claims": bool(data.get("candidate_effect_claims")),
-        "dry_run_claims": bool(data.get("dry_run_claims")),
-        "agreement_claims": bool(data.get("agreement_claims")),
-    }
+    return _claim_flags(data, strict=True)
 
 
 def _claim_flags(
