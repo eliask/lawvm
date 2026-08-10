@@ -874,6 +874,7 @@ def emit_l2_sidecar(
         }
         for me in _sidecar_migration_events(result)
     ]
+    source_gaps = _source_expression_gap_rows(bundle, profile=export_profile)
     return {
         "statute_id": bundle.statute_id,
         "title": bundle.title,
@@ -886,7 +887,46 @@ def emit_l2_sidecar(
             {"date": row.date, "tree_hash": row.tree_hash, "active_node_count": row.active_node_count}
             for row in checkpoints
         ],
+        "source_gaps": source_gaps,
     }
+
+
+def _source_expression_gap_rows(
+    bundle: ReplayBundle,
+    *,
+    profile: TransitionGraphExportProfile,
+) -> list[dict[str, str]]:
+    """Project explicitly recorded missing expression sources for the viewer.
+
+    A gap is an evidence row, not a replacement source or a replay operation.
+    Keeping it in the exported metadata lets the browser preserve the shared
+    work clock while making the uncertified date visible.
+    """
+
+    rows: list[dict[str, str]] = []
+    for pathology in bundle.source_pathologies:
+        code = str(getattr(pathology, "code", "") or "")
+        if code != "fi.expression_lane.amendment_payload_source_gap":
+            continue
+        detail = getattr(pathology, "detail", {})
+        get = getattr(detail, "get", None)
+        if not callable(get):
+            continue
+        raw_source = str(getattr(pathology, "source_statute", "") or "")
+        if not raw_source:
+            continue
+        source_id = profile.canonical_statute_id(raw_source)
+        rows.append(
+            {
+                "source_id": source_id,
+                "language": str(get("language") or ""),
+                "effective_date": str(get("effective_date") or ""),
+                "code": code,
+                "message": str(getattr(pathology, "message", "") or ""),
+            }
+        )
+    rows.sort(key=lambda row: (row["effective_date"], row["source_id"], row["language"]))
+    return rows
 
 
 def materialize_oracle_tree(bundle: ReplayBundle, as_of: str) -> IRNode:
@@ -1790,6 +1830,15 @@ def export_transition_graph(
                 continue
             if canon not in amendment_meta:
                 amendment_meta[canon] = (src.title or "", src.enacted or src.effective or "")
+        source_gap_rows = _source_expression_gap_rows(bundle, profile=export_profile)
+        for gap in source_gap_rows:
+            canon = gap["source_id"]
+            if canon == canonical_id or canon in amendment_meta:
+                continue
+            amendment_meta[canon] = (
+                f"{canon} ({gap['language']} source gap)",
+                gap["effective_date"],
+            )
         for canon, (title, date) in sorted(amendment_meta.items()):
             engine_amd = export_profile.engine_statute_id(canon)
             source_ref = export_profile.source_reference(corpus, engine_amd) if corpus is not None else ""
@@ -1971,6 +2020,7 @@ def export_transition_graph(
             "lang": export_profile.lang,
             "schema_version": SCHEMA_VERSION,
             "change_dates": bundle.change_dates,
+            "source_gaps": source_gap_rows,
             # ``initial_state`` is the original unamended replay baseline. It is
             # intentionally outside the displayed date axis: consumers may
             # compare it with the first checkpoint, but must not call it an

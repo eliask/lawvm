@@ -215,6 +215,8 @@ let initialStateAvailable = false;
 let checkpointByDate = {};  // date -> {tree_hash, active_node_count}
 let changeDates = [];       // sorted ISO date strings
 let sourceById = {};        // source_id -> source_artifacts row
+let sourceGaps = [];        // explicit source-expression gaps for selected dates
+let sourceGapsByDate = new Map();
 let interlinks = [];        // optional precomputed semantic interlink rows
 let interlinksByRenderedAddress = new Map();
 let interlinkTargetsByKey = new Map();
@@ -253,6 +255,9 @@ let prevLive = new Map();
 let changedAddrs = new Set();   // covering-unit addresses changed vs previous date
 let focusChangesOnly = false;
 let curTreeHash = '';
+// Browser-to-engine verification for the active expression state.  This is
+// deliberately independent from bilingual pairing and QA status.
+let curVerificationStatus = 'pending';
 let allFoldsMemo = null;        // date -> {live, tombstoned} for all change dates
 let changeIdxCache = null;      // addr -> sorted date indices where its content changed
 let pendingSearchQuery = null;
@@ -308,6 +313,7 @@ function q(sql, params) {
     stmt.free();
     return rows;
   } catch (e) {
+    curVerificationStatus = 'fail';
     console.warn('SQL error:', e.message, sql);
     return [];
   }
@@ -1921,8 +1927,12 @@ function apiEndpoint(apiBase, path) {
   return new URL(String(path || '').replace(/^\/+/, ''), `${apiBase}/`).href;
 }
 
-async function fetchJsonChecked(url, headers) {
-  const response = await fetch(url, { headers: headers || {} });
+async function fetchJsonChecked(url, headers, options) {
+  const response = await fetch(url, {
+    cache: 'no-store',
+    ...(options || {}),
+    headers: headers || {},
+  });
   if (!response.ok) throw new Error(`HTTP ${response.status} (${url})`);
   return { response, body: await response.json() };
 }
@@ -2048,7 +2058,10 @@ async function loadViewerManifest() {
     return { statutes: await manifestFromApi(apiQuery, {}), families: [] };
   }
 
-  const { body } = await fetchJsonChecked(MANIFEST_URL);
+  // Manifest bytes are regenerated alongside the SQLite artifacts.  Do not
+  // let a browser cache retain an old SHA/size descriptor after regeneration;
+  // the loader must either verify the current bytes or fail loudly.
+  const { body } = await fetchJsonChecked(MANIFEST_URL, undefined, { cache: 'no-store' });
   if (body && !Array.isArray(body) && body.api_url && !body.statutes) {
     return {
       statutes: await manifestFromApi(body.api_url, body),
@@ -2209,8 +2222,8 @@ function switchSourceExpression(language) {
   const target = group && group.get(String(language || '').trim().toLowerCase());
   if (!target || target.statute_id === currentStatuteId) return;
   // For ordinary transition graphs, keep the selected local date when the
-  // target expression has that date; applyPermalink safely falls back to its
-  // nearest available checkpoint otherwise.  Family graph point IDs can vary
+  // target expression has that date; the comparison view labels any
+  // artifact-coordinate fallback explicitly. Family graph point IDs can vary
   // between language artifacts, so a family switch starts at that segment's
   // normal default point instead of pretending point identity is shared.
   let permalink = null;
@@ -2360,7 +2373,14 @@ function normalizedExpressionRows(raw, owner) {
 
 function expressionAliases(row, workId, language) {
   const explicit = normalizedAliases(row.aliases, row.statute_id || workId);
-  if (explicit.length) return explicit;
+  // A family segment's aliases are often unqualified reciprocal IDs
+  // (``1991/592``).  Reusing those on a nested language expression collides
+  // with the canonical FI segment in the global manifest index.  Preserve
+  // only aliases that carry this expression's language and synthesize the
+  // stable qualified forms otherwise.
+  const suffixes = [`@${language}`, `:${language}`];
+  const qualified = explicit.filter(alias => suffixes.some(suffix => alias.endsWith(suffix)));
+  if (qualified.length) return qualified;
   return [`${workId}@${language}`, `${workId}:${language}`];
 }
 
@@ -2588,7 +2608,7 @@ async function resolveFamilyDescriptors(entries) {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
       throw new Error(`family_artifact_url_invalid:${entry}`);
     }
-    const { body } = await fetchJsonChecked(url.href);
+    const { body } = await fetchJsonChecked(url.href, undefined, { cache: 'no-store' });
     return normalizeFamilyDescriptor(body);
   }));
 }
@@ -3077,7 +3097,11 @@ function formatLoadBytes(bytes) {
 
 async function fetchArrayBufferWithProgress(url, onProgress, options) {
   const opts = options || {};
-  const resp = await fetch(url, { headers: opts.headers || {}, signal: opts.signal });
+  const resp = await fetch(url, {
+    cache: 'no-store',
+    headers: opts.headers || {},
+    signal: opts.signal,
+  });
   if (!resp.ok) throw new Error(`HTTP ${resp.status} (${url})`);
   const total = Number(resp.headers.get('content-length')) || Number(opts.expectedSize) || 0;
   if (!resp.body || typeof resp.body.getReader !== 'function') {
@@ -3298,6 +3322,25 @@ function readExpressionDataset(rawDb, entry) {
   const title = expressionMetaValue(metaRows, 'title') || entry.title || entry.statute_id;
   const lang = expressionMetaValue(metaRows, 'lang') || entry.lang || 'en';
   const jurisdiction = expressionMetaValue(metaRows, 'jurisdiction') || entry.jurisdiction || 'generic';
+  let parallelFindings = [];
+  const parallelTableExists = tableExistsInDatabase(rawDb, 'parallel_findings');
+  const parallelTableColumns = parallelTableExists
+    ? qDatabase(rawDb, 'PRAGMA table_info(parallel_findings)', [], 'expression_compare_parallel_findings_schema')
+      .map(row => String(row.name || ''))
+    : [];
+  const parallelFindingsAvailable = parallelTableExists
+    && (!family || parallelTableColumns.includes('segment_id'));
+  if (parallelFindingsAvailable) {
+    const findingSql = family
+      ? 'SELECT * FROM parallel_findings WHERE segment_id=? ORDER BY finding_id'
+      : 'SELECT * FROM parallel_findings ORDER BY finding_id';
+    parallelFindings = qDatabase(
+      rawDb,
+      findingSql,
+      family ? [where[0]] : [],
+      'expression_compare_parallel_findings_read',
+    );
+  }
   return {
     entry,
     family,
@@ -3309,6 +3352,8 @@ function readExpressionDataset(rawDb, entry) {
     initialLive: initialLiveMap,
     checkpoints,
     changeDates: dates,
+    parallelFindings,
+    parallelFindingsAvailable,
     blobCache: Object.create(null),
   };
 }
@@ -3418,11 +3463,29 @@ function collectExpressionRows(state, live, date, blobGetter) {
   return rows;
 }
 
-function nearestExpressionDate(dates, requested) {
-  if (!dates.length) return null;
-  const wanted = String(requested || '');
-  const prior = dates.filter(date => date <= wanted);
-  return (prior.length ? prior[prior.length - 1] : dates[0]);
+/**
+ * Pair the two authentic expressions on the work-level legal clock.
+ *
+ * v1 deliberately assumes that one Act/work ID has one commencement/effective
+ * date sequence for every language expression.  Publication and acquisition
+ * dates are not pairing inputs and never become UI dates.  A right-hand
+ * checkpoint that is absent from an older/stale export is still folded at the
+ * selected work date; its own checkpoint badge remains unavailable rather than
+ * inventing a nearest-prior legal state.
+ */
+function expressionPairingForDate(mainDate, mainDates, pairDates) {
+  const right = [...new Set((pairDates || []).map(String).filter(Boolean))].sort();
+  const wanted = String(mainDate || '');
+  if (!wanted) return {
+    status: 'unresolved', displayDate: null, mainDate: String(mainDate || ''),
+  };
+  if (right.includes(wanted)) return {
+    status: 'exact_date', displayDate: wanted, mainDate: wanted, hasCheckpoint: true,
+  };
+  return {
+    status: 'work_clock_assumed', displayDate: wanted, mainDate: wanted,
+    hasCheckpoint: false,
+  };
 }
 
 function isCurrentLoadRequest(generation) {
@@ -3472,7 +3535,15 @@ async function ensureExpressionCompare(entry) {
   try {
     const data = readExpressionDataset(pairDb, entry);
     data.db = pairDb;
-    expressionCompareState = { entry, db: pairDb, data, ownsDb: true };
+    expressionCompareState = {
+      entry, db: pairDb, data, ownsDb: true,
+      pairVerification: 'pending',
+      pairingStatus: 'pending',
+      pairing: null,
+      structuralIssuesOnly: false,
+      structuralIssueIndex: 0,
+      currentPairFindings: [],
+    };
     return expressionCompareState;
   } catch (e) {
     pairDb.close();
@@ -3492,6 +3563,7 @@ function expressionMainDate() {
 async function hydrateLoadedStatute(entry, permalink, generation) {
   if (!isCurrentLoadRequest(generation)) return;
   blobCache = {}; selectedAddress = null; selectedSourceId = null;
+  curVerificationStatus = 'pending';
   clearInternalJumpStack();
   allFoldsMemo = null; changeIdxCache = null; blobTextByHash = {};
   prevMapCache.clear();
@@ -3518,6 +3590,18 @@ async function hydrateLoadedStatute(entry, permalink, generation) {
   for (const c of activeTableRows('checkpoints')) checkpointByDate[c.date] = c;
   sourceById = {};
   for (const s of activeTableRows('source_artifacts')) sourceById[s.source_id] = s;
+  const rawSourceGaps = metaValue('source_gaps');
+  sourceGaps = Array.isArray(rawSourceGaps)
+    ? rawSourceGaps.filter(row => row && typeof row === 'object')
+    : [];
+  sourceGapsByDate = new Map();
+  for (const gap of sourceGaps) {
+    const date = String(gap.effective_date || '').trim();
+    if (!date) continue;
+    const rows = sourceGapsByDate.get(date) || [];
+    rows.push(gap);
+    sourceGapsByDate.set(date, rows);
+  }
   indexDisplayNodes(activeTableRows('display_nodes', 'date, address'));
   if (activeTableExists('interlinks')) {
     interlinks = activeTableRows('interlinks', 'interlink_id');
@@ -4591,13 +4675,21 @@ async function selectDate(idx, opts) {
   }
 
   const cp = checkpointByDate[date];
+  const sourceGapRows = sourceGapsByDate.get(date) || [];
   const got = await reproducibleTreeHash(live);
   if (opts && !isCurrentLoadRequest(opts.loadGeneration)) return;
   curTreeHash = got;
   const slot = document.getElementById('verify-slot');
   const expected = cp ? cp.tree_hash : null;
+  curVerificationStatus = sourceGapRows.length
+    ? 'unavailable'
+    : expected && got === expected && failures.length === 0 ? 'ok' : 'fail';
   if (slot) {
-    if (expected && got === expected && failures.length === 0) {
+    if (sourceGapRows.length) {
+      const labels = sourceGapRows.map(row => row.source_id || row.code).filter(Boolean).join(', ');
+      slot.innerHTML = `<span class="verify-badge verify-unavailable" title="${escAttr(tr('sourceGapTip'))}">`
+        + `${escHtml(tr('sourceGap', labels || date))}</span>`;
+    } else if (expected && got === expected && failures.length === 0) {
       slot.innerHTML = verifyBadgeHtml(got);
     } else {
       const reason = failures.length ? tr('verifyFailPre', failures.length) : tr('verifyFailHash');
@@ -4611,7 +4703,9 @@ async function selectDate(idx, opts) {
   const changedCount = changedAddrs.size;
   if (meta) {
     const firstDateIsOnlyBaseline = idx === 0 && (!initialStateAvailable || changedCount === 0);
-    const changeText = firstDateIsOnlyBaseline
+    const changeText = sourceGapRows.length
+      ? tr('sourceGapDate', sourceGapRows.length)
+      : firstDateIsOnlyBaseline
       ? tr('originalAct')
       : changedCount > 0
         ? tr('changedToday', changedCount)
@@ -4654,6 +4748,7 @@ async function selectFamilyOrigin(point, opts) {
   const countMatches = !Number.isFinite(point.active_node_count)
     || point.active_node_count === curLive.size;
   const slot = document.getElementById('verify-slot');
+  curVerificationStatus = expected && got === expected && countMatches ? 'ok' : 'fail';
   if (slot) {
     if (expected && got === expected && countMatches) {
       slot.innerHTML = `<span class="verify-badge verify-ok" title="${escAttr(tr('familyOriginVerifyTip'))}">`
@@ -4965,42 +5060,166 @@ function expressionSideDiffHtml(text) {
   return escHtml(own);
 }
 
-function expressionRowsHtml(rows, allAddresses, side) {
-  return allAddresses.map(address => {
-    const row = rows.get(address) || null;
-    const other = side === 'left' ? expressionCompareState.rightRows.get(address) : expressionCompareState.leftRows.get(address);
-    const ownText = row ? row.text : '';
-    const otherText = other ? other.text : '';
-    const status = row && other ? (ownText === otherText ? 'equal' : 'different')
-      : row ? 'only' : 'absent';
-    const label = row && row.label ? row.label : prettyAddr(address);
-    const heading = row && row.heading ? row.heading : '';
-    return `<article class="expression-compare-item expression-item-${status}" data-sync-key="${escAttr(address)}">`
-      + `<header class="expression-item-head"><code>${escHtml(prettyAddr(address))}</code>`
-      + `${label && label !== prettyAddr(address) ? `<span>${escHtml(label)}</span>` : ''}`
-      + `${heading ? `<strong>${escHtml(heading)}</strong>` : ''}</header>`
-      + `<div class="expression-item-text">${row
-        ? expressionSideDiffHtml(ownText)
-        : `<span class="expression-absent">${escHtml(tr('expressionCompareAbsent'))}</span>`}</div>`
+function expressionStructuralAccount(leftRows, rightRows, allAddresses) {
+  const exactAddresses = [];
+  const leftOnlyAddresses = [];
+  const rightOnlyAddresses = [];
+  for (const address of allAddresses) {
+    const left = leftRows.has(address);
+    const right = rightRows.has(address);
+    if (left && right) exactAddresses.push(address);
+    else if (left) leftOnlyAddresses.push(address);
+    else if (right) rightOnlyAddresses.push(address);
+  }
+  return {
+    exactAddresses,
+    leftOnlyAddresses,
+    rightOnlyAddresses,
+    issueAddresses: [...leftOnlyAddresses, ...rightOnlyAddresses].sort(addrCompare),
+  };
+}
+
+function expressionRowRelation(leftRow, rightRow, leftLang, rightLang) {
+  if (leftRow && rightRow) return 'exact_address';
+  if (leftRow) return `one_sided_${String(leftLang || 'left').toLowerCase().split('-')[0]}`;
+  if (rightRow) return `one_sided_${String(rightLang || 'right').toLowerCase().split('-')[0]}`;
+  return 'not_comparable';
+}
+
+function expressionRelationHtml(relation, leftLabel, rightLabel) {
+  if (relation === 'exact_address') {
+    return `<span class="expression-relation expression-relation-exact" title="${escAttr(tr('expressionRelationExactTip'))}">`
+      + `<b aria-hidden="true">=</b><span>${escHtml(tr('expressionRelationExact'))}</span></span>`;
+  }
+  const language = relation.endsWith('_' + String(metaInfo.lang || '').toLowerCase().split('-')[0])
+    ? leftLabel : rightLabel;
+  return `<span class="expression-relation expression-relation-one-sided" title="${escAttr(tr('expressionRelationOneSidedTip', language))}">`
+    + `<b aria-hidden="true">!</b><span>${escHtml(tr('expressionRelationOneSided', language))}</span></span>`;
+}
+
+function expressionCellHtml(row, address, side) {
+  const label = row && row.label ? row.label : prettyAddr(address);
+  const heading = row && row.heading ? row.heading : '';
+  return `<section class="expression-cell expression-cell-${side}" role="cell" data-expression-side="${side}">`
+    + `<header class="expression-item-head"><code>${escHtml(prettyAddr(address))}</code>`
+    + `${label && label !== prettyAddr(address) ? `<span>${escHtml(label)}</span>` : ''}`
+    + `${heading ? `<strong>${escHtml(heading)}</strong>` : ''}</header>`
+    + `<div class="expression-item-text">${row
+      ? expressionSideDiffHtml(row.text)
+      : `<span class="expression-absent">${escHtml(tr('expressionCompareNoSameAddress'))}</span>`}</div>`
+    + `</section>`;
+}
+
+function expressionPairRowsHtml(state, addresses, leftLabel, rightLabel) {
+  const findingsByAddress = new Map();
+  for (const finding of state.currentPairFindings || state.parallelFindings || []) {
+    const address = String(
+      finding.address || finding.left_address || finding.right_address || ''
+    ).trim();
+    if (!address) continue;
+    const bucket = findingsByAddress.get(address) || [];
+    bucket.push(finding);
+    findingsByAddress.set(address, bucket);
+  }
+  return addresses.map(address => {
+    const leftRow = state.leftRows.get(address) || null;
+    const rightRow = state.rightRows.get(address) || null;
+    const relation = expressionRowRelation(leftRow, rightRow, metaInfo.lang, state.data.lang);
+    const issue = relation !== 'exact_address';
+    const findings = findingsByAddress.get(address) || [];
+    const warning = findings.length
+      ? `<span class="expression-invariant-warning" title="${escAttr(tr('expressionInvariantWarningTip'))}">⚠ ${escHtml(tr('expressionInvariantWarning', findings.length))}</span>`
+      : '';
+    return `<article class="expression-pair-row expression-relation-${escAttr(relation)}${issue ? ' expression-structural-issue' : ''}"`
+      + ` data-sync-key="${escAttr(address)}" data-correspondence-status="${escAttr(relation)}"`
+      + ` role="row" tabindex="${issue ? '0' : '-1'}">`
+      + expressionCellHtml(leftRow, address, 'left')
+      + `<div class="expression-relation-gutter" role="cell">${expressionRelationHtml(relation, leftLabel, rightLabel)}${warning}</div>`
+      + expressionCellHtml(rightRow, address, 'right')
       + `</article>`;
   }).join('');
 }
 
-function expressionPairVerificationHtml(state) {
-  if (state.pairVerification === 'ok') {
-    return `<span class="expression-pair-verify expression-pair-verify-ok">✓ ${escHtml(tr('expressionPairVerified'))}</span>`;
+function expressionVerificationHtml(status, languageLabel) {
+  if (status === 'ok') {
+    return `<span class="expression-state-verify expression-state-verify-ok">✓ ${escHtml(tr('expressionStateVerified', languageLabel))}</span>`;
   }
-  if (state.pairVerification === 'fail') {
-    return `<span class="expression-pair-verify expression-pair-verify-fail">✗ ${escHtml(tr('expressionPairVerifyFailed'))}</span>`;
+  if (status === 'fail') {
+    return `<span class="expression-state-verify expression-state-verify-fail">✗ ${escHtml(tr('expressionStateVerifyFailed', languageLabel))}</span>`;
   }
-  return `<span class="expression-pair-verify expression-pair-verify-pending">${escHtml(tr('expressionPairVerifying'))}</span>`;
+  if (status === 'unavailable') {
+    return '<span class="expression-state-verify expression-state-verify-unavailable">—</span>';
+  }
+  return `<span class="expression-state-verify expression-state-verify-pending">${escHtml(tr('expressionStateVerifying', languageLabel))}</span>`;
+}
+
+function expressionStatusAxesHtml(state, account, leftLabel, rightLabel, mainDate, pairDate) {
+  const pairingState = state.pairing || { status: 'work_clock_assumed', displayDate: pairDate };
+  let pairing;
+  if (pairingState.status === 'exact_date') {
+    pairing = tr('expressionPairingExactDate', pairDate);
+  } else if (pairingState.status === 'work_clock_assumed') {
+    pairing = tr('expressionPairingWorkClock');
+  } else {
+    pairing = tr('expressionPairingUnresolved');
+  }
+  const structural = tr(
+    'expressionStructuralAccount',
+    account.exactAddresses.length,
+    account.leftOnlyAddresses.length,
+    account.rightOnlyAddresses.length,
+  );
+  const findings = state.currentPairFindings || [];
+  const qaEligible = pairingState.status === 'exact_date' || pairingState.status === 'accepted_event';
+  const qaText = !qaEligible
+    ? tr('expressionQaNotComputed')
+    : findings.length
+      ? tr('expressionQaWarnings', findings.length)
+      : state.parallelFindingsAvailable
+        ? tr('expressionQaNoWarnings')
+        : tr('expressionQaNotComputed');
+  const pairingClass = qaEligible
+    ? 'expression-status-axis-pairing-exact'
+    : pairingState.status === 'work_clock_assumed'
+      ? 'expression-status-axis-pairing-assumed'
+      : 'expression-status-axis-pairing-unresolved';
+  const pairDateLabel = pairDate || tr('expressionPairingDateUnavailable');
+  return `<div class="expression-status-grid" aria-label="${escAttr(tr('expressionStatusAxes'))}">`
+    + `<section class="expression-status-axis" data-expression-axis="left-state"><span>${escHtml(tr('expressionStateAxis', leftLabel))}</span>`
+    + `<div class="expression-axis-value">${expressionVerificationHtml(curVerificationStatus, leftLabel)}</div><small>${escHtml(mainDate || tr('expressionCompareUndated'))}</small></section>`
+    + `<section class="expression-status-axis" data-expression-axis="right-state"><span>${escHtml(tr('expressionStateAxis', rightLabel))}</span>`
+    + `<div class="expression-axis-value">${expressionVerificationHtml(state.pairVerification || 'pending', rightLabel)}</div><small>${escHtml(pairDateLabel)}</small></section>`
+    + `<section class="expression-status-axis ${pairingClass}" data-expression-axis="pairing"><span>${escHtml(tr('expressionPairingAxis'))}</span>`
+    + `<div class="expression-axis-value">${escHtml(pairing)}</div><small>${escHtml(structural)}</small></section>`
+    + `<section class="expression-status-axis expression-status-axis-qualified" data-expression-axis="qa"><span>${escHtml(tr('expressionQaAxis'))}</span>`
+    + `<div class="expression-axis-value">${escHtml(qaText)}</div>`
+    + `<small>${escHtml(tr('expressionQaUnchecked', account.exactAddresses.length))}</small></section>`
+    + `</div>`;
+}
+
+function expressionStructuralSummaryHtml(state, account, leftLabel, rightLabel) {
+  const totalIssues = account.issueAddresses.length;
+  const index = totalIssues ? Math.max(0, Math.min(state.structuralIssueIndex || 0, totalIssues - 1)) : 0;
+  state.structuralIssueIndex = index;
+  return `<div class="expression-structural-summary">`
+    + `<div><strong>${escHtml(tr('expressionStructuralSummary'))}</strong>`
+    + `<span>= ${escHtml(tr('expressionStructuralExactCount', account.exactAddresses.length))}</span>`
+    + `<span>${escHtml(tr('expressionStructuralOnlyCount', leftLabel, account.leftOnlyAddresses.length))}</span>`
+    + `<span>${escHtml(tr('expressionStructuralOnlyCount', rightLabel, account.rightOnlyAddresses.length))}</span></div>`
+    + `<div class="expression-issue-controls">`
+    + `<button type="button" id="expression-prev-issue" ${totalIssues ? '' : 'disabled'}>${escHtml(tr('expressionPreviousIssue'))}</button>`
+    + `<span aria-live="polite">${escHtml(totalIssues ? tr('expressionIssueOf', index + 1, totalIssues) : tr('expressionNoStructuralIssues'))}</span>`
+    + `<button type="button" id="expression-next-issue" ${totalIssues ? '' : 'disabled'}>${escHtml(tr('expressionNextIssue'))}</button>`
+    + `<label><input type="checkbox" id="expression-issues-only" ${state.structuralIssuesOnly ? 'checked' : ''}> ${escHtml(tr('expressionIssuesOnly'))}</label>`
+    + `</div></div>`;
 }
 
 function renderExpressionCompareContent(state) {
   const view = document.getElementById('view');
   if (!view || mode !== 'expression-compare') return;
   const mainDate = expressionMainDate();
-  const pairDate = nearestExpressionDate(state.data.changeDates, mainDate);
+  const pairing = expressionPairingForDate(mainDate, changeDates, state.data.changeDates);
+  const pairDate = pairing.displayDate;
   if (!pairDate) {
     view.innerHTML = `<p class="error-box">${escHtml(tr('expressionCompareNoDates'))}</p>`;
     return;
@@ -5024,39 +5243,53 @@ function renderExpressionCompareContent(state) {
   );
   state.leftRows = leftRows;
   state.rightRows = rightRows;
+  if (state.pairDate !== pairDate || state.pairingStatus !== pairing.status) {
+    state.pairVerification = 'pending';
+  }
   state.pairDate = pairDate;
+  state.pairing = pairing;
+  state.pairingStatus = pairing.status;
   state.pairFold = fold;
+  state.currentPairFindings = pairing.hasCheckpoint
+    ? (state.parallelFindings || []).filter(finding => {
+      return !finding.date || String(finding.date) === String(pairDate);
+    })
+    : [];
   const allAddresses = [...new Set([...leftRows.keys(), ...rightRows.keys()])].sort(addrCompare);
+  const account = expressionStructuralAccount(leftRows, rightRows, allAddresses);
+  state.structuralAccount = account;
   const leftLabel = expressionLanguageLabel(metaInfo.lang);
   const rightLabel = expressionLanguageLabel(state.data.lang);
   const mainDateLabel = mainDate || tr('expressionCompareUndated');
-  const dateNote = mainDate === pairDate
-    ? '' : ` · ${escHtml(tr('expressionCompareNearestDate', pairDate))}`;
   const statusNote = state.data.entry.statute_id === currentStatuteId
     ? tr('expressionCompareSameArtifact') : tr('expressionCompareObservation');
+  const pairDateLabel = pairDate || tr('expressionPairingDateUnavailable');
+  const addresses = state.structuralIssuesOnly ? account.issueAddresses : allAddresses;
   view.innerHTML = `<section class="expression-compare-wrap panel">`
     + `<header class="expression-compare-head"><div><h2>${escHtml(tr('expressionCompareTitle'))}</h2>`
-    + `<p>${escHtml(statusNote)}</p></div>${expressionPairVerificationHtml(state)}</header>`
+    + `<p>${escHtml(statusNote)}</p></div></header>`
+    + expressionStatusAxesHtml(state, account, leftLabel, rightLabel, mainDate, pairDate)
     + `<p class="expression-compare-note">${escHtml(tr('expressionCompareNote'))}</p>`
-    + `<div class="expression-compare-grid">`
-    + `<section class="expression-pane" data-expression-pane="left" tabindex="0" aria-label="${escAttr(leftLabel)}">`
-    + `<header class="expression-pane-head"><strong>${escHtml(leftLabel)}</strong>`
-    + `<span>${escHtml(mainDateLabel)}</span><small>${escHtml(metaInfo.title || currentStatuteId)}</small></header>`
-    + `<div class="expression-pane-rows">${expressionRowsHtml(leftRows, allAddresses, 'left')}</div></section>`
-    + `<section class="expression-pane" data-expression-pane="right" tabindex="0" aria-label="${escAttr(rightLabel)}">`
-    + `<header class="expression-pane-head"><strong>${escHtml(rightLabel)}</strong>`
-    + `<span>${escHtml(pairDate)}${dateNote}</span><small>${escHtml(state.data.title || state.entry.statute_id)}</small></header>`
-    + `<div class="expression-pane-rows">${expressionRowsHtml(rightRows, allAddresses, 'right')}</div></section>`
+    + expressionStructuralSummaryHtml(state, account, leftLabel, rightLabel)
+    + `<div class="expression-compare-table" role="table" aria-label="${escAttr(tr('expressionCompareTitle'))}">`
+    + `<div class="expression-columns-head" role="row">`
+    + `<div role="columnheader">${escHtml(leftLabel)}<small>${escHtml(mainDateLabel)}</small></div>`
+    + `<div aria-hidden="true"></div>`
+    + `<div role="columnheader">${escHtml(rightLabel)}<small>${escHtml(pairDateLabel)}</small></div>`
+    + `</div>`
+    + `<div class="expression-pair-rows">${expressionPairRowsHtml(state, addresses, leftLabel, rightLabel)}</div>`
     + `</div>`
     + `<p class="expression-compare-footnote">${escHtml(tr('expressionCompareSync'))}</p>`
     + `</section>`;
-  wireExpressionCompareScroll(view);
+  wireExpressionCompareTable(view, state);
   const pairHash = reproducibleTreeHash(fold.live).then(got => {
     if (expressionCompareState !== state || mode !== 'expression-compare' || state.pairDate !== pairDate) return;
     const expected = state.data.checkpoints[pairDate] && state.data.checkpoints[pairDate].tree_hash;
-    state.pairVerification = expected && got === expected && fold.failures.length === 0 ? 'ok' : 'fail';
-    const head = view.querySelector('.expression-compare-head');
-    if (head) head.lastElementChild.outerHTML = expressionPairVerificationHtml(state);
+    state.pairVerification = !expected
+      ? 'unavailable'
+      : got === expected && fold.failures.length === 0 ? 'ok' : 'fail';
+    const axis = view.querySelector('[data-expression-axis="right-state"] .expression-axis-value');
+    if (axis) axis.innerHTML = expressionVerificationHtml(state.pairVerification, rightLabel);
   });
   state.pairHashPromise = pairHash;
 }
@@ -5087,70 +5320,49 @@ function renderExpressionCompare() {
   });
 }
 
-function wireExpressionCompareScroll(root) {
-  const panes = [...root.querySelectorAll('.expression-pane')];
-  if (panes.length !== 2) return;
-  let syncing = false;
-  const rowsFor = pane => [...pane.querySelectorAll('.expression-compare-item')];
-  const rowMapFor = pane => new Map(rowsFor(pane).map(row => [row.dataset.syncKey, row]));
-  const rowMaps = new Map(panes.map(pane => [pane, rowMapFor(pane)]));
-  const contentTop = pane => {
-    const paneRect = pane.getBoundingClientRect();
-    const head = pane.querySelector('.expression-pane-head');
-    return paneRect.top + (head ? head.getBoundingClientRect().height : 0);
-  };
-  const rowAtTop = pane => {
-    const top = contentTop(pane) + 1;
-    return rowsFor(pane).find(row => row.getBoundingClientRect().bottom > top) || null;
-  };
-  const counterpart = (pane, key) => {
-    const other = panes.find(candidate => candidate !== pane);
-    if (!other) return null;
-    const map = rowMaps.get(other);
-    if (!map) return null;
-    const exact = map.get(key);
-    if (exact) return exact;
-    // A future/partial export may omit a structural unit on one side.  Keep
-    // the cursor useful by falling back through its address ancestors rather
-    // than aligning to an unrelated provision.
-    const parts = String(key || '').split('/');
-    for (let i = parts.length - 1; i > 0; i -= 1) {
-      const ancestor = map.get(parts.slice(0, i).join('/'));
-      if (ancestor) return ancestor;
+// The default bilingual reader uses one scroll surface.  CSS grid gives each
+// pair row the height of its taller expression cell, so vertical alignment
+// survives reflow, zoom, font loading, and one-sided units without pixel
+// padding or scroll-event feedback loops.
+function wireExpressionCompareTable(root, state) {
+  const table = root.querySelector('.expression-compare-table');
+  if (!table) return;
+  const rows = () => [...table.querySelectorAll('.expression-pair-row')];
+  const rowFor = address => rows().find(row => row.dataset.syncKey === address) || null;
+  const focusIssue = index => {
+    const addresses = state.structuralAccount ? state.structuralAccount.issueAddresses : [];
+    if (!addresses.length) return;
+    state.structuralIssueIndex = (index + addresses.length) % addresses.length;
+    const row = rowFor(addresses[state.structuralIssueIndex]);
+    if (!row) {
+      renderExpressionCompareContent(state);
+      return;
     }
-    return null;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
   };
-  const setSyncing = (callback) => {
-    syncing = true;
-    callback();
-    requestAnimationFrame(() => { syncing = false; });
-  };
-  const align = (pane, row) => {
-    const target = counterpart(pane, row.dataset.syncKey);
-    if (!target) return;
-    const other = panes.find(candidate => candidate !== pane);
-    if (!other) return;
-    const sourceOffset = row.getBoundingClientRect().top - contentTop(pane);
-    const targetOffset = target.getBoundingClientRect().top - contentTop(other);
-    setSyncing(() => { other.scrollTop += targetOffset - sourceOffset; });
-  };
-  for (const pane of panes) {
-    pane.addEventListener('scroll', () => {
-      if (syncing) return;
-      const row = rowAtTop(pane);
-      if (!row) return;
-      const target = counterpart(pane, row.dataset.syncKey);
-      if (!target) return;
-      const other = panes.find(candidate => candidate !== pane);
-      if (!other) return;
-      const sourceOffset = row.getBoundingClientRect().top - contentTop(pane);
-      const targetOffset = target.getBoundingClientRect().top - contentTop(other);
-      setSyncing(() => { other.scrollTop += targetOffset - sourceOffset; });
-    }, { passive: true });
-    for (const row of rowsFor(pane)) {
-      row.addEventListener('click', () => align(pane, row));
-      row.addEventListener('focusin', () => align(pane, row));
-    }
+  const prev = root.querySelector('#expression-prev-issue');
+  const next = root.querySelector('#expression-next-issue');
+  if (prev) prev.addEventListener('click', () => focusIssue((state.structuralIssueIndex || 0) - 1));
+  if (next) next.addEventListener('click', () => focusIssue((state.structuralIssueIndex || -1) + 1));
+  const filter = root.querySelector('#expression-issues-only');
+  if (filter) {
+    filter.addEventListener('change', () => {
+      state.structuralIssuesOnly = filter.checked;
+      renderExpressionCompareContent(state);
+      focusIssue(state.structuralIssueIndex || 0);
+    });
+  }
+  for (const row of rows()) {
+    row.addEventListener('click', () => {
+      row.focus({ preventScroll: true });
+      row.classList.add('expression-row-selected');
+      window.setTimeout(() => row.classList.remove('expression-row-selected'), 900);
+    });
+    row.addEventListener('focusin', () => row.classList.add('expression-row-focused'));
+    row.addEventListener('focusout', () => row.classList.remove('expression-row-focused'));
+    row.addEventListener('mouseenter', () => row.classList.add('expression-row-hover'));
+    row.addEventListener('mouseleave', () => row.classList.remove('expression-row-hover'));
   }
 }
 

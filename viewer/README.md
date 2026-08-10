@@ -358,7 +358,7 @@ uv run lawvm export-viewer-corpus \
   --languages fi-FI,fi-SE \
   --skip-existing
 
-# The checked-in eight-act bilingual sample set (always rebuild the bytes).
+# The checked-in ten-act bilingual sample set (always rebuild the bytes).
 # After the segment-input command below has refreshed the witnessed family
 # inputs, compose the family DB with this command:
 uv run lawvm export-viewer-corpus \
@@ -368,6 +368,23 @@ uv run lawvm export-viewer-corpus \
   --languages fi-FI,fi-SE \
   --family-db viewer/data/fi-family-592-1991-859-2018.db \
   --workers 2 --max-tasks-per-worker 1
+
+# Build the Swedish counterpart from the exported Swedish segment graphs, then
+# compose both language-family containers into one manifest entry.
+uv run lawvm export-statute-family-db \
+  --family-id sv-family/592-1991-859-2018 \
+  --segment 592/1991=viewer/data/sv-592-1991.db \
+  --segment 859/2018=viewer/data/sv-859-2018.db \
+  --successor-edges viewer/data/fi-family-592-1991-859-2018-edges.jsonl \
+  --out viewer/data/sv-family-592-1991-859-2018.db
+uv run lawvm export-viewer-corpus \
+  --out-dir viewer/data \
+  --manifest viewer/statute-timeline-manifest.json \
+  --work-list viewer/statute-timeline-fi-sample-and-family-work-list.json \
+  --languages fi-FI,fi-SE \
+  --family-db viewer/data/fi-family-592-1991-859-2018.db \
+  --family-db viewer/data/sv-family-592-1991-859-2018.db \
+  --skip-existing
 
 # Rebuild the independently certified segments used by the witnessed
 # 592/1991 → 859/2018 successor-chain containers before composing those DBs.
@@ -392,6 +409,14 @@ accounting manifest. `exported_count` counts newly written artifacts;
 invalid existing files are failures, never both. The timeline picker is a
 free-text search over ids, titles, work ids, and aliases, so the resulting large
 manifest does not require a long native dropdown.
+
+For Finland `--scope all`, work ids are enumerated independently from the
+archive's `fin` and `swe` source-expression locators. A work may therefore be
+present in the Finnish lane but absent from the Swedish lane; that absence is
+kept as a failed/gap disposition rather than borrowing the other expression.
+A missing Swedish amendment source inside an otherwise usable chain is
+recorded in the transition graph's `source_gaps` metadata and remains visible
+on that date in the viewer.
 
 Exports use separate worker processes because source/replay caches can retain
 large trees. `--workers` defaults to two and is admitted against both
@@ -424,21 +449,33 @@ entries; the requested/export/reuse accounting therefore stays disjoint.
 When both FI and SV entries are present for a work (or for the same family
 segment), the **Source text** control beside the separate interface-language
 control switches expressions without treating them as one legal identity.
-The **FI/SV comparison** mode is the complementary inspection view: it keeps
-the selected expression's verified legal state on the left, folds the paired
-export independently on the nearest available local checkpoint, and renders
-the two texts in synchronized scroll panes. Address anchors are used when
+The **FI/SV comparison** mode is the complementary inspection view: it uses
+one work-level commencement/effective-date clock for both expressions and
+folds the paired export at that selected date. Publication and acquisition
+dates are never used or shown as legal dates. If an older paired artifact lacks
+that exact checkpoint, the pane is still folded at the shared work date but its
+own checkpoint badge remains unavailable; the UI does not expose a date-skew
+diagnostic. The two texts render in one shared scroll surface with
+CSS-equalized paired rows, and the structural account stays visible while the
+reader scrolls.
+Address anchors are used when
 available and ordinal position is only a visual fallback; neutral word
 highlighting is a text observation, never a cross-language mutation or
 provision-identity claim. The paired checkpoint hash is checked separately.
-The checked-in sample has one fully witnessed FI successor-chain container
-(`592/1991 → 859/2018`). Its independently exported SV segment DBs remain
-available for expression switching, but are not forced into that container:
-the SV `859/2018` graph has a certified checkpoint before the witnessed
-2018-12-15 family boundary, and the family exporter deliberately rejects that
-untyped repositioning. Four other sample SV exports are likewise retained as
-explicit `failures[]` because the archive has no exact Swedish expression for
-their cited 2026 amendments; the exporter never substitutes Finnish source.
+When a generated pair has the optional `parallel_findings` projection, the
+gutter stays empty for matching invariant sets and shows a small warning only
+for a one-sided statute reference, number, date, decimal, or context-typed
+symbol. Comparison is set-based, so order and punctuation-only date formatting
+do not warn; the browser renders these Python-produced observations and does
+not run its own semantic linter.
+The checked-in sample has paired FI and SV successor-chain containers
+(`592/1991 → 859/2018`) composed under one manifest entry. Each language still
+has independently certified segment state and checkpoint hashes; the shared
+family row is a navigation/projection surface, not a cross-language identity
+claim. Other sample SV exports remain standalone bilingual counterparts. When
+an amendment's Swedish source XML is absent, the corresponding graph carries a
+`source_gaps` row and the viewer leaves that date explicitly unavailable; it
+never substitutes Finnish source.
 With `?api=https://…`, the read-only API catalog
 supplies family entries and `/v1/regimes/{id}` supplies segment metadata before
 the artifact is downloaded.

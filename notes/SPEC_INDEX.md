@@ -105,6 +105,11 @@ the architecture, keep it explanatory.
 
 ## Current Implementation Maps
 
+- [BILINGUAL_EXPRESSION_REVIEW_SURFACE_PLAN.md](BILINGUAL_EXPRESSION_REVIEW_SURFACE_PLAN.md) —
+  proposed, non-normative plan for the LawVM Explorer parallel-expression review surface:
+  existing checker ownership, typed invariant findings, neutral FI/SV UX, total accounting,
+  shared-row geometry, export/API boundaries, performance, testing, staged rollout, and the
+  incorporated 2026-08-10 Pro review with remaining owner adjudications
 - [CURRENT_STATE_2026-07-30.md](CURRENT_STATE_2026-07-30.md) — exact-head
   evidence snapshot: gates, FI benchmark/parser/scope census, CTSF, substrate,
   corpus hashes, and ranked action frontier

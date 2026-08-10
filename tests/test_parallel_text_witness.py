@@ -12,10 +12,13 @@ import pytest
 from lawvm.ingest.parallel_text_witness import (
     ALL_KINDS,
     FINLEX_INVARIANT_SPEC,
+    FINLEX_VIEWER_INVARIANT_SPEC,
     InvariantSpec,
     KIND_CITATION,
     KIND_DECIMAL,
     KIND_INTEGER,
+    KIND_SYMBOL,
+    KIND_DATE,
     cross_check_parallel_text,
     extract_invariant_tokens,
     witness_pair,
@@ -110,12 +113,57 @@ def test_default_spec_compares_citations_only() -> None:
     assert cross_check_parallel_text("sivu 42", "sida 7") == ()
 
 
+def test_viewer_profile_includes_numbers_and_context_typed_symbols() -> None:
+    assert FINLEX_VIEWER_INVARIANT_SPEC.compare_kinds == (
+        KIND_CITATION, KIND_DECIMAL, KIND_INTEGER, KIND_SYMBOL, KIND_DATE,
+    )
+    disagreements = cross_check_parallel_text(
+        "A = 12,5; 42",
+        "B = 13,5; 43",
+        spec=FINLEX_VIEWER_INVARIANT_SPEC,
+    )
+    assert {item.kind for item in disagreements} == {KIND_DECIMAL, KIND_INTEGER, KIND_SYMBOL}
+
+
+def test_viewer_profile_canonicalises_iso_and_dotted_dates() -> None:
+    assert cross_check_parallel_text(
+        "voimaan 2026-01-01", "träder i kraft 1.1.2026",
+        spec=InvariantSpec(name="dates", compare_kinds=(KIND_DATE,)),
+    ) == ()
+    disagreements = cross_check_parallel_text(
+        "voimaan 2026-01-01", "träder i kraft 2.1.2026",
+        spec=InvariantSpec(name="dates", compare_kinds=(KIND_DATE,)),
+    )
+    assert {(item.canonical, item.present_in) for item in disagreements} == {
+        ("2026-01-01", "fin"), ("2026-01-02", "swe"),
+    }
+
+
 def test_integer_kind_is_opt_in_and_then_fires() -> None:
     spec = InvariantSpec(name="t", compare_kinds=(KIND_INTEGER,))
     dis = cross_check_parallel_text("sivu 42", "sida 7", spec=spec)
     canon = {(d.canonical, d.present_in) for d in dis}
     assert ("42", "fin") in canon
     assert ("7", "swe") in canon
+
+
+def test_symbol_profile_compares_unique_context_typed_symbols_ignoring_order() -> None:
+    spec = InvariantSpec(name="symbols", compare_kinds=(KIND_SYMBOL,))
+    # Formula letters and protected operators are compared as a set.  The
+    # language expressions may order independent clauses differently.
+    assert cross_check_parallel_text("A + B ≥ 10; ±", "B + A ≥ 10; ±", spec=spec) == ()
+
+
+def test_symbol_profile_warns_only_for_context_typed_difference() -> None:
+    spec = InvariantSpec(name="symbols", compare_kinds=(KIND_SYMBOL,))
+    dis = cross_check_parallel_text("x = A + 1; Å.", "x = B + 1; Ä.", spec=spec)
+    canon = {(item.canonical, item.present_in) for item in dis}
+    assert ("A", "fin") in canon
+    assert ("B", "swe") in canon
+    assert ("Å", "fin") in canon
+    assert ("Ä", "swe") in canon
+    # Ordinary initials are not symbols without formula/enumerator context.
+    assert cross_check_parallel_text("Aino ja Bert", "Anna och Bo", spec=spec) == ()
 
 
 def test_grouped_thousands_normalised() -> None:
@@ -138,7 +186,7 @@ def test_unknown_kind_rejected() -> None:
 
 
 def test_all_kinds_exposed() -> None:
-    assert set(ALL_KINDS) == {KIND_CITATION, KIND_DECIMAL, KIND_INTEGER}
+    assert set(ALL_KINDS) == {KIND_CITATION, KIND_DECIMAL, KIND_INTEGER, KIND_SYMBOL, KIND_DATE}
 
 
 # ---------------------------------------------------------------------------

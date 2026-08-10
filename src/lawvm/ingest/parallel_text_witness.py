@@ -13,7 +13,7 @@ tokens does not translate — it is copied verbatim into both versions:
 
   * statute CITATIONS ``num/year`` (e.g. ``(668/2013)`` / ``668/2013``),
   * monetary amounts / decimals / percentages,
-  * (optionally) standalone integers.
+  * (optionally) standalone integers, dates, and context-typed symbols.
 
 A citation or amount that DIFFERS between the two independently-typeset reads is
 therefore a candidate MISREAD in one of them — caught with zero shared prior.
@@ -54,6 +54,8 @@ Design contract:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
+import unicodedata
 from typing import Sequence
 
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -71,7 +73,19 @@ KIND_DECIMAL = "decimal"
 KIND_INTEGER = "integer"
 """A standalone integer run. Noisier (page numbers, list ordinals) — opt-in."""
 
-ALL_KINDS = (KIND_CITATION, KIND_DECIMAL, KIND_INTEGER)
+KIND_SYMBOL = "symbol"
+"""A protected one-character symbol or formula/enumerator letter — opt-in."""
+
+KIND_DATE = "date"
+"""An ISO or dotted calendar date appearing in an expression."""
+
+ALL_KINDS = (KIND_CITATION, KIND_DECIMAL, KIND_INTEGER, KIND_SYMBOL, KIND_DATE)
+
+# Symbols whose presence is normally invariant in legal formula/threshold
+# expressions.  Ordinary punctuation is deliberately excluded: translation
+# and typesetting legitimately move commas, periods, and parentheses.
+_PROTECTED_SYMBOLS = frozenset("±≤≥≈≠×÷∑√∞%€$£¥")
+_FORMULA_NEIGHBOURS = frozenset("=<>≤≥≈≠+−-*/×÷±()[]{}")
 
 
 # ---------------------------------------------------------------------------
@@ -116,6 +130,12 @@ _GROUP_SPACE_RE = compile_classifier_regex(
     enable_prefilter=False,
 )
 
+_DATE_RE = compile_classifier_regex(
+    r"(?<![\d.])(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{4})(?![\d.])",
+    classifier_id="ingest.parallel_text_witness.date",
+    enable_prefilter=False,
+)
+
 
 # ---------------------------------------------------------------------------
 # Spec (jurisdiction-parameterisable)
@@ -147,6 +167,25 @@ class InvariantSpec:
 # available but off by default (noisier). EU (24 languages) would add its own
 # ``InvariantSpec`` with the same citation grammar — no change to this core.
 FINLEX_INVARIANT_SPEC = InvariantSpec(name="finlex_fi_sv")
+
+# Symbols are a separate opt-in profile.  They are high-confidence only in the
+# context-typed subset above; the ordinary citation profile remains unchanged.
+# Keep this profile symbol-only so the viewer can make a quiet, narrowly scoped
+# warning without duplicating the citation witness in the same row.
+FINLEX_SYMBOL_INVARIANT_SPEC = InvariantSpec(
+    name="finlex_fi_sv_symbols",
+    compare_kinds=(KIND_SYMBOL,),
+)
+
+# The viewer's unobtrusive parallel-expression QA uses one broader, still
+# set-based profile.  Citations, numbers, calendar dates, and protected
+# formula/enumerator symbols are retained because they are high-impact drafting
+# checks; ordinary prose remains out of scope, and one-letter symbols are
+# admitted only by ``_symbol_tokens``'s formula/enumerator context rules.
+FINLEX_VIEWER_INVARIANT_SPEC = InvariantSpec(
+    name="finlex_fi_sv_viewer_invariants",
+    compare_kinds=(KIND_CITATION, KIND_DECIMAL, KIND_INTEGER, KIND_SYMBOL, KIND_DATE),
+)
 
 
 # ---------------------------------------------------------------------------
@@ -196,6 +235,47 @@ def _strip_group_spaces(text: str) -> str:
     return cur
 
 
+def _symbol_tokens(text: str) -> dict[str, tuple[str, ...]]:
+    """Extract high-confidence invariant symbols without parsing prose.
+
+    A symbol is retained only when it is either a protected mathematical/
+    threshold/identifier glyph or a one-character letter in an explicit
+    formula/enumerator context.  This intentionally does not treat every
+    uppercase initial as a symbol: translated headings and names otherwise
+    produce a large, meaningless candidate stream.
+    """
+
+    surfaces: dict[str, set[str]] = {}
+    for index, char in enumerate(text):
+        category = unicodedata.category(char)
+        if char not in _PROTECTED_SYMBOLS and not category.startswith("L"):
+            continue
+        left = index - 1
+        while left >= 0 and text[left].isspace():
+            left -= 1
+        right = index + 1
+        while right < len(text) and text[right].isspace():
+            right += 1
+        left_char = text[left] if left >= 0 else ""
+        right_char = text[right] if right < len(text) else ""
+        protected = char in _PROTECTED_SYMBOLS
+        formula_letter = (
+            len(char) == 1
+            and (char.isupper() or "GREEK" in unicodedata.name(char, ""))
+            and (left_char in _FORMULA_NEIGHBOURS or right_char in _FORMULA_NEIGHBOURS)
+        )
+        enumerator = (
+            len(char) == 1
+            and (right_char in {")", ".", ":"})
+            and (not left_char or left_char in "([{;")
+        )
+        if not (protected or formula_letter or enumerator):
+            continue
+        canonical = unicodedata.normalize("NFC", char)
+        surfaces.setdefault(canonical, set()).add(char)
+    return {key: tuple(sorted(values)) for key, values in sorted(surfaces.items())}
+
+
 def _canonical_citation(
     num: str, year: str, *, min_year: int, max_year: int
 ) -> str | None:
@@ -210,6 +290,15 @@ def _canonical_citation(
     if len(year) == 4 and not (min_year <= yi <= max_year):
         return None
     return f"{int(num)}/{yi % 100:02d}"
+
+
+def _canonical_date(surface: str) -> str | None:
+    for fmt in ("%Y-%m-%d", "%d.%m.%Y"):
+        try:
+            return datetime.strptime(surface, fmt).date().isoformat()
+        except ValueError:
+            continue
+    return None
 
 
 def extract_invariant_tokens(
@@ -236,12 +325,26 @@ def extract_invariant_tokens(
                 if canon is not None:
                     acc.setdefault(canon, []).append(m.group(0))
         elif kind == KIND_DECIMAL:
+            date_spans = tuple(match.span() for match in _DATE_RE.finditer(normalised))
             for m in _DECIMAL_RE.finditer(normalised):
+                if any(m.start() < end and start < m.end() for start, end in date_spans):
+                    continue
                 canon = m.group(0).replace(".", ",")
                 acc.setdefault(canon, []).append(m.group(0))
         elif kind == KIND_INTEGER:
+            date_spans = tuple(match.span() for match in _DATE_RE.finditer(normalised))
             for m in _INTEGER_RE.finditer(normalised):
+                if any(m.start() < end and start < m.end() for start, end in date_spans):
+                    continue
                 acc.setdefault(m.group(0), []).append(m.group(0))
+        elif kind == KIND_SYMBOL:
+            out[kind] = _symbol_tokens(text)
+            continue
+        elif kind == KIND_DATE:
+            for match in _DATE_RE.finditer(text):
+                canonical = _canonical_date(match.group(0))
+                if canonical is not None:
+                    acc.setdefault(canonical, []).append(match.group(0))
         out[kind] = {
             canon: tuple(sorted(set(surfaces))) for canon, surfaces in acc.items()
         }
@@ -346,9 +449,13 @@ __all__ = [
     "KIND_CITATION",
     "KIND_DECIMAL",
     "KIND_INTEGER",
+    "KIND_SYMBOL",
+    "KIND_DATE",
     "ALL_KINDS",
     "InvariantSpec",
     "FINLEX_INVARIANT_SPEC",
+    "FINLEX_SYMBOL_INVARIANT_SPEC",
+    "FINLEX_VIEWER_INVARIANT_SPEC",
     "ParallelTextDisagreement",
     "ParallelWitnessResult",
     "extract_invariant_tokens",

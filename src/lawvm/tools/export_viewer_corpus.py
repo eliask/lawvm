@@ -45,6 +45,11 @@ from lawvm.tools.transition_graph_jurisdictions import (
     transition_graph_adapter_for_jurisdiction,
     transition_graph_task_scope,
 )
+from lawvm.ingest.parallel_text_witness import (
+    FINLEX_VIEWER_INVARIANT_SPEC,
+    ParallelTextDisagreement,
+    cross_check_parallel_text,
+)
 
 _SAFE_FILE_PART_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _DEFAULT_CENSUS = {
@@ -207,6 +212,7 @@ def _census_path(jurisdiction: str, *, language: str | None = None) -> Path | No
 
 def enumerate_work_ids(
     *, jurisdiction: str, scope: str, work_list: Path | None,
+    language: str | None = None,
 ) -> tuple[str, ...]:
     if scope not in {"all", "bench"}:
         raise ValueError("scope must be all or bench")
@@ -216,9 +222,24 @@ def enumerate_work_ids(
         from lawvm.finland.corpus import get_corpus_store
 
         store = get_corpus_store(readonly=True)
-        return tuple(sorted(
-            {_canonical_work_id(value, jurisdiction=jurisdiction) for value in store.list_statute_ids()}
-        ))
+        lane = language or "fi"
+        list_expression_ids = getattr(store, "list_expression_statute_ids", None)
+        if callable(list_expression_ids):
+            values = list_expression_ids(lane)
+        elif lane == "fi":
+            # A custom/legacy CorpusStore may not expose the newer explicit
+            # expression enumerator.  Its old list is authoritative only for
+            # the Finnish lane; never use it as a Swedish fallback.
+            values = store.list_statute_ids()
+        else:
+            raise ValueError(
+                "Finnish Swedish all-scope enumeration requires an archive "
+                "store with an explicit expression enumerator "
+                "list_expression_statute_ids('sv')"
+            )
+        return tuple(sorted({
+            _canonical_work_id(value, jurisdiction=jurisdiction) for value in values
+        }))
     census = _census_path(jurisdiction)
     if census is None or not census.exists():
         raise ValueError(
@@ -235,13 +256,15 @@ def _work_ids_by_language(
         shared = _read_work_list(work_list, jurisdiction=jurisdiction)
         return {language: shared for language in languages}
     if jurisdiction == "fi" and scope == "all":
-        result = {"fi": enumerate_work_ids(jurisdiction=jurisdiction, scope=scope, work_list=None)}
-        if "sv" in languages:
-            census = _census_path(jurisdiction, language="sv")
-            if census is None or not census.exists():
-                raise ValueError("Finnish Swedish export requires the witnessed FI↔SV census or --work-list")
-            result["sv"] = _read_work_list(census, jurisdiction=jurisdiction)
-        return {language: result.get(language, ()) for language in languages}
+        return {
+            language: enumerate_work_ids(
+                jurisdiction=jurisdiction,
+                scope=scope,
+                work_list=None,
+                language=language,
+            )
+            for language in languages
+        }
     if scope == "bench" and jurisdiction == "fi":
         result: dict[str, tuple[str, ...]] = {}
         for language in languages:
@@ -308,7 +331,13 @@ def _fi_runner_for(language: str):
         from lawvm.finland.language import FinlandExpressionLanguage
 
         lane = FinlandExpressionLane.fi_johtolause_payload_body(
-            payload_language=FinlandExpressionLanguage.SV
+            payload_language=FinlandExpressionLanguage.SV,
+            # A Swedish expression can legitimately have a missing source for
+            # one amendment even when the act and its other amendments are
+            # present in the local farchive.  Preserve that absence as a
+            # typed evidence gap and continue with later available acts;
+            # never substitute Finnish amendment prose.
+            allow_missing_payload_source=True,
         )
 
         def run_sv(statute_id: str, *, profile: TransitionGraphExportProfile):
@@ -839,6 +868,753 @@ def _parallel_export_outcomes(
     return tuple(outcomes)
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class ViewerParallelFinding:
+    """One projection-only invariant warning for a bilingual expression row."""
+
+    date: str
+    address: str
+    disagreement: ParallelTextDisagreement
+
+    @property
+    def finding_id(self) -> str:
+        key = "\x00".join((
+            self.date,
+            self.address,
+            self.disagreement.kind,
+            self.disagreement.canonical,
+            self.disagreement.present_in,
+            self.disagreement.absent_from,
+        ))
+        return "parallel-invariant-v1:" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]
+
+    def sql_values(self) -> tuple[str, str, str, str, str, str, str, str, str, str]:
+        return (
+            self.finding_id,
+            self.date,
+            self.address,
+            self.disagreement.kind,
+            "warning",
+            "parallel.invariant.v1",
+            self.disagreement.canonical,
+            self.disagreement.present_in,
+            self.disagreement.absent_from,
+            json.dumps(self.disagreement.surfaces, ensure_ascii=False),
+        )
+
+
+def _sqlite_header(path: Path) -> bool:
+    try:
+        with path.open("rb") as handle:
+            return handle.read(16) == b"SQLite format 3\x00"
+    except OSError:
+        return False
+
+
+def _json_meta_values(conn: sqlite3.Connection, path: Path) -> dict[str, object]:
+    rows = conn.execute("SELECT key, value FROM meta").fetchall()
+    values: dict[str, object] = {}
+    for key, raw_value in rows:
+        if not isinstance(key, str) or not isinstance(raw_value, str):
+            raise ValueError(f"{path} meta contains a non-text key/value")
+        try:
+            values[key] = json.loads(raw_value)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{path} meta.{key} is not valid JSON") from exc
+    return values
+
+
+def _transition_dates(conn: sqlite3.Connection, path: Path) -> tuple[str, ...]:
+    values = _json_meta_values(conn, path)
+    if values.get("schema_version") != TRANSITION_GRAPH_SCHEMA_VERSION:
+        raise ValueError(
+            f"{path} meta.schema_version must be {TRANSITION_GRAPH_SCHEMA_VERSION!r}"
+        )
+    raw_dates = values.get("change_dates")
+    if not isinstance(raw_dates, list) or not all(isinstance(date, str) for date in raw_dates):
+        raise ValueError(f"{path} meta.change_dates must be a JSON date array")
+    for table in ("active_at", "content_blobs"):
+        if conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+        ).fetchone() is None:
+            raise ValueError(f"{path} is missing required table {table!r}")
+    return tuple(sorted(set(raw_dates)))
+
+
+def _node_projection_text(value: object) -> str:
+    """Render the stored subtree into the same plain-text witness surface."""
+
+    if not isinstance(value, dict):
+        raise ValueError("content blob JSON must be an object")
+    node = cast(dict[str, object], value)
+    parts: list[str] = []
+    text = node.get("text")
+    if isinstance(text, str) and text.strip():
+        parts.append(text.strip())
+    children = node.get("children", [])
+    if not isinstance(children, list):
+        raise ValueError("content blob children must be an array")
+    for child in children:
+        child_text = _node_projection_text(child)
+        if child_text:
+            parts.append(child_text)
+    return " ".join(parts)
+
+
+def _texts_from_rows(
+    rows: Sequence[tuple[object, object]],
+    path: Path,
+    date: str,
+) -> dict[str, str]:
+    texts: dict[str, str] = {}
+    for address, raw_blob in rows:
+        if not isinstance(address, str) or not address.strip():
+            raise ValueError(f"{path} has an empty active_at address on {date}")
+        if isinstance(raw_blob, memoryview):
+            raw_blob = raw_blob.tobytes()
+        if not isinstance(raw_blob, (bytes, bytearray, str)):
+            raise ValueError(f"{path} has a non-text content blob on {date}/{address}")
+        try:
+            node = json.loads(raw_blob)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"{path} content blob is not valid JSON on {date}/{address}") from exc
+        texts[address] = _node_projection_text(node)
+    return texts
+
+
+def _expression_texts_at(
+    conn: sqlite3.Connection,
+    path: Path,
+    date: str,
+) -> dict[str, str]:
+    rows = conn.execute(
+        "SELECT active.address, blobs.content_json "
+        "FROM active_at AS active "
+        "JOIN content_blobs AS blobs ON blobs.content_hash = active.content_hash "
+        "WHERE active.date=? ORDER BY active.address",
+        (date,),
+    ).fetchall()
+    return _texts_from_rows(rows, path, date)
+
+
+def _family_segment_dates(
+    conn: sqlite3.Connection,
+    path: Path,
+    segment_id: str,
+) -> tuple[str, ...]:
+    row = conn.execute(
+        "SELECT change_dates FROM family_segments WHERE segment_id=?", (segment_id,)
+    ).fetchone()
+    if row is None or not isinstance(row[0], str):
+        raise ValueError(f"{path} family segment {segment_id!r} has no change_dates")
+    try:
+        dates = json.loads(row[0])
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{path} family segment {segment_id!r} change_dates is invalid") from exc
+    if not isinstance(dates, list) or not all(isinstance(date, str) for date in dates):
+        raise ValueError(f"{path} family segment {segment_id!r} change_dates is invalid")
+    return tuple(sorted(set(dates)))
+
+
+def _family_segment_texts_at(
+    conn: sqlite3.Connection,
+    path: Path,
+    segment_id: str,
+    date: str,
+) -> dict[str, str]:
+    rows = conn.execute(
+        "SELECT active.address, blobs.content_json "
+        "FROM segment_active_at AS active "
+        "JOIN segment_content_blobs AS blobs "
+        "ON blobs.segment_id=active.segment_id AND blobs.content_hash=active.content_hash "
+        "WHERE active.segment_id=? AND active.date=? ORDER BY active.address",
+        (segment_id, date),
+    ).fetchall()
+    return _texts_from_rows(rows, path, date)
+
+
+def _parallel_findings_for_pair(
+    left_db: Path,
+    right_db: Path,
+    *,
+    left_language: str,
+    right_language: str,
+) -> tuple[ViewerParallelFinding, ...]:
+    """Compute deterministic, same-date/same-address invariant observations."""
+
+    if not _sqlite_header(left_db) or not _sqlite_header(right_db):
+        # A monkeypatched/unit-test exporter may return a stats-shaped entry
+        # without a real SQLite artifact.  There is no projection surface to
+        # inspect in that case; the certified export itself remains untouched.
+        return ()
+    with sqlite3.connect(left_db) as left_conn, sqlite3.connect(right_db) as right_conn:
+        left_dates = _transition_dates(left_conn, left_db)
+        right_dates = _transition_dates(right_conn, right_db)
+        findings: list[ViewerParallelFinding] = []
+        for date in sorted(set(left_dates).intersection(right_dates)):
+            left_texts = _expression_texts_at(left_conn, left_db, date)
+            right_texts = _expression_texts_at(right_conn, right_db, date)
+            for address in sorted(set(left_texts).intersection(right_texts)):
+                disagreements = cross_check_parallel_text(
+                    left_texts[address],
+                    right_texts[address],
+                    spec=FINLEX_VIEWER_INVARIANT_SPEC,
+                    left_label=left_language,
+                    right_label=right_language,
+                )
+                findings.extend(
+                    ViewerParallelFinding(date=date, address=address, disagreement=item)
+                    for item in disagreements
+                )
+        return tuple(sorted(findings, key=lambda item: item.finding_id))
+
+
+def _parallel_findings_for_family_pair(
+    family_db: Path,
+    segment_id: str,
+    right_db: Path,
+    *,
+    left_language: str,
+    right_language: str,
+) -> tuple[ViewerParallelFinding, ...]:
+    """Compare a namespaced family segment with a standalone expression DB."""
+
+    if not _sqlite_header(family_db) or not _sqlite_header(right_db):
+        return ()
+    with sqlite3.connect(family_db) as family_conn, sqlite3.connect(right_db) as right_conn:
+        left_dates = _family_segment_dates(family_conn, family_db, segment_id)
+        right_dates = _transition_dates(right_conn, right_db)
+        findings: list[ViewerParallelFinding] = []
+        for date in sorted(set(left_dates).intersection(right_dates)):
+            left_texts = _family_segment_texts_at(family_conn, family_db, segment_id, date)
+            right_texts = _expression_texts_at(right_conn, right_db, date)
+            for address in sorted(set(left_texts).intersection(right_texts)):
+                disagreements = cross_check_parallel_text(
+                    left_texts[address],
+                    right_texts[address],
+                    spec=FINLEX_VIEWER_INVARIANT_SPEC,
+                    left_label=left_language,
+                    right_label=right_language,
+                )
+                findings.extend(
+                    ViewerParallelFinding(date=date, address=address, disagreement=item)
+                    for item in disagreements
+                )
+        return tuple(sorted(findings, key=lambda item: item.finding_id))
+
+
+def _write_parallel_findings(
+    db_path: Path,
+    findings: Sequence[ViewerParallelFinding],
+    *,
+    segment_id: str | None = None,
+) -> None:
+    """Replace this projection's owned rows idempotently; legal tables stay read-only."""
+
+    with sqlite3.connect(db_path) as conn:
+        if segment_id is None:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS parallel_findings ("
+                "finding_id TEXT PRIMARY KEY, date TEXT NOT NULL, address TEXT NOT NULL, "
+                "kind TEXT NOT NULL, severity TEXT NOT NULL, rule_id TEXT NOT NULL, "
+                "canonical TEXT NOT NULL, present_in TEXT NOT NULL, absent_from TEXT NOT NULL, "
+                "surfaces_json TEXT NOT NULL)"
+            )
+            conn.execute("DELETE FROM parallel_findings WHERE rule_id=?", ("parallel.invariant.v1",))
+            conn.executemany(
+                "INSERT INTO parallel_findings "
+                "(finding_id,date,address,kind,severity,rule_id,canonical,present_in,absent_from,surfaces_json) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                [finding.sql_values() for finding in findings],
+            )
+            return
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS parallel_findings ("
+            "segment_id TEXT NOT NULL, finding_id TEXT NOT NULL, date TEXT NOT NULL, "
+            "address TEXT NOT NULL, kind TEXT NOT NULL, severity TEXT NOT NULL, "
+            "rule_id TEXT NOT NULL, canonical TEXT NOT NULL, present_in TEXT NOT NULL, "
+            "absent_from TEXT NOT NULL, surfaces_json TEXT NOT NULL, "
+            "PRIMARY KEY (segment_id, finding_id))"
+        )
+        conn.execute(
+            "DELETE FROM parallel_findings WHERE segment_id=? AND rule_id=?",
+            (segment_id, "parallel.invariant.v1"),
+        )
+        conn.executemany(
+            "INSERT INTO parallel_findings "
+            "(segment_id,finding_id,date,address,kind,severity,rule_id,canonical,present_in,absent_from,surfaces_json) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            [(segment_id, *finding.sql_values()) for finding in findings],
+        )
+
+
+def _entry_db_path(entry: dict[str, object], manifest_path: Path) -> Path | None:
+    raw_db = entry.get("db")
+    if not isinstance(raw_db, str) or not raw_db.strip():
+        return None
+    path = Path(raw_db)
+    return path if path.is_absolute() else manifest_path.parent / path
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _ViewerClockRecord:
+    """One expression's work-level effective-date clock.
+
+    FI/SV are separate source expressions, but an act identifier denotes one
+    legal work.  The corpus manifest therefore admits only one effective-date
+    sequence per ``(jurisdiction, work_id)``.  Publication/acquisition dates
+    are deliberately not part of this carrier.
+    """
+
+    jurisdiction: str
+    work_id: str
+    language: str
+    dates: tuple[str, ...]
+    owner_path: Path
+    family: bool
+    projected_gap_dates: tuple[str, ...] = ()
+
+
+def _transition_meta_dates(conn: sqlite3.Connection, path: Path) -> tuple[str, ...]:
+    """Read only the certified transition metadata needed for clock pairing."""
+
+    values = _json_meta_values(conn, path)
+    if values.get("schema_version") != TRANSITION_GRAPH_SCHEMA_VERSION:
+        raise ValueError(
+            f"{path} meta.schema_version must be {TRANSITION_GRAPH_SCHEMA_VERSION!r}"
+        )
+    raw_dates = values.get("change_dates")
+    if not isinstance(raw_dates, list) or not all(isinstance(date, str) for date in raw_dates):
+        raise ValueError(f"{path} meta.change_dates must be a JSON date array")
+    return tuple(sorted(set(raw_dates)))
+
+
+def _transition_meta_projected_gap_dates(
+    conn: sqlite3.Connection,
+    path: Path,
+) -> tuple[str, ...]:
+    """Read persisted shared-clock gap observations without treating them as checkpoints."""
+
+    values = _json_meta_values(conn, path)
+    raw_gaps = values.get("source_gaps")
+    if raw_gaps is None:
+        return ()
+    if not isinstance(raw_gaps, list):
+        raise ValueError(f"{path} meta.source_gaps must be a JSON array")
+    dates: set[str] = set()
+    for index, row in enumerate(raw_gaps):
+        if not isinstance(row, dict):
+            raise ValueError(f"{path} meta.source_gaps[{index}] must be an object")
+        typed_row = cast(dict[str, object], row)
+        if typed_row.get("code") != "viewer.expression_work_clock_checkpoint_gap.v1":
+            continue
+        date = typed_row.get("effective_date")
+        if isinstance(date, str) and date:
+            dates.add(date)
+    return tuple(sorted(dates))
+
+
+def _family_entry_db_path(entry: dict[str, object], manifest_path: Path) -> Path | None:
+    raw_db = entry.get("family_db")
+    if not isinstance(raw_db, str) or not raw_db.strip():
+        return None
+    path = Path(raw_db)
+    return path if path.is_absolute() else manifest_path.parent / path
+
+
+def _project_shared_work_clock(
+    members: Sequence[_ViewerClockRecord],
+    *,
+    work_id: str,
+) -> None:
+    """Project one assumed work clock onto ordinary language artifacts.
+
+    A language replay can lack a checkpoint when its amendment XML is absent,
+    but the Act's commencement/effective date still belongs on the shared
+    work axis.  Add the missing date to that expression's metadata without
+    inventing a checkpoint/hash; the viewer folds the local state and marks
+    the date unavailable.  Family containers keep their independently
+    published axis here and retain the assumption as manifest evidence.
+    """
+    union_dates = sorted({date for member in members for date in member.dates})
+    if not union_dates:
+        return
+    for member in members:
+        if member.family or tuple(union_dates) == member.dates:
+            continue
+        missing_dates = [date for date in union_dates if date not in member.dates]
+        if not missing_dates:
+            continue
+        try:
+            with sqlite3.connect(member.owner_path) as conn:
+                values = _json_meta_values(conn, member.owner_path)
+                raw_gaps = values.get("source_gaps")
+                if raw_gaps is None:
+                    gaps: list[dict[str, object]] = []
+                elif not isinstance(raw_gaps, list):
+                    raise ValueError("meta.source_gaps must be a JSON array")
+                else:
+                    gaps = []
+                    for index, row in enumerate(raw_gaps):
+                        if not isinstance(row, dict):
+                            raise ValueError(
+                                f"meta.source_gaps[{index}] must be an object"
+                            )
+                        gaps.append(cast(dict[str, object], row))
+                existing = {
+                    (str(row.get("effective_date") or ""), str(row.get("code") or ""))
+                    for row in gaps
+                }
+                for date in missing_dates:
+                    key = (date, "viewer.expression_work_clock_checkpoint_gap.v1")
+                    if key in existing:
+                        continue
+                    gaps.append({
+                        "source_id": "",
+                        "language": member.language,
+                        "effective_date": date,
+                        "code": key[1],
+                        "message": (
+                            f"{member.language} has no certified amendment checkpoint "
+                            f"for the shared {work_id} work date {date}; no other "
+                            "language was substituted."
+                        ),
+                    })
+                conn.execute(
+                    "UPDATE meta SET value=? WHERE key='change_dates'",
+                    (json.dumps(union_dates, ensure_ascii=False),),
+                )
+                if conn.execute(
+                    "SELECT 1 FROM meta WHERE key='source_gaps'"
+                ).fetchone() is None:
+                    conn.execute(
+                        "INSERT INTO meta(key,value) VALUES('source_gaps',?)",
+                        (json.dumps(gaps, ensure_ascii=False),),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE meta SET value=? WHERE key='source_gaps'",
+                        (json.dumps(gaps, ensure_ascii=False),),
+                    )
+                conn.commit()
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            raise ValueError(
+                f"{member.owner_path} could not project the shared work clock "
+                f"for {work_id}: {exc}"
+            ) from exc
+
+
+def _collect_viewer_clock_records(
+    entries: Sequence[dict[str, object]],
+    family_entries: Sequence[dict[str, object]],
+    *,
+    manifest_path: Path,
+) -> tuple[
+    tuple[_ViewerClockRecord, ...],
+    tuple[ViewerExportFailure, ...],
+    tuple[ViewerExportFailure, ...],
+]:
+    records: list[_ViewerClockRecord] = []
+    ordinary_failures: list[ViewerExportFailure] = []
+    family_failures: list[ViewerExportFailure] = []
+    for entry in entries:
+        work_id = entry.get("work_id")
+        language = entry.get("lang")
+        path = _entry_db_path(entry, manifest_path)
+        if (
+            not isinstance(work_id, str) or not work_id.strip()
+            or not isinstance(language, str) or not language.strip()
+            or path is None or not _sqlite_header(path)
+        ):
+            continue
+        try:
+            with sqlite3.connect(path) as conn:
+                dates = _transition_meta_dates(conn, path)
+                projected_gap_dates = _transition_meta_projected_gap_dates(conn, path)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            ordinary_failures.append(ViewerExportFailure(
+                work_id,
+                language,
+                "parallel_effective_clock_unreadable",
+                str(exc),
+            ))
+            continue
+        jurisdiction = entry.get("jurisdiction")
+        if not isinstance(jurisdiction, str) or not jurisdiction.strip():
+            continue
+        records.append(_ViewerClockRecord(
+            jurisdiction, work_id, language, dates, path, False, projected_gap_dates,
+        ))
+
+    for entry in family_entries:
+        language = entry.get("lang")
+        path = _family_entry_db_path(entry, manifest_path)
+        if (
+            not isinstance(language, str) or not language.strip()
+            or path is None or not _sqlite_header(path)
+        ):
+            continue
+        raw_segments = entry.get("segments")
+        if not isinstance(raw_segments, list):
+            continue
+        try:
+            with sqlite3.connect(path) as conn:
+                for raw_segment in raw_segments:
+                    if not isinstance(raw_segment, dict):
+                        continue
+                    segment = cast(dict[str, object], raw_segment)
+                    work_id = segment.get("work_id")
+                    segment_id = segment.get("segment_id")
+                    if (
+                        not isinstance(work_id, str) or not work_id.strip()
+                        or not isinstance(segment_id, str) or not segment_id.strip()
+                    ):
+                        continue
+                    dates = _family_segment_dates(conn, path, segment_id)
+                    jurisdiction = entry.get("jurisdiction")
+                    if not isinstance(jurisdiction, str) or not jurisdiction.strip():
+                        continue
+                    records.append(_ViewerClockRecord(
+                        jurisdiction, work_id, language, dates, path, True,
+                    ))
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            family_id = str(entry.get("family_artifact_key") or entry.get("statute_id") or path.name)
+            family_failures.append(ViewerExportFailure(
+                family_id,
+                language,
+                "parallel_effective_clock_unreadable",
+                str(exc),
+            ))
+    return tuple(records), tuple(ordinary_failures), tuple(family_failures)
+
+
+def _validate_viewer_effective_clocks(
+    entries: Sequence[dict[str, object]],
+    family_entries: Sequence[dict[str, object]],
+    *,
+    manifest_path: Path,
+) -> tuple[
+    tuple[ViewerExportFailure, ...],
+    tuple[ViewerExportFailure, ...],
+    tuple[dict[str, object], ...],
+]:
+    """Record the v1 work-clock assumption without blocking source gaps.
+
+    The legal work id owns one commencement/effective-date clock.  Independent
+    language replays can omit a date when that language's amendment XML is
+    absent, so a sequence mismatch is an explicit projection observation, not
+    a reason to discard both otherwise usable artifacts.  The viewer pairs at
+    the selected work date and marks an absent language checkpoint unavailable;
+    this keeps the gap visible without substituting another language.
+    """
+
+    records, ordinary_read_failures, family_read_failures = _collect_viewer_clock_records(
+        entries, family_entries, manifest_path=manifest_path,
+    )
+    ordinary_failures = list(ordinary_read_failures)
+    family_failures = list(family_read_failures)
+    assumptions: list[dict[str, object]] = []
+    by_work: dict[tuple[str, str], list[_ViewerClockRecord]] = {}
+    for record in records:
+        by_work.setdefault((record.jurisdiction, record.work_id), []).append(record)
+    for (_jurisdiction, work_id), members in sorted(by_work.items()):
+        distinct = {member.dates for member in members}
+        has_projected_gap = any(member.projected_gap_dates for member in members)
+        if len(distinct) <= 1 and not has_projected_gap:
+            continue
+        assumptions.append({
+            "rule_id": "viewer.expression_work_clock_assumption.v1",
+            "jurisdiction": _jurisdiction,
+            "work_id": work_id,
+            "status": "assumed_shared_work_clock",
+            "basis": (
+                "language-specific source gaps can omit a checkpoint; the act's "
+                "commencement/effective dates remain one work-level axis; the "
+                "projection is retained as evidence on subsequent runs"
+            ),
+            "dates_by_language": {
+                member.language: list(member.dates)
+                for member in sorted(members, key=lambda item: item.language)
+            },
+            "projected_gap_dates_by_language": {
+                member.language: list(member.projected_gap_dates)
+                for member in sorted(members, key=lambda item: item.language)
+                if member.projected_gap_dates
+            },
+        })
+        if len(distinct) > 1:
+            _project_shared_work_clock(members, work_id=work_id)
+    return tuple(ordinary_failures), tuple(family_failures), tuple(assumptions)
+
+
+def _attach_parallel_findings(
+    entries: Sequence[dict[str, object]],
+    *,
+    manifest_path: Path,
+    default_language: str,
+) -> int:
+    """Attach bilingual invariant rows to paired ordinary transition DBs.
+
+    This is deliberately a post-export projection.  Python owns token
+    extraction and comparison; the browser only displays the persisted warning
+    rows and never reinterprets prose.  The return value is the number of rows
+    written across all language pairs (not a legal-state count).
+    """
+
+    groups: dict[tuple[str, str], list[dict[str, object]]] = {}
+    for entry in entries:
+        jurisdiction = entry.get("jurisdiction")
+        work_id = entry.get("work_id")
+        language = entry.get("lang")
+        if (
+            not isinstance(jurisdiction, str) or not jurisdiction.strip()
+            or not isinstance(work_id, str) or not work_id.strip()
+            or not isinstance(language, str) or not language.strip()
+        ):
+            continue
+        bucket = groups.setdefault((jurisdiction, work_id), [])
+        bucket.append(entry)
+
+    written = 0
+    for members in groups.values():
+        members_by_language = {
+            str(member["lang"]): member for member in members
+            if isinstance(member.get("lang"), str)
+        }
+        if len(members_by_language) < 2:
+            continue
+        left_language = default_language if default_language in members_by_language else sorted(members_by_language)[0]
+        left_entry = members_by_language[left_language]
+        left_db = _entry_db_path(left_entry, manifest_path)
+        if left_db is None:
+            continue
+        for right_language in sorted(language for language in members_by_language if language != left_language):
+            right_entry = members_by_language[right_language]
+            right_db = _entry_db_path(right_entry, manifest_path)
+            if right_db is None:
+                continue
+            if not _sqlite_header(left_db) or not _sqlite_header(right_db):
+                # Keep synthetic/stats-only test doubles and any explicitly
+                # non-SQLite projection entry out of this optional lane.
+                continue
+            findings = _parallel_findings_for_pair(
+                left_db,
+                right_db,
+                left_language=left_language,
+                right_language=right_language,
+            )
+            _write_parallel_findings(left_db, findings)
+            _write_parallel_findings(right_db, findings)
+            left_entry["artifact_size_bytes"] = left_db.stat().st_size
+            left_entry["artifact_sha256"] = _sha256(left_db)
+            right_entry["artifact_size_bytes"] = right_db.stat().st_size
+            right_entry["artifact_sha256"] = _sha256(right_db)
+            written += len(findings) * 2
+    return written
+
+
+def _attach_parallel_findings_to_families(
+    family_entries: Sequence[dict[str, object]],
+    expression_entries: Sequence[dict[str, object]],
+    *,
+    manifest_path: Path,
+) -> int:
+    """Attach the same projection-only invariant rows to family segments.
+
+    A family container owns the FI segment namespaces while its counterpart
+    expression may remain a standalone SV transition graph.  The legal state
+    is never merged: only the typed, same-date warning projection is copied to
+    the family segment and the standalone counterpart.
+    """
+
+    written = 0
+    for family_entry in family_entries:
+        family_language = family_entry.get("lang")
+        family_db = _family_entry_db_path(family_entry, manifest_path)
+        raw_segments = family_entry.get("segments")
+        if (
+            not isinstance(family_language, str) or not family_language.strip()
+            or family_db is None or not _sqlite_header(family_db)
+            or not isinstance(raw_segments, list)
+        ):
+            continue
+        for raw_segment in raw_segments:
+            if not isinstance(raw_segment, dict):
+                continue
+            segment = cast(dict[str, object], raw_segment)
+            work_id = segment.get("work_id")
+            segment_id = segment.get("segment_id")
+            if (
+                not isinstance(work_id, str) or not work_id.strip()
+                or not isinstance(segment_id, str) or not segment_id.strip()
+            ):
+                continue
+            counterpart = next(
+                (
+                    entry for entry in expression_entries
+                    if entry.get("work_id") == work_id
+                    and entry.get("lang") != family_language
+                ),
+                None,
+            )
+            if counterpart is None:
+                continue
+            right_db = _entry_db_path(counterpart, manifest_path)
+            right_language = counterpart.get("lang")
+            if (
+                right_db is None or not _sqlite_header(right_db)
+                or not isinstance(right_language, str) or not right_language.strip()
+            ):
+                continue
+            findings = _parallel_findings_for_family_pair(
+                family_db,
+                segment_id,
+                right_db,
+                left_language=family_language,
+                right_language=right_language,
+            )
+            _write_parallel_findings(family_db, findings, segment_id=segment_id)
+            _write_parallel_findings(right_db, findings)
+            family_entry["artifact_size_bytes"] = family_db.stat().st_size
+            family_entry["artifact_sha256"] = _sha256(family_db)
+            counterpart["artifact_size_bytes"] = right_db.stat().st_size
+            counterpart["artifact_sha256"] = _sha256(right_db)
+            written += len(findings) * 2
+    return written
+
+
+def _refresh_manifest_artifact_metadata(
+    entries: Sequence[dict[str, object]],
+    family_entries: Sequence[dict[str, object]],
+    *,
+    manifest_path: Path,
+) -> None:
+    """Refresh byte provenance after projection tables or metadata changed.
+
+    The bilingual findings and shared-work-clock projection are deliberately
+    post-export writes.  Hashing only in the worker would therefore leave a
+    ``--skip-existing`` manifest pointing at stale bytes.  Recompute every
+    local SQLite descriptor immediately before composing the JSON projection;
+    API-backed/virtual entries without a local path are left untouched.
+    """
+
+    for entry in [*entries, *family_entries]:
+        path = (
+            _family_entry_db_path(entry, manifest_path)
+            if entry.get("schema") == "statute-family-graph.v1"
+            else _entry_db_path(entry, manifest_path)
+        )
+        if path is None:
+            continue
+        try:
+            entry["artifact_size_bytes"] = path.stat().st_size
+            entry["artifact_sha256"] = _sha256(path)
+        except OSError as exc:
+            raise ValueError(
+                f"cannot refresh viewer artifact provenance for {path}: {exc}"
+            ) from exc
+
+
 def _append_manifest_expression(parent: dict[str, object], variant: dict[str, object]) -> None:
     """Attach one independently exported expression to its canonical row.
 
@@ -946,6 +1722,14 @@ def _compose_grouped_manifest(
                 variant["work_id"] = work_id
                 variant["segment_id"] = child_segment.get("segment_id")
                 variant["segment"] = dict(child_segment)
+                # Family-level aliases are intentionally unqualified
+                # reciprocal IDs for the parent container.  A nested language
+                # expression must not reuse them: they collide with the
+                # canonical segment in a global manifest identity index.
+                variant["aliases"] = [
+                    f"{work_id}@{child_lang}",
+                    f"{work_id}:{child_lang}",
+                ]
                 _append_manifest_expression(segment, variant)
 
         # A counterpart may be a standalone DB rather than a family DB. Attach
@@ -1128,8 +1912,10 @@ def export_viewer_corpus(
                 f"output path collision {db_path}: {previous!r} and {owner!r}"
             )
     entries: list[dict[str, object]] = []
+    projection_entries: list[dict[str, object]] = []
     failures: list[ViewerExportFailure] = []
     reused_count = 0
+    reused_keys: set[tuple[str, str]] = set()
     if not dry_run:
         target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1157,6 +1943,7 @@ def export_viewer_corpus(
                     )
                 )
                 reused_count += 1
+                reused_keys.add((work_id, language))
                 continue
             except (OSError, sqlite3.Error, ValueError) as exc:
                 failures.append(ViewerExportFailure(work_id, language, type(exc).__name__, str(exc)))
@@ -1181,6 +1968,7 @@ def export_viewer_corpus(
         for outcome in outcomes:
             if outcome.entry is not None:
                 entries.append(outcome.entry)
+                projection_entries.append(outcome.entry)
             elif outcome.failure is not None:
                 failures.append(outcome.failure)
 
@@ -1200,6 +1988,40 @@ def export_viewer_corpus(
             effective_workers=effective_workers,
         )
 
+    (
+        clock_failures,
+        family_clock_failures,
+        clock_assumptions,
+    ) = _validate_viewer_effective_clocks(
+        entries,
+        family_entries,
+        manifest_path=manifest_file,
+    )
+    failures.extend(clock_failures)
+    family_failures.extend(family_clock_failures)
+    reused_count = sum(
+        1 for entry in entries
+        if (
+            str(entry.get("work_id") or "").strip(),
+            str(entry.get("lang") or ""),
+        ) in reused_keys
+    )
+    projection_entries = list(entries)
+    _attach_parallel_findings(
+        projection_entries,
+        manifest_path=manifest_file,
+        default_language=default_language,
+    )
+    _attach_parallel_findings_to_families(
+        family_entries,
+        projection_entries,
+        manifest_path=manifest_file,
+    )
+    _refresh_manifest_artifact_metadata(
+        entries,
+        family_entries,
+        manifest_path=manifest_file,
+    )
     entries.sort(key=lambda entry: (str(entry["statute_id"]), str(entry["lang"])))
     family_entries.sort(key=lambda entry: str(entry["statute_id"]))
     failures.sort(key=lambda row: (row.work_id, row.language))
@@ -1234,6 +2056,7 @@ def export_viewer_corpus(
         ],
         "family_entry_count": len(family_entries),
         "family_failures": [dataclasses.asdict(row) for row in family_failures],
+        "clock_assumptions": list(clock_assumptions),
         # Failed jobs are not dropped from the accounting surface.  A caller
         # can rerun only these work/language pairs from this manifest.
         "failures": [dataclasses.asdict(row) for row in failures],

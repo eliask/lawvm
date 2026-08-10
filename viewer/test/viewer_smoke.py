@@ -180,6 +180,24 @@ with sync_playwright() as p:
     check("language variants are grouped in the statute picker",
           all(not str(value).endswith("~sv") for value in picker_values),
           str(picker_values))
+    clock_probe = page.evaluate(
+        """() => ({
+          exact: expressionPairingForDate(
+            '2018-12-15',
+            ['2018-12-15', '2021-07-19', '2022-12-30'],
+            ['2018-12-15', '2021-07-19', '2022-12-30']),
+          assumed: expressionPairingForDate(
+            '2012-07-01',
+            ['1992-01-01', '2012-07-01', '2018-08-15'],
+            ['1991-03-27', '2008-12-01', '2018-08-15'])
+        })"""
+    )
+    check("expression pairing uses one work-level effective-date clock",
+          clock_probe["exact"]["status"] == "exact_date"
+          and clock_probe["exact"]["displayDate"] == "2018-12-15"
+          and clock_probe["assumed"]["status"] == "work_clock_assumed"
+          and clock_probe["assumed"]["displayDate"] == "2012-07-01",
+          str(clock_probe))
     page.click("#expression-toggle button[data-lang='sv']")
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
     check("source-expression switch loads the Swedish artifact",
@@ -191,29 +209,33 @@ with sync_playwright() as p:
     if expression_mode.count():
         expression_mode.click()
         page.wait_for_selector(".expression-compare-wrap", timeout=30000)
-        check("FI/SV comparison opens two synchronized panes",
-              page.locator(".expression-pane").count() == 2
-              and page.locator(".expression-compare-item").count() > 0)
+        check("FI/SV comparison opens one shared paired reader",
+              page.locator(".expression-compare-table").count() == 1
+              and page.locator(".expression-pair-row").count() > 0)
+        check("FI/SV comparison keeps four evidence axes separate",
+              page.locator("[data-expression-axis]").count() == 4)
+        sticky_summary = page.locator(".expression-structural-summary")
+        check("structural account is a sticky reader subheader",
+              sticky_summary.count() == 1
+              and sticky_summary.evaluate("node => getComputedStyle(node).position") == "sticky")
         check("FI/SV comparison labels text as an observation",
               any(marker in page.locator(".expression-compare-note").inner_text().lower()
                   for marker in ("text observation", "tekstihavainto", "neutraal", "neutral")))
+        check("FI/SV comparison does not advertise nearest-prior legal pairing",
+              "nearest available" not in page.locator(".expression-compare-wrap").inner_text().lower()
+              and "lähin aiempi" not in page.locator(".expression-compare-wrap").inner_text().lower(),
+              page.locator(".expression-compare-wrap").inner_text()[:240])
         expression_probe = page.evaluate(
             """() => {
-              const panes = [...document.querySelectorAll('.expression-pane')];
-              const rows = panes.map(pane => [...pane.querySelectorAll('.expression-compare-item')]);
-              const candidate = rows[0].find(row => row.dataset.syncKey
-                && rows[1].some(other => other.dataset.syncKey === row.dataset.syncKey));
+              const rows = [...document.querySelectorAll('.expression-pair-row')];
+              const candidate = rows.find(row => row.dataset.syncKey);
               const highlighted = document.querySelectorAll(
                 '.expression-diff-before, .expression-diff-after').length;
               if (!candidate) return {highlighted, aligned: false};
               candidate.click();
-              const target = rows[1].find(row => row.dataset.syncKey === candidate.dataset.syncKey);
-              const contentTop = pane => {
-                const head = pane.querySelector('.expression-pane-head');
-                return pane.getBoundingClientRect().top + (head ? head.getBoundingClientRect().height : 0);
-              };
-              const leftOffset = candidate.getBoundingClientRect().top - contentTop(panes[0]);
-              const rightOffset = target.getBoundingClientRect().top - contentTop(panes[1]);
+              const cells = [...candidate.querySelectorAll('.expression-cell')];
+              const leftOffset = cells[0].getBoundingClientRect().top;
+              const rightOffset = cells[1].getBoundingClientRect().top;
               return {highlighted, aligned: Math.abs(leftOffset - rightOffset) <= 2,
                 key: candidate.dataset.syncKey};
             }"""
@@ -222,6 +244,8 @@ with sync_playwright() as p:
               expression_probe["highlighted"] == 0, str(expression_probe))
         check("FI/SV comparison aligns structural subelement starts",
               expression_probe["aligned"], str(expression_probe))
+        check("FI/SV comparison keeps invariant warnings quiet when clean",
+              page.locator(".expression-invariant-warning").count() == 0)
         page.click(".mode-btn[data-mode='law']")
         page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
 
