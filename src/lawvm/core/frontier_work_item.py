@@ -44,6 +44,7 @@ _FRONTIER_CLAIM_TEMPLATE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
 )
 
 _PLAIN_JSONABLE_SCALAR_TYPES = (str, int, float, bool, type(None))
+FRONTIER_WORK_ITEM_STRING_SEQUENCE_RULE_ID = "frontier_work_item.string_sequence"
 
 
 @dataclass(frozen=True, slots=True)
@@ -247,10 +248,7 @@ def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
         "forbidden_shortcuts",
     ):
         values = row.get(key, ())
-        if not isinstance(values, (list, tuple)):
-            issues.append(f"{key} must be a sequence")
-        elif not all(isinstance(item, str) for item in values):
-            issues.append(f"{key} must contain strings")
+        issues.extend(_string_sequence_issues(key, values))
     if not row.get("authorization_status"):
         issues.append("authorization_status is required")
     if not row.get("required_proofs"):
@@ -944,19 +942,61 @@ def _optional_string(field_name: str, value: Any) -> str:
 
 def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
     if isinstance(value, str) or not isinstance(value, tuple):
-        raise TypeError(f"FrontierWorkItem.{field_name} must be a tuple of strings")
-    if not all(isinstance(item, str) for item in value):
-        raise TypeError(f"FrontierWorkItem.{field_name} must contain strings")
-    return value
+        raise TypeError(
+            f"FrontierWorkItem.{field_name} must be a tuple of strings; "
+            f"rule_id={FRONTIER_WORK_ITEM_STRING_SEQUENCE_RULE_ID}"
+        )
+    return _validated_string_tuple(field_name, value)
 
 
 def _mapping_string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
     """Normalize mapping rows before they cross the typed frontier carrier."""
     if isinstance(value, str) or not isinstance(value, (list, tuple)):
-        raise ValueError(f"FrontierWorkItem.{field_name} must be a sequence")
-    if not all(isinstance(item, str) for item in value):
-        raise TypeError(f"FrontierWorkItem.{field_name} must contain strings")
-    return tuple(value)
+        raise ValueError(
+            f"FrontierWorkItem.{field_name} must be a sequence; "
+            f"rule_id={FRONTIER_WORK_ITEM_STRING_SEQUENCE_RULE_ID}"
+        )
+    return _validated_string_tuple(field_name, value)
+
+
+def _validated_string_tuple(
+    field_name: str,
+    values: list[Any] | tuple[Any, ...],
+) -> tuple[str, ...]:
+    for index, item in enumerate(values):
+        if not isinstance(item, str):
+            raise TypeError(
+                f"FrontierWorkItem.{field_name} must contain strings; "
+                f"invalid index={index}; rule_id={FRONTIER_WORK_ITEM_STRING_SEQUENCE_RULE_ID}"
+            )
+        if not item.strip():
+            raise ValueError(
+                f"FrontierWorkItem.{field_name}[{index}] must be non-blank; "
+                f"rule_id={FRONTIER_WORK_ITEM_STRING_SEQUENCE_RULE_ID}"
+            )
+    return tuple(values)
+
+
+def _string_sequence_issues(field_name: str, value: Any) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        return (
+            f"{field_name} must be a sequence; "
+            f"rule_id={FRONTIER_WORK_ITEM_STRING_SEQUENCE_RULE_ID}",
+        )
+    issues: list[str] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, str):
+            issues.append(
+                f"{field_name} must contain strings; invalid index={index}; "
+                f"rule_id={FRONTIER_WORK_ITEM_STRING_SEQUENCE_RULE_ID}"
+            )
+            continue
+        if not item.strip():
+            issues.append(
+                f"{field_name}[{index}] must be non-blank; "
+                f"rule_id={FRONTIER_WORK_ITEM_STRING_SEQUENCE_RULE_ID}"
+            )
+    return tuple(issues)
 
 
 def _registered_claim_kind_spec(claim_kind: str) -> Any:
