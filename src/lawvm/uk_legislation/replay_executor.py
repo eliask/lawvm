@@ -63,6 +63,7 @@ from lawvm.uk_legislation.replay_records import (
 from lawvm.uk_legislation.provenance_notes import (
     _malformed_selector_note,
     _malformed_rewrite_witness_note,
+    _schedule_list_entry_repeal_selector,
     _table_cell_selector,
     _table_row_insert_selector,
 )
@@ -94,6 +95,7 @@ from lawvm.uk_legislation.replay_target_lookup import (
     uk_body_pgroup_wrapper_path_matches_target,
     uk_schedule_p1group_wrapper_path_matches_target,
     uk_schedule_direct_path_matches_target,
+    uk_schedule_partition_paragraph_path_matches_target,
     uk_schedule_part_p1group_wrapper_path_matches_target,
 )
 from lawvm.uk_legislation.replay_text_action_apply import UKReplayTextActionApplyMixin
@@ -799,16 +801,31 @@ class UKReplayExecutor(
             or op.target.special is FacetKind.HEADING
         ):
             return
+        physical_path = self._tree_path_for_mutable_node(node)
+        if physical_path is None:
+            return
         target_kind, target_label = op.target.path[-1]
         node_kind = node.kind.value
+        schedule_part_label_normalized_target = (
+            op.action is StructuralAction.REPEAL
+            and op.target.root in (None, UK_SUPPLEMENTS_ROOT)
+            and len(op.target.path) == 2
+            and str(op.target.path[0][0]).casefold() == "schedule"
+            and str(op.target.path[1][0]).casefold() == "part"
+            and uk_schedule_direct_path_matches_target(
+                physical_path,
+                op.target,
+                parent=False,
+            )
+        )
         if (
             node_kind.casefold() != str(target_kind).casefold()
             or (node.label or "").strip().casefold()
             != str(target_label).strip().casefold()
+        ) and not (
+            schedule_part_label_normalized_target
+            and uk_match_kind_label(node, str(target_kind), str(target_label))
         ):
-            return
-        physical_path = self._tree_path_for_mutable_node(node)
-        if physical_path is None:
             return
         # This lane owns transparent top-level Part wrappers in the body, the
         # corresponding Schedule/Part wrappers in the supplements forest, one
@@ -849,6 +866,13 @@ class UKReplayExecutor(
                 parent=False,
             )
         )
+        schedule_partition_paragraph_target = (
+            physical_root_kind == "schedule"
+            and uk_schedule_partition_paragraph_path_matches_target(
+                physical_path,
+                op.target,
+            )
+        )
         body_pgroup_wrapper = (
             physical_root_kind == "part"
             and uk_body_pgroup_wrapper_path_matches_target(
@@ -869,6 +893,7 @@ class UKReplayExecutor(
             and not schedule_p1group_wrapper
             and not schedule_part_p1group_wrapper
             and not schedule_direct_target
+            and not schedule_partition_paragraph_target
         ):
             return
         nominal_path = tuple(
@@ -906,6 +931,19 @@ class UKReplayExecutor(
             # the wrapper shape and target suffix; it does not search or admit
             # a sibling part.
             boundary_path = physical_path[:2]
+        elif schedule_partition_paragraph_target:
+            # A transparent Part/crossheading partition owns the selected
+            # paragraph's CoW parent. The typed path proof admits only the
+            # already-selected schedule/paragraph shape and exact labels.
+            if op.action in {
+                StructuralAction.INSERT,
+                StructuralAction.REPEAL,
+                StructuralAction.RENUMBER,
+            } and parent is not None:
+                parent_path = self._tree_path_for_mutable_node(parent)
+                if parent_path is None:
+                    return
+                boundary_path = parent_path
         elif body_chapter_p1group_wrapper:
             # This body carrier has no nested pgroup: the transparent
             # chapter owns the CoW write for the exact selected section.
@@ -940,6 +978,10 @@ class UKReplayExecutor(
         ) or str(LegalAddress(path=physical_path, root=op.target.root))
         if schedule_part_p1group_wrapper:
             source_shape = "explicit_target_schedule_part_p1group_storage_parent"
+        elif schedule_part_label_normalized_target:
+            source_shape = "explicit_target_schedule_part_label_normalized"
+        elif schedule_partition_paragraph_target:
+            source_shape = "explicit_target_schedule_partition_paragraph_storage_parent"
         elif body_chapter_p1group_wrapper:
             source_shape = "explicit_target_body_chapter_p1group_storage_parent"
         elif body_pgroup_wrapper:
@@ -950,6 +992,15 @@ class UKReplayExecutor(
             source_shape = "explicit_target_schedule_label_normalized"
         else:
             source_shape = "explicit_target_physical_wrapper"
+        # Schedule-list repeals already emit their source-owned resolution
+        # adjudication from the dedicated selector lane. Keep that lane's
+        # established one-record contract while retaining the paired physical
+        # allowance declared above for the seam's boundary proof.
+        if (
+            op.action is StructuralAction.REPEAL
+            and _schedule_list_entry_repeal_selector(op) is not None
+        ):
+            return
         _append_uk_replay_adjudication(
             self.adjudications_out,
             kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
@@ -1023,6 +1074,14 @@ class UKReplayExecutor(
                 target_parent,
             )
         )
+        schedule_partition_paragraph_parent = (
+            physical_root_kind == "schedule"
+            and target_parent is not None
+            and uk_schedule_partition_paragraph_path_matches_target(
+                physical_path,
+                target_parent,
+            )
+        )
         body_pgroup_parent = (
             physical_root_kind == "part"
             and target_parent is not None
@@ -1046,6 +1105,7 @@ class UKReplayExecutor(
             and not schedule_direct_parent
             and not schedule_p1group_parent
             and not schedule_part_p1group_parent
+            and not schedule_partition_paragraph_parent
             and not body_chapter_p1group_parent
             and not body_pgroup_parent
         ):
@@ -1057,6 +1117,8 @@ class UKReplayExecutor(
             return
         if schedule_part_p1group_parent:
             boundary_path = physical_path[:2]
+        elif schedule_partition_paragraph_parent:
+            boundary_path = physical_path
         elif schedule_direct_parent:
             boundary_path = physical_path
         elif body_chapter_p1group_parent:
@@ -1086,6 +1148,10 @@ class UKReplayExecutor(
         if schedule_part_p1group_parent:
             source_shape = (
                 "explicit_insert_parent_schedule_part_p1group_storage_parent"
+            )
+        elif schedule_partition_paragraph_parent:
+            source_shape = (
+                "explicit_insert_parent_schedule_partition_paragraph_storage_parent"
             )
         elif schedule_direct_parent:
             source_shape = "explicit_insert_parent_schedule_label_normalized"
