@@ -50,6 +50,7 @@ from lawvm.ingest.blackboard import (
 from lawvm.ingest.defacsimile import (
     DeFacsimileClaim,
     DeFacsimileOp,
+    DE_FACSIMILE_JSON_MAPPING_RULE_ID,
     apply_ledger,
     defacsimile,
     verify_ledger,
@@ -402,6 +403,13 @@ def test_workspace_deserializer_rejects_scalar_producer_sequence() -> None:
         match=r"ingest\.defacsimile_json\.sequence_shape",
     ):
         deserialize_workspace(json.dumps(payload).encode("utf-8"))
+
+
+@pytest.mark.parametrize("raw", ["[]", '"not-an-object"'])
+def test_workspace_deserializer_rejects_non_object_root(raw: str) -> None:
+    """A scalar JSON root must not silently become an empty workspace."""
+    with pytest.raises(TypeError, match=DE_FACSIMILE_JSON_MAPPING_RULE_ID):
+        deserialize_workspace(raw.encode("utf-8"))
 
 
 def test_blackboard_determinism_twice_identical() -> None:

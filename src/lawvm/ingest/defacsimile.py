@@ -29,6 +29,7 @@ from lawvm.ingest.simulacrum import PageSimulacrum, SpanRef
 
 
 DE_FACSIMILE_JSON_SEQUENCE_RULE_ID = "ingest.defacsimile_json.sequence_shape"
+DE_FACSIMILE_JSON_MAPPING_RULE_ID = "ingest.defacsimile_json.mapping_shape"
 
 
 def _json_sequence(
@@ -38,6 +39,13 @@ def _json_sequence(
     required: bool = False,
 ) -> tuple[object, ...]:
     """Read a persisted array without splitting scalar evidence into characters."""
+    if not isinstance(payload, Mapping) or any(
+        not isinstance(key, str) for key in payload
+    ):
+        raise TypeError(
+            f"JSON payload must be a string-key object before reading {field_name}; "
+            f"rule_id={DE_FACSIMILE_JSON_MAPPING_RULE_ID}"
+        )
     if field_name not in payload:
         if required:
             raise KeyError(
