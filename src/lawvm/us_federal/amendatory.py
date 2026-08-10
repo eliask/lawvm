@@ -8043,12 +8043,17 @@ def _lower_instruction(
         # phrase swaps, which stay anchored on their match_text.
         structural_target = _strike_insert_unit_target(raw_text, address)
         contextual_match = _CONTEXTUAL_STRIKE_INSERT_RE.search(raw_text)
-        if _IN_HEADING_STRIKE_RE.search(raw_text) is not None:
+        heading_strike_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+        if (
+            _IN_HEADING_STRIKE_RE.search(heading_strike_prefix) is not None
+            or _HEADING_STRIKE_RE.search(heading_strike_prefix) is not None
+        ):
             # ``in the heading, by striking ... and inserting ...`` edits the
             # section/subsection heading surface, which is outside the statutory
             # body text owned by this dry-run.  Keep the typed heading finding and
             # do not emit a body TEXT_PATCH that would be refused after mutating
-            # the running composition accounting.
+            # the running composition accounting. The prefix fence prevents a
+            # quoted operand from manufacturing the heading classification.
             finding = _finding(
                 HEADING_STRIKE_FINDING_RULE_ID,
                 "heading strike not section-representable",

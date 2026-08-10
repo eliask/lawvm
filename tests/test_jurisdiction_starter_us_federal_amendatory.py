@@ -6929,6 +6929,22 @@ def test_real_pl116_260_typed_end_placement_families_lower():
     assert punct.operation.text_patch.selector.match_text == ":"
     assert punct.operation.text_patch.replacement == "."
 
+    heading_report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="42",
+    )
+    heading = next(
+        item
+        for item in heading_report.instructions
+        if item.instruction_id.endswith("/dZ/tIII/stA/s3002/f/1/A")
+    )
+    assert heading.action == "strike_insert"
+    assert heading.operation is None
+    assert heading.finding is not None
+    assert heading.finding.rule_id == HEADING_STRIKE_FINDING_RULE_ID
+
 
 def test_real_pl116_283_excerpt_lowers_singular_redesignation_with_lineage_marker():
     # Exact USLM excerpt from PL 116-283 §1716(a)(1)(D).  The surrounding
@@ -9686,6 +9702,37 @@ def test_heading_strike_emits_typed_not_section_representable_finding():
     assert instr.operation is None
     assert instr.finding is not None
     assert instr.finding.rule_id == HEADING_STRIKE_FINDING_RULE_ID
+
+
+def test_heading_strike_insert_emits_heading_finding_not_generic_missing_operands():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t42/s17196">Section 17196 of title 42, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the section heading and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>organization and administration of programs</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.action == "strike_insert"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == HEADING_STRIKE_FINDING_RULE_ID
+    assert instr.finding.rule_id != STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
+
+    # A nearby body phrase swap remains executable; the heading fence must not
+    # classify a quoted operand that merely contains heading-like words.
+    nearby = body.replace(
+        "striking</amendingAction> the section heading",
+        'striking</amendingAction> “<quotedText>old heading</quotedText>”',
+    )
+    nearby_instr = lower_plaw_amendatory(
+        _synthetic_plaw(nearby), proof_title="42"
+    ).instructions[0]
+    assert nearby_instr.operation is not None
+    assert nearby_instr.finding is None
 
 
 def test_heading_insert_emits_typed_not_section_representable_finding():
