@@ -22,6 +22,7 @@ from lawvm.uk_legislation.source_structural_sibling import _child_kind_for_struc
 from lawvm.uk_legislation.target_parser import _parse_affected_target, _split_metadata_provisions
 from lawvm.uk_legislation.xml_helpers import _direct_structural_num, _tag
 from lawvm.uk_legislation.xml_helpers import _text_content
+from lawvm.uk_legislation.uk_grafter import _clean_num
 
 
 UK_SOURCE_PARENT_SUBSTITUTION_RANGE_PAYLOAD_RULE_ID = (
@@ -1134,12 +1135,38 @@ def _source_after_paragraph_insert_connector_sibling(
     if not anchor_label or not payload_label or _next_alpha_label(anchor_label) != payload_label:
         return None
     parent_target = _parse_affected_target(affected_provisions or "")
+    # Some UK effect rows already name the newly inserted child in their
+    # affected-provision metadata (for example ``... para. 14(2)(c) and
+    # word``), while the source row itself proves the sibling insertion
+    # ``after paragraph (b) ... c ...``.  Treat that terminal child as the
+    # inserted-child carrier only when its typed kind/label agree; otherwise
+    # retain the ordinary containing-parent expansion below.
+    target_leaf_kind = str(_addr_leaf_kind(parent_target) or "").lower()
+    target_leaf_label = _clean_num(_addr_leaf_label(parent_target) or "")
+    target_mode = "parent"
+    child_parent = parent_target
+    if payload_label == target_leaf_label:
+        if len(parent_target.path) < 2 or not target_leaf_kind:
+            return None
+        child_parent = dc_replace(
+            parent_target,
+            path=parent_target.path[:-1],
+            special=None,
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in parent_target.ordinals
+                if index < len(parent_target.path) - 1
+            ),
+        )
+        target_mode = "inserted_child"
     child_kind = _child_kind_for_structural_sibling_insert(
-        target=parent_target,
+        target=child_parent,
         source_kind="paragraph",
         inserted_label=payload_label,
     )
     if not child_kind:
+        return None
+    if target_mode == "inserted_child" and child_kind != target_leaf_kind:
         return None
     payload_text = " ".join(text_match.group("text").split()).strip()
     payload_text = re.sub(r"\s*;\s*\.?\s*$", "", payload_text).strip()
@@ -1147,16 +1174,20 @@ def _source_after_paragraph_insert_connector_sibling(
         return None
     anchor_target = canonicalize_uk_address(
         dc_replace(
-            parent_target,
-            path=(*parent_target.path, (child_kind, anchor_label)),
+            child_parent,
+            path=(*child_parent.path, (child_kind, anchor_label)),
             special=None,
         )
     )
-    payload_target = canonicalize_uk_address(
-        dc_replace(
-            parent_target,
-            path=(*parent_target.path, (child_kind, payload_label)),
-            special=None,
+    payload_target = (
+        canonicalize_uk_address(parent_target)
+        if target_mode == "inserted_child"
+        else canonicalize_uk_address(
+            dc_replace(
+                parent_target,
+                path=(*parent_target.path, (child_kind, payload_label)),
+                special=None,
+            )
         )
     )
     return {
@@ -1167,6 +1198,7 @@ def _source_after_paragraph_insert_connector_sibling(
         "anchor_label": anchor_label,
         "anchor_target": str(anchor_target),
         "anchor_patch": " ".join(text_match.group("connector").split()),
+        "target_mode": target_mode,
         "payload": {
             "kind": child_kind,
             "label": payload_label,
