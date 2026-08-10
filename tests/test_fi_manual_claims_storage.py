@@ -27,7 +27,10 @@ from lawvm.core.manual_claims.primitive import (
     SourceWitnessType,
     ValidatorStatus,
 )
-from lawvm.core.manual_claims.storage import ClaimStore
+from lawvm.core.manual_claims.storage import (
+    MANUAL_CLAIM_DATE_SHAPE_RULE_ID,
+    ClaimStore,
+)
 
 
 # Re-use helper from primitive tests
@@ -209,6 +212,43 @@ class TestClaimStore:
             TypeError,
             match=rf"field '{field_name}'.*entries must be strings",
         ):
+            store.read_claim(claim.claim_id)
+
+    def test_read_claim_rejects_scalar_validity_end(self, tmp_path: Path):
+        """A scalar validity end must not silently become open-ended."""
+        store = ClaimStore(tmp_path / "mc")
+        claim = _make_claim()
+        store.write_claim(claim)
+        path = store._objects_dir / f"{claim.claim_id}.json"
+        raw = json.loads(path.read_text())
+        raw["valid_at"][1] = 0
+        path.write_text(json.dumps(raw))
+
+        with pytest.raises(TypeError, match=MANUAL_CLAIM_DATE_SHAPE_RULE_ID):
+            store.read_claim(claim.claim_id)
+
+    def test_read_claim_rejects_scalar_claim_scope_date(self, tmp_path: Path):
+        store = ClaimStore(tmp_path / "mc")
+        claim = _make_claim()
+        store.write_claim(claim)
+        path = store._objects_dir / f"{claim.claim_id}.json"
+        raw = json.loads(path.read_text())
+        raw["claim_scope"]["valid_at_end"] = []
+        path.write_text(json.dumps(raw))
+
+        with pytest.raises(TypeError, match=MANUAL_CLAIM_DATE_SHAPE_RULE_ID):
+            store.read_claim(claim.claim_id)
+
+    def test_read_claim_rejects_malformed_validity_pair(self, tmp_path: Path):
+        store = ClaimStore(tmp_path / "mc")
+        claim = _make_claim()
+        store.write_claim(claim)
+        path = store._objects_dir / f"{claim.claim_id}.json"
+        raw = json.loads(path.read_text())
+        raw["valid_at"] = ["2022-01-01"]
+        path.write_text(json.dumps(raw))
+
+        with pytest.raises(ValueError, match=MANUAL_CLAIM_DATE_SHAPE_RULE_ID):
             store.read_claim(claim.claim_id)
 
     def test_write_claim_is_idempotent(self, tmp_path: Path):
