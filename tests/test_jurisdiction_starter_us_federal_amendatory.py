@@ -7086,6 +7086,44 @@ def test_real_pl116_260_typed_end_placement_families_lower():
     assert heading.finding is not None
     assert heading.finding.rule_id == HEADING_STRIKE_FINDING_RULE_ID
 
+    dV_strikes = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="49",
+    )
+    chapter_item = next(
+        item
+        for item in dV_strikes.instructions
+        if item.instruction_id.endswith("/dV/tI/s107/d/2/A")
+    )
+    assert chapter_item.operation is None
+    assert chapter_item.finding is not None
+    assert chapter_item.finding.rule_id == CHAPTER_ANALYSIS_STRIKE_FINDING_RULE_ID
+    heading_period = next(
+        item
+        for item in dV_strikes.instructions
+        if item.instruction_id.endswith("/dV/tI/s107/d/3/A")
+    )
+    assert heading_period.operation is None
+    assert heading_period.finding is not None
+    assert heading_period.finding.rule_id == HEADING_STRIKE_FINDING_RULE_ID
+
+    sentence_strike = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="42",
+    )
+    numeric_sentence = next(
+        item
+        for item in sentence_strike.instructions
+        if item.instruction_id.endswith("/dCC/tIII/s302/1/A/ii")
+    )
+    assert numeric_sentence.operation is None
+    assert numeric_sentence.finding is not None
+    assert numeric_sentence.finding.rule_id == SENTENCE_STRIKE_FINDING_RULE_ID
+
 
 def test_real_pl116_283_excerpt_lowers_singular_redesignation_with_lineage_marker():
     # Exact USLM excerpt from PL 116-283 §1716(a)(1)(D).  The surrounding
@@ -9845,6 +9883,25 @@ def test_heading_strike_emits_typed_not_section_representable_finding():
     assert instr.finding.rule_id == HEADING_STRIKE_FINDING_RULE_ID
 
 
+def test_heading_terminal_period_strike_without_comma_is_typed_finding():
+    # PL 116-260 §107(d)(3)(A): ``in the heading by striking the period at the
+    # end`` is a heading-surface edit, not a body TEXT_PATCH.  The no-comma form
+    # must stay on the existing heading finding rather than generic no-anchor.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t49/s44740">Section 44740 of title 49, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> in the heading '
+        'by <amendingAction type="delete">striking</amendingAction> the period at the end.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="49").instructions[0]
+    assert instr.action == "strike"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == HEADING_STRIKE_FINDING_RULE_ID
+
+
 def test_heading_strike_insert_emits_heading_finding_not_generic_missing_operands():
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
@@ -10815,6 +10872,26 @@ def test_chapter_analysis_strike_lowers_to_typed_finding():
     assert instr.finding.rule_id != UNLOWERED_FINDING_RULE_ID
 
 
+def test_chapter_analysis_strike_ordinal_item_is_typed_finding():
+    # PL 116-260 §107(d)(2)(A): an editorial table item may name the ``second
+    # section`` rather than an explicit ``sections 1, 2`` list.  It is still a
+    # chapter-analysis strike and must not fall into generic no-anchor handling.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t49/c447">Chapter 447 of title 49</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        "the item relating to the second section 44737."
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="49").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == CHAPTER_ANALYSIS_STRIKE_FINDING_RULE_ID
+    assert instr.finding.rule_id != STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+
+
 def test_chapter_analysis_strike_table_of_sections_at_chapter_head_form():
     # Variant drafting shape: "by striking the table of sections at the
     # beginning of the chapter". Source witness: PL 108-375 §1034.
@@ -10941,6 +11018,25 @@ def test_sentence_strike_with_insert_lowers_to_typed_finding():
     assert instr.finding.rule_id == SENTENCE_STRIKE_FINDING_RULE_ID
     # Critical: must NOT erode into the generic STRIKE_INSERT_MISSING_OPERANDS bucket.
     assert instr.finding.rule_id != STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_numeric_ordinal_sentence_strike_stays_typed_finding():
+    # PL 116-260 §302(1)(A)(ii): ``striking the 2nd sentence`` is the same
+    # editorial sentence-offset family as word ordinals; numeric suffixes must
+    # not fall through to generic missing operands.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t42/s713/a/1/B/i">Subparagraph (B)(i) of section 713 of title 42, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the 2nd sentence.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.action == "strike"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == SENTENCE_STRIKE_FINDING_RULE_ID
 
 
 def test_sentence_strike_with_quoted_content_payload_stays_typed_finding():

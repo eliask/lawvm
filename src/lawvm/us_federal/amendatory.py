@@ -4667,8 +4667,9 @@ def _strike_punct_after_quoted_match(raw_text: str) -> re.Match[str] | None:
 _SENTENCE_STRIKE_RE = re.compile(
     r"striking\s+(?:the\s+)?"
     r"(?:"
-    r"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
-    r"(?:\s+(?:and|through)\s+(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final))?"
+    r"(?:(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
+    r"|\d{1,3}(?:st|nd|rd|th))"
+    r"(?:\s+(?:and|through)\s+(?:(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)|\d{1,3}(?:st|nd|rd|th)))?"
     r"(?:\s+(?:two|three|four|five))?"
     r"|(?:two|three|four|five)"
     r")"
@@ -4704,7 +4705,7 @@ _HEADING_INSERT_RE = compile_classifier_regex(
 # Exact source-family prefilter; the typed branch below owns the heading finding,
 # so this predicate never authorizes a body mutation (§1.11).
 _IN_HEADING_STRIKE_RE = re.compile(
-    r"\bin\s+the\s+heading,\s+by\s+striking\b",
+    r"\bin\s+the\s+heading(?:\s*,)?\s+by\s+striking\b",
     re.IGNORECASE,
 )
 _DESIGNATION_STRIKE_RE = re.compile(
@@ -4971,6 +4972,16 @@ _CHAPTER_ANALYSIS_STRIKE_RE = compile_classifier_regex(
     r")",
     re.IGNORECASE,
     classifier_id="us_amendatory_chapter_analysis_strike",
+)
+# Ordinal table-item variant: ``the item relating to the second section 44737``.
+# Keep it as a separate fixed-shape classifier so the established broad family
+# retains its safety proof and the optional ``the`` does not add a nested-
+# backtracking branch to that hot-path pattern.
+_CHAPTER_ANALYSIS_ORDINAL_STRIKE_RE = compile_classifier_regex(
+    r"\bstriking (?:the )?item relating to (?:the )?"
+    r"(?:first|second|third|fourth|fifth) section [0-9A-Za-z]+\b",
+    re.IGNORECASE,
+    classifier_id="us_amendatory_chapter_analysis_ordinal_strike",
 )
 # "Section X is amended by striking section N" — a whole-section strike named
 # by a bare USC section NUMBER (no parens, no quoted text). The recognizer
@@ -9211,7 +9222,10 @@ def _lower_instruction(
             # Named non-materializable structural strikes are classified before the
             # bare structural-unit path so they produce typed findings, not generic
             # unlowered records.
-            if _CHAPTER_ANALYSIS_STRIKE_RE.search(raw_text) is not None:
+            if (
+                _CHAPTER_ANALYSIS_STRIKE_RE.search(raw_text) is not None
+                or _CHAPTER_ANALYSIS_ORDINAL_STRIKE_RE.search(raw_text) is not None
+            ):
                 # Chapter-analysis / table-of-sections strike family. LawVM's IR
                 # has no chapter-analysis node (§2.3: don't promote a
                 # jurisdiction-local aggregate to a core node before the shape
@@ -9256,7 +9270,13 @@ def _lower_instruction(
                         "section N') — recognized but held out as a typed residual "
                         "unless the proven target is exactly the named section",
                     )
-            elif _HEADING_STRIKE_RE.search(raw_text):
+            elif (
+                _HEADING_STRIKE_RE.search(raw_text) is not None
+                or _IN_HEADING_STRIKE_RE.search(
+                    re.split(r'["“]', raw_text, maxsplit=1)[0]
+                )
+                is not None
+            ):
                 finding = _finding(
                     HEADING_STRIKE_FINDING_RULE_ID,
                     "heading strike not section-representable",

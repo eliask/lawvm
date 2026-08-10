@@ -838,6 +838,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "Y') missing the matched old/new quoted pair. Held out rather than guess at the "
         "open-ended deletion."
     ),
+    "us_amendatory_chapter_analysis_ordinal_strike": (
+        "An editorial table-of-sections strike that names an ordinal section (for "
+        "example, the second section) is classified as chapter-analysis residue "
+        "rather than treated as a body-text strike."
+    ),
     "us_amendatory_end_punct_insert_no_quoted_capture": (
         "An end-punctuation insert ('inserting ... before/after the period') whose regex "
         "matched classify but no quoted insertion was captured, OR classify matched but "
@@ -1571,6 +1576,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_add_at_end_missing_payload": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_amend_to_read_missing_payload": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_tail_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_chapter_analysis_ordinal_strike": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_end_punct_insert_no_quoted_capture": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_chapter_analysis_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_chapter_table_insert": US_CONFIDENCE_HEURISTIC,
