@@ -1704,7 +1704,7 @@ class UKReplayExecutor(
 
 
 def _prepare_replay_uk_ops(
-    ops: list[LegalOperation],
+    ops: Sequence[LegalOperation],
     *,
     base_ir: Optional[IRStatute] = None,
     verbose: bool = False,
@@ -1722,7 +1722,7 @@ def _prepare_replay_uk_ops(
 
 def replay_uk_ops(
     base: IRStatute,
-    ops: list[LegalOperation],
+    ops: Sequence[LegalOperation],
     *,
     eid_map: Optional[dict[str, str]] = None,
     text_map: Optional[dict[str, str]] = None,
