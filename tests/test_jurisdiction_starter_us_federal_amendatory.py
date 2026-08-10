@@ -108,6 +108,7 @@ from lawvm.us_federal.amendatory import (
     STRIKE_PUNCT_WORD_ANCHOR_COMPOUND_FINDING_RULE_ID,
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_PAYLOAD,
+    RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_QUOTED,
     RULE_STRIKE_INSERT_TAIL_PUNCT_WORD,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT,
@@ -11975,6 +11976,49 @@ def test_subsection_end_tail_strike_insert_with_typed_payload_lowers_and_replays
     )
 
 
+def test_subsection_end_tail_strike_insert_with_quoted_replacement_lowers():
+    # The same exact-subsection endpoint can carry a plain quoted NEW operand.
+    # Source witness: PL 116-92 §3506(d)(1)(B) / 46 U.S.C. §53704(a).
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t46/s53704/a">Subsection (a) of section 53704 of title 46, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>facilities</quotedText>” and all that follows through the end '
+        'of the subsection and <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>facilities.</quotedText>”.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="46")
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_QUOTED
+    op = instr.operation
+    assert op is not None
+    assert op.action is StructuralAction.TEXT_PATCH
+    assert op.target == LegalAddress(
+        path=(("title", "46"), ("section", "53704"), ("subsection", "a"))
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == "facilities"
+    assert patch.replacement == "facilities."
+    assert RULE_STRIKE_INSERT_TAIL in op.provenance_tags
+    assert RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_QUOTED in op.provenance_tags
+
+    before = synthetic_usc_section(
+        title=46,
+        section="53704",
+        text="(a) Existing facilities and old tail. (b) sibling survives.",
+    )
+    outcome = _materialize_one(op, before.statutory_text, before_section=before)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal, disposition = outcome
+    assert signal == ""
+    assert disposition == ""
+    assert materialized == "(a) Existing facilities. (b) sibling survives."
+
+
 def test_subsection_end_tail_compound_or_child_target_stays_residual():
     # Negative/strict-rejectable witness: the endpoint phrase cannot authorize
     # a child target or let an extra action/quote be reinterpreted as the end
@@ -12045,6 +12089,41 @@ def test_real_pl116_283_s2801_subsection_end_tail_payload_lowers():
     assert patch.selector.match_text == "of the decision"
     assert patch.replacement.startswith("of the following:")
     assert "(A) The reasons for the decision" in patch.replacement
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_s3506_subsection_end_tail_quoted_lowers():
+    # Real-corpus witness: PL 116-92 §3506(d)(1)(B), whose target is exactly
+    # subsection (a) of 46 U.S.C. §53704 and whose NEW operand is quotedText.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-92",
+        enacted="2019-12-20",
+        proof_title="46",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s3506/d/1/B")
+    )
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_QUOTED
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "46"), ("section", "53704"), ("subsection", "a"))
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == "facilities"
+    assert patch.replacement == "facilities."
 
 
 def test_open_ended_tail_strike_insert_with_two_quotes_still_lowers():

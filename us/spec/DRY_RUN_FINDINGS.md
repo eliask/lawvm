@@ -685,6 +685,22 @@ blocked before generic through-tail branches and remain strict-rejectable typed
 residuals. Synthetic replay, child/compound negatives, and the archive-backed
 §2801 witness pin the boundary; sibling subsection text is preserved in replay.
 
+## F27 — subsection-bounded quoted replacement — RESOLVED (lowering)
+
+PL 116-92 §3506(d)(1)(B) / 46 U.S.C. §53704(a) uses the same source-bounded
+endpoint but carries the NEW text as a second `quotedText` operand (`“facilities”`
+→ `“facilities.”`) rather than a `quotedContent` block. The generic through-tail
+parser could not distinguish that second quote from a right-bound endpoint, so
+the instruction remained `us_amendatory_tail_strike_insert_missing_operands`.
+
+The lowerer now admits this separate channel only for an exact subsection target,
+one non-empty OLD quote, one non-empty NEW quote, no structural payload, and one
+strike/insert action pair. It emits
+`us_amend_strike_insert_tail_subsection_end_quoted` while retaining the ordinary
+tail provenance/materializer. Payload-channel mixing, child targets (including
+§3503(C)), and compound tails remain the existing strict-rejectable residual.
+Synthetic replay and the archive-backed §3506 witness pin the boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

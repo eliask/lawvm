@@ -421,6 +421,12 @@ RULE_STRIKE_INSERT_TAIL = "us_amend_strike_insert_tail"
 RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_PAYLOAD = (
     "us_amend_strike_insert_tail_subsection_end_payload"
 )
+# Same source-bounded endpoint with a plain quoted NEW operand rather than a
+# structural ``quotedContent`` block.  Keep the witness separate so payload and
+# quote channels remain auditable and cannot silently substitute for one another.
+RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_QUOTED = (
+    "us_amend_strike_insert_tail_subsection_end_quoted"
+)
 # Open-ended tail variant whose replacement is a source-owned punctuation word
 # (``striking “X” and all that follows and inserting a period``).  Keep this
 # distinct from the ordinary quoted-replacement tail so the punctuation-word
@@ -5707,6 +5713,29 @@ def _parse_subsection_end_tail_strike_insert(
         return None
     return payload_node
 
+
+def _parse_subsection_end_tail_strike_insert_quoted(
+    raw_text: str,
+    target: LegalAddress,
+    quoted: list[str],
+    payload_node: IRNode | None,
+    actions: list[str],
+) -> str | None:
+    """Prove a subsection-bounded tail whose NEW operand is quoted text."""
+    if (
+        _SUBSECTION_END_TAIL_STRIKE_RE.search(raw_text) is None
+        or len(quoted) != 2
+        or payload_node is not None
+        or not quoted[0]
+        or not quoted[1]
+        or target.leaf_kind() != "subsection"
+        or actions.count("delete") != 1
+        or actions.count("insert") != 1
+    ):
+        return None
+    return quoted[1]
+
+
 # A positional punctuation endpoint can still be source-proven when the
 # instruction names the terminal mark explicitly: ``through the period at the
 # end and inserting ...``.  This is a classifier only; the typed parser below
@@ -9262,6 +9291,13 @@ def _lower_instruction(
                     payload_node,
                     actions,
                 )
+                subsection_end_quoted = _parse_subsection_end_tail_strike_insert_quoted(
+                    raw_text,
+                    address,
+                    quoted,
+                    payload_node,
+                    actions,
+                )
                 tail_punctuation = _parse_tail_punctuation_word_strike_insert(
                     raw_text,
                     address,
@@ -9271,6 +9307,7 @@ def _lower_instruction(
                 through_match = _THROUGH_TAIL_STRIKE_RE.search(raw_text)
                 if (
                     subsection_end_payload is None
+                    and subsection_end_quoted is None
                     and _SUBSECTION_END_TAIL_STRIKE_RE.search(raw_text) is not None
                 ):
                     # The endpoint is source-bounded to a subsection, but the
@@ -9361,6 +9398,27 @@ def _lower_instruction(
                         ),
                     )
                     witness_rule_id = RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_PAYLOAD
+                elif subsection_end_quoted is not None:
+                    # The source names the exact target subsection's endpoint
+                    # and carries a plain quoted NEW operand.  Keep this
+                    # witness separate from the quotedContent payload lane so
+                    # malformed channel mixing cannot be admitted accidentally.
+                    old = quoted[0]
+                    op = _make_op(
+                        StructuralAction.TEXT_PATCH,
+                        rule_id=RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_QUOTED,
+                        text_patch=TextPatchSpec(
+                            kind=TextPatchKindEnum.REPLACE,
+                            selector=_text_selector(old),
+                            replacement=subsection_end_quoted,
+                        ),
+                        target=_text_strike_target,
+                        extra_provenance_tags=(
+                            RULE_STRIKE_INSERT_TAIL,
+                            RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_QUOTED,
+                        ),
+                    )
+                    witness_rule_id = RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_QUOTED
                 elif structural_end is not None:
                     op = _make_op(
                         StructuralAction.REPLACE,
