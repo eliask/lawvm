@@ -44,6 +44,13 @@ from lawvm.core.provenance_graph import (
 # shapes that flow through the trusted evaluator.
 Json: TypeAlias = "None | bool | int | float | str | list[Json] | dict[str, Json]"
 
+# Stable owner for malformed declarative arguments.  The evaluator is an
+# authority boundary: coercing an arbitrary JSON value (for example ``"false"``
+# or ``"2"``) into an operator argument can change whether a policy authorizes
+# a claim.  Keep those failures distinguishable from an unsatisfied, but well
+# formed, policy clause.
+EVIDENCE_KERNEL_OPERATOR_ARGUMENTS_RULE_ID = "evidence_kernel.operator_arguments"
+
 
 # ---------------------------------------------------------------------------
 # AuthorizationResult
@@ -187,6 +194,11 @@ def _eval_expr(expr: PolicyExpr, ctx: _EvalContext) -> bool:
             f"EvidenceKernel: unknown PolicyExpr op {op!r}. "
             f"Known ops: {sorted(KNOWN_OPS)}"
         )
+    if any(not isinstance(key, str) for key in expr.args):
+        raise TypeError(
+            "EvidenceKernel: PolicyExpr args must have string keys; "
+            f"rule_id={EVIDENCE_KERNEL_OPERATOR_ARGUMENTS_RULE_ID}"
+        )
     if op == "exists":
         return _eval_exists(expr.args, ctx)
     if op == "none":
@@ -290,26 +302,95 @@ def _filter_attestations(
     return out
 
 
+def _argument_error(
+    op: str,
+    name: str,
+    reason: str,
+    *,
+    type_error: bool = False,
+) -> ValueError | TypeError:
+    message = (
+        f"EvidenceKernel: invalid {op!r} argument {name!r}: {reason}; "
+        f"rule_id={EVIDENCE_KERNEL_OPERATOR_ARGUMENTS_RULE_ID}"
+    )
+    if type_error:
+        return TypeError(message)
+    return ValueError(message)
+
+
+def _required_argument(args: Mapping[str, object], op: str, name: str) -> object:
+    if name not in args:
+        raise _argument_error(op, name, "argument is required")
+    return args[name]
+
+
+def _string_argument(
+    args: Mapping[str, object], op: str, name: str, *, allow_empty: bool = False
+) -> str:
+    raw = _required_argument(args, op, name)
+    if type(raw) is not str:
+        raise _argument_error(op, name, "must be a string", type_error=True)
+    if not allow_empty and not raw:
+        raise _argument_error(op, name, "must be non-empty")
+    return raw
+
+
+def _optional_string_argument(
+    args: Mapping[str, object], op: str, name: str
+) -> str | None:
+    if name not in args or args[name] is None:
+        return None
+    raw = args[name]
+    if type(raw) is not str:
+        raise _argument_error(op, name, "must be a string or null", type_error=True)
+    if not raw:
+        raise _argument_error(op, name, "must be non-empty when provided")
+    return raw
+
+
+def _string_sequence_argument(
+    args: Mapping[str, object], op: str, name: str, *, allow_empty: bool = False
+) -> tuple[str, ...]:
+    raw = _required_argument(args, op, name)
+    if not isinstance(raw, (list, tuple)):
+        raise _argument_error(op, name, "must be an array of strings", type_error=True)
+    values: list[str] = []
+    for index, item in enumerate(raw):
+        if type(item) is not str:
+            raise _argument_error(
+                op,
+                name,
+                f"item {index} must be a string",
+                type_error=True,
+            )
+        if not item:
+            raise _argument_error(op, name, f"item {index} must be non-empty")
+        values.append(item)
+    if not allow_empty and not values:
+        raise _argument_error(op, name, "must contain at least one item")
+    return tuple(values)
+
+
 def _eval_exists(args: Mapping[str, object], ctx: _EvalContext) -> bool:
-    kind = str(args.get("attestation_kind", ""))
+    kind = _string_argument(args, "exists", "attestation_kind")
     attestations = _attestations_for_subject(ctx)
-    filtered = _filter_attestations(attestations, kind if kind else None, args)
+    filtered = _filter_attestations(attestations, kind, args)
     return len(filtered) > 0
 
 
 def _eval_none(args: Mapping[str, object], ctx: _EvalContext) -> bool:
-    kind = str(args.get("attestation_kind", ""))
+    kind = _string_argument(args, "none", "attestation_kind")
     attestations = _attestations_for_subject(ctx)
-    filtered = _filter_attestations(attestations, kind if kind else None, args)
+    filtered = _filter_attestations(attestations, kind, args)
     return len(filtered) == 0
 
 
 def _eval_count_distinct_at_least(args: Mapping[str, object], ctx: _EvalContext) -> bool:
-    kind = str(args.get("attestation_kind", ""))
-    path = str(args.get("path", ""))
-    n = _int_arg(args, "n", default=1)
+    kind = _string_argument(args, "count_distinct_at_least", "attestation_kind")
+    path = _string_argument(args, "count_distinct_at_least", "path")
+    n = _int_arg(args, "count_distinct_at_least", "n")
     attestations = _attestations_for_subject(ctx)
-    filtered = _filter_attestations(attestations, kind if kind else None, {})
+    filtered = _filter_attestations(attestations, kind, {})
     values: set[str] = set()
     for a in filtered:
         val = _extract_path_value(a, path)
@@ -318,13 +399,13 @@ def _eval_count_distinct_at_least(args: Mapping[str, object], ctx: _EvalContext)
     return len(values) >= n
 
 
-def _int_arg(args: Mapping[str, object], name: str, *, default: int) -> int:
-    raw = args.get(name, default)
-    if isinstance(raw, int):
-        return raw
-    if isinstance(raw, str):
-        return int(raw)
-    raise TypeError(f"EvidenceKernel: {name!r} argument must be int or int string")
+def _int_arg(args: Mapping[str, object], op: str, name: str) -> int:
+    raw = _required_argument(args, op, name)
+    if type(raw) is not int:
+        raise _argument_error(op, name, "must be an integer", type_error=True)
+    if raw < 0:
+        raise _argument_error(op, name, "must be non-negative")
+    return raw
 
 
 def _extract_path_value(a: ProvenanceAttestation, path: str) -> object:
@@ -341,33 +422,49 @@ def _extract_path_value(a: ProvenanceAttestation, path: str) -> object:
 
 
 def _eval_all(args: Mapping[str, object], ctx: _EvalContext) -> bool:
-    sub_op = args.get("sub_op")
+    sub_op = _string_argument(args, "all", "sub_op")
     if sub_op == "materials_match_dependencies":
         return _eval_materials_match_dependencies_all(ctx)
-    return True
+    raise _argument_error(
+        "all",
+        "sub_op",
+        "unsupported sub-operation; only 'materials_match_dependencies' is admitted",
+    )
 
 
 def _eval_within_time(args: Mapping[str, object], ctx: _EvalContext) -> bool:
-    interval_start_str = args.get("interval_start")
-    interval_end_str = args.get("interval_end")
+    interval_start_str = _string_argument(args, "within_time", "interval_start")
+    interval_end_str = _optional_string_argument(args, "within_time", "interval_end")
+    try:
+        interval_start = datetime.fromisoformat(interval_start_str)
+        interval_end = (
+            datetime.fromisoformat(interval_end_str)
+            if interval_end_str is not None
+            else None
+        )
+    except ValueError as exc:
+        raise ValueError(
+            "EvidenceKernel: within_time interval must use ISO-8601 timestamps; "
+            f"rule_id={EVIDENCE_KERNEL_OPERATOR_ARGUMENTS_RULE_ID}"
+        ) from exc
+    if interval_end is not None and interval_end < interval_start:
+        raise _argument_error(
+            "within_time", "interval_end", "must not precede interval_start"
+        )
     attestations = _attestations_for_subject(ctx)
     if not attestations:
         return False
     for a in attestations:
         ts = a.produced_at
-        if interval_start_str:
-            start = datetime.fromisoformat(str(interval_start_str))
-            if ts < start:
-                return False
-        if interval_end_str:
-            end = datetime.fromisoformat(str(interval_end_str))
-            if ts > end:
-                return False
+        if ts < interval_start:
+            return False
+        if interval_end is not None and ts > interval_end:
+            return False
     return True
 
 
 def _eval_signed_by(args: Mapping[str, object], ctx: _EvalContext) -> bool:
-    keyring = str(args.get("keyring", ""))
+    keyring = _string_argument(args, "signed_by", "keyring")
     attestations = _attestations_for_subject(ctx)
     for a in attestations:
         if a.signature is not None and a.signature.public_key == keyring:
@@ -376,7 +473,7 @@ def _eval_signed_by(args: Mapping[str, object], ctx: _EvalContext) -> bool:
 
 
 def _eval_not_retracted(args: Mapping[str, object], ctx: _EvalContext) -> bool:
-    subject_arg = str(args.get("subject", "self"))
+    subject_arg = _string_argument(args, "not_retracted", "subject")
     if subject_arg == "self":
         attestations = _attestations_for_subject(ctx)
     else:
@@ -393,9 +490,12 @@ def _eval_not_retracted(args: Mapping[str, object], ctx: _EvalContext) -> bool:
 
 
 def _eval_reachable(args: Mapping[str, object], ctx: _EvalContext) -> bool:
-    target_subject = str(args.get("subject", ""))
-    raw_edge_types = args.get("edge_types", [])
-    edge_types = frozenset(str(e) for e in (raw_edge_types if isinstance(raw_edge_types, list) else [raw_edge_types]))
+    target_subject = _string_argument(args, "reachable", "subject")
+    edge_types = frozenset(
+        _string_sequence_argument(
+            args, "reachable", "edge_types", allow_empty=True
+        )
+    )
     start_id = ctx.subject.artifact_id
     visited: set[str] = set()
     queue = [start_id]
@@ -415,23 +515,28 @@ def _eval_reachable(args: Mapping[str, object], ctx: _EvalContext) -> bool:
 
 
 def _eval_independent(args: Mapping[str, object], ctx: _EvalContext) -> bool:
-    kind = str(args.get("attestation_kind", ""))
-    raw_by = args.get("by", [])
-    by_strs: list[str] = [str(x) for x in (raw_by if isinstance(raw_by, list) else [raw_by])]
+    kind = _string_argument(args, "independent", "attestation_kind")
+    by_strs = _string_sequence_argument(args, "independent", "by")
     attestations = _attestations_for_subject(ctx)
-    filtered = _filter_attestations(attestations, kind if kind else None, {})
+    filtered = _filter_attestations(attestations, kind, {})
     dims: list[IndependenceDimension] = []
     for s in by_strs:
-        for dim in IndependenceDimension:
-            if dim.value == s:
-                dims.append(dim)
-                break
-    if not dims:
-        return True
+        try:
+            dims.append(IndependenceDimension(s))
+        except ValueError as exc:
+            raise _argument_error(
+                "independent", "by", f"unknown independence dimension {s!r}"
+            ) from exc
     return check_independence(tuple(filtered), tuple(dims))
 
 
 def _eval_materials_match_dependencies(args: Mapping[str, object], ctx: _EvalContext) -> bool:
+    if args:
+        raise _argument_error(
+            "materials_match_dependencies",
+            "args",
+            "does not accept operator arguments",
+        )
     subject_id = ctx.subject.artifact_id
     assertion = ctx.assertion_index.get(subject_id)
     if assertion is None:
