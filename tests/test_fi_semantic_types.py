@@ -7,6 +7,8 @@ are already meant to be non-string-comparable.
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import pytest
 
 from lawvm.core.semantic_types import (
@@ -19,6 +21,7 @@ from lawvm.core.semantic_types import (
     SourceNormalizationFact,
     SourceNormalizationBasis,
     SourceNormalizationKind,
+    SOURCE_NORMALIZATION_KIND_RULE_ID,
     SpanKind,
     StructureKind,
     StructuralAction,
@@ -195,6 +198,20 @@ class TestNewTypedOnlyEnums:
         )
         assert fact.kind_value == "tag_reclassify"
         assert fact.basis_value == "schema_invalid"
+
+    def test_source_normalization_fact_rejects_untyped_or_blank_kind(self):
+        with pytest.raises(TypeError, match=SOURCE_NORMALIZATION_KIND_RULE_ID):
+            SourceNormalizationFact(
+                statute_id="2020/1",
+                kind=cast(Any, 42),
+                basis=SourceNormalizationBasis.SCHEMA_INVALID,
+            )
+        with pytest.raises(ValueError, match=SOURCE_NORMALIZATION_KIND_RULE_ID):
+            SourceNormalizationFact(
+                statute_id="2020/1",
+                kind=" \t",
+                basis=SourceNormalizationBasis.SCHEMA_INVALID,
+            )
 
 
 # ---------------------------------------------------------------------------
