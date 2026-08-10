@@ -322,6 +322,26 @@ class ArchiveCorpusStore(CorpusStore):
                 sids.append(m.group(1))
         return sids
 
+    def list_expression_statute_ids(self, language: str = "fi") -> list[str]:
+        """List source works for one authentic Finlex expression lane.
+
+        ``list_statute_ids`` predates expression-aware access and intentionally
+        enumerates only the Finnish ``fin`` lane.  Corpus exporters that need
+        Swedish must ask for this explicit lane; absence of a ``swe`` member is
+        then preserved as a source gap instead of being mistaken for a missing
+        work or silently replaced with Finnish bytes.
+        """
+        from lawvm.finland.language import canonical_finlex_language_code
+
+        code = canonical_finlex_language_code(language)
+        urls = self._archive.locators(f"finlex://sd/%/{code}/main.xml")
+        sids: list[str] = []
+        for locator in urls:
+            match = re.match(rf"finlex://sd/(\d{{4}}/[^/]+)/{re.escape(code)}/main\.xml$", locator)
+            if match:
+                sids.append(match.group(1))
+        return sids
+
     @override
     def oracle_path_index(self, **kwargs: object) -> dict[str, str]:
         """Return {sid -> best versioned oracle URL} for ArchiveCorpusStore."""

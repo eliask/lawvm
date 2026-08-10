@@ -21,6 +21,7 @@ import aiohttp
 import asyncio
 
 from lawvm.core.ir import IRNode
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.xml_ingest import xml_to_ir_node
 from lawvm.finland.helpers import _fi_label_postprocessor
 
@@ -141,7 +142,7 @@ def _extract_amendment_body_sections(xml_bytes: bytes) -> dict[str, IRNode]:
 
     def visit(node: IRNode) -> None:
         for child in node.children:
-            if child.kind == "section" and child.label:
+            if child.kind is IRNodeKind.SECTION and child.label:
                 sections[str(child.label)] = child
             visit(child)
 

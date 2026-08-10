@@ -15,15 +15,24 @@ from lawvm.core.canonical_intent import (
     Relabel,
     Replace,
 )
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.finland.apply_resolved_op import (
     APPLY_RESOLVED_OP_AUDIT_KIND,
     FI_APPLY_RESOLVED_OP_RULE_ID,
+    FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
+    _part_container_scope_rebind_prefix,
     apply_resolved_op_with_audit,
 )
-from lawvm.finland.ops import OpType, AmendmentOp, ResolvedOp
+from lawvm.finland.ops import (
+    OpType,
+    AmendmentOp,
+    ResolvedOp,
+    ScopeConfidence,
+    ScopeResolutionConfidence,
+    ScopeResolutionSource,
+)
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.payload_normalize import (
     SubsectionSlotAssignmentResult,
@@ -93,6 +102,93 @@ def _empty_slot_assignment() -> SubsectionSlotAssignmentResult:
         used_subs=(),
         unassigned_payload_slots=(),
     )
+
+
+def test_part_container_scope_rebind_requires_typed_heading_scope_and_exact_prefix() -> None:
+    """A part-prefixed facet is recoverable only with the source-backed scope witness."""
+
+    target_path = (("chapter", "5"), ("section", "94"))
+    op = AmendmentOp(
+        op_id="replace_94_heading",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="94",
+        target_chapter="5",
+        target_special="otsikko",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_live_unique_section",
+            source=ScopeResolutionSource.LIVE_UNIQUE_SECTION,
+            confidence=ScopeResolutionConfidence.INFERRED,
+            resolved_chapter="5",
+        ),
+        lo=LegalOperation(
+            op_id="replace_94_heading",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=target_path, special=FacetKind.HEADING),
+        ),
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="94",
+        target_chapter="5",
+    )
+    observed = (("part", "2"), *target_path, ("heading", ""))
+
+    assert (
+        _part_container_scope_rebind_prefix(
+            rop,
+            target_path=target_path,
+            observed_paths=(observed,),
+        )
+        == (("part", "2"), *target_path)
+    )
+    # Ordinary descendants use the same typed wrapper proof; the distinction
+    # is the source-backed container frame, not the payload facet.
+    item_op = AmendmentOp(
+        op_id="replace_94_body",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="94",
+        target_chapter="5",
+        scope_confidence=op.scope_confidence,
+        lo=LegalOperation(
+            op_id="replace_94_body",
+            sequence=2,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=target_path),
+        ),
+    )
+    item_rop = ResolvedOp.from_amendment_op(
+        item_op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="94",
+        target_chapter="5",
+    )
+    body_observed = ("part", "2"), *target_path, ("content", "")
+    assert (
+        _part_container_scope_rebind_prefix(
+            item_rop,
+            target_path=target_path,
+            observed_paths=(body_observed,),
+        ) == (("part", "2"), *target_path)
+    )
+    # Even a heading witness cannot authorize two competing part prefixes.
+    mismatched = (("part", "3"), *target_path, ("heading", ""))
+    assert (
+        _part_container_scope_rebind_prefix(
+            rop,
+            target_path=target_path,
+            observed_paths=(observed, mismatched),
+        )
+        is None
+    )
+    assert FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID == "fi.timeline.part_container_scope_rebind.v1"
 
 
 def test_required_renumber_no_write_is_apply_failed_not_no_apply_pass() -> None:

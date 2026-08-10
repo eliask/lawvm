@@ -2393,6 +2393,72 @@ def test_production_ingest_witnesses_drops_labels_and_repairs() -> None:
     assert coverage["total"] == coverage["owned"] + coverage["benign"] + coverage["dropped"]
 
 
+def test_production_ingest_types_nonempty_unknown_child_as_content() -> None:
+    """The real FI ingest path keeps unknown text in a typed IR node.
+
+    This is the guard-liveness witness for the unknown-tag recovery: the
+    production ``StatuteContext.from_xml`` path must not leak the source tag as
+    a raw ``IRNode.kind`` or lose its text during source normalization.
+    """
+    from lawvm.finland.statute import StatuteContext
+    from lawvm.xml_ingest import INGEST_UNKNOWN_TAG
+
+    xml = (
+        '<?xml version="1.0"?>'
+        '<act xmlns="urn:test">'
+        "<docNumber>10/9999</docNumber>"
+        "<docTitle>Unknown Text Act</docTitle>"
+        "<body><section><num>1 §</num>"
+        "<mysteryTag>Operative fallback text.</mysteryTag>"
+        "</section></body></act>"
+    ).encode("utf-8")
+
+    ctx = StatuteContext.from_xml(xml)
+    assert "Operative fallback text." in irnode_to_text(ctx.base_ir)
+    recovered = next(
+        node
+        for node in ctx.base_ir.children[0].children
+        if node.attrs.get("lawvm_source_unknown_tag") == "mysteryTag"
+    )
+    assert recovered.kind is IRNodeKind.CONTENT
+    assert recovered.text == "Operative fallback text."
+    unknown = next(
+        observation
+        for observation in ctx.ingest_metadata["xml_ingest_observations"]
+        if observation["kind"] == INGEST_UNKNOWN_TAG
+        and observation["tag"] == "mysteryTag"
+    )
+    assert unknown["snippet"] == "Operative fallback text."
+    assert "xml_ingest_coverage" not in ctx.ingest_metadata
+
+
+def test_fi_ingest_types_unknown_root_without_hiding_children() -> None:
+    """An unmapped wrapper gets a typed witness while known descendants survive."""
+    from lawvm.xml_ingest import INGEST_UNKNOWN_TAG, _IngestSink
+
+    sink = _IngestSink()
+    node = fi_xml_to_ir_node(
+        etree.fromstring(
+            """
+            <mysteryRoot>
+              <section><num>1 §</num><content>Known child.</content></section>
+            </mysteryRoot>
+            """
+        ),
+        sink=sink,
+    )
+
+    assert node.kind is IRNodeKind.CONTENT
+    assert node.attrs["lawvm_source_unknown_tag"] == "mysteryRoot"
+    assert node.children[0].kind is IRNodeKind.SECTION
+    assert irnode_to_text(node) == "1 § Known child."
+    assert any(
+        observation.code == INGEST_UNKNOWN_TAG
+        and observation.detail["tag"] == "mysteryRoot"
+        for observation in sink.observations
+    )
+
+
 def test_production_ingest_clean_statute_has_empty_metadata() -> None:
     """A clean parse leaves ``ingest_metadata`` empty (no dirty default)."""
     from lawvm.finland.statute import StatuteContext

@@ -287,6 +287,25 @@ def test_import_statute_zip_accepts_url_and_streams_download(monkeypatch: Any) -
     assert call.metadata["entry_name"] == "akn/fi/act/statute/1988/46/fin@/main.xml"
 
 
+def test_import_statute_zip_imports_swedish_source_expression(tmp_path: Path) -> None:
+    zip_path = tmp_path / "statute.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr(
+            "akn/fi/act/statute/2026/312/swe@/main.xml",
+            _statute_xml(),
+        )
+
+    archive = cast(Any, _FakeFarchive())
+    report = import_statute_zip(zip_path, archive)
+
+    assert report.total_errors == 0
+    assert [call.locator for call in archive.calls] == [
+        "finlex://sd/2026/312/swe/main.xml",
+    ]
+    assert archive.calls[0].metadata is not None
+    assert archive.calls[0].metadata["entry_name"].endswith("/swe@/main.xml")
+
+
 def test_import_consolidated_zip_accepts_url_and_streams_download(monkeypatch: Any) -> None:
     zip_bytes = _make_zip_bytes(
         {
@@ -319,6 +338,23 @@ def test_import_consolidated_zip_accepts_url_and_streams_download(monkeypatch: A
     assert archive.calls[1].storage_class == "xml"
     assert archive.calls[1].locator == "finlex://sd-cons/1988/46/fin@19880046/main.xml"
     assert "sd-cons-old" not in archive.calls[1].locator
+
+
+def test_import_consolidated_zip_imports_swedish_expression(tmp_path: Path) -> None:
+    zip_path = tmp_path / "consolidated.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr(
+            "akn/fi/act/statute-consolidated/2026/312/swe@/main.xml",
+            _consolidated_xml("20260312"),
+        )
+
+    archive = cast(Any, _FakeFarchive())
+    report = import_consolidated_zip(zip_path, archive)
+
+    assert report.total_errors == 0
+    assert [call.locator for call in archive.calls] == [
+        "finlex://sd-cons/2026/312/swe@20260312/main.xml",
+    ]
 
 
 def test_import_statute_zip_warns_on_changed_locator(

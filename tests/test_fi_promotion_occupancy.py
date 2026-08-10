@@ -142,6 +142,7 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyTerminalStatus,
     observe_fi_idempotent_no_write,
 )
+from lawvm.finland.fi_fi_attribution import build_fi_fi_replay_evidence
 from lawvm.finland.promotion_apply_batch import (
     FI_TRANSITION_ACCOUNT_SINGLETON_AUTHORIZED_NOOP_PROFILE_RC0,
     FiAuthorizedNoOpQualificationStatus,
@@ -1005,6 +1006,61 @@ def test_full_apply_boundary_logs_one_assessment_before_successful_apply() -> No
     )
     assert occurrences[0].state_identity_changed is True
     assert occurrences[0].landed_write_evidence is not None
+
+
+def test_fi_fi_evidence_joins_exact_landed_receipt_when_sink_omits_it() -> None:
+    _subject, _population, _resolver_evidence, occurrence = _single_batch_inputs()
+    assert occurrence.terminal_status is FiPromotionApplyTerminalStatus.APPLIED
+    landed = occurrence.landed_write_evidence
+    assert landed is not None
+    operation = occurrence.operation_frame.legal_operation
+
+    evidence = build_fi_fi_replay_evidence(
+        (operation,),
+        (),
+        promotion_apply_occurrences=(occurrence,),
+    )
+
+    projected = evidence.operation_occurrences[0]
+    assert projected.operation_id == operation.op_id
+    assert projected.terminal_status == "applied"
+    assert projected.receipt_rule_ids == landed.receipt.named_rule_ids
+    assert projected.target_paths == tuple(
+        dict.fromkeys(
+            sorted(
+                (
+                    tuple(operation.target.path),
+                    *(
+                        tuple(path)
+                        for path in (
+                            landed.receipt.bound_target_path,
+                            landed.receipt.landed_primary_path,
+                            *landed.receipt.declared_footprint,
+                        )
+                        if path
+                    ),
+                )
+            )
+        )
+    )
+
+
+def test_fi_fi_evidence_rejects_conflicting_landed_promotion_receipt() -> None:
+    _subject, _population, _resolver_evidence, occurrence = _single_batch_inputs()
+    landed = occurrence.landed_write_evidence
+    assert landed is not None
+    operation = occurrence.operation_frame.legal_operation
+    conflicting = dc_replace(
+        landed.receipt,
+        helper="synthetic-conflicting-receipt",
+    )
+
+    with pytest.raises(ValueError, match="conflicts with the exact landed"):
+        build_fi_fi_replay_evidence(
+            (operation,),
+            (conflicting,),
+            promotion_apply_occurrences=(occurrence,),
+        )
 
 
 def test_full_apply_boundary_preserves_preapply_assessment_when_apply_soft_fails(
@@ -1873,6 +1929,7 @@ def test_shadow_batch_production_path_accounts_idempotent_repeal_noop() -> None:
     assert len(occurrence.mutation_events) == 1
     assert occurrence.mutation_events[0].reason_code == observation.noop_code
     assert occurrence.mutation_events[0].parent_path == observation.parent_path
+
     assert tuple(
         finding.detail.get("reason_code")
         for finding in occurrence.findings
@@ -2080,6 +2137,46 @@ def test_shadow_batch_production_path_accounts_idempotent_repeal_noop() -> None:
             validation.preflight,
             noop_occurrences=(foreign_occurrence,),
         )
+
+
+def test_fi_fi_evidence_promotes_apply_bound_no_write_observation() -> None:
+    """The live apply occurrence must feed D5 without receipt inference."""
+
+    from lawvm.finland.fi_fi_attribution import build_fi_fi_replay_evidence
+
+    request = _single_shadow_request(
+        state=_state(occupancy=OccupancyClass.ABSENT),
+        rop=_subsection_repeal_rop(),
+        family=FiClaimActionFamily.REPEAL,
+    )
+    result = run_fi_promotion_shadow_batch(request)
+    assert type(result) is FiPromotionShadowExecuted
+    assert type(result.batch_result) is FiPromotionApplyBatchClosed
+    occurrence = result.batch_result.ordered_occurrences[0]
+    operation = occurrence.operation_frame.legal_operation
+
+    evidence = build_fi_fi_replay_evidence(
+        (operation,),
+        (),
+        promotion_apply_occurrences=(occurrence,),
+    )
+
+    assert len(evidence.idempotent_repeat_proofs) == 1
+    proof = evidence.idempotent_repeat_proofs[0]
+    observation = occurrence.idempotent_no_write_observation
+    assert observation is not None
+    assert (
+        proof.operation_occurrence_id
+        == evidence.operation_occurrences[0].operation_occurrence_id
+    )
+    assert proof.repeat_operation_id == operation.op_id
+    assert proof.target_path == observation.target_path
+    assert (
+        proof.before_state_root
+        == proof.after_state_root
+        == observation.before_state_root
+    )
+    assert proof.noop_code == observation.noop_code
 
 
 def test_apply_batch_rejects_prior_noop_proposition_omission() -> None:

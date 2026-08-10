@@ -893,6 +893,7 @@ def compute_statute_section_comparisons(
     """
     from lawvm.finland.corpus import get_corpus, get_ground_truth_tree
     from lawvm.finland.expression_lane import FinlandExpressionLane
+    from lawvm.finland.language import FinlandExpressionLanguage
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.semantic.contracts import (
         build_semantic_diff_support,
@@ -923,7 +924,9 @@ def compute_statute_section_comparisons(
     )
 
     if lang == "sv":
-        expression_lane = FinlandExpressionLane.fi_johtolause_sv_body()
+        expression_lane = FinlandExpressionLane.fi_johtolause_payload_body(
+            payload_language=FinlandExpressionLanguage.SV
+        )
     elif lang in {"fi", "fin"}:
         expression_lane = None
     else:

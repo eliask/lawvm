@@ -38,6 +38,22 @@
 // =====================================================================
 // Jurisdiction profiles: presentation of legal structure + provenance links
 // =====================================================================
+// Source nodes may carry a printed structural number such as `1 luku` or
+// `1 §`.  That text is a useful Finnish-source witness, but it must not leak
+// into an English/Swedish interface label.  This is presentation-only
+// normalization: it never changes an address, node, or replay value.
+function structuralNumberForUi(value, fallback) {
+  const raw = String(value == null ? '' : value).trim();
+  const fallbackText = String(fallback == null ? '' : fallback).trim();
+  if (!raw) return fallbackText;
+  const stripped = raw
+    .replace(/^(?:chapter|section|subsection|paragraph|subparagraph|luku|pykälä|momentti|kohta|alakohta|kapitel|kap\.?|punkten|underpunkten|§)\s*/iu, '')
+    .replace(/\s*(?:chapter|section|subsection|paragraph|subparagraph|luku|pykälä|momentti|kohta|alakohta|kapitel|kap\.?|punkten|underpunkten|§|mom\.?)\s*$/iu, '')
+    .replace(/[.)]\s*$/u, '')
+    .trim();
+  return stripped || fallbackText;
+}
+
 const JURIS = {
   fi: {
     lang: 'fi',
@@ -45,6 +61,21 @@ const JURIS = {
     // (preferred when present — it is source text, not invented), `lbl` the
     // engine label, `ordinal` a positional fallback only.
     kindLabel(kind, num, lbl, ordinal) {
+      const value = structuralNumberForUi(num || lbl, ordinal);
+      if (uiLang === 'en') {
+        if (kind === 'chapter') return value ? `Chapter ${value}` : 'Chapter';
+        if (kind === 'section') return value ? `Section ${value}` : 'Section';
+        if (kind === 'subsection') return value ? `Subsection ${value}` : 'Subsection';
+        if (kind === 'paragraph') return value ? `Paragraph ${value}` : 'Paragraph';
+        if (kind === 'subparagraph') return value ? `Subparagraph ${value}` : 'Subparagraph';
+      }
+      if (uiLang === 'sv') {
+        if (kind === 'chapter') return value ? `${value} kap.` : 'kap.';
+        if (kind === 'section') return value ? `${value} §` : '§';
+        if (kind === 'subsection') return value ? `${value} mom.` : 'mom.';
+        if (kind === 'paragraph') return value ? `${value} punkten` : 'punkten';
+        if (kind === 'subparagraph') return value ? `${value} underpunkten` : 'underpunkten';
+      }
       if (kind === 'chapter') return num || (lbl ? `${lbl} luku` : 'luku');
       if (kind === 'section') return num || (lbl ? `${lbl} §` : '§');
       if (kind === 'subsection') return `${lbl || ordinal} mom.`;
@@ -56,6 +87,14 @@ const JURIS = {
     // UI; § and mom. are shared notation.
     addrSeg(kind, n) {
       const sv = uiLang === 'sv';
+      const value = structuralNumberForUi(n, n);
+      if (uiLang === 'en') {
+        if (kind === 'chapter') return value ? `Chapter ${value}` : 'Chapter';
+        if (kind === 'section') return value ? `Section ${value}` : 'Section';
+        if (kind === 'subsection') return value ? `Subsection ${value}` : 'Subsection';
+        if (kind === 'paragraph') return value ? `Paragraph ${value}` : 'Paragraph';
+        if (kind === 'subparagraph') return value ? `Subparagraph ${value}` : 'Subparagraph';
+      }
       if (kind === 'chapter') return sv ? `${n} kap.` : `${n} luku`;
       if (kind === 'section') return `${n} §`;
       if (kind === 'subsection') return `${n} mom.`;
@@ -141,8 +180,29 @@ const JURIS = {
 let T = STR.en;          // active UI strings
 let J = JURIS.generic;   // active jurisdiction profile
 let uiLang = 'en';       // effective UI language (override > statute default)
-let uiLangOverride = null;
-try { uiLangOverride = localStorage.getItem('lawvm-viewer-lang') || null; } catch (e) { /* storage unavailable */ }
+function normalizeUiLanguage(raw) {
+  const normalized = String(raw || '').trim().toLowerCase().split(/[-_]/u)[0];
+  return STR[normalized] ? normalized : null;
+}
+
+function hashUiLanguageOverride() {
+  try {
+    return normalizeUiLanguage(new URLSearchParams(location.hash.slice(1)).get('ui_lang'));
+  } catch (e) {
+    return null;
+  }
+}
+
+// ``ui_lang`` is deliberately a hash permalink field, separate from the
+// source-expression selector: it changes only the WYSIWYG chrome (labels,
+// controls, structural vocabulary), never the language of the statute text.
+// A hash value wins over the persisted toggle so shared links are reproducible;
+// the local preference remains the fallback for ordinary visits.
+const uiLangHashOverride = hashUiLanguageOverride();
+let uiLangOverride = uiLangHashOverride;
+if (!uiLangOverride) {
+  try { uiLangOverride = localStorage.getItem('lawvm-viewer-lang') || null; } catch (e) { /* storage unavailable */ }
+}
 
 function tr(key, ...args) {
   const v = T[key];
@@ -176,6 +236,8 @@ let initialStateAvailable = false;
 let checkpointByDate = {};  // date -> {tree_hash, active_node_count}
 let changeDates = [];       // sorted ISO date strings
 let sourceById = {};        // source_id -> source_artifacts row
+let sourceGaps = [];        // explicit source-expression gaps for selected dates
+let sourceGapsByDate = new Map();
 let interlinks = [];        // optional precomputed semantic interlink rows
 let interlinksByRenderedAddress = new Map();
 let interlinkTargetsByKey = new Map();
@@ -191,6 +253,7 @@ const OVERLAY_LAYER_KINDS = [
 ];
 let enabledOverlayKinds = new Set(['reference']);
 let displayNodeByDateAddress = new Map();
+let displayRowsByAddress = new Map();
 let evidenceEvents = [];    // optional precomputed LawVM uncertainty rows
 let evidenceBySource = new Map();
 let evidenceByDate = new Map();
@@ -203,7 +266,7 @@ let selectedAddress = null; // address with an open inline history panel
 // Internal-reference jump trail: return to the provision where the link was clicked.
 let internalJumpStack = [];
 let _hcSourceAddr = null; // #doc host of the anchor that opened the hovercard
-let mode = 'law';    // 'law' | 'amendments' | 'search' | 'compare' | family evidence modes
+let mode = 'law';    // 'law' | 'amendments' | 'search' | 'compare' | 'expression-compare' | family evidence modes
 let selectedSourceId = null;
 let currentStatuteId = null;
 let suppressHashUpdate = false;
@@ -214,6 +277,9 @@ let prevLive = new Map();
 let changedAddrs = new Set();   // covering-unit addresses changed vs previous date
 let focusChangesOnly = false;
 let curTreeHash = '';
+// Browser-to-engine verification for the active expression state.  This is
+// deliberately independent from bilingual pairing and QA status.
+let curVerificationStatus = 'pending';
 let allFoldsMemo = null;        // date -> {live, tombstoned} for all change dates
 let changeIdxCache = null;      // addr -> sorted date indices where its content changed
 let pendingSearchQuery = null;
@@ -247,6 +313,13 @@ let activeFamilyPointId = null;
 let selectedFamilyTransitionId = null;
 let loadRequestGeneration = 0;
 let activeLoadController = null;
+// A bilingual comparison is a projection over two independently certified
+// exports.  Keep the paired sql.js handle and fold caches separate from the
+// active legal-state database: no FI/SV text observation can participate in
+// the active replay or checkpoint verification.
+let expressionCompareState = null;
+let expressionCompareController = null;
+let expressionCompareGeneration = 0;
 const textDecoder = new TextDecoder('utf-8');
 
 // =====================================================================
@@ -262,6 +335,7 @@ function q(sql, params) {
     stmt.free();
     return rows;
   } catch (e) {
+    curVerificationStatus = 'fail';
     console.warn('SQL error:', e.message, sql);
     return [];
   }
@@ -284,6 +358,35 @@ function qStrict(sql, params, diagnostic) {
 }
 function tableExists(name) {
   return !!q1("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [name]);
+}
+
+// Read-only SQL helpers for the optional FI/SV comparison database.  They
+// deliberately take a Database argument instead of switching the active `db`
+// globals; the paired expression is a presentation projection, never replay
+// input for the selected statute.
+function qDatabase(rawDb, sql, params, diagnostic) {
+  if (!rawDb) throw new Error(`${diagnostic || 'expression_db_read'}:database_not_open`);
+  let stmt = null;
+  try {
+    stmt = rawDb.prepare(sql);
+    if (params) stmt.bind(params);
+    const rows = [];
+    while (stmt.step()) rows.push(stmt.getAsObject());
+    return rows;
+  } catch (e) {
+    throw new Error(`${diagnostic || 'expression_db_read'}:${e.message}`);
+  } finally {
+    if (stmt) stmt.free();
+  }
+}
+
+function tableExistsInDatabase(rawDb, name) {
+  return qDatabase(
+    rawDb,
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+    [name],
+    'expression_db_table_probe',
+  ).length > 0;
 }
 
 function escHtml(s) {
@@ -492,12 +595,13 @@ function semanticNavToTarget(row, status, source) {
     return;
   }
   const addr = (status === 'resolved') ? semanticTargetAddress(row, target) : null;
-  if (statuteId && statuteId !== currentStatuteId) {
-    statuteSel.value = statuteId;
-    loadStatute(statuteId, { statute: statuteId, mode: 'law', address: addr || null });
+  const navigationId = preferredNavigationStatuteId(statuteId);
+  if (navigationId && navigationId !== currentStatuteId) {
+    statuteSel.value = pickerStatuteId(navigationId);
+    loadStatute(navigationId, { statute: navigationId, mode: 'law', address: addr || null });
     return;
   }
-  if (statuteId === currentStatuteId || (!statuteId && addr)) {
+  if (navigationId === currentStatuteId || (!navigationId && addr)) {
     goToAddrAtDate(addr || null, null);
     return;
   }
@@ -974,15 +1078,19 @@ document.addEventListener('keydown', (e) => {
       if (activeFamilyGraph) {
         const points = selectableFamilyGraphPoints();
         if (!points.length) return;
+        const transitionTarget = selectedFamilyTransitionId
+          ? familyTransitionArrowTarget(delta)
+          : null;
         const currentIndex = points.findIndex(p => p.point_id === activeFamilyPointId);
         const current = currentIndex < 0 ? (delta > 0 ? -1 : points.length) : currentIndex;
-        const next = Math.max(0, Math.min(points.length - 1, current + delta));
-        if (next !== currentIndex) {
+        const next = transitionTarget ? points.indexOf(transitionTarget)
+          : Math.max(0, Math.min(points.length - 1, current + delta));
+        if (transitionTarget || next !== currentIndex) {
           e.preventDefault();
-          const nextPoint = points[next];
+          const nextPoint = transitionTarget || points[next];
           activateFamilyGraphPoint(
             nextPoint,
-            selectedFamilyTransitionId && nextPoint.boundary_id === selectedFamilyTransitionId
+            selectedFamilyTransitionId
               ? { skipTransition: true } : undefined,
           );
         }
@@ -1000,14 +1108,21 @@ window.addEventListener('scroll', () => { if (_hcEl && !_hcEl.hidden) hideHoverc
 
 function timelineArrowShortcutAllowed(e) {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
-  if (mode !== 'law' || !changeDates.length) return false;
+  if (!['law', 'expression-compare', 'transition'].includes(mode)) return false;
+  if (activeFamilyGraph ? !familyGraphTimelinePoints.length : !changeDates.length) return false;
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return false;
   const target = e.target;
   if (!target || !target.closest) return true;
+  // The dossier is itself a keyboard navigation stop.  Keep arrows active
+  // even when focus is on its action/mode button; text-entry controls retain
+  // their native cursor movement.
+  if (mode === 'transition' && !target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) {
+    return true;
+  }
   // Axis ticks and legislative-transition markers are real keyboard controls. Keep
   // arrow navigation active while one of them has focus; ordinary buttons
   // retain their native behaviour.
-  if (target.closest('.timeaxis, .family-axis')) return true;
+  if (target.closest('.timeaxis')) return true;
   return !target.closest(
     'input, textarea, select, button, a, summary, [contenteditable="true"], [contenteditable=""]'
   );
@@ -1647,15 +1762,33 @@ function evidenceListHtml(rows, title, opts) {
 
 function indexDisplayNodes(rows) {
   displayNodeByDateAddress = new Map();
+  displayRowsByAddress = new Map();
   for (const row of rows || []) {
     if (!row.date || !row.address) continue;
     displayNodeByDateAddress.set(`${row.date}\n${row.address}`, row);
+    const byDate = displayRowsByAddress.get(row.address) || [];
+    byDate.push(row);
+    displayRowsByAddress.set(row.address, byDate);
+  }
+  for (const byDate of displayRowsByAddress.values()) {
+    byDate.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   }
 }
 
 function displayNodeFor(addr, date) {
   if (!addr || !date) return null;
-  return displayNodeByDateAddress.get(`${date}\n${addr}`) || null;
+  const exact = displayNodeByDateAddress.get(`${date}\n${addr}`);
+  if (exact) return exact;
+  // A shared bilingual work clock can expose a date for which this language
+  // has no certified checkpoint/display projection (for example SV
+  // 2026-06-26 in Ulkomaalaislaki). Keep structural headings readable by using
+  // the latest *earlier* display metadata only; the source-gap badge still
+  // makes clear that this is not a certified state for the selected date.
+  const byDate = displayRowsByAddress.get(addr) || [];
+  for (let i = byDate.length - 1; i >= 0; i -= 1) {
+    if (String(byDate[i].date) <= String(date)) return byDate[i];
+  }
+  return null;
 }
 
 function selectedDisplayDate() {
@@ -1784,8 +1917,7 @@ async function reproducibleTreeHash(live) {
   let total = 0; for (const c of chunks) total += c.length;
   const buf = new Uint8Array(total);
   let off = 0; for (const c of chunks) { buf.set(c, off); off += c.length; }
-  const digest = await crypto.subtle.digest('SHA-256', buf);
-  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+  return sha256ArrayBuffer(buf);
 }
 
 // =====================================================================
@@ -1803,6 +1935,10 @@ statuteSel.parentNode.insertBefore(statutePicker, statuteSel);
 statutePicker.append(statuteSearch, statuteSel);
 let manifest = [];
 let manifestIdIndex = new Map();
+// Source-expression alternatives are a projection over independently
+// exported artifacts.  They never merge replay state: a switch resolves to
+// another manifest entry and loads/hydrates that entry normally.
+let expressionGroups = new Map();
 
 applyLocale('en', 'generic'); // boot locale before DB/manifest jurisdiction metadata loads
 
@@ -1832,8 +1968,12 @@ function apiEndpoint(apiBase, path) {
   return new URL(String(path || '').replace(/^\/+/, ''), `${apiBase}/`).href;
 }
 
-async function fetchJsonChecked(url, headers) {
-  const response = await fetch(url, { headers: headers || {} });
+async function fetchJsonChecked(url, headers, options) {
+  const response = await fetch(url, {
+    cache: 'no-store',
+    ...(options || {}),
+    headers: headers || {},
+  });
   if (!response.ok) throw new Error(`HTTP ${response.status} (${url})`);
   return { response, body: await response.json() };
 }
@@ -1849,13 +1989,21 @@ function apiArtifactEntry(artifact, apiBase, releaseId, defaults) {
   const expectedHash = String(artifact.sha256 || '').toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(expectedHash)) return null;
   const size = Number(artifact.size_bytes);
+  const language = typeof artifact.language === 'string' && artifact.language.trim()
+    ? artifact.language.trim().toLowerCase()
+    : (defaults && defaults.lang) || 'fi';
+  const jurisdiction = typeof artifact.jurisdiction === 'string' && artifact.jurisdiction.trim()
+    ? artifact.jurisdiction.trim().toLowerCase()
+    : (defaults && defaults.jurisdiction) || 'fi';
   const entry = {
     statute_id: artifact.work_id,
     title: artifact.title || artifact.work_id,
     db: new URL(artifact.download_path, `${apiBase}/`).href,
     change_count: null,
-    lang: (defaults && defaults.lang) || 'fi',
-    jurisdiction: (defaults && defaults.jurisdiction) || 'fi',
+    lang: language,
+    jurisdiction,
+    expression_group: typeof artifact.expression_group === 'string'
+      ? artifact.expression_group : `${jurisdiction}:work:${artifact.work_id}`,
     api_base: apiBase,
     api_release_id: releaseId || null,
     export_id: artifact.export_id || null,
@@ -1951,7 +2099,10 @@ async function loadViewerManifest() {
     return { statutes: await manifestFromApi(apiQuery, {}), families: [] };
   }
 
-  const { body } = await fetchJsonChecked(MANIFEST_URL);
+  // Manifest bytes are regenerated alongside the SQLite artifacts.  Do not
+  // let a browser cache retain an old SHA/size descriptor after regeneration;
+  // the loader must either verify the current bytes or fail loudly.
+  const { body } = await fetchJsonChecked(MANIFEST_URL, undefined, { cache: 'no-store' });
   if (body && !Array.isArray(body) && body.api_url && !body.statutes) {
     return {
       statutes: await manifestFromApi(body.api_url, body),
@@ -1970,20 +2121,23 @@ loadViewerManifest().then(parsed => {
   const normalized = normalizeManifestEntries(parsed.statutes);
   manifest = normalized.entries;
   manifestIdIndex = normalized.idIndex;
+  expressionGroups = buildExpressionGroups(manifest);
   statuteFamilies = parsed.families;
   // Default the UI language to the manifest's own language (first entry's lang)
   // so each sample boots in its own language — FI manifest → fi, UK manifest →
   // en — before/while the first statute's DB loads. A manual toggle still wins
   // (uiLangOverride), and a manifest with no lang falls back to the en default.
-  const def = (manifest && manifest[0]) || {};
+  const def = (manifest && manifest.find(entry => entry.picker_visible !== false)) || {};
+  const initial = parseHash();
+  if (initial && initial.uiLang) uiLangOverride = initial.uiLang;
   applyLocale(def.lang || 'en', def.jurisdiction || 'generic');
   rebuildStatuteOptions();
-  const initial = parseHash();
+  updateSourceExpressionToggle();
   const initialEntry = initial ? manifestEntryForId(initial.statute) : null;
   const wanted = initialEntry ? initialEntry.statute_id
-    : (manifest.length ? manifest[0].statute_id : null);
+    : (def.statute_id || null);
   if (wanted) {
-    statuteSel.value = wanted;
+    statuteSel.value = pickerStatuteId(wanted);
     loadStatute(wanted, initial ? { ...initial, statute: wanted } : null);
   }
 }).catch(e => {
@@ -1994,8 +2148,9 @@ statuteSel.addEventListener('change', () => {
   if (!statuteSel.value) return;
   statuteSearch.value = '';
   rebuildStatuteOptions();
-  statuteSel.value = canonicalManifestStatuteId(statuteSel.value) || statuteSel.value;
-  loadStatute(statuteSel.value);
+  const targetId = preferredNavigationStatuteId(statuteSel.value) || statuteSel.value;
+  statuteSel.value = pickerStatuteId(targetId) || statuteSel.value;
+  loadStatute(targetId);
 });
 statuteSearch.addEventListener('input', () => rebuildStatuteOptions(statuteSearch.value));
 statuteSearch.addEventListener('keydown', e => {
@@ -2007,16 +2162,175 @@ statuteSearch.addEventListener('keydown', e => {
   e.preventDefault();
   statuteSearch.value = '';
   rebuildStatuteOptions();
-  statuteSel.value = entry.statute_id;
-  loadStatute(entry.statute_id);
+  const targetId = preferredNavigationStatuteId(entry.statute_id);
+  statuteSel.value = pickerStatuteId(targetId);
+  loadStatute(targetId);
 });
 document.querySelectorAll('#lang-toggle button').forEach(b => {
   b.addEventListener('click', () => setUiLang(b.dataset.lang));
 });
 
+function sourceExpressionGroup(entry) {
+  if (!entry || typeof entry !== 'object') return '';
+  const explicit = String(entry.expression_group || '').trim();
+  if (explicit) return explicit;
+  const workId = String(entry.work_id || entry.statute_id || '').trim();
+  if (!workId) return '';
+  return workId.replace(/~[A-Za-z0-9_-]+$/, '');
+}
+
+function buildExpressionGroups(entries) {
+  const groups = new Map();
+  for (const entry of entries || []) {
+    const groupId = sourceExpressionGroup(entry);
+    const lang = String(entry.lang || '').trim().toLowerCase();
+    if (!groupId || !lang) continue;
+    if (!groups.has(groupId)) groups.set(groupId, new Map());
+    const group = groups.get(groupId);
+    const previous = group.get(lang);
+    if (previous && previous.statute_id !== entry.statute_id) {
+      throw manifestDiagnostic('manifest_expression_language_conflict', groupId, lang);
+    }
+    group.set(lang, entry);
+  }
+  return groups;
+}
+
+function pairedExpressionEntry(entry) {
+  const groupId = sourceExpressionGroup(entry);
+  const group = groupId ? expressionGroups.get(groupId) : null;
+  if (!group || group.size < 2) return null;
+  const currentLang = String(entry && entry.lang || '').trim().toLowerCase();
+  const alternatives = [...group.values()].filter(candidate =>
+    candidate.statute_id !== (entry && entry.statute_id)
+    && String(candidate.lang || '').trim().toLowerCase() !== currentLang
+  );
+  if (!alternatives.length) return null;
+  // FI/SV is the primary bilingual pair.  For a generic corpus with more
+  // languages, choose the stable lexical first alternative rather than
+  // silently treating every language as a legal equivalent.
+  const preferred = alternatives.find(candidate =>
+    ['fi', 'sv'].includes(String(candidate.lang || '').toLowerCase())
+  );
+  return preferred || alternatives.sort((a, b) =>
+    String(a.lang || '').localeCompare(String(b.lang || ''))
+  )[0];
+}
+
+function expressionLanguageLabel(lang) {
+  const labels = { fi: 'FI', sv: 'SV', en: 'EN' };
+  return labels[String(lang || '').toLowerCase()] || String(lang || '').toUpperCase();
+}
+
+// Picker rows are canonical work identities, but their presentation should
+// follow the source expression currently open in the reader.  Finlex's
+// ``docTitle`` is the authoritative title currently exported into the
+// manifest.  A few other corpus exporters already use ``short_title`` or
+// ``short_name``; accept those optional fields without making them required
+// or manufacturing a localized name when the source did not provide one.
+function pickerExpressionEntry(entry) {
+  if (!entry) return entry;
+  const current = manifestEntryForId(currentStatuteId);
+  const language = String(current && current.lang || '').trim().toLowerCase();
+  if (!language) return entry;
+  const groupId = sourceExpressionGroup(entry);
+  const group = groupId ? expressionGroups.get(groupId) : null;
+  return (group && group.get(language)) || entry;
+}
+
+function expressionDisplayTitle(entry, fallback = '') {
+  if (!entry || typeof entry !== 'object') return String(fallback || '');
+  const title = String(entry.title || '').trim();
+  const shortName = String(
+    entry.short_title || entry.short_name || entry.shortName || ''
+  ).trim();
+  if (title && shortName && title.toLocaleLowerCase() !== shortName.toLocaleLowerCase()) {
+    return `${title} (${shortName})`;
+  }
+  return title || shortName || String(fallback || '').trim();
+}
+
+function expressionDisplaySearchValues(entry) {
+  const display = pickerExpressionEntry(entry);
+  return [
+    display && display.title,
+    display && display.short_title,
+    display && display.short_name,
+    display && display.shortName,
+    display && display.aliases,
+  ];
+}
+
+function updateSourceExpressionToggle() {
+  const control = document.getElementById('expression-control');
+  const host = document.getElementById('expression-toggle');
+  const label = document.getElementById('expression-label');
+  if (!control || !host) return;
+  if (label) label.textContent = tr('expressionLabel');
+  const entry = manifestEntryForId(currentStatuteId);
+  const groupId = sourceExpressionGroup(entry);
+  const group = groupId ? expressionGroups.get(groupId) : null;
+  const alternatives = group ? [...group.values()].sort((a, b) =>
+    String(a.lang).localeCompare(String(b.lang))) : [];
+  if (alternatives.length < 2) {
+    control.hidden = true;
+    host.replaceChildren();
+    return;
+  }
+  control.hidden = false;
+  host.replaceChildren(...alternatives.map(alternative => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.lang = String(alternative.lang);
+    button.textContent = expressionLanguageLabel(alternative.lang);
+    button.title = `${alternative.title || alternative.work_id || alternative.statute_id}`;
+    button.classList.toggle('active', alternative.statute_id === currentStatuteId);
+    button.addEventListener('click', () => switchSourceExpression(button.dataset.lang));
+    return button;
+  }));
+}
+
+function expressionCompareButtonHtml() {
+  const target = pairedExpressionEntry(manifestEntryForId(currentStatuteId));
+  if (!target) return '';
+  return `<button class="mode-btn expression-mode-btn" data-mode="expression-compare"`
+    + ` title="${escAttr(tr('expressionCompareButtonTip'))}">`
+    + `${escHtml(tr('modeExpressionCompare'))}</button>`;
+}
+
+function switchSourceExpression(language) {
+  const current = manifestEntryForId(currentStatuteId);
+  const groupId = sourceExpressionGroup(current);
+  const group = groupId ? expressionGroups.get(groupId) : null;
+  const target = group && group.get(String(language || '').trim().toLowerCase());
+  if (!target || target.statute_id === currentStatuteId) return;
+  // For ordinary transition graphs, keep the selected local date when the
+  // target expression has that date; the comparison view labels any
+  // artifact-coordinate fallback explicitly. Family graph point IDs can vary
+  // between language artifacts, so a family switch starts at that segment's
+  // normal default point instead of pretending point identity is shared.
+  let permalink = null;
+  if (!target.family_artifact_key && changeDates[curDateIdx]) {
+    permalink = {
+      statute: target.statute_id,
+      mode: mode === 'expression-compare' ? 'expression-compare' : 'law',
+      date: changeDates[curDateIdx],
+      address: null,
+      query: null,
+      src: null,
+      hashPrefix: null,
+      d1: null,
+      d2: null,
+    };
+  }
+  loadStatute(target.statute_id, permalink);
+}
+
 function applyLocale(statuteLang, juris) {
-  const lang = uiLangOverride || statuteLang || 'en';
-  uiLang = STR[lang] ? lang : 'en';
+  const lang = normalizeUiLanguage(uiLangOverride)
+    || normalizeUiLanguage(statuteLang)
+    || 'en';
+  uiLang = lang;
   T = STR[uiLang];
   J = JURIS[juris] || JURIS.generic;
   document.documentElement.lang = uiLang;
@@ -2034,34 +2348,51 @@ function applyLocale(statuteLang, juris) {
   if (statuteSearch) statuteSearch.placeholder = tr('statuteSearchPlaceholder');
   const ll = document.getElementById('lang-label');
   if (ll) ll.textContent = tr('langLabel');
+  const el = document.getElementById('expression-label');
+  if (el) el.textContent = tr('expressionLabel');
   document.querySelectorAll('#lang-toggle button').forEach(b => {
     b.classList.toggle('active', b.dataset.lang === uiLang);
   });
+  updateSourceExpressionToggle();
 }
 
 // UI language toggle: override persists across sessions and re-renders the
 // whole app in place (statute data is untouched — source text stays in its
 // source language).
 function setUiLang(lang) {
-  if (lang === uiLang) return;
-  uiLangOverride = lang;
-  try { localStorage.setItem('lawvm-viewer-lang', lang); } catch (e) { /* ignore */ }
-  applyLocale(metaInfo.lang || 'en', metaInfo.jurisdiction || 'generic');
-  rebuildStatuteOptions();
-  rerenderAll();
+  const normalized = normalizeUiLanguage(lang);
+  if (!normalized) return;
+  const changed = normalized !== uiLang;
+  uiLangOverride = normalized;
+  try { localStorage.setItem('lawvm-viewer-lang', normalized); } catch (e) { /* ignore */ }
+  if (changed) {
+    applyLocale(metaInfo.lang || 'en', metaInfo.jurisdiction || 'generic');
+    rebuildStatuteOptions();
+    rerenderAll();
+  }
+  // Even clicking the already-active language pins it into the hash, making
+  // the UI choice survive copied links instead of silently falling back to a
+  // manifest/statute default on the next visit.
+  updateHash();
 }
 
 function filteredManifestEntries(query) {
   const needle = String(query || '').trim().toLocaleLowerCase();
-  if (!needle) return manifest;
-  return manifest.filter(entry => [
+  const visible = manifest.filter(entry => entry.picker_visible !== false);
+  if (!needle) return visible;
+  return visible.filter(entry => [
     entry.statute_id,
     entry.work_id,
     entry.title,
+    entry.short_title,
+    entry.short_name,
+    entry.shortName,
     entry.lang,
     entry.jurisdiction,
     ...(entry.aliases || []),
+    ...expressionDisplaySearchValues(entry),
   ]
+    .flat(Infinity)
     .some(value => String(value || '').toLocaleLowerCase().includes(needle)));
 }
 
@@ -2080,10 +2411,11 @@ function rebuildStatuteOptions(query) {
     const opt = document.createElement('option');
     opt.value = s.statute_id;
     const count = Number.isInteger(s.change_count) ? ` (${tr('changeDays', s.change_count)})` : '';
-    opt.textContent = `${s.statute_id} — ${s.title}${count}`;
+    const display = pickerExpressionEntry(s);
+    opt.textContent = `${s.statute_id} — ${expressionDisplayTitle(display, s.title)}${count}`;
     statuteSel.appendChild(opt);
   }
-  statuteSel.value = cur;
+  statuteSel.value = pickerStatuteId(cur);
 }
 
 // Manifest v1 is the historical top-level statute array. The optional family
@@ -2119,6 +2451,65 @@ function normalizedAliases(raw, owner) {
   return aliases;
 }
 
+// A manifest may keep one canonical selector row and nest its language
+// artifacts under `expressions`.  The nested rows are still full artifact
+// descriptors (and therefore remain addressable for source-expression
+// switching), but they are not duplicate entries in the statute picker.
+function normalizedExpressionRows(raw, owner) {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) {
+    throw manifestDiagnostic('manifest_expressions_invalid', owner, 'expected_array');
+  }
+  return raw.map((item, index) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw manifestDiagnostic('manifest_expression_invalid', owner, index);
+    }
+    const lang = String(item.lang || '').trim().toLowerCase();
+    if (!lang) throw manifestDiagnostic('manifest_expression_language_missing', owner, index);
+    return { ...item, lang };
+  });
+}
+
+function expressionAliases(row, workId, language) {
+  const explicit = normalizedAliases(row.aliases, row.statute_id || workId);
+  // A family segment's aliases are often unqualified reciprocal IDs
+  // (``1991/592``).  Reusing those on a nested language expression collides
+  // with the canonical FI segment in the global manifest index.  Preserve
+  // only aliases that carry this expression's language and synthesize the
+  // stable qualified forms otherwise.
+  const suffixes = [`@${language}`, `:${language}`];
+  const qualified = explicit.filter(alias => suffixes.some(suffix => alias.endsWith(suffix)));
+  if (qualified.length) return qualified;
+  return [`${workId}@${language}`, `${workId}:${language}`];
+}
+
+function standaloneExpressionEntry(parent, row, { pickerId, groupId }) {
+  const workId = String(row.work_id || parent.work_id || '').trim();
+  if (!workId) throw manifestDiagnostic('manifest_expression_work_id_missing', pickerId);
+  const language = String(row.lang || '').trim().toLowerCase();
+  const statuteId = String(row.statute_id || `${workId}~${language}`).trim();
+  if (!statuteId) throw manifestDiagnostic('manifest_expression_statute_id_missing', pickerId);
+  if (row.schema === 'statute-family-graph.v1') {
+    throw manifestDiagnostic('manifest_expression_family_nesting_invalid', pickerId, statuteId);
+  }
+  const child = {
+    ...row,
+    statute_id: statuteId,
+    work_id: workId,
+    expression_group: String(row.expression_group || groupId || '').trim(),
+    title: String(row.title || parent.title || workId),
+    jurisdiction: String(row.jurisdiction || parent.jurisdiction || 'generic'),
+    lang: language,
+    aliases: expressionAliases(row, workId, language),
+    picker_visible: false,
+    picker_id: pickerId,
+  };
+  if (!child.db && !child.api_url) {
+    throw manifestDiagnostic('manifest_expression_artifact_missing', pickerId, statuteId);
+  }
+  return child;
+}
+
 // Normalize manifest identities before any navigation.  Family artifacts are
 // projected as one virtual selector entry per explicitly declared segment;
 // they share an artifact key and family_db, but retain distinct work IDs.
@@ -2129,7 +2520,21 @@ function normalizeManifestEntries(rawEntries) {
     const entryId = String(raw.statute_id || '').trim();
     if (!entryId) throw manifestDiagnostic('manifest_statute_id_missing');
     if (raw.schema !== 'statute-family-graph.v1') {
-      entries.push({ ...raw, statute_id: entryId, aliases: normalizedAliases(raw.aliases, entryId) });
+      const parent = {
+        ...raw,
+        statute_id: entryId,
+        aliases: normalizedAliases(raw.aliases, entryId),
+        picker_visible: raw.picker_visible !== false,
+        picker_id: entryId,
+      };
+      entries.push(parent);
+      for (const expression of normalizedExpressionRows(raw.expressions, entryId)) {
+        entries.push(standaloneExpressionEntry(
+          parent,
+          expression,
+          { pickerId: entryId, groupId: sourceExpressionGroup(parent) },
+        ));
+      }
       continue;
     }
     const familyDb = String(raw.family_db || '').trim();
@@ -2150,32 +2555,115 @@ function normalizeManifestEntries(rawEntries) {
         title: String(segment.title || ''),
         aliases: normalizedAliases(segment.aliases, workId),
         change_count: Number.isInteger(segment.change_count) ? segment.change_count : null,
+        expressions: normalizedExpressionRows(segment.expressions, workId),
       };
     });
     const defaultId = String(raw.default_segment_id || '').trim();
+    const selectorSuffix = String(raw.segment_selector_suffix || '').trim();
     let aliasOwner = normalizedSegments.find(s => s.work_id === entryId) || null;
     if (!aliasOwner && defaultId) aliasOwner = normalizedSegments.find(s => s.segment_id === defaultId) || null;
     const entryAliases = normalizedAliases(raw.aliases, entryId);
     if (entryAliases.length && !aliasOwner) {
       throw manifestDiagnostic('family_graph_manifest_alias_owner_missing', entryId);
     }
+    const aliasesBySegment = new Map(normalizedSegments.map(segment => [segment.segment_id, []]));
+    const segmentByAlias = new Map();
     for (const segment of normalizedSegments) {
-      entries.push({
+      for (const alias of [segment.work_id, ...segment.aliases]) {
+        const previous = segmentByAlias.get(alias);
+        if (previous && previous.segment_id !== segment.segment_id) {
+          throw manifestDiagnostic('family_graph_manifest_segment_alias_conflict', alias);
+        }
+        segmentByAlias.set(alias, segment);
+      }
+    }
+    for (const alias of entryAliases) {
+      const owner = segmentByAlias.get(alias) || aliasOwner;
+      if (owner) aliasesBySegment.get(owner.segment_id).push(alias);
+    }
+    for (const segment of normalizedSegments) {
+      const selectorId = `${segment.work_id}${selectorSuffix}`;
+      const languageAliases = selectorSuffix
+        ? [`${segment.work_id}@${String(raw.lang || '').trim()}`, `${segment.work_id}:${String(raw.lang || '').trim()}`]
+        : [];
+      const parent = {
         ...raw,
-        statute_id: segment.work_id,
+        statute_id: selectorId,
+        work_id: segment.work_id,
         title: segment.title || raw.title || segment.work_id,
         db: familyDb,
         family_db: familyDb,
         aliases: [
           ...segment.aliases,
+          ...languageAliases,
           ...(segment === aliasOwner && entryId !== segment.work_id ? [entryId] : []),
-          ...(segment === aliasOwner ? entryAliases : []),
+          ...(aliasesBySegment.get(segment.segment_id) || []),
         ],
         change_count: segment.change_count == null ? raw.change_count : segment.change_count,
         family_artifact_key: entryId,
         family_segment_id: segment.segment_id,
         family_manifest_segments: normalizedSegments,
-      });
+        picker_visible: raw.picker_visible !== false,
+        picker_id: selectorId,
+        // Family and standalone artifacts use the same work-scoped group, so
+        // a family segment can switch to a separately exported expression
+        // even when that expression cannot safely be joined into one family
+        // container (for example, a pre-commencement Swedish checkpoint).
+        expression_group: `${String(raw.jurisdiction || 'generic')}:work:${segment.work_id}`,
+      };
+      entries.push(parent);
+      for (const expression of segment.expressions) {
+        if (expression.schema === 'statute-family-graph.v1') {
+          const childSegments = Array.isArray(expression.segments) ? expression.segments : [];
+          const childSegment = childSegments.find(item =>
+            String(item && (item.work_id || item.statute_id) || '').trim() === segment.work_id
+          );
+          if (!childSegment) {
+            throw manifestDiagnostic(
+              'family_graph_manifest_expression_segment_missing',
+              entryId, segment.work_id, expression.lang,
+            );
+          }
+          // ``statute_id`` is the virtual per-segment selector (for example
+          // ``859/2018~sv``); the SQLite container's identity is carried by
+          // the explicit family_artifact_key and must match meta.family_id.
+          const childFamilyId = String(
+            expression.family_artifact_key || expression.statute_id || ''
+          ).trim();
+          const childSuffix = String(expression.segment_selector_suffix || '').trim();
+          const childSelectorId = String(
+            childSegment.statute_id || `${segment.work_id}${childSuffix}`
+          ).trim();
+          const childEntry = {
+            ...expression,
+            statute_id: childSelectorId,
+            work_id: segment.work_id,
+            title: String(childSegment.title || expression.title || segment.work_id),
+            db: String(expression.family_db || expression.db || '').trim(),
+            family_db: String(expression.family_db || expression.db || '').trim(),
+            family_artifact_key: childFamilyId,
+            family_segment_id: String(childSegment.segment_id || '').trim(),
+            family_manifest_segments: childSegments,
+            aliases: expressionAliases(childSegment, segment.work_id, expression.lang),
+            expression_group: sourceExpressionGroup(parent),
+            picker_visible: false,
+            picker_id: selectorId,
+          };
+          if (!childEntry.db) {
+            throw manifestDiagnostic(
+              'family_graph_manifest_expression_artifact_missing',
+              entryId, segment.work_id, expression.lang,
+            );
+          }
+          entries.push(childEntry);
+          continue;
+        }
+        entries.push(standaloneExpressionEntry(
+          parent,
+          expression,
+          { pickerId: selectorId, groupId: sourceExpressionGroup(parent) },
+        ));
+      }
     }
   }
 
@@ -2209,6 +2697,35 @@ function canonicalManifestStatuteId(statuteId) {
   return entry ? entry.statute_id : null;
 }
 
+function pickerStatuteId(statuteIdOrEntry) {
+  const entry = typeof statuteIdOrEntry === 'string'
+    ? manifestEntryForId(statuteIdOrEntry)
+    : statuteIdOrEntry;
+  return entry && entry.picker_id ? entry.picker_id : (entry && entry.statute_id) || '';
+}
+
+function explicitExpressionIdentifier(value) {
+  return /(?:~|@|:)[A-Za-z]{2,}(?:-[A-Za-z0-9]+)?$/u.test(String(value || '').trim());
+}
+
+// Navigation targets are normally canonical work IDs (the picker and family
+// graph use the default FI row as their stable identity). Preserve an explicit
+// language-qualified target, but otherwise follow the expression language the
+// reader is currently using when that sibling exists.
+function preferredNavigationStatuteId(statuteId) {
+  const raw = String(statuteId || '').trim();
+  const requested = manifestEntryForId(raw);
+  if (!requested) return raw;
+  if (explicitExpressionIdentifier(raw)) return requested.statute_id;
+  const current = manifestEntryForId(currentStatuteId);
+  const language = String(current && current.lang || '').trim().toLowerCase();
+  if (!language) return requested.statute_id;
+  const groupId = sourceExpressionGroup(requested);
+  const group = groupId ? expressionGroups.get(groupId) : null;
+  const preferred = group && group.get(language);
+  return preferred ? preferred.statute_id : requested.statute_id;
+}
+
 async function resolveFamilyDescriptors(entries) {
   const base = new URL(MANIFEST_URL, location.href);
   return Promise.all(entries.map(async entry => {
@@ -2217,7 +2734,7 @@ async function resolveFamilyDescriptors(entries) {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
       throw new Error(`family_artifact_url_invalid:${entry}`);
     }
-    const { body } = await fetchJsonChecked(url.href);
+    const { body } = await fetchJsonChecked(url.href, undefined, { cache: 'no-store' });
     return normalizeFamilyDescriptor(body);
   }));
 }
@@ -2376,6 +2893,7 @@ function loadFamilyGraphDescriptor(entry) {
     if (byWorkId.has(workId)) throw manifestDiagnostic('family_graph_work_id_conflict', workId);
     const segment = {
       segment_id: segmentId,
+      work_id: workId,
       statute_id: workId,
       title: String(row.title || ''),
       effective_from: String(row.effective_from || ''),
@@ -2410,6 +2928,16 @@ function loadFamilyGraphDescriptor(entry) {
       'family_graph_manifest_db_segment_set_mismatch',
       `missing=${missingDeclared.join(',') || '—'} extra=${extraStored.join(',') || '—'}`
     );
+  }
+
+  // A non-default expression gets a language-qualified selector so FI and SV
+  // family artifacts can coexist in one manifest.  The raw work_id remains
+  // the family graph's identity and is never rewritten in SQLite.
+  const selectorSuffix = String(entry.segment_selector_suffix || '').trim();
+  if (selectorSuffix) {
+    for (const segment of bySegmentId.values()) {
+      segment.statute_id = `${segment.work_id}${selectorSuffix}`;
+    }
   }
 
   const diagnostics = [];
@@ -2642,6 +3170,7 @@ async function rerenderAll() {
     else if (m === 'amendments') renderAmendments();
     else if (m === 'search') renderSearch();
     else if (m === 'compare') renderCompare();
+    else if (m === 'expression-compare') renderExpressionCompare();
     else if (m === 'transition') renderFamilyTransitionMode();
     else renderFamilyCorrespondenceMode();
   } finally {
@@ -2694,7 +3223,11 @@ function formatLoadBytes(bytes) {
 
 async function fetchArrayBufferWithProgress(url, onProgress, options) {
   const opts = options || {};
-  const resp = await fetch(url, { headers: opts.headers || {}, signal: opts.signal });
+  const resp = await fetch(url, {
+    cache: 'no-store',
+    headers: opts.headers || {},
+    signal: opts.signal,
+  });
   if (!resp.ok) throw new Error(`HTTP ${resp.status} (${url})`);
   const total = Number(resp.headers.get('content-length')) || Number(opts.expectedSize) || 0;
   if (!resp.body || typeof resp.body.getReader !== 'function') {
@@ -2723,19 +3256,440 @@ async function fetchArrayBufferWithProgress(url, onProgress, options) {
   return bytes.buffer;
 }
 
-async function sha256ArrayBuffer(buffer) {
-  const digest = await crypto.subtle.digest('SHA-256', buffer);
-  return [...new Uint8Array(digest)]
-    .map(b => b.toString(16).padStart(2, '0')).join('');
+// Web Crypto is only exposed in a secure context.  The viewer is also
+// deliberately usable from a plain HTTP LAN address, so digest verification
+// must not disappear merely because ``crypto.subtle`` is unavailable there.
+// Keep a small, deterministic SHA-256 implementation as the explicit
+// fallback; both paths return the same lowercase hexadecimal digest.
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5,
+  0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+  0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
+  0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+  0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+  0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3,
+  0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5,
+  0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+  0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+
+function sha256RotateRight(value, bits) {
+  return ((value >>> bits) | (value << (32 - bits))) >>> 0;
+}
+
+function sha256ArrayBufferFallback(buffer) {
+  const input = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  const paddedLength = Math.ceil((input.byteLength + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLength);
+  padded.set(input);
+  padded[input.byteLength] = 0x80;
+  const bitLength = input.byteLength * 8;
+  const view = new DataView(padded.buffer);
+  view.setUint32(paddedLength - 8, Math.floor(bitLength / 0x100000000));
+  view.setUint32(paddedLength - 4, bitLength >>> 0);
+
+  let h0 = 0x6a09e667;
+  let h1 = 0xbb67ae85;
+  let h2 = 0x3c6ef372;
+  let h3 = 0xa54ff53a;
+  let h4 = 0x510e527f;
+  let h5 = 0x9b05688c;
+  let h6 = 0x1f83d9ab;
+  let h7 = 0x5be0cd19;
+  const words = new Uint32Array(64);
+
+  for (let offset = 0; offset < paddedLength; offset += 64) {
+    for (let i = 0; i < 16; i += 1) words[i] = view.getUint32(offset + i * 4);
+    for (let i = 16; i < 64; i += 1) {
+      const w15 = words[i - 15];
+      const s0 = sha256RotateRight(w15, 7) ^ sha256RotateRight(w15, 18) ^ (w15 >>> 3);
+      const w2 = words[i - 2];
+      const s1 = sha256RotateRight(w2, 17) ^ sha256RotateRight(w2, 19) ^ (w2 >>> 10);
+      words[i] = (words[i - 16] + s0 + words[i - 7] + s1) >>> 0;
+    }
+
+    let a = h0;
+    let b = h1;
+    let c = h2;
+    let d = h3;
+    let e = h4;
+    let f = h5;
+    let g = h6;
+    let h = h7;
+    for (let i = 0; i < 64; i += 1) {
+      const s1 = sha256RotateRight(e, 6) ^ sha256RotateRight(e, 11) ^ sha256RotateRight(e, 25);
+      const choose = (e & f) ^ (~e & g);
+      const temp1 = (h + s1 + choose + SHA256_K[i] + words[i]) >>> 0;
+      const s0 = sha256RotateRight(a, 2) ^ sha256RotateRight(a, 13) ^ sha256RotateRight(a, 22);
+      const majority = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (s0 + majority) >>> 0;
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) >>> 0;
+    }
+    h0 = (h0 + a) >>> 0;
+    h1 = (h1 + b) >>> 0;
+    h2 = (h2 + c) >>> 0;
+    h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0;
+    h5 = (h5 + f) >>> 0;
+    h6 = (h6 + g) >>> 0;
+    h7 = (h7 + h) >>> 0;
+  }
+
+  return [h0, h1, h2, h3, h4, h5, h6, h7]
+    .map(word => word.toString(16).padStart(8, '0'))
+    .join('');
+}
+
+async function sha256ArrayBuffer(buffer, options) {
+  const forceFallback = Boolean(options && options.forceFallback);
+  const subtle = !forceFallback && typeof globalThis !== 'undefined'
+    && globalThis.crypto && globalThis.crypto.subtle
+    && typeof globalThis.crypto.subtle.digest === 'function'
+    ? globalThis.crypto.subtle : null;
+  if (subtle) {
+    const digest = await subtle.digest('SHA-256', buffer);
+    return [...new Uint8Array(digest)]
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return sha256ArrayBufferFallback(buffer);
+}
+
+function expressionMetaValue(rows, key) {
+  const row = rows.find(item => String(item.key || '') === key);
+  if (!row || row.value == null) return null;
+  try { return JSON.parse(row.value); } catch (e) { return row.value; }
+}
+
+function readExpressionDataset(rawDb, entry) {
+  const family = entry && entry.schema === 'statute-family-graph.v1';
+  const required = family
+    ? ['meta', 'segment_meta', 'segment_transitions', 'segment_initial_state',
+      'segment_checkpoints', 'segment_content_blobs']
+    : ['meta', 'transitions', 'checkpoints', 'content_blobs'];
+  for (const table of required) {
+    if (!tableExistsInDatabase(rawDb, table)) {
+      throw manifestDiagnostic('expression_compare_table_missing', table);
+    }
+  }
+  const rootMetaRows = qDatabase(rawDb, 'SELECT key, value FROM meta', [], 'expression_compare_meta_read');
+  const rootSchema = expressionMetaValue(rootMetaRows, 'schema_version')
+    || expressionMetaValue(rootMetaRows, 'schema');
+  if (family) {
+    if (rootSchema !== 'statute-family-graph.v1') {
+      throw manifestDiagnostic('expression_compare_family_schema_mismatch', rootSchema || 'missing');
+    }
+  } else if (rootSchema !== 'transition-graph.v1') {
+    throw manifestDiagnostic('expression_compare_schema_mismatch', rootSchema || 'missing');
+  }
+
+  let metaRows = rootMetaRows;
+  let where = [];
+  if (family) {
+    const segmentId = String(entry.family_segment_id || '').trim();
+    if (!segmentId) throw manifestDiagnostic('expression_compare_family_segment_missing');
+    metaRows = qDatabase(
+      rawDb,
+      'SELECT key, value FROM segment_meta WHERE segment_id=?',
+      [segmentId],
+      'expression_compare_segment_meta_read',
+    );
+    if (!metaRows.length) throw manifestDiagnostic('expression_compare_family_segment_unknown', segmentId);
+    const segmentSchema = expressionMetaValue(metaRows, 'schema_version')
+      || expressionMetaValue(metaRows, 'schema');
+    if (segmentSchema !== 'transition-graph.v1') {
+      throw manifestDiagnostic('expression_compare_segment_schema_mismatch', segmentId, segmentSchema || 'missing');
+    }
+    where = [segmentId];
+  }
+  const prefix = family ? 'segment_' : '';
+  const scoped = family ? ' WHERE segment_id=?' : '';
+  const transitionSql = family
+    ? `SELECT * FROM ${prefix}transitions${scoped} ORDER BY sequence ASC`
+    : 'SELECT * FROM transitions ORDER BY sequence ASC';
+  const initialSql = family
+    ? `SELECT * FROM ${prefix}initial_state${scoped} ORDER BY document_order, address`
+    : 'SELECT * FROM initial_state ORDER BY document_order, address';
+  const checkpointSql = family
+    ? `SELECT * FROM ${prefix}checkpoints${scoped} ORDER BY date`
+    : 'SELECT * FROM checkpoints ORDER BY date';
+  const transitionsRows = qDatabase(rawDb, transitionSql, where, 'expression_compare_transitions_read');
+  const initialRows = (!family && !tableExistsInDatabase(rawDb, 'initial_state'))
+    ? []
+    : qDatabase(rawDb, initialSql, where, 'expression_compare_initial_read');
+  const checkpointRows = qDatabase(rawDb, checkpointSql, where, 'expression_compare_checkpoints_read');
+  const initialLiveMap = new Map();
+  for (const row of initialRows) {
+    if (row.address && row.content_hash) initialLiveMap.set(String(row.address), String(row.content_hash));
+  }
+  const checkpoints = {};
+  for (const row of checkpointRows) {
+    if (row.date) checkpoints[String(row.date)] = row;
+  }
+  const datesValue = expressionMetaValue(metaRows, 'change_dates');
+  const dates = Array.isArray(datesValue)
+    ? datesValue.map(String).filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date)).sort()
+    : Object.keys(checkpoints).sort();
+  if (!dates.length) throw manifestDiagnostic('expression_compare_dates_missing', entry.statute_id);
+  const title = expressionMetaValue(metaRows, 'title') || entry.title || entry.statute_id;
+  const lang = expressionMetaValue(metaRows, 'lang') || entry.lang || 'en';
+  const jurisdiction = expressionMetaValue(metaRows, 'jurisdiction') || entry.jurisdiction || 'generic';
+  let parallelFindings = [];
+  const parallelTableExists = tableExistsInDatabase(rawDb, 'parallel_findings');
+  const parallelTableColumns = parallelTableExists
+    ? qDatabase(rawDb, 'PRAGMA table_info(parallel_findings)', [], 'expression_compare_parallel_findings_schema')
+      .map(row => String(row.name || ''))
+    : [];
+  const parallelFindingsAvailable = parallelTableExists
+    && (!family || parallelTableColumns.includes('segment_id'));
+  if (parallelFindingsAvailable) {
+    const findingSql = family
+      ? 'SELECT * FROM parallel_findings WHERE segment_id=? ORDER BY finding_id'
+      : 'SELECT * FROM parallel_findings ORDER BY finding_id';
+    parallelFindings = qDatabase(
+      rawDb,
+      findingSql,
+      family ? [where[0]] : [],
+      'expression_compare_parallel_findings_read',
+    );
+  }
+  return {
+    entry,
+    family,
+    segmentId: family ? where[0] : null,
+    title: String(title),
+    lang: String(lang),
+    jurisdiction: String(jurisdiction),
+    transitions: transitionsRows,
+    initialLive: initialLiveMap,
+    checkpoints,
+    changeDates: dates,
+    parallelFindings,
+    parallelFindingsAvailable,
+    blobCache: Object.create(null),
+  };
+}
+
+function expressionBlob(state, contentHash) {
+  if (!contentHash) return null;
+  if (Object.prototype.hasOwnProperty.call(state.blobCache, contentHash)) {
+    return state.blobCache[contentHash];
+  }
+  const rows = state.family
+    ? qDatabase(
+      state.db,
+      'SELECT content_json FROM segment_content_blobs WHERE segment_id=? AND content_hash=?',
+      [state.segmentId, contentHash],
+      'expression_compare_blob_read',
+    )
+    : qDatabase(
+      state.db,
+      'SELECT content_json FROM content_blobs WHERE content_hash=?',
+      [contentHash],
+      'expression_compare_blob_read',
+    );
+  const row = rows[0] || null;
+  let node = null;
+  if (row && row.content_json != null) {
+    let text = row.content_json;
+    if (text instanceof Uint8Array) text = textDecoder.decode(text);
+    try { node = JSON.parse(text); } catch (e) {
+      throw manifestDiagnostic('expression_compare_blob_invalid', contentHash);
+    }
+  }
+  state.blobCache[contentHash] = node;
+  return node;
+}
+
+function foldExpressionAt(state, date) {
+  const live = new Map();
+  const failures = [];
+  for (const transition of state.transitions) {
+    if (String(transition.effective_date || '') > date) break;
+    if (transition.expires_date && transition.expires_date !== '') {
+      throw manifestDiagnostic(
+        'expression_compare_expires_date_unsupported', transition.transition_id || 'unknown'
+      );
+    }
+    const address = String(transition.target_address || '');
+    const current = live.get(address) || '';
+    if (current !== String(transition.pre_hash || '')) {
+      failures.push({
+        kind: 'pre_hash_mismatch', address,
+        expected: String(transition.pre_hash || ''), actual: current,
+      });
+    }
+    if (transition.action === 'delete_subtree' || transition.action === 'tombstone'
+        || String(transition.post_hash || '') === '') {
+      live.delete(address);
+    } else {
+      live.set(address, String(transition.post_hash));
+    }
+  }
+  return { live, failures };
+}
+
+function expressionNodeOwnText(node) {
+  if (!node) return '';
+  const parts = [];
+  if (node.text && String(node.text).trim()) parts.push(String(node.text).trim());
+  for (const child of node.children || []) {
+    if (ADDR_SEG[child.kind] || child.kind === 'num' || child.kind === 'heading') continue;
+    const text = nodeToText(child);
+    if (text) parts.push(text);
+  }
+  return parts.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+function collectExpressionRows(state, live, date, blobGetter) {
+  const rows = new Map();
+  const visit = (address, node) => {
+    if (!node) return;
+    const ownText = expressionNodeOwnText(node);
+    const heading = nodeHeading(node);
+    if (ownText || heading || ROW_KINDS.has(node.kind)) {
+      rows.set(address, {
+        address,
+        kind: String(node.kind || ''),
+        label: kindLabel(node, 0),
+        heading,
+        text: ownText,
+      });
+    }
+    for (const child of structChildren(node, address)) visit(child.childAddr, child.child);
+  };
+  for (const [address, contentHash] of [...live.entries()].sort((a, b) => addrCompare(a[0], b[0]))) {
+    visit(address, blobGetter(contentHash, date));
+  }
+  // Very coarse or empty exports may not expose addressable descendants.  A
+  // root text row is still a useful synchronized anchor in that case.
+  if (!rows.size) {
+    for (const [address, contentHash] of live.entries()) {
+      const node = blobGetter(contentHash, date);
+      if (node) rows.set(address, {
+        address, kind: String(node.kind || ''), label: kindLabel(node, 0),
+        heading: nodeHeading(node), text: nodeToText(node),
+      });
+    }
+  }
+  return rows;
+}
+
+/**
+ * Pair the two authentic expressions on the work-level legal clock.
+ *
+ * v1 deliberately assumes that one Act/work ID has one commencement/effective
+ * date sequence for every language expression.  Publication and acquisition
+ * dates are not pairing inputs and never become UI dates.  A right-hand
+ * checkpoint that is absent from an older/stale export is still folded at the
+ * selected work date; its own checkpoint badge remains unavailable rather than
+ * inventing a nearest-prior legal state.
+ */
+function expressionPairingForDate(mainDate, mainDates, pairDates) {
+  const right = [...new Set((pairDates || []).map(String).filter(Boolean))].sort();
+  const wanted = String(mainDate || '');
+  if (!wanted) return {
+    status: 'unresolved', displayDate: null, mainDate: String(mainDate || ''),
+  };
+  if (right.includes(wanted)) return {
+    status: 'exact_date', displayDate: wanted, mainDate: wanted, hasCheckpoint: true,
+  };
+  return {
+    status: 'work_clock_assumed', displayDate: wanted, mainDate: wanted,
+    hasCheckpoint: false,
+  };
 }
 
 function isCurrentLoadRequest(generation) {
   return generation == null || generation === loadRequestGeneration;
 }
 
+function closeExpressionCompare() {
+  if (expressionCompareController) expressionCompareController.abort();
+  expressionCompareController = null;
+  if (expressionCompareState && expressionCompareState.ownsDb && expressionCompareState.db) {
+    expressionCompareState.db.close();
+  }
+  expressionCompareState = null;
+  expressionCompareGeneration += 1;
+}
+
+async function ensureExpressionCompare(entry) {
+  if (!entry) throw manifestDiagnostic('expression_compare_pair_missing');
+  if (expressionCompareState && expressionCompareState.entry.statute_id === entry.statute_id) {
+    return expressionCompareState;
+  }
+  closeExpressionCompare();
+  const generation = expressionCompareGeneration;
+  const SQL = await initSqlJs({ locateFile: f =>
+    `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.13.0/${f}`
+  });
+  if (generation !== expressionCompareGeneration) return null;
+  const controller = new AbortController();
+  expressionCompareController = controller;
+  const headers = {};
+  if (entry.api_release_id) headers['X-LawVM-Release-Id'] = entry.api_release_id;
+  const buffer = await fetchArrayBufferWithProgress(
+    entry.db,
+    () => {},
+    { headers, expectedSize: entry.artifact_size_bytes, signal: controller.signal },
+  );
+  if (generation !== expressionCompareGeneration) return null;
+  if (entry.artifact_sha256) {
+    const actual = await sha256ArrayBuffer(buffer);
+    if (generation !== expressionCompareGeneration) return null;
+    if (actual !== entry.artifact_sha256) {
+      throw new Error(tr('dbHashMismatch', entry.artifact_sha256.slice(0, 12), actual.slice(0, 12)));
+    }
+  }
+  const pairDb = new SQL.Database(new Uint8Array(buffer));
+  if (generation !== expressionCompareGeneration) { pairDb.close(); return null; }
+  try {
+    const data = readExpressionDataset(pairDb, entry);
+    data.db = pairDb;
+    expressionCompareState = {
+      entry, db: pairDb, data, ownsDb: true,
+      pairVerification: 'pending',
+      pairingStatus: 'pending',
+      pairing: null,
+      structuralIssuesOnly: false,
+      structuralIssueIndex: 0,
+      currentPairFindings: [],
+    };
+    return expressionCompareState;
+  } catch (e) {
+    pairDb.close();
+    throw e;
+  } finally {
+    if (expressionCompareController === controller) expressionCompareController = null;
+  }
+}
+
+function expressionMainDate() {
+  if (activeFamilyGraph && familyOriginPoint) {
+    return familyOriginPoint.local_checkpoint_date || familyOriginPoint.date || '';
+  }
+  return changeDates[curDateIdx] || '';
+}
+
 async function hydrateLoadedStatute(entry, permalink, generation) {
   if (!isCurrentLoadRequest(generation)) return;
   blobCache = {}; selectedAddress = null; selectedSourceId = null;
+  curVerificationStatus = 'pending';
   clearInternalJumpStack();
   allFoldsMemo = null; changeIdxCache = null; blobTextByHash = {};
   prevMapCache.clear();
@@ -2762,6 +3716,18 @@ async function hydrateLoadedStatute(entry, permalink, generation) {
   for (const c of activeTableRows('checkpoints')) checkpointByDate[c.date] = c;
   sourceById = {};
   for (const s of activeTableRows('source_artifacts')) sourceById[s.source_id] = s;
+  const rawSourceGaps = metaValue('source_gaps');
+  sourceGaps = Array.isArray(rawSourceGaps)
+    ? rawSourceGaps.filter(row => row && typeof row === 'object')
+    : [];
+  sourceGapsByDate = new Map();
+  for (const gap of sourceGaps) {
+    const date = String(gap.effective_date || '').trim();
+    if (!date) continue;
+    const rows = sourceGapsByDate.get(date) || [];
+    rows.push(gap);
+    sourceGapsByDate.set(date, rows);
+  }
   indexDisplayNodes(activeTableRows('display_nodes', 'date, address'));
   if (activeTableExists('interlinks')) {
     interlinks = activeTableRows('interlinks', 'interlink_id');
@@ -2783,12 +3749,17 @@ async function hydrateLoadedStatute(entry, permalink, generation) {
   indexEvidenceEvents();
 
   metaInfo = {
-    title: metaValue('title') || entry.title || '',
+    // A grouped manifest may carry the localized Finlex heading for an
+    // expression even when an older DB's meta.title was copied from the
+    // default-language artifact.  The manifest value is presentation
+    // metadata; replay identity and verification remain DB-owned.
+    title: entry.title || metaValue('title') || '',
     lang: metaValue('lang') || entry.lang || 'en',
     jurisdiction: metaValue('jurisdiction') || entry.jurisdiction || 'generic',
     certGranularity: metaValue('certification_granularity') || metaValue('granularity') || 'chapter',
   };
   applyLocale(metaInfo.lang, metaInfo.jurisdiction);
+  updateSourceExpressionToggle();
   const cd = metaValue('change_dates');
   changeDates = cd || Object.keys(checkpointByDate).sort();
   if (!Array.isArray(changeDates) || !changeDates.length) {
@@ -2814,6 +3785,7 @@ async function loadStatute(statuteId, permalink) {
   const generation = ++loadRequestGeneration;
   if (activeLoadController) activeLoadController.abort();
   activeLoadController = null;
+  closeExpressionCompare();
   const app = document.getElementById('app');
   app.innerHTML = loadProgressHtml(tr('loadingStatute'), 2, '', true);
   const requestedStatuteId = String(statuteId || '').trim();
@@ -2821,7 +3793,11 @@ async function loadStatute(statuteId, permalink) {
   if (!entry) { app.innerHTML = `<p class="error-box">${escHtml(tr('notInManifest'))}</p>`; return; }
   const canonicalId = entry.statute_id;
   currentStatuteId = canonicalId;
-  statuteSel.value = canonicalId;
+  statuteSel.value = pickerStatuteId(entry);
+  updateSourceExpressionToggle();
+  // The selector keeps canonical work IDs as values, but its labels follow
+  // the expression just selected (for example Swedish Finlex docTitles).
+  rebuildStatuteOptions();
   currentFamily = familyForStatute(canonicalId);
   dataOriginInfo = entry.api_base ? {
     kind: 'api',
@@ -2911,7 +3887,7 @@ async function loadStatute(statuteId, permalink) {
         if (!targetEntry) throw manifestDiagnostic('family_graph_point_manifest_segment_missing', desired.point_id);
         hydrateEntry = targetEntry;
         currentStatuteId = targetEntry.statute_id;
-        statuteSel.value = currentStatuteId;
+        statuteSel.value = pickerStatuteId(targetEntry);
         activeFamilySegmentId = desired.segment_id;
         hydratePermalink = {
           statute: currentStatuteId, mode: 'law', familyPoint: desired.point_id,
@@ -2948,6 +3924,7 @@ function renderShell() {
           <button class="mode-btn" data-mode="amendments">${escHtml(tr('modeAmendments'))}</button>
           <button class="mode-btn" data-mode="search">${escHtml(tr('modeSearch'))}</button>
           <button class="mode-btn" data-mode="compare">${escHtml(tr('modeCompare'))}</button>
+          ${expressionCompareButtonHtml()}
           ${familyModeButtonsHtml()}
         </div>
         <input type="search" id="sec-jump" class="sec-jump" placeholder="${escAttr(tr('secJumpPlaceholder'))}" autocomplete="off" title="${escAttr(tr('secJumpPlaceholder'))}">
@@ -2993,11 +3970,15 @@ function renderShell() {
     }
     const points = selectableFamilyGraphPoints();
     if (!points.length) return;
+    const transitionTarget = selectedFamilyTransitionId
+      ? familyTransitionArrowTarget(delta)
+      : null;
     const currentIndex = points.findIndex(p => p.point_id === activeFamilyPointId);
     const current = currentIndex < 0 ? (delta > 0 ? -1 : points.length) : currentIndex;
-    const nextPoint = points[Math.max(0, Math.min(points.length - 1, current + delta))];
+    const nextPoint = transitionTarget
+      || points[Math.max(0, Math.min(points.length - 1, current + delta))];
     activateFamilyGraphPoint(nextPoint,
-      nextPoint && nextPoint.boundary_id === selectedFamilyTransitionId
+      selectedFamilyTransitionId
         ? { skipTransition: true } : undefined);
   };
   document.getElementById('prev-date').addEventListener('click', () => stepDate(-1));
@@ -3036,19 +4017,17 @@ function familyModeButtonsHtml() {
   if (!currentFamily) return '';
   const boundaries = acceptedFamilyBoundaries(currentFamily);
   if (!boundaries.length) return '';
-  const hasComparison = boundaries.some(boundary => {
-    const comparison = boundary.comparison || {};
-    return (Array.isArray(comparison.rows) && comparison.rows.length)
-      || (Array.isArray(comparison.correspondence) && comparison.correspondence.length);
-  });
-  return `<button class="mode-btn family-mode-btn" data-mode="transition">${escHtml(tr('modeTransition'))}</button>`
-    + (hasComparison
-      ? `<button class="mode-btn family-mode-btn" data-mode="correspondence">${escHtml(tr('modeCorrespondence'))}</button>`
-      : '');
+  // Cross-work correspondence candidates are an internal evidence projection,
+  // not a user-facing reading mode.  Keep the witnessed transition dossier as
+  // the only family-specific action in the shell.
+  return `<button class="mode-btn family-mode-btn" data-mode="transition">${escHtml(tr('modeTransition'))}</button>`;
 }
 
 function familyRailHtml() {
-  if (activeFamilyGraph) return familyRegimeLanesHtml();
+  // A family graph already has one chronological scrubber.  A second row of
+  // segment buttons duplicated that axis and made the transition look like a
+  // separate timeline, so graph families deliberately render no rail here.
+  if (activeFamilyGraph) return '';
   if (!currentFamily || currentFamily.segments.length < 2) return '';
   const accepted = acceptedFamilyBoundaries(currentFamily);
   let html = `<div class="family-rail" id="family-rail">`
@@ -3079,7 +4058,7 @@ function familyRailHtml() {
       + `${segment.effective_from ? `<small>${escHtml(segment.effective_from)}</small>` : ''}`
       + `</button>`;
   });
-  html += `</div>${familyCombinedAxisHtml()}</div>`;
+  html += `</div></div>`;
   if (currentFamily.diagnostics.length) {
     html += `<div class="family-residual">${escHtml(tr('familyDescriptorResidual'))}: `
       + `${escHtml(currentFamily.diagnostics.join(', '))}</div>`;
@@ -3087,75 +4066,29 @@ function familyRailHtml() {
   return html;
 }
 
-// The compact axis remains useful for scrubbing, but a successor graph needs
-// a visual ontology that does not make one Act look like an amendment of
-// another.  Render one lane per independently verified work and a fixed-width
-// transition band between them.  This is navigation/projection only; each
-// lane still hydrates and verifies its own namespaced state.
-function familyRegimeLanesHtml() {
-  const points = familyGraphTimelinePoints.slice().sort((a, b) => a.axis_ordinal - b.axis_ordinal);
-  if (!points.length || !currentFamily) return '';
-  const positions = familyPointAxisPercentages(points);
-  const x = point => Math.max(0, Math.min(100, Number(positions.get(point.point_id) || 0)));
-  let html = `<section class="regime-history" id="family-rail" aria-label="${escAttr(tr('familyContinuousAxis'))}">`
-    + `<header class="regime-history-head"><strong>${escHtml(tr('familyContinuousAxis'))}</strong>`
-    + `<span>${escHtml(tr('familyComparisonNote'))}</span></header><div class="regime-lanes">`;
-  for (const segment of currentFamily.segments) {
-    const segmentPoints = points.filter(point => point.segment_id === segment.segment_id);
-    if (!segmentPoints.length) continue;
-    const first = segmentPoints[0], last = segmentPoints[segmentPoints.length - 1];
-    const entry = manifestEntryForId(segment.statute_id);
-    const firstSelectable = segmentPoints.find(point => !['major', 'boundary'].includes(point.kind)) || first;
-    const current = segment.statute_id === currentStatuteId;
-    const title = segment.title || (entry && entry.title) || segment.statute_id;
-    html += `<div class="regime-lane${current ? ' current' : ''}">`
-      + `<button type="button" class="regime-lane-label" data-family-statute="${escAttr(segment.statute_id)}"`
-      + ` data-family-point="${escAttr(firstSelectable.point_id || '')}" title="${escAttr(title)}">`
-      + `<span>${escHtml(segment.statute_id)}</span><small>${escHtml(title)}</small></button>`
-      + `<div class="regime-lane-track"><span class="regime-lane-bar" style="left:${x(first)}%;right:${Math.max(0, 100 - x(last))}%"></span>`;
-    for (const point of segmentPoints) {
-      if (point.boundary_id) continue;
-      const volume = Number(point.volume && (point.volume.units || point.volume.transitions)) || 0;
-      html += `<button type="button" class="regime-lane-tick" data-family-statute="${escAttr(segment.statute_id)}"`
-        + ` data-family-point="${escAttr(point.point_id)}" style="left:${x(point)}%"`
-        + ` title="${escAttr(`${segment.statute_id} — ${familyPointLabel(point)} (${volume})`)}"></button>`;
-    }
-    html += `</div></div>`;
-  }
-  html += `</div><div class="regime-transition-bands">`;
-  for (const boundary of acceptedFamilyBoundaries(currentFamily)) {
-    const point = points.find(candidate => candidate.boundary_id === boundary.boundary_id);
-    if (!point) continue;
-    const tip = tr('familyMajorBoundaryTip', boundary.effective_from, boundary.witness_id);
-    html += `<button type="button" class="regime-transition-band" data-family-statute="${escAttr(point.statute_id)}"`
-      + ` data-family-point="${escAttr(point.point_id)}" style="left:${x(point)}%"`
-      + ` title="${escAttr(tip)}" aria-label="${escAttr(tip)}"><span></span></button>`;
-  }
-  html += `</div></section>`;
-  return html;
-}
-
-function familyTimelinePoints() {
-  if (!currentFamily) return [];
-  if (activeFamilyGraph && currentFamily === activeFamilyGraph) {
-    return familyGraphTimelinePoints.slice().sort((a, b) => a.axis_ordinal - b.axis_ordinal);
-  }
-  const points = [];
-  for (const segment of currentFamily.segments) {
-    for (const date of segment.change_dates || []) {
-      points.push({ date, statute_id: segment.statute_id, kind: 'change' });
-    }
-  }
-  for (const boundary of acceptedFamilyBoundaries(currentFamily)) {
-    points.push({ date: boundary.effective_from, statute_id: boundary.successor_id, kind: 'major' });
-  }
-  return points.filter(p => Number.isFinite(Date.parse(p.date)));
-}
-
 function selectableFamilyGraphPoints() {
   return activeFamilyGraph
     ? familyGraphTimelinePoints.filter(p => !['major', 'boundary'].includes(p.kind))
     : [];
+}
+
+function familyTransitionArrowTarget(delta) {
+  if (!activeFamilyGraph || !selectedFamilyTransitionId) return null;
+  const all = familyGraphTimelinePoints.slice().sort((a, b) => a.axis_ordinal - b.axis_ordinal);
+  const boundaryPoint = all.find(point => point.boundary_id === selectedFamilyTransitionId);
+  if (!boundaryPoint) return null;
+  const points = selectableFamilyGraphPoints();
+  if (delta > 0) {
+    // Right from a dossier opens the successor's boundary/origin point.  The
+    // caller supplies skipTransition so this is a real state, not another
+    // visit to the dossier.
+    return points.find(point => point.point_id === boundaryPoint.point_id)
+      || points.find(point => point.axis_ordinal > boundaryPoint.axis_ordinal)
+      || null;
+  }
+  // Left returns to the last selectable predecessor state.  Never choose a
+  // same-boundary successor checkpoint: the dossier is the seam between acts.
+  return points.filter(point => point.axis_ordinal < boundaryPoint.axis_ordinal).pop() || null;
 }
 
 // An undated baseline is a real, selectable state but it is not safe to
@@ -3227,8 +4160,6 @@ function familyTransitionDossierHtml(boundary) {
   const evidence = Array.isArray(boundary.effect_evidence) ? boundary.effect_evidence : [];
   const rows = boundary.comparison && Array.isArray(boundary.comparison.rows)
     ? boundary.comparison.rows : [];
-  const candidates = boundary.comparison && Array.isArray(boundary.comparison.correspondence)
-    ? boundary.comparison.correspondence : [];
   const count = status => rows.filter(row => familyComparisonStatus(row, boundary) === status).length;
   const account = ['mapped_equal', 'mapped_equal_text', 'mapped_different', 'same_content',
     'same_text', 'same_address_different', 'candidate', 'ambiguous',
@@ -3256,11 +4187,10 @@ function familyTransitionDossierHtml(boundary) {
     }
     html += `</section>`;
   }
-  if (account.length || candidates.length) {
+  if (account.length) {
     html += `<section class="family-transition-account"><h3>${escHtml(tr('familyBoundarySummary'))}</h3>`
       + `<div class="family-comparison-summary">`
       + account.map(([status, amount]) => `<span><b>${amount}</b> ${escHtml(familyRowLabel(status))}</span>`).join('')
-      + (candidates.length ? `<span><b>${candidates.length}</b> ${escHtml(tr('familyBestCorrespondence'))}</span>` : '')
       + `</div></section>`;
   }
   html += `<button type="button" class="family-transition-open" id="family-transition-open">`
@@ -3274,6 +4204,15 @@ function showFamilyTransition(boundaryId, point) {
   if (!boundary) throw manifestDiagnostic('family_graph_transition_missing', boundaryId);
   selectedFamilyTransitionId = boundaryId;
   familyOriginPoint = null;
+  if (point && point.boundary_id === boundaryId) {
+    activeFamilyPointId = point.point_id;
+    const selDateEl = document.getElementById('sel-date');
+    if (selDateEl) selDateEl.textContent = familyPointLabel(point);
+    const validity = document.getElementById('validity');
+    if (validity) validity.textContent = tr('familyTransitionSelected');
+    const meta = document.getElementById('date-meta');
+    if (meta) meta.textContent = `${boundary.predecessor_id} → ${boundary.successor_id}`;
+  }
   setMode('transition');
 }
 
@@ -3314,7 +4253,8 @@ function renderFamilyTransitionMode() {
       return;
     }
     const successor = canonicalManifestStatuteId(boundary.successor_id) || boundary.successor_id;
-    if (manifestEntryForId(successor)) await loadStatute(successor);
+    const targetId = preferredNavigationStatuteId(successor);
+    if (manifestEntryForId(targetId)) await loadStatute(targetId);
   });
   updateAxisCursor();
 }
@@ -3328,19 +4268,25 @@ function renderFamilyCorrespondenceMode() {
 
 async function activateFamilyGraphPoint(point, options) {
   if (!activeFamilyGraph || !point) return;
-  const targetId = canonicalManifestStatuteId(point.statute_id) || point.statute_id;
+  const pointStatuteId = canonicalManifestStatuteId(point.statute_id) || point.statute_id;
+  const targetId = preferredNavigationStatuteId(pointStatuteId);
   if (point.boundary_id && !(options && options.skipTransition)) {
     showFamilyTransition(point.boundary_id, point);
     return;
   }
+  // A dossier is a navigation stop, not a second legal-state mode.  When the
+  // user opens either side with arrows, the normal law controls and renderer
+  // must come back before hydration (especially when the segment is already
+  // open in the shared family database).
+  if (mode === 'transition' && options && options.skipTransition) setMode('law', true);
   selectedFamilyTransitionId = null;
   const permalink = {
-    statute: targetId, mode: 'law', familyPoint: point.point_id,
+    statute: targetId, mode: mode === 'expression-compare' ? 'expression-compare' : 'law', familyPoint: point.point_id,
     date: point.local_checkpoint_date || null, address: null, query: null,
     src: null, hashPrefix: null, d1: null, d2: null,
   };
   if (targetId !== currentStatuteId) {
-    statuteSel.value = targetId;
+    statuteSel.value = pickerStatuteId(targetId);
     await loadStatute(targetId, permalink);
     return;
   }
@@ -3353,41 +4299,6 @@ async function activateFamilyGraphPoint(point, options) {
   await selectDate(idx);
 }
 
-function familyCombinedAxisHtml() {
-  const points = familyTimelinePoints();
-  if (!points.length) return '';
-  const stamps = points.map(point => Date.parse(point.date)).filter(Number.isFinite);
-  const t0 = stamps.length ? Math.min(...stamps) : 0;
-  const rawT1 = stamps.length ? Math.max(...stamps) : 1;
-  const t1 = rawT1 > t0 ? rawT1 : t0 + 1;
-  const positions = familyPointAxisPercentages(points.map((point, idx) => ({
-    ...point, point_id: point.point_id || `legacy-${idx}`, axis_ordinal: point.axis_ordinal ?? idx,
-  })));
-  const left = (point, idx) => positions.get(point.point_id || `legacy-${idx}`) || 0;
-  let html = `<div class="family-axis" data-family-t0="${t0}" data-family-t1="${t1}"`
-    + ` aria-label="${escAttr(tr('familyContinuousAxis'))}"><div class="family-axis-line"></div>`;
-  for (const [idx, point] of points.entries()) {
-    const isMajor = Boolean(point.boundary_id) || ['major', 'boundary'].includes(point.kind);
-    const available = Boolean(manifestEntryForId(point.statute_id));
-    const localDate = point.local_checkpoint_date || point.date;
-    if (isMajor) {
-      html += `<button type="button" class="family-axis-major family-axis-major-button" style="left:${left(point, idx)}%"`
-        + ` data-family-statute="${escAttr(point.statute_id)}" data-family-point="${escAttr(point.point_id || '')}"`
-        + ` title="${escAttr(tr('familyMajorBoundaryTip', point.date, point.statute_id))}"><i>◆</i></button>`;
-      continue;
-    }
-    html += `<button type="button" class="family-axis-tick" style="left:${left(point, idx)}%"`
-      + ` data-family-statute="${escAttr(point.statute_id)}"`
-      + `${localDate ? ` data-family-date="${escAttr(localDate)}"` : ''}`
-      + `${point.point_id ? ` data-family-point="${escAttr(point.point_id)}"` : ''}`
-      + ` data-family-kind="${escAttr(point.kind)}"`
-      + `${available ? '' : ' disabled'}`
-      + ` title="${escAttr(`${point.statute_id} — ${point.date}`)}"></button>`;
-  }
-  html += `<span class="family-axis-cursor" id="family-axis-cursor"></span></div>`;
-  return html;
-}
-
 function wireFamilyRail() {
   const rail = document.getElementById('family-rail');
   if (!rail) return;
@@ -3396,9 +4307,10 @@ function wireFamilyRail() {
       const statuteId = btn.dataset.familyStatute;
       if (!statuteId) return;
       const canonicalId = canonicalManifestStatuteId(statuteId) || statuteId;
-      if (canonicalId !== currentStatuteId) {
-        statuteSel.value = canonicalId;
-        await loadStatute(canonicalId);
+      const targetId = preferredNavigationStatuteId(canonicalId);
+      if (targetId !== currentStatuteId) {
+        statuteSel.value = pickerStatuteId(targetId);
+        await loadStatute(targetId);
       }
       const pointId = btn.dataset.familyPoint;
       const point = pointId && activeFamilyGraph
@@ -3407,7 +4319,7 @@ function wireFamilyRail() {
         // A lane label is an explicit state choice.  A transition-band point
         // is not: it must stop on the witnessed dossier before the successor
         // origin can be opened, just like the main time axis and arrow keys.
-        const explicitState = btn.classList.contains('regime-lane-label');
+        const explicitState = btn.classList.contains('family-graph-segment');
         const alreadySelectedTransition = point.boundary_id
           && point.boundary_id === selectedFamilyTransitionId;
         await activateFamilyGraphPoint(point, (explicitState || alreadySelectedTransition)
@@ -3621,15 +4533,6 @@ function updateAxisCursor() {
   if (curDateIdx < 0) return;
   const { t0, t1 } = axisRange();
   cur.style.left = `${((Date.parse(changeDates[curDateIdx]) - t0) / (t1 - t0)) * 100}%`;
-  const familyCursor = document.getElementById('family-axis-cursor');
-  const familyAxis = familyCursor && familyCursor.closest('.family-axis');
-  if (familyCursor && familyAxis) {
-    const ft0 = Number(familyAxis.dataset.familyT0), ft1 = Number(familyAxis.dataset.familyT1);
-    const stamp = Date.parse(changeDates[curDateIdx]);
-    if (Number.isFinite(ft0) && Number.isFinite(ft1) && ft1 > ft0 && Number.isFinite(stamp)) {
-      familyCursor.style.left = `${Math.max(0, Math.min(100, ((stamp - ft0) / (ft1 - ft0)) * 100))}%`;
-    }
-  }
 }
 
 function wireTimeAxis() {
@@ -3720,18 +4623,25 @@ function wireSecJump() {
 }
 
 function setMode(m, skipRender) {
-  const familyModes = ['transition', 'correspondence'];
+  // Keep old correspondence permalinks loadable, but retire the candidate
+  // browser from the public UI. Candidate rows remain evidence data for
+  // future tooling; the viewer exposes only the witnessed transition dossier.
+  if (m === 'correspondence') m = 'transition';
+  const familyModes = ['transition'];
   if (familyModes.includes(m) && !currentFamily) m = 'law';
+  if (m === 'expression-compare' && !pairedExpressionEntry(manifestEntryForId(currentStatuteId))) m = 'law';
+  if (mode === 'expression-compare' && m !== 'expression-compare') closeExpressionCompare();
   mode = m;
   for (const b of document.querySelectorAll('.mode-btn')) {
     b.classList.toggle('active', b.dataset.mode === m);
   }
   const scrubber = document.getElementById('scrubber');
   const hint = document.getElementById('mode-hint');
-  scrubber.style.display = (m === 'law') ? '' : 'none';
+  scrubber.style.display = (m === 'law' || m === 'expression-compare' || m === 'transition') ? '' : 'none';
   const hints = {
     law: 'hintLaw', amendments: 'hintAmendments', search: 'hintSearch', compare: 'hintCompare',
-    transition: 'hintTransition', correspondence: 'hintCorrespondence',
+    'expression-compare': 'hintExpressionCompare',
+    transition: 'hintTransition',
   };
   hint.textContent = tr(hints[m] || 'hintLaw');
   if (!skipRender) {
@@ -3739,6 +4649,7 @@ function setMode(m, skipRender) {
     else if (m === 'amendments') renderAmendments();
     else if (m === 'search') renderSearch();
     else if (m === 'compare') renderCompare();
+    else if (m === 'expression-compare') renderExpressionCompare();
     else if (m === 'transition') renderFamilyTransitionMode();
     else renderFamilyCorrespondenceMode();
   }
@@ -3795,6 +4706,27 @@ function familyPointValidityInterval(point) {
   // calendar-inclusive, so a predecessor ending on a successor's
   // commencement date is shown through the preceding day.
   return { start: point.date, end: exclusiveEnd ? previousIsoDate(exclusiveEnd) : null };
+}
+
+const CHECKPOINT_GAP_DIAGNOSTIC = 'viewer.expression_work_clock_checkpoint_gap.v1';
+
+function sourceGapDetails(rows, date) {
+  const items = Array.isArray(rows) ? rows : [];
+  const checkpointGap = items.some(row => String(row.code || '').trim() === CHECKPOINT_GAP_DIAGNOSTIC);
+  const detail = checkpointGap
+    ? tr('sourceGapCheckpointTip', date)
+    : tr('sourceGapTip');
+  const sourceIds = [...new Set(items
+    .map(row => String(row.source_id || '').trim())
+    .filter(Boolean))];
+  const diagnostics = [...new Set(items
+    .map(row => String(row.code || '').trim())
+    .filter(Boolean))];
+  return [
+    detail,
+    sourceIds.length ? tr('sourceGapSources', sourceIds.join(', ')) : '',
+    diagnostics.length ? tr('sourceGapDiagnostic', diagnostics.join(', ')) : '',
+  ].filter(Boolean).join(' ');
 }
 
 function previousIsoDate(value) {
@@ -3855,13 +4787,21 @@ async function selectDate(idx, opts) {
   }
 
   const cp = checkpointByDate[date];
+  const sourceGapRows = sourceGapsByDate.get(date) || [];
   const got = await reproducibleTreeHash(live);
   if (opts && !isCurrentLoadRequest(opts.loadGeneration)) return;
   curTreeHash = got;
   const slot = document.getElementById('verify-slot');
   const expected = cp ? cp.tree_hash : null;
+  curVerificationStatus = sourceGapRows.length
+    ? 'unavailable'
+    : expected && got === expected && failures.length === 0 ? 'ok' : 'fail';
   if (slot) {
-    if (expected && got === expected && failures.length === 0) {
+    if (sourceGapRows.length) {
+      const detail = sourceGapDetails(sourceGapRows, date);
+      slot.innerHTML = `<span class="verify-badge verify-unavailable" title="${escAttr(detail)}" aria-label="${escAttr(detail)}">`
+        + `${escHtml(tr('sourceGap'))}</span>`;
+    } else if (expected && got === expected && failures.length === 0) {
       slot.innerHTML = verifyBadgeHtml(got);
     } else {
       const reason = failures.length ? tr('verifyFailPre', failures.length) : tr('verifyFailHash');
@@ -3875,7 +4815,9 @@ async function selectDate(idx, opts) {
   const changedCount = changedAddrs.size;
   if (meta) {
     const firstDateIsOnlyBaseline = idx === 0 && (!initialStateAvailable || changedCount === 0);
-    const changeText = firstDateIsOnlyBaseline
+    const changeText = sourceGapRows.length
+      ? tr('sourceGapDate', sourceGapRows.length)
+      : firstDateIsOnlyBaseline
       ? tr('originalAct')
       : changedCount > 0
         ? tr('changedToday', changedCount)
@@ -3886,7 +4828,10 @@ async function selectDate(idx, opts) {
   }
   updateFocusChangesToggle();
 
-  if (mode === 'law' && !(opts && opts.skipRender)) renderLaw({ preserveScroll: true });
+  if (!(opts && opts.skipRender)) {
+    if (mode === 'law') renderLaw({ preserveScroll: true });
+    else if (mode === 'expression-compare') renderExpressionCompare();
+  }
   if (!suppressHashUpdate) updateHash();
 }
 
@@ -3915,11 +4860,13 @@ async function selectFamilyOrigin(point, opts) {
   const countMatches = !Number.isFinite(point.active_node_count)
     || point.active_node_count === curLive.size;
   const slot = document.getElementById('verify-slot');
+  curVerificationStatus = expected && got === expected && countMatches ? 'ok' : 'fail';
   if (slot) {
     if (expected && got === expected && countMatches) {
-      slot.innerHTML = `<span class="verify-badge verify-ok" title="${escAttr(tr('familyOriginVerifyTip'))}">`
+      slot.innerHTML = `<span class="verification-success">`
+        + `<span class="verify-badge verify-ok" title="${escAttr(tr('familyOriginVerifyTip'))}">`
         + `${escHtml(tr('familyOriginVerifyOk'))}</span>`
-        + `<span class="verify-hash">tree ${escHtml(got.slice(0, 12))}…</span>`;
+        + `<span class="verify-hash">tree ${escHtml(got.slice(0, 12))}…</span></span>`;
     } else {
       const reason = !countMatches ? tr('familyOriginCountMismatch') : tr('verifyFailHash');
       slot.innerHTML = `<span class="verify-badge verify-fail">${escHtml(tr('verifyFail'))} — ${escHtml(reason)}</span>`;
@@ -3941,23 +4888,18 @@ async function selectFamilyOrigin(point, opts) {
     : familyPointLabel(point);
   const meta = document.getElementById('date-meta');
   if (meta) meta.textContent = `${tr('topUnits', curLive.size)} · ${tr('familyOriginAllAdded', changedAddrs.size)}`;
-  const familyCursor = document.getElementById('family-axis-cursor');
-  const familyAxis = familyCursor && familyCursor.closest('.family-axis');
-  if (familyCursor && familyAxis && point.date) {
-    const familyPoints = familyTimelinePoints();
-    const positions = familyPointAxisPercentages(familyPoints);
-    if (positions.has(point.point_id)) familyCursor.style.left = `${positions.get(point.point_id)}%`;
-  }
   updateFocusChangesToggle();
   if (mode === 'law') renderLaw({ preserveScroll: true });
+  else if (mode === 'expression-compare') renderExpressionCompare();
   if (!suppressHashUpdate) updateHash();
 }
 
 function verifyBadgeHtml(treeHash) {
   const tip = tr('verifyTip');
-  return `<span class="verify-badge verify-ok" title="${escAttr(tip)}">${escHtml(tr('verifyOk'))}</span>`
+  return `<span class="verification-success">`
+    + `<span class="verify-badge verify-ok" title="${escAttr(tip)}">${escHtml(tr('verifyOk'))}</span>`
     + `<span class="verify-info" tabindex="0" role="button" aria-label="${escAttr(tr('verifyInfoAria'))}" title="${escAttr(tip)}">ⓘ</span>`
-    + `<span class="verify-hash">tree ${escHtml(treeHash.slice(0, 12))}…</span>`;
+    + `<span class="verify-hash">tree ${escHtml(treeHash.slice(0, 12))}…</span></span>`;
 }
 
 // =====================================================================
@@ -4174,7 +5116,7 @@ function familyHandoverHtml() {
     + `<p>${escHtml(tr('familyHandoverNote'))}</p>`
     + familyBoundaryEffectsHtml(boundary)
     + familyComparisonSummaryHtml(rows, boundary)
-    + `<button type="button" id="family-handover-compare">${escHtml(tr('familyInspectBoundary'))}</button>`
+    + `<button type="button" id="family-handover-transition">${escHtml(tr('familyInspectBoundary'))}</button>`
     + `</aside>`;
 }
 
@@ -4209,8 +5151,8 @@ function renderLaw(opts) {
   document.getElementById('expand-all').addEventListener('click', () => setAllCollapsed(false));
   document.getElementById('collapse-all').addEventListener('click', () => setAllCollapsed(true));
   document.getElementById('focus-changes-context').addEventListener('click', focusChangedContext);
-  const handoverCompare = document.getElementById('family-handover-compare');
-  if (handoverCompare) handoverCompare.addEventListener('click', () => setMode('correspondence'));
+  const handoverTransition = document.getElementById('family-handover-transition');
+  if (handoverTransition) handoverTransition.addEventListener('click', () => setMode('transition'));
   const tf = document.getElementById('toc-filter');
   tf.addEventListener('input', () => filterToc(tf.value));
   tf.addEventListener('keydown', (e) => { if (e.key === 'Enter') jumpFirstTocMatch(); });
@@ -4220,6 +5162,322 @@ function renderLaw(opts) {
   if (selectedAddress) openInlineHistory(selectedAddress, /*scroll*/ false);
   reapplySearchHighlight();
   if (anchor) restoreScrollAnchor(anchor);
+}
+
+function expressionSideDiffHtml(text) {
+  const own = String(text || '');
+  if (!own) return `<span class="expression-empty-text">${escHtml(tr('expressionCompareNoText'))}</span>`;
+  // Keep both language panes as readable, neutral source expressions.  A
+  // word-level diff would imply a legal correspondence that this projection
+  // does not establish, and is especially noisy when the languages differ
+  // throughout the provision.
+  return escHtml(own);
+}
+
+function expressionStructuralAccount(leftRows, rightRows, allAddresses) {
+  const exactAddresses = [];
+  const leftOnlyAddresses = [];
+  const rightOnlyAddresses = [];
+  for (const address of allAddresses) {
+    const left = leftRows.has(address);
+    const right = rightRows.has(address);
+    if (left && right) exactAddresses.push(address);
+    else if (left) leftOnlyAddresses.push(address);
+    else if (right) rightOnlyAddresses.push(address);
+  }
+  return {
+    exactAddresses,
+    leftOnlyAddresses,
+    rightOnlyAddresses,
+    issueAddresses: [...leftOnlyAddresses, ...rightOnlyAddresses].sort(addrCompare),
+  };
+}
+
+function expressionRowRelation(leftRow, rightRow, leftLang, rightLang) {
+  if (leftRow && rightRow) return 'exact_address';
+  if (leftRow) return `one_sided_${String(leftLang || 'left').toLowerCase().split('-')[0]}`;
+  if (rightRow) return `one_sided_${String(rightLang || 'right').toLowerCase().split('-')[0]}`;
+  return 'not_comparable';
+}
+
+function expressionRelationHtml(relation, leftLabel, rightLabel) {
+  if (relation === 'exact_address') {
+    return `<span class="expression-relation expression-relation-exact" title="${escAttr(tr('expressionRelationExactTip'))}">`
+      + `<b aria-hidden="true">=</b><span>${escHtml(tr('expressionRelationExact'))}</span></span>`;
+  }
+  const language = relation.endsWith('_' + String(metaInfo.lang || '').toLowerCase().split('-')[0])
+    ? leftLabel : rightLabel;
+  return `<span class="expression-relation expression-relation-one-sided" title="${escAttr(tr('expressionRelationOneSidedTip', language))}">`
+    + `<b aria-hidden="true">!</b><span>${escHtml(tr('expressionRelationOneSided', language))}</span></span>`;
+}
+
+function expressionCellHtml(row, address, side) {
+  const label = row && row.label ? row.label : prettyAddr(address);
+  const heading = row && row.heading ? row.heading : '';
+  return `<section class="expression-cell expression-cell-${side}" role="cell" data-expression-side="${side}">`
+    + `<header class="expression-item-head"><code>${escHtml(prettyAddr(address))}</code>`
+    + `${label && label !== prettyAddr(address) ? `<span>${escHtml(label)}</span>` : ''}`
+    + `${heading ? `<strong>${escHtml(heading)}</strong>` : ''}</header>`
+    + `<div class="expression-item-text">${row
+      ? expressionSideDiffHtml(row.text)
+      : `<span class="expression-absent">${escHtml(tr('expressionCompareNoSameAddress'))}</span>`}</div>`
+    + `</section>`;
+}
+
+function expressionPairRowsHtml(state, addresses, leftLabel, rightLabel) {
+  const findingsByAddress = new Map();
+  for (const finding of state.currentPairFindings || state.parallelFindings || []) {
+    const address = String(
+      finding.address || finding.left_address || finding.right_address || ''
+    ).trim();
+    if (!address) continue;
+    const bucket = findingsByAddress.get(address) || [];
+    bucket.push(finding);
+    findingsByAddress.set(address, bucket);
+  }
+  return addresses.map(address => {
+    const leftRow = state.leftRows.get(address) || null;
+    const rightRow = state.rightRows.get(address) || null;
+    const relation = expressionRowRelation(leftRow, rightRow, metaInfo.lang, state.data.lang);
+    const issue = relation !== 'exact_address';
+    const findings = findingsByAddress.get(address) || [];
+    const warning = findings.length
+      ? `<span class="expression-invariant-warning" title="${escAttr(tr('expressionInvariantWarningTip'))}">⚠ ${escHtml(tr('expressionInvariantWarning', findings.length))}</span>`
+      : '';
+    return `<article class="expression-pair-row expression-relation-${escAttr(relation)}${issue ? ' expression-structural-issue' : ''}"`
+      + ` data-sync-key="${escAttr(address)}" data-correspondence-status="${escAttr(relation)}"`
+      + ` role="row" tabindex="${issue ? '0' : '-1'}">`
+      + expressionCellHtml(leftRow, address, 'left')
+      + `<div class="expression-relation-gutter" role="cell">${expressionRelationHtml(relation, leftLabel, rightLabel)}${warning}</div>`
+      + expressionCellHtml(rightRow, address, 'right')
+      + `</article>`;
+  }).join('');
+}
+
+function expressionVerificationHtml(status, languageLabel) {
+  if (status === 'ok') {
+    return `<span class="expression-state-verify expression-state-verify-ok">✓ ${escHtml(tr('expressionStateVerified', languageLabel))}</span>`;
+  }
+  if (status === 'fail') {
+    return `<span class="expression-state-verify expression-state-verify-fail">✗ ${escHtml(tr('expressionStateVerifyFailed', languageLabel))}</span>`;
+  }
+  if (status === 'unavailable') {
+    return '<span class="expression-state-verify expression-state-verify-unavailable">—</span>';
+  }
+  return `<span class="expression-state-verify expression-state-verify-pending">${escHtml(tr('expressionStateVerifying', languageLabel))}</span>`;
+}
+
+function expressionStatusAxesHtml(state, account, leftLabel, rightLabel, mainDate, pairDate) {
+  const pairingState = state.pairing || { status: 'work_clock_assumed', displayDate: pairDate };
+  let pairing;
+  if (pairingState.status === 'exact_date') {
+    pairing = tr('expressionPairingExactDate', pairDate);
+  } else if (pairingState.status === 'work_clock_assumed') {
+    pairing = tr('expressionPairingWorkClock');
+  } else {
+    pairing = tr('expressionPairingUnresolved');
+  }
+  const structural = tr(
+    'expressionStructuralAccount',
+    account.exactAddresses.length,
+    account.leftOnlyAddresses.length,
+    account.rightOnlyAddresses.length,
+  );
+  const findings = state.currentPairFindings || [];
+  const qaEligible = pairingState.status === 'exact_date' || pairingState.status === 'accepted_event';
+  const qaText = !qaEligible
+    ? tr('expressionQaNotComputed')
+    : findings.length
+      ? tr('expressionQaWarnings', findings.length)
+      : state.parallelFindingsAvailable
+        ? tr('expressionQaNoWarnings')
+        : tr('expressionQaNotComputed');
+  const pairingClass = qaEligible
+    ? 'expression-status-axis-pairing-exact'
+    : pairingState.status === 'work_clock_assumed'
+      ? 'expression-status-axis-pairing-assumed'
+      : 'expression-status-axis-pairing-unresolved';
+  const pairDateLabel = pairDate || tr('expressionPairingDateUnavailable');
+  return `<div class="expression-status-grid" aria-label="${escAttr(tr('expressionStatusAxes'))}">`
+    + `<section class="expression-status-axis" data-expression-axis="left-state"><span>${escHtml(tr('expressionStateAxis', leftLabel))}</span>`
+    + `<div class="expression-axis-value">${expressionVerificationHtml(curVerificationStatus, leftLabel)}</div><small>${escHtml(mainDate || tr('expressionCompareUndated'))}</small></section>`
+    + `<section class="expression-status-axis" data-expression-axis="right-state"><span>${escHtml(tr('expressionStateAxis', rightLabel))}</span>`
+    + `<div class="expression-axis-value">${expressionVerificationHtml(state.pairVerification || 'pending', rightLabel)}</div><small>${escHtml(pairDateLabel)}</small></section>`
+    + `<section class="expression-status-axis ${pairingClass}" data-expression-axis="pairing"><span>${escHtml(tr('expressionPairingAxis'))}</span>`
+    + `<div class="expression-axis-value">${escHtml(pairing)}</div><small>${escHtml(structural)}</small></section>`
+    + `<section class="expression-status-axis expression-status-axis-qualified" data-expression-axis="qa"><span>${escHtml(tr('expressionQaAxis'))}</span>`
+    + `<div class="expression-axis-value">${escHtml(qaText)}</div>`
+    + `<small>${escHtml(tr('expressionQaUnchecked', account.exactAddresses.length))}</small></section>`
+    + `</div>`;
+}
+
+function expressionStructuralSummaryHtml(state, account, leftLabel, rightLabel) {
+  const totalIssues = account.issueAddresses.length;
+  const index = totalIssues ? Math.max(0, Math.min(state.structuralIssueIndex || 0, totalIssues - 1)) : 0;
+  state.structuralIssueIndex = index;
+  return `<div class="expression-structural-summary">`
+    + `<div><strong>${escHtml(tr('expressionStructuralSummary'))}</strong>`
+    + `<span>= ${escHtml(tr('expressionStructuralExactCount', account.exactAddresses.length))}</span>`
+    + `<span>${escHtml(tr('expressionStructuralOnlyCount', leftLabel, account.leftOnlyAddresses.length))}</span>`
+    + `<span>${escHtml(tr('expressionStructuralOnlyCount', rightLabel, account.rightOnlyAddresses.length))}</span></div>`
+    + `<div class="expression-issue-controls">`
+    + `<button type="button" id="expression-prev-issue" ${totalIssues ? '' : 'disabled'}>${escHtml(tr('expressionPreviousIssue'))}</button>`
+    + `<span aria-live="polite">${escHtml(totalIssues ? tr('expressionIssueOf', index + 1, totalIssues) : tr('expressionNoStructuralIssues'))}</span>`
+    + `<button type="button" id="expression-next-issue" ${totalIssues ? '' : 'disabled'}>${escHtml(tr('expressionNextIssue'))}</button>`
+    + `<label><input type="checkbox" id="expression-issues-only" ${state.structuralIssuesOnly ? 'checked' : ''}> ${escHtml(tr('expressionIssuesOnly'))}</label>`
+    + `</div></div>`;
+}
+
+function renderExpressionCompareContent(state) {
+  const view = document.getElementById('view');
+  if (!view || mode !== 'expression-compare') return;
+  const mainDate = expressionMainDate();
+  const pairing = expressionPairingForDate(mainDate, changeDates, state.data.changeDates);
+  const pairDate = pairing.displayDate;
+  if (!pairDate) {
+    view.innerHTML = `<p class="error-box">${escHtml(tr('expressionCompareNoDates'))}</p>`;
+    return;
+  }
+  const pairFold = state.foldCache && state.foldCache.get(pairDate);
+  const fold = pairFold || foldExpressionAt(state.data, pairDate);
+  if (!state.foldCache) state.foldCache = new Map();
+  state.foldCache.set(pairDate, fold);
+  while (state.foldCache.size > 3) state.foldCache.delete(state.foldCache.keys().next().value);
+  // Blob JSON is needed only while this comparison is being rendered.  Do
+  // not retain every language-version tree a user visits during a long date
+  // scrub; the SQLite file remains the bounded source of truth.
+  state.data.blobCache = Object.create(null);
+  const leftRows = collectExpressionRows(
+    null, curLive, mainDate,
+    hash => getBlobForSegment(hash, activeFamilySegmentId),
+  );
+  const rightRows = collectExpressionRows(
+    state.data, fold.live, pairDate,
+    hash => expressionBlob(state.data, hash),
+  );
+  state.leftRows = leftRows;
+  state.rightRows = rightRows;
+  if (state.pairDate !== pairDate || state.pairingStatus !== pairing.status) {
+    state.pairVerification = 'pending';
+  }
+  state.pairDate = pairDate;
+  state.pairing = pairing;
+  state.pairingStatus = pairing.status;
+  state.pairFold = fold;
+  state.currentPairFindings = pairing.hasCheckpoint
+    ? (state.parallelFindings || []).filter(finding => {
+      return !finding.date || String(finding.date) === String(pairDate);
+    })
+    : [];
+  const allAddresses = [...new Set([...leftRows.keys(), ...rightRows.keys()])].sort(addrCompare);
+  const account = expressionStructuralAccount(leftRows, rightRows, allAddresses);
+  state.structuralAccount = account;
+  const leftLabel = expressionLanguageLabel(metaInfo.lang);
+  const rightLabel = expressionLanguageLabel(state.data.lang);
+  const mainDateLabel = mainDate || tr('expressionCompareUndated');
+  const statusNote = state.data.entry.statute_id === currentStatuteId
+    ? tr('expressionCompareSameArtifact') : tr('expressionCompareObservation');
+  const pairDateLabel = pairDate || tr('expressionPairingDateUnavailable');
+  const addresses = state.structuralIssuesOnly ? account.issueAddresses : allAddresses;
+  view.innerHTML = `<section class="expression-compare-wrap panel">`
+    + `<header class="expression-compare-head"><div><h2>${escHtml(tr('expressionCompareTitle'))}</h2>`
+    + `<p>${escHtml(statusNote)}</p></div></header>`
+    + expressionStatusAxesHtml(state, account, leftLabel, rightLabel, mainDate, pairDate)
+    + `<p class="expression-compare-note">${escHtml(tr('expressionCompareNote'))}</p>`
+    + expressionStructuralSummaryHtml(state, account, leftLabel, rightLabel)
+    + `<div class="expression-compare-table" role="table" aria-label="${escAttr(tr('expressionCompareTitle'))}">`
+    + `<div class="expression-columns-head" role="row">`
+    + `<div role="columnheader">${escHtml(leftLabel)}<small>${escHtml(mainDateLabel)}</small></div>`
+    + `<div aria-hidden="true"></div>`
+    + `<div role="columnheader">${escHtml(rightLabel)}<small>${escHtml(pairDateLabel)}</small></div>`
+    + `</div>`
+    + `<div class="expression-pair-rows">${expressionPairRowsHtml(state, addresses, leftLabel, rightLabel)}</div>`
+    + `</div>`
+    + `<p class="expression-compare-footnote">${escHtml(tr('expressionCompareSync'))}</p>`
+    + `</section>`;
+  wireExpressionCompareTable(view, state);
+  const pairHash = reproducibleTreeHash(fold.live).then(got => {
+    if (expressionCompareState !== state || mode !== 'expression-compare' || state.pairDate !== pairDate) return;
+    const expected = state.data.checkpoints[pairDate] && state.data.checkpoints[pairDate].tree_hash;
+    state.pairVerification = !expected
+      ? 'unavailable'
+      : got === expected && fold.failures.length === 0 ? 'ok' : 'fail';
+    const axis = view.querySelector('[data-expression-axis="right-state"] .expression-axis-value');
+    if (axis) axis.innerHTML = expressionVerificationHtml(state.pairVerification, rightLabel);
+  });
+  state.pairHashPromise = pairHash;
+}
+
+function renderExpressionCompare() {
+  const view = document.getElementById('view');
+  if (!view) return;
+  const current = manifestEntryForId(currentStatuteId);
+  const target = pairedExpressionEntry(current);
+  if (!target) {
+    view.innerHTML = `<p class="muted-empty">${escHtml(tr('expressionCompareNoPair'))}</p>`;
+    return;
+  }
+  if (expressionCompareState && expressionCompareState.entry.statute_id === target.statute_id) {
+    renderExpressionCompareContent(expressionCompareState);
+    return;
+  }
+  view.innerHTML = loadProgressHtml(tr('expressionCompareLoading'), 35, target.db, true);
+  const requestGeneration = loadRequestGeneration;
+  ensureExpressionCompare(target).then(state => {
+    if (!state || mode !== 'expression-compare' || requestGeneration !== loadRequestGeneration) return;
+    renderExpressionCompareContent(state);
+  }).catch(error => {
+    if (mode !== 'expression-compare' || requestGeneration !== loadRequestGeneration
+        || (error && error.name === 'AbortError')) return;
+    view.innerHTML = `<p class="error-box">${escHtml(tr('expressionCompareLoadFail'))}: ${escHtml(error.message)}</p>`;
+    console.error(error);
+  });
+}
+
+// The default bilingual reader uses one scroll surface.  CSS grid gives each
+// pair row the height of its taller expression cell, so vertical alignment
+// survives reflow, zoom, font loading, and one-sided units without pixel
+// padding or scroll-event feedback loops.
+function wireExpressionCompareTable(root, state) {
+  const table = root.querySelector('.expression-compare-table');
+  if (!table) return;
+  const rows = () => [...table.querySelectorAll('.expression-pair-row')];
+  const rowFor = address => rows().find(row => row.dataset.syncKey === address) || null;
+  const focusIssue = index => {
+    const addresses = state.structuralAccount ? state.structuralAccount.issueAddresses : [];
+    if (!addresses.length) return;
+    state.structuralIssueIndex = (index + addresses.length) % addresses.length;
+    const row = rowFor(addresses[state.structuralIssueIndex]);
+    if (!row) {
+      renderExpressionCompareContent(state);
+      return;
+    }
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
+  const prev = root.querySelector('#expression-prev-issue');
+  const next = root.querySelector('#expression-next-issue');
+  if (prev) prev.addEventListener('click', () => focusIssue((state.structuralIssueIndex || 0) - 1));
+  if (next) next.addEventListener('click', () => focusIssue((state.structuralIssueIndex || -1) + 1));
+  const filter = root.querySelector('#expression-issues-only');
+  if (filter) {
+    filter.addEventListener('change', () => {
+      state.structuralIssuesOnly = filter.checked;
+      renderExpressionCompareContent(state);
+      focusIssue(state.structuralIssueIndex || 0);
+    });
+  }
+  for (const row of rows()) {
+    row.addEventListener('click', () => {
+      row.focus({ preventScroll: true });
+      row.classList.add('expression-row-selected');
+      window.setTimeout(() => row.classList.remove('expression-row-selected'), 900);
+    });
+    row.addEventListener('focusin', () => row.classList.add('expression-row-focused'));
+    row.addEventListener('focusout', () => row.classList.remove('expression-row-focused'));
+    row.addEventListener('mouseenter', () => row.classList.add('expression-row-hover'));
+    row.addEventListener('mouseleave', () => row.classList.remove('expression-row-hover'));
+  }
 }
 
 // Virtual render tree: covering units inserted at their address paths; missing
@@ -6508,9 +7766,10 @@ function wireFamilyComparisonLinks(root) {
       const addr = btn.dataset.familyAddress;
       if (!statuteId || !addr) return;
       const canonicalId = canonicalManifestStatuteId(statuteId) || statuteId;
-      if (canonicalId !== currentStatuteId) {
-        statuteSel.value = canonicalId;
-        await loadStatute(canonicalId);
+      const targetId = preferredNavigationStatuteId(canonicalId);
+      if (targetId !== currentStatuteId) {
+        statuteSel.value = pickerStatuteId(targetId);
+        await loadStatute(targetId);
       }
       setMode('law');
       goToAddrAtDate(addr, changeDates[curDateIdx]);
@@ -6788,6 +8047,7 @@ function updateHash() {
   const params = new URLSearchParams();
   params.set('s', currentStatuteId);
   params.set('m', mode);
+  if (uiLang) params.set('ui_lang', uiLang);
   if (mode === 'law') {
     if (activeFamilyGraph && activeFamilyPointId) params.set('fp', activeFamilyPointId);
     else params.set('d', changeDates[curDateIdx] || '');
@@ -6799,6 +8059,9 @@ function updateHash() {
   } else if (mode === 'compare') {
     if (compareSel.d1 != null) params.set('d1', changeDates[compareSel.d1] || '');
     if (compareSel.d2 != null) params.set('d2', changeDates[compareSel.d2] || '');
+  } else if (mode === 'expression-compare') {
+    if (activeFamilyGraph && activeFamilyPointId) params.set('fp', activeFamilyPointId);
+    else params.set('d', changeDates[curDateIdx] || '');
   } else if (mode === 'transition' && selectedFamilyTransitionId) {
     params.set('b', selectedFamilyTransitionId);
   }
@@ -6814,6 +8077,7 @@ function permalinkUrl(address) {
   const params = new URLSearchParams();
   params.set('s', currentStatuteId);
   params.set('m', 'law');
+  if (uiLang) params.set('ui_lang', uiLang);
   if (activeFamilyGraph && activeFamilyPointId) params.set('fp', activeFamilyPointId);
   else params.set('d', changeDates[curDateIdx] || '');
   if (address) params.set('a', address);
@@ -6821,12 +8085,24 @@ function permalinkUrl(address) {
   return location.origin + location.pathname + '#' + params.toString();
 }
 
+function decodeHashStatuteId(raw) {
+  let value = String(raw || '');
+  // URLSearchParams decodes one layer. A copied permalink can carry a second
+  // layer (``301%252F2004``), so remove only that remaining URI-escape layer
+  // instead of allowing an encoded statute ID to miss the manifest index.
+  if (/%[0-9A-F]{2}/iu.test(value)) {
+    try { value = decodeURIComponent(value); } catch (e) { /* keep raw value */ }
+  }
+  return value;
+}
+
 function parseHash() {
   if (!location.hash || location.hash.length < 2) return null;
   const params = new URLSearchParams(location.hash.slice(1));
-  if (!params.get('s')) return null;
+  const statute = decodeHashStatuteId(params.get('s'));
+  if (!statute) return null;
   return {
-    statute: params.get('s'),
+    statute,
     mode: params.get('m') || 'law',
     date: params.get('d') || null,
     address: params.get('a') || null,
@@ -6837,6 +8113,7 @@ function parseHash() {
     d2: params.get('d2') || null,
     familyPoint: params.get('fp') || null,
     boundary: params.get('b') || null,
+    uiLang: normalizeUiLanguage(params.get('ui_lang')),
   };
 }
 
@@ -6844,6 +8121,12 @@ async function applyPermalink(pl, generation) {
   if (!isCurrentLoadRequest(generation)) return;
   suppressHashUpdate = true;
   try {
+    const permalinkUiLang = normalizeUiLanguage(pl && pl.uiLang);
+    if (permalinkUiLang && permalinkUiLang !== uiLangOverride) {
+      uiLangOverride = permalinkUiLang;
+      applyLocale(metaInfo.lang || 'en', metaInfo.jurisdiction || 'generic');
+      rebuildStatuteOptions();
+    }
     if (pl.mode === 'amendments') {
       if (pl.src) selectedSourceId = pl.src;   // else renderAmendments picks default
       setMode('amendments');
@@ -6868,7 +8151,8 @@ async function applyPermalink(pl, generation) {
       return;
     }
     if (pl.mode === 'correspondence') { setMode('correspondence'); return; }
-    setMode('law', /*skipRender*/ true);
+    const requestedMode = pl.mode === 'expression-compare' ? 'expression-compare' : 'law';
+    setMode(requestedMode, /*skipRender*/ true);
     let familyPermalinkPoint = null;
     if (pl.familyPoint && activeFamilyGraph) {
       const point = familyGraphTimelinePoints.find(p => p.point_id === pl.familyPoint);
@@ -6893,7 +8177,8 @@ async function applyPermalink(pl, generation) {
     searchHighlight = (pl.query && pl.address) ? { addr: pl.address, phrase: pl.query } : null;
     await selectDate(idx, { skipRender: true, loadGeneration: generation });
     if (!isCurrentLoadRequest(generation)) return;
-    renderLaw();
+    if (requestedMode === 'expression-compare') renderExpressionCompare();
+    else renderLaw();
     if (pl.hashPrefix) showPermalinkProof(pl.hashPrefix);
     if (pl.address) setTimeout(() => { openInlineHistory(pl.address, true); reapplySearchHighlight(); }, 60);
   } finally {
@@ -6907,7 +8192,7 @@ function showPermalinkProof(embeddedPrefix) {
   const slot = document.getElementById('verify-slot');
   if (!slot) return;
   const badge = matches
-    ? `<span class="perma-proof ok" title="${escAttr(tr('citeProofOkTip'))}">${escHtml(tr('citeProofOk'))}</span>`
+    ? `<span class="perma-proof ok verification-success" title="${escAttr(tr('citeProofOkTip'))}">${escHtml(tr('citeProofOk'))}</span>`
     : `<span class="perma-proof fail" title="${escAttr(embeddedPrefix)} ≠ ${escAttr(curTreeHash.slice(0, 16))}">${escHtml(tr('citeProofFail'))}</span>`;
   slot.insertAdjacentHTML('beforeend', ' ' + badge);
 }
@@ -6916,11 +8201,12 @@ window.addEventListener('hashchange', () => {
   if (suppressHashUpdate) return;
   const pl = parseHash();
   if (!pl) return;
-  const canonicalId = canonicalManifestStatuteId(pl.statute);
+  const targetId = preferredNavigationStatuteId(pl.statute);
+  const canonicalId = canonicalManifestStatuteId(targetId);
   if (!canonicalId) { loadStatute(pl.statute, pl); return; }
   const canonicalPermalink = { ...pl, statute: canonicalId };
   if (canonicalId !== currentStatuteId) {
-    statuteSel.value = canonicalId;
+    statuteSel.value = pickerStatuteId(canonicalId);
     loadStatute(canonicalId, canonicalPermalink);
     return;
   }

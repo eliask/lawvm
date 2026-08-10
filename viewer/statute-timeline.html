@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LawVM Explorer — Law in force over time</title>
 <meta name="description" content="Browser-based LawVM Explorer for engine-verified statute transition graphs: statute structure on any in-force date, checked against the engine hash.">
-<link rel="stylesheet" href="statute-timeline.css?v=20260810-4">
+<link rel="stylesheet" href="statute-timeline.css?v=20260810-15">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.13.0/sql-wasm.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/diff_match_patch/20121119/diff_match_patch.js"></script>
 </head>
@@ -24,12 +24,16 @@
       <select id="statute-select"><option value="">Loading…</option></select>
     </label>
     <div class="ctl">
-      <span class="ctl-label" id="lang-label">Language</span>
+      <span class="ctl-label" id="lang-label">Interface</span>
       <div class="lang-toggle" id="lang-toggle">
         <button type="button" data-lang="fi">FI</button>
         <button type="button" data-lang="sv">SV</button>
         <button type="button" data-lang="en">EN</button>
       </div>
+    </div>
+    <div class="ctl" id="expression-control" hidden>
+      <span class="ctl-label" id="expression-label">Source text</span>
+      <div class="lang-toggle expression-toggle" id="expression-toggle" role="group" aria-live="polite"></div>
     </div>
   </div>
 
@@ -45,7 +49,7 @@
   </div>
 </footer>
 
-<script src="statute-timeline.i18n.js?v=20260810-4"></script>
-<script src="statute-timeline.js?v=20260810-4"></script>
+<script src="statute-timeline.i18n.js?v=20260810-20"></script>
+<script src="statute-timeline.js?v=20260810-21"></script>
 </body>
 </html>

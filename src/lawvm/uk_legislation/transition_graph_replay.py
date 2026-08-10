@@ -23,6 +23,19 @@ from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.tools.export_transition_graph import ReplayBundle
 from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
 
+
+def clear_uk_transition_graph_task_caches() -> None:
+    """Release any source-root caches left after one UK export task.
+
+    ``UKReplayPipeline`` normally evicts each affecting source root at its last
+    effect.  The task boundary is a second ownership seam for exceptional or
+    newly added paths, and is especially important when the generic exporter
+    runs serially in one long-lived process.
+    """
+    from lawvm.uk_legislation.source_context import clear_all_source_root_caches
+
+    clear_all_source_root_caches()
+
 _REPO_ROOT = Path(__file__).resolve().parents[3]  # LawVM/
 _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
 _LEG_BASE = "https://www.legislation.gov.uk"

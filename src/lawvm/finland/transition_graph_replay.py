@@ -11,6 +11,19 @@ from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
 from lawvm.finland.expression_lane import FinlandExpressionLane
 
 
+def clear_fi_transition_graph_task_caches() -> None:
+    """Release FI replay-local indexes after one export task.
+
+    The normal replay entrypoint already invokes these hooks in its own
+    ``finally`` block.  The exporter calls this second, explicit task-boundary
+    hook so teardown also covers failures in post-replay materialization and
+    keeps the serial (workers=1) exporter path safe.
+    """
+    from lawvm.finland.replay_cache_scope import clear_fi_replay_local_caches
+
+    clear_fi_replay_local_caches()
+
+
 def run_fi_transition_graph_replay(
     statute_id_yearnum: str,
     *,
@@ -49,6 +62,22 @@ def run_fi_transition_graph_replay(
     )
     timelines = far_result.timelines or {}
     change_dates = compute_change_dates(timelines, profile=profile)
+    # A bilingual viewer export may deliberately continue past an amendment
+    # whose payload-language source is absent.  Keep that effective date on the
+    # shared work clock even though no replay transition can be certified for
+    # it; the exporter/viewer will render an explicit source gap rather than
+    # silently compressing the interval away.
+    gap_dates: set[str] = set()
+    for pathology in source_pathologies:
+        if str(getattr(pathology, "code", "")) != (
+            "fi.expression_lane.amendment_payload_source_gap"
+        ):
+            continue
+        detail = getattr(pathology, "detail", {})
+        effective_date = detail.get("effective_date") if hasattr(detail, "get") else ""
+        if effective_date:
+            gap_dates.add(str(effective_date))
+    change_dates = sorted({*change_dates, *(date for date in gap_dates if date)})
     return ReplayBundle(
         statute_id=profile.canonical_statute_id(statute_id_yearnum),
         engine_id=statute_id_yearnum,

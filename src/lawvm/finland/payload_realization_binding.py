@@ -1,8 +1,11 @@
-"""Typed FI-effect to Swedish-payload realization bindings.
+"""Typed FI-effect to payload-language realization bindings.
 
-The Finnish effect target and the Swedish source coordinate are deliberately
-different carriers.  A binding is a source/evidence fact consumed by payload
-lookup; it cannot retarget a legal operation or mint replay authority.
+The Finnish effect target and a parallel-expression source coordinate are
+deliberately different carriers.  A binding is a source/evidence fact
+consumed by payload lookup; it cannot retarget a legal operation or mint
+replay authority.  The original FI–SV rule identifier is retained as the
+stable serialized identifier for existing dossiers; the carrier itself is
+language-neutral and validates the open expression language tag.
 """
 
 from __future__ import annotations
@@ -16,6 +19,10 @@ from lawvm.core.source_witness import DigestWitness
 from lawvm.finland.helpers import canonical_structural_address
 
 
+# The generic rule owns the shared FI→parallel-expression waist.  Keep the
+# former FI–SV identifier accepted for dossier compatibility, but do not make
+# it the default for newly emitted bindings.
+FI_PAYLOAD_BINDING_RULE_ID = "fi.payload_realization_binding.v1"
 FI_SV_PAYLOAD_BINDING_RULE_ID = "fi.sv.payload_realization_binding.v1"
 
 
@@ -44,7 +51,7 @@ class PayloadRealizationBindingStatus(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class PayloadRealizationBinding:
-    """One exact FI effect occurrence to one Swedish payload selector."""
+    """One exact FI effect occurrence to one payload-expression selector."""
 
     effect_occurrence_id: str
     legal_target: LegalAddress
@@ -56,7 +63,7 @@ class PayloadRealizationBinding:
     payload_subtree_digest: DigestWitness | None = None
     proof_refs: tuple[str, ...] = ()
     blocking_residual: str = ""
-    validator_rule_id: str = FI_SV_PAYLOAD_BINDING_RULE_ID
+    validator_rule_id: str = FI_PAYLOAD_BINDING_RULE_ID
 
     def __post_init__(self) -> None:
         for field_name in ("effect_occurrence_id", "payload_source_unit_id"):
@@ -71,8 +78,8 @@ class PayloadRealizationBinding:
             raise ValueError("legal_target must use canonical structural labels")
         if canonical_structural_address(self.payload_source_address) != self.payload_source_address:
             raise ValueError("payload_source_address must use canonical structural labels")
-        if self.payload_expression_ref.expression.language.value != "sv":
-            raise ValueError("payload_expression_ref must identify the Swedish expression")
+        if not self.payload_expression_ref.expression.language.value:
+            raise ValueError("payload_expression_ref must identify a payload expression")
         if type(self.relation) is not PayloadRealizationRelation:
             raise TypeError("relation must be PayloadRealizationRelation")
         if type(self.binding_status) is not PayloadRealizationBindingStatus:
@@ -83,8 +90,11 @@ class PayloadRealizationBinding:
             raise TypeError("proof_refs must be a tuple of non-empty strings")
         if len(self.blocking_residual) > 400:
             raise ValueError("blocking_residual must be at most 400 characters")
-        if self.validator_rule_id != FI_SV_PAYLOAD_BINDING_RULE_ID:
-            raise ValueError("unregistered FI–SV payload binding rule")
+        if self.validator_rule_id not in {
+            FI_PAYLOAD_BINDING_RULE_ID,
+            FI_SV_PAYLOAD_BINDING_RULE_ID,
+        }:
+            raise ValueError("unregistered FI payload binding rule")
         if self.binding_status is PayloadRealizationBindingStatus.PROVED:
             if self.relation in {
                 PayloadRealizationRelation.AMBIGUOUS,
@@ -131,6 +141,7 @@ class PayloadRealizationBinding:
 
 
 __all__ = [
+    "FI_PAYLOAD_BINDING_RULE_ID",
     "FI_SV_PAYLOAD_BINDING_RULE_ID",
     "PayloadRealizationBinding",
     "PayloadRealizationBindingStatus",

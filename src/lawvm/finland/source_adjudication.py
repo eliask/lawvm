@@ -84,6 +84,29 @@ def classify_oracle_commensurability(
             "selected manifestation dateConsolidated follows replay legal_as_of: "
             f"{keeper_date_consolidated} > {legal_as_of}"
         )
+    elif effect_event_id != source_account_head:
+        version_relation = _checkpoint_event_relation(
+            effect_event_id,
+            source_account_head,
+        )
+        if version_relation == "older":
+            status = OracleCommensurabilityStatus.SV_ORACLE_OLDER
+            reason = (
+                "selected manifestation checkpoint precedes the replay source "
+                f"account head: {effect_event_id} < {source_account_head}"
+            )
+        elif version_relation == "newer":
+            status = OracleCommensurabilityStatus.SV_ORACLE_NEWER
+            reason = (
+                "selected manifestation checkpoint follows the replay source "
+                f"account head: {effect_event_id} > {source_account_head}"
+            )
+        else:
+            status = OracleCommensurabilityStatus.KEEPER_VERSION_SKEW
+            reason = (
+                "selected manifestation and replay source account identify "
+                "different unorderable checkpoints"
+            )
     elif "eff " in lowered and "> cutoff" in lowered:
         status = OracleCommensurabilityStatus.SV_ORACLE_NEWER
         reason = suspect
@@ -128,6 +151,34 @@ def classify_oracle_commensurability(
         reason=reason,
         checkpoint_proof=checkpoint_proof,
     )
+
+
+def _checkpoint_event_relation(
+    manifestation_event_id: str,
+    source_account_head: str,
+) -> str | None:
+    """Order two canonical Finland statute IDs when both are parseable.
+
+    The embedded keeper version is a checkpoint identity, not an execution
+    event.  This small comparison only classifies an evidence-plane mismatch;
+    it never changes amendment selection or replay state.
+    """
+
+    def key(value: str) -> tuple[int, int] | None:
+        year_text, separator, number_text = value.partition("/")
+        if not separator or not year_text.isdigit() or not number_text.isdigit():
+            return None
+        return int(year_text), int(number_text)
+
+    manifestation_key = key(manifestation_event_id)
+    source_key = key(source_account_head)
+    if manifestation_key is None or source_key is None:
+        return None
+    if manifestation_key < source_key:
+        return "older"
+    if manifestation_key > source_key:
+        return "newer"
+    return "same"
 
 
 def _parse_checkpoint_date(value: str) -> dt.date | None:

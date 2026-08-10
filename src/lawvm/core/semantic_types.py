@@ -471,6 +471,7 @@ class IRNodeKind(Enum):
     SENTENCE = "sentence"
     CROSSHEADING = "crossheading"
     APPENDIX = "appendix"
+    ANNEX = "annex"
     SCHEDULE = "schedule"
     SCHEDULE_ENTRY = "schedule_entry"
     RECITAL = "recital"

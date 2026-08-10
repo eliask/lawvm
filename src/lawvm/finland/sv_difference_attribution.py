@@ -13,20 +13,23 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 import re
-from typing import cast
-
-from rapidfuzz.distance import Indel
+from lawvm.core.semantic_event_account import (
+    SemanticEventAccount,
+    account_semantic_event,
+)
 
 from lawvm.core.ctsf import (
     CTSFElisionWitness,
     CTSFResidual,
-    ctsf_normalize_event_text,
 )
 from lawvm.finland.helpers import canonical_structural_label
 from lawvm.replay_adjudication import OracleCommensurabilityStatus
+from lawvm.semantic.model import SemanticDiffEvent
 
 
 SV_DIFFERENCE_ATTRIBUTION_RULE_ID = "fi.sv.difference_attribution.v1"
+SV_SOURCE_TYPO_CANDIDATE_RULE_ID = "fi.sv.source_typo_candidate.v1"
+SV_SPARSE_EVENT_MAPPING_RULE_ID = "fi.sv.sparse_event_mapping_projection.v1"
 
 
 class SvDifferenceCause(StrEnum):
@@ -47,6 +50,10 @@ class SvDifferenceCause(StrEnum):
     SV_KEEPER_CORRECTION = "SV_KEEPER_CORRECTION"
     SV_SOURCE_OCR_OR_TRANSCRIPTION = "SV_SOURCE_OCR_OR_TRANSCRIPTION"
     SV_OFFICIAL_CORRIGENDUM_MISSING = "SV_OFFICIAL_CORRIGENDUM_MISSING"
+    # The checkpoint could not prove that the replay and official manifestation
+    # describe the same legal state.  This is a comparison-accounting stop, not
+    # evidence that the oracle is wrong and not a replay diagnosis.
+    SV_ORACLE_NONCOMMENSURATE = "SV_ORACLE_NONCOMMENSURATE"
     SV_TOMBSTONE_PRESENTATION = "SV_TOMBSTONE_PRESENTATION"
     SV_ADDRESS_PRESENTATION = "SV_ADDRESS_PRESENTATION"
     SV_SEGMENTATION_ONLY = "SV_SEGMENTATION_ONLY"
@@ -151,6 +158,8 @@ class SvDifferenceAttribution:
     ctsf_residuals: tuple[CTSFResidual, ...] = ()
     ctsf_elisions: tuple[CTSFElisionWitness, ...] = ()
     witness_rule_id: str = SV_DIFFERENCE_ATTRIBUTION_RULE_ID
+    oracle_commensurability: OracleCommensurabilityStatus | None = None
+    candidate_rule_ids: tuple[str, ...] = ()
 
     @property
     def ctsf_edit_mass(self) -> int:
@@ -178,6 +187,15 @@ class SvDifferenceAttribution:
             raise ValueError("edit mass must be non-negative")
         if type(self.cause) is not SvDifferenceCause:
             raise TypeError("cause must be SvDifferenceCause")
+        if self.oracle_commensurability is not None and type(
+            self.oracle_commensurability
+        ) is not OracleCommensurabilityStatus:
+            raise TypeError("oracle_commensurability must be OracleCommensurabilityStatus")
+        if type(self.candidate_rule_ids) is not tuple or any(
+            type(rule_id) is not str or not rule_id.strip()
+            for rule_id in self.candidate_rule_ids
+        ):
+            raise TypeError("candidate_rule_ids must be a tuple of non-empty strings")
         if type(self.source_pathology_codes) is not tuple or any(
             type(code) is not str for code in self.source_pathology_codes
         ):
@@ -215,6 +233,12 @@ class SvDifferenceAttribution:
             "cnf_edit_mass": self.cnf_edit_mass,
             "ctsf_edit_mass": self.ctsf_edit_mass,
             "cause": self.cause.value,
+            "oracle_commensurability": (
+                self.oracle_commensurability.value
+                if self.oracle_commensurability is not None
+                else None
+            ),
+            "candidate_rule_ids": list(self.candidate_rule_ids),
             "source_pathology_codes": list(self.source_pathology_codes),
             "ctsf_equal": self.ctsf_equal,
             "ctsf_residuals": [residual.to_dict() for residual in self.ctsf_residuals],
@@ -244,35 +268,22 @@ def _canonical_address(value: str) -> str:
     return "/".join(tokens)
 
 
-def _event_value(event: Mapping[str, object] | object, name: str) -> str:
+def _coerce_event(event: Mapping[str, object] | SemanticDiffEvent) -> SemanticDiffEvent:
+    """Decode projection JSON once, then keep attribution typed."""
+
+    if type(event) is SemanticDiffEvent:
+        return event
     if isinstance(event, Mapping):
-        value = cast(Mapping[str, object], event).get(name)
-    else:
-        value = getattr(event, name, "")
-    if name == "semantic_path":
-        if isinstance(value, (tuple, list)):
-            return "/".join(str(item) for item in value)
-        to_tokens = getattr(value, "to_tokens", None)
-        if callable(to_tokens):
-            return "/".join(str(item) for item in to_tokens())
-    return str(value or "")
-
-
-def _event_text(event: Mapping[str, object] | object, side: str) -> str:
-    value = _event_value(event, f"{side}_text")
-    return value
-
-
-def _ctsf_event_text(event: Mapping[str, object] | object, value: str) -> str:
-    """Normalize one event witness through the shared CTSF text rules."""
-
-    kind = _event_value(event, "kind").strip().lower()
-    label = _event_value(event, "unit_label")
-    return ctsf_normalize_event_text(
-        value,
-        heading=kind.startswith("heading_"),
-        label=label,
-    )
+        # A few historical unit callers provide only the event kind and text.
+        # Keep that projection-only compatibility explicit and unresolved; the
+        # production semantic contract always supplies these fields.  The
+        # placeholders never enter LegalAddress or replay state.
+        payload = dict(event)
+        payload.setdefault("semantic_path", ())
+        payload.setdefault("match_basis", "unresolved")
+        payload.setdefault("unit_kind", "unknown")
+        return SemanticDiffEvent.from_mapping(payload)
+    raise TypeError("Swedish attribution events must be typed semantic events or mappings")
 
 
 def _cause_from_terminal(status: str) -> SvDifferenceCause | None:
@@ -305,7 +316,7 @@ def _cause_from_commensurability(
         OracleCommensurabilityStatus.SV_ORACLE_OLDER: SvDifferenceCause.SV_ORACLE_OLDER,
         OracleCommensurabilityStatus.SV_ORACLE_NEWER: SvDifferenceCause.SV_ORACLE_NEWER,
         OracleCommensurabilityStatus.KEEPER_VERSION_SKEW: SvDifferenceCause.SV_KEEPER_CORRECTION,
-        OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE: SvDifferenceCause.SV_ORACLE_SUSPECT,
+        OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE: SvDifferenceCause.SV_ORACLE_NONCOMMENSURATE,
     }.get(status)
 
 
@@ -337,11 +348,10 @@ def _cause_from_source_pathology(
         or "UNNUMBERED_" in code
         for code in upper_codes
     )
-    has_source_surface = any(
-        code.startswith("SCAN.XML_INGEST")
-        or "LABEL_EID_DIVERGENCE" in code
-        for code in upper_codes
+    has_positional_label = any(
+        "SCAN.XML_INGEST_POSITIONAL_LABEL" in code for code in upper_codes
     )
+    has_eid_divergence = any("LABEL_EID_DIVERGENCE" in code for code in upper_codes)
     # A source node may carry both an ingest label/eId witness and a later
     # source-normalization witness.  Charge missing-unit structure to the
     # shape repair that explains the lost/duplicated node; charge wording and
@@ -350,7 +360,23 @@ def _cause_from_source_pathology(
     # sorts first.
     if has_shape and event_kind.startswith("unit_missing"):
         return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
-    if has_source_surface:
+    # SCAN.XML_INGEST_POSITIONAL_LABEL says that the XML projection had no
+    # explicit label and the importer supplied a positional witness.  It is a
+    # structural/source-shape fact, not a text typo.  Charging it as OCR made
+    # thousands of missing-unit events look like Swedish spelling defects.
+    if has_positional_label:
+        if event_kind.startswith("unit_missing") or event_kind in {
+            "facet_added",
+            "facet_removed",
+        }:
+            return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+        if event_kind in {"canonical_label_changed", "visible_label_changed"}:
+            return SvDifferenceCause.SV_ADDRESS_PRESENTATION
+        # A positional label does not explain a wording change.  Leave the
+        # event for the exact-text/source-census lanes below.
+        if not has_eid_divergence:
+            return None
+    if has_eid_divergence:
         return SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
     if has_shape:
         return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
@@ -379,7 +405,7 @@ def _cause_from_source_pathology(
     return None
 
 
-def _is_minimal_source_typo(left_text: str, right_text: str) -> bool:
+def _is_minimal_source_typo(account: SemanticEventAccount) -> bool:
     """Recognize a conservative one-character source-quality witness.
 
     A long wording span whose only indel edits are one substitution (or one
@@ -388,19 +414,18 @@ def _is_minimal_source_typo(left_text: str, right_text: str) -> bool:
     the source or authorizes replay. Short spans and numeric changes stay
     unclassified until a source-correction carrier proves them.
     """
-    if min(len(left_text), len(right_text)) < 80:
+    if min(len(account.left_text), len(account.right_text)) < 80:
         return False
-    if _DIGIT_RE.findall(left_text) != _DIGIT_RE.findall(right_text):
+    if _DIGIT_RE.findall(account.left_text) != _DIGIT_RE.findall(account.right_text):
         return False
-    return int(Indel.distance(left_text, right_text)) <= 2
+    return account.raw_edit_mass <= 2
 
 
 def _classify_event(
-    event: Mapping[str, object] | object,
+    event: SemanticDiffEvent,
     *,
     evidence: SvDifferenceEvidence,
-    left_text: str,
-    right_text: str,
+    account: SemanticEventAccount,
 ) -> SvDifferenceCause:
     commensurability_cause = _cause_from_commensurability(
         evidence.oracle_commensurability
@@ -421,7 +446,7 @@ def _classify_event(
     terminal_cause = _cause_from_terminal(evidence.operation_terminal_status)
     if terminal_cause is not None:
         return terminal_cause
-    kind = _event_value(event, "kind").strip().lower()
+    kind = event.kind.strip().lower()
     pathology_cause = _cause_from_source_pathology(
         evidence.source_pathology_codes,
         event_kind=kind,
@@ -432,27 +457,49 @@ def _classify_event(
         return SvDifferenceCause.SV_TOMBSTONE_PRESENTATION
     if kind in {"canonical_label_changed", "visible_label_changed"}:
         return SvDifferenceCause.SV_ADDRESS_PRESENTATION
-    match_basis = _event_value(event, "match_basis").strip().lower()
+    match_basis = event.match_basis.strip().lower()
     if match_basis in {"ordinal_fallback", "sequence_alignment", "content_anchor"}:
-        if _ctsf_event_text(event, left_text) == _ctsf_event_text(event, right_text):
+        if account.ctsf_equal:
             return SvDifferenceCause.SV_SEGMENTATION_ONLY
         if kind.startswith("unit_missing"):
             return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
     if kind in {"heading_text_changed", "intro_text_changed", "wording_text_changed"}:
-        if _ctsf_event_text(event, left_text) == _ctsf_event_text(event, right_text):
+        if account.ctsf_equal:
             return SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
-        if _is_minimal_source_typo(left_text, right_text):
-            return SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
-        diagnosis = _event_value(event, "oracle_diagnosis").casefold()
+        diagnosis = event.oracle_diagnosis.casefold()
         if "replay_gap" in diagnosis:
             return SvDifferenceCause.FI_SHARED_CORE_GAP
     return SvDifferenceCause.UNCLASSIFIED
 
 
+def _candidate_rule_ids(
+    event: SemanticDiffEvent,
+    *,
+    evidence: SvDifferenceEvidence,
+    account: SemanticEventAccount,
+) -> tuple[str, ...]:
+    """Return candidate rules that need an exact source witness to promote.
+
+    Similarity is intentionally kept off the cause axis.  A candidate can
+    guide a correction census, but it cannot classify the source or authorize
+    a replay repair by itself.
+    """
+
+    kind = event.kind.strip().lower()
+    if (
+        kind in {"heading_text_changed", "intro_text_changed", "wording_text_changed"}
+        and not evidence.source_correction_kind.strip()
+        and not evidence.source_pathology_codes
+        and _is_minimal_source_typo(account)
+    ):
+        return (SV_SOURCE_TYPO_CANDIDATE_RULE_ID,)
+    return ()
+
+
 def attribute_sv_difference_events(
     *,
     evidence: SvDifferenceEvidence,
-    events: Iterable[Mapping[str, object] | object],
+    events: Iterable[Mapping[str, object] | SemanticDiffEvent],
     state_coordinate: str = "",
 ) -> tuple[SvDifferenceAttribution, ...]:
     """Build one typed attribution row per semantic diff event.
@@ -468,39 +515,37 @@ def attribute_sv_difference_events(
 
     rows: list[SvDifferenceAttribution] = []
     coordinate = state_coordinate.strip() or evidence.observed_sv_comparison_state or "unknown"
-    for event in events:
-        left_text = _event_text(event, "left")
-        right_text = _event_text(event, "right")
-        raw_mass = int(Indel.distance(left_text, right_text))
-        cnf_mass = int(
-            Indel.distance(
-                _ctsf_event_text(event, left_text),
-                _ctsf_event_text(event, right_text),
-            )
-        )
+    for raw_event in events:
+        event = _coerce_event(raw_event)
+        account = account_semantic_event(event)
         rows.append(
             SvDifferenceAttribution(
                 work_id=evidence.work_id,
                 state_coordinate=coordinate,
                 address=evidence.address,
-                event_kind=_event_value(event, "kind") or "unknown",
+                event_kind=event.kind or "unknown",
                 fi_effect_occurrence_id=evidence.fi_effect_occurrence_id,
                 sv_source_manifestation_id=evidence.sv_source_manifestation_id,
                 operation_terminal_status=evidence.operation_terminal_status,
                 temporal_pairing_status=evidence.temporal_pairing_status,
                 observed_sv_comparison_state=evidence.observed_sv_comparison_state,
-                raw_edit_mass=raw_mass,
-                cnf_edit_mass=cnf_mass,
+                raw_edit_mass=account.raw_edit_mass,
+                cnf_edit_mass=account.ctsf_edit_mass,
                 cause=_classify_event(
                     event,
                     evidence=evidence,
-                    left_text=left_text,
-                    right_text=right_text,
+                    account=account,
                 ),
                 source_pathology_codes=evidence.source_pathology_codes,
                 ctsf_equal=evidence.ctsf_equal,
                 ctsf_residuals=evidence.ctsf_residuals,
                 ctsf_elisions=evidence.ctsf_elisions,
+                oracle_commensurability=evidence.oracle_commensurability,
+                candidate_rule_ids=_candidate_rule_ids(
+                    event,
+                    evidence=evidence,
+                    account=account,
+                ),
             )
         )
     return tuple(rows)
@@ -508,6 +553,8 @@ def attribute_sv_difference_events(
 
 __all__ = [
     "SV_DIFFERENCE_ATTRIBUTION_RULE_ID",
+    "SV_SOURCE_TYPO_CANDIDATE_RULE_ID",
+    "SV_SPARSE_EVENT_MAPPING_RULE_ID",
     "SvDifferenceCause",
     "SvDifferenceEvidence",
     "SvDifferenceAttribution",

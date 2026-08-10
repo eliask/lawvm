@@ -46,6 +46,21 @@ from lawvm.core.tree_ops import Path, PathStep
 _REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE: dict[int, tuple[object, "ReplayLookups"]] = {}
 
 
+def clear_replay_lookup_caches() -> None:
+    """Release indexes derived from one amendment's live replay state.
+
+    ``snapshot_replay_lookups`` keeps the provision-index object alongside its
+    immutable facts so an ``id(index)`` hit can be checked by identity.  The
+    index is therefore a strong reference to a particular replay snapshot and
+    is not a process/corpus cache.  It is useful while compiling one
+    amendment, but retaining up to 512 snapshots across a long replay chain
+    needlessly retains their path tables.  The Finland amendment boundary
+    calls this hook after the last consumer has finished.
+    """
+
+    _REPLAY_LOOKUPS_BY_PROVISION_INDEX_CACHE.clear()
+
+
 @runtime_checkable
 class _TargetSnapshotStateLike(Protocol):
     ir: IRNode

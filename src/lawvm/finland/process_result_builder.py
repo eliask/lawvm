@@ -35,6 +35,9 @@ if TYPE_CHECKING:
         FiPilotLocalCommitResult,
         FiPilotMainFoldPublicationResult,
     )
+    from lawvm.finland.promotion_apply_occurrence import (
+        FiPromotionApplyOccurrence,
+    )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
         FiPilotLabelAttestationVerificationResult,
@@ -242,6 +245,12 @@ class ProcessAmendmentSinks:
     # run. It never grants replay authority or an execution permit.
     pilot_authorization_assessments_out: Optional[
         List["FiPilotAuthorizationAssessmentResult"]
+    ] = None
+    # Evidence-only occurrence stream from the typed apply boundary.  It is
+    # threaded here solely so replay-level FI–FI attribution can consume the
+    # original member-bound no-write observation.
+    promotion_apply_occurrences_out: Optional[
+        List["FiPromotionApplyOccurrence"]
     ] = None
 
 

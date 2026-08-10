@@ -30,9 +30,9 @@ class FiFiDossier:
     section_key: str
     candidate_root_event_id: str
     event_ids: tuple[str, ...]
-    event_occurrence_count: int
     raw_edit_mass: int
     ctsf_edit_mass: int
+    event_occurrence_count: int
     cause_values: tuple[str, ...]
     agreement_families: tuple[str, ...]
     legal_salience_flags: tuple[str, ...]
@@ -52,10 +52,10 @@ class FiFiDossier:
             raise ValueError("FI-FI dossier requires at least one event witness")
         if self.candidate_root_event_id not in self.event_ids:
             raise ValueError("candidate root must be linked in event_ids")
-        if self.event_occurrence_count < 1:
-            raise ValueError("FI-FI dossier event_occurrence_count must be positive")
         if self.raw_edit_mass < 0 or self.ctsf_edit_mass < 0:
             raise ValueError("dossier edit masses must be non-negative")
+        if self.event_occurrence_count < 1:
+            raise ValueError("dossier event_occurrence_count must be positive")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -66,9 +66,9 @@ class FiFiDossier:
             "section_key": self.section_key,
             "candidate_root_event_id": self.candidate_root_event_id,
             "event_ids": list(self.event_ids),
-            "event_occurrence_count": self.event_occurrence_count,
             "raw_edit_mass": self.raw_edit_mass,
             "ctsf_edit_mass": self.ctsf_edit_mass,
+            "event_occurrence_count": self.event_occurrence_count,
             "cause_values": list(self.cause_values),
             "agreement_families": list(self.agreement_families),
             "legal_salience_flags": list(self.legal_salience_flags),
@@ -132,11 +132,11 @@ def build_first_divergence_dossiers(
                 section_key=section_key,
                 candidate_root_event_id=root.event_id,
                 event_ids=event_ids,
-                event_occurrence_count=sum(event.occurrence_count for event in events),
                 raw_edit_mass=sum(
                     event.raw_edit_mass * event.occurrence_count for event in events
                 ),
                 ctsf_edit_mass=max((event.ctsf_edit_mass or 0 for event in events), default=0),
+                event_occurrence_count=sum(event.occurrence_count for event in events),
                 cause_values=causes,
                 agreement_families=families,
                 legal_salience_flags=flags,

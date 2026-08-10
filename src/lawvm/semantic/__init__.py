@@ -35,12 +35,20 @@ from lawvm.semantic.structure import (
     semantic_structure_from_oracle,
     semantic_support_projection,
 )
+from lawvm.semantic.event_identity import (
+    SEMANTIC_EVENT_ID_RULE_ID,
+    SemanticDiffEventIdentityContext,
+    semantic_diff_event_id,
+    semantic_structure_digest,
+)
 
 __all__ = (
     "SEMANTIC_CONTRACT_VERSION",
+    "SEMANTIC_EVENT_ID_RULE_ID",
     "SEMANTIC_STRUCTURE_KINDS",
     "AlignedSemanticNode",
     "SemanticDiffEvent",
+    "SemanticDiffEventIdentityContext",
     "SemanticDiffResult",
     "SemanticDiffStats",
     "SemanticPath",
@@ -60,6 +68,7 @@ __all__ = (
     "register_inline_repeal_stub_detector",
     "semantic_diff",
     "semantic_diff_events",
+    "semantic_diff_event_id",
     "semantic_diff_kind",
     "semantic_diff_stats",
     "semantic_diff_summary",
@@ -67,5 +76,6 @@ __all__ = (
     "semantic_structural_children",
     "semantic_structure_from_ir",
     "semantic_structure_from_oracle",
+    "semantic_structure_digest",
     "semantic_support_projection",
 )

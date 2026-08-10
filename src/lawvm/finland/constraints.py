@@ -30,17 +30,13 @@ from lawvm.finland.ops import AmendmentOp, FailedOp, OpType, _op_target_subsecti
 from lawvm.finland.payload_normalize import SubsectionSlotAssignmentResult, SubsectionSlotMap
 from lawvm.finland.helpers import _is_omission_ir, _norm_num_token
 from lawvm.finland.replay_notices import replay_print
+from lawvm.finland.structural_source import finlex_part_label_from_cross_heading
 
 DEBUG = False  # set to True for per-constraint debug output
 
 if TYPE_CHECKING:
     from lawvm.finland.source_model import AmendmentSourceModel
 
-_PART_CROSS_HEADING_RE = re.compile(
-    r"^(?P<label>(?:[IVXLCDM]{1,12}|\d{1,4}[a-z]?))\s{1,8}(?:osa|osasto)\b"
-    r"(?:$|\s{1,8}[^\n]{0,200}$)",
-    flags=re.I,
-)
 _NON_WORD_DIGIT_RE = re.compile(r"[^\d\w]")
 _LETTER_SUFFIX_TARGET_RE = re.compile(r"^(\d+)[a-z]$")
 _ITEM_LABEL_DECORATION_RE = re.compile(r"[)\s.]")
@@ -213,15 +209,6 @@ def _find_muutos_node_uncached(
     def _normalize_part_label(raw: str) -> str:
         return _norm_num_token(raw).removesuffix("osasto").removesuffix("osa")
 
-    def _part_label_from_cross_heading(el: "etree._Element") -> str:
-        if _localname(el) != "crossHeading":
-            return ""
-        # lawvm-regex: prefilter part-label lexer over a crossHeading in the compiler's own muutos_tree source XML; pure label-token shape, mints no legal state
-        match = _PART_CROSS_HEADING_RE.match(_direct_text(el))
-        if match is None:
-            return ""
-        return _normalize_part_label(match.group("label"))
-
     def _is_pseudo_chapter_marker_section(el: "etree._Element") -> bool:
         if _localname(el) != "section":
             return False
@@ -303,7 +290,7 @@ def _find_muutos_node_uncached(
             current_children: list[etree._Element] = []
 
             for child in parent:
-                part_label = _part_label_from_cross_heading(child)
+                part_label = finlex_part_label_from_cross_heading(child)
                 if part_label:
                     if current_label and current_children:
                         logical_parts.append(

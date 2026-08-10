@@ -312,6 +312,54 @@ def evict_source_root_caches(root: Optional[ET._Element]) -> None:
     evict_xml_helper_caches(root)
 
 
+def clear_all_source_root_caches() -> None:
+    """Clear every source-root cache at a completed task boundary.
+
+    The compile loop uses :func:`evict_source_root_caches` as the hot-path
+    operation because it can release one root without scanning unrelated
+    roots.  A worker/task boundary has a stronger ownership guarantee: no
+    source XML root from the completed task may remain live.  Clearing the
+    same registered caches here is therefore safe and catches an exceptional
+    path that did not reach its last-effect eviction.
+    """
+    _source_parent_map_cache.clear()
+    _source_ancestor_chain_cache.clear()
+    _EXTRACTION_CONTEXT_CACHE.clear()
+    _FIRST_COMPONENT_NUMBER_INDEX_CACHE.clear()
+    _FIRST_COMPONENT_MATCHES_CACHE.clear()
+    _unique_unnumbered_root_schedule_cache.clear()
+    _source_parent_table_column_omission_cache.clear()
+    _source_broad_repeal_extent_part_cache.clear()
+    _INSTRUCTION_TEXT_CACHE.clear()
+
+    from lawvm.uk_legislation.source_fragment_context import (
+        _SOURCE_LEAD_TEXT_CACHE,
+        _SOURCE_TAIL_TEXT_CACHE,
+        _SOURCE_PARENT_EACH_PROVISION_CACHE,
+    )
+    _SOURCE_LEAD_TEXT_CACHE.clear()
+    _SOURCE_TAIL_TEXT_CACHE.clear()
+    _SOURCE_PARENT_EACH_PROVISION_CACHE.clear()
+
+    from lawvm.uk_legislation.table_sources import (
+        _REPEAL_EXTENT_TABLE_CACHE,
+        _UK_TABLE_ROWSPAN_ROWS_CACHE,
+        _UK_FEE_TABLE_INDEX_CACHE,
+    )
+    _REPEAL_EXTENT_TABLE_CACHE.clear()
+    _UK_TABLE_ROWSPAN_ROWS_CACHE.clear()
+    _UK_FEE_TABLE_INDEX_CACHE.clear()
+
+    from lawvm.uk_legislation.table_selectors import _NORMALIZED_ELEMENT_TEXT_CACHE
+    from lawvm.uk_legislation.xml_helpers import (
+        _DIRECT_STRUCTURAL_NUM_CACHE,
+        _TEXT_CONTENT_CACHE,
+    )
+    _NORMALIZED_ELEMENT_TEXT_CACHE.clear()
+    _TEXT_CONTENT_CACHE.clear()
+    _DIRECT_STRUCTURAL_NUM_CACHE.clear()
+
+
 def _source_parent_map(
     source_root: ET._Element,
 ) -> dict[ET._Element, ET._Element]:

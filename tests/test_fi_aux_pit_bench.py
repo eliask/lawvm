@@ -68,10 +68,11 @@ def test_compute_diffs_default_path_uses_mode_selector(monkeypatch) -> None:
     assert sections == {} and absent is False
 
 
-def test_compute_diffs_sv_admits_the_fi_johtolause_sv_body_lane(monkeypatch) -> None:
+def test_compute_diffs_sv_admits_the_explicit_fi_payload_language_lane(monkeypatch) -> None:
     """A direct SV structural comparison must replay the paired expression lane."""
     from lawvm.tools import structural_review as sr
     from lawvm.finland.expression_lane import FinlandExpressionLane
+    from lawvm.finland.language import FinlandExpressionLanguage
 
     captured: dict[str, object] = {}
 
@@ -94,7 +95,9 @@ def test_compute_diffs_sv_admits_the_fi_johtolause_sv_body_lane(monkeypatch) -> 
         "2000/269", corpus=object(), lang="sv", support_mode="diff_only"
     )
 
-    assert captured["expression_lane"] == FinlandExpressionLane.fi_johtolause_sv_body()
+    assert captured["expression_lane"] == FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV
+    )
     assert sections == {} and absent is False
 
 

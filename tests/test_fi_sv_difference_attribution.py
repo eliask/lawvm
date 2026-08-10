@@ -2,6 +2,7 @@ import pytest
 
 from lawvm.core.ctsf import CTSFResidual
 from lawvm.finland.sv_difference_attribution import (
+    SV_SOURCE_TYPO_CANDIDATE_RULE_ID,
     SvDifferenceCause,
     SvDifferenceEvidence,
     SvDifferenceAttribution,
@@ -114,6 +115,31 @@ def test_attribution_commensurability_precedes_local_replay_guess() -> None:
     assert rows[0].cause is SvDifferenceCause.SV_ORACLE_NEWER
 
 
+def test_missing_commensurability_proof_is_not_oracle_suspect() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2014/424",
+            address="chapter:1/section:1",
+            oracle_commensurability=OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE,
+            operation_terminal_status="APPLIED",
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "left_text": "replay",
+                "right_text": "oracle",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_ORACLE_NONCOMMENSURATE
+    assert rows[0].cause is not SvDifferenceCause.SV_ORACLE_SUSPECT
+    assert rows[0].oracle_commensurability is (
+        OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE
+    )
+    assert rows[0].to_dict()["oracle_commensurability"] == "NO_COMMENSURATE_ORACLE"
+
+
 def test_mixed_applied_and_source_missing_terminal_status_is_source_residual() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(
@@ -191,7 +217,7 @@ def test_linebreak_hyphenation_is_source_presentation_only() -> None:
     assert rows[0].cnf_edit_mass == 0
 
 
-def test_minimal_long_span_typo_is_source_quality_not_replay_gap() -> None:
+def test_minimal_long_span_typo_stays_a_candidate_without_source_witness() -> None:
     left = (
         "Om man inte avstår från bärgarlön delas en femtedel av den andel som "
         "överskrider driftskostnaderna för sjöräddningsarbetet ut till de tjänstemän "
@@ -202,7 +228,9 @@ def test_minimal_long_span_typo_is_source_quality_not_replay_gap() -> None:
         evidence=SvDifferenceEvidence(work_id="2000/269", address="chapter:5/section:46"),
         events=({"kind": "wording_text_changed", "left_text": left, "right_text": right},),
     )
-    assert rows[0].cause is SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
+    assert rows[0].cause is SvDifferenceCause.UNCLASSIFIED
+    assert rows[0].candidate_rule_ids == (SV_SOURCE_TYPO_CANDIDATE_RULE_ID,)
+    assert rows[0].to_dict()["candidate_rule_ids"] == [SV_SOURCE_TYPO_CANDIDATE_RULE_ID]
 
 
 def test_short_or_numeric_change_is_not_called_a_source_typo() -> None:
@@ -250,7 +278,7 @@ def test_typed_source_pathology_witness_classifies_payload_shape_gap() -> None:
     )
 
 
-def test_source_ingest_pathology_witness_classifies_source_transcription() -> None:
+def test_source_ingest_positional_label_witness_classifies_shape_gap() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(
             work_id="2002/1000",
@@ -267,7 +295,27 @@ def test_source_ingest_pathology_witness_classifies_source_transcription() -> No
         ),
     )
 
-    assert rows[0].cause is SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
+    assert rows[0].cause is SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+
+
+def test_source_ingest_positional_label_does_not_explain_wording() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2002/1000",
+            address="chapter:1/section:1",
+            source_pathology_codes=("SCAN.XML_INGEST_POSITIONAL_LABEL",),
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["chapter:1", "section:1"],
+                "left_text": "old wording",
+                "right_text": "new wording",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.UNCLASSIFIED
 
 
 def test_abridged_base_witness_classifies_source_incomplete() -> None:

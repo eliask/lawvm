@@ -378,19 +378,42 @@ def _projects_as_absent_under_detached_horizon(content: IRNode | None) -> bool:
     return content.attrs.get(_MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR) == "1"
 
 
-def eligible(
+def _eligible_prevalidated(
     v: ProvisionVersion,
     as_of: str,
     query_type: str,
     expires_as_of: str = "",
 ) -> bool:
-    """Check if a version is temporally eligible at as_of."""
+    """Check temporal eligibility after the caller validated the query boundary."""
     expiry_horizon = expires_as_of or as_of
     return (
         v.effective <= as_of
         and (query_type != "in_force" or not v.enacted or v.enacted <= as_of)
         and (not v.expires or v.expires > expiry_horizon)
     )
+
+
+def eligible(
+    v: ProvisionVersion,
+    as_of: str,
+    query_type: str,
+    expires_as_of: str = "",
+) -> bool:
+    """Check whether a version is eligible, validating direct callers first.
+
+    Higher-level selectors use the prevalidated fast path below after their
+    query boundary has been checked.  Keeping this public helper fail-loud is
+    important: an unknown query type must not silently take the governing rail,
+    and a malformed date must not be compared lexically as if it were legal
+    time.  This is the temporal-selection boundary rule
+    ``timeline_selection.eligible_query_validation_v1``.
+    """
+    _validate_selection_query(
+        as_of=as_of,
+        query_type=query_type,
+        expires_as_of=expires_as_of,
+    )
+    return _eligible_prevalidated(v, as_of, query_type, expires_as_of=expires_as_of)
 
 
 def _latest_candidates(versions: list[ProvisionVersion]) -> list[ProvisionVersion]:
@@ -641,7 +664,7 @@ def equal_rank_same_source_conflicts_prevalidated(
         version
         for version in timeline.versions
         if (
-            eligible(version, as_of, query_type, expires_as_of=expires_as_of)
+            _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of)
             and applicability_matches(version, territory=territory)
         )
     ]
@@ -692,7 +715,7 @@ def required_scope_dimensions(
     )
     dims: set[str] = set()
     for version in timeline.versions:
-        if not eligible(version, as_of, query_type, expires_as_of=expires_as_of):
+        if not _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of):
             continue
         if any(pred.dimension == "territory" for pred in version.applicability):
             dims.add("territory")
@@ -836,7 +859,7 @@ def _select_single_active_version(
     expires_as_of: str,
 ) -> VersionSelectionResult | None:
     """Fast path for one-version timelines, preserving selector certificates."""
-    if not eligible(version, as_of, query_type, expires_as_of=expires_as_of):
+    if not _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of):
         return VersionSelectionResult(
             selection_status="absent",
             certificate=VersionSelectionCoverage(
@@ -945,7 +968,7 @@ def select_background_version(
     eligible_versions = [
         version
         for version in timeline.versions
-        if eligible(version, as_of, query_type, expires_as_of=expires_as_of)
+        if _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of)
     ]
     candidates = _background_candidates_from_eligible(
         eligible_versions,
@@ -975,7 +998,7 @@ def select_temporary_version(
     eligible_versions = [
         version
         for version in timeline.versions
-        if eligible(version, as_of, query_type, expires_as_of=expires_as_of)
+        if _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of)
     ]
     candidates = _temporary_candidates_from_eligible(
         eligible_versions,
@@ -1033,7 +1056,7 @@ def select_active_version_ex_prevalidated(
     eligible_versions = [
         version
         for version in timeline.versions
-        if eligible(version, as_of, query_type, expires_as_of=expires_as_of)
+        if _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of)
     ]
     required_dimensions = _required_scope_dimensions_from_eligible(eligible_versions)
     if territory is None and required_dimensions:

@@ -21,7 +21,6 @@ residue, not a silent correction.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import cast
 
 import pytest
 
@@ -49,7 +48,7 @@ from lawvm.eu.pipeline import apply_eu_ops_conserved
 FIXTURES = Path(__file__).parent / "eu" / "fixtures"
 BASE_CELEX = "32016R0044"
 AS_OF = "2016-04-01"
-_ANNEX_KIND = cast(IRNodeKind, "annex")
+_ANNEX_KIND = IRNodeKind.ANNEX
 
 
 def _comparison(base_celex: str, kinds: list[DivergenceKind]) -> OracleComparison:

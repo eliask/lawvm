@@ -135,18 +135,6 @@ def _alignment_similarity_text(left_text: str, right_text: str) -> float:
     return float(Indel.normalized_similarity(left_text, right_text))
 
 
-def _alignment_similarity(left: SemanticStructureNode, right: SemanticStructureNode) -> float:
-    return _alignment_similarity_text(_alignment_text(left), _alignment_text(right))
-
-
-def _shares_content_prefix(left: SemanticStructureNode, right: SemanticStructureNode) -> bool:
-    """Recognize a small, deterministic wording anchor for short test/source text."""
-
-    left_words = _alignment_text(left).split()
-    right_words = _alignment_text(right).split()
-    return bool(left_words and right_words and left_words[0] == right_words[0])
-
-
 def _fallback_content_anchor_pairs(
     left: list[tuple[int, SemanticStructureNode]],
     right: list[tuple[int, SemanticStructureNode]],
@@ -306,11 +294,16 @@ def align_semantic_children(
             continue
         right_idx, match = bucket.pop(candidate_index)
         if child.label and match.label:
-            basis = (
-                _ORDINAL_FALLBACK_BASIS
-                if _ORDINAL_FALLBACK_BASIS in {child.label_basis, match.label_basis}
-                else "exact_label"
-            )
+            # A cross-basis pair is admitted here only because the local
+            # wording witness is exact.  Its basis is therefore the typed
+            # content anchor, never ``ordinal_fallback``.  Treating the
+            # synthetic number as a match basis made an ordinal projection
+            # look like a stable identity and charged later sibling shifts as
+            # ordinary wording changes.
+            if _ORDINAL_FALLBACK_BASIS in {child.label_basis, match.label_basis}:
+                basis = _CONTENT_ANCHOR_BASIS
+            else:
+                basis = "exact_label"
         else:
             basis = "exact_kind"
         aligned_indexed.append((idx, right_idx, child, match, basis))
@@ -379,36 +372,11 @@ def align_semantic_children(
         left_remaining = [entry for entry in left_kind if id(entry[1]) not in matched_left_ids]
         right_remaining = [entry for entry in right_kind if id(entry[1]) not in matched_right_ids]
 
-        # A same-label fallback is retained only when it has a local wording
-        # witness.  This preserves ordinary wording edits while refusing a
-        # blind ordinal pair after a sibling insertion.  The witness may be
-        # cross-basis (explicit replay label vs synthetic oracle label), but
-        # only inside the guarded lane above.
-        left_by_label: dict[str, list[tuple[int, SemanticStructureNode]]] = {}
-        right_by_label: dict[str, list[tuple[int, SemanticStructureNode]]] = {}
-        for entry in left_remaining:
-            left_by_label.setdefault(entry[1].label, []).append(entry)
-        for entry in right_remaining:
-            right_by_label.setdefault(entry[1].label, []).append(entry)
-        for label in sorted(set(left_by_label) & set(right_by_label)):
-            lhs = left_by_label[label]
-            rhs = right_by_label[label]
-            if len(lhs) != 1 or len(rhs) != 1:
-                continue
-            left_entry, right_entry = lhs[0], rhs[0]
-            if not (
-                _alignment_similarity(left_entry[1], right_entry[1]) >= _SEQUENCE_ALIGNMENT_MIN_SIMILARITY
-                or _shares_content_prefix(left_entry[1], right_entry[1])
-            ):
-                continue
-            aligned_indexed.append(
-                (left_entry[0], right_entry[0], left_entry[1], right_entry[1], _ORDINAL_FALLBACK_BASIS)
-            )
-            matched_left_ids.add(id(left_entry[1]))
-            matched_right_ids.add(id(right_entry[1]))
-
-        left_remaining = [entry for entry in left_remaining if id(entry[1]) not in matched_left_ids]
-        right_remaining = [entry for entry in right_remaining if id(entry[1]) not in matched_right_ids]
+        # Do not pair remaining siblings by the same synthetic label.  A
+        # wording-similar pair belongs to the bounded minimum-edit alignment
+        # below, whose ambiguity guard and sequence cost remain visible in the
+        # evidence.  ``ordinal_fallback`` is a source/projection witness only;
+        # it is never a semantic match basis.
         for left_entry, right_entry, basis in _sequence_alignment_pairs(
             left_remaining, right_remaining
         ):
@@ -454,8 +422,17 @@ def align_semantic_trees(
         basis = "left_only"
     elif left.kind == right.kind and left.label == right.label:
         if left.label:
-            if "ordinal_fallback" in {left.label_basis, right.label_basis}:
-                basis = "ordinal_fallback"
+            if _ORDINAL_FALLBACK_BASIS in {left.label_basis, right.label_basis}:
+                # A matching synthetic ordinal is not an identity.  Preserve
+                # an exact local wording anchor as comparison evidence; when
+                # wording differs, leave the root explicitly ambiguous rather
+                # than granting the ordinal fallback semantic match status.
+                basis = (
+                    _CONTENT_ANCHOR_BASIS
+                    if _alignment_text(left) == _alignment_text(right)
+                    and _alignment_text(left)
+                    else "ambiguous"
+                )
             else:
                 basis = "exact_label"
         else:

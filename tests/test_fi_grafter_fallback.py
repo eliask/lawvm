@@ -136,6 +136,7 @@ from lawvm.finland.kumotaan import _extract_kumotaan_section_refs
 from lawvm.finland.kumotaan_replay import _rewrite_kumotaan_snapshot_replaces_to_repeal
 from lawvm.finland.lowering_scope_recovery import (
     allow_unscoped_live_section_retarget as _allow_unscoped_live_section_retarget,
+    group_has_scope_source as _group_has_scope_source,
 )
 from lawvm.finland.merge import (
     _is_suspicious_partial_section_replace_ir,
@@ -2914,6 +2915,12 @@ def test_allow_unscoped_live_section_retarget_requires_carry_forward_scope() -> 
     # An op whose scope_confidence resolves to explicit_chunk also allows retarget
     # (the explicit_chunk confidence overrides the carry_forward tag).
     assert _allow_unscoped_live_section_retarget([carry_forward_tag_with_explicit_carrier]) == "explicit_chunk"
+
+
+def test_group_scope_source_boundary_rejects_string_authority() -> None:
+    """Scope recovery must receive the typed source rail, not a raw string."""
+    with pytest.raises(TypeError, match="FI_SCOPE_SOURCE_TYPED_BOUNDARY"):
+        _group_has_scope_source([], cast(Any, "carry_forward"))
 
 
 def test_compile_group_emits_carry_forward_live_section_retarget_witness() -> None:
