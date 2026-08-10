@@ -208,6 +208,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "one punctuation mark inside the resolved target node; unequal punctuation "
         "words and compound tails stay out of this lowering family."
     ),
+    "us_amend_strike_second_period_at_end": (
+        "A 'striking the second period at the end' instruction replaces the typed "
+        "terminal duplicate-period pair (`..`) with one period inside the resolved "
+        "target node; compound tails and non-terminal source shapes stay out of "
+        "this lowering family."
+    ),
     "us_amend_strike_punct_after_dash": (
         "A 'striking the period after the dash' instruction replaces the exact U.S. "
         "Code em-dash/full-stop pair (`—.`) with the em dash (`—`) in the resolved "
@@ -217,6 +223,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A duplicate-punctuation strike that reaches lowering without two equal, "
         "mapped punctuation operands is retained as a typed parser residual rather "
         "than emitting a guessed text patch."
+    ),
+    "us_amendatory_strike_second_period_at_end_unrecognized": (
+        "A terminal second-period strike that reaches lowering without a complete "
+        "source-owned suffix is retained as a typed parser residual rather than "
+        "emitting a guessed duplicate-period patch."
     ),
     "us_amendatory_strike_punct_after_dash_unrecognized": (
         "A period-after-dash strike that reaches lowering without a complete, "
@@ -1640,6 +1651,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_before_quoted_content": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_quoted_at_end": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_second_period_at_end": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_unquoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_before_unquoted_item_anchor": US_CONFIDENCE_HEURISTIC,
@@ -1771,6 +1783,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_contextual_strike_insert_unparsed": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_no_quoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_duplicate_punctuation_unrecognized": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_second_period_at_end_unrecognized": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_punct_after_dash_unrecognized": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_insert_unquoted_reference_unparsed": US_CONFIDENCE_HEURISTIC,

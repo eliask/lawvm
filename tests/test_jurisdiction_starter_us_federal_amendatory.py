@@ -107,11 +107,13 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_UNQUOTED_REFERENCE,
     RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_DUPLICATE_PUNCT,
+    RULE_STRIKE_SECOND_PERIOD_AT_END,
     RULE_STRIKE_INSERT_END_PUNCT,
     RULE_STRIKE_INSERT_PUNCT_WORD,
     RULE_STRIKE_PUNCT_AFTER_DASH,
     RULE_STRIKE_PUNCT_AFTER_QUOTED,
     RULE_STRIKE_PUNCT_WORD_ANCHOR,
+    STRIKE_SECOND_PERIOD_AT_END_UNRECOGNIZED_FINDING_RULE_ID,
     STRIKE_PUNCT_WORD_ANCHOR_COMPOUND_FINDING_RULE_ID,
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_PAYLOAD,
@@ -4668,6 +4670,101 @@ def test_strike_duplicate_punctuation_compound_tail_stays_out_of_family():
     assert instr.witness_rule_id != RULE_STRIKE_DUPLICATE_PUNCT
 
 
+def test_strike_second_period_at_end_lowers_to_terminal_duplicate_patch():
+    # PL 114-94 §4005(c)(3)(B) / 23 U.S.C. §405(d)(7)(D) says to strike the
+    # second period at the end. The source names a duplicate-period pair, so the
+    # typed terminal selector removes only ``..`` in subparagraph (D), not every
+    # period in the enclosing section.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/c"><num value="c">(c) </num>'
+        '<chapeau><ref href="/us/usc/t23/s405/d">Section 405(d) of title 23, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>—'
+        '</chapeau><paragraph identifier="/us/pl/116/900/s1/c/3">'
+        '<num value="3">(3) </num><chapeau>in paragraph (7)—</chapeau>'
+        '<subparagraph identifier="/us/pl/116/900/s1/c/3/B"><num value="B">(B) </num>'
+        '<content>in subparagraph (D) by <amendingAction type="delete">striking</amendingAction> '
+        'the second period at the end.</content></subparagraph></paragraph>'
+        '</subsection></section>'
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23")
+    )
+    assert instr.action == "strike_second_period_at_end"
+    assert instr.witness_rule_id == RULE_STRIKE_SECOND_PERIOD_AT_END
+    op = instr.operation
+    assert op is not None
+    assert op.target == LegalAddress(
+        path=(
+            ("title", "23"),
+            ("section", "405"),
+            ("subsection", "d"),
+            ("paragraph", "7"),
+            ("subparagraph", "D"),
+        )
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == ".."
+    assert patch.selector.occurrence == -1
+    assert patch.selector.occurrence_mode == "Last"
+    assert patch.replacement == "."
+
+    section = synthetic_usc_section(
+        title=23,
+        section="405",
+        text=(
+            "(a) A. (b) B. (c) C. (d) Impaired. (7) Eligibility.— "
+            "(A) Alpha. (B) Beta. (C) High. (D) Low-range state.—The term "
+            "is 0.30 or lower.. (E) Mid-range state.—Other."
+        ),
+    )
+    outcome = _materialize_one(op, section.statutory_text, before_section=section)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "0.30 or lower." in materialized
+    assert "0.30 or lower.." not in materialized
+    assert "(E) Mid-range state.—Other." in materialized
+
+
+def test_strike_second_period_at_end_compound_tail_is_typed_residual():
+    # A secondary action cannot be silently dropped after the punctuation strike.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t23/s405/d/7/D">Subparagraph (D) of '
+        'paragraph (7) of section 405 of title 23, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the second period '
+        'at the end and by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'paragraph (1) as paragraph (2).</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23").instructions[0]
+    assert instr.operation is None
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.finding is not None
+    assert (
+        instr.finding.rule_id
+        == STRIKE_SECOND_PERIOD_AT_END_UNRECOGNIZED_FINDING_RULE_ID
+    )
+
+
+def test_strike_first_period_at_end_does_not_fire_second_period_rule():
+    # Nearby positional prose names a single first period, not the published
+    # duplicate-period correction; it remains on the generic typed strike lane.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t23/s405/d/7/D">Subparagraph (D) of '
+        'paragraph (7) of section 405 of title 23, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the first period '
+        'at the end.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23").instructions[0]
+    assert instr.witness_rule_id != RULE_STRIKE_SECOND_PERIOD_AT_END
+    assert instr.operation is None
+
+
 def test_strike_period_after_dash_lowers_to_exact_em_dash_pair():
     # PL 116-283 §1081(a)(45) / 10 U.S.C. §8680(a)(2)(C)(ii): the source names
     # the full stop after the statutory em dash, not an arbitrary period in the
@@ -6898,6 +6995,47 @@ def test_real_pl114_94_s3012_quoted_old_unquoted_reference_lowers():
     assert patch is not None
     assert patch.selector.match_text == "section 5338(i)"
     assert patch.replacement == "section 5338(f)"
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_94_s4005_second_period_at_end_lowers():
+    # Canonical witness: PL 114-94 §4005(c)(3)(B) removes the duplicated terminal
+    # period from 23 U.S.C. §405(d)(7)(D), whose 2014 edition reads ``lower..``.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-94",
+        enacted="2015-12-04",
+        proof_title="23",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s4005/c/3/B")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_STRIKE_SECOND_PERIOD_AT_END
+    assert instr.operation is not None
+    assert str(instr.operation.target) == (
+        "title:23/section:405/subsection:d/paragraph:7/subparagraph:D"
+    )
+    patch = instr.operation.text_patch
+    assert patch is not None
+    assert patch.selector.match_text == ".."
+    assert patch.selector.occurrence == -1
+    assert patch.selector.occurrence_mode == "Last"
+    assert patch.replacement == "."
 
 
 def test_cross_kind_digit_to_alpha_redesignate_range_lowers_to_renumber():

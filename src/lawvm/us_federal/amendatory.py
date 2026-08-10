@@ -433,6 +433,10 @@ RULE_STRIKE_INSERT_PUNCT_WORD = "us_amend_strike_insert_punctuation_word"
 # on both sides and the lowerer replaces exactly ``",,"`` (or the analogous
 # repeated mark) with one mark inside the resolved target node.
 RULE_STRIKE_DUPLICATE_PUNCT = "us_amend_strike_duplicate_punctuation"
+# "striking the second period at the end" — a source-owned duplicate-period
+# correction. The terminal selector removes exactly the rightmost ``..`` pair
+# inside the resolved target node, preserving the first period.
+RULE_STRIKE_SECOND_PERIOD_AT_END = "us_amend_strike_second_period_at_end"
 # "striking the period after the dash" — the U.S. Code em-dash/full-stop pair
 # is a precise text anchor, so the lowerer replaces ``—.`` with ``—`` in the
 # resolved target node.
@@ -815,6 +819,12 @@ PUNCT_WORD_UNRECOGNIZED_FINDING_RULE_ID = "us_amendatory_punct_word_unrecognized
 # residual so the source clause and concrete parser failure remain auditable.
 STRIKE_DUPLICATE_PUNCT_UNRECOGNIZED_FINDING_RULE_ID = (
     "us_amendatory_strike_duplicate_punctuation_unrecognized"
+)
+# A terminal duplicate-period classifier reached lowering but its source-owned
+# phrase did not carry a complete terminal suffix. Keep the clause as a typed
+# residual instead of emitting a guessed ``..`` patch.
+STRIKE_SECOND_PERIOD_AT_END_UNRECOGNIZED_FINDING_RULE_ID = (
+    "us_amendatory_strike_second_period_at_end_unrecognized"
 )
 # A period-after-dash classifier reached lowering but its complete source-owned
 # recognizer did not yield the expected terminal suffix. Keep the source clause
@@ -4509,6 +4519,8 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
             return "strike_insert_punct_word"
         return "strike_insert"
     if has_strike and not has_insert:
+        if _STRIKE_SECOND_PERIOD_AT_END_RE.search(raw_text) is not None:
+            return "strike_second_period_at_end"
         if _strike_duplicate_punct_match(raw_text) is not None:
             return "strike_duplicate_punct"
         if _strike_punct_after_dash_match(raw_text) is not None:
@@ -5016,6 +5028,46 @@ _STRIKE_DUPLICATE_PUNCT_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.strike_duplicate_punctuation",
 )
+
+
+_STRIKE_SECOND_PERIOD_AT_END_RE = compile_classifier_regex(
+    r"\bstriking[ \t]{1,40}the[ \t]{1,40}second[ \t]{1,40}"
+    r"period[ \t]{1,40}at[ \t]{1,40}the[ \t]{1,40}end\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.strike_second_period_at_end",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _SecondPeriodAtEndStrike:
+    """Typed source proof for removing one terminal duplicate period."""
+
+    punctuation: str
+
+
+def _strike_second_period_at_end_match(
+    raw_text: str,
+) -> _SecondPeriodAtEndStrike | None:
+    """Recognize a complete terminal ``second period`` strike clause."""
+    match = _STRIKE_SECOND_PERIOD_AT_END_RE.search(raw_text)
+    if match is None:
+        return None
+    suffix = raw_text[match.end() :].strip()
+    if suffix not in {
+        "",
+        ".",
+        ",",
+        ";",
+        "and",
+        "and.",
+        "and,",
+        "and;",
+        ". and",
+        ", and",
+        "; and",
+    }:
+        return None
+    return _SecondPeriodAtEndStrike(punctuation=".")
 
 
 def _strike_duplicate_punct_match(raw_text: str) -> re.Match[str] | None:
@@ -10783,6 +10835,31 @@ def _lower_instruction(
                 END_PUNCT_INSERT_NO_QUOTED_CAPTURE_FINDING_RULE_ID,
                 "end-punctuation insert matched classify but not regex",
             )
+    elif family == "strike_second_period_at_end":
+        terminal_duplicate = _strike_second_period_at_end_match(raw_text)
+        if terminal_duplicate is None:
+            finding = _finding(
+                STRIKE_SECOND_PERIOD_AT_END_UNRECOGNIZED_FINDING_RULE_ID,
+                "terminal second-period strike classifier matched but its typed "
+                "recognizer did not capture a complete source clause",
+            )
+        else:
+            punctuation = terminal_duplicate.punctuation
+            op = _make_op(
+                StructuralAction.TEXT_PATCH,
+                rule_id=RULE_STRIKE_SECOND_PERIOD_AT_END,
+                text_patch=TextPatchSpec(
+                    kind=TextPatchKindEnum.REPLACE,
+                    selector=TextSelector(
+                        match_text=punctuation + punctuation,
+                        occurrence=-1,
+                        occurrence_mode="Last",
+                    ),
+                    replacement=punctuation,
+                ),
+                target=_text_strike_target,
+            )
+            witness_rule_id = RULE_STRIKE_SECOND_PERIOD_AT_END
     elif family == "strike_duplicate_punct":
         match = _strike_duplicate_punct_match(raw_text)
         if match is None:

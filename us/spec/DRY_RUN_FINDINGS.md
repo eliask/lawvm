@@ -961,6 +961,20 @@ ordinary two-quoted replacements remain on their existing typed lanes. Synthetic
 positive/negative witnesses and the archive-backed PL 114-94 instruction pin the
 selector, replacement, and target address.
 
+## F49 — terminal duplicate-period strikes stay node-scoped — RESOLVED
+
+PL 114-94 §4005(c)(3)(B) says `in subparagraph (D) by striking the second period
+at the end` in 23 U.S.C. §405(d)(7)(D). The lowerer now admits this exact
+source-language family through the typed `us_amend_strike_second_period_at_end`
+rule and emits a terminal `TEXT_PATCH` whose selector is the rightmost `..` pair
+and whose replacement is one period. The operation remains scoped to the
+resolved subparagraph; it does not delete every period in the surrounding
+section. A compound tail or incomplete suffix stays the distinct,
+strict-rejectable `us_amendatory_strike_second_period_at_end_unrecognized`
+residual, and nearby first-period prose does not enter the family. Synthetic
+materialization, negative/strict, and archive-backed PL 114-94 witnesses pin the
+target, selector, and mutation boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
