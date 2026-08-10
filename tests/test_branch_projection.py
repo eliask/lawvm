@@ -234,6 +234,68 @@ def test_branch_impact_projection_rejects_row_branch_or_scenario_mismatch() -> N
         )
 
 
+def test_branch_impact_projection_rejects_duplicate_row_ids() -> None:
+    branch = LegalBranch(
+        branch_id="proposal:example:2026-1",
+        authority_layer="proposal",
+        source_artifact_id="proposal/example/2026/1",
+    )
+    row = BranchImpactRow(
+        row_id="duplicate-row",
+        branch_id=branch.branch_id,
+        edge_kind="would_amend",
+        target_statute_id="base/1",
+    )
+
+    with pytest.raises(ValueError, match=r"unique row_id.*branch_projection\.row_identity"):
+        BranchImpactProjection(branch=branch, rows=(row, row))
+
+
+def test_idless_branch_edge_row_id_is_stable_across_input_position() -> None:
+    branch = LegalBranch(
+        branch_id="proposal:example:2026-1",
+        authority_layer="proposal",
+        source_artifact_id="proposal/example/2026/1",
+    )
+    idless = BranchGraphEdge(
+        branch_id=branch.branch_id,
+        edge_kind="would_replace",
+        target_statute_id="base/1",
+        target_address="section:1",
+    )
+    other = BranchGraphEdge(
+        branch_id=branch.branch_id,
+        edge_kind="would_replace",
+        target_statute_id="base/1",
+        target_address="section:2",
+        operation_id="op-2",
+    )
+
+    alone = branch_impact_projection_from_edges(branch, (idless,))
+    mixed = branch_impact_projection_from_edges(branch, (other, idless))
+    mixed_row = next(row for row in mixed.rows if row.target_address == "section:1")
+
+    assert mixed_row.row_id == alone.rows[0].row_id
+    assert "would_replace:1" not in mixed_row.row_id
+
+
+def test_idless_duplicate_branch_edges_fail_instead_of_using_ordinals() -> None:
+    branch = LegalBranch(
+        branch_id="proposal:example:2026-1",
+        authority_layer="proposal",
+        source_artifact_id="proposal/example/2026/1",
+    )
+    edge = BranchGraphEdge(
+        branch_id=branch.branch_id,
+        edge_kind="would_replace",
+        target_statute_id="base/1",
+        target_address="section:1",
+    )
+
+    with pytest.raises(ValueError, match=r"unique row_id.*branch_projection\.row_identity"):
+        branch_impact_projection_from_edges(branch, (edge, edge))
+
+
 def test_branch_impact_projection_normalizes_rows_and_freezes_detail() -> None:
     branch = LegalBranch(
         branch_id="proposal:example:2026-1",

@@ -161,7 +161,7 @@ def test_projection_rederivation_audit_emits_on_hand_edited_committed_row(
     assert detail["reason"] == (
         "committed_projection_hash_does_not_recompute_from_payload"
     )
-    assert detail["row_id"]["row_index"] == 0
+    assert detail["row_index"] == 0
 
     # The un-tampered rows still re-derive cleanly (the perturbation is scoped to
     # the one hand-edited copy, not the producer).

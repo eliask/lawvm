@@ -128,13 +128,14 @@ def _committed_payload(row: Mapping[str, Any], *, row_index: int) -> Mapping[str
     return payload
 
 
-def _row_identity(row: Mapping[str, Any], row_index: int) -> dict[str, Any]:
-    """Stable row id for the observation detail (universe address/interval).
+def _row_identity(row: Mapping[str, Any], *, committed_hash: str) -> dict[str, Any]:
+    """Stable row id for the observation detail (universe plus hash).
 
-    The seam wrapper carries ``universe = {"address", "interval": [from, to]}``;
-    a non-seam family without it falls back to the positional row index. Never
-    positional-as-identity in the dossier itself (§2.8); this is a
-    triage-surface label only.
+    The seam wrapper carries ``universe = {"address", "interval": [from, to]}``.
+    The committed projection hash is included as the intrinsic discriminator so
+    a non-seam row, or two rows sharing the same coordinates, remains traceable
+    without using collection position as identity.  Row position is emitted
+    separately as triage metadata, never as part of ``row_id``.
     """
     universe = row.get("universe")
     if isinstance(universe, Mapping):
@@ -148,9 +149,14 @@ def _row_identity(row: Mapping[str, Any], row_index: int) -> dict[str, Any]:
             "address": universe.get("address", ""),
             "interval_from": interval_pair[0],
             "interval_to": interval_pair[1],
-            "row_index": row_index,
+            "projection_hash": committed_hash,
         }
-    return {"address": "", "interval_from": "", "interval_to": "", "row_index": row_index}
+    return {
+        "address": "",
+        "interval_from": "",
+        "interval_to": "",
+        "projection_hash": committed_hash,
+    }
 
 
 def _build_observation(
@@ -173,7 +179,7 @@ def _build_observation(
     payload re-derives to — they disagree exactly when the row's lineage is
     opaque.
     """
-    identity = _row_identity(row, row_index)
+    identity = _row_identity(row, committed_hash=expected_hash)
     parentage = row.get("certificate")
     projection_schema = ""
     projection_kind = ""
@@ -187,6 +193,7 @@ def _build_observation(
         "expected_hash": expected_hash,
         "actual_hash": actual_hash,
         "hash_excluded_members": excluded_members,
+        "row_index": row_index,
         "reason": _PROJECTION_AUDIT_REASON,
         "owner": _PROJECTION_AUDIT_OWNER,
     }
