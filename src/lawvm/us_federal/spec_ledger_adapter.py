@@ -195,6 +195,11 @@ def us_ledger_inputs_from_reports(
       the surface's own coverage frontier, reported there.
     - **Sunset findings** (``report.sunset_findings``): an ambiguous temporal residual
       (note present, reversion unproven) -> a firing + a divergence (oracle_suspect).
+    - **Ordinary lowering findings** (``report.lowering_findings``): a typed
+      amendatory residual that has no section-level comparison row -> a firing only.
+      When the optional ``amendatory_firings`` map contains this window, that map is
+      authoritative and already includes the same lowerer's findings, so the report
+      lane is not counted a second time.
 
     ``amendatory_firings`` (optional) maps a window key to its compiled-op witness
     firings (``us_amend_*`` / ``us_amendatory_*``), as produced by
@@ -204,6 +209,7 @@ def us_ledger_inputs_from_reports(
 
     A window that was skipped (no report) contributes nothing.
     """
+    supplied_amendatory_firings = amendatory_firings
     amendatory_firings = amendatory_firings or {}
     inputs: List[StatuteLedgerInput] = []
     for result in results:
@@ -217,6 +223,16 @@ def us_ledger_inputs_from_reports(
         # 0. Compiled-op witness firings (us_amend_* / us_amendatory_*), if supplied.
         for rid, count in amendatory_firings.get(sid, {}).items():
             firings[rid] += count
+
+        # Ordinary lowerer findings have no section-level oracle row, but they remain
+        # typed evidence and therefore must fire in direct report projections.  The
+        # production builders pass a per-window amendatory witness map whose counts
+        # already include these findings; do not double-count that authoritative
+        # re-derived stream.
+        if supplied_amendatory_firings is None or sid not in supplied_amendatory_firings:
+            for finding in report.lowering_findings:
+                if finding.rule_id:
+                    firings[finding.rule_id] += 1
 
         # 1. Per-section materialized-vs-oracle rows.
         for row in report.rows:

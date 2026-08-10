@@ -306,6 +306,41 @@ def test_agree_corroborates_residual_contradicts_refusal_only_fires() -> None:
     assert agree_divs == []
 
 
+def test_ordinary_lowering_findings_fire_without_double_counting_external_witnesses() -> None:
+    """A report-only projection preserves residual findings exactly once."""
+    from lawvm.us_federal.amendatory import USAmendatoryFinding
+
+    finding = USAmendatoryFinding(
+        rule_id="us_amendatory_unlowered",
+        message="synthetic unsupported source form",
+        statute_id="PL 99-905",
+        instruction_id="i1",
+        raw_text="Section 10 is amended by an unsupported source form.",
+    )
+    report = replace(
+        _base_fixture_report(),
+        rows=(),
+        refusals=(),
+        oracle_changed_sections=(),
+        claimed_sections=(),
+        sunset_reversions=(),
+        sunset_findings=(),
+        lowering_findings=(finding,),
+    )
+    result = _result(report)
+
+    direct = us_ledger_inputs_from_reports([result])
+    assert direct[0].rule_firings["us_amendatory_unlowered"] == 1
+
+    # The normal bench path supplies the re-derived amendatory witness map, which
+    # already includes report findings.  The projection must not add a second copy.
+    with_external = us_ledger_inputs_from_reports(
+        [result],
+        amendatory_firings={result.window.key: {"us_amendatory_unlowered": 1}},
+    )
+    assert with_external[0].rule_firings["us_amendatory_unlowered"] == 1
+
+
 def test_uncataloged_rule_is_a_loud_legacy_unknown_blind_spot() -> None:
     report = _synthetic_report()
     inputs = us_ledger_inputs_from_reports([_result(report)])
