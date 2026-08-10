@@ -3111,6 +3111,14 @@ def test_real_title23_608_compound_strike_redesignate_replays_in_source_order() 
     assert "(5) Administrative costs" in row.materialized_text
     assert "0.50 percent for each fiscal year" not in row.materialized_text
 
+    # The same PL's title-only §1105(a) insertion and payload-bearing §1116(a)
+    # amend-to-read must claim their newly changed sections.  Before the paired
+    # lowering fixes, the window's honest changed-but-unclaimed boundary exposed
+    # both as ``missing_source`` rows (23:117 and 23:167).
+    missing_source = set(report.north_star()["missing_source_sections"])
+    assert {"23:117", "23:167"}.isdisjoint(missing_source)
+    assert {"23:117", "23:167"}.issubset(set(report.claimed_sections))
+
 
 def test_real_title23_147_subsection_range_insert_preserves_prior_siblings() -> None:
     # Real-corpus witness: PL 114-94 §1112(a)(2) replaces subsections (d)–(g)

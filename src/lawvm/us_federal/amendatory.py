@@ -351,6 +351,15 @@ RULE_REDESIGNATE_CHAPTER = "us_amend_redesignate_chapter"
 # title. Source witness: PL 116-283 §8215(c)(1).
 RULE_REDESIGNATE_SUBCHAPTER = "us_amend_redesignate_subchapter"
 RULE_INSERT_NODE_AFTER = "us_amend_insert_node_after_unit"
+# A whole-title chapeau (``Title N, United States Code``) can own a typed
+# section-sibling insertion when the enacted clause names its predecessor
+# explicitly (``inserting after section M the following new section``).  The
+# title-only address is placement scope, not a title-root mutation; the
+# node-anchor parser below supplies the concrete predecessor and payload
+# catchline before an INSERT crosses the legal-state waist.
+RULE_TARGET_TITLE_SCOPE_INSERT_NODE_AFTER = (
+    "us_amend_target_title_scope_insert_node_after"
+)
 # ``inserting at the end of clause (iii) the following new sentence`` is a
 # typed child append. Keep it distinct from the generic add-at-end family so
 # the source action (INSERT) and the explicit child anchor remain auditable.
@@ -4272,6 +4281,23 @@ def _resolve_target(
             path=(("title", title_scope_match.group("title")),)
         ), "title_scope_each_place"
 
+    # A whole-title chapeau can still carry a concrete section-sibling placement
+    # anchor: ``Title N, United States Code, is amended by inserting after section
+    # M the following new section``.  The title-only prose is a typed placement
+    # scope, not authority to mutate the title root.  Admit it only for the
+    # structural node-insert grammar; that parser proves the predecessor label,
+    # direction, payload catchline, and created section identity before minting an
+    # INSERT.  Other title-only instructions remain a scope-only carrier for
+    # nested relative targets and stay unresolved here (§1.1 / §1.3).
+    title_scope_insert = _TITLE_ONLY_PROSE_RE.search(target_phrase or raw_prefix)
+    if (
+        title_scope_insert is not None
+        and _INSERT_NODE_AFTER_RE.search(raw_prefix) is not None
+    ):
+        return LegalAddress(
+            path=(("title", title_scope_insert.group("title")),)
+        ), RULE_TARGET_TITLE_SCOPE_INSERT_NODE_AFTER
+
     # Strip the quoted amendment operands before inferring a target from the prose;
     # a USC cross-reference inside the text being struck or inserted is part of the
     # payload, not the target address. The unquoted prefix still carries "Section X",
@@ -4533,13 +4559,22 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
     # redesignation. The surface fallback therefore admits only the infinitive /
     # present-participle forms; typed ``amendingAction type=redesignate`` remains
     # authoritative through the ``has`` branch.
+    # ``to read as follows`` belongs to the typed amendatory chapeau.  Search
+    # only the unquoted action prefix: a replacement payload may legitimately
+    # discuss a later ``redesignate`` operation, but payload prose must never
+    # hijack the owning action family (§1.11 / §1.12).  This check precedes the
+    # redesignation fallback so the amend-to-read branch wins deterministically.
+    if (
+        ("amend" in has and "to read" in action_prefix_lower)
+        or "to read as follows" in action_prefix_lower
+        or "reads as follows" in action_prefix_lower
+    ):
+        return "amend_to_read"
     if "redesignate" in has or (
         re.search(r"\bredesignat(?:e|ing)\b", lowered) is not None
         and not (has_strike or has_insert)
     ):
         return "redesignate"
-    if ("amend" in has and "to read" in lowered) or "to read as follows" in lowered or "reads as follows" in lowered:
-        return "amend_to_read"
     if (
         has_insert
         and (has_anchor or _INSERT_AT_END_SUBUNIT_RE.search(raw_text) is not None)

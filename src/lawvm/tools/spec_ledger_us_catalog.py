@@ -702,6 +702,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'insert after <anchor> the following: <block>' instruction splices the quoted "
         "payload node immediately after the anchor node in the section body."
     ),
+    "us_amend_target_title_scope_insert_node_after": (
+        "A whole-title chapeau that names an explicit section predecessor ("
+        "'Title N, United States Code ... inserting after section M') supplies "
+        "title-only placement scope; the typed node-anchor and payload catchline "
+        "must still prove the concrete INSERT target before replay authority is "
+        "emitted."
+    ),
     "us_amend_insert_node_explicit_subunit_scope": (
         "When an anchored structural insert names a subsection/paragraph/etc. "
         "predecessor and its typed payload opens with the new sibling label, the "
@@ -1748,6 +1755,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_compound_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_compound_other_action_held_out": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_after_unit": US_CONFIDENCE_HEURISTIC,
+    "us_amend_target_title_scope_insert_node_after": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_explicit_subunit_scope": US_CONFIDENCE_CERTAIN,
     "us_amend_insert_after_table_of_sections": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_end_punctuation": US_CONFIDENCE_HEURISTIC,

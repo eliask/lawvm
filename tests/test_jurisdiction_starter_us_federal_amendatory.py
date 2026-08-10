@@ -67,6 +67,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_BEFORE_QUOTED_CONTENT,
     RULE_INSERT_END_PUNCT,
     RULE_INSERT_NODE_AFTER,
+    RULE_TARGET_TITLE_SCOPE_INSERT_NODE_AFTER,
     RULE_INSERT_AT_END_SUBUNIT,
     RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_INSERT_NODE_BEFORE,
@@ -2572,6 +2573,34 @@ def test_amend_to_read_without_sunset_language_lowers_immediately():
     assert instr.operation.action is StructuralAction.REPLACE
 
 
+def test_amend_to_read_action_wins_over_redesignate_word_in_payload():
+    # PL 114-94 §1116(a) replaces 23 U.S.C. §167 with a payload that discusses
+    # how the Administrator may ``redesignate`` the freight system.  Payload
+    # prose is not an action-family witness; the typed ``amend`` chapeau and its
+    # ``to read as follows`` prefix must own the REPLACE lowering.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t23/s167">Section 167 of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' to read as follows:<quotedContent><section><num value="167">“§ 167.</num>'
+        '<heading>National highway freight program</heading><content>The '
+        'Administrator may redesignate the primary highway freight system.</content>'
+        '</section></quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23").instructions[0]
+    assert instr.action == "amend_to_read"
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.witness_rule_id == us_amendatory.RULE_AMEND_TO_READ
+    assert instr.operation is not None
+    assert instr.operation.action is StructuralAction.REPLACE
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "23"), ("section", "167"))
+    )
+    assert instr.operation.payload is not None
+    assert "redesignate" in instr.operation.payload.text
+
+
 def test_amend_to_read_projects_matching_statutes_at_large_catchline():
     # Public Law USLM may carry ``SEC. 15.`` (the slip-law catchline) before the
     # opening quote of the body that replaces ``Section 15 of such Act``.  The
@@ -2835,6 +2864,61 @@ def test_insert_node_after_a_section_lowers_to_an_anchored_insert():
     assert op.target == LegalAddress(path=(("title", "11"), ("section", "111")))
     assert op.payload is not None
     assert op.payload.text.startswith("§ 111.")
+
+
+def test_insert_node_after_section_from_whole_title_scope_lowers_to_new_section():
+    # PL 114-94 §1105(a) says ``Title 23 ... is amended by inserting after
+    # section 116 the following``.  The title-only chapeau is placement scope;
+    # the typed predecessor and payload catchline prove the concrete new section
+    # without mutating a title root.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t23">Title 23, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after section '
+        '116 the following new section:<quotedContent><section><num value="117">'
+        '“§ 117.</num><heading>National freight projects</heading><content>'
+        'The Administrator may redesignate a project.</content></section>'
+        '</quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23").instructions[0]
+    assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_INSERT_NODE_AFTER
+    assert instr.target_address == LegalAddress(path=(("title", "23"),))
+    op = instr.operation
+    assert op is not None
+    assert op.action is StructuralAction.INSERT
+    assert op.anchor == LegalAddress(
+        path=(("title", "23"), ("section", "116"))
+    )
+    assert op.target == LegalAddress(
+        path=(("title", "23"), ("section", "117"))
+    )
+    assert f"target_resolution:{RULE_TARGET_TITLE_SCOPE_INSERT_NODE_AFTER}" in (
+        op.provenance_tags
+    )
+    assert op.payload is not None
+    assert op.payload.text.lstrip("“").startswith("§ 117.")
+
+
+def test_whole_title_scope_without_structural_predecessor_stays_unresolved():
+    # A title-only scope must not become a title-root add-at-end operation merely
+    # because the payload contains a new subsection.  Without a typed predecessor
+    # anchor the candidate remains an auditable unresolved finding.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t23">Title 23, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="add">adding</amendingAction> at the end the following:'
+        '<quotedContent><subsection><num value="a">“(a) </num><content>New.</content>'
+        '</subsection></quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23").instructions[0]
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.operation is None
+    assert instr.target_address is None
+    assert instr.finding is not None
 
 
 def test_insert_node_after_a_paragraph_lowers_to_an_anchored_insert():
@@ -7036,6 +7120,66 @@ def test_real_pl114_94_s4005_second_period_at_end_lowers():
     assert patch.selector.occurrence == -1
     assert patch.selector.occurrence_mode == "Last"
     assert patch.replacement == "."
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_94_title23_new_section_and_payload_redesignate_lower():
+    # Canonical witnesses: §1105(a) creates 23 U.S.C. §117 from the whole-title
+    # chapeau, while §1116(a) replaces §167 with body prose that says
+    # ``redesignate``.  Both must retain their typed source owners.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-94",
+        enacted="2015-12-04",
+        proof_title="23",
+    )
+
+    inserted = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s1105/a")
+    )
+    assert inserted.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert inserted.finding is None
+    assert inserted.witness_rule_id == RULE_INSERT_NODE_AFTER
+    assert inserted.operation is not None
+    assert inserted.operation.anchor == LegalAddress(
+        path=(("title", "23"), ("section", "116"))
+    )
+    assert inserted.operation.target == LegalAddress(
+        path=(("title", "23"), ("section", "117"))
+    )
+    assert (
+        f"target_resolution:{RULE_TARGET_TITLE_SCOPE_INSERT_NODE_AFTER}"
+        in inserted.operation.provenance_tags
+    )
+
+    replaced = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s1116/a")
+    )
+    assert replaced.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert replaced.finding is None
+    assert replaced.action == "amend_to_read"
+    assert replaced.operation is not None
+    assert replaced.operation.action is StructuralAction.REPLACE
+    assert replaced.operation.target == LegalAddress(
+        path=(("title", "23"), ("section", "167"))
+    )
+    assert replaced.operation.payload is not None
+    assert "redesignate" in replaced.operation.payload.text
 
 
 def test_cross_kind_digit_to_alpha_redesignate_range_lowers_to_renumber():

@@ -975,6 +975,25 @@ residual, and nearby first-period prose does not enter the family. Synthetic
 materialization, negative/strict, and archive-backed PL 114-94 witnesses pin the
 target, selector, and mutation boundary.
 
+## F50 — title-scoped section insertion and payload action ownership — RESOLVED
+
+PL 114-94 §1105(a) creates 23 U.S.C. §117 with the whole-title chapeau
+`Title 23, United States Code ... inserting after section 116 the following`.
+The target resolver now carries that title-only scope only into the typed node
+anchor parser; the predecessor section and the payload's `§117` catchline must
+still prove the concrete `INSERT`.  The new
+`us_amend_target_title_scope_insert_node_after` provenance witness keeps this
+recovery strict-rejectable and prevents a title-root mutation.
+
+PL 114-94 §1116(a) replaces §167 with a payload that says the Administrator may
+`redesignate` the freight system.  Action classification now fences
+`to read as follows` to the unquoted amendatory prefix, so payload vocabulary
+cannot hijack the typed `amend` family into a redesignation.  Synthetic
+positive/negative tests, archive-backed lowering, and the 2014→2016 Title-23
+dry-run boundary pin both sections: they are claimed (no `missing_source` rows),
+while any remaining text differences stay on the existing oracle-projection
+ledger.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
