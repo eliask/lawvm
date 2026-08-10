@@ -701,6 +701,21 @@ tail provenance/materializer. Payload-channel mixing, child targets (including
 §3503(C)), and compound tails remain the existing strict-rejectable residual.
 Synthetic replay and the archive-backed §3506 witness pin the boundary.
 
+## F28 — partial structural-range replacement with explicit repeals — RESOLVED (lowering)
+
+PL 116-260 §1011(a) / 42 U.S.C. §6872 strikes paragraphs (1) through (5) but
+supplies typed replacement payloads only for paragraphs (1) and (2). The full
+range proof required one payload member per struck label, leaving the whole
+instruction as `us_amendatory_strike_insert_structural_unit_range_payload_unresolved`.
+
+The lowerer now admits a strict source-ordered typed subset for an enumerable
+range. Payload-labelled members become `REPLACE`s and the remaining explicitly
+struck range members become `REPEAL`s in one atomic group, preserving the
+mutation boundary and replay conservation. Extra or out-of-order payload labels,
+cross-kind blocks, and non-enumerable ranges remain the existing residual. The
+synthetic replacement/repeal witness, out-of-order negative, and archive-backed
+§1011 case pin the boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

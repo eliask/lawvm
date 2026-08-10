@@ -145,6 +145,13 @@ RULE_STRIKE_INSERT_UNIT_RANGE = "us_amend_strike_insert_structural_unit_range"
 STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID = (
     "us_amendatory_strike_insert_structural_unit_range_payload_unresolved"
 )
+# A range may explicitly strike more members than the typed replacement block
+# supplies; the omitted, explicitly struck members are source-owned REPEALs.
+# Keep this distinct from the full range replacement lane so partial accounting
+# is visible and cannot be mistaken for a complete payload proof.
+RULE_STRIKE_INSERT_UNIT_RANGE_PARTIAL_PAYLOAD = (
+    "us_amend_strike_insert_structural_unit_range_partial_payload"
+)
 # ``striking subsections (e), (f), and (g) and inserting the following new
 # subsections`` is the non-contiguous/list counterpart of the range family.  The
 # quoted block may continue with newly created siblings (``(h)``, ``(i)``), so
@@ -8913,6 +8920,7 @@ def _lower_instruction(
                     member.label or "" for member in (payload_members or ())
                 )
                 struck_labels = strike_insert_range.labels
+                struck_set = set(struck_labels)
                 payload_proof = (
                     payload_members is not None
                     and len(payload_labels) >= len(struck_labels)
@@ -8922,7 +8930,77 @@ def _lower_instruction(
                         for label in payload_labels[len(struck_labels) :]
                     )
                 )
-                if not payload_proof:
+                partial_payload_proof = (
+                    payload_members is not None
+                    and 0 < len(payload_labels) < len(struck_labels)
+                    and all(label in struck_set for label in payload_labels)
+                    and tuple(
+                        label for label in struck_labels if label in set(payload_labels)
+                    )
+                    == payload_labels
+                )
+                if partial_payload_proof:
+                    # A source may strike an explicit range and replace only a
+                    # source-ordered prefix/subset (PL 116-260 §1011(a):
+                    # paragraphs (1)–(5) struck, typed payload for (1)–(2)).
+                    # The remaining named range members are not ambiguous: the
+                    # strike independently owns their REPEALs.  Emit one atomic
+                    # group so replay cannot retain a struck sibling while
+                    # applying the typed replacements.
+                    assert payload_members is not None
+                    payload_by_label: dict[str, IRNode] = {
+                        (member.label or "").casefold(): member
+                        for member in payload_members
+                    }
+                    members: list[LegalOperation] = []
+                    for index, label in enumerate(struck_labels):
+                        member_target = LegalAddress(
+                            path=(*address.path, (strike_insert_range.kind, label))
+                        )
+                        payload = payload_by_label.get(label.casefold())
+                        if payload is None:
+                            members.append(
+                                _make_op(
+                                    StructuralAction.REPEAL,
+                                    rule_id=RULE_STRIKE_INSERT_UNIT_RANGE_PARTIAL_PAYLOAD,
+                                    operation_id=f"{instruction_id}#p{index}",
+                                    target=member_target,
+                                    extra_provenance_tags=(
+                                        RULE_COMPOUND_GROUP_ATOMIC,
+                                        RULE_STRIKE_INSERT_UNIT_RANGE_PARTIAL_PAYLOAD,
+                                    ),
+                                )
+                            )
+                        else:
+                            members.append(
+                                _make_op(
+                                    StructuralAction.REPLACE,
+                                    rule_id=RULE_STRIKE_INSERT_UNIT_RANGE_PARTIAL_PAYLOAD,
+                                    operation_id=f"{instruction_id}#r{index}",
+                                    payload=payload,
+                                    target=member_target,
+                                    extra_provenance_tags=(
+                                        RULE_COMPOUND_GROUP_ATOMIC,
+                                        RULE_STRIKE_INSERT_UNIT_RANGE_PARTIAL_PAYLOAD,
+                                    ),
+                                )
+                            )
+                    lowered_group = _lower_atomic_group(
+                        instruction_id,
+                        accepted_members=tuple(members),
+                    )
+                    if lowered_group is None:
+                        finding = _finding(
+                            STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID,
+                            "partial strike-and-insert structural range could not be "
+                            "adjudicated as one atomic replacement/repeal group",
+                        )
+                    else:
+                        op = lowered_group[0]
+                        extra_ops.extend(lowered_group[1:])
+                        address = strike_insert_range.targets[0]
+                        witness_rule_id = RULE_STRIKE_INSERT_UNIT_RANGE_PARTIAL_PAYLOAD
+                elif not payload_proof:
                     finding = _finding(
                         STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID,
                         "strike-and-insert structural range requires a typed "

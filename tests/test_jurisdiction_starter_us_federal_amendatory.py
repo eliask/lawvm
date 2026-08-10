@@ -120,6 +120,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_UNIT_LIST,
     RULE_STRIKE_UNIT_EXPLICIT_PARENT_CONTEXT,
     RULE_STRIKE_INSERT_UNIT_RANGE,
+    RULE_STRIKE_INSERT_UNIT_RANGE_PARTIAL_PAYLOAD,
     RULE_STRIKE_INSERT_UNIT_LIST,
     RULE_STRIKE_INSERT_UNIT_LIST_PARTIAL_PAYLOAD,
     RULE_STRIKE_UNIT_RANGE,
@@ -3492,6 +3493,111 @@ def test_structural_strike_insert_range_replaces_each_named_payload_member():
     ]
 
 
+def test_structural_strike_insert_range_partial_payload_repeals_omitted_members():
+    # A typed payload may replace a source-ordered subset of an explicitly
+    # struck range; the omitted range members are independently owned REPEALs.
+    # Source witness: PL 116-260 §1011(a) / 42 U.S.C. §6872.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s6872">Section 422 of the Energy '
+        'Conservation and Production Act (42 U.S.C. 6872)</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> paragraphs '
+        '(1) through (3) and <amendingAction type="insert">inserting</amendingAction> '
+        'the following:<quotedContent>'
+        '<paragraph><num value="1">“(1) </num><content>first new.</content></paragraph>'
+        '<paragraph><num value="2">“(2) </num><content>second new.</content></paragraph>'
+        '</quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42")
+    instr = _accepted_instr(report)
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_UNIT_RANGE_PARTIAL_PAYLOAD
+    ops = report.operations()
+    assert [op.action for op in ops] == [
+        StructuralAction.REPLACE,
+        StructuralAction.REPLACE,
+        StructuralAction.REPEAL,
+    ]
+    assert [str(op.target) for op in ops] == [
+        "title:42/section:6872/paragraph:1",
+        "title:42/section:6872/paragraph:2",
+        "title:42/section:6872/paragraph:3",
+    ]
+    assert {op.group_id for op in ops} == {f"us_compound_{instr.instruction_id}"}
+    assert all(RULE_COMPOUND_GROUP_ATOMIC in op.provenance_tags for op in ops)
+    assert all(
+        RULE_STRIKE_INSERT_UNIT_RANGE_PARTIAL_PAYLOAD in op.provenance_tags
+        for op in ops
+    )
+
+
+def test_structural_strike_insert_range_partial_payload_rejects_out_of_order_subset():
+    # NEGATIVE: an out-of-source-order payload cannot authorize a guessed range
+    # pairing; preserve the existing typed payload residual.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s6872">Section 422 of the Energy '
+        'Conservation and Production Act (42 U.S.C. 6872)</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> paragraphs '
+        '(1) through (3) and <amendingAction type="insert">inserting</amendingAction> '
+        'the following:<quotedContent>'
+        '<paragraph><num value="2">“(2) </num><content>second new.</content></paragraph>'
+        '<paragraph><num value="1">“(1) </num><content>first new.</content></paragraph>'
+        '</quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.operation is None
+    assert instr.extra_operations == ()
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID
+    assert instr.witness_rule_id != RULE_STRIKE_INSERT_UNIT_RANGE_PARTIAL_PAYLOAD
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_260_s1011_partial_structural_range_lowers():
+    # Real-corpus witness: PL 116-260 §1011(a) strikes paragraphs (1)–(5) but
+    # supplies typed replacements only for (1) and (2); (3)–(5) are explicit
+    # source-owned repeals.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 260)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="42",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s1011/a")
+    )
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_UNIT_RANGE_PARTIAL_PAYLOAD
+    ops = report.operations()
+    assert [op.action for op in ops] == [
+        StructuralAction.REPLACE,
+        StructuralAction.REPLACE,
+        StructuralAction.REPEAL,
+        StructuralAction.REPEAL,
+        StructuralAction.REPEAL,
+    ]
+    assert [str(op.target) for op in ops] == [
+        "title:42/section:6872/paragraph:1",
+        "title:42/section:6872/paragraph:2",
+        "title:42/section:6872/paragraph:3",
+        "title:42/section:6872/paragraph:4",
+        "title:42/section:6872/paragraph:5",
+    ]
+
+
 def test_structural_strike_insert_range_without_new_keyword_preserves_siblings():
     # PL 114-94 §1112(a)(2) says ``striking subsections (d) through (g) and
     # inserting the following:``.  The typed payload contains the struck range
@@ -3670,9 +3776,10 @@ def test_heading_for_nested_paragraph_scope_targets_named_paragraph():
     assert instr.operation.target == expected
 
 
-def test_structural_strike_insert_range_missing_payload_member_stays_held_out():
-    # A malformed/flattened block must not fall back to replacing the enclosing
-    # subsection.  The typed payload residual keeps the source lane visible.
+def test_structural_strike_insert_range_extra_payload_member_stays_held_out():
+    # An extra typed sibling outside the explicitly struck range must not be
+    # smuggled into the partial replacement/repeal group.  The typed payload
+    # residual keeps that source lane visible.
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
         '<content><ref href="/us/usc/t11/s364/b">Section 364(b) of title 11, United '
@@ -3680,7 +3787,8 @@ def test_structural_strike_insert_range_missing_payload_member_stays_held_out():
         'by <amendingAction type="delete">striking</amendingAction> paragraphs '
         '(1) through (2) and <amendingAction type="insert">inserting</amendingAction> '
         'the following new paragraphs:<quotedContent>'
-        '<paragraph><num value="1">“(1) only one.</num></paragraph>'
+        '<paragraph><num value="1">“(1) replacement one.</num></paragraph>'
+        '<paragraph><num value="3">“(3) unstruck sibling.</num></paragraph>'
         '</quotedContent>.</content></section>'
     )
     report = lower_plaw_amendatory(_synthetic_plaw(body))

@@ -269,6 +269,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "REPLACEs and the remaining named siblings become REPEALs in one atomic "
         "group, while extra or out-of-order payload labels remain residuals."
     ),
+    "us_amend_strike_insert_structural_unit_range_partial_payload": (
+        "A strike-and-insert structural range may carry a typed payload for only "
+        "a source-ordered subset of the struck labels; those members become "
+        "REPLACEs and the remaining named range members become REPEALs in one "
+        "atomic group, while extra or out-of-order payload labels remain residuals."
+    ),
     "us_amend_strike_insert_tail_subsection_end_payload": (
         "A tail strike whose source endpoint is the end of the exact resolved "
         "subsection admits one quoted OLD anchor plus one typed quotedContent "
@@ -1585,6 +1591,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_after_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_unquoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_structural_unit_list_partial_payload": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_structural_unit_range_partial_payload": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_tail_subsection_end_payload": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_tail_subsection_end_quoted": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_before_anchor": US_CONFIDENCE_HEURISTIC,
