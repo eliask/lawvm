@@ -176,6 +176,47 @@ logger = logging.getLogger(__name__)
 FI_VTS_CROSS_STATUTE_TARGET_RESOLUTION_RULE_ID = (
     "fi.vts.cross_statute_target_resolution.v1"
 )
+FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID = (
+    "fi.timeline.part_container_scope_rebind.v1"
+)
+
+
+def _part_container_scope_rebind_prefix(
+    rop: ResolvedOp,
+    *,
+    target_path: TreePath,
+    observed_paths: TreePaths,
+) -> TreePath | None:
+    """Prove a typed FI operation's rebind into one enclosing part.
+
+    Some FI source clauses name a chapter/section and a typed live-section
+    resolver lands the write under a document ``part``.  The part is allowed
+    only with a non-fallback scope witness, and only when every observed path
+    has the exact same one-step ``part`` prefix followed by the canonical
+    operation target.  This is a recovery-region witness for the
+    mutation-boundary gate; it does not alter the LegalOperation target or
+    manufacture a target from text.  Facets and ordinary descendants use the
+    same structural proof because the container distinction is about the
+    source-backed address frame, not the payload kind.
+    """
+
+    scope = rop.resolved_scope_confidence
+    if scope is None or scope.rung_id == "fallback":
+        return None
+    if not target_path or target_path[0][0] == "part" or not observed_paths:
+        return None
+    prefixes: set[TreePath] = set()
+    for raw_path in observed_paths:
+        path = _normalize_receipt_path_for_comparison(raw_path)
+        if (
+            len(path) < len(target_path) + 1
+            or path[0][0] != "part"
+            or not path[0][1]
+            or path[1 : len(target_path) + 1] != target_path
+        ):
+            return None
+        prefixes.add(path[: len(target_path) + 1])
+    return next(iter(prefixes)) if len(prefixes) == 1 else None
 
 if TYPE_CHECKING:
     from lawvm.finland.promotion_shadow_batch import (
@@ -1881,6 +1922,16 @@ def _gate_mutation_boundary_at_op(
                 path=comparison_target_path,
             ),
         )
+    boundary_observed_paths = (
+        observed_paths
+        if observed_paths is not None
+        else diff_ir_paths_identity_pruned(prev_state.ir, new_state.ir)
+    )
+    part_rebind_prefix = _part_container_scope_rebind_prefix(
+        rop,
+        target_path=comparison_target_path,
+        observed_paths=boundary_observed_paths,
+    )
     verdict = verify_per_op(
         prev_state.ir,
         new_state.ir,
@@ -1892,10 +1943,13 @@ def _gate_mutation_boundary_at_op(
         # mutation_accounting). Without it every wrapped diff path is a false escape.
         strip_root_prefix=FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
         observed_paths=observed_paths,
+        declared_recovery_prefixes=(
+            (part_rebind_prefix,) if part_rebind_prefix is not None else ()
+        ),
     )
     if verdict.within_boundary:
         return
-    detail = {
+    detail: dict[str, object] = {
         "message": (
             "Per-op mutation boundary escaped: the op's changed tree paths are not "
             "a subset of its declared target/migration/recovery/editorial boundary."
@@ -1908,6 +1962,9 @@ def _gate_mutation_boundary_at_op(
         detail["coordinate_projection_rule_id"] = (
             FI_MUTATION_BOUNDARY_COORDINATE_PROJECTION_RULE_ID
         )
+    if part_rebind_prefix is not None:
+        detail["recovery_rule_id"] = FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID
+        detail["recovery_path"] = part_rebind_prefix
     if is_strict:
         findings_out.append(
             Finding(
@@ -2903,11 +2960,25 @@ def _qualify_exact_vts_repeal_target_from_event(
 
 
 def _complete_whole_section_payload(rop: ResolvedOp) -> IRNode | None:
-    """Return the canonical payload only with its complete-section witness."""
+    """Return the canonical payload only with its complete-section witness.
+
+    A few FI insertion forms carry the complete section in the typed
+    ``muutos_ir`` carrier while ``LegalOperation.payload`` is intentionally
+    empty (the operation target is still owned by the parsed source object).
+    The completeness witness is the gate: use that source carrier only for a
+    whole-section operation with a complete, replace-if-target-scope witness;
+    never recover a payload from raw text or a fragmentary shell.
+    """
 
     witness = rop.payload_completeness
     legal_operation = rop.op.lo
-    payload = legal_operation.payload if legal_operation is not None else None
+    payload = (
+        legal_operation.payload
+        if legal_operation is not None
+        else None
+    )
+    if payload is None:
+        payload = rop.muutos_ir
     if (
         not rop.targets_whole_unit("section")
         or witness is None
@@ -3743,10 +3814,16 @@ def _classify_receipt_divergence_kind(
         in receipt.recovery_rule_ids
     ):
         # This rule owns a covering-parent tree mutation, not target selection.
-        # The exact-target qualifier rewrites a proved unique landing to
-        # EXACT_MATCH before classification.  A remaining divergent receipt is
-        # therefore an unresolved scope binding even though the mutation itself
-        # carries a named recovery rule.
+        # When the exact child transition can be proved later, retain the
+        # producer-owned prefix relation as the receipt carrier; the timeline
+        # exporter must still validate the complete child insertion before it
+        # projects a row.  A non-prefix relation remains unexplained even when
+        # the recovery family is present.
+        if normalized_landed_path is not None and _paths_consistent_under_prefix(
+            normalized_bound_path,
+            normalized_landed_path,
+        ):
+            return DivergenceKind.PREFIX_OF_LANDED
         return DivergenceKind.UNEXPLAINED_DIVERGENCE
     if receipt.named_rule_ids:
         return DivergenceKind.EXPLAINED_BY_RULE
@@ -3941,6 +4018,17 @@ def _collect_op_write_receipt(
         if observed_paths
         else normalized_bound_path
     )
+    normalized_observed_paths_for_rebind = tuple(
+        _normalize_receipt_path_for_comparison(path)
+        for path in observed_paths
+    )
+    part_rebind_prefix = _part_container_scope_rebind_prefix(
+        rop,
+        target_path=normalized_bound_path or (),
+        observed_paths=normalized_observed_paths_for_rebind,
+    )
+    if part_rebind_prefix is not None and not recovery_rule_ids:
+        recovery_rule_ids = (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
 
     _rop_source = rop.resolved_op_source
     receipt = receipt_from_diff(
@@ -4104,6 +4192,29 @@ def _collect_op_write_receipt(
             else None
         )
     )
+    if part_rebind_prefix is not None:
+        if (
+            rop.effective_target_special in {
+                "otsikko",
+                "heading",
+                "johd",
+                "intro",
+            }
+            and len(normalized_observed_paths) == 1
+            and normalized_observed_paths[0][: len(part_rebind_prefix)]
+            == part_rebind_prefix
+        ):
+            # A facet's exact landed node is the typed part-rebound
+            # observation; retain it as the exact-target state so the
+            # hash/path-state account does not compare a chapter/section host
+            # against a heading child.
+            exact_target_path = normalized_observed_paths[0]
+        elif exact_target_path in {None, normalized_bound_path}:
+            # Ordinary descendants are still owned by the canonical target,
+            # but their physical node is under the source-backed part frame.
+            # Promote only the already-proved wrapper prefix; never infer a
+            # part from a raw path after the typed scope seam.
+            exact_target_path = part_rebind_prefix
     live_unique_exact_qualification = (
         placeholder_shadow_exact_target is None
         and vts_event_exact_target is None
