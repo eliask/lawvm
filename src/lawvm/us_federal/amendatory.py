@@ -5250,6 +5250,12 @@ _SENTENCE_ANCHOR_INSERT_RE = re.compile(
 # authority.
 _SENTENCE_POSITIONAL_INSERT_RE = compile_classifier_regex(
     r"(?:"
+    # ``inserting the following after the first sentence: ...`` — the same
+    # sentence-offset residual with the connector placed before the anchor
+    # (PL 116-94 §104(f)(2)(B)).
+    r"\binserting\s+the\s+following\s+(?:after|before)\s+the\s+"
+    r"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)\s+sentence\b"
+    r"|"
     r"\binserting\s+the\s+following\s+"
     r"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+"
     r"sentence\s+following\s+such\s+"

@@ -772,6 +772,17 @@ The emitted replacement preserves the enacted operand (including its source
 period, yielding the witnessed `Board..` surface); synthetic and archive-backed
 witnesses pin the operation and target accounting.
 
+## F33 — leading-following sentence anchors stay typed residuals — RESOLVED (accounting)
+
+PL 116-94 §104(f)(2)(B) says `inserting the following after the first sentence`.
+The inserted text is fully quoted, but the placement subject is a rendered
+sentence ordinal; the section-text waist cannot locate that boundary without an
+editorial guess. The sentence-anchor recognizer now accepts this connector order
+and emits the existing `us_amendatory_sentence_anchor_insert_not_section_representable`
+finding instead of the generic `us_amendatory_insert_after_missing_operands`
+bucket. Payload words such as “before the expiration” remain witness text only.
+Synthetic and canonical archive tests pin the held-out, no-operation boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

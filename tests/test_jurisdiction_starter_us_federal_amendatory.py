@@ -11010,6 +11010,57 @@ def test_sentence_anchor_insert_in_paragraph_lowers_to_typed_finding():
     assert instr.finding.rule_id == SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID
 
 
+def test_sentence_anchor_insert_with_leading_following_stays_typed_finding():
+    # PL 116-94 §104(f)(2)(B) places ``the following`` before the sentence
+    # anchor.  The source still names a rendered sentence boundary, so this is
+    # a typed residual, not a guessed phrase patch.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t42/s1181/c/3">Paragraph 3 of section 1181 of title 42, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="insert">inserting</amendingAction> the following '
+        'after the first sentence: “<quotedText>Any member appointed to fill a vacancy.'
+        '</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.instruction_status != "accepted"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID
+    assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_94_leading_following_sentence_insert_stays_typed_finding():
+    # Canonical witness: PL 116-94 §104(f)(2)(B), whose payload itself contains
+    # additional ``before``/``after`` words that must not change the sentence
+    # boundary classification.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="5")
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s104/f/2/B")
+    )
+    assert instr.instruction_status != "accepted"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID
+    assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
 def test_sentence_position_between_sentences_insert_lowers_to_typed_finding():
     # "inserting between the third and fourth sentences the following: '<X>'" —
     # the anchor is a sentence interval by ordinal name. LawVM cannot faithfully
