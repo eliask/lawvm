@@ -405,7 +405,12 @@ def uk_enacted_blob_replay_base_usability(
 
 def _uk_xml_has_local_name(root: ET._Element, local_name: str) -> bool:
     for el in root.iter():
-        if isinstance(el.tag, str) and ET.QName(el).localname == local_name:
+        # ``ET.QName`` allocates a wrapper for every visited element.  The
+        # source parser already exposes Clark-notation tags as strings, so the
+        # local-name split is equivalent for namespaced and bare UK XML while
+        # keeping this metadata-only predicate allocation-free.
+        tag = el.tag
+        if isinstance(tag, str) and tag.rsplit("}", 1)[-1] == local_name:
             return True
     return False
 
