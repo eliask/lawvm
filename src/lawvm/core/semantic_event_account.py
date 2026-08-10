@@ -86,24 +86,28 @@ class SemanticEventAccount:
         )
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "event_kind",
-            "match_basis",
-            "unit_kind",
-            "unit_label",
-            "facet_kind",
-            "left_text",
-            "right_text",
-            "left_ctsf_text",
-            "right_ctsf_text",
-            "rule_id",
-        ):
-            if type(getattr(self, field_name)) is not str:
+        text_fields = (
+            ("event_kind", self.event_kind),
+            ("match_basis", self.match_basis),
+            ("unit_kind", self.unit_kind),
+            ("unit_label", self.unit_label),
+            ("facet_kind", self.facet_kind),
+            ("left_text", self.left_text),
+            ("right_text", self.right_text),
+            ("left_ctsf_text", self.left_ctsf_text),
+            ("right_ctsf_text", self.right_ctsf_text),
+            ("rule_id", self.rule_id),
+        )
+        for field_name, value in text_fields:
+            if type(value) is not str:
                 raise TypeError(f"{field_name} must be text")
         if type(self.semantic_path) is not SemanticPath:
             raise TypeError("semantic_path must be SemanticPath")
-        for field_name in ("raw_edit_mass", "ctsf_edit_mass"):
-            value = getattr(self, field_name)
+        mass_fields = (
+            ("raw_edit_mass", self.raw_edit_mass),
+            ("ctsf_edit_mass", self.ctsf_edit_mass),
+        )
+        for field_name, value in mass_fields:
             if type(value) is not int or value < 0:
                 raise ValueError(f"{field_name} must be a non-negative integer")
         if type(self.ctsf_equal) is not bool:
