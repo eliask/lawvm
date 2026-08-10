@@ -285,7 +285,9 @@ def test_undeclared_bucket_is_a_partition_leak() -> None:
         },
     )
     msgs = partition_violations(census)
+    assert not census.is_partition()
     assert any("undeclared bucket" in m and "other" in m for m in msgs), msgs
+    assert not any("partition sum" in m for m in msgs)
 
 
 def test_missing_declared_bucket_fires() -> None:
@@ -294,7 +296,12 @@ def test_missing_declared_bucket_fires() -> None:
         bucket_ids=_BUCKETS,
         counts={"owned": 2},  # other three buckets not materialized
     )
-    assert any("missing declared bucket" in m for m in partition_violations(census))
+    msgs = partition_violations(census)
+    assert not census.is_partition()
+    assert any("missing declared bucket" in m for m in msgs)
+    # The denominator still balances; the failure is the missing closed-set
+    # rows, not a fabricated arithmetic mismatch.
+    assert not any("partition sum" in m for m in msgs)
 
 
 def test_closed_set_breach_bucket_fires() -> None:
@@ -305,7 +312,9 @@ def test_closed_set_breach_bucket_fires() -> None:
         unaccounted_bucket_ids=("unregistered",),
     )
     msgs = partition_violations(census)
+    assert not census.is_partition()
     assert any("closed-set BREACH" in m and "unregistered" in m for m in msgs), msgs
+    assert not any("partition sum" in m for m in msgs)
 
 
 def test_census_from_assignments_roundtrips() -> None:
