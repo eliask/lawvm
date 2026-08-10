@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from lawvm.core.coverage import CoverageUnit
 from lawvm.core.coverage_totality import (
+    COVERAGE_CLAIM_UNMATCHED,
     COVERAGE_UNIT_UNCLASSIFIED,
     assert_coverage_totality,
     default_gap_classifier,
@@ -135,7 +136,13 @@ def test_ee_coverage_totality_partition_is_total_under_default_classifier() -> N
     observations, report = assert_coverage_totality(
         source_units, ops, source_units, ledger, classify=default_gap_classifier
     )
-    assert observations == (), "default classifier never leaves a unit unclassified"
+    # The default classifier still owns every *source* gap, but the produced
+    # item-4 claim has no corresponding mentioned source/target unit in this
+    # bridge.  Keep that claim visible as the new claim-reference residual
+    # instead of silently accepting it; no source unit is unclassified.
+    assert not any(obs.kind == COVERAGE_UNIT_UNCLASSIFIED for obs in observations)
+    assert [obs.kind for obs in observations] == [COVERAGE_CLAIM_UNMATCHED]
+    assert observations[0].detail["covered_unit_id"] == "item_4"
     # Total: covered units + classified gaps == input source units.
     covered_unit_ids = {
         uid for c in ledger for uid in c.covered_unit_ids
