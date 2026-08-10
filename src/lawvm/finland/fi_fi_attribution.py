@@ -15,13 +15,15 @@ from __future__ import annotations
 import argparse
 import csv
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from enum import StrEnum
 import hashlib
 import json
+import multiprocessing as mp
 from pathlib import Path
 import re
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence, cast
 
 from rapidfuzz.distance import Indel
 
@@ -286,6 +288,24 @@ class FiFiStatuteRow:
             "error_code": self.error_code,
             "error_detail": self.error_detail,
         }
+
+
+@dataclass(frozen=True, slots=True)
+class _FiFiStatuteWorkRequest:
+    """Pickle-safe request for one isolated FI-FI comparison worker."""
+
+    statute_id: str
+    mode: str
+    oracle_selector_mode: str
+    as_of: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _FiFiStatuteWorkResult:
+    """Total result of one statute comparison, including its residual row."""
+
+    statute_row: FiFiStatuteRow
+    event_rows: tuple[FiFiEventRow, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -661,6 +681,127 @@ def _selected_coordinate(
     )
 
 
+def _build_fi_fi_statute_result(
+    statute_id: str,
+    *,
+    corpus: Any,
+    mode: str,
+    oracle_selector_mode: str,
+    as_of: str | None,
+) -> _FiFiStatuteWorkResult:
+    """Build one statute's typed result without dropping any failure lane."""
+
+    from lawvm.tools.structural_review import (
+        _selector_from_mode,
+        compute_statute_section_comparisons,
+    )
+
+    selector = _selector_from_mode(oracle_selector_mode)
+    try:
+        # The comparator resolves the selected oracle internally.  Its cached
+        # inspection is cheap to reuse here and gives every row the actual
+        # cutoff/version witness instead of an invented default.
+        try:
+            coordinate = _selected_coordinate(
+                statute_id,
+                corpus=corpus,
+                selector=selector,
+                mode=mode,
+                as_of=as_of,
+            )
+        except (OSError, RuntimeError, ValueError, LookupError, TypeError):
+            # Metadata absence is an explicit unknown coordinate; it must not
+            # turn a comparison into an omitted statute.
+            coordinate = _coordinate(
+                mode=mode,
+                selector_mode=selector.mode.value,
+                as_of=as_of,
+            )
+        comparisons, oracle_content_absent = compute_statute_section_comparisons(
+            statute_id,
+            corpus=corpus,
+            mode=mode,
+            oracle_selector_mode=oracle_selector_mode,
+            oracle_selector=selector,
+            as_of=as_of,
+            lang="fin",
+        )
+        if oracle_content_absent:
+            return _FiFiStatuteWorkResult(
+                statute_row=FiFiStatuteRow(
+                    statute_id=statute_id,
+                    status=FiFiStatuteStatus.ORACLE_CONTENT_ABSENT,
+                    section_count=0,
+                    event_count=0,
+                    coordinate=coordinate,
+                ),
+                event_rows=(),
+            )
+        if not comparisons:
+            return _FiFiStatuteWorkResult(
+                statute_row=FiFiStatuteRow(
+                    statute_id=statute_id,
+                    status=FiFiStatuteStatus.NO_COMPARABLE_SECTIONS,
+                    section_count=0,
+                    event_count=0,
+                    coordinate=coordinate,
+                ),
+                event_rows=(),
+            )
+        row, event_rows = attribute_fi_fi_comparisons(
+            statute_id,
+            comparisons,
+            coordinate=coordinate,
+        )
+        return _FiFiStatuteWorkResult(statute_row=row, event_rows=event_rows)
+    except (OSError, RuntimeError, ValueError, LookupError, TypeError) as exc:
+        # This is a typed total-accounting residual, not a silent continue.
+        # Strict mode turns it into a blocking failure after the ledger is
+        # assembled; permissive mode preserves the offending statute and
+        # clause-sized detail for external adjudication.
+        coordinate = _coordinate(
+            mode=mode,
+            selector_mode=oracle_selector_mode,
+            as_of=as_of,
+        )
+        return _FiFiStatuteWorkResult(
+            statute_row=FiFiStatuteRow(
+                statute_id=statute_id,
+                status=FiFiStatuteStatus.ERROR,
+                section_count=0,
+                event_count=0,
+                coordinate=coordinate,
+                error_code="FI_FI_COMPARISON_FAILURE",
+                error_detail=str(exc)[:400],
+            ),
+            event_rows=(),
+        )
+
+
+def _build_fi_fi_statute_worker(
+    request: _FiFiStatuteWorkRequest,
+) -> _FiFiStatuteWorkResult:
+    """Process-pool entrypoint; workers reopen the shared FI corpus read-only."""
+
+    from lawvm.finland.corpus import get_corpus
+
+    return _build_fi_fi_statute_result(
+        request.statute_id,
+        corpus=get_corpus(),
+        mode=request.mode,
+        oracle_selector_mode=request.oracle_selector_mode,
+        as_of=request.as_of,
+    )
+
+
+def _fi_fi_process_pool_kwargs() -> dict[str, Any]:
+    """Use fork when available so warmed read-only corpus indexes stay shared."""
+
+    if "fork" in mp.get_all_start_methods():
+        return {"mp_context": mp.get_context("fork")}
+    return {}
+
+
 def build_fi_fi_ledger(
     statute_ids: Iterable[str],
     *,
@@ -669,103 +810,85 @@ def build_fi_fi_ledger(
     oracle_selector_mode: str = "bench_comparable",
     as_of: str | None = None,
     strict: bool = False,
+    workers: int = 1,
 ) -> FiFiCorpusLedger:
-    """Run the typed FI–FI exporter over an explicit, finite id set."""
+    """Run the typed FI–FI exporter over an explicit, finite id set.
+
+    ``workers`` parallelizes independent statute rows while preserving input
+    order in the resulting dossier. The default corpus uses forked workers;
+    a caller-supplied corpus uses threads so its source object remains the
+    authority instead of being silently replaced by a worker-local corpus.
+    """
     from lawvm.finland.corpus import get_corpus
-    from lawvm.tools.structural_review import (
-        _selector_from_mode,
-        compute_statute_section_comparisons,
-    )
 
     expected = tuple(statute_ids)
     if len(set(expected)) != len(expected):
         raise ValueError("FI-FI exporter input contains duplicate statute ids")
+    if workers < 1:
+        raise ValueError("FI-FI exporter workers must be positive")
+    caller_corpus = corpus
     if corpus is None:
         corpus = get_corpus()
-    selector = _selector_from_mode(oracle_selector_mode)
-    statute_rows: list[FiFiStatuteRow] = []
-    event_rows: list[FiFiEventRow] = []
-    failures: list[FiFiStatuteRow] = []
-    for statute_id in expected:
-        try:
-            # The comparator resolves the selected oracle internally.  Its
-            # cached inspection is cheap to reuse here and gives every row the
-            # actual cutoff/version witness instead of an invented default.
-            try:
-                coordinate = _selected_coordinate(
-                    statute_id,
-                    corpus=corpus,
-                    selector=selector,
-                    mode=mode,
-                    as_of=as_of,
-                )
-            except (OSError, RuntimeError, ValueError, LookupError, TypeError):
-                # Metadata absence is an explicit unknown coordinate; it must
-                # not turn a comparison into an omitted statute.
-                coordinate = _coordinate(
-                    mode=mode,
-                    selector_mode=selector.mode.value,
-                    as_of=as_of,
-                )
-            comparisons, oracle_content_absent = compute_statute_section_comparisons(
+    if not expected:
+        results: list[_FiFiStatuteWorkResult] = []
+    elif workers == 1:
+        results = [
+            _build_fi_fi_statute_result(
                 statute_id,
                 corpus=corpus,
                 mode=mode,
                 oracle_selector_mode=oracle_selector_mode,
-                oracle_selector=selector,
-                as_of=as_of,
-                lang="fin",
-            )
-            if oracle_content_absent:
-                statute_rows.append(
-                    FiFiStatuteRow(
-                        statute_id=statute_id,
-                        status=FiFiStatuteStatus.ORACLE_CONTENT_ABSENT,
-                        section_count=0,
-                        event_count=0,
-                        coordinate=coordinate,
-                    )
-                )
-                continue
-            if not comparisons:
-                statute_rows.append(
-                    FiFiStatuteRow(
-                        statute_id=statute_id,
-                        status=FiFiStatuteStatus.NO_COMPARABLE_SECTIONS,
-                        section_count=0,
-                        event_count=0,
-                        coordinate=coordinate,
-                    )
-                )
-                continue
-            row, rows = attribute_fi_fi_comparisons(
-                statute_id,
-                comparisons,
-                coordinate=coordinate,
-            )
-            statute_rows.append(row)
-            event_rows.extend(rows)
-        except (OSError, RuntimeError, ValueError, LookupError, TypeError) as exc:
-            # This is a typed total-accounting residual, not a silent continue.
-            # Strict mode turns it into a blocking failure after the ledger is
-            # assembled; permissive mode preserves the offending statute and
-            # clause-sized detail for external adjudication.
-            coordinate = _coordinate(
-                mode=mode,
-                selector_mode=oracle_selector_mode,
                 as_of=as_of,
             )
-            failure = FiFiStatuteRow(
+            for statute_id in expected
+        ]
+    else:
+        requests = tuple(
+            _FiFiStatuteWorkRequest(
                 statute_id=statute_id,
-                status=FiFiStatuteStatus.ERROR,
-                section_count=0,
-                event_count=0,
-                coordinate=coordinate,
-                error_code="FI_FI_COMPARISON_FAILURE",
-                error_detail=str(exc)[:400],
+                mode=mode,
+                oracle_selector_mode=oracle_selector_mode,
+                as_of=as_of,
             )
-            statute_rows.append(failure)
-            failures.append(failure)
+            for statute_id in expected
+        )
+        # A supplied test/review corpus cannot safely be reconstructed in a
+        # forked worker. Threads preserve that exact source authority; the
+        # normal corpus uses isolated forked workers for CPU-bound replay.
+        if caller_corpus is not None:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = {
+                    pool.submit(
+                        _build_fi_fi_statute_result,
+                        request.statute_id,
+                        corpus=corpus,
+                        mode=request.mode,
+                        oracle_selector_mode=request.oracle_selector_mode,
+                        as_of=request.as_of,
+                    ): index
+                    for index, request in enumerate(requests)
+                }
+                results = cast(list[_FiFiStatuteWorkResult], [None] * len(requests))
+                for future in as_completed(futures):
+                    results[futures[future]] = future.result()
+        else:
+            with ProcessPoolExecutor(
+                max_workers=workers,
+                **_fi_fi_process_pool_kwargs(),
+            ) as pool:
+                futures = {
+                    pool.submit(_build_fi_fi_statute_worker, request): index
+                    for index, request in enumerate(requests)
+                }
+                results = cast(list[_FiFiStatuteWorkResult], [None] * len(requests))
+                for future in as_completed(futures):
+                    results[futures[future]] = future.result()
+
+    statute_rows = [result.statute_row for result in results]
+    event_rows = [event for result in results for event in result.event_rows]
+    failures = [
+        row for row in statute_rows if row.status is FiFiStatuteStatus.ERROR
+    ]
     ledger = FiFiCorpusLedger(
         statute_rows=tuple(statute_rows),
         event_rows=tuple(event_rows),
@@ -807,6 +930,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--oracle-selector", default="bench_comparable")
     parser.add_argument("--as-of")
     parser.add_argument("--strict", action="store_true")
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="parallel FI statute workers (default: 1; output order remains deterministic)",
+    )
     args = parser.parse_args(argv)
     ids = (
         tuple(_parse_ids_file(args.ids_file))
@@ -819,6 +948,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         oracle_selector_mode=args.oracle_selector,
         as_of=args.as_of,
         strict=args.strict,
+        workers=args.workers,
     )
     write_fi_fi_ledger(ledger, args.out)
     print(json.dumps(ledger.summary(), ensure_ascii=False, sort_keys=True))

@@ -9,6 +9,7 @@ from lawvm.finland.fi_fi_attribution import (
     FiFiStatuteRow,
     FiFiStatuteStatus,
     attribute_fi_fi_comparisons,
+    build_fi_fi_ledger,
     default_fi_fi_statute_ids,
 )
 from lawvm.finland.fi_fi_dossiers import build_first_divergence_dossiers
@@ -149,6 +150,17 @@ def test_default_ids_are_the_fi_fi_bench_and_not_sv() -> None:
     assert len(ids) == 3546
     assert ids[0] == "1925/34"
     assert all("sv" not in sid.casefold() for sid in ids)
+
+
+def test_parallel_fi_fi_export_preserves_deterministic_records() -> None:
+    ids = ("1962/420", "1997/746")
+
+    serial = build_fi_fi_ledger(ids, mode="legal_pit", workers=1)
+    parallel = build_fi_fi_ledger(ids, mode="legal_pit", workers=2)
+
+    assert parallel.records() == serial.records()
+    assert tuple(row.statute_id for row in parallel.statute_rows) == ids
+    parallel.validate()
 
 
 def test_first_divergence_dossier_links_cascade_without_claiming_transition() -> None:
