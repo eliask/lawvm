@@ -10,6 +10,7 @@ disposition/rule_id/offending text comes verbatim from
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from lawvm.core.evidence_contracts import (
@@ -26,6 +27,7 @@ from lawvm.us_federal.dry_run import (
     USDryRunReport,
     build_us_dry_run,
 )
+from lawvm.us_federal.amendatory import USAmendatoryFinding
 from lawvm.us_federal.evidence_pack import (
     USEvidencePackReport,
     build_evidence_pack_report,
@@ -194,6 +196,31 @@ def test_typed_refusal_is_a_finding_row_not_counted_as_agreement() -> None:
     assert "agreement" not in summary["disposition_counts"]
     refusals = pack.filtered_evidence_rows(row_kind="finding")
     assert any(r.to_dict().get("family") == "refusal" for r in refusals)
+
+
+def test_ordinary_lowering_finding_is_a_typed_evidence_row() -> None:
+    """Lowering residuals remain queryable even without a section materialization row."""
+    finding = USAmendatoryFinding(
+        rule_id="us_amendatory_unlowered",
+        message="synthetic unsupported source form",
+        statute_id="PL 99-905",
+        instruction_id="i1",
+        target_phrase="Section 10 of title 99, United States Code",
+        raw_text="Section 10 is amended by an unsupported source form.",
+    )
+    report = replace(_build_report(), lowering_findings=(finding,))
+    pack = build_single_window_evidence_pack(report)
+
+    rows = [row.to_dict() for row in pack.filtered_evidence_rows(rule_id=finding.rule_id)]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["family"] == "lowering"
+    assert row["source_artifact_id"] == "PL 99-905"
+    assert row["source_unit_id"] == "i1"
+    assert row["evidence"]["target_phrase"] == finding.target_phrase
+    assert row["evidence"]["raw_text"] == finding.raw_text
+    assert validate_corpus_finding_evidence_row(row) == ()
+    assert pack.summary()["total_evidence_rows"] == 3
 
 
 def test_multi_window_pack_aggregates_rows() -> None:

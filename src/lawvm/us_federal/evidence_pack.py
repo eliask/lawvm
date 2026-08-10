@@ -29,10 +29,10 @@ Honesty contract (mirrors the dry-run kernel and AGENTS.md §0/§9):
 The exported rows are :class:`lawvm.core.evidence_contracts.CorpusOperationEvidenceRow`
 (per-section agreements and materialized residuals) and
 :class:`lawvm.core.evidence_contracts.CorpusFindingEvidenceRow` (the boundary
-``missing_source`` gap, the ``sunset_reversion`` temporal reclassification, and the
-typed refusals — rows that have no single materialized op text). Every finding's
-``rule_id`` is an existing cataloged ``us_…`` witness rule; this module introduces
-no new rule ids.
+``missing_source`` gap, the ``sunset_reversion`` temporal reclassification, ordinary
+lowering findings, and typed refusals — rows that have no single materialized op
+text). Every finding's ``rule_id`` is an existing cataloged ``us_…`` witness rule;
+this module introduces no new rule ids.
 """
 
 from __future__ import annotations
@@ -59,6 +59,7 @@ from lawvm.us_federal.dry_run import (
     USDryRunRefusal,
     USDryRunSectionRow,
 )
+from lawvm.us_federal.amendatory import USAmendatoryFinding
 from lawvm.us_federal.sunset import (
     DISPOSITION_SUNSET_REVERSION,
     US_SUNSET_REVERSION_RULE_ID,
@@ -230,6 +231,42 @@ def _refusal_finding(report: USDryRunReport, refusal: USDryRunRefusal) -> Corpus
     )
 
 
+def _lowering_finding(
+    report: USDryRunReport, finding: USAmendatoryFinding
+) -> CorpusFindingEvidenceRow:
+    """Project one ordinary amendatory lowering residual into a finding row.
+
+    These findings have no section-level materialization row, but their typed source
+    witness is still the evidence-pack's subject.  Prefer the source instruction id
+    as the stable unit discriminator; the target phrase is the fallback for findings
+    emitted before an instruction was assigned.
+    """
+    window = _window_dict(report)
+    source_unit_id = finding.instruction_id or finding.target_phrase or finding.statute_id
+    finding_key = finding.instruction_id or finding.target_phrase or finding.rule_id
+    return CorpusFindingEvidenceRow(
+        finding_id=f"us-dry-run:{window['key']}:lowering:{finding_key}:{finding.rule_id}",
+        frontend_id=_FRONTEND_ID,
+        family="lowering",
+        rule_id=finding.rule_id,
+        phase=_OWNER_PHASE,
+        message=finding.message,
+        source_artifact_id=finding.statute_id,
+        source_unit_id=source_unit_id,
+        blocking=False,
+        strict_disposition=_STRICT_WARN,
+        quirks_disposition=_QUIRKS_RECORD,
+        evidence={
+            "window": window,
+            "statute_id": finding.statute_id,
+            "instruction_id": finding.instruction_id,
+            "target_phrase": finding.target_phrase,
+            "target_href": finding.target_href,
+            "raw_text": finding.raw_text,
+        },
+    )
+
+
 @dataclass(frozen=True)
 class USEvidencePackReport:
     """Evidence-pack projection of one or more dry-run windows.
@@ -260,6 +297,8 @@ class USEvidencePackReport:
                 rows.append(_missing_source_finding(report, section_key))
             for refusal in report.refusals:
                 rows.append(_refusal_finding(report, refusal))
+            for finding in report.lowering_findings:
+                rows.append(_lowering_finding(report, finding))
         return tuple(rows)
 
     def filtered_evidence_rows(
