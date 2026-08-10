@@ -1414,28 +1414,31 @@ def test_save_bench_semantic_events_sidecar_preserves_duplicate_identity(tmp_pat
 
 
 def test_save_bench_semantic_events_sidecar_marks_distinct_identity_collision(tmp_path) -> None:
-    common = dict(
-        work_id="2000/1",
-        language="fi",
-        state_coordinate="bench",
-        section_key="section:1",
-        event_id="c" * 64,
-        left_root_digest="a" * 64,
-        right_root_digest="b" * 64,
-        kind="wording_text_changed",
-        semantic_path=("section:1",),
-        match_basis="exact_label",
-        unit_kind="section",
-        unit_label="1",
-        facet_kind="wording",
-        left_text="left",
-        left_badge="1 §",
-        right_badge="1 §",
-        oracle_diagnosis="",
-        comparison_disposition="penalized",
-    )
-    first = BenchSemanticDiffEventRow(right_text="right-a", **common)
-    second = BenchSemanticDiffEventRow(right_text="right-b", **common)
+    def _row(right_text: str) -> BenchSemanticDiffEventRow:
+        return BenchSemanticDiffEventRow(
+            work_id="2000/1",
+            language="fi",
+            state_coordinate="bench",
+            section_key="section:1",
+            event_id="c" * 64,
+            left_root_digest="a" * 64,
+            right_root_digest="b" * 64,
+            kind="wording_text_changed",
+            semantic_path=("section:1",),
+            match_basis="exact_label",
+            unit_kind="section",
+            unit_label="1",
+            facet_kind="wording",
+            left_text="left",
+            right_text=right_text,
+            left_badge="1 §",
+            right_badge="1 §",
+            oracle_diagnosis="",
+            comparison_disposition="penalized",
+        )
+
+    first = _row("right-a")
+    second = _row("right-b")
 
     path = bench._save_bench_semantic_events_sidecar(
         run_path=tmp_path / "collision.csv",
