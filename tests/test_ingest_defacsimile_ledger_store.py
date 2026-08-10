@@ -18,6 +18,8 @@ from lawvm.ingest.defacsimile import (
     DeFacsimileClaim,
     DeFacsimileLedger,
     DeFacsimileOp,
+    DE_FACSIMILE_JSON_MAPPING_RULE_ID,
+    DE_FACSIMILE_JSON_SCALAR_RULE_ID,
 )
 from lawvm.ingest.parsed_store import (
     ParsedIrStore,
@@ -71,6 +73,21 @@ def test_ledger_deserializer_rejects_scalar_producer_sequence() -> None:
         TypeError,
         match=r"ingest\.defacsimile_json\.sequence_shape",
     ):
+        deserialize_defacsimile_ledger(json.dumps(payload).encode("utf-8"))
+
+
+@pytest.mark.parametrize("raw", ["[]", '"not-an-object"'])
+def test_ledger_deserializer_rejects_non_object_root(raw: str) -> None:
+    """A scalar JSON root must not silently become an empty ledger."""
+    with pytest.raises(TypeError, match=DE_FACSIMILE_JSON_MAPPING_RULE_ID):
+        deserialize_defacsimile_ledger(raw.encode("utf-8"))
+
+
+def test_ledger_deserializer_rejects_scalar_claim_method() -> None:
+    payload = json.loads(serialize_defacsimile_ledger(_ledger()).decode("utf-8"))
+    payload["claims"][0]["method"] = None
+
+    with pytest.raises(TypeError, match=DE_FACSIMILE_JSON_SCALAR_RULE_ID):
         deserialize_defacsimile_ledger(json.dumps(payload).encode("utf-8"))
 
 

@@ -59,6 +59,11 @@ PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID = (
 PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID = (
     "provenance_graph.attestation_required_field"
 )
+PROVENANCE_ASSERTION_VALID_AT_SHAPE_RULE_ID = "provenance_graph.assertion_valid_at_shape"
+PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID = (
+    "provenance_graph.attestation_signature_shape"
+)
+PROVENANCE_EDGE_PAYLOAD_SHAPE_RULE_ID = "provenance_graph.edge_payload_shape"
 
 
 # ---------------------------------------------------------------------------
@@ -207,9 +212,16 @@ def _required_attestation_list(
 
 def _deserialize_assertion(d: dict[str, Any]) -> ProvenanceAssertion:
     valid_at_d = _required_assertion_mapping(d, "valid_at")
+    raw_end = valid_at_d.get("end")
+    if raw_end is not None and not isinstance(raw_end, str):
+        raise TypeError(
+            "ProvenanceAssertion.valid_at.end must be an ISO date string or null; "
+            f"got {type(raw_end).__name__}; "
+            f"rule_id={PROVENANCE_ASSERTION_VALID_AT_SHAPE_RULE_ID}"
+        )
     valid_at = Interval(
         start=date.fromisoformat(valid_at_d["start"]),
-        end=date.fromisoformat(valid_at_d["end"]) if valid_at_d.get("end") else None,
+        end=date.fromisoformat(raw_end) if raw_end is not None else None,
     )
     source_refs = tuple(
         SourceRef(
@@ -331,12 +343,41 @@ def _deserialize_attestation(d: dict[str, Any]) -> ProvenanceAttestation:
     )
 
     sig: Signature | None = None
-    if d.get("signature"):
+    if "signature" in d and d["signature"] is not None:
         sig_d = d["signature"]
+        if not isinstance(sig_d, dict):
+            raise TypeError(
+                "ProvenanceAttestation.signature must be a JSON object or null; "
+                f"got {type(sig_d).__name__}; "
+                f"rule_id={PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID}"
+            )
+        try:
+            algorithm = sig_d["algorithm"]
+            public_key = sig_d["public_key"]
+            signature_hex = sig_d["signature_bytes"]
+        except KeyError as exc:
+            raise ValueError(
+                "ProvenanceAttestation.signature is missing required field "
+                f"{exc.args[0]!r}; "
+                f"rule_id={PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID}"
+            ) from exc
+        if not isinstance(signature_hex, str):
+            raise TypeError(
+                "ProvenanceAttestation.signature.signature_bytes must be a hex string; "
+                f"got {type(signature_hex).__name__}; "
+                f"rule_id={PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID}"
+            )
+        try:
+            signature_bytes = bytes.fromhex(signature_hex)
+        except ValueError as exc:
+            raise ValueError(
+                "ProvenanceAttestation.signature.signature_bytes must be valid hex; "
+                f"rule_id={PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID}"
+            ) from exc
         sig = Signature(
-            algorithm=sig_d["algorithm"],
-            public_key=sig_d["public_key"],
-            signature_bytes=bytes.fromhex(sig_d["signature_bytes"]),
+            algorithm=algorithm,
+            public_key=public_key,
+            signature_bytes=signature_bytes,
         )
 
     subject_d = d["subject"]
@@ -396,12 +437,19 @@ def _serialize_edge(e: GraphEdge) -> dict[str, Any]:
 
 
 def _deserialize_edge(d: dict[str, Any]) -> GraphEdge:
+    payload = d.get("payload", {})
+    if not isinstance(payload, dict):
+        raise TypeError(
+            "GraphEdge.payload must be a JSON object; "
+            f"got {type(payload).__name__}; "
+            f"rule_id={PROVENANCE_EDGE_PAYLOAD_SHAPE_RULE_ID}"
+        )
     return GraphEdge(
         edge_id=d["edge_id"],
         edge_type=d["edge_type"],
         src_node_id=d["src_node_id"],
         dst_node_id=d["dst_node_id"],
-        payload=d.get("payload", {}),
+        payload=payload,
     )
 
 

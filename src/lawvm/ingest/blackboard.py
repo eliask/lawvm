@@ -74,10 +74,12 @@ from lawvm.ingest.defacsimile import (
     DeFacsimileOp,
     DeFacsimiledDocument,
     DE_FACSIMILE_JSON_SEQUENCE_RULE_ID,
+    _json_int_field,
     _deterministic_fallback_ledger,
     _json_int_sequence,
     _json_mapping,
     _json_sequence,
+    _json_string_field,
     _json_string_sequence,
     apply_ledger,
     verify_ledger,
@@ -1405,22 +1407,22 @@ def deserialize_workspace(data: bytes) -> Workspace:
             absorbed=tuple(
                 _ref(a) for a in _json_sequence(d, "absorbed")
             ),
-            method=str(d.get("method", "model_adjudicated")),
-            rationale=str(d.get("rationale", "")),
+            method=_json_string_field(d, "method", default="model_adjudicated"),
+            rationale=_json_string_field(d, "rationale", default=""),
         )
 
     def _escalation(d: Any) -> "Escalation":
         return Escalation(
-            origin_producer=str(d["origin_producer"]),
+            origin_producer=_json_string_field(d, "origin_producer"),
             origin_level=OwnerLevel(d["origin_level"]),
             region=tuple(_ref(r) for r in _json_sequence(d, "region", required=True)),
-            violated_expectation=str(d["violated_expectation"]),
+            violated_expectation=_json_string_field(d, "violated_expectation"),
             restarts=tuple(
                 Restart(r) for r in _json_sequence(d, "restarts", required=True)
             ),
             suggested_owner=OwnerLevel(d["suggested_owner"]),
-            resume_state=str(d.get("resume_state", "")),
-            rationale=str(d.get("rationale", "")),
+            resume_state=_json_string_field(d, "resume_state", default=""),
+            rationale=_json_string_field(d, "rationale", default=""),
         )
 
     marks: List[Mark] = []
@@ -1432,12 +1434,12 @@ def deserialize_workspace(data: bytes) -> Workspace:
                 region=tuple(
                     _ref(r) for r in _json_sequence(md, "region", required=True)
                 ),
-                producer_id=str(md["producer_id"]),
-                round=int(md["round"]),
+                producer_id=_json_string_field(md, "producer_id"),
+                round=_json_int_field(md, "round"),
                 evidence_refs=tuple(
                     _ref(e) for e in _json_sequence(md, "evidence_refs")
                 ),
-                rationale=str(md.get("rationale", "")),
+                rationale=_json_string_field(md, "rationale", default=""),
                 claim=_claim(md["claim"]) if md.get("claim") is not None else None,
                 escalation=_escalation(md["escalation"]) if md.get("escalation") is not None else None,
             )
