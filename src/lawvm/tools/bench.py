@@ -1744,6 +1744,10 @@ def _semantic_section_score(
     from lawvm.core.ir_helpers import irnode_to_text
     from lawvm.core.ctsf import ctsf_telemetry
     from lawvm.semantic.contracts import build_semantic_diff_support
+    from lawvm.semantic.event_identity import (
+        SemanticDiffEventIdentityContext,
+        semantic_structure_digest,
+    )
     from lawvm.semantic.structure import (
         semantic_structure_from_ir,
         semantic_structure_from_oracle,
@@ -1909,7 +1913,21 @@ def _semantic_section_score(
             if replay_sem is not None and oracle_sem is not None
             else None
         )
-        support = build_semantic_diff_support(replay_sem, oracle_sem)
+        materialization_spec = getattr(
+            getattr(master, "products", None), "materialization_spec", None
+        )
+        state_coordinate = str(getattr(materialization_spec, "as_of", "") or "bench")
+        event_identity_context = SemanticDiffEventIdentityContext(
+            work_id=sid,
+            state_coordinate=state_coordinate,
+            left_root_digest=semantic_structure_digest(replay_sem),
+            right_root_digest=semantic_structure_digest(oracle_sem),
+        )
+        support = build_semantic_diff_support(
+            replay_sem,
+            oracle_sem,
+            event_identity_context=event_identity_context,
+        )
         sd = support.get("semantic_diff")
         if not isinstance(sd, dict):
             continue
