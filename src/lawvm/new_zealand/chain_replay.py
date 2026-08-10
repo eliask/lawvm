@@ -2264,6 +2264,8 @@ def _op_local_divergence(
     *,
     materialized_index: _NodeTextIndex | None = None,
     oracle_index_cache: dict[str, _NodeTextIndex] | None = None,
+    cleaned_text_cache: dict[_CleanedNodeSimilarityKey, str] | None = None,
+    ratio_cache: dict[tuple[str, str], float] | None = None,
 ) -> "NZChainDivergence | None":
     """Op-local honesty check for a content-producing op (or ``None`` if it agrees).
 
@@ -2297,13 +2299,27 @@ def _op_local_divergence(
     oracle_node = _resolve_oracle_node_for_target(
         oracle_doc, applied_op.target_path, oracle_index=oracle_index
     )
-    local_similarity = (
-        section_similarity(
-            _node_similarity_text(materialized_node), _node_similarity_text(oracle_node)
+    if oracle_node is None:
+        local_similarity = 0.0
+    else:
+        # This is the same pure evidence-only score used by the similarity
+        # curve.  Reuse its per-chain cleaned-text and ratio caches so an
+        # op-local honesty check cannot pay for a Levenshtein computation the
+        # curve (or another op) already performed.  The threshold and score
+        # remain unchanged; only duplicate work is removed.
+        materialized_text = _cached_cleaned_node_similarity_text(
+            materialized_node,
+            cleaned_text_cache,
         )
-        if oracle_node is not None
-        else 0.0
-    )
+        oracle_text = _cached_cleaned_node_similarity_text(
+            oracle_node,
+            cleaned_text_cache,
+        )
+        local_similarity = _cached_section_similarity_cleaned(
+            materialized_text,
+            oracle_text,
+            ratio_cache,
+        )
     if local_similarity >= _OP_LOCAL_DIVERGENCE_THRESHOLD:
         return None
     return NZChainDivergence(
@@ -2650,6 +2666,8 @@ def build_chain_replay(
                     parsed_cache,
                     materialized_index=tree.node_index(),
                     oracle_index_cache=oracle_index_cache,
+                    cleaned_text_cache=cleaned_similarity_text_cache,
+                    ratio_cache=similarity_ratio_cache,
                 )
                 if divergence is not None:
                     divergences.append(divergence)
