@@ -743,6 +743,36 @@ def test_current_text_verification_matrix_rejects_unknown_gate_status() -> None:
         )
 
 
+def test_current_text_verification_matrix_rejects_untyped_status_and_detail() -> None:
+    with pytest.raises(TypeError, match="same_territorial_extent must be a string"):
+        CurrentTextVerificationMatrix(
+            current_body_text_contains_target_phrase="yes",
+            current_status_page_check="yes",
+            source_explicitly_omits_or_repeals_same_text="yes",
+            commencement_in_force="yes",
+            same_territorial_extent=cast(Any, False),
+            no_later_reinsertion_revival_or_replacement_found="yes",
+            target_phrase_in_operative_text_not_commentary="yes",
+        )
+
+    with pytest.raises(TypeError, match="CurrentTextVerificationMatrix.detail must be a mapping"):
+        current_text_verification_matrix_from_mapping(
+            {
+                "current_body_text_contains_target_phrase": "yes",
+                "current_status_page_check": "yes",
+                "source_explicitly_omits_or_repeals_same_text": "yes",
+                "commencement_in_force": "yes",
+                "same_territorial_extent": "yes",
+                "no_later_reinsertion_revival_or_replacement_found": "yes",
+                "target_phrase_in_operative_text_not_commentary": "yes",
+                "detail": [],
+            }
+        )
+
+    with pytest.raises(TypeError, match="VerifyIssue.code must be a string"):
+        VerifyIssue(code=cast(Any, 7), message="bad")
+
+
 def test_kernel_authorization_projection_does_not_promote_policy_success_by_default() -> None:
     result = AuthorizationResult(
         subject=ArtifactRef(
