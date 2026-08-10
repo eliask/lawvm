@@ -13,7 +13,14 @@ from typing import Any, Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.provenance_graph import SourceRef
-from lawvm.core.projection_rows import require_mapping_string
+from lawvm.core.projection_rows import (
+    require_mapping_string,
+    require_string_key_mapping,
+)
+
+
+SOURCE_LOCATOR_DETAIL_RULE_ID = "source_locator.typed_detail_mapping"
+SOURCE_LOCATOR_LEGACY_MAPPING_RULE_ID = "source_locator.legacy_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,9 +67,13 @@ class SourceLocator:
         _optional_string("statute_id", self.statute_id)
         _optional_string("proposal_id", self.proposal_id)
         _optional_string("version_id", self.version_id)
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("SourceLocator.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="SourceLocator",
+            field_name="detail",
+            rule_id=SOURCE_LOCATOR_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -100,26 +111,32 @@ def source_locator_from_legacy_manual_locator(
 ) -> SourceLocator:
     """Project a legacy manual-claims source locator into the shared shape."""
 
+    legacy_mapping = require_string_key_mapping(
+        legacy,
+        owner="SourceLocator",
+        field_name="legacy",
+        rule_id=SOURCE_LOCATOR_LEGACY_MAPPING_RULE_ID,
+    )
     statute_id = require_mapping_string(
-        legacy.get("statute_id"),
+        legacy_mapping.get("statute_id"),
         owner="SourceLocator",
         field_name="statute_id",
         required=False,
     )
     proposal_id = require_mapping_string(
-        legacy.get("he_id"),
+        legacy_mapping.get("he_id"),
         owner="SourceLocator",
         field_name="proposal_id",
         required=False,
     )
     artifact_kind = require_mapping_string(
-        legacy.get("artifact_kind"),
+        legacy_mapping.get("artifact_kind"),
         owner="SourceLocator",
         field_name="artifact_kind",
         required=False,
     )
     version_id = require_mapping_string(
-        legacy.get("version_id"),
+        legacy_mapping.get("version_id"),
         owner="SourceLocator",
         field_name="version_id",
         required=False,
@@ -144,7 +161,7 @@ def source_locator_from_legacy_manual_locator(
         statute_id=statute_id,
         proposal_id=proposal_id,
         version_id=version_id,
-        detail={"legacy_manual_claim_locator": dict(legacy)},
+        detail={"legacy_manual_claim_locator": dict(legacy_mapping)},
     )
 
 

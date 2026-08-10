@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -55,6 +56,31 @@ def test_source_locator_rejects_untyped_optional_identity_fields() -> None:
             artifact_kind="finlex_akn",
             source_id="finlex:2024/1",
             artifact_digest=cast(Any, 1),
+        )
+
+
+def test_source_locator_rejects_nonstring_detail_keys() -> None:
+    locator = _locator()
+
+    with pytest.raises(
+        TypeError,
+        match=r"source_locator\.typed_detail_mapping",
+    ):
+        replace(locator, detail=cast(Any, {1: "malformed witness"}))
+
+    with pytest.raises(
+        TypeError,
+        match=r"source_locator\.typed_detail_mapping",
+    ):
+        replace(locator, detail=cast(Any, None))
+
+    with pytest.raises(
+        TypeError,
+        match=r"source_locator\.legacy_mapping",
+    ):
+        source_locator_from_legacy_manual_locator(
+            cast(Any, {"artifact_kind": "finlex_akn", 1: "malformed witness"}),
+            jurisdiction="fi",
         )
 
 
