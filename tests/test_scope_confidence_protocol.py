@@ -32,7 +32,10 @@ from lawvm.core.scope_confidence import (
     coerce_scope_confidence,
 )
 from lawvm.finland import ops as _fi_ops
-from lawvm.finland.ops import ScopeConfidence as FiScopeConfidence
+from lawvm.finland.ops import (
+    ScopeConfidence as FiScopeConfidence,
+    lo_with_scope_confidence,
+)
 from lawvm.norway import grafter as _no_grafter
 from lawvm.norway.scope_confidence import NOScopeConfidence
 
@@ -301,6 +304,46 @@ def test_legal_operation_accepts_norway_typed_instance() -> None:
     witness = NOScopeConfidence(rung_id="inferred_from_payload")
     op = _make_legal_operation(scope_confidence=witness)
     assert op.scope_confidence is witness
+
+
+def test_fi_scope_confidence_helper_reuses_unchanged_immutable_operation() -> None:
+    """A no-op witness normalization must not rebuild the frozen operation."""
+    witness = FiScopeConfidence(
+        tag="chapter_scope_from_explicit_chunk",
+        source=_fi_ops.ScopeResolutionSource.EXPLICIT_CHUNK,
+        confidence=_fi_ops.ScopeResolutionConfidence.EXPLICIT,
+        resolved_chapter="2",
+    )
+    op = _make_legal_operation(
+        target=LegalAddress((("chapter", "2"), ("section", "1"))),
+        scope_confidence=witness,
+    )
+
+    result = lo_with_scope_confidence(op, witness)
+
+    assert result is op
+    assert result.scope_confidence is witness
+
+
+def test_fi_scope_confidence_helper_rebuilds_when_target_chapter_normalizes() -> None:
+    """A changed chapter witness still takes the existing replacement path."""
+    stale = FiScopeConfidence(
+        tag="chapter_scope_from_explicit_chunk",
+        source=_fi_ops.ScopeResolutionSource.EXPLICIT_CHUNK,
+        confidence=_fi_ops.ScopeResolutionConfidence.EXPLICIT,
+        resolved_chapter="9",
+    )
+    op = _make_legal_operation(
+        target=LegalAddress((("chapter", "2"), ("section", "1"))),
+        scope_confidence=stale,
+    )
+
+    result = lo_with_scope_confidence(op, stale)
+
+    assert result is not op
+    assert result.scope_confidence is not stale
+    assert isinstance(result.scope_confidence, FiScopeConfidence)
+    assert result.scope_confidence.resolved_chapter == "2"
 
 
 def test_norway_grafter_no_longer_passes_bare_string_scope_confidence() -> None:
