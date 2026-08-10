@@ -419,8 +419,9 @@ _US_RULE_SPECS: Dict[str, str] = {
     "us_amend_redesignate_mixed_list": (
         "A 'redesignating <range>, <label>, and <label> as <range>, <label>, and "
         "<label>, respectively' instruction expands only bounded numeric or "
-        "single-letter ranges, requires equal unique cardinality, and emits one "
-        "source-order RENUMBER per explicit pair."
+        "single-letter ranges (including repeated same-kind range groups), requires "
+        "equal unique cardinality, and emits one source-order RENUMBER per explicit "
+        "pair."
     ),
     "us_amend_redesignate_explicit_parent_context": (
         "A redesignation whose operands explicitly name one singular parent "

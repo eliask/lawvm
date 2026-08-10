@@ -6489,6 +6489,64 @@ def test_redesignate_mixed_range_and_list_refuses_mismatched_cardinality():
     assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
 
 
+def test_redesignate_repeated_kind_range_groups_lower_in_source_order():
+    # PL 116-261 §3(b)(1): two explicitly repeated paragraph ranges are paired
+    # to two destination ranges. The bounded comma before ``as`` is punctuation,
+    # while each ``paragraphs`` marker proves the same structural kind.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t25/s4302">Section 4302 of title 25, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'paragraphs <amendingAction type="redesignate">(1) through (6)</amendingAction> '
+        'and paragraphs <amendingAction type="redesignate">(7) through (9)</amendingAction>, '
+        'as paragraphs <amendingAction type="redesignate">(2) through (7)</amendingAction> '
+        'and paragraphs <amendingAction type="redesignate">(9) through (11)</amendingAction>, '
+        'respectively; and</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="25").instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_REDESIGNATE_MIXED_LIST
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 9
+    assert [str(op.target.leaf_label()) for op in ops if op is not None] == [
+        str(n) for n in range(1, 10)
+    ]
+    assert [
+        str(op.destination.leaf_label())
+        for op in ops
+        if op is not None and op.destination is not None
+    ] == [str(n) for n in (2, 3, 4, 5, 6, 7, 9, 10, 11)]
+    assert all(
+        op is not None
+        and op.target.path[-1][0] == "paragraph"
+        and op.destination is not None
+        and op.destination.path[-1][0] == "paragraph"
+        and op.witness_rule_id == RULE_REDESIGNATE_MIXED_LIST
+        for op in ops
+    )
+
+
+def test_redesignate_repeated_kind_range_groups_refuse_kind_mismatch():
+    # NEGATIVE: a second operand with a different noun is not a repeated-kind
+    # range group. Do not erase that boundary by accepting only its labels.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t25/s4302">Section 4302 of title 25, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'paragraphs (1) through (2) and subsections (a) through (b) as paragraphs '
+        '(2) through (3) and paragraphs (4) through (5), respectively;'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="25").instructions[0]
+    assert instr.instruction_status == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
 @pytest.mark.skipif(
     not _canonical_archive_available(),
     reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
@@ -6548,6 +6606,53 @@ def test_real_pl116_94_mixed_redesignation_lists_lower():
         "11",
         "12",
         "14",
+    ]
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_261_s3_repeated_kind_range_groups_lower():
+    # Canonical witness: PL 116-261 §3(b)(1) / 25 U.S.C. §4302 says
+    # ``redesignating paragraphs (1) through (6) and paragraphs (7) through (9),
+    # as paragraphs (2) through (7) and paragraphs (9) through (11),
+    # respectively``. The repeated same-kind markers and bounded ranges provide
+    # nine source-order pairs; the comma before ``as`` is non-semantic.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 261)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-261",
+        enacted="2020-12-27",
+        proof_title="25",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s3/b/1")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_REDESIGNATE_MIXED_LIST
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 9
+    assert [str(op.target) for op in ops if op is not None] == [
+        f"title:25/section:4302/paragraph:{n}" for n in range(1, 10)
+    ]
+    assert [
+        str(op.destination)
+        for op in ops
+        if op is not None and op.destination is not None
+    ] == [
+        f"title:25/section:4302/paragraph:{n}"
+        for n in (2, 3, 4, 5, 6, 7, 9, 10, 11)
     ]
 
 

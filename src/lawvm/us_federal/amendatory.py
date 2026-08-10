@@ -8347,14 +8347,16 @@ def _redesignate_mixed_list(
     if destination is None:
         return None
     from_result = _expand_mixed_structural_operand_labels(
-        remainder[: destination.start()].strip()
+        remainder[: destination.start()].strip().rstrip(" ,"),
+        repeated_kind=head.group("from_kind"),
     )
     destination_tail = remainder[destination.end() :]
     respectively_at = destination_tail.casefold().rfind("respectively")
     if respectively_at < 0:
         return None
     to_result = _expand_mixed_structural_operand_labels(
-        destination_tail[:respectively_at].rstrip(" ,")
+        destination_tail[:respectively_at].rstrip(" ,"),
+        repeated_kind=destination.group("to_kind"),
     )
     tail = " ".join(destination_tail[respectively_at:].split()).casefold()
     while True:

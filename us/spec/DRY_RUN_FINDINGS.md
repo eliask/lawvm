@@ -912,6 +912,20 @@ source-leaf forms such as PL 110-289 §1651 `(E) by redesignating such
 subsection as subsection (b)` remain lowerable. Synthetic and archive-backed
 negative witnesses pin both the residual and the absence of a destination.
 
+## F45 — repeated same-kind redesignation ranges lower as one typed group — RESOLVED (coverage)
+
+PL 116-261 §3(b)(1) says `redesignating paragraphs (1) through (6) and
+paragraphs (7) through (9), as paragraphs (2) through (7) and paragraphs (9)
+through (11), respectively`. The existing mixed-list scanner now accepts
+repeated same-kind markers on both sides, strips only the bounded comma before
+`as`, expands each numeric range, checks unique/equal cardinality, and emits
+nine source-order `RENUMBER` operations under
+`us_amend_redesignate_mixed_list`. A repeated-kind mismatch, malformed range,
+or cardinality mismatch remains the strict-rejectable
+`us_amendatory_unrecognized_redesignate_shape` residual. Synthetic positive and
+negative witnesses plus the canonical PL 116-261 clause pin the nine target and
+destination paths.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
