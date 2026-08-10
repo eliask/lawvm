@@ -1379,7 +1379,7 @@ def test_save_bench_semantic_events_sidecar_preserves_typed_event_identity(
     assert "__ord_1" not in path.read_text(encoding="utf-8")
 
 
-def test_save_bench_semantic_events_sidecar_rejects_duplicate_identity(tmp_path) -> None:
+def test_save_bench_semantic_events_sidecar_preserves_duplicate_identity(tmp_path) -> None:
     row = BenchSemanticDiffEventRow(
         work_id="2000/1",
         language="fi",
@@ -1402,11 +1402,52 @@ def test_save_bench_semantic_events_sidecar_rejects_duplicate_identity(tmp_path)
         comparison_disposition="penalized",
     )
 
-    with pytest.raises(ValueError, match="duplicate semantic comparison event id"):
-        bench._save_bench_semantic_events_sidecar(
-            run_path=tmp_path / "duplicate.csv",
-            event_rows={"2000/1": (row, row)},
-        )
+    path = bench._save_bench_semantic_events_sidecar(
+        run_path=tmp_path / "duplicate.csv",
+        event_rows={"2000/1": (row, row)},
+    )
+
+    assert path is not None
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["event_id"] == "d" * 64
+    assert payload["event_multiplicity"] == 2
+
+
+def test_save_bench_semantic_events_sidecar_marks_distinct_identity_collision(tmp_path) -> None:
+    common = dict(
+        work_id="2000/1",
+        language="fi",
+        state_coordinate="bench",
+        section_key="section:1",
+        event_id="c" * 64,
+        left_root_digest="a" * 64,
+        right_root_digest="b" * 64,
+        kind="wording_text_changed",
+        semantic_path=("section:1",),
+        match_basis="exact_label",
+        unit_kind="section",
+        unit_label="1",
+        facet_kind="wording",
+        left_text="left",
+        left_badge="1 §",
+        right_badge="1 §",
+        oracle_diagnosis="",
+        comparison_disposition="penalized",
+    )
+    first = BenchSemanticDiffEventRow(right_text="right-a", **common)
+    second = BenchSemanticDiffEventRow(right_text="right-b", **common)
+
+    path = bench._save_bench_semantic_events_sidecar(
+        run_path=tmp_path / "collision.csv",
+        event_rows={"2000/1": (first, second)},
+    )
+
+    assert path is not None
+    payloads = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert len(payloads) == 2
+    assert {row["producer_event_id"] for row in payloads} == {"c" * 64}
+    assert all(row["identity_collision"] for row in payloads)
+    assert len({row["event_id"] for row in payloads}) == 2
 
 
 def test_oracle_check_diagnostics_are_oracle_tier() -> None:

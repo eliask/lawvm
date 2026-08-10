@@ -7,7 +7,8 @@ rows never authorize replay or alter a benchmark score.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, Iterable
@@ -54,6 +55,9 @@ class BenchSemanticDiffEventRow:
     terminal_evidence: tuple[tuple[str, str], ...] = ()
     raw_edit_mass: int | None = None
     cnf_edit_mass: int | None = None
+    producer_event_id: str = ""
+    event_multiplicity: int = 1
+    identity_collision: bool = False
 
     def __post_init__(self) -> None:
         for name in (
@@ -76,6 +80,12 @@ class BenchSemanticDiffEventRow:
             raise ValueError("raw_edit_mass must be non-negative or None")
         if self.cnf_edit_mass is not None and self.cnf_edit_mass < 0:
             raise ValueError("cnf_edit_mass must be non-negative or None")
+        if self.event_multiplicity < 1:
+            raise ValueError("event_multiplicity must be positive")
+        if self.producer_event_id and not self.producer_event_id.strip():
+            raise ValueError("producer_event_id must be non-empty when supplied")
+        if self.identity_collision and not self.producer_event_id:
+            raise ValueError("identity_collision requires producer_event_id")
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -114,6 +124,12 @@ class BenchSemanticDiffEventRow:
             payload["raw_edit_mass"] = self.raw_edit_mass
         if self.cnf_edit_mass is not None:
             payload["cnf_edit_mass"] = self.cnf_edit_mass
+        if self.producer_event_id:
+            payload["producer_event_id"] = self.producer_event_id
+        if self.event_multiplicity != 1:
+            payload["event_multiplicity"] = self.event_multiplicity
+        if self.identity_collision:
+            payload["identity_collision"] = True
         return payload
 
 
@@ -121,14 +137,49 @@ def write_bench_semantic_event_rows(
     path: Path,
     rows: Iterable[BenchSemanticDiffEventRow],
 ) -> int:
-    """Write rows in deterministic order and reject duplicate event IDs."""
+    """Write rows in deterministic order while preserving identity collisions.
 
-    ordered = sorted(rows, key=lambda row: (row.work_id, row.section_key, row.event_id))
-    seen: set[str] = set()
-    for row in ordered:
-        if row.event_id in seen:
-            raise ValueError(f"duplicate semantic comparison event id: {row.event_id}")
-        seen.add(row.event_id)
+    Equal duplicate observations are represented once with an explicit
+    multiplicity.  Distinct rows sharing a producer ID receive a stable
+    content-derived projection ID and retain the colliding producer ID.  No
+    ordinal or worker-order identity is introduced, and the collision remains
+    visible to downstream adjudication.
+    """
+
+    grouped: dict[str, list[BenchSemanticDiffEventRow]] = {}
+    for row in rows:
+        grouped.setdefault(row.event_id, []).append(row)
+    projected: list[BenchSemanticDiffEventRow] = []
+    for producer_id, group in grouped.items():
+        fingerprints: dict[str, list[BenchSemanticDiffEventRow]] = {}
+        for row in group:
+            payload = row.to_dict()
+            payload.pop("event_id", None)
+            payload.pop("producer_event_id", None)
+            payload.pop("event_multiplicity", None)
+            payload.pop("identity_collision", None)
+            encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            fingerprint = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+            fingerprints.setdefault(fingerprint, []).append(row)
+        if len(fingerprints) == 1:
+            representative = next(iter(fingerprints.values()))[0]
+            projected.append(replace(representative, event_multiplicity=len(group)))
+            continue
+        for fingerprint, fingerprint_rows in sorted(fingerprints.items()):
+            projection_id = hashlib.sha256(
+                f"{producer_id}:{fingerprint}".encode("ascii")
+            ).hexdigest()
+            representative = fingerprint_rows[0]
+            projected.append(
+                replace(
+                    representative,
+                    event_id=projection_id,
+                    producer_event_id=producer_id,
+                    event_multiplicity=len(fingerprint_rows),
+                    identity_collision=True,
+                )
+            )
+    ordered = sorted(projected, key=lambda row: (row.work_id, row.section_key, row.event_id))
     if not ordered:
         if path.exists():
             path.unlink()
