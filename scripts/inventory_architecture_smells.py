@@ -878,8 +878,17 @@ _HIDDEN_KERNEL_FRONTEND_ROOTS: tuple[str, ...] = (
     "src/lawvm/jurisdictions",
 )
 
-# Core PIT/timeline entries a frontend may CALL but must not re-derive.
-_CORE_TIMELINE_ENTRIES = frozenset({"materialize_pit", "compile_timelines"})
+# Core PIT/timeline entries a frontend may CALL but must not re-derive.  The
+# restriction-based IR surface materializer is a shared value-filtering waist,
+# not a second frontend replay kernel.
+_CORE_TIMELINE_ENTRIES = frozenset(
+    {
+        "materialize_pit",
+        "compile_timelines",
+        "materialize_irnode_as_of",
+        "materialize_ir_statute_as_of",
+    }
+)
 # Core legal-state IR mutators a frontend may CALL (an op-effect applier that
 # routes through these is a disciplined adapter, not a kernel).
 _CORE_TREE_OPS_MUTATORS = frozenset(
@@ -1080,6 +1089,28 @@ def hidden_replay_kernel_baseline_snapshot(
     repo_root: Path | None = None,
 ) -> dict[str, Any]:
     state = scan_hidden_replay_kernel(repo_root)
+    findings: dict[str, str] = {}
+    sweden_records = [
+        record
+        for record in state["records"]
+        if record["file"] == "src/lawvm/sweden/grafter.py"
+    ]
+    if sweden_records:
+        remaining_kinds = {record["kind"] for record in sweden_records}
+        if remaining_kinds == {"parallel_mutable_ir_shadow"}:
+            findings["src/lawvm/sweden/grafter.py"] = (
+                "One remaining, benign parallel_mutable_ir_shadow: "
+                "`_SEMutableNode` is a parse-time scratch builder used only during "
+                "forward source parsing (`parse_se_statute` builds a fresh tree "
+                "then `.to_irnode()`); it does not replay LegalOperations over "
+                "itself. The former frontend PIT materializer delegates to the "
+                "shared core restriction-materialization waist."
+            )
+        else:
+            findings["src/lawvm/sweden/grafter.py"] = (
+                "Sweden hidden-kernel signals remain and must carry a specific "
+                "finding reason; inspect the emitted records before ratcheting."
+            )
     return {
         "_doc": (
             "Monotone hidden-replay-kernel-in-a-frontend ratchet baseline (audit "
@@ -1103,22 +1134,7 @@ def hidden_replay_kernel_baseline_snapshot(
         "total_signals": state["total_signals"],
         "kind_counts": state["kind_counts"],
         "signal_counts": state["signal_counts"],
-        "_findings": {
-            "src/lawvm/sweden/grafter.py": (
-                "TWO signals, distinct severities. "
-                "(a) parallel_mutable_ir_shadow `_SEMutableNode`: a parse-time "
-                "scratch builder used ONLY during forward source parsing "
-                "(parse_se_statute builds a fresh tree then .to_irnode()); it does "
-                "NOT replay LegalOperations over itself, so it is a thin parse "
-                "builder, the more benign end of the shadow signal. "
-                "(b) frontend_pit_materialization `_materialize_irnode_as_of` / "
-                "`materialize_se_statute_as_of`: a GENUINE frontend-local PIT "
-                "re-derivation — it date-filters nodes (`_is_node_active_on`) and "
-                "rebuilds the tree, stamping `materialized_as_of`, instead of "
-                "routing through core/timeline.materialize_pit. A real (small) "
-                "hidden kernel; recorded as existing debt for a future wave."
-            ),
-        },
+        "_findings": findings,
     }
 
 
