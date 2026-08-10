@@ -639,7 +639,10 @@ def _nonzero_count_mapping(
             )
         key_text = key if isinstance(key, str) else str(key)
         if not key_text:
-            continue
+            raise ValueError(
+                "ProofGateSummary count keys must be non-empty strings; "
+                f"rule_id={PROOF_GATE_SUMMARY_COUNT_MAPPING_RULE_ID}"
+            )
         if not isinstance(count, int) or isinstance(count, bool):
             raise ValueError(
                 "ProofGateSummary count values must be non-negative integers; "
