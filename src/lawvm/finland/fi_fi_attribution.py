@@ -2031,6 +2031,28 @@ class FiFiCorpusLedger:
         unknown_events = sorted({row.statute_id for row in self.event_rows} - known)
         if unknown_events:
             raise ValueError(f"FI-FI event rows reference unknown statutes: {unknown_events[:5]}")
+        missing_alignment_witnesses = tuple(
+            event.event_id
+            for event in self.event_rows
+            if event.evidence_reason is FiFiEvidenceReason.ALIGNMENT_ORDINAL_UNPROVED
+            and event.alignment_ordinal_witness is None
+        )
+        if missing_alignment_witnesses:
+            raise ValueError(
+                "FI-FI ordinal-alignment ownership failure: "
+                f"missing={missing_alignment_witnesses[:5]}"
+            )
+        missing_source_quality_witnesses = tuple(
+            event.event_id
+            for event in self.event_rows
+            if event.evidence_reason is FiFiEvidenceReason.SOURCE_TEXT_QUALITY_CANDIDATE
+            and event.source_text_quality_witness is None
+        )
+        if missing_source_quality_witnesses:
+            raise ValueError(
+                "FI-FI source-quality ownership failure: "
+                f"missing={missing_source_quality_witnesses[:5]}"
+            )
         table_witness_ids = {
             row.statute_id: {witness.witness_id for witness in row.table_projection_witnesses}
             for row in self.statute_rows
@@ -2100,6 +2122,16 @@ class FiFiCorpusLedger:
             "table_row_cell_residual_count": sum(
                 sum(witness.row_cell_residual is not None for witness in row.table_projection_witnesses)
                 for row in self.statute_rows
+            ),
+            "alignment_ordinal_witness_count": sum(
+                event.occurrence_count
+                for event in self.event_rows
+                if event.alignment_ordinal_witness is not None
+            ),
+            "source_text_quality_witness_count": sum(
+                event.occurrence_count
+                for event in self.event_rows
+                if event.source_text_quality_witness is not None
             ),
             "statute_residual_count": sum(
                 len(row.residuals) for row in self.statute_rows
