@@ -23,6 +23,7 @@ from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.addressing import _action_name, _addr_container, _addr_leaf_kind, _addr_leaf_label, _uk_kind_value
 from lawvm.uk_legislation.canonicalize import (
     UKCanonicalNodeMatch,
+    UK_SUPPLEMENTS_ROOT,
     canonicalize_uk_address,
     uk_compound_subsection_candidate,
     uk_recursive_kind_match,
@@ -388,13 +389,21 @@ def _target_resolution_address_for_node(
                 )
             )
 
-    def _walk(node: IRNode, path: tuple[tuple[str, str], ...]) -> str:
+    def _walk(
+        node: IRNode,
+        path: tuple[tuple[str, str], ...],
+        walk_root: str | None,
+    ) -> str:
         if node is target_node:
             return legal_address_identity_token(
                 LegalAddress(
                     path=path,
                     ordinals=_resolved_path_ordinals(path, source_address),
-                    root=root_selector,
+                    # A direct diagnostic caller may omit ``root_selector``.
+                    # The selected forest root is still typed evidence: do not
+                    # render a supplement node as a rootless body address just
+                    # because the caller used the legacy helper signature.
+                    root=root_selector if root_selector is not None else walk_root,
                 )
             )
         for child in node.children:
@@ -402,7 +411,7 @@ def _target_resolution_address_for_node(
             child_kind = _uk_kind_value(child.kind)
             if child_kind.lower() != "body":
                 child_path = (*path, (child_kind, str(child.label or "")))
-            found = _walk(child, child_path)
+            found = _walk(child, child_path, walk_root)
             if found:
                 return found
         return ""
@@ -410,9 +419,12 @@ def _target_resolution_address_for_node(
     for root in (statute.body, *statute.supplements):
         root_kind = _uk_kind_value(root.kind)
         root_path = ()
+        walk_root = root_selector
         if root_kind.lower() != "body":
             root_path = ((root_kind, str(root.label or "")),)
-        found = _walk(root, root_path)
+            if walk_root is None:
+                walk_root = UK_SUPPLEMENTS_ROOT
+        found = _walk(root, root_path, walk_root)
         if found:
             return found
     return ""

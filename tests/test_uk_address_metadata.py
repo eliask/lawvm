@@ -190,6 +190,23 @@ def test_target_resolution_diagnostic_preserves_recovery_root() -> None:
         root_selector="supplements",
     ) == "@supplements schedule:1"
 
+
+def test_target_resolution_diagnostic_infers_supplements_root_for_legacy_callers() -> None:
+    """A direct diagnostic helper must not erase a selected forest root."""
+    schedule = IRNode(kind=IRNodeKind.SCHEDULE, label="1")
+    statute = IRStatute(
+        statute_id="ukpga/2020/1",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(schedule,),
+    )
+
+    assert _target_resolution_address_for_node(
+        statute,
+        schedule,
+        path_resolver=None,
+    ) == "@supplements schedule:1"
+
 def test_definition_pseudo_parent_refinement_preserves_root_and_prefix_ordinals() -> None:
     target = LegalAddress(
         path=(("section", "167"), ("paragraph", "defn")),
