@@ -27,7 +27,7 @@ waist (`FRONTEND_MATURITY_BY_WAIST.md`).
 
 ## 2. Review checkpoint and operating constraints
 
-- Review base: active `lawvm.uk` checkpoint `027b2b88c` (the recovered
+- Review base: active `lawvm.uk` checkpoint `220980c91` (the recovered
   `live/57e` snapshot work, warm-index closure, invariant-root guard,
   insertion-anchor root closure, bounded cross-heading lowering wave,
   definition-child overlap, mixed heading/body insertion, schedule-item
@@ -207,6 +207,7 @@ reproduction assigns one of these states:
 | UK-TOT-069 | high | closed | source → legal-state / schedule paragraph-item tail substitution | The enacted Schedule 20 amendment says `in paragraph 5, for the words following “where” substitute — a … b …`, while the affected target names the range `Sch. 20 para. 5(a)(b)`. The generic anchor-to-end text lane previously emitted two text patches against absent item descendants, leaving the parent/child shape unresolved. A bounded sibling production now requires the source row, schedule paragraph, exact two item labels, and payload label sequence to agree, then lowers the existing typed structured-tail witness with `TEXT_AFTER_<anchor>_TO_END`; replay trims the parent once and materializes the two owned items. | Closed by the synthetic positive and source/target mismatch negative, the archive-backed `key-ed6559e7fdcb95223cbfcc45dd74e153` compile→replay witness, full schedule compiler (1,454 passed), full UK shard (5,516 passed, 16 skipped), source-first bench (`ops=718`, `effect_rows=2,718`, `blocking_lowering=1`, `replay_adjudications=3,249`, peak RSS 607 MB, effect-accounting PASS, guard-liveness PASS), targeted Ruff/Ty, and commit `558e446e5`. |
 | UK-TOT-070 | high | closed | source → legal-state / explicit table-target carrier precedence | Direct tabular payloads were marked `source_names_table=True` unconditionally, so an explicit affected target such as `s. 98 Table` could be reclassified as source-named table evidence and lose the typed-target carrier lane. The direct-payload observation now applies only when no explicit `Table` marker owns the carrier; marker targets retain `source_names_table=False` and the unique-descendant typed-target recovery. | Closed by the synthetic direct-payload/explicit-target regression, the real Finance Act 2014 table-entry witness, body-table positives/negatives, full UK shard (5,516 passed, 16 skipped), targeted Ruff/Ty, and commit `558e446e5`. |
 | UK-TOT-071 | high | closed | source → legal-state / definition-child at-end insertion | The real Sentencing Act 2026 row `at the end of paragraph (a), insert “or”` is extracted beneath a parent naming the definition of “relevant failure”, so the parent context omits the child label. Generic `TEXT_FROM__TO_END` lowering therefore reached replay with two descendant paragraph-`a` candidates and produced ambiguous/not-found residuals. A bounded source-context rule now binds the explicit child label only when the typed terminal target is the same paragraph, emits a typed definition-child selector, and refines replay to the containing section; unnamed-definition and non-paragraph shapes remain withheld. | Closed by synthetic named-definition positive/unnamed-definition negative, archive-backed `key-c63f65eb68978f42ae6c5918bf07dfce` compile → replay witness (child `a` changes, child `b` remains unchanged), focused catalog/replay set (67 passed), full UK shard (5,519 passed, 16 skipped), source-first `ukpga/2020/17` bench (718 ops, 3,055 lowering observations, one existing table appropriate-place blocker, 3,251 adjudications, 98.4% replay EID, effect-accounting and guard-liveness PASS), targeted Ruff/Ty, and commit `027b2b88c`. |
+| UK-TOT-072 | high | closed | source → legal-state / schedule paragraph carrier | The real Police, Crime, Sentencing and Courts Act 2022 row `after paragraph (b) insert ..., and c ...` is extracted with affected metadata naming the new child `Sch. 16 para. 14(2)(c) and word`. The prior sibling connector lowerer treated that metadata as the containing parent and appended another `item:c`, so the anchor and insertion targeted absent descendants and replay emitted `uk_replay_schedule_paragraph_carrier_gap`. A typed `inserted_child` mode now admits the metadata terminal child only when its label and kind agree with the source-owned sibling; it derives the anchor from the containing parent, keeps the payload target at the named child, and retains ordinary containing-parent rows as `target_mode=parent`. | Closed by the synthetic inserted-child positive and ordinary-parent mode guard, archive-backed `key-5ead9a32dee7089766be650c59edd7df` compile → replay witness (items `b` and `c` land under Schedule 16 paragraph 14(2)), full schedule compiler (1,459 passed), replay-adjudications shard (403 passed), serial full UK shard (5,521 passed, 16 skipped), source-first `ukpga/2020/17` bench (722 ops, 2,718 effect rows, 3,055 lowering observations, 3,256 adjudications, no schedule-carrier/target-ambiguous/target-not-found rows; effect-accounting and guard-liveness PASS), targeted Ruff/Ty, and commit `220980c91`. The separate `uk_empty_schedule_shape_gap` residual remains classified as a source-shape frontier. |
 
 ## 7. Completed cohesive checkpoints
 
@@ -291,22 +292,28 @@ reproduction assigns one of these states:
 | `a239250f6` | Narrows the UK savings-qualified repeal frontier to whole-schedule targets: explicitly named nested schedule paragraphs now admit only their typed leaf `REPEAL` operations, while whole-schedule saved rows remain withheld. | Synthetic nested/whole-schedule boundary witnesses; four archive-backed `ukpga/2020/17` nested omissions replayed; focused savings set: 29 passed, 3 skipped; full UK shard: 5,507 passed, 16 skipped; source-first bench: 718 ops, one blocking lowering row, 2,718 effect rows, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
 | `558e446e5` | Closes two source-carrier replay gaps: schedule paragraph `following … substitute` rows lower to typed item replacements with parent-tail recovery, and direct table payloads no longer override an explicit `Table` target's typed carrier. | Synthetic positive/negative and archive-backed Schedule 20 plus Finance table witnesses; schedule compiler 1,454 passed; replay-adjudications 403 passed; UK catalog 9 passed; full UK shard 5,516 passed, 16 skipped; source-first bench 718 ops, 2,718 effect rows, 3,053 lowering observations with one existing appropriate-place blocker, 3,249 adjudications, 98.4% replay EID, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
 | `027b2b88c` | Scopes a source-parent definition-child at-end insertion to the named definition term and explicit child label, replacing the ambiguous generic end-of-text selector with a typed definition-child selector and a section-level replay carrier. | Synthetic named-definition positive/unnamed-definition negative, archive-backed Sentencing Act 2026 `key-c63f65eb68978f42ae6c5918bf07dfce` compile → replay witness, focused catalog/replay set: 67 passed; full UK shard: 5,519 passed, 16 skipped; source-first `ukpga/2020/17` bench: 718 ops, 3,055 lowering observations, one existing appropriate-place table blocker, 3,251 adjudications, 98.4% replay EID, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
+| `220980c91` | Honors schedule connector rows whose affected metadata names the inserted child: a typed `inserted_child` carrier derives the preceding anchor from the containing parent while retaining the named child payload target; ordinary parent rows remain explicitly `target_mode=parent`. | Synthetic inserted-child and ordinary-parent mode witnesses; archive-backed `ukpga/2020/17` `key-5ead9a32dee7089766be650c59edd7df` compile → replay; full schedule compiler: 1,459 passed; replay-adjudications: 403 passed; serial full UK shard: 5,521 passed, 16 skipped; source-first bench: 722 ops, 2,718 effect rows, 3,055 lowering observations, 3,256 adjudications, no schedule-carrier/ambiguous/not-found target rows, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
 
 
 ## 8. Verification and comparison register
 
-Current checkpoint evidence (`027b2b88c`): the focused definition-child
-at-end, prior Schedule 20, and explicit-table-carrier
+Current checkpoint evidence (`220980c91`): the focused schedule connector,
+definition-child at-end, prior Schedule 20, and explicit-table-carrier
 source-carrier tests, full schedule compiler, replay-adjudication shard, and
-UK catalog gate are green (the focused catalog/replay selection is 67 passed;
-the serial full UK shard is 5,519 passed and 16 skipped). The source-first
-`ukpga/2020/17` bench is status OK with 718 operations, 2,718 effect rows,
-3,055 lowering observations/rejections, one existing blocking appropriate-place
-table residual, 3,251 replay adjudications, 98.4% commenced replay EID, peak
-RSS 607 MB, effect-accounting PASS, and guard-liveness PASS. The new real
-`key-c63f65eb68978f42ae6c5918bf07dfce` operation now appears as one typed
-`uk_replay_in_definition_child_structured_text_rewrite_applied` adjudication,
-with no ambiguous/not-found target residual.
+UK catalog gate are green (the full schedule compiler is 1,459 passed; the
+replay-adjudication shard is 403 passed; the serial full UK shard is 5,521
+passed and 16 skipped). The source-first `ukpga/2020/17` bench is status OK
+with 722 operations, 2,718 effect rows, 3,055 lowering
+observations/rejections, one existing blocking appropriate-place table
+residual, 3,256 replay adjudications, 98.4% commenced replay EID, peak RSS
+607 MB, effect-accounting PASS, and guard-liveness PASS. The real
+`key-5ead9a32dee7089766be650c59edd7df` operation now replays its Schedule 16
+paragraph 14(2) `b` anchor and `c` inserted item without schedule-carrier,
+ambiguous-target, or not-found residuals. The prior real
+`key-c63f65eb68978f42ae6c5918bf07dfce` operation remains covered by its typed
+definition-child replay observation; the distinct `uk_empty_schedule_shape_gap`
+source-shape residual remains visible rather than being folded into this
+closure.
 Targeted Ruff/Ty are clean. The affected CI gate reaches the repository-wide
 Ty step and remains red on the known 31 optional PDF/image dependency and
 unrelated test/fake-archive diagnostics; no diagnostic names the changed UK
