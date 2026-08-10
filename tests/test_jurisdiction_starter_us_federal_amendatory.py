@@ -6909,6 +6909,26 @@ def test_real_pl116_260_typed_end_placement_families_lower():
     assert structured.operation.payload.children
     assert structured.operation.payload.children[0].label == "4"
 
+    punct_report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="15",
+    )
+    punct = next(
+        item
+        for item in punct_report.instructions
+        if item.instruction_id.endswith("/dQ/tII/stB/s225/b/1")
+    )
+    assert punct.action == "strike_insert_end_punct"
+    assert punct.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    assert punct.finding is None
+    assert punct.operation is not None
+    assert str(punct.operation.target) == "title:15/section:1064/paragraph:5"
+    assert punct.operation.text_patch is not None
+    assert punct.operation.text_patch.selector.match_text == ":"
+    assert punct.operation.text_patch.replacement == "."
+
 
 def test_real_pl116_283_excerpt_lowers_singular_redesignation_with_lineage_marker():
     # Exact USLM excerpt from PL 116-283 §1716(a)(1)(D).  The surrounding
@@ -8030,6 +8050,64 @@ def test_strike_semicolon_at_end_of_such_paragraph_lowers_to_end_punct():
     assert signal_rule_id == ""
     assert disposition == ""
     assert materialized == "(b) (6) The designated paragraph ends here. (7) Another paragraph."
+
+
+def test_strike_colon_at_end_of_named_paragraph_lowers_to_end_punct():
+    # PL 116-260 §225 uses the same typed terminal-punctuation construction with
+    # a colon as the old mark: ``striking the colon at the end of paragraph (5)``.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t15/s1064">Section 1064 of title 15, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the colon at the end of '
+        'paragraph (5) and <amendingAction type="insert">inserting</amendingAction> a period;'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="15")
+    )
+    assert instr.action == "strike_insert_end_punct"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "15"), ("section", "1064"), ("paragraph", "5"))
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == ":"
+    assert patch.selector.occurrence == -1
+    assert patch.selector.occurrence_mode == "Last"
+    assert patch.replacement == "."
+
+    before = synthetic_usc_section(
+        title=15,
+        section="1064",
+        text="(a) Intro. (5) The paragraph ends here:",
+    )
+    outcome = _materialize_one(
+        instr.operation,
+        before.statutory_text,
+        before_section=before,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert materialized.endswith("(5) The paragraph ends here.")
+
+    # A nearby unsupported replacement word must remain a typed residual rather
+    # than being widened into a punctuation operation.
+    unsupported = lower_plaw_amendatory(
+        _synthetic_plaw(
+            body.replace(
+                "inserting</amendingAction> a period",
+                "inserting</amendingAction> an em dash",
+            )
+        ),
+        proof_title="15",
+    ).instructions[0]
+    assert unsupported.operation is None
+    assert unsupported.finding is not None
+    assert unsupported.finding.rule_id == STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
 
 
 def test_end_punct_regex_does_not_eat_compound_insert_after_block():

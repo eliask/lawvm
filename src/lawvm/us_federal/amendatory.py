@@ -3274,7 +3274,7 @@ def _punct_word_to_operand_char(word: str | None) -> str | None:
 
 
 def _end_punctuation_char(name: str | None) -> str | None:
-    """Map a positional punctuation name ('period', 'semicolon', 'comma') to char."""
+    """Map a positional punctuation name to its enacted character."""
     if name is None:
         return None
     return _PUNCTUATION_WORD_MAP.get(name.strip().lower())
@@ -4369,7 +4369,7 @@ _FUTURE_EFFECTIVE_RE = compile_classifier_regex(
 # paragraph (2) and inserting a period; and".
 _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     r"(?:"
-    r"striking\s+(?:the\s+)?(?P<struck_punct>period|semicolon|comma)"
+    r"striking\s+(?:the\s+)?(?P<struck_punct>period|semicolon|comma|colon)"
     r"(?:\s+at\s+the\s+end)?"
     r"(?:\s+of\s+(?:such\s+)?(?P<punct_subunit_kind>section|subsection|paragraph|subparagraph|clause|subclause)"
     r"\s+\((?P<punct_subunit_label>[0-9A-Za-z]+)\)(?P<punct_subunit_extra>(?:\([0-9A-Za-z]+\))*))?"
