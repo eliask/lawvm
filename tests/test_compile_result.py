@@ -43,6 +43,7 @@ from lawvm.core.compile_result import (
     SectionStrictVerdict,
     SourceCompletenessInfo,
     SourcePathology,
+    SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID,
     _compiled_op_scope_witness,
     _compiled_op_source_statute,
     _compiled_op_matches_section,
@@ -178,6 +179,42 @@ def test_compile_evidence_carriers_reject_untyped_direct_metadata() -> None:
     evidence = CompiledOpEvidenceRow(source_statute="2024/1", scope_witness=witness)
     with pytest.raises(TypeError, match="CompiledOpEvidenceRow.source_statute.*string"):
         replace(evidence, source_statute=cast(Any, 1))
+
+
+def test_source_pathology_internal_detail_rejects_string_smuggling() -> None:
+    base = {
+        "code": "SOURCE_PATHOLOGY",
+        "message": "preserve the source witness",
+        "target_unit_kind": "",
+        "target_label": "",
+    }
+
+    with pytest.raises(TypeError, match=SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID):
+        SourcePathology.from_internal_detail(
+            source_statute=cast(Any, 2024),
+            detail=base,
+        )
+    with pytest.raises(TypeError, match=SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID):
+        SourcePathology.from_internal_detail(
+            source_statute="2024/1",
+            detail={**base, "code": 1},
+        )
+    with pytest.raises(TypeError, match=SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID):
+        SourcePathology.from_internal_detail(
+            source_statute="2024/1",
+            detail={**base, "target_unit_kind": None},
+        )
+    with pytest.raises(TypeError, match=SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID):
+        SourcePathology.from_internal_detail(
+            source_statute="2024/1",
+            detail=cast(Any, {**base, 1: "malformed key"}),
+        )
+
+    with pytest.raises(ValueError, match=SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID):
+        SourcePathology.from_internal_detail(
+            source_statute="2024/1",
+            detail={"code": " ", "message": "preserve", "target_unit_kind": ""},
+        )
 
 
 def test_source_completeness_info_rejects_impossible_counts() -> None:

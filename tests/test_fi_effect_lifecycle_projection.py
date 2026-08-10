@@ -17,7 +17,11 @@ from lawvm.core.effect_lifecycle import (
     SourceProvisionRef,
     lower_lifecycle_event_to_temporal_event,
 )
-from lawvm.core.compile_result import StrictProfile, strict_fail_reasons_from_finding_ledger
+from lawvm.core.compile_result import (
+    SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID,
+    StrictProfile,
+    strict_fail_reasons_from_finding_ledger,
+)
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.temporal import (
@@ -2912,6 +2916,49 @@ def test_process_compile_signals_rejects_conflicting_source_effect_id() -> None:
     )
 
     with pytest.raises(ValueError, match="conflicting duplicate effect_id"):
+        context.project()
+
+
+def test_process_compile_signals_rejects_untyped_source_pathology_detail() -> None:
+    context = ProcessCompileSignalsContext(
+        amendment_id="2024/1",
+        parent_id="1990/1",
+        resolved=[],
+        compile_result=PhaseResult(
+            output=[],
+            findings=(
+                Finding(
+                    kind="ELAB.SOURCE_PATHOLOGY",
+                    role="observation",
+                    stage="elaboration",
+                    source_statute="2024/1",
+                    detail={
+                        "code": 1,
+                        "message": "preserve the source witness",
+                        "target_unit_kind": "",
+                    },
+                ),
+            ),
+        ),
+        temporal_authority=_nonqualifying_temporal_authority(),
+        amendment_temporal_events=[],
+        source_effects=[],
+        effect_relations=[],
+        effect_lifecycle_events=[],
+        source_pathologies=[],
+        elaboration_observations=[],
+        sparse_slot_bindings=[],
+        sparse_leftovers=[],
+        process_findings=[],
+        record_finding=lambda **_kwargs: Finding(
+            kind="test.unused",
+            role="observation",
+            stage="test",
+            detail={},
+        ),
+    )
+
+    with pytest.raises(TypeError, match=SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID):
         context.project()
 
 

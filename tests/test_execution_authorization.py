@@ -8,10 +8,14 @@ from typing import Any, cast
 import pytest
 
 from lawvm.core.execution_authorization import (
+    EXECUTION_AUTHORIZATION_BOOLEAN_FLAG_RULE_ID,
     ExecutionAuthorization,
     execution_authorization_evidence_report,
+    execution_authorization_from_kernel_result,
     validate_execution_authorization,
 )
+from lawvm.core.evidence_kernel import AuthorizationResult
+from lawvm.core.provenance_graph import ArtifactRef
 
 
 def _authorization(
@@ -124,3 +128,33 @@ def test_authorization_mapping_boundary_keeps_missing_detail_empty() -> None:
     report = execution_authorization_evidence_report(row, jurisdiction="fi")
 
     assert report.to_dict()["rows"][0]["detail"] == {}
+
+
+def test_kernel_factory_rejects_stringly_typed_authority_flags() -> None:
+    result = AuthorizationResult(
+        subject=ArtifactRef(
+            artifact_type="assertion",
+            artifact_id="assertion-typed-flags",
+            content_hash="a" * 64,
+        ),
+        policy_id="fi.demo.policy",
+        profile_name="fi_strict",
+        authorized=True,
+        satisfied_clauses=("exists:span_verified",),
+        unsatisfied_clauses=(),
+        forbidden_present=(),
+        evidence_bundle_hash="b" * 64,
+    )
+
+    for field_name in (
+        "executable",
+        "effect_execution_authorization_when_policy_satisfied",
+    ):
+        kwargs: dict[str, Any] = {
+            "executable": True,
+            "owner_phase": "semantic_compilation",
+            "effect_execution_authorization_when_policy_satisfied": False,
+        }
+        kwargs[field_name] = cast(Any, "false")
+        with pytest.raises(TypeError, match=EXECUTION_AUTHORIZATION_BOOLEAN_FLAG_RULE_ID):
+            execution_authorization_from_kernel_result(result, **kwargs)
