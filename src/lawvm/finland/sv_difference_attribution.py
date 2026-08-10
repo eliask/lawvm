@@ -27,6 +27,7 @@ from lawvm.replay_adjudication import OracleCommensurabilityStatus
 
 
 SV_DIFFERENCE_ATTRIBUTION_RULE_ID = "fi.sv.difference_attribution.v1"
+SV_SOURCE_TYPO_CANDIDATE_RULE_ID = "fi.sv.source_typo_candidate.v1"
 
 
 class SvDifferenceCause(StrEnum):
@@ -156,6 +157,7 @@ class SvDifferenceAttribution:
     ctsf_elisions: tuple[CTSFElisionWitness, ...] = ()
     witness_rule_id: str = SV_DIFFERENCE_ATTRIBUTION_RULE_ID
     oracle_commensurability: OracleCommensurabilityStatus | None = None
+    candidate_rule_ids: tuple[str, ...] = ()
 
     @property
     def ctsf_edit_mass(self) -> int:
@@ -187,6 +189,11 @@ class SvDifferenceAttribution:
             self.oracle_commensurability
         ) is not OracleCommensurabilityStatus:
             raise TypeError("oracle_commensurability must be OracleCommensurabilityStatus")
+        if type(self.candidate_rule_ids) is not tuple or any(
+            type(rule_id) is not str or not rule_id.strip()
+            for rule_id in self.candidate_rule_ids
+        ):
+            raise TypeError("candidate_rule_ids must be a tuple of non-empty strings")
         if type(self.source_pathology_codes) is not tuple or any(
             type(code) is not str for code in self.source_pathology_codes
         ):
@@ -229,6 +236,7 @@ class SvDifferenceAttribution:
                 if self.oracle_commensurability is not None
                 else None
             ),
+            "candidate_rule_ids": list(self.candidate_rule_ids),
             "source_pathology_codes": list(self.source_pathology_codes),
             "ctsf_equal": self.ctsf_equal,
             "ctsf_residuals": [residual.to_dict() for residual in self.ctsf_residuals],
@@ -455,12 +463,35 @@ def _classify_event(
     if kind in {"heading_text_changed", "intro_text_changed", "wording_text_changed"}:
         if _ctsf_event_text(event, left_text) == _ctsf_event_text(event, right_text):
             return SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
-        if _is_minimal_source_typo(left_text, right_text):
-            return SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
         diagnosis = _event_value(event, "oracle_diagnosis").casefold()
         if "replay_gap" in diagnosis:
             return SvDifferenceCause.FI_SHARED_CORE_GAP
     return SvDifferenceCause.UNCLASSIFIED
+
+
+def _candidate_rule_ids(
+    event: Mapping[str, object] | object,
+    *,
+    evidence: SvDifferenceEvidence,
+    left_text: str,
+    right_text: str,
+) -> tuple[str, ...]:
+    """Return candidate rules that need an exact source witness to promote.
+
+    Similarity is intentionally kept off the cause axis.  A candidate can
+    guide a correction census, but it cannot classify the source or authorize
+    a replay repair by itself.
+    """
+
+    kind = _event_value(event, "kind").strip().lower()
+    if (
+        kind in {"heading_text_changed", "intro_text_changed", "wording_text_changed"}
+        and not evidence.source_correction_kind.strip()
+        and not evidence.source_pathology_codes
+        and _is_minimal_source_typo(left_text, right_text)
+    ):
+        return (SV_SOURCE_TYPO_CANDIDATE_RULE_ID,)
+    return ()
 
 
 def attribute_sv_difference_events(
@@ -516,6 +547,12 @@ def attribute_sv_difference_events(
                 ctsf_residuals=evidence.ctsf_residuals,
                 ctsf_elisions=evidence.ctsf_elisions,
                 oracle_commensurability=evidence.oracle_commensurability,
+                candidate_rule_ids=_candidate_rule_ids(
+                    event,
+                    evidence=evidence,
+                    left_text=left_text,
+                    right_text=right_text,
+                ),
             )
         )
     return tuple(rows)
@@ -523,6 +560,7 @@ def attribute_sv_difference_events(
 
 __all__ = [
     "SV_DIFFERENCE_ATTRIBUTION_RULE_ID",
+    "SV_SOURCE_TYPO_CANDIDATE_RULE_ID",
     "SvDifferenceCause",
     "SvDifferenceEvidence",
     "SvDifferenceAttribution",

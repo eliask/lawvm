@@ -2,6 +2,7 @@ import pytest
 
 from lawvm.core.ctsf import CTSFResidual
 from lawvm.finland.sv_difference_attribution import (
+    SV_SOURCE_TYPO_CANDIDATE_RULE_ID,
     SvDifferenceCause,
     SvDifferenceEvidence,
     SvDifferenceAttribution,
@@ -216,7 +217,7 @@ def test_linebreak_hyphenation_is_source_presentation_only() -> None:
     assert rows[0].cnf_edit_mass == 0
 
 
-def test_minimal_long_span_typo_is_source_quality_not_replay_gap() -> None:
+def test_minimal_long_span_typo_stays_a_candidate_without_source_witness() -> None:
     left = (
         "Om man inte avstår från bärgarlön delas en femtedel av den andel som "
         "överskrider driftskostnaderna för sjöräddningsarbetet ut till de tjänstemän "
@@ -227,7 +228,9 @@ def test_minimal_long_span_typo_is_source_quality_not_replay_gap() -> None:
         evidence=SvDifferenceEvidence(work_id="2000/269", address="chapter:5/section:46"),
         events=({"kind": "wording_text_changed", "left_text": left, "right_text": right},),
     )
-    assert rows[0].cause is SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
+    assert rows[0].cause is SvDifferenceCause.UNCLASSIFIED
+    assert rows[0].candidate_rule_ids == (SV_SOURCE_TYPO_CANDIDATE_RULE_ID,)
+    assert rows[0].to_dict()["candidate_rule_ids"] == [SV_SOURCE_TYPO_CANDIDATE_RULE_ID]
 
 
 def test_short_or_numeric_change_is_not_called_a_source_typo() -> None:
