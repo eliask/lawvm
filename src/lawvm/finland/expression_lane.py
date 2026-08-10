@@ -19,14 +19,12 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import re
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 import lxml.etree as etree
 
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
-from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.source_witness import DigestWitness
 from lawvm.finland.citation_routing import (
     ExpressionCitationWitness,
@@ -39,6 +37,7 @@ from lawvm.finland.helpers import (
 )
 from lawvm.finland.language import FinlandExpressionLanguage, finland_sid_to_work_ref
 from lawvm.finland.metadata import get_johtolause_from_tree
+from lawvm.finland.structural_source import normalize_finlex_part_cross_heading_text
 
 
 # The source pairing seam is Finnish-johtolause + one exact parallel Finlex
@@ -48,17 +47,6 @@ FI_JOHTO_PAYLOAD_BODY_RULE_ID = "fi.expression_lane.fi_johtolause_payload_body.v
 # Stable identifier retained for existing FI–SV dossiers and callers.  The
 # convenience constructor below continues to emit this historical rule ID.
 FI_JOHTO_SV_BODY_RULE_ID = "fi.expression_lane.fi_johtolause_sv_body.v1"
-# Deliberately Swedish-local: this is a surface grammar production for the
-# Swedish cross-heading marker, not the shared coordinate lexer below the
-# payload recognizer.  Other payload languages must register their own marker
-# grammar instead of inheriting Swedish wording.
-_SWEDISH_PART_MARKER_RE = compile_classifier_regex(
-    r"\s*(?P<label>(?:\d+|[IVXLCDM]+))\s+avdelning(?:en)?\.?\s*",
-    flags=re.IGNORECASE,
-    classifier_id="lawvm.finland.expression_lane.swedish_part_marker",
-)
-
-
 class ExpressionLaneSourceMissing(LookupError):
     """An exact expression required by a paired source lane is absent."""
 
@@ -642,18 +630,16 @@ class FinlandExpressionLane:
                         normalized = _sv_label_postprocessor("chapter", raw_norm)
                         num.text = f"{normalized} luku"
             elif local == "crossHeading":
-                # Cross-heading *markers* are structural source syntax. Only a
-                # complete ``II avdelningen``-shaped marker is canonicalized;
-                # an ordinary Swedish heading containing ``avdelning`` remains
-                # untouched legal body text.
+                # Cross-heading *markers* are shared Finlex structural source
+                # syntax. Only a marker-only heading is canonicalized; a title
+                # containing ``avdelning`` remains untouched body text.
                 text = "".join(
                     fragment if isinstance(fragment, str) else ""
                     for fragment in element.itertext()
                 )
-                if _SWEDISH_PART_MARKER_RE.fullmatch(text):
-                    element.text = _SWEDISH_PART_MARKER_RE.sub(
-                        r"\g<label> osa", text
-                    )
+                normalized_marker = normalize_finlex_part_cross_heading_text(text)
+                if normalized_marker is not None:
+                    element.text = normalized_marker
                     for child in list(element):
                         element.remove(child)
         return root

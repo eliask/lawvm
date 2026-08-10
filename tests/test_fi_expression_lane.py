@@ -29,6 +29,9 @@ from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.source_coordinate_lexer import lex_finlex_source_coordinates
+from lawvm.finland.structural_source import (
+    normalize_finlex_part_cross_heading_text,
+)
 from lawvm.finland.swedish_source_reference import parse_swedish_source_references
 from lawvm.finland.transparent_store import TransparentCorpusStore
 
@@ -718,6 +721,7 @@ def test_expression_lane_only_normalizes_structural_sv_part_markers() -> None:
     tree = lane.normalized_payload_tree(
         b"<akomaNtoso><act><body>"
         b"<crossHeading>II avdelningen</crossHeading>"
+        b"<crossHeading>III osasto.</crossHeading>"
         b"<crossHeading>Avdelningen f\xc3\xb6r sj\xc3\xb6fart</crossHeading>"
         b"</body></act></akomaNtoso>"
     )
@@ -726,7 +730,13 @@ def test_expression_lane_only_normalizes_structural_sv_part_markers() -> None:
         for element in tree.iter()
         if element.tag.endswith("crossHeading")
     ]
-    assert headings == ["II osa", "Avdelningen för sjöfart"]
+    assert headings == ["2 osa", "3 osa", "Avdelningen för sjöfart"]
+
+
+def test_finlex_part_marker_normalizer_is_language_shared_and_title_safe() -> None:
+    assert normalize_finlex_part_cross_heading_text("II avdelningen") == "2 osa"
+    assert normalize_finlex_part_cross_heading_text("III osasto.") == "3 osa"
+    assert normalize_finlex_part_cross_heading_text("Avdelningen för sjöfart") is None
 
 
 def test_expression_lane_preserves_sv_payload_subtree_shape() -> None:

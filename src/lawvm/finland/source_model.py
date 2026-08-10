@@ -32,7 +32,6 @@ from lawvm.finland.body_coverage import BodyCoveragePayloadRef, extract_body_cov
 from lawvm.finland.body_pairing import (
     ObservedBodyUnit,
     _body_with_orphan_subsections_attached,
-    _part_label_from_cross_heading,
     build_observed_body_inventory,
 )
 from lawvm.finland.effective_date_authority import (
@@ -72,6 +71,7 @@ from lawvm.finland.swedish_source_reference import (
     SwedishSourceReferenceParse,
     parse_swedish_source_references,
 )
+from lawvm.finland.structural_source import finlex_part_label_from_cross_heading
 
 
 FI_PAYLOAD_BINDING_CONTAINER_CONTEXT_RULE_ID = (
@@ -696,7 +696,7 @@ def _source_payload_ir_index(muutos_tree: etree._Element) -> SourcePayloadIrInde
         for child in parent:
             kind = _xml_localname(child)
             if kind == "crossHeading":
-                part_label = _part_label_from_cross_heading(child)
+                part_label = finlex_part_label_from_cross_heading(child)
                 if part_label:
                     append_payload(
                         "part",
