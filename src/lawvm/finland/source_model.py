@@ -12,7 +12,7 @@ import datetime as dt
 import hashlib
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, Optional
 
 import lxml.etree as etree
@@ -71,6 +71,11 @@ from lawvm.finland.swedish_source_reference import (
     SwedishSourceReference,
     SwedishSourceReferenceParse,
     parse_swedish_source_references,
+)
+
+
+FI_PAYLOAD_BINDING_CONTAINER_CONTEXT_RULE_ID = (
+    "fi.payload_binding.container_context.v1"
 )
 
 if TYPE_CHECKING:
@@ -1586,12 +1591,29 @@ class AmendmentSourceModel:
                 ),
                 None,
             )
+            # The container's own segment is the target, not an enclosing
+            # selector.  Repeating ``chapter:5`` as ``target_chapter`` makes
+            # source-reference lookup treat the exact ``chapter:5`` unit as a
+            # context-qualified query and report it ambiguous.  Preserve
+            # enclosing context only for descendants (section/subsection
+            # effects); chapter/part containers carry no self-enclosing
+            # coordinate.  This is a source-binding evidence fix only — the
+            # FI target and the Swedish source unit remain independently typed.
+            binding_chapter = chapter if kind != "chapter" else None
+            binding_part = part if kind != "part" else None
+            binding = self.payload_realization_binding(
+                kind,
+                label,
+                target_chapter=binding_chapter,
+                target_part=binding_part,
+            )
             bindings.append(
-                self.payload_realization_binding(
-                    kind,
-                    label,
-                    target_chapter=chapter,
-                    target_part=part,
+                replace(
+                    binding,
+                    proof_refs=(
+                        *binding.proof_refs,
+                        FI_PAYLOAD_BINDING_CONTAINER_CONTEXT_RULE_ID,
+                    ),
                 )
             )
         return tuple(bindings)

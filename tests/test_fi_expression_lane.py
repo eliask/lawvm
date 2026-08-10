@@ -782,6 +782,80 @@ def test_source_model_reuses_fi_structure_with_sv_payload_body() -> None:
     assert b"finsk payload" not in projected
 
 
+def test_chapter_container_binding_does_not_repeat_its_own_context() -> None:
+    """A chapter target remains an exact source-unit proof, not an ambiguous nested query."""
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = """
+    <akomaNtoso><act><preamble><formula><p>
+      muutetaan 5 luvun otsikko ja 31 § seuraavasti:
+    </p></formula></preamble><body>
+      <chapter><num>5 luku</num><heading>FI</heading>
+        <section><num>31 §</num><content><p>finsk body</p></content></section>
+      </chapter>
+    </body></act></akomaNtoso>
+    """.encode("utf-8")
+    sv = """
+    <akomaNtoso><act><preamble><formula><p>
+      ändras rubriken för 5 kap. och 5 kap. 31 § som följer:
+    </p></formula></preamble><body>
+      <chapter><num>5 kap.</num><heading>SV</heading>
+        <section><num>31 §</num><content><p>svensk body</p></content></section>
+      </chapter>
+    </body></act></akomaNtoso>
+    """.encode("utf-8")
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="1992/163",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+
+    bindings = model.payload_realization_bindings()
+    chapter = next(binding for binding in bindings if str(binding.legal_target) == "chapter:5")
+
+    assert chapter.binding_status is PayloadRealizationBindingStatus.PROVED
+    assert chapter.relation is PayloadRealizationRelation.IDENTICAL_ADDRESS
+    assert chapter.payload_source_unit_id == "chapter:5"
+    assert "fi.payload_binding.container_context.v1" in chapter.proof_refs
+
+
+def test_real_1992_163_chapter_binding_is_proved_from_exact_sv_body() -> None:
+    """Real source witness for the chapter self-context regression."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        pair = lane.source_pair(store, "1992/163")
+    except ExpressionLaneSourceMissing:
+        pytest.skip("the local archive lacks the 1992/163 FI/SV expression pair")
+
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(pair.operation_bytes),
+        source_ref="1992/163",
+        source_bytes=pair.operation_bytes,
+        payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+        payload_source_bytes=pair.payload_bytes,
+        payload_language=LanguageTag(value="sv"),
+    )
+    binding = next(
+        binding
+        for binding in model.payload_realization_bindings()
+        if str(binding.legal_target) == "chapter:5"
+    )
+
+    assert binding.binding_status is PayloadRealizationBindingStatus.PROVED
+    assert binding.relation is PayloadRealizationRelation.IDENTICAL_ADDRESS
+    assert binding.payload_source_unit_id == "chapter:5"
+    assert "fi.payload_binding.container_context.v1" in binding.proof_refs
+
+
 def test_source_model_pairs_translated_table_rows_by_unique_shared_tail() -> None:
     """A translated row name is admitted only from paired structural evidence."""
     lane = FinlandExpressionLane.fi_johtolause_sv_body()
