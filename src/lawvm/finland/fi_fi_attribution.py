@@ -53,7 +53,10 @@ from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.oracle_comparison import strip_promulgation_closure_tail
 from lawvm.finland.process_acquisition import FiSourceWitnessProjection
 from lawvm.finland.ops import LawLevelTextPatchApplyObservation
-from lawvm.finland.promotion_apply_occurrence import FiPromotionApplyOccurrence
+from lawvm.finland.promotion_apply_occurrence import (
+    FiPromotionApplyOccurrence,
+    FiPromotionApplyTerminalStatus,
+)
 from lawvm.replay_adjudication import (
     OracleCommensurability,
     OracleCommensurabilityStatus,
@@ -2625,6 +2628,42 @@ def build_fi_fi_replay_evidence(
             raise TypeError("FI-FI replay receipts must be WriteReceipt records")
         receipts_by_operation.setdefault(receipt.op_id, []).append(receipt)
 
+    # The promotion apply boundary owns an exact landed receipt even when a
+    # replay sink did not copy that receipt into its aggregate product.  Join
+    # that typed carrier before projecting operation occurrences; otherwise an
+    # operation that demonstrably landed is downgraded to
+    # ``compiled_unlanded`` and D5 cannot distinguish a sink omission from a
+    # failed write.  Only the normal APPLIED arm is eligible here.  Exception
+    # and failed arms retain their own typed terminal evidence and must not be
+    # promoted into a write receipt.
+    apply_occurrences = tuple(promotion_apply_occurrences)
+    for apply_occurrence in apply_occurrences:
+        if type(apply_occurrence) is not FiPromotionApplyOccurrence:
+            raise TypeError(
+                "FI-FI promotion apply occurrences must be typed records"
+            )
+        if (
+            apply_occurrence.terminal_status
+            is not FiPromotionApplyTerminalStatus.APPLIED
+            or apply_occurrence.landed_write_evidence is None
+        ):
+            continue
+        landed_receipt = apply_occurrence.landed_write_evidence.receipt
+        operation = apply_occurrence.operation_frame.legal_operation
+        if landed_receipt.op_id != operation.op_id:
+            raise ValueError(
+                "FI-FI landed promotion receipt disagrees with its typed "
+                f"operation frame: {operation.op_id}"
+            )
+        existing_receipts = receipts_by_operation.get(landed_receipt.op_id, ())
+        if existing_receipts and landed_receipt not in existing_receipts:
+            raise ValueError(
+                "FI-FI replay receipt conflicts with the exact landed "
+                f"promotion receipt: {landed_receipt.op_id}"
+            )
+        if not existing_receipts:
+            receipts_by_operation[landed_receipt.op_id] = [landed_receipt]
+
     source_manifestations: dict[str, set[str]] = {}
     for projection in source_witnesses:
         if not isinstance(projection, FiSourceWitnessProjection):
@@ -2799,7 +2838,7 @@ def build_fi_fi_replay_evidence(
         item.operation_occurrence_id: item for item in occurrences
     }
     derived_repeat_proofs = _derive_idempotent_repeat_proofs(
-        apply_occurrences=promotion_apply_occurrences,
+        apply_occurrences=apply_occurrences,
         operation_occurrences=occurrence_by_id,
     )
     repeat_proofs: list[FiFiIdempotentRepeatProof] = []

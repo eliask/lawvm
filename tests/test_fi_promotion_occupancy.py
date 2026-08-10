@@ -142,6 +142,7 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyTerminalStatus,
     observe_fi_idempotent_no_write,
 )
+from lawvm.finland.fi_fi_attribution import build_fi_fi_replay_evidence
 from lawvm.finland.promotion_apply_batch import (
     FI_TRANSITION_ACCOUNT_SINGLETON_AUTHORIZED_NOOP_PROFILE_RC0,
     FiAuthorizedNoOpQualificationStatus,
@@ -1005,6 +1006,61 @@ def test_full_apply_boundary_logs_one_assessment_before_successful_apply() -> No
     )
     assert occurrences[0].state_identity_changed is True
     assert occurrences[0].landed_write_evidence is not None
+
+
+def test_fi_fi_evidence_joins_exact_landed_receipt_when_sink_omits_it() -> None:
+    _subject, _population, _resolver_evidence, occurrence = _single_batch_inputs()
+    assert occurrence.terminal_status is FiPromotionApplyTerminalStatus.APPLIED
+    landed = occurrence.landed_write_evidence
+    assert landed is not None
+    operation = occurrence.operation_frame.legal_operation
+
+    evidence = build_fi_fi_replay_evidence(
+        (operation,),
+        (),
+        promotion_apply_occurrences=(occurrence,),
+    )
+
+    projected = evidence.operation_occurrences[0]
+    assert projected.operation_id == operation.op_id
+    assert projected.terminal_status == "applied"
+    assert projected.receipt_rule_ids == landed.receipt.named_rule_ids
+    assert projected.target_paths == tuple(
+        dict.fromkeys(
+            sorted(
+                (
+                    tuple(operation.target.path),
+                    *(
+                        tuple(path)
+                        for path in (
+                            landed.receipt.bound_target_path,
+                            landed.receipt.landed_primary_path,
+                            *landed.receipt.declared_footprint,
+                        )
+                        if path
+                    ),
+                )
+            )
+        )
+    )
+
+
+def test_fi_fi_evidence_rejects_conflicting_landed_promotion_receipt() -> None:
+    _subject, _population, _resolver_evidence, occurrence = _single_batch_inputs()
+    landed = occurrence.landed_write_evidence
+    assert landed is not None
+    operation = occurrence.operation_frame.legal_operation
+    conflicting = dc_replace(
+        landed.receipt,
+        helper="synthetic-conflicting-receipt",
+    )
+
+    with pytest.raises(ValueError, match="conflicts with the exact landed"):
+        build_fi_fi_replay_evidence(
+            (operation,),
+            (conflicting,),
+            promotion_apply_occurrences=(occurrence,),
+        )
 
 
 def test_full_apply_boundary_preserves_preapply_assessment_when_apply_soft_fails(
