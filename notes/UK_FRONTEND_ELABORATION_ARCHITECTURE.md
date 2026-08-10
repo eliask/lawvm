@@ -3388,3 +3388,20 @@ and the full UK shard (5,631 passed, 3 skipped, 4 expected xpasses) pass; the
 source-first ``ukpga/2020/17`` canary has 11 boundary observations and 244
 replay-bug adjudications at unchanged 98.4% replay. Effect-accounting,
 guard-liveness, and targeted Ruff/Ty pass; committed as ``01b4d6113``.
+
+### v262 body pgroup heading facets declare the section storage parent (2026-08-10)
+
+Some body subsection-heading facets are carried by an anonymous
+``part/chapter/(crossheading)/p1group/section/pgroup``. The typed heading
+resolver already selects that exact source-owned ``pgroup``; copy-on-write,
+however, reports the enclosing section as the changed path. The new
+``uk_body_pgroup_heading_path_matches_target`` proof admits only the body
+wrapper shape and matching selected section label, keeps the full pgroup path
+as physical evidence, and declares the exact section prefix as the storage
+boundary. Named carriers, wrong roots/labels, and unrelated target shapes
+remain conservative. The production-shaped subsection-heading witness and
+helper negatives pass; the focused physical-boundary set is 21 passed, the
+full UK shard is 5,633 passed, 3 skipped, and 4 expected xpasses, and the
+source-first ``ukpga/2020/17`` canary has 10 boundary observations and 243
+replay-bug adjudications at unchanged 98.4% replay. Effect-accounting,
+guard-liveness, and targeted Ruff/Ty pass; committed as ``0745b8e56``.
