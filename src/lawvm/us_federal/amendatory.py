@@ -101,6 +101,12 @@ RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR = "us_amend_insert_before_unquoted_item_
 # it separate from the before-form because the enacted join direction and
 # source witness differ.
 RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR = "us_amend_insert_after_unquoted_item_anchor"
+# In ``item relating to the X`` drafting, ``the`` is the relational determiner,
+# not part of the codified list-item text.  Keep its removal explicit and
+# provenance-bearing so a text patch cannot silently inherit the surface span.
+RULE_ITEM_RELATING_DETERMINER_NORMALIZED = (
+    "us_amend_item_relating_determiner_normalized"
+)
 # A statutory-list item may carry its old anchor in one typed quotedText while
 # the new item is a childless quotedContent phrase (``after the item relating to
 # “OLD” the following new item: <quotedContent>NEW</quotedContent>``).  Keep this
@@ -5971,6 +5977,7 @@ class _UnquotedItemInsertBefore:
 
     anchor: str
     replacement: str
+    normalization_rule_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -5979,6 +5986,7 @@ class _UnquotedItemInsertAfter:
 
     anchor: str
     replacement: str
+    normalization_rule_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -5995,6 +6003,23 @@ class _QuotedInsertAfterQuotedAnchor:
 
     anchor: str
     replacement: str
+
+
+def _normalize_item_relation_anchor(anchor: str) -> tuple[str, str]:
+    """Normalize the relational determiner in an unquoted item description.
+
+    In enacted prose, ``the item relating to the X`` uses ``the`` to
+    introduce the referenced item; the codified list entry itself is ``X``.
+    This narrow grammar normalization is carried as provenance on the emitted
+    patch.  Anchors without that determiner remain byte-faithful after the
+    ordinary whitespace collapse.
+    """
+    collapsed = _collapse_inner_ws(anchor)
+    if collapsed.startswith("the "):
+        normalized = collapsed[4:].lstrip()
+        if normalized:
+            return normalized, RULE_ITEM_RELATING_DETERMINER_NORMALIZED
+    return collapsed, ""
 
 
 def _parse_insert_after_unquoted_anchor(
@@ -6081,11 +6106,17 @@ def _parse_insert_before_unquoted_item(
         or suffix not in {"", ".", ",", ";"}
     ):
         return None
-    anchor = _collapse_inner_ws(match.group("anchor") or "")
+    anchor, normalization_rule_id = _normalize_item_relation_anchor(
+        match.group("anchor") or ""
+    )
     replacement = _collapse_inner_ws(match.group("new") or "")
     if not anchor or not replacement or replacement != _collapse_inner_ws(quoted[0]):
         return None
-    return _UnquotedItemInsertBefore(anchor=anchor, replacement=replacement)
+    return _UnquotedItemInsertBefore(
+        anchor=anchor,
+        replacement=replacement,
+        normalization_rule_id=normalization_rule_id,
+    )
 
 
 def _parse_insert_after_unquoted_item(
@@ -6129,12 +6160,18 @@ def _parse_insert_after_unquoted_item(
         }
     ):
         return None
-    anchor = _collapse_inner_ws(match.group("anchor") or "")
+    anchor, normalization_rule_id = _normalize_item_relation_anchor(
+        match.group("anchor") or ""
+    )
     replacement = _collapse_inner_ws(payload_node.text)
     captured = _collapse_inner_ws(match.group("new") or "")
     if not anchor or not replacement or replacement != captured:
         return None
-    return _UnquotedItemInsertAfter(anchor=anchor, replacement=replacement)
+    return _UnquotedItemInsertAfter(
+        anchor=anchor,
+        replacement=replacement,
+        normalization_rule_id=normalization_rule_id,
+    )
 
 
 def _parse_insert_after_quoted_item(
@@ -13106,7 +13143,14 @@ def _lower_instruction(
                             unquoted_item_insert.replacement,
                         ),
                     ),
-                    extra_provenance_tags=(RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR,),
+                    extra_provenance_tags=tuple(
+                        tag
+                        for tag in (
+                            RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR,
+                            unquoted_item_insert.normalization_rule_id,
+                        )
+                        if tag
+                    ),
                 )
                 witness_rule_id = RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR
         elif (
@@ -13195,7 +13239,14 @@ def _lower_instruction(
                             unquoted_item_insert.replacement,
                         ),
                     ),
-                    extra_provenance_tags=(RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR,),
+                    extra_provenance_tags=tuple(
+                        tag
+                        for tag in (
+                            RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR,
+                            unquoted_item_insert.normalization_rule_id,
+                        )
+                        if tag
+                    ),
                 )
                 witness_rule_id = RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR
         elif _INSERT_AFTER_UNQUOTED_ANCHOR_RE.search(raw_text) is not None:

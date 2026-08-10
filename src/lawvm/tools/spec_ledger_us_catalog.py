@@ -298,6 +298,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "exact typed quotedContent replacement on a resolved USC section/subunit; "
         "compound or mismatched forms remain typed residuals."
     ),
+    "us_amend_item_relating_determiner_normalized": (
+        "The drafting determiner in 'item relating to the X' is not part of the "
+        "codified statutory-list description; unquoted item patches strip only "
+        "that leading determiner and carry the normalization as provenance."
+    ),
     "us_amend_insert_after_quoted_item_anchor": (
         "A narrow 'insert after the item relating to OLD the following new item' "
         "form admits one exact typed quoted anchor and one childless quotedContent "
@@ -1780,6 +1785,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_after_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_unquoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_before_unquoted_item_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_item_relating_determiner_normalized": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_structural_unit_list_partial_payload": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_structural_unit_range_partial_payload": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_tail_subsection_end_payload": US_CONFIDENCE_HEURISTIC,

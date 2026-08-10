@@ -74,6 +74,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NODE_AFTER_SUCH,
     RULE_INSERT_NODE_AFTER_CONSISTING,
     RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR,
+    RULE_ITEM_RELATING_DETERMINER_NORMALIZED,
     RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR,
     RULE_INSERT_AFTER_QUOTED_ANCHOR,
     RULE_TARGET_TITLE_SCOPE_INSERT_NODE_AFTER,
@@ -12474,7 +12475,7 @@ def test_insert_before_unquoted_item_anchor_lowers_to_typed_phrase_patch():
     # PL 116-92 §902(93)(A) / 5 U.S.C. §5314 leaves the statutory list-item
     # description unquoted while carrying the new item in one quotedText value.
     replacement = "Under Secretary of Defense for Research and Engineering."
-    anchor = "the Under Secretary of Defense for Acquisition and Sustainment"
+    anchor = "Under Secretary of Defense for Acquisition and Sustainment"
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
         "<content>"
@@ -12497,6 +12498,7 @@ def test_insert_before_unquoted_item_anchor_lowers_to_typed_phrase_patch():
     assert patch.selector.match_text == anchor
     assert patch.replacement == f"{replacement} {anchor}"
     assert RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR in op.provenance_tags
+    assert RULE_ITEM_RELATING_DETERMINER_NORMALIZED in op.provenance_tags
 
     section = synthetic_usc_section(
         title=5,
@@ -12536,7 +12538,7 @@ def test_insert_after_unquoted_item_anchor_lowers_to_typed_phrase_patch():
     # PL 114-113 §403(a)(1) / 2 U.S.C. §905(g)(1)(B) leaves the statutory
     # list-item description unquoted while carrying the new item in one typed
     # quotedContent value.
-    anchor = "the Retirement Pay and Medical Benefits for Commissioned Officers, Public Health Service"
+    anchor = "Retirement Pay and Medical Benefits for Commissioned Officers, Public Health Service"
     replacement = "September 11th Victim Compensation Fund (15–0340–0–1–754)."
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
@@ -12569,6 +12571,7 @@ def test_insert_after_unquoted_item_anchor_lowers_to_typed_phrase_patch():
     assert patch.selector.match_text == anchor
     assert patch.replacement == f"{anchor} {replacement}"
     assert RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR in op.provenance_tags
+    assert RULE_ITEM_RELATING_DETERMINER_NORMALIZED in op.provenance_tags
 
 
 def test_insert_after_unquoted_item_anchor_mismatched_payload_stays_held_out():
@@ -12762,14 +12765,21 @@ def test_insert_after_quoted_anchor_compound_tail_stays_held_out():
 )
 def test_real_pl116_92_s902_unquoted_item_insert_before_lowers():
     # Real-corpus witness: PL 116-92 §902(93)(A) / 5 U.S.C. §5314.
-    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        read_plaw,
+        read_usc_annual,
+    )
+    from lawvm.us_federal.source_tree import parse_usc_title_document
 
     archive = open_us_federal_farchive(readonly=True)
     try:
         blob = read_plaw(archive, 116, 92)
+        before_blob = read_usc_annual(archive, 2018, 5)
     finally:
         archive.close()
     assert blob is not None
+    assert before_blob is not None
     report = lower_plaw_amendatory(
         blob,
         statute_id="PL 116-92",
@@ -12789,11 +12799,29 @@ def test_real_pl116_92_s902_unquoted_item_insert_before_lowers():
     )
     patch = _patch(instr)
     assert patch.selector.match_text == (
-        "the Under Secretary of Defense for Acquisition and Sustainment"
+        "Under Secretary of Defense for Acquisition and Sustainment"
     )
     assert patch.replacement == (
         "Under Secretary of Defense for Research and Engineering. "
-        "the Under Secretary of Defense for Acquisition and Sustainment"
+        "Under Secretary of Defense for Acquisition and Sustainment"
+    )
+    assert RULE_ITEM_RELATING_DETERMINER_NORMALIZED in instr.operation.provenance_tags
+
+    before_doc = parse_usc_title_document(before_blob, title=5, year="2018")
+    before_section = before_doc.section_by_number("5314")
+    assert before_section is not None
+    outcome = _materialize_one(
+        instr.operation,
+        before_section.statutory_text,
+        before_section=before_section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert (
+        "Under Secretary of Defense for Research and Engineering. "
+        "Under Secretary of Defense for Acquisition and Sustainment."
+        in materialized
     )
 
 
@@ -12819,11 +12847,15 @@ def test_real_pl114_113_unquoted_item_insert_after_lowers():
         proof_title="2",
     )
     cases = (
-        ("/s403/a/1", "Retirement Pay and Medical Benefits for Commissioned Officers, Public Health Service"),
-        ("/s403/a/2", "United States Secret Service, DC Annuity"),
-        ("/s403/a/3", "the Voluntary Separation Incentive Fund"),
+        (
+            "/s403/a/1",
+            "Retirement Pay and Medical Benefits for Commissioned Officers, Public Health Service",
+            False,
+        ),
+        ("/s403/a/2", "United States Secret Service, DC Annuity", False),
+        ("/s403/a/3", "Voluntary Separation Incentive Fund", True),
     )
-    for suffix, anchor in cases:
+    for suffix, anchor, normalized in cases:
         instr = next(
             item for item in report.instructions if item.instruction_id.endswith(suffix)
         )
@@ -12837,6 +12869,7 @@ def test_real_pl114_113_unquoted_item_insert_after_lowers():
         assert patch.selector.match_text == anchor
         assert patch.replacement.startswith(f"{anchor} ")
         assert RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR in op.provenance_tags
+        assert (RULE_ITEM_RELATING_DETERMINER_NORMALIZED in op.provenance_tags) is normalized
 
 
 @pytest.mark.skipif(
