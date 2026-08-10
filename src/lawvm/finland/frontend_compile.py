@@ -4116,7 +4116,21 @@ def _retarget_letter_suffix_inserts_from_same_amendment_stem_scope(
     stem_scopes: dict[str, tuple[str | None, str, ScopeConfidence]] = {}
     conflicted_stems: set[str] = set()
     for op in ops:
-        if op.target_cols.target_unit_kind != "section" or not op.target_cols.target_section or not op.target_cols.target_chapter:
+        # A descendant edit carries the host section label for addressing, but
+        # its chapter is not a same-amendment stem owner.  Using e.g. ``5 §:n
+        # 1 momentti`` as the owner for a new ``5 a §`` silently reroutes the
+        # whole-section insert away from the chapter proved by its own source
+        # clause.  Only a whole-section target can establish this narrow
+        # same-stem scope witness; the payload/action family is otherwise
+        # unchanged.
+        if (
+            op.target_cols.target_unit_kind != "section"
+            or not op.target_cols.target_section
+            or not op.target_cols.target_chapter
+            or op.target_cols.target_paragraph is not None
+            or op.target_cols.target_item
+            or op.target_cols.target_special
+        ):
             continue
         section_label = _norm_num_token(op.target_cols.target_section)
         if not section_label.isdigit():

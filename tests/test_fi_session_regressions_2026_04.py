@@ -2748,6 +2748,85 @@ def test_letter_suffix_insert_inherits_same_amendment_stem_scope() -> None:
     assert retargeted[1].scope_confidence.tag == "chapter_scope_from_same_amendment_stem"
 
 
+def test_letter_suffix_insert_ignores_descendant_scope_as_stem_owner() -> None:
+    """A descendant edit must not rehome a whole-section letter suffix insert."""
+    from lxml import etree
+
+    from lawvm.core.ir import LegalAddress, LegalOperation, StructuralAction
+    from lawvm.finland.frontend_compile import (
+        _retarget_letter_suffix_inserts_from_same_amendment_stem_scope,
+    )
+    from lawvm.finland.ops import ScopeConfidence, ScopeResolutionConfidence, ScopeResolutionSource
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body>
+            <chapter>
+              <num>2 luku</num>
+              <section><num>5 §</num><content><p>stem</p></content></section>
+              <section><num>5 a §</num><content><p>suffix</p></content></section>
+            </chapter>
+          </body>
+        </act>
+        """
+    )
+    descendant_stem = AmendmentOp(
+        op_id="replace_5_1",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="5",
+        target_chapter="3",
+        target_paragraph=1,
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_explicit_chunk",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter="3",
+        ),
+        lo=LegalOperation(
+            op_id="replace_5_1",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(("chapter", "3"), ("section", "5"), ("subsection", "1"))
+            ),
+            payload=None,
+        ),
+    )
+    suffix = AmendmentOp(
+        op_id="insert_5a",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="5a",
+        target_chapter="2",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_letter_suffix_stem_host",
+            source=ScopeResolutionSource.LIVE_STEM_HOST,
+            confidence=ScopeResolutionConfidence.INFERRED,
+            resolved_chapter="2",
+        ),
+        lo=LegalOperation(
+            op_id="insert_5a",
+            sequence=2,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=(("chapter", "2"), ("section", "5a"))),
+            payload=None,
+        ),
+    )
+
+    retargeted = _retarget_letter_suffix_inserts_from_same_amendment_stem_scope(
+        [descendant_stem, suffix],
+        source_model=AmendmentSourceModel.from_tree(source),
+    )
+
+    assert retargeted[1].target_cols.target_chapter == "2"
+    assert retargeted[1].lo is not None
+    assert retargeted[1].lo.target.path == (("chapter", "2"), ("section", "5a"))
+    assert retargeted[1].scope_provenance_tags == ()
+
+
 def test_whole_section_replace_strips_stale_body_chapter_when_live_section_is_root() -> None:
     """A stale source wrapper must not rehome an existing root section."""
     from lxml import etree
