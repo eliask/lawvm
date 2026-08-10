@@ -14,6 +14,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
+DOTTED_SOURCE_PROOF_RULE_ID = "fi.johtolause.dotted_subprovision_source_proof.v1"
+
+
 @dataclass(frozen=True, slots=True)
 class DottedProvisionCoordinate:
     """A source-written dotted numeric coordinate (at least two components)."""

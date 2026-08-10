@@ -30,7 +30,7 @@ from lawvm.finland.ops import (
     ResolvedOp,
 )
 from lawvm.finland.helpers import _is_omission_ir, _norm_num_token, _previous_item_token
-from lawvm.finland.johtolause.dotted_target_resolution import (
+from lawvm.finland.johtolause.dotted_coordinate import (
     DOTTED_SOURCE_PROOF_RULE_ID,
 )
 from lawvm.finland.source_pathology import (

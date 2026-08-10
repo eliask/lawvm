@@ -17,7 +17,10 @@ from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.tree_ops import normalized_label_key
 from lawvm.finland.helpers import canonical_fi_clause_label
-from lawvm.finland.johtolause.dotted_coordinate import DottedProvisionCoordinate
+from lawvm.finland.johtolause.dotted_coordinate import (
+    DOTTED_SOURCE_PROOF_RULE_ID,
+    DottedProvisionCoordinate,
+)
 from lawvm.finland.johtolause.surface_model import VerbKind
 from lawvm.finland.johtolause.surface_resolve import (
     ResolvedDescendantCoordination,
@@ -28,7 +31,6 @@ from lawvm.finland.johtolause.surface_resolve import (
 )
 
 
-DOTTED_SOURCE_PROOF_RULE_ID = "fi.johtolause.dotted_subprovision_source_proof.v1"
 DOTTED_SOURCE_PROOF_FINDING_KIND = "FI.DOTTED_SUBPROVISION_SOURCE_PROOF"
 DOTTED_SOURCE_PROOF_BLOCKED_FINDING_KIND = "FI.DOTTED_SUBPROVISION_SOURCE_PROOF_BLOCKED"
 
