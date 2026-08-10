@@ -188,7 +188,13 @@ def test_phase_local_replay_gate_rejects_noncanonical_detail_values() -> None:
 
 
 def test_phase_local_replay_gate_rejects_nonstring_detail_keys() -> None:
-    with pytest.raises(ValueError, match="PhaseLocalReplayGate.detail must be canonical JSON evidence"):
+    with pytest.raises(
+        TypeError,
+        match=(
+            r"PhaseLocalReplayGate\.detail keys must be strings; "
+            r"rule_id=phase_replay_gate\.detail_mapping"
+        ),
+    ):
         PhaseLocalReplayGate(
             gate_id="fi-gate-invalid-key",
             jurisdiction="fi",
