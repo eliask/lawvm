@@ -200,6 +200,8 @@ reproduction assigns one of these states:
 | UK-TOT-064 | high | closed | source → legal-state / mixed heading-body insertion lowering | Three real `ukpga/2020/17` rows named a heading phrase inside the target provision, including two schedule subparagraph inserts and one `in the heading and in subsection (1)` insert. The cross-heading prefilter previously promoted these target-local quoted anchors to a heading facet or rejected the body-target mismatch. The bounded parser production now carries one typed insertion fragment; lowering emits the body patch and, for the mixed section row, a parent heading-facet patch with the compartment/ordinal-preserving address prefix. | Closed by parser, synthetic compile, real schedule compile/replay, and target-local negative witnesses; focused parser/catalog/schedule gates (287 + 5 + 1,445 passed), full UK shard (5,503 passed, 16 skipped), source-first bench (`ops=706`, `effect_rows=2,718`, `blocking_lowering=8`, effect-accounting PASS, guard-liveness PASS), targeted Ruff/Ty, and commit `8dcaf2e48`. |
 | UK-TOT-065 | high | closed | source → legal-state / schedule-item omission target alias | Three real `ukpga/2020/17` word-omission rows say “at the end of paragraph (a/b)” while the exact enacted targets are lettered `item` nodes under numbered subparagraphs. The final-word recognizer previously treated the drafting-kind spelling as a target mismatch and withheld all three operations. It now admits only the source-witnessed paragraph→item alias when the explicit subparagraph parent and child label agree; wrong-item labels remain blocking. | Closed by the synthetic alias/negative compile witness, three archived compile→replay witnesses (the final “and” removed from the exact item while commas remain), full schedule + real omission set (1,448 passed), full UK shard (5,505 passed, 16 skipped), source-first bench (`ops=709`, `effect_rows=2,718`, `blocking_lowering=5`, effect-accounting PASS, guard-liveness PASS), targeted Ruff/Ty, and commit `2ee4e7394`. |
 
+| UK-TOT-066 | high | closed | source → legal-state / bounded savings-qualified schedule repeal | The savings-repeal admission guard classified every schedule-descended `REPEAL` as a whole-schedule mutation, so four `ukpga/2020/17` source rows that explicitly omit nested paragraphs remained blocked despite carrying exact leaf boundaries. The guard now withholds only a whole `schedule` target; named nested paragraph/child repeals remain source-owned typed operations, while the whole-schedule negative and real saved-schedule regressions stay blocked. | Closed by the synthetic nested-paragraph admission plus whole-schedule negative, four archive-backed `ukpga/2020/17` compile→replay witnesses (Schedules 14, 15, and 22), focused savings set (29 passed, 3 skipped), full UK shard (5,507 passed, 16 skipped), source-first replay bench (`ops=718`, `effect_rows=2,718`, `blocking_lowering=1`, `replay_adjudications=3,240`, effect-accounting PASS, guard-liveness PASS), targeted Ruff/Ty, and commit `a239250f6`. |
+
 ## 7. Completed cohesive checkpoints
 
 | Commit | Closure | Evidence |
@@ -279,6 +281,8 @@ reproduction assigns one of these states:
 | `4dd4db4ac` | Lowers the source-owned definition-child overlap form `omit paragraph (c) (and the “or” before it)` into two typed text patches: a preceding-child connector rewrite and the scoped child repeal. Replay validates the shared definition term/adjacency before mutating and records the recovery observation. | Compact parser/context and wrong-term negative witnesses; enacted `ukpga/2020/17` compile → replay witness; focused overlap set: 12 passed; full UK shard: 5,498 passed, 16 skipped; source-first bench: 702 ops, 11 blocking lowering residuals with effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
 | `8dcaf2e48` | Lowers target-local mixed heading/body insertion forms without cross-heading hijacking: one typed insertion fragment drives the addressed body, and an explicit mixed section row gets a parent heading-facet patch with root/ordinal preservation. | Parser/catalog/schedule gates: 287 + 5 + 1,445 passed; full UK shard: 5,503 passed, 16 skipped; source-first bench: 706 ops, 8 blocking lowering residuals, 2,718 effect rows, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
 | `2ee4e7394` | Binds UK schedule word omissions that call a lettered `item` a `paragraph` in the amendment prose, but only under an exact numbered-subparagraph parent and matching label; the final-occurrence text patch remains on the existing item target. | Synthetic alias and wrong-item negative, three real `ukpga/2020/17` compile→replay witnesses, schedule + real omission set: 1,448 passed; full UK shard: 5,505 passed, 16 skipped; source-first bench: 709 ops, 5 blocking lowering residuals, 2,718 effect rows, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
+
+| `a239250f6` | Narrows the UK savings-qualified repeal frontier to whole-schedule targets: explicitly named nested schedule paragraphs now admit only their typed leaf `REPEAL` operations, while whole-schedule saved rows remain withheld. | Synthetic nested/whole-schedule boundary witnesses; four archive-backed `ukpga/2020/17` nested omissions replayed; focused savings set: 29 passed, 3 skipped; full UK shard: 5,507 passed, 16 skipped; source-first bench: 718 ops, one blocking lowering row, 2,718 effect rows, effect-accounting and guard-liveness PASS; targeted Ruff/Ty clean. |
 
 
 ## 8. Verification and comparison register
@@ -383,6 +387,16 @@ baselines around them. Relevant passing evidence at the base checkpoint:
   blocking lowering rows. Effect accounting and guard-liveness both PASS; all
   heavy commands ran under the 8 GB `systemd-run` cap; committed as
   `2ee4e7394`.
+- The savings-qualified repeal frontier now distinguishes an explicitly named
+  nested schedule paragraph from a whole-schedule mutation. Four real
+  `ukpga/2020/17` omissions (Schedules 14, 15, and 22) compile to typed leaf
+  repeals and replay away the enacted paragraph nodes; whole-schedule saved
+  schedule rows remain withheld. The focused savings set is 29 passed and 3
+  skipped, the serial full UK shard is 5,507 passed and 16 skipped, and the
+  source-first bench records 718 operations with one blocking lowering row,
+  2,718 effect rows, 3,240 replay adjudications, and effect-accounting plus
+  guard-liveness PASS. All heavy commands ran under the 8 GB `systemd-run`
+  cap; committed as `a239250f6`.
 - Proposed-law branch import and graph/impact projection now preserve explicit
   compartment roots and duplicate-label ordinal selectors. The branch target
   uses the existing ordinal-aware identity token, so two typed duplicate
