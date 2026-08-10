@@ -400,6 +400,12 @@ RULE_STRIKE_INSERT_THROUGH_TAIL = "us_amend_strike_insert_through_tail"
 RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD = (
     "us_amend_strike_insert_through_tail_payload"
 )
+# Bounded tail strike whose right edge is the source-named terminal punctuation
+# (``... through the period at the end and inserting ...``).  The endpoint is
+# typed as a terminal punctuation selector; it is not an open-ended tail cut.
+RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT = (
+    "us_amend_strike_insert_through_tail_end_punctuation"
+)
 # A structurally bounded tail strike whose right boundary is the typed end of a
 # named child (``... through the end of paragraph (1) ... inserting ...``). The
 # source-owned quotedContent tree must expose exactly that child; this is distinct
@@ -5102,15 +5108,71 @@ def _parse_contextual_strike_insert(
 # form has NO second <quotedText> and ``_THROUGH_TAIL_STRIKE_RE`` does not
 # match — but the raw text still names a BOUNDED deletion that the open-ended
 # tail-strike-insert lowering MUST NOT absorb (a positional END is not the same
-# as an open-ended delete-to-end-of-node). The recognizer is used as a guard
-# in the ``through_match is None`` payload branch so it holds the positional
-# END form out as a typed finding instead of mis-lowering it. Quantifiers are
+# as an open-ended delete-to-end-of-node). The exact terminal punctuation form
+# is admitted by ``_TERMINAL_PUNCT_TAIL_STRIKE_RE``; this guard still holds
+# unsupported positional endpoints out as typed findings. Quantifiers are
 # bounded; the END phrase is limited to 100 chars (much shorter than the
 # realistic shapes, which are <=80 chars in the corpus).
 _THROUGH_TAIL_POSITIONAL_END_RE = re.compile(
     r"\band\s+all\s+that\s+follows\s+through\s+[^\"“”'\n]{1,100}?\s+and\s+inserting\b",
     re.IGNORECASE,
 )
+
+# A positional punctuation endpoint can still be source-proven when the
+# instruction names the terminal mark explicitly: ``through the period at the
+# end and inserting ...``.  This is a classifier only; the typed parser below
+# requires exactly one quoted OLD anchor and one typed quotedContent payload
+# before it mints a bounded replay operation.
+_TERMINAL_PUNCT_TAIL_STRIKE_RE = compile_classifier_regex(
+    r"\band[ \t]{1,40}all[ \t]{1,40}that[ \t]{1,40}follows[ \t]{1,40}"
+    r"through[ \t]{1,40}(?:the|a|an)[ \t]{1,40}"
+    r"(?P<punct>period|semicolon|comma|colon)[ \t]{1,40}"
+    r"at[ \t]{1,40}the[ \t]{1,40}end[ \t]{1,40}"
+    r"and[ \t]{1,40}inserting\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.terminal_punct_tail_strike",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _TerminalPunctuationTailStrikeInsert:
+    """Typed bounded tail replacement ending at terminal punctuation."""
+
+    punctuation: str
+    payload: IRNode
+
+
+def _parse_terminal_punctuation_tail_strike_insert(
+    raw_text: str,
+    target: LegalAddress,
+    quoted: list[str],
+    payload_node: IRNode | None,
+) -> _TerminalPunctuationTailStrikeInsert | None:
+    """Admit only a structurally scoped, punctuation-bounded tail replacement.
+
+    The raw phrase routes the recognizer, but replay authority requires one
+    source-owned quoted OLD anchor, one typed replacement payload, a mapped
+    punctuation word, and a sub-unit target whose terminal boundary can be
+    materialized without widening to its host section.
+    """
+    match = _TERMINAL_PUNCT_TAIL_STRIKE_RE.search(raw_text)
+    if match is None or len(quoted) != 1 or payload_node is None:
+        return None
+    if not payload_node.text or target.leaf_kind() not in {
+        "subsection",
+        "paragraph",
+        "subparagraph",
+        "clause",
+        "subclause",
+    }:
+        return None
+    punctuation = _end_punctuation_char(match.group("punct"))
+    if punctuation is None:
+        return None
+    return _TerminalPunctuationTailStrikeInsert(
+        punctuation=punctuation,
+        payload=payload_node,
+    )
 
 # ``... through the end of paragraph (1) and inserting the following`` is a
 # bounded structural endpoint, not the positional punctuation/end-of-node form
@@ -8439,8 +8501,38 @@ def _lower_instruction(
                     quoted,
                     payload_node,
                 )
+                terminal_end = _parse_terminal_punctuation_tail_strike_insert(
+                    raw_text,
+                    address,
+                    quoted,
+                    payload_node,
+                )
                 through_match = _THROUGH_TAIL_STRIKE_RE.search(raw_text)
-                if structural_end is not None:
+                if terminal_end is not None:
+                    # The source names the right edge as the terminal punctuation
+                    # of the resolved sub-unit.  Keep that endpoint typed; an
+                    # open-ended tail selector would over-delete sibling text.
+                    old = quoted[0]
+                    op = _make_op(
+                        StructuralAction.TEXT_PATCH,
+                        rule_id=RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT,
+                        text_patch=TextPatchSpec(
+                            kind=TextPatchKindEnum.REPLACE,
+                            selector=_text_selector(
+                                old,
+                                end_match_text=terminal_end.punctuation,
+                                each_place=False,
+                                occurrence=0,
+                            ),
+                            replacement=terminal_end.payload.text,
+                        ),
+                        target=_text_strike_target,
+                        extra_provenance_tags=_selector_provenance(
+                            (RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT,)
+                        ),
+                    )
+                    witness_rule_id = RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT
+                elif structural_end is not None:
                     op = _make_op(
                         StructuralAction.REPLACE,
                         rule_id=RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
@@ -8540,17 +8632,11 @@ def _lower_instruction(
                     # striking 'shall commence' and all that follows and
                     # inserting '<quotedContent>shall commence—(i)...'").
                     #
-                    # The through-tail variant ("striking 'OLD' and all that
-                    # follows through <positional END> and inserting the
-                    # following: <block>") is EXCLUDED by the
-                    # ``_THROUGH_TAIL_POSITIONAL_END_RE`` guard — its END
-                    # anchor is positional ("through the period at the end")
-                    # rather than a quoted string, and the open-ended lowering
-                    # (which deletes to the end of the node) would over-delete
-                    # past the positional END. That form correctly falls through
-                    # to the typed finding below (the through-tail-strike with
-                    # positional END requires recognizing the END's structural
-                    # meaning, which is out of scope for this recognizer).
+                    # Other positional END descriptions remain excluded by the
+                    # ``_THROUGH_TAIL_POSITIONAL_END_RE`` guard. The exact
+                    # terminal punctuation form is handled above only after its
+                    # typed punctuation/payload proof succeeds; an unrecognized
+                    # endpoint still falls through to the residual below.
                     old = quoted[0]
                     new = payload_node.text or ""
                     op = _make_op(

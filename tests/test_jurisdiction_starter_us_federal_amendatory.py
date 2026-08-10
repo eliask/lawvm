@@ -102,6 +102,7 @@ from lawvm.us_federal.amendatory import (
     STRIKE_PUNCT_WORD_ANCHOR_COMPOUND_FINDING_RULE_ID,
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
+    RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT,
     RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
     RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
     RULE_STRIKE_QUOTED_AT_END,
@@ -7044,6 +7045,31 @@ def test_real_pl116_260_typed_end_placement_families_lower():
     assert add_punct.operation.text_patch.selector.match_text == "TEXT_END"
     assert add_punct.operation.text_patch.replacement == "."
 
+    tail_report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="33",
+    )
+    tail_expectations = {
+        "/dAA/tI/s115/a": "title:33/section:701b–11/subsection:a",
+        "/dAA/tI/s161/a/1/B": "title:33/section:2231/subsection:a/paragraph:2",
+    }
+    for suffix, expected_target in tail_expectations.items():
+        tail = next(
+            item
+            for item in tail_report.instructions
+            if item.instruction_id.endswith(suffix)
+        )
+        assert tail.action == "strike_insert"
+        assert tail.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT
+        assert tail.finding is None
+        assert tail.operation is not None
+        assert str(tail.operation.target) == expected_target
+        assert tail.operation.text_patch is not None
+        assert tail.operation.text_patch.selector.end_match_text == "."
+        assert tail.operation.text_patch.replacement
+
     heading_report = lower_plaw_amendatory(
         blob,
         statute_id="PL 116-260",
@@ -10681,12 +10707,65 @@ def test_open_ended_tail_strike_insert_with_two_quotes_still_lowers():
     assert patch.replacement == "Activities an extended period."
 
 
+def test_terminal_punctuation_tail_strike_insert_is_bounded_to_target_subtree():
+    # A source-named terminal endpoint is a bounded tail, not the open-ended
+    # ``RULE_STRIKE_INSERT_TAIL`` family.  The materializer must consume the
+    # terminal period inside subsection (a)'s typed subtree while preserving the
+    # following sibling subsection.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t33/s701b–11/a">Subsection (a) of section 701b–11 of title 33, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>including</quotedText>” and all that follows through the period at the end and '
+        '<amendingAction type="insert">inserting</amendingAction> the following: '
+        '<quotedContent>“replacement payload.”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="33")
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT
+    op = instr.operation
+    assert op is not None
+    assert op.action is StructuralAction.TEXT_PATCH
+    assert str(op.target) == "title:33/section:701b–11/subsection:a"
+    patch = _patch(instr)
+    assert patch.selector.match_text == "including"
+    assert patch.selector.end_match_text == "."
+    assert patch.selector.occurrence == 0
+    assert patch.replacement == "replacement payload."
+    assert RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT in op.provenance_tags
+
+    before = synthetic_usc_section(
+        title=33,
+        section="701b–11",
+        text="(a) Existing intro including— (1) first child. (2) terminal child. (b) sibling survives.",
+    )
+    outcome = _materialize_one(op, before.statutory_text, before_section=before)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal, disposition = outcome
+    assert signal == ""
+    assert disposition == ""
+    assert materialized == "(a) Existing intro replacement payload. (b) sibling survives."
+
+    non_terminal_before = synthetic_usc_section(
+        title=33,
+        section="701b–11",
+        text="(a) Existing intro including— (1) first child. (2) terminal child without endpoint (b) sibling survives.",
+    )
+    refused = _materialize_one(
+        op,
+        non_terminal_before.statutory_text,
+        before_section=non_terminal_before,
+    )
+    assert isinstance(refused, USDryRunRefusal)
+
+
 def test_through_tail_strike_insert_with_positional_end_anchor_stays_held_out():
-    # NEGATIVE: the BOUNDED through-tail strike-insert form whose END anchor is
-    # positional ("through the period at the end", not a quoted string) STAYS
-    # held out as TAIL_STRIKE_INSERT_MISSING_OPERANDS — the new lowering for
-    # the open-ended payload form must NOT absorb the through-tail form. Source
-    # witness: PL 113-291 §506.
+    # NEGATIVE: an unsupported positional endpoint remains a typed residual; the
+    # terminal-punctuation recognizer must not absorb a different endpoint shape.
     body = (
         '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
         "<content>"
@@ -10694,7 +10773,7 @@ def test_through_tail_strike_insert_with_positional_end_anchor_stays_held_out():
         '<amendingAction type="amend">is amended</amendingAction> by '
         '<amendingAction type="delete">striking</amendingAction> '
         '“<quotedText>consisting of a joint professional military education curriculum</quotedText>” '
-        "and all that follows through the period at the end and "
+        "and all that follows through the last sentence at the end and "
         '<amendingAction type="insert">inserting</amendingAction> '
         '<quotedContent>“consisting of—'
         '<subparagraph><num value="A">“(A) </num>'

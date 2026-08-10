@@ -86,6 +86,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_PUNCT_WORD_ANCHOR,
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
+    RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT,
     RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
     RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
@@ -4939,13 +4940,18 @@ def _replace_token_through_in_text(
     end_text: str,
     replacement: str,
     count: int,
+    *,
+    terminal_end: bool = False,
 ) -> str | None:
     """Bounded tail strike: delete from ``start_text`` THROUGH ``end_text``.
 
     Mirrors the open-ended tail strike, but stops the deletion at the END
     anchor (inclusive) instead of running to the end of the target node.
     Used for the "striking 'OLD' and all that follows through 'END' [and inserting
-    'NEW']" family: the right-side text after END survives the op.
+    'NEW']" family: the right-side text after END survives the op.  When
+    ``terminal_end`` is true, the typed endpoint is a source-named terminal mark
+    (for example ``the period at the end``); the rightmost mark is selected and
+    any non-whitespace text after it causes a refusal.
 
     The first (leftmost) ``start_text`` locates the deletion start; the
     first ``end_text`` occurrence strictly AFTER that start locates the
@@ -4970,10 +4976,14 @@ def _replace_token_through_in_text(
         if start_pos == -1:
             return None
         after_start = start_pos + len(start_text)
-    end_start = text.find(end_text, after_start)
+    end_start = text.rfind(end_text, after_start) if terminal_end else text.find(
+        end_text, after_start
+    )
     if end_start == -1:
         return None
     end_pos = end_start + len(end_text)
+    if terminal_end and text[end_pos:].strip():
+        return None
     # Delete [start_text..end_text] inclusive, insert the replacement at the
     # START anchor's position, and PRESERVE the right-side text after END. The
     # earlier form dropped ``text[end_pos:]`` — silently destroying every byte
@@ -5007,6 +5017,7 @@ def _apply_text_patch_with_tail_dispatch(
     if (
         RULE_STRIKE_INSERT_THROUGH_TAIL in operation.provenance_tags
         or RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD in operation.provenance_tags
+        or RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT in operation.provenance_tags
     ):
         end_match = (
             operation.text_patch.selector.end_match_text
@@ -5014,7 +5025,15 @@ def _apply_text_patch_with_tail_dispatch(
             else None
         ) or ""
         return _replace_token_through_in_text(
-            text, match_text, end_match, replacement, count
+            text,
+            match_text,
+            end_match,
+            replacement,
+            count,
+            terminal_end=(
+                RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT
+                in operation.provenance_tags
+            ),
         )
     if RULE_STRIKE_INSERT_TAIL in operation.provenance_tags:
         return _replace_token_tail_in_text(text, match_text, replacement, count)
@@ -5910,7 +5929,11 @@ def _materialize_one(
                 # section would delete later siblings.  Use the typed subtree span
                 # and keep the replacement bounded to that span.
                 if (
-                    RULE_STRIKE_INSERT_TAIL in operation.provenance_tags
+                    (
+                        RULE_STRIKE_INSERT_TAIL in operation.provenance_tags
+                        or RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT
+                        in operation.provenance_tags
+                    )
                     and node_text is not None
                 ):
                     subtree_text = _running_subtree_text(
@@ -5972,7 +5995,12 @@ def _materialize_one(
                         if operation.text_patch is not None
                         else None
                     ) or match_text
-                    if RULE_STRIKE_INSERT_THROUGH_TAIL in operation.provenance_tags:
+                    if (
+                        RULE_STRIKE_INSERT_THROUGH_TAIL
+                        in operation.provenance_tags
+                        or RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT
+                        in operation.provenance_tags
+                    ):
                         subtree_text = _running_subtree_text(
                             before_section,
                             operation.target,
@@ -6060,6 +6088,8 @@ def _materialize_one(
             # whole-section rightmost punctuation is target hijacking (F3 §3505).
             if (
                 not last_occurrence
+                and RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT
+                not in operation.provenance_tags
                 and _token_in_text(before_text, match_text)
                 and (
                     count == -1 or _token_count_in_text(before_text, match_text) == 1

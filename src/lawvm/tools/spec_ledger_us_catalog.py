@@ -155,6 +155,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "inclusive bounded span and replaces it with that typed payload; missing bounds "
         "remain a residual rather than widening to an open-ended delete."
     ),
+    "us_amend_strike_insert_through_tail_end_punctuation": (
+        "A bounded tail strike whose source names the terminal period/semicolon/comma/"
+        "colon at the end lowers to a typed rightmost punctuation endpoint plus the "
+        "single quotedContent replacement; non-terminal or malformed endpoints remain "
+        "a residual rather than widening to an open-ended delete."
+    ),
     "us_amend_strike_insert_through_structural_end": (
         "A bounded strike-and-insert whose right edge is the typed end of a named "
         "structural child deletes only through that child boundary and carries the "
@@ -1442,6 +1448,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert_tail": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail_payload": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_through_tail_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_structural_end": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_redesignate_compound": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_quoted_content": US_CONFIDENCE_HEURISTIC,
