@@ -41433,6 +41433,182 @@ def test_compile_word_range_repeal_scopes_to_source_parent_definition() -> None:
     assert observations[0]["source_unscoped_match_text"] == "TEXT_FROM_in_TO_Act"
 
 
+def _source_parent_definition_range_to_end_fixture(
+    *, include_definition_context: bool
+) -> tuple[ET._Element, ET._Element]:
+    parent_text = (
+        'in the definition of “ “The Treaties” or “the EU Treaties””—'
+        if include_definition_context
+        else "in paragraph (3)—"
+    )
+    source_root = ET.fromstring(
+        f"""
+        <Legislation xmlns="{_LEG_NS}">
+          <Body>
+            <P3 id="schedule-5-paragraph-12-d">
+              <Pnumber>d</Pnumber>
+              <P3para>
+                <Text>{parent_text}</Text>
+                <P4 id="schedule-5-paragraph-12-d-i">
+                  <Pnumber>i</Pnumber>
+                  <P4para>
+                    <Text>for “or EU Treaties,” substitute “ or EU Treaties as at immediately before
+                    IP completion day and ” ;</Text>
+                  </P4para>
+                </P4>
+                <P4 id="schedule-5-paragraph-12-d-ii">
+                  <Pnumber>ii</Pnumber>
+                  <P4para>
+                    <Text>
+                      for the words from “its repeal” to the end of the definition substitute
+                      “ IP completion day ” .
+                    </Text>
+                  </P4para>
+                </P4>
+              </P3para>
+            </P3>
+          </Body>
+        </Legislation>
+        """
+    )
+    extracted_el = source_root.find(
+        f".//{{{_LEG_NS}}}P4[@id='schedule-5-paragraph-12-d-ii']"
+    )
+    assert extracted_el is not None
+    return source_root, extracted_el
+
+
+def _source_parent_definition_range_to_end_effect() -> UKEffectRecord:
+    return UKEffectRecord(
+        effect_id="key-9bfe268fb822fac44c6ce619c5968c13",
+        effect_type="words substituted",
+        applied=True,
+        requires_applied=True,
+        modified="2020-01-23",
+        affected_uri="/id/ukpga/1978/30",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1978",
+        affected_number="30",
+        affected_provisions="Sch. 1",
+        affecting_uri="/id/ukpga/2020/1",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2020",
+        affecting_number="1",
+        affecting_provisions="Sch. 5 para. 12(d)(ii)",
+        affecting_title="European Union (Withdrawal Agreement) Act 2020",
+        in_force_dates=[{"date": "2020-01-23", "prospective": "false"}],
+    )
+
+
+def test_compile_source_parent_definition_range_to_end_substitution() -> None:
+    source_root, extracted_el = _source_parent_definition_range_to_end_fixture(
+        include_definition_context=True
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        _source_parent_definition_range_to_end_effect(),
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+        source_root=source_root,
+        allow_payload_identity_synthesis=False,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].action is StructuralAction.TEXT_PATCH
+    assert ops[0].target.path == (("schedule", "1"),)
+    assert ops[0].text_patch is not None
+    assert ops[0].text_patch.selector.match_text == (
+        f"TEXT_IN_DEFINITION_The Treaties{US}FROM{US}its repeal{US}TO_END"
+    )
+    assert _required_text_patch_replacement(ops[0]) == "IP completion day"
+    assert not [record for record in lowering_records if record.get("blocking")]
+    observations = [
+        record
+        for record in lowering_records
+        if record.get("rule_id") == "uk_effect_source_parent_definition_range_to_end_text_patch"
+    ]
+    assert len(observations) == 1
+    assert observations[0]["source_definition_term"] == "The Treaties"
+    assert observations[0]["source_parent_id"] == "schedule-5-paragraph-12-d"
+    assert observations[0]["source_child_label"] == "ii"
+
+
+def test_compile_source_parent_definition_range_to_end_requires_parent_context() -> None:
+    source_root, extracted_el = _source_parent_definition_range_to_end_fixture(
+        include_definition_context=False
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        _source_parent_definition_range_to_end_effect(),
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+        source_root=source_root,
+        allow_payload_identity_synthesis=False,
+    )
+
+    assert ops == []
+    assert any(
+        record.get("rule_id") == "uk_effect_overlap_substitution_unlowered"
+        and record.get("blocking")
+        for record in lowering_records
+    )
+    assert not any(
+        record.get("rule_id") == "uk_effect_source_parent_definition_range_to_end_text_patch"
+        for record in lowering_records
+    )
+
+
+def test_replay_source_parent_definition_range_to_end_text_patch() -> None:
+    source_root, extracted_el = _source_parent_definition_range_to_end_fixture(
+        include_definition_context=True
+    )
+    ops = compile_effect_to_ir_ops(
+        _source_parent_definition_range_to_end_effect(),
+        extracted_el,
+        sequence=0,
+        source_root=source_root,
+        allow_payload_identity_synthesis=False,
+    )
+    assert len(ops) == 1
+    definition = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="1",
+        attrs={"eId": "schedule-1-paragraph-1"},
+        text=(
+            '“The Treaties” or “the EU Treaties” means the Treaties and includes '
+            "its repeal; another phrase follows."
+        ),
+    )
+    statute = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                attrs={"eId": "schedule-1"},
+                children=(definition,),
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+    executor: Any = UKReplayExecutor(statute, adjudications_out=adjudications)
+
+    executor.apply_op(ops[0])
+
+    rewritten = executor.statute.supplements[0].children[0].text or ""
+    assert "its repeal" not in rewritten
+    assert "IP completion day" in rewritten
+    assert "uk_replay_in_definition_range_to_end_text_rewrite_applied" in {
+        row.kind for row in adjudications
+    }
+
+
 def test_compile_after_quoted_insert_scopes_to_source_parent_definition() -> None:
     source_root = ET.fromstring(
         f"""

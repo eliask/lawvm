@@ -9,6 +9,7 @@ from lawvm.core.semantic_types import FacetKind
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
 from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
 from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
+from lawvm.uk_legislation.nlp_parser import US
 from lawvm.uk_legislation.source_context import evict_source_root_caches
 
 
@@ -77,6 +78,54 @@ def test_real_103za_lettered_paragraph_omissions_refine_target_and_lower() -> No
         finally:
             for selection in selections:
                 evict_source_root_caches(selection.source_context.root)
+
+
+@pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
+def test_real_2020_1_definition_range_to_end_child_lowers_from_parent_context() -> None:
+    """The 2020/1 ``(d)(ii)`` row gets its definition term from its source parent."""
+    from farchive import Farchive
+
+    effect_id = "key-9bfe268fb822fac44c6ce619c5968c13"
+    with Farchive(str(_DB_PATH), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/1978/30", archive)
+        }
+        effect = effects[effect_id]
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=[],
+        )
+        try:
+            records: list[dict[str, object]] = []
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                source_root=selection.source_context.root,
+                lowering_rejections_out=records,
+                allow_payload_identity_synthesis=False,
+            )
+            assert len(ops) == 1
+            assert str(ops[0].action) == "text_patch"
+            assert ops[0].target.path == (("schedule", "1"),)
+            assert ops[0].text_patch is not None
+            assert ops[0].text_patch.selector.match_text == (
+                f"TEXT_IN_DEFINITION_The Treaties{US}FROM{US}its repeal{US}TO_END"
+            )
+            assert ops[0].text_patch.replacement == "IP completion day"
+            assert not [row for row in records if row.get("blocking")]
+            assert any(
+                row.get("rule_id")
+                == "uk_effect_source_parent_definition_range_to_end_text_patch"
+                and row.get("source_parent_id") == "schedule-5-paragraph-12-d"
+                for row in records
+            )
+        finally:
+            evict_source_root_caches(selection.source_context.root)
 
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")

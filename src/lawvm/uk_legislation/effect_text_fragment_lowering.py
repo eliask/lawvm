@@ -49,6 +49,7 @@ from lawvm.uk_legislation.source_child_tail_rewrites import (
 )
 from lawvm.uk_legislation.source_definition_context import (
     _scope_fragment_substitutions_to_source_definition_parent,
+    source_definition_child_range_to_end_fragment,
 )
 from lawvm.uk_legislation.source_definition_fragments import (
     parse_uk_appropriate_place_definition_entry,
@@ -1156,6 +1157,14 @@ def _extract_text_fragment_substitutions(
         if table_column_parent_blocks_generic_at_end_insert
         else parse_fragment_substitution(extracted_text)
     )
+    if not subs:
+        source_definition_child_range_to_end = source_definition_child_range_to_end_fragment(
+            extracted_el=extracted_el,
+            source_root=source_root,
+            extracted_text=extracted_text,
+        )
+        if source_definition_child_range_to_end is not None:
+            subs = [source_definition_child_range_to_end]
     target_scoped_except_child_insert = _effect_after_anchor_except_child_insert_fragment(
         effect=effect,
         target=target,
