@@ -30,6 +30,8 @@ from lawvm.ingest.page_elements import (
     numbered_page_text,
 )
 from lawvm.ingest.page_level import (
+    PAGE_SIMULACRUM_JSON_MAPPING_RULE_ID,
+    PAGE_SIMULACRUM_JSON_SCALAR_RULE_ID,
     band_recurrence_map,
     build_page_simulacra,
     build_page_simulacrum,
@@ -557,6 +559,45 @@ def test_page_simulacrum_json_rejects_scalar_sequence_fields() -> None:
     payload = page_simulacrum_to_json(sim)
     payload["raw_wire_digests"] = "digest"
     with pytest.raises(TypeError, match=r"ingest\.page_simulacrum_json\.sequence_shape"):
+        page_simulacrum_from_json(payload)
+
+
+def _shape_test_payload() -> dict:
+    ro = "\n".join(_LINES)
+    vision = _FakeConvergeVision(f"1 HEADING 0 L1{US}2 PARA 0 L2-3{US}")
+    cp = converge_page(vision, _manifestation(), 1, _page_elements(), reading_order_text=ro)
+    sim = build_page_simulacrum(cp, _manifestation(), 1, _page_elements(), reading_order_text=ro)
+    return page_simulacrum_to_json(sim)
+
+
+@pytest.mark.parametrize("raw", [[], "not-an-object"])
+def test_page_simulacrum_json_rejects_non_object_root(raw: object) -> None:
+    """A scalar JSON root must not silently become an empty simulacrum."""
+    with pytest.raises(TypeError, match=PAGE_SIMULACRUM_JSON_MAPPING_RULE_ID):
+        page_simulacrum_from_json(cast(dict, raw))
+
+
+def test_page_simulacrum_json_rejects_scalar_page_and_convergence_fields() -> None:
+    payload = _shape_test_payload()
+    payload["page_num"] = "1"
+    with pytest.raises(TypeError, match=PAGE_SIMULACRUM_JSON_SCALAR_RULE_ID):
+        page_simulacrum_from_json(payload)
+
+    payload = _shape_test_payload()
+    payload["convergence"]["rounds"] = "1"
+    with pytest.raises(TypeError, match=PAGE_SIMULACRUM_JSON_SCALAR_RULE_ID):
+        page_simulacrum_from_json(payload)
+
+
+def test_page_simulacrum_json_rejects_scalar_node_text_and_bbox() -> None:
+    payload = _shape_test_payload()
+    payload["nodes"][0]["text"] = 0
+    with pytest.raises(TypeError, match=PAGE_SIMULACRUM_JSON_SCALAR_RULE_ID):
+        page_simulacrum_from_json(payload)
+
+    payload = _shape_test_payload()
+    payload["nodes"][0]["anchor"]["bbox"] = ["0", 1, 2, 3]
+    with pytest.raises(TypeError, match=PAGE_SIMULACRUM_JSON_SCALAR_RULE_ID):
         page_simulacrum_from_json(payload)
 
 
