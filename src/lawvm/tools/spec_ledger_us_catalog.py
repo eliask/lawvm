@@ -304,9 +304,20 @@ _US_RULE_SPECS: Dict[str, str] = {
         "and leaves direct calls without the lowerer's witness on the established "
         "full-subtree path."
     ),
+    "us_dry_run_refused_append_selector_shape": (
+        "A US APPEND text patch whose selector is not the explicit TEXT_END/zero-"
+        "occurrence shape is refused with a typed diagnostic rather than silently "
+        "turning the append into an empty replacement."
+    ),
     "us_amend_add_at_end": (
         "An 'add at the end' instruction appends the quoted payload (a block or a "
         "string) as a new child at the end of the target section."
+    ),
+    "us_amend_add_at_end_punctuation": (
+        "An 'adding a period/semicolon/comma/colon at the end' instruction lowers "
+        "to a typed TEXT_END append on the resolved target node; unsupported "
+        "punctuation words remain a missing-payload residual rather than an empty "
+        "or guessed append."
     ),
     "us_amend_add_at_end_new_sections": (
         "An 'add at the end the following' instruction whose payload opens with one "
@@ -1451,8 +1462,10 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_recovered_text_anchor_apostrophe_variant": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_idempotent_text_insert_already_present": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_insert_after_node_before_unlabeled_tail": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_refused_append_selector_shape": US_CONFIDENCE_CERTAIN,
     "us_amend_relative_sibling_title_scope": US_CONFIDENCE_HEURISTIC,
     "us_amend_add_at_end": US_CONFIDENCE_HEURISTIC,
+    "us_amend_add_at_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_add_at_end_new_sections": US_CONFIDENCE_HEURISTIC,
     "us_amend_to_read": US_CONFIDENCE_HEURISTIC,
     "us_amend_repeal": US_CONFIDENCE_HEURISTIC,

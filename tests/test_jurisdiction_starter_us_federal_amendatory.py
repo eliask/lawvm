@@ -12,17 +12,19 @@ from __future__ import annotations
 import os
 import xml.etree.ElementTree as ET
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from lawvm.us_federal import amendatory as us_amendatory
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import LegalAddress, TextPatchSpec, TextSelector
 from lawvm.core.branch_authority import PENDING_CONDITION_STATUS
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
     CHAPTER_ANALYSIS_STRIKE_FINDING_RULE_ID,
     CHAPTER_TABLE_INSERT_FINDING_RULE_ID,
+    ADD_AT_END_MISSING_PAYLOAD_FINDING_RULE_ID,
     COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
     CROSS_ACT_EFFECTIVE_DATE_RESOLUTION_FINDING_RULE_ID,
     LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID,
@@ -39,6 +41,7 @@ from lawvm.us_federal.amendatory import (
     INSERT_AFTER_TABLE_OF_SECTIONS_MISSING_CATCHLINE_FINDING_RULE_ID,
     NON_TITLE_TARGET_RULE_ID,
     RULE_ADD_AT_END,
+    RULE_ADD_AT_END_PUNCT,
     RULE_ADD_AT_END_NEW_SECTIONS,
     RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
@@ -139,7 +142,11 @@ from lawvm.us_federal.amendatory import (
     TARGET_TITLE_FROM_PLAW_METADATA,
     PLAW_METADATA_SCOPE_CONFLICT_RULE_ID,
 )
-from lawvm.us_federal.dry_run import USDryRunRefusal, _materialize_one
+from lawvm.us_federal.dry_run import (
+    USDryRunRefusal,
+    US_DRY_RUN_REFUSED_APPEND_SELECTOR_RULE_ID,
+    _materialize_one,
+)
 from lawvm.us_federal.act_name_registry import PopularNameRegistry
 from lawvm.us_federal.import_table3 import Table3Record
 from lawvm.us_federal.source_tree import (
@@ -4997,6 +5004,92 @@ def test_add_at_end_explicit_subunit_scope_refines_inherited_section():
     assert RULE_EXPLICIT_SUBUNIT_SCOPE not in section_instr.operation.provenance_tags
 
 
+def test_add_at_end_punctuation_lowers_to_typed_text_end_append():
+    # PL 116-260 §107(d)(3)(D): ``in subsection (c)(2) by adding a period at the
+    # end``.  The punctuation word is a legal text operand, not a missing quoted
+    # payload; the operation carries an explicit TEXT_END selector and remains
+    # scoped to paragraph (2).
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t49/s44740">Section 44740 of title 49, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        '—<paragraph><num>(D) </num>in subsection (c)(2) by '
+        '<amendingAction type="add">adding</amendingAction> a period at the end.'
+        '</paragraph></content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="49").instructions[0]
+    assert instr.action == "add_at_end"
+    assert instr.witness_rule_id == RULE_ADD_AT_END_PUNCT
+    assert instr.finding is None
+    op = instr.operation
+    assert op is not None
+    assert op.action is StructuralAction.TEXT_PATCH
+    assert op.target == LegalAddress(
+        path=(
+            ("title", "49"),
+            ("section", "44740"),
+            ("subsection", "c"),
+            ("paragraph", "2"),
+        )
+    )
+    patch = op.text_patch
+    assert patch is not None
+    assert patch.kind is TextPatchKindEnum.APPEND
+    assert patch.selector.match_text == "TEXT_END"
+    assert patch.selector.occurrence == 0
+    assert patch.replacement == "."
+
+    # The source tree proves the child boundary; materialization appends only to
+    # paragraph (2), preserving the sibling paragraph and subsection intro.
+    parent = (("subsection", "c"),)
+    section = UscSection(
+        title=49,
+        section="44740",
+        heading="",
+        address=usc_section_address(49, "44740"),
+        statutory_text="Intro\n(1) Existing one.\n(2) Existing two",
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=(
+            UscStatutoryParagraph(0, "statutory-body", "Intro", parent),
+            UscStatutoryParagraph(1, "statutory-body-1em", "(1) Existing one.", parent),
+            UscStatutoryParagraph(1, "statutory-body-1em", "(2) Existing two", parent),
+        ),
+    )
+    outcome = _materialize_one(op, section.statutory_text, before_section=section)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "Intro\n(1) Existing one.\n(2) Existing two."
+
+    invalid_shape = replace(
+        op,
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.APPEND,
+            selector=TextSelector(match_text="not-the-end", occurrence=0),
+            replacement=".",
+        ),
+    )
+    invalid_outcome = _materialize_one(
+        invalid_shape,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert isinstance(invalid_outcome, USDryRunRefusal)
+    assert invalid_outcome.rule_id == US_DRY_RUN_REFUSED_APPEND_SELECTOR_RULE_ID
+
+    # Unsupported punctuation remains a typed residual; it cannot silently become
+    # an arbitrary quoted/structural append.
+    unsupported = body.replace("a period at the end", "an em dash at the end")
+    unsupported_instr = lower_plaw_amendatory(
+        _synthetic_plaw(unsupported), proof_title="49"
+    ).instructions[0]
+    assert unsupported_instr.operation is None
+    assert unsupported_instr.finding is not None
+    assert unsupported_instr.finding.rule_id == ADD_AT_END_MISSING_PAYLOAD_FINDING_RULE_ID
+
+
 def test_typed_add_at_end_prefix_wins_over_operative_words_in_payload():
     # The source action is typed ``add`` and its chapeau owns append semantics.
     # Quoted payload prose may itself contain ``after``/``substituting`` words;
@@ -6842,8 +6935,9 @@ def test_real_pl116_260_insert_first_redesignate_compound_lowers():
 )
 def test_real_pl116_260_typed_end_placement_families_lower():
     # Real PL 116-260 witnesses: §204(1)(B) adds a quoted block at the section
-    # tail, §284(a)(1)(A) appends an inline sentence to clause (iii), and
-    # §2005(4) appends a typed paragraph to subsection (d).
+    # tail, §284(a)(1)(A) appends an inline sentence to clause (iii), §2005(4)
+    # appends a typed paragraph to subsection (d), and §107(d)(3)(D) appends a
+    # terminal period to paragraph (2).
     from lawvm.us_federal.sources import read_plaw
 
     archive = open_us_federal_farchive(readonly=True)
@@ -6928,6 +7022,27 @@ def test_real_pl116_260_typed_end_placement_families_lower():
     assert punct.operation.text_patch is not None
     assert punct.operation.text_patch.selector.match_text == ":"
     assert punct.operation.text_patch.replacement == "."
+
+    add_punct_report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="49",
+    )
+    add_punct = next(
+        item
+        for item in add_punct_report.instructions
+        if item.instruction_id.endswith("/dV/tI/s107/d/3/D")
+    )
+    assert add_punct.action == "add_at_end"
+    assert add_punct.witness_rule_id == RULE_ADD_AT_END_PUNCT
+    assert add_punct.finding is None
+    assert add_punct.operation is not None
+    assert str(add_punct.operation.target) == "title:49/section:44740/subsection:c/paragraph:2"
+    assert add_punct.operation.text_patch is not None
+    assert add_punct.operation.text_patch.kind is TextPatchKindEnum.APPEND
+    assert add_punct.operation.text_patch.selector.match_text == "TEXT_END"
+    assert add_punct.operation.text_patch.replacement == "."
 
     heading_report = lower_plaw_amendatory(
         blob,

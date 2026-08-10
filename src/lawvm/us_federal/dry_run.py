@@ -371,6 +371,12 @@ US_DRY_RUN_REFUSED_INSERT_DESTINATION_OCCUPIED_RULE_ID = (
     "us_dry_run_refused_insert_destination_occupied"
 )
 US_DRY_RUN_REFUSED_NO_TEXT_PATCH_RULE_ID = "us_dry_run_refused_text_op_missing_text_patch"
+# APPEND is a typed text-patch kind, but the US materializer only admits its
+# explicit ``TEXT_END`` selector.  Any other selector shape is refused rather
+# than silently treating APPEND as an empty replacement.
+US_DRY_RUN_REFUSED_APPEND_SELECTOR_RULE_ID = (
+    "us_dry_run_refused_append_selector_shape"
+)
 # A text-patch (TEXT_REPLACE / TEXT_REPEAL) or RENUMBER op whose target node — or,
 # for a whole-section text strike, whose match anchor — is not present in the
 # before/running edition of this window. The node was introduced by an un-lowered
@@ -5661,6 +5667,74 @@ def _materialize_one(
                 message="text op carries no text_patch; cannot materialize",
                 target_address=str(operation.target),
             )
+        if patch.kind is TextPatchKindEnum.APPEND:
+            if (
+                patch.selector.match_text != "TEXT_END"
+                or patch.selector.occurrence != 0
+                or patch.selector.occurrence_mode not in {"Auto", "First"}
+                or not patch.replacement
+            ):
+                return USDryRunRefusal(
+                    op_id=op_id,
+                    rule_id=US_DRY_RUN_REFUSED_APPEND_SELECTOR_RULE_ID,
+                    message=(
+                        "US APPEND text patches require a non-empty replacement "
+                        "and the explicit TEXT_END/occurrence=0 selector"
+                    ),
+                    target_address=str(operation.target),
+                )
+            append_text = patch.replacement
+            if is_subsection:
+                node_text = _running_node_text(
+                    before_section,
+                    operation.target,
+                    before_text,
+                    node_overrides,
+                    op_id=op_id,
+                    recoveries=recoveries,
+                )
+                if node_text is None:
+                    return _refuse_absent_text_target(
+                        operation,
+                        absent_kind="target node",
+                        absent_text=str(operation.target),
+                    )
+                new_node_text = f"{node_text}{append_text}"
+                materialized = before_text.replace(node_text, new_node_text, 1)
+                if node_overrides is not None:
+                    target_segments = _subsection_segments(operation.target)
+                    target_index_segments = (
+                        _node_override_key(node_overrides, target_segments)
+                        or target_segments
+                    )
+                    indexed_root = _index_node_text(
+                        new_node_text,
+                        target_index_segments,
+                        node_overrides,
+                        as_root=True,
+                    )
+                    refreshed_key = indexed_root or target_index_segments
+                    _refresh_ancestor_overrides(
+                        node_overrides,
+                        refreshed_key,
+                        old_text=node_text,
+                        new_text=node_overrides[refreshed_key],
+                        running=materialized,
+                    )
+                    _refresh_sibling_overrides(
+                        node_overrides,
+                        refreshed_key,
+                        running=materialized,
+                    )
+                return (materialized, "", "")
+            materialized = f"{before_text}{append_text}"
+            _refresh_structural_text_patch_index(
+                operation,
+                materialized,
+                node_overrides,
+                before_section=before_section,
+            )
+            return (materialized, "", "")
         match_text = patch.selector.match_text
         replacement = patch.replacement if patch.kind is TextPatchKindEnum.REPLACE else ""
         # occurrence: -1 (each place) -> replace all; 0 or 1 -> first occurrence.

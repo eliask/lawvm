@@ -352,6 +352,11 @@ RULE_INSERT_PUNCT_WORD_ANCHOR = "us_amend_insert_punct_word_anchor"
 # a first-occurrence string replace that could hit mid-text punctuation.
 RULE_STRIKE_INSERT_END_PUNCT = "us_amend_strike_insert_end_punctuation"
 RULE_INSERT_END_PUNCT = "us_amend_insert_end_punctuation"
+# ``adding a period/semicolon/comma/colon at the end`` is a typed terminal
+# append, not a structural child insertion.  Keep the source punctuation word
+# and the explicit TEXT_END selector in the operation so replay does not have
+# to infer an anchor from rendered text.
+RULE_ADD_AT_END_PUNCT = "us_amend_add_at_end_punctuation"
 # Pure quoted strike whose location is positional: "striking 'and' at the end".
 # The quoted token is deleted from the target node's rightmost occurrence, not
 # the first matching word in the node body.
@@ -2360,6 +2365,12 @@ _ADD_AT_END_ACTION_PREFIX_RE = compile_classifier_regex(
     r"\badd(?:ing)?[ \t]{1,40}at[ \t]{1,40}the[ \t]{1,40}end\b",
     re.IGNORECASE,
     classifier_id="us.amendatory.add_at_end_action_prefix",
+)
+_ADD_AT_END_PUNCT_RE = compile_classifier_regex(
+    r"\badding[ \t]+(?:a[ \t]|an[ \t])?"
+    r"(?P<punct>period|semicolon|comma|colon)[ \t]+at[ \t]+the[ \t]+end\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.add_at_end_punctuation",
 )
 
 
@@ -10103,10 +10114,42 @@ def _lower_instruction(
                 "child payload to its host section",
             )
         else:
+            # A punctuation word at the terminal boundary is a text append, not
+            # an absent quoted payload.  Fence the recognizer at the source
+            # action prefix so a quoted payload that merely mentions "adding a
+            # period at the end" cannot manufacture replay authority.
+            add_action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+            punctuation_match = _ADD_AT_END_PUNCT_RE.search(add_action_prefix)
+            if punctuation_match is not None:
+                punctuation = _end_punctuation_char(
+                    punctuation_match.group("punct")
+                )
+                if punctuation is None:
+                    finding = _finding(
+                        ADD_AT_END_MISSING_PAYLOAD_FINDING_RULE_ID,
+                        "add-at-end punctuation word has no typed character mapping",
+                    )
+                else:
+                    op = _make_op(
+                        StructuralAction.TEXT_PATCH,
+                        rule_id=RULE_ADD_AT_END_PUNCT,
+                        target=address,
+                        text_patch=TextPatchSpec(
+                            kind=TextPatchKindEnum.APPEND,
+                            selector=TextSelector(
+                                match_text="TEXT_END",
+                                occurrence=0,
+                            ),
+                            replacement=punctuation,
+                        ),
+                    )
+                    witness_rule_id = RULE_ADD_AT_END_PUNCT
             add_payload_text = (
                 payload_node.text if payload_node is not None else (quoted[0] if quoted else "")
             )
-            if _payload_opens_new_section(add_payload_text):
+            if op is not None:
+                pass
+            elif _payload_opens_new_section(add_payload_text):
                 # "by adding at the end the following: '§ 1181. ... § 1182. ...'" — a
                 # container-level (usually chapter) insertion of one or more new sections.
                 # Split the block and emit one INSERT per enacted section number so the
