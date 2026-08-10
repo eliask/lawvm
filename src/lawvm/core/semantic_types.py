@@ -623,6 +623,9 @@ class SourceNormalizationBasis(Enum):
         return self.value
 
 
+SOURCE_NORMALIZATION_KIND_RULE_ID = "source_normalization_fact.kind"
+
+
 @dataclass(frozen=True, slots=True)
 class SourceNormalizationFact:
     """A witness record for one source correction applied during normalization.
@@ -655,13 +658,24 @@ class SourceNormalizationFact:
     confidence: float = 1.0
 
     def __post_init__(self) -> None:
-        if not self.kind_value:
-            raise ValueError("SourceNormalizationFact.kind must be non-empty")
+        kind_value = self.kind_value
+        if not kind_value.strip():
+            raise ValueError(
+                "SourceNormalizationFact.kind must be non-empty; "
+                f"rule_id={SOURCE_NORMALIZATION_KIND_RULE_ID}"
+            )
 
     @property
     def kind_value(self) -> str:
         """Stable string projection for staged enum-to-value migration."""
-        return str(self.kind) if isinstance(self.kind, SourceNormalizationKind) else self.kind
+        if isinstance(self.kind, SourceNormalizationKind):
+            return str(self.kind)
+        if not isinstance(self.kind, str):
+            raise TypeError(
+                "SourceNormalizationFact.kind must be a string or "
+                f"SourceNormalizationKind; rule_id={SOURCE_NORMALIZATION_KIND_RULE_ID}"
+            )
+        return self.kind
 
     @property
     def basis_value(self) -> str:
