@@ -494,8 +494,18 @@ def _parse_act_citation(text: str) -> tuple[str, str, str] | None:
 
 def parse_public_act_citation(text: str) -> tuple[str, str, str] | None:
     """Parse a NZ public Act citation into ``(title, year, number)``."""
-    matches = list(_ACT_CITATION_RE.finditer(text))
-    match = matches[-1] if matches else None
+    # The typed regex remains authoritative.  These required literals are only
+    # a sound routing prefilter: the grammar cannot match without both a
+    # parenthesized enactment number and the literal ``No`` marker.
+    if "(" not in text or "No" not in text:
+        return None
+    # Keep only the last match without materializing every match object. Long
+    # history-note prose commonly contains several citations; the parser's
+    # semantics are explicitly "last matching citation", while a list here
+    # needlessly retains all intermediate regex objects on the hot parse path.
+    match: re.Match[str] | None = None
+    for candidate in _ACT_CITATION_RE.finditer(text):
+        match = candidate
     if match is None:
         return None
     title_year = match.group("title_year")
