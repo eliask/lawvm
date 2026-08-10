@@ -5195,7 +5195,7 @@ _REDESIGNATE_RANGE_RE = re.compile(
 # materialization layer to validate.
 _REDESIGNATE_PAIRS_RE = re.compile(
     rf"redesignating\s+(?P<from_kind>{_KIND_WORDS})s?\s+"
-    r"(?P<from_labels>\((?:[0-9A-Za-z]+)\)(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+)\((?:[0-9A-Za-z]+)\))+)\s+"
+    r"(?P<from_labels>\((?:[0-9A-Za-z]+)\)(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+)\((?:[0-9A-Za-z]+)\))+)(?:\s+|,\s+)"
     r"as\s+"
     rf"(?P<to_kind>{_KIND_WORDS})s?\s+"
     r"(?P<to_labels>\((?:[0-9A-Za-z]+)\)(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+)\((?:[0-9A-Za-z]+)\))+)"

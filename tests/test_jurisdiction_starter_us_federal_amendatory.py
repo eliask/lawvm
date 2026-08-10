@@ -5680,6 +5680,35 @@ def test_redesignate_pairs_with_in_order_filler_lowers_normally():
     assert labels == [("2", "3"), ("3", "4")]
 
 
+def test_redesignate_pairs_accepts_comma_before_as():
+    # Real-corpus shape: the source list closes with "(t), as" before the
+    # destination list. The comma is punctuation between the two typed operand
+    # lists, not an ownership boundary.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t20/s1091">Section 1091 of title 20, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        "subsections (o), (p), (s), and (t), as subsections (n), (o), (q), and "
+        "(r), respectively; and"
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="20").instructions[0]
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.witness_rule_id == RULE_REDESIGNATE_PAIRS
+    ops = (instr.operation, *instr.extra_operations)
+    assert [
+        (str(op.target), str(op.destination))
+        for op in ops
+    ] == [
+        ("title:20/section:1091/subsection:o", "title:20/section:1091/subsection:n"),
+        ("title:20/section:1091/subsection:p", "title:20/section:1091/subsection:o"),
+        ("title:20/section:1091/subsection:s", "title:20/section:1091/subsection:q"),
+        ("title:20/section:1091/subsection:t", "title:20/section:1091/subsection:r"),
+    ]
+
+
 def test_redesignate_pairs_with_as_so_amended_parenthetical_lowers_normally():
     # 'redesignating paragraphs (2) and (3) (as so amended) as paragraphs (3) and (4);
     # and' — the '(as so amended)' parenthetical naming prior-amendment state is
@@ -6528,6 +6557,48 @@ def test_real_pl116_260_digit_to_roman_redesignation_range_lowers():
         ),
     ]
     assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND for op in ops)
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_260_comma_before_as_redesignation_lowers():
+    # Real residual witness: PL 116-260's 20 U.S.C. 1091 redesignation uses a
+    # comma between the source and destination operand lists.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 260)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="20",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if str(item.target_address) == "title:20/section:1091"
+        and item.action == "redesignate"
+    )
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.witness_rule_id == RULE_REDESIGNATE_PAIRS
+    ops = (instr.operation, *instr.extra_operations)
+    assert [
+        (str(op.target), str(op.destination))
+        for op in ops
+    ] == [
+        ("title:20/section:1091/subsection:o", "title:20/section:1091/subsection:n"),
+        ("title:20/section:1091/subsection:p", "title:20/section:1091/subsection:o"),
+        ("title:20/section:1091/subsection:s", "title:20/section:1091/subsection:q"),
+        ("title:20/section:1091/subsection:t", "title:20/section:1091/subsection:r"),
+    ]
 
 
 def test_real_pl116_283_excerpt_lowers_singular_redesignation_with_lineage_marker():

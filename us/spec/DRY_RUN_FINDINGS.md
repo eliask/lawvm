@@ -536,6 +536,20 @@ Pinned by synthetic positive/negative tests and the archive-gated PL 116-260
 regression. The formatting directive remains in the source witness and does
 not become a legal-state operation.
 
+## F18 — comma-separated redesignation operand lists — RESOLVED (lowering)
+
+PL 116-260's redesignation at 20 U.S.C. §1091 lists source subsections
+"(o), (p), (s), and (t), as" destination subsections "(n), (o), (q), and (r)".
+The existing typed pair-list recognizer already proved the equal-length
+source-order mapping, but required whitespace before "as" and therefore left
+this punctuation variant as us_amendatory_unrecognized_redesignate_shape.
+The recognizer now accepts the witnessed comma separator while preserving the
+same typed operands and us_amend_redesignate_pairs provenance.
+
+Pinned by the synthetic comma-before-as regression and the archive-gated
+PL 116-260 witness. A nearby malformed or unequal list still fails the existing
+typed cardinality checks; punctuation alone never authorizes a new target.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
