@@ -305,8 +305,11 @@ def _fi_runner_for(language: str):
         return run_fi_transition_graph_replay
     if language == "sv":
         from lawvm.finland.expression_lane import FinlandExpressionLane
+        from lawvm.finland.language import FinlandExpressionLanguage
 
-        lane = FinlandExpressionLane.fi_johtolause_sv_body()
+        lane = FinlandExpressionLane.fi_johtolause_payload_body(
+            payload_language=FinlandExpressionLanguage.SV
+        )
 
         def run_sv(statute_id: str, *, profile: TransitionGraphExportProfile):
             return run_fi_transition_graph_replay(
