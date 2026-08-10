@@ -1098,6 +1098,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_roman.py",
         "test_stage_result.py",
         "test_fi_scope.py",
+        "test_fi_scope_base_identity.py",
         "test_fi_scope_regex_perf.py",
         "test_fi_section_keys.py",
         "test_selector.py",

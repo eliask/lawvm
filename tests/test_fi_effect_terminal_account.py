@@ -1,3 +1,5 @@
+from typing import cast
+
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
 from lawvm.core.provenance import OperationSource
@@ -267,8 +269,9 @@ def test_fi_sv_effect_terminal_account_keeps_canonical_declines_visible() -> Non
 
     assert len(rows) == 1
     assert rows[0].status is FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_MISSING
-    assert rows[0].target_address is not None
-    assert str(rows[0].target_address) == "chapter:2/section:8"
+    assert rows[0].target_address is None
+    detail = cast(dict[str, object], rows[0].to_observation()["detail"])
+    assert detail["target_address"] == ""
     assert rows[0].target_norm == "8"
 
 
@@ -349,10 +352,55 @@ def test_fi_sv_effect_terminal_account_uses_typed_lo_payload_for_recovery() -> N
     )
 
     assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
-    assert str(rows[0].target_address) == "chapter:3/section:7"
 
 
-def test_fi_sv_effect_terminal_account_never_emits_source_shaped_chapter() -> None:
+def test_fi_sv_effect_terminal_account_requires_proved_payload_binding_when_present() -> None:
+    binding = Finding(
+        kind="SOURCE.EXPRESSION_PAYLOAD_BINDING",
+        role=OBSERVATION_ROLE,
+        stage="process_muutoslaki",
+        source_statute="2020/3",
+        blocking=False,
+        detail={
+            "legal_target_path": (("section", "7"),),
+            "binding_status": "AMBIGUOUS",
+            "relation": "AMBIGUOUS",
+            "payload_source_address_path": (("section", "8"),),
+            "binding_ref": "binding-1",
+        },
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(
+            _operation(
+                "replace-7",
+                StructuralAction.REPLACE,
+                payload=True,
+                source_statute="2020/3",
+                target_label="7",
+            ),
+        ),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "2020/3",
+                "detail": {
+                    "op_id": "replace-7",
+                    "action_type": "replace",
+                    "target_norm": "7",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(binding,),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS
+    assert rows[0].payload_binding_status is not None
+    assert rows[0].payload_binding_status.value == "AMBIGUOUS"
+    assert rows[0].payload_binding_ref == "binding-1"
+
+
+def test_fi_sv_effect_terminal_account_rejects_source_shaped_chapter() -> None:
     row = build_fi_sv_effect_terminal_account(
         legal_operations=(
             LegalOperation(
@@ -381,7 +429,8 @@ def test_fi_sv_effect_terminal_account_never_emits_source_shaped_chapter() -> No
         findings=(),
     )
 
-    assert str(row[0].target_address) == "chapter:7/section:4"
+    assert row[0].target_address is None
+    assert "7kap" not in str(row[0].to_observation())
 
 
 def test_fi_sv_effect_terminal_account_consumes_typed_relabel_skip_as_noop() -> None:

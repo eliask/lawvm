@@ -13,6 +13,8 @@ from lawvm.core.adjudication_evidence import (
 from lawvm.core.diagnostic_records import validate_diagnostic_detail
 from lawvm.replay_adjudication import (
     CompileAdjudication,
+    OracleCheckpointCoverage,
+    OracleCheckpointProof,
     OracleCommensurability,
     OracleCommensurabilityStatus,
     SourceAdjudication,
@@ -20,6 +22,25 @@ from lawvm.replay_adjudication import (
 
 
 def _oracle_commensurability() -> OracleCommensurability:
+    proof = OracleCheckpointProof(
+        proof_id="proof:2015/147",
+        rule_id="fi.oracle_checkpoint.proof.v1",
+        work_id="2015/147",
+        language="sv",
+        legal_as_of="2024-12-19",
+        effect_event_id="2024/1011",
+        source_account_head="2024/1011",
+        included_amendment_root="2015/147",
+        observed_manifestation_id="finlex://sd-cons/2015/147/swe@20241219/main.xml",
+        observed_manifestation_digest="a" * 64,
+        keeper_version_tag="20241219",
+        keeper_date_consolidated="2024-12-19",
+        pairing_policy="fi.expression_lane.fi_johtolause_sv_body.v1",
+        replay_account_digest="b" * 64,
+        selection_account_digest="c" * 64,
+        coverage=OracleCheckpointCoverage.COMPLETE,
+        evidence_refs=("lineage:b", "manifestation:a"),
+    )
     return OracleCommensurability(
         work_id="2015/147",
         language="sv",
@@ -32,6 +53,7 @@ def _oracle_commensurability() -> OracleCommensurability:
         keeper_date_consolidated="2024-12-19",
         pairing_policy="fi.expression_lane.fi_johtolause_sv_body.v1",
         status=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+        checkpoint_proof=proof,
     )
 
 

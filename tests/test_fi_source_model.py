@@ -5,7 +5,7 @@ import datetime as dt
 import pytest
 from lxml import etree
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.semantic_types import IRNodeKind
@@ -853,6 +853,28 @@ def test_source_model_payload_lookup_canonicalizes_swedish_chapter_marker() -> N
     assert lookup.lookup_status == "unique"
     assert lookup.query.chapter == "7"
     assert lookup.body_candidates[0].chapter_label == "7"
+
+
+def test_source_model_chapter_effect_target_has_one_canonical_segment() -> None:
+    target = AmendmentSourceModel._lookup_effect_target(
+        "chapter",
+        "2a",
+        "2a",
+        "5",
+    )
+
+    assert type(target) is LegalAddress
+    assert target.path == (("part", "5"), ("chapter", "2a"))
+
+
+def test_source_model_chapter_effect_target_rejects_conflicting_enclosing_chapter() -> None:
+    with pytest.raises(ValueError, match="conflicting enclosing chapter"):
+        AmendmentSourceModel._lookup_effect_target("chapter", "2a", "3", None)
+
+
+def test_source_model_effect_target_rejects_unknown_unit_kind() -> None:
+    with pytest.raises(ValueError, match="supported target unit kind"):
+        AmendmentSourceModel._lookup_effect_target("node", "8", None, None)
 
 
 def test_source_model_payload_lookup_keeps_chapter_scope_after_plain_cross_heading() -> None:

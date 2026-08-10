@@ -613,9 +613,10 @@ def build_item_target_slot_occupied_pathology(
     live_has_paragraphs: bool,
     amend_has_paragraphs: bool,
     resolution_rule_id: str | None = None,
+    occupied_target_address_path: tuple[tuple[str, str], ...] = (),
 ) -> SourcePathology:
     """Build a typed source-pathology record for an occupied item slot collision."""
-    detail = {
+    detail: dict[str, object] = {
         "target_section": target_section,
         "target_paragraph": target_paragraph,
         "target_item": target_item,
@@ -625,6 +626,8 @@ def build_item_target_slot_occupied_pathology(
     }
     if resolution_rule_id is not None:
         detail["resolution_rule_id"] = resolution_rule_id
+    if occupied_target_address_path:
+        detail["occupied_target_address_path"] = occupied_target_address_path
     return SourcePathology.from_scope(
         code="ITEM_TARGET_SLOT_OCCUPIED",
         message=(

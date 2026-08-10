@@ -241,6 +241,7 @@ from lawvm.finland.frontend_compile import (
     _reject_overbroad_section_repeals_for_deep_targets,
     _restore_heading_facet_for_mixed_scope_section_replaces,
     _enrich_ops_from_amendment_tree,
+    _lift_explicit_scopes_from_cited_version_ops,
     _retime_ops_from_cited_version_effective_dates,
     _retarget_stale_body_scope_for_section_op,
     _extract_enacting_formula_body_replace_ops_fallback,
@@ -9957,6 +9958,72 @@ def test_replay_xml_2002_1330_prefers_live_substantive_section_8_over_repeal_pla
     )
 
 
+def test_cited_version_scope_replaces_only_inferred_chapter_binding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cited body-container scope outranks live inference, not explicit scope."""
+
+    class _Master:
+        def find_section_path(
+            self,
+            section: str,
+            chapter: str | None,
+            part: str | None,
+        ) -> tuple[tuple[str, str], ...] | None:
+            if section == "8" and chapter == "2a" and part is None:
+                return (("chapter", "2a"), ("section", "8"))
+            return None
+
+    monkeypatch.setattr(
+        "lawvm.finland.frontend_compile._compiled_cited_section_scopes",
+        lambda **_: {"8": (None, "2a")},
+    )
+
+    inferred = AmendmentOp(
+        op_id="inferred",
+        op_type=OpType.REPLACE,
+        target_section="8",
+        target_unit_kind="section",
+        target_chapter="2",
+        target_version_statute_id="2017/1156",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_base_unique_section",
+            source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+            confidence=ScopeResolutionConfidence.INFERRED,
+            resolved_chapter="2",
+        ),
+    )
+    explicit = AmendmentOp(
+        op_id="explicit",
+        op_type=OpType.REPLACE,
+        target_section="8",
+        target_unit_kind="section",
+        target_chapter="2",
+        target_version_statute_id="2017/1156",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_explicit_chunk",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter="2",
+        ),
+    )
+
+    patched = _lift_explicit_scopes_from_cited_version_ops(
+        [inferred, explicit],
+        master=cast(Any, _Master()),
+        amendment_id="2018/1313",
+        parent_id="2002/1330",
+    )
+
+    assert patched[0].target_cols.target_chapter == "2a"
+    assert patched[0].scope_confidence is not None
+    assert patched[0].scope_confidence.source is ScopeResolutionSource.EXPLICIT_CHUNK
+    assert patched[0].scope_confidence.confidence is ScopeResolutionConfidence.EXPLICIT
+    assert patched[1].target_cols.target_chapter == "2"
+    assert patched[1].scope_confidence is not None
+    assert patched[1].scope_confidence.source is ScopeResolutionSource.EXPLICIT_CHUNK
+
+
 @pytest.mark.slow
 def test_replay_xml_2013_588_retargets_explicit_chunk_sections_from_2023_497_to_live_part_chapter(
     replay_2013_588_finlex_oracle: Any,
@@ -14517,17 +14584,74 @@ def test_replay_xml_materializes_1962_420_section_22_once_as_commencement_sectio
         return found
 
     section_paths = _walk_sections(result.state.ir)
-    assert section_paths == [(("hcontainer", ""), ("section", "22"))]
+    # The source-proved 2024/247 move owns section 22 under chapter 4.  The
+    # former root hcontainer placement was a pre-migration representation and
+    # must not survive as a second occupied section.
+    assert section_paths == [(("chapter", "4"), ("section", "22"))]
 
     section_22 = next(
         child
-        for container in result.state.ir.children
-        if container.kind is IRNodeKind.HCONTAINER
-        for child in container.children
+        for chapter in result.state.ir.children
+        if chapter.kind is IRNodeKind.CHAPTER and chapter.label == "4"
+        for child in chapter.children
         if child.kind is IRNodeKind.SECTION and child.label == "22"
     )
     text = irnode_to_text(section_22)
     assert "Tämä laki tulee voimaan" in text
+
+
+def test_replay_xml_1962_420_projects_idempotent_heading_and_subsection_children() -> None:
+    """A parent replacement must not erase its explicit same-wave child facets."""
+    lo_ops: list[LegalOperation] = []
+    result = pinned_replay(
+        "1962/420",
+        mode="legal_pit",
+        quiet=True,
+        lo_ops_out=lo_ops,
+    )
+
+    projected = [
+        op
+        for op in lo_ops
+        if op.witness_rule_id
+        == "fi.timeline.mixed_scope_idempotent_child_projection.v1"
+    ]
+    projected_targets = {str(op.target) for op in projected}
+    assert {
+        "chapter:1/section:1",
+        "chapter:1/section:1/subsection:3",
+        "chapter:4/section:17",
+    } <= projected_targets
+    assert all(op.execution_authorization is None for op in projected)
+    assert not any(op.op_id.endswith("op_49") for op in projected)
+
+    root_reparented = [
+        op
+        for op in lo_ops
+        if op.witness_rule_id == "fi.timeline.root_reparent_heading_projection.v1"
+    ]
+    assert any(
+        str(op.target) == "chapter:4/section:22"
+        and op.execution_authorization is None
+        for op in root_reparented
+    )
+
+    section_one = result.materialized_state.find_section("1", "1")
+    section_seventeen = result.materialized_state.find_section("17", "4")
+    section_twenty = result.materialized_state.find_section("20", "4")
+    section_twenty_two = result.materialized_state.find_section("22", "4")
+    assert section_one is not None and any(
+        child.kind is IRNodeKind.HEADING for child in section_one.children
+    )
+    assert section_seventeen is not None and any(
+        child.kind is IRNodeKind.HEADING for child in section_seventeen.children
+    )
+    assert section_twenty is not None and any(
+        child.kind is IRNodeKind.HEADING for child in section_twenty.children
+    )
+    assert section_twenty_two is not None and any(
+        child.kind is IRNodeKind.HEADING for child in section_twenty_two.children
+    )
 
 
 def test_tag_explicit_item_shift_after_repeal_hints_marks_matching_repeal_op() -> None:
@@ -20517,6 +20641,206 @@ def test_attach_language_does_not_authorize_same_label_insert() -> None:
         and finding.blocking
         for finding in findings
     )
+
+
+def test_attach_language_preserves_mixed_selector_for_exact_descendant() -> None:
+    """A mixed FI/SV sidecar must not discard a parser-owned child op."""
+
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("13",),
+                cited_statute_id="2024/247",
+                language=TargetVersionLanguage.FINNISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(8, 15),
+                ),
+            ),
+            SurfaceTargetVersionBinding(
+                target_labels=("13",),
+                cited_statute_id="2024/247",
+                language=TargetVersionLanguage.SWEDISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(16, 23),
+                ),
+            ),
+        )
+    )
+    target = LegalAddress(
+        path=(
+            ("chapter", "3"),
+            ("section", "13"),
+            ("subsection", "4"),
+        )
+    )
+    op = AmendmentOp(
+        op_id="insert-13-4",
+        op_type=OpType.INSERT,
+        target_section="13",
+        target_unit_kind="section",
+        target_paragraph=4,
+        lo=LegalOperation(
+            op_id="insert-13-4",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=target,
+        ),
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="2024/816",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert patched == [op]
+    assert patched[0].target_version_statute_id is None
+    assert patched[0].lo is not None
+    assert patched[0].lo.target_version_dependency is None
+    admissions = [
+        finding
+        for finding in findings
+        if finding.kind
+        == "ELAB.TARGET_VERSION_SELECTOR_DESCENDANT_PROVENANCE_ONLY"
+    ]
+    assert len(admissions) == 1
+    assert admissions[0].detail["rule_id"] == (
+        "fi.target_version_selector.descendant_provenance_only.v1"
+    )
+    assert admissions[0].detail["candidate_languages"] == ("fi", "sv")
+    assert admissions[0].detail["replay_authorized"] is False
+    assert not admissions[0].blocking
+
+
+def test_attach_language_rejects_descendant_with_two_finnish_candidates() -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("13",),
+                cited_statute_id="2009/354",
+                language=TargetVersionLanguage.FINNISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(8, 15),
+                ),
+            ),
+            SurfaceTargetVersionBinding(
+                target_labels=("13",),
+                cited_statute_id="2024/247",
+                language=TargetVersionLanguage.FINNISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(16, 23),
+                ),
+            ),
+        )
+    )
+    op = AmendmentOp(
+        op_id="insert-13-4",
+        op_type=OpType.INSERT,
+        target_section="13",
+        target_unit_kind="section",
+        target_paragraph=4,
+        lo=LegalOperation(
+            op_id="insert-13-4",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(
+                path=(
+                    ("chapter", "3"),
+                    ("section", "13"),
+                    ("subsection", "4"),
+                )
+            ),
+        ),
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="2024/816",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert patched == []
+    assert any(
+        finding.detail.get("reason_code")
+        == "ELAB.AMBIGUOUS_TARGET_VERSION_SELECTOR"
+        and finding.blocking
+        for finding in findings
+    )
+
+
+def test_attach_language_preserves_heading_with_unqualified_source_candidate() -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("20",),
+                cited_statute_id="2009/354",
+                language=TargetVersionLanguage.SWEDISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(8, 15),
+                ),
+            ),
+            SurfaceTargetVersionBinding(
+                target_labels=("20",),
+                cited_statute_id="2009/354",
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(16, 23),
+                ),
+            ),
+        )
+    )
+    target = LegalAddress(
+        path=(("chapter", "4"), ("section", "20")),
+        special=FacetKind.HEADING,
+    )
+    op = AmendmentOp(
+        op_id="insert-20-heading",
+        op_type=OpType.INSERT,
+        target_section="20",
+        target_unit_kind="section",
+        target_special="otsikko",
+        lo=LegalOperation(
+            op_id="insert-20-heading",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=target,
+        ),
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="2024/247",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert patched == [op]
+    assert patched[0].target_version_statute_id is None
+    assert patched[0].lo is not None
+    assert patched[0].lo.target_version_dependency is None
+    admission = next(
+        finding
+        for finding in findings
+        if finding.kind == "ELAB.TARGET_VERSION_SELECTOR_HEADING_PROVENANCE_ONLY"
+    )
+    assert admission.detail["rule_id"] == (
+        "fi.target_version_selector.heading_provenance_only.v1"
+    )
+    assert admission.detail["replay_authorized"] is False
+    assert not admission.blocking
 
 
 def test_attach_language_does_not_choose_between_duplicate_replaces() -> None:

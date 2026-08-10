@@ -1,5 +1,6 @@
 import pytest
 
+from lawvm.core.ctsf import CTSFResidual
 from lawvm.finland.sv_difference_attribution import (
     SvDifferenceCause,
     SvDifferenceEvidence,
@@ -13,15 +14,15 @@ def test_attribution_charges_raw_and_cnf_mass_without_authorizing_replay() -> No
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(
             work_id="2015/147",
-            address="part:avdelningenII/chapter:7kap/section:3",
+            address="part:2/chapter:7/section:3",
             operation_terminal_status="BLOCKED_PAYLOAD_MISSING",
         ),
         events=(
             {
                 "kind": "wording_text_changed",
                 "semantic_path": [
-                    "part:avdelningenII",
-                    "chapter:7kap",
+                    "part:2",
+                    "chapter:7",
                     "section:3",
                 ],
                 "left_text": "Alpha",
@@ -59,20 +60,28 @@ def test_attribution_output_rejects_source_shaped_structural_address() -> None:
         )
 
 
+def test_attribution_evidence_rejects_source_shaped_structural_address() -> None:
+    with pytest.raises(ValueError, match="canonical structural labels"):
+        SvDifferenceEvidence(
+            work_id="2000/269",
+            address="chapter:7kap/section:3",
+        )
+
+
 def test_attribution_types_tombstone_and_segmentation_residuals() -> None:
-    evidence = SvDifferenceEvidence(work_id="2000/269", address="chapter:7kap/section:4")
+    evidence = SvDifferenceEvidence(work_id="2000/269", address="chapter:7/section:4")
     rows = attribute_sv_difference_events(
         evidence=evidence,
         events=(
             {
                 "kind": "editorial_repeal_notice",
-                "semantic_path": ["chapter:7kap", "section:4"],
+                "semantic_path": ["chapter:7", "section:4"],
                 "left_text": "",
                 "right_text": "4 § har upphävts genom 2000/269",
             },
             {
                 "kind": "unit_missing_left",
-                "semantic_path": ["chapter:7kap", "section:4", "item:2"],
+                "semantic_path": ["chapter:7", "section:4", "item:2"],
                 "match_basis": "sequence_alignment",
                 "left_text": "same wording",
                 "right_text": "same wording",
@@ -128,7 +137,7 @@ def test_exact_text_relayout_marks_event_as_segmentation_only() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(
             work_id="2000/269",
-            address="chapter:7kap/section:10",
+            address="chapter:7/section:10",
             exact_text_relayout=True,
         ),
         events=(
@@ -141,6 +150,30 @@ def test_exact_text_relayout_marks_event_as_segmentation_only() -> None:
         ),
     )
     assert rows[0].cause is SvDifferenceCause.SV_SEGMENTATION_ONLY
+
+
+def test_ctsf_telemetry_precedes_private_text_guess() -> None:
+    residual = CTSFResidual(
+        kind="CNF_UNSUPPORTED_TABLE",
+        address="section:4",
+        witness="hash/'table'",
+    )
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2000/269",
+            address="section:4",
+            ctsf_residuals=(residual,),
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "left_text": "old",
+                "right_text": "new",
+            },
+        ),
+    )
+    assert rows[0].cause is SvDifferenceCause.SV_CTSF_UNSUPPORTED
+    assert rows[0].ctsf_residuals == (residual,)
 
 
 def test_linebreak_hyphenation_is_source_presentation_only() -> None:
