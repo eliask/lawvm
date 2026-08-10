@@ -7998,6 +7998,64 @@ def test_redesignate_bare_added_by_unrecognized_citation_stays_residual():
     assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
 
 
+def test_redesignate_repeated_singular_kind_pairs_lower_in_source_order():
+    # PL 114-10 §501(a)(2) repeats ``clause`` before the second source label,
+    # while the destination uses the ordinary plural pair form. The typed pair
+    # family admits only this equal-kind two-member shape.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s501">Section 501 of title 42, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'clause (x), as added by section 2(a)(1) of the Social Security Number '
+        'Protection Act of 2010, and clause (xi) as clauses (xi) and (xii), '
+        'respectively;</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.witness_rule_id == RULE_REDESIGNATE_PAIRS
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 2
+    assert [(str(op.target.leaf_label()), str(op.destination.leaf_label())) for op in ops if op.destination] == [
+        ("x", "xi"),
+        ("xi", "xii"),
+    ]
+
+
+def test_redesignate_repeated_kind_pairs_refuse_mixed_kind_second_operand():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s501">Section 501 of title 42, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'clause (x) and paragraph (xi) as clauses (xi) and (xii), respectively;'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
+def test_redesignate_repeated_kind_pairs_refuse_compound_tail():
+    # The suffix-free operand parser must not authorize the first pair when a
+    # second semantic action follows the source redesignation.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s501">Section 501 of title 42, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'clause (x) and clause (xi) as clauses (xi) and (xii), respectively; and '
+        'by moving clause (xii) to immediately follow clause (x);</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
 @pytest.mark.skipif(
     not _canonical_archive_available(),
     reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
@@ -8028,6 +8086,38 @@ def test_real_pl114_10_bare_added_by_redesignation_lowers():
     assert str(instr.operation.target) == "title:42/section:1395w–4/subsection:m/paragraph:7"
     assert instr.operation.destination is not None
     assert str(instr.operation.destination) == "title:42/section:1395w–4/subsection:m/paragraph:8"
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_10_repeated_singular_kind_pairs_lower():
+    # Canonical witness: PL 114-10 §501(a)(2), 42 U.S.C. §5106a.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 10)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="42")
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s501/a/2")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.witness_rule_id == RULE_REDESIGNATE_PAIRS
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 2
+    assert [(str(op.target.leaf_label()), str(op.destination.leaf_label())) for op in ops if op.destination] == [
+        ("x", "xi"),
+        ("xi", "xii"),
+    ]
 
 
 def test_redesignate_pairs_with_in_order_filler_lowers_normally():

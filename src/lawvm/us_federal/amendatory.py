@@ -6413,6 +6413,24 @@ _REDESIGNATE_PAIRS_RE = re.compile(
     r"(?:,?\s*respectively)?" + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )
+# A source-published two-member list may repeat the singular clause noun on the
+# from side (``clause (x) and clause (xi) as clauses (xi) and (xii)``). Keep
+# this exact source-witnessed recognizer inside the typed pair family; a
+# different repeated noun remains residual rather than widening the grammar.
+# Source witness: PL 114-10 §501(a)(2).
+# This is a canonical operand parser, not a surface classifier: the action
+# family and target have already been typed before ``_redesignate_pairs`` is
+# called.  Keep the parser core suffix-free so the structural tail can be
+# checked deterministically below rather than weakening the classifier regex
+# safety gate with nested optional whitespace quantifiers.
+_REDESIGNATE_REPEATED_KIND_PAIRS_RE = re.compile(
+    r"redesignating\s+clause\s+"
+    r"\((?P<from_label_1>[0-9A-Za-z]+)\)\s+and\s+clause\s+"
+    r"\((?P<from_label_2>[0-9A-Za-z]+)\)\s+as\s+clauses\s+"
+    r"\((?P<to_label_1>[0-9A-Za-z]+)\)\s+and\s+"
+    r"\((?P<to_label_2>[0-9A-Za-z]+)\)",
+    re.IGNORECASE,
+)
 # Mixed range/list redesignation: a small surface router identifies the
 # redesignation head and the destination-kind marker.  Operand ownership is
 # deliberately left to the typed scanner below; a broad ``.*?`` classifier here
@@ -8805,9 +8823,43 @@ def _redesignate_pairs(raw_text: str, target: LegalAddress) -> tuple[tuple[Legal
     Strips the ``and indenting [the margins] appropriately`` trailing clause
     before matching — it is a formatting directive, not a redesignation operand.
     """
-    m = _REDESIGNATE_PAIRS_RE.search(_strip_redesignate_modifiers(raw_text))
+    normalized = _strip_redesignate_modifiers(raw_text)
+    m = _REDESIGNATE_PAIRS_RE.search(normalized)
+    repeated = False
+    if m is None:
+        m = _REDESIGNATE_REPEATED_KIND_PAIRS_RE.search(normalized)
+        if m is not None:
+            # The parser core owns only the four typed operands.  Require the
+            # remainder to be the same punctuation/``respectively`` tail that
+            # the established pair recognizer admits; otherwise a compound or
+            # partially matched sentence must remain a residual.
+            tail = normalized[m.end() :].strip()
+            if tail.startswith(","):
+                tail = tail[1:].lstrip()
+            if tail.casefold().startswith("respectively"):
+                tail = tail[len("respectively") :].strip()
+            if tail.startswith((".", ",", ";")):
+                tail = tail[1:].strip()
+            if tail.casefold() == "and":
+                tail = ""
+            if tail:
+                m = None
+            else:
+                repeated = True
     if m is None:
         return None
+    if repeated:
+        from_kind = "clause"
+        return (
+            (
+                LegalAddress(path=(*target.path, (from_kind, m.group("from_label_1")))),
+                LegalAddress(path=(*target.path, (from_kind, m.group("to_label_1")))),
+            ),
+            (
+                LegalAddress(path=(*target.path, (from_kind, m.group("from_label_2")))),
+                LegalAddress(path=(*target.path, (from_kind, m.group("to_label_2")))),
+            ),
+        )
     from_kind = m.group("from_kind").lower()
     to_kind = m.group("to_kind").lower()
     from_labels = _SEGMENT_RE.findall(m.group("from_labels"))

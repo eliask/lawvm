@@ -1103,6 +1103,22 @@ strict-rejectable finding. An unrecognized citation remains the existing
 redesignation residual. Synthetic positive/negative and archive-backed PL
 114-10 witnesses pin the target and provenance.
 
+## F59 — repeated singular clause pairs stay source-ordered — RESOLVED
+
+PL 114-10 §501(a)(2) repeats the singular noun on the source side: `clause
+(x), as added by section 2(a)(1) of the Social Security Number Protection Act of
+2010, and clause (xi) as clauses (xi) and (xii), respectively`. The ordinary
+paired-list grammar expects one shared plural noun and therefore left this
+source-owned two-member mapping residual.
+
+The redesignation pair parser now admits only this exact repeated-`clause`
+shape after the bounded lineage annotation is normalized. It validates the
+typed four-label core and the structural punctuation/`respectively` tail
+separately, then emits the existing source-order `RENUMBER` pair (`x→xi`,
+`xi→xii`). A mixed-kind second operand or compound tail remains the existing
+strict-rejectable redesignation residual. Synthetic positive/negative and the
+archive-backed PL 114-10 witness pin the mapping and mutation boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
