@@ -30,6 +30,9 @@ from lawvm.finland.ops import (
     ResolvedOp,
 )
 from lawvm.finland.helpers import _is_omission_ir, _norm_num_token, _previous_item_token
+from lawvm.finland.johtolause.dotted_target_resolution import (
+    DOTTED_SOURCE_PROOF_RULE_ID,
+)
 from lawvm.finland.source_pathology import (
     build_destructive_shape_loss_risk_pathology,
     build_item_target_anchor_absent_pathology,
@@ -229,6 +232,7 @@ class _ItemApplyView:
     post_repeal_item_shift_effect: PostRepealItemShiftEffect | None
     target_guessing_provenance_tags: tuple[str, ...] = ()
     provenance: OpProvenance | None = None
+    witness_rule_id: str | None = None
 
 
 def _coerce_item_apply_view(op: "_ItemApplyView | AmendmentOp | ResolvedOp") -> _ItemApplyView:
@@ -283,6 +287,7 @@ def _item_apply_view_for_op(op: AmendmentOp | ResolvedOp) -> _ItemApplyView:
         ),
         target_guessing_provenance_tags=op.target_guessing_provenance_tags,
         provenance=op.provenance,
+        witness_rule_id=op.witness_rule_id,
     )
 
 
@@ -856,7 +861,12 @@ def _apply_dotted_subparagraph_repeal(
 ) -> Optional["ReplayState"]:
     """Apply a source-proven numeric subparagraph repeal without widening scope."""
 
-    if view.op_type != "REPEAL" or not view.target_paragraph or not view.target_item:
+    if (
+        view.op_type != "REPEAL"
+        or view.witness_rule_id != DOTTED_SOURCE_PROOF_RULE_ID
+        or not view.target_paragraph
+        or not view.target_item
+    ):
         return None
     subitem_norm = normalized_label_key(view.target_subitem or "")
     if not subitem_norm:
@@ -968,7 +978,10 @@ def _apply_item_repeal(
         return None
     n = _resolve_item_subsection_index(subsecs, view.target_paragraph)
     item_norm = re.sub(r"[)\s.]", "", view.target_item).strip().lower()
-    if view.target_subitem:
+    if (
+        view.target_subitem
+        and view.witness_rule_id == DOTTED_SOURCE_PROOF_RULE_ID
+    ):
         dotted_result = _apply_dotted_subparagraph_repeal(
             state,
             view,

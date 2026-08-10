@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.apply_item_ops import _ItemApplyView, _apply_item_repeal
@@ -107,6 +109,7 @@ def test_dotted_subparagraph_repeal_preserves_parent_item_and_siblings() -> None
         target_special=None,
         post_repeal_item_shift_label=None,
         post_repeal_item_shift_effect=None,
+        witness_rule_id=DOTTED_SOURCE_PROOF_RULE_ID,
     )
     result = _apply_item_repeal(
         state,
@@ -125,3 +128,18 @@ def test_dotted_subparagraph_repeal_preserves_parent_item_and_siblings() -> None
     assert [child.label for child in live_parent.children] == ["2", "3"]
     assert live_parent.children[0].attrs.get("lawvm_repeal_placeholder") == "1"
     assert live_parent.children[1].text == "Keep"
+
+    ordinary_result = _apply_item_repeal(
+        state,
+        replace(view, witness_rule_id=None),
+        (("section", "1"),),
+        section,
+        [subsection],
+        get_replay_profile("official_consolidation"),
+        "ordinary-subitem-test",
+    )
+    assert ordinary_result is state
+    assert (
+        "lawvm_repeal_placeholder"
+        not in state.ir.children[0].children[0].children[0].children[0].attrs
+    )
