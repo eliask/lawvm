@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+import pytest
+
+from lawvm.finland.fi_fi_adjudication import (
+    FiFiAdjudication,
+    FiFiAdjudicationStatus,
+    apply_fi_fi_adjudications,
+    confirm_adjudication,
+)
+from lawvm.finland.fi_fi_attribution import (
+    FiFiCause,
+    FiFiStateCoordinate,
+    attribute_fi_fi_comparisons,
+)
+from lawvm.finland.fi_fi_closure import evaluate_fi_fi_closure
+from lawvm.finland.fi_source_corrections import (
+    FiSourceCorrectionKind,
+    FiSourceUnitDisposition,
+    FiUntouchedSourceComparison,
+    census_untouched_fi_units,
+)
+from lawvm.semantic.diff import semantic_diff, semantic_diff_events
+from lawvm.semantic.model import SemanticStructureNode
+from lawvm.tools.structural_review import StructuralSectionComparison
+
+
+def _ledger():
+    left = SemanticStructureNode(kind="section", label="1", text="old")
+    right = SemanticStructureNode(kind="section", label="1", text="new")
+    diff = semantic_diff(left, right)
+    comparison = StructuralSectionComparison(
+        key="1",
+        replay=left,
+        oracle=right,
+        events=semantic_diff_events(left, right),
+        diff_kind=diff.kind,
+        diff_summary=diff.summary,
+        support={},
+    )
+    statute, events = attribute_fi_fi_comparisons(
+        "2006/395",
+        {"1": comparison},
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+    )
+    from lawvm.finland.fi_fi_attribution import FiFiCorpusLedger
+
+    return FiFiCorpusLedger(
+        statute_rows=(statute,),
+        event_rows=events,
+        expected_statute_ids=("2006/395",),
+    )
+
+
+def test_source_census_keeps_unresolved_text_change_blocking() -> None:
+    rows, events, deltas = census_untouched_fi_units(
+        [
+            FiUntouchedSourceComparison(
+                work_id="2006/395",
+                address="section:1",
+                source_record_id="record:1",
+                raw_manifestation_id="manifestation:old",
+                raw_source_unit_id="unit:old",
+                consolidated_manifestation_id="manifestation:new",
+                consolidated_source_unit_id="unit:new",
+                raw_text="kuin20",
+                consolidated_text="kuin 20",
+                amendment_touched=False,
+            )
+        ]
+    )
+    assert rows[0].disposition is FiSourceUnitDisposition.UNTOUCHED_DIFFERENCE
+    assert not events
+    assert len(deltas) == 1
+    assert deltas[0].source_unit_delta == "unclassified"
+    assert deltas[0].recompute_scope == "legal_state"
+
+
+def test_keeper_correction_reuses_typed_event_carrier() -> None:
+    rows, events, deltas = census_untouched_fi_units(
+        [
+            FiUntouchedSourceComparison(
+                work_id="2006/395",
+                address="section:1",
+                source_record_id="record:1",
+                raw_manifestation_id="manifestation:old",
+                raw_source_unit_id="unit:old",
+                consolidated_manifestation_id="manifestation:new",
+                consolidated_source_unit_id="unit:new",
+                raw_text="kuin20",
+                consolidated_text="kuin 20",
+                amendment_touched=False,
+                correction_kind=FiSourceCorrectionKind.KEEPER_CORRECTION,
+            )
+        ]
+    )
+    assert rows[0].correction_event_id
+    assert events[0].correction_event_id == rows[0].correction_event_id
+    assert deltas[0].source_unit_delta == "text_changed"
+
+
+def test_confirmed_adjudication_changes_only_descriptive_cause() -> None:
+    ledger = _ledger()
+    event_id = ledger.event_rows[0].event_id
+    candidate = FiFiAdjudication(
+        adjudication_id="fi-fi-adjudication:test",
+        statute_id="2006/395",
+        event_ids=(event_id,),
+        cause=FiFiCause.ORACLE_EDITORIAL_PATHOLOGY,
+        status=FiFiAdjudicationStatus.CANDIDATE,
+        detail="typed keeper witness says consolidated wording is editorial",
+        witness_kind="keeper_correction_event",
+    )
+    joined = apply_fi_fi_adjudications(
+        ledger,
+        [confirm_adjudication(candidate, witness_refs=("correction:test",))],
+    )
+    assert joined.event_rows[0].cause is FiFiCause.ORACLE_EDITORIAL_PATHOLOGY
+    assert joined.event_rows[0].oracle_adjudication_id == candidate.adjudication_id
+    assert joined.event_rows[0].adjudication_status == "confirmed"
+    assert joined.event_rows[0].safe_default == "preserve_residual_without_replay_mutation"
+
+
+def test_closure_reports_unclassified_and_does_not_silently_filter() -> None:
+    ledger = _ledger()
+    report = evaluate_fi_fi_closure(ledger, supported_event_ids=())
+    assert not report.passed
+    assert report.excluded_event_ids == (ledger.event_rows[0].event_id,)
+    assert any(blocker.code == "EVENT_PROFILE_EXCLUSION_RECEIPT" for blocker in report.blockers)
+
+
+def test_confirm_requires_exact_witness() -> None:
+    candidate = FiFiAdjudication(
+        adjudication_id="fi-fi-adjudication:test",
+        statute_id="2006/395",
+        event_ids=("fi-fi-event:test",),
+        cause=FiFiCause.TEMPORAL_MISMATCH,
+        status=FiFiAdjudicationStatus.CANDIDATE,
+        detail="metadata candidate",
+        witness_kind="oracle_metadata",
+    )
+    with pytest.raises(ValueError, match="witness"):
+        confirm_adjudication(candidate, witness_refs=())

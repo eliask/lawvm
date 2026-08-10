@@ -5,7 +5,7 @@ tool) that ingests SEVERAL candidate extractions of a region — mechanical
 (pdfplumber, OCR, layout) and model (vision) alike, plus a prior adjudicated
 layer — reconciles their disagreements, and composes a higher-quality node. It
 MAY iterate: each pass composes the next, better layer from the prior one plus a
-fresh look. See ``notes_internal/pro_on_unstructured_input_ingest.md``.
+fresh look..
 
 The dichotomy "deterministic extractor = truth, model = proposal" is FALSE: every
 producer is a noisy input. Assurance is a property of adjudication, not of which
@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional, Protocol, Tuple
+from typing import Optional, Protocol, Tuple, cast
 
 from typing_extensions import override
 
@@ -79,6 +79,18 @@ def assurance_for(
     return AssuranceTier.UNADJUDICATED_PROPOSAL
 
 
+def _string_tuple(field_name: str, values: object) -> Tuple[str, ...]:
+    """Validate immutable provenance identifiers before they cross the waist."""
+
+    if isinstance(values, str) or not isinstance(values, tuple):
+        raise TypeError(f"Adjudication.{field_name} must be a tuple of strings")
+    if not all(isinstance(value, str) for value in values):
+        raise TypeError(f"Adjudication.{field_name} must contain strings")
+    if not all(values):
+        raise ValueError(f"Adjudication.{field_name} must contain non-empty strings")
+    return cast(Tuple[str, ...], values)
+
+
 @dataclass(frozen=True, slots=True)
 class Adjudication:
     """One adjudicator's composition over the candidates covering a region.
@@ -116,10 +128,8 @@ class Adjudication:
             raise ValueError("Adjudication.adjudicator_id must be non-empty")
         if self.iteration < 0:
             raise ValueError("Adjudication.iteration must be >= 0")
-        if not isinstance(self.source_candidate_run_ids, tuple):
-            raise TypeError("Adjudication.source_candidate_run_ids must be a tuple")
-        if not isinstance(self.corroborating_producers, tuple):
-            raise TypeError("Adjudication.corroborating_producers must be a tuple")
+        _string_tuple("source_candidate_run_ids", self.source_candidate_run_ids)
+        _string_tuple("corroborating_producers", self.corroborating_producers)
 
 
 class Adjudicator(Protocol):

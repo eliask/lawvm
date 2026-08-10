@@ -25,7 +25,7 @@ from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.body_pairing import ObservedBodyUnit, build_observed_body_inventory
-from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 from lawvm.finland.johto_scope_mentions import collect_johto_chapter_scope_mentions
 from lawvm.finland.op_provenance import (
     OpProvenance,
@@ -142,6 +142,22 @@ class _ChapterSectionIndex:
 _CHAPTER_SECTION_INDEX_CACHE: dict[tuple[int, int], tuple[IRNode, _ChapterSectionIndex]] = {}
 _CHAPTER_SECTION_INDEX_BY_PROVISION_INDEX_CACHE: dict[int, tuple[object, _ChapterSectionIndex]] = {}
 _PART_SCOPED_CHAPTERS_CACHE: dict[tuple[int, int, str | None], tuple[IRNode, list[IRNode]]] = {}
+
+
+def clear_scope_caches() -> None:
+    """Release replay-root references held by the scope indexes.
+
+    The indexes are an intra-replay optimization.  Their values intentionally
+    retain the immutable replay root (and, for part-scoped lookup, chapter
+    nodes), so a process-wide cache would keep every statute replayed by a
+    long-running benchmark alive.  The public replay boundary calls this after
+    each statute; keeping the lifecycle here makes the ownership explicit and
+    gives direct scope callers a deterministic cleanup hook as well.
+    """
+
+    _CHAPTER_SECTION_INDEX_CACHE.clear()
+    _CHAPTER_SECTION_INDEX_BY_PROVISION_INDEX_CACHE.clear()
+    _PART_SCOPED_CHAPTERS_CACHE.clear()
 
 
 @lru_cache(maxsize=65536)
@@ -1095,7 +1111,11 @@ def normalize_section_host_address(
             continue
         if kind not in {"part", "chapter", "section"}:
             break
-        normalized = _norm_num_token(label)
+        normalized = (
+            canonical_structural_label(kind, label)
+            if kind in {"part", "chapter"}
+            else _norm_num_token(label)
+        )
         host_path.append((kind, normalized))
         if kind == "section":
             return LegalAddress(

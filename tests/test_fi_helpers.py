@@ -9,6 +9,7 @@ from lawvm.finland.helpers import (
     _is_omission_ir,
     _norm_num_token,
     _previous_item_token,
+    canonical_fi_clause_label,
 )
 
 # ---------------------------------------------------------------------------
@@ -101,6 +102,16 @@ def test_fi_label_postprocessor_does_not_strip_luku_from_section() -> None:
     # Sections don't use luku suffix; postprocessor should leave them alone
     result = _fi_label_postprocessor("section", "12")
     assert result == "12"
+
+
+def test_canonical_fi_clause_label_rejects_source_chapter_marker() -> None:
+    assert canonical_fi_clause_label("chapter", "7kap") == "7"
+    assert canonical_fi_clause_label("chapter", "7 kap.") == "7"
+
+
+def test_canonical_fi_clause_label_preserves_bare_part_roman_source_waist() -> None:
+    assert canonical_fi_clause_label("part", "II") == "II"
+    assert canonical_fi_clause_label("part", "II osa") == "2"
 
 
 def test_fi_label_postprocessor_strips_structural_label_trailing_punctuation() -> None:

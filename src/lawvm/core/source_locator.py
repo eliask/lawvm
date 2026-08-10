@@ -13,6 +13,14 @@ from typing import Any, Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.provenance_graph import SourceRef
+from lawvm.core.projection_rows import (
+    require_mapping_string,
+    require_string_key_mapping,
+)
+
+
+SOURCE_LOCATOR_DETAIL_RULE_ID = "source_locator.typed_detail_mapping"
+SOURCE_LOCATOR_LEGACY_MAPPING_RULE_ID = "source_locator.legacy_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,26 +48,32 @@ class SourceLocator:
         object.__setattr__(self, "jurisdiction", _required_string("jurisdiction", self.jurisdiction))
         object.__setattr__(self, "artifact_kind", _required_string("artifact_kind", self.artifact_kind))
         object.__setattr__(self, "source_id", _required_string("source_id", self.source_id))
-        object.__setattr__(self, "document_uri", str(self.document_uri or ""))
-        object.__setattr__(self, "structural_path", str(self.structural_path or ""))
-        object.__setattr__(self, "xpath", str(self.xpath or ""))
+        _optional_string("document_uri", self.document_uri)
+        _optional_string("structural_path", self.structural_path)
+        _optional_string("xpath", self.xpath)
         object.__setattr__(self, "char_span", _optional_span("char_span", self.char_span))
         object.__setattr__(self, "byte_span", _optional_span("byte_span", self.byte_span))
-        artifact_digest = str(self.artifact_digest or "")
+        artifact_digest = _optional_string("artifact_digest", self.artifact_digest)
         artifact_digest_algorithm = _artifact_digest_algorithm(
             artifact_digest=artifact_digest,
-            algorithm=str(self.artifact_digest_algorithm or ""),
+            algorithm=_optional_string(
+                "artifact_digest_algorithm", self.artifact_digest_algorithm
+            ),
         )
         object.__setattr__(self, "artifact_digest", artifact_digest)
         object.__setattr__(self, "artifact_digest_algorithm", artifact_digest_algorithm)
-        object.__setattr__(self, "quote_hash", str(self.quote_hash or ""))
-        object.__setattr__(self, "normalization_policy", str(self.normalization_policy or ""))
-        object.__setattr__(self, "statute_id", str(self.statute_id or ""))
-        object.__setattr__(self, "proposal_id", str(self.proposal_id or ""))
-        object.__setattr__(self, "version_id", str(self.version_id or ""))
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("SourceLocator.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        _optional_string("quote_hash", self.quote_hash)
+        _optional_string("normalization_policy", self.normalization_policy)
+        _optional_string("statute_id", self.statute_id)
+        _optional_string("proposal_id", self.proposal_id)
+        _optional_string("version_id", self.version_id)
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="SourceLocator",
+            field_name="detail",
+            rule_id=SOURCE_LOCATOR_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -97,10 +111,36 @@ def source_locator_from_legacy_manual_locator(
 ) -> SourceLocator:
     """Project a legacy manual-claims source locator into the shared shape."""
 
-    statute_id = str(legacy.get("statute_id") or "")
-    proposal_id = str(legacy.get("he_id") or "")
-    artifact_kind = str(legacy.get("artifact_kind") or "")
-    version_id = str(legacy.get("version_id") or "")
+    legacy_mapping = require_string_key_mapping(
+        legacy,
+        owner="SourceLocator",
+        field_name="legacy",
+        rule_id=SOURCE_LOCATOR_LEGACY_MAPPING_RULE_ID,
+    )
+    statute_id = require_mapping_string(
+        legacy_mapping.get("statute_id"),
+        owner="SourceLocator",
+        field_name="statute_id",
+        required=False,
+    )
+    proposal_id = require_mapping_string(
+        legacy_mapping.get("he_id"),
+        owner="SourceLocator",
+        field_name="proposal_id",
+        required=False,
+    )
+    artifact_kind = require_mapping_string(
+        legacy_mapping.get("artifact_kind"),
+        owner="SourceLocator",
+        field_name="artifact_kind",
+        required=False,
+    )
+    version_id = require_mapping_string(
+        legacy_mapping.get("version_id"),
+        owner="SourceLocator",
+        field_name="version_id",
+        required=False,
+    )
     source_id = _source_id(
         artifact_kind=artifact_kind,
         statute_id=statute_id,
@@ -121,7 +161,7 @@ def source_locator_from_legacy_manual_locator(
         statute_id=statute_id,
         proposal_id=proposal_id,
         version_id=version_id,
-        detail={"legacy_manual_claim_locator": dict(legacy)},
+        detail={"legacy_manual_claim_locator": dict(legacy_mapping)},
     )
 
 
@@ -136,12 +176,17 @@ def source_ref_from_locator(
 
     digest = artifact_digest or locator.artifact_digest
     _validate_sha256_digest("artifact_digest", digest)
+    if byte_range is not None:
+        resolved_byte_range = _optional_span("byte_range", byte_range)
+        assert resolved_byte_range is not None
+    else:
+        resolved_byte_range = locator.byte_span or (0, 0)
     return SourceRef(
         artifact_digest=_required_string("artifact_digest", digest),
         structural_locator=_structural_locator(locator),
         bounded_quote_hash=bounded_quote_hash or locator.quote_hash,
         normalization_policy_id=locator.normalization_policy or "source_locator.v1",
-        byte_range=byte_range or locator.byte_span or (0, 0),
+        byte_range=resolved_byte_range,
     )
 
 
@@ -166,19 +211,29 @@ def _structural_locator(locator: SourceLocator) -> str:
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "")
+    if not isinstance(value, str):
+        raise TypeError(f"SourceLocator.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"SourceLocator.{field_name} is required")
     return text
 
 
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"SourceLocator.{field_name} must be a string")
+    return value
+
+
 def _optional_span(field_name: str, value: tuple[int, int] | None) -> tuple[int, int] | None:
     if value is None:
         return None
-    if not isinstance(value, tuple) or len(value) != 2:
-        raise ValueError(f"SourceLocator.{field_name} must be a 2-tuple")
+    if type(value) is not tuple or len(value) != 2:
+        raise TypeError(f"SourceLocator.{field_name} must be a 2-tuple")
     start, end = value
-    if not isinstance(start, int) or not isinstance(end, int) or start < 0 or end < start:
+    if type(start) is not int or type(end) is not int:
+        raise TypeError(f"SourceLocator.{field_name} values must be ints")
+    if start < 0 or end < start:
         raise ValueError(f"SourceLocator.{field_name} must satisfy 0 <= start <= end")
     return (start, end)
 

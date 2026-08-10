@@ -13,6 +13,10 @@ from typing import Any, Mapping
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import (
+    require_string_key_mapping,
+    require_typed_sequence,
+)
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 
@@ -37,6 +41,14 @@ SOURCE_COMPLETENESS_ORACLE_SUSPECT_FAMILIES = frozenset({
 SOURCE_COMPLETENESS_PENDING_FAMILIES = frozenset({
     "pending_future_effect_after_cutoff",
 })
+SOURCE_COMPLETENESS_COUNT_RULE_ID = "source_completeness.typed_count_mapping"
+SOURCE_COMPLETENESS_STATUTE_ID_RULE_ID = "source_completeness.typed_statute_id_mapping"
+SOURCE_COMPLETENESS_DETAIL_RULE_ID = "source_completeness.typed_detail_mapping"
+_SOURCE_COMPLETENESS_COUNT_FIELDS = (
+    "chain_length",
+    "source_available",
+    "dates_available",
+)
 
 
 def format_source_completeness_issue_detail(
@@ -87,9 +99,21 @@ class SourceCompletenessStatus:
     detail: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "jurisdiction", _required_string("jurisdiction", self.jurisdiction))
-        object.__setattr__(self, "statute_id", str(self.statute_id or ""))
-        object.__setattr__(self, "owner_phase", _required_string("owner_phase", self.owner_phase))
+        object.__setattr__(
+            self,
+            "jurisdiction",
+            _required_string("jurisdiction", self.jurisdiction),
+        )
+        object.__setattr__(
+            self,
+            "statute_id",
+            _optional_string("statute_id", self.statute_id),
+        )
+        object.__setattr__(
+            self,
+            "owner_phase",
+            _required_string("owner_phase", self.owner_phase),
+        )
         object.__setattr__(self, "chain_length", _nonnegative_int("chain_length", self.chain_length))
         object.__setattr__(self, "source_available", _nonnegative_int("source_available", self.source_available))
         object.__setattr__(self, "dates_available", _nonnegative_int("dates_available", self.dates_available))
@@ -102,11 +126,18 @@ class SourceCompletenessStatus:
             "forbidden_shortcuts",
             _string_tuple("forbidden_shortcuts", self.forbidden_shortcuts),
         )
-        if not self.safe_default:
-            raise ValueError("SourceCompletenessStatus.safe_default is required")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("SourceCompletenessStatus.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        object.__setattr__(
+            self,
+            "safe_default",
+            _required_string("safe_default", self.safe_default),
+        )
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="SourceCompletenessStatus",
+            field_name="detail",
+            rule_id=SOURCE_COMPLETENESS_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     @property
     def missing_sources(self) -> int:
@@ -190,17 +221,56 @@ def source_completeness_status_from_mapping(
 ) -> SourceCompletenessStatus | None:
     """Build a status object from report payload source-completeness counts."""
 
-    source_completeness = payload.get("source_completeness")
-    if not isinstance(source_completeness, Mapping):
+    if not isinstance(payload, Mapping):
+        raise ValueError(
+            "SourceCompletenessStatus.payload must be a mapping; "
+            f"rule_id={SOURCE_COMPLETENESS_COUNT_RULE_ID}"
+        )
+    if "source_completeness" not in payload or payload["source_completeness"] is None:
         return None
-    chain_length = _coerce_nonnegative(source_completeness.get("chain_length"))
-    source_available = _coerce_nonnegative(source_completeness.get("source_available"))
-    dates_available = _coerce_nonnegative(source_completeness.get("dates_available"))
+    source_completeness = payload["source_completeness"]
+    if not isinstance(source_completeness, Mapping):
+        raise ValueError(
+            "SourceCompletenessStatus.source_completeness must be a mapping; "
+            f"rule_id={SOURCE_COMPLETENESS_COUNT_RULE_ID}"
+        )
+    source_completeness = require_string_key_mapping(
+        source_completeness,
+        owner="SourceCompletenessStatus",
+        field_name="source_completeness",
+        rule_id=SOURCE_COMPLETENESS_COUNT_RULE_ID,
+    )
+    if not source_completeness:
+        return None
+    missing_fields = tuple(
+        field_name
+        for field_name in _SOURCE_COMPLETENESS_COUNT_FIELDS
+        if field_name not in source_completeness
+    )
+    if missing_fields:
+        raise ValueError(
+            "SourceCompletenessStatus.source_completeness is missing required count fields: "
+            f"{', '.join(missing_fields)}; rule_id={SOURCE_COMPLETENESS_COUNT_RULE_ID}"
+        )
+    chain_length = _coerce_nonnegative(
+        "chain_length", source_completeness["chain_length"]
+    )
+    source_available = _coerce_nonnegative(
+        "source_available", source_completeness["source_available"]
+    )
+    dates_available = _coerce_nonnegative(
+        "dates_available", source_completeness["dates_available"]
+    )
     if chain_length == 0 and source_available == 0 and dates_available == 0:
         return None
+    statute_id = _mapping_optional_string(
+        "statute_id",
+        payload.get("statute_id", ""),
+        rule_id=SOURCE_COMPLETENESS_STATUTE_ID_RULE_ID,
+    )
     return SourceCompletenessStatus(
         jurisdiction=jurisdiction,
-        statute_id=str(payload.get("statute_id") or ""),
+        statute_id=statute_id,
         chain_length=chain_length,
         source_available=source_available,
         dates_available=dates_available,
@@ -219,7 +289,13 @@ def source_completeness_evidence_report(
 ) -> EvidenceSurfaceReport:
     """Project source-completeness statuses into a shared evidence report."""
 
-    status_rows = statuses if isinstance(statuses, tuple) else (statuses,)
+    status_rows = require_typed_sequence(
+        statuses,
+        owner="SourceCompletenessStatus",
+        field_name="statuses",
+        row_type=SourceCompletenessStatus,
+        row_description="source completeness status",
+    )
     rows = tuple(
         {"surface": "source_completeness_status", **status.to_dict()}
         for status in status_rows
@@ -261,10 +337,34 @@ def source_completeness_evidence_report(
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "")
+    if not isinstance(value, str):
+        raise TypeError(f"SourceCompletenessStatus.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"SourceCompletenessStatus.{field_name} is required")
     return text
+
+
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"SourceCompletenessStatus.{field_name} must be a string")
+    return value
+
+
+def _mapping_optional_string(field_name: str, value: Any, *, rule_id: str) -> str:
+    """Require an optional string field at a report-mapping boundary.
+
+    Missing fields are represented by the caller as the typed empty-string
+    default.  A present null or scalar must not be stringified into a subject
+    identity.
+    """
+
+    if not isinstance(value, str):
+        raise ValueError(
+            f"SourceCompletenessStatus.{field_name} must be a string; "
+            f"got {type(value).__name__}; rule_id={rule_id}"
+        )
+    return value
 
 
 def _nonnegative_int(field_name: str, value: Any) -> int:
@@ -273,21 +373,38 @@ def _nonnegative_int(field_name: str, value: Any) -> int:
     return value
 
 
-def _coerce_nonnegative(value: Any) -> int:
-    try:
-        numeric = int(value or 0)
-    except (TypeError, ValueError):
-        numeric = 0
-    return max(numeric, 0)
+def _coerce_nonnegative(field_name: str, value: Any) -> int:
+    if isinstance(value, bool):
+        raise ValueError(
+            f"SourceCompletenessStatus.source_completeness.{field_name} must be a "
+            f"non-negative integer; got bool; rule_id={SOURCE_COMPLETENESS_COUNT_RULE_ID}"
+        )
+    if isinstance(value, int):
+        numeric = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        numeric = int(value.strip())
+    else:
+        raise ValueError(
+            f"SourceCompletenessStatus.source_completeness.{field_name} must be a "
+            f"non-negative integer; got {type(value).__name__}; "
+            f"rule_id={SOURCE_COMPLETENESS_COUNT_RULE_ID}"
+        )
+    if numeric < 0:
+        raise ValueError(
+            f"SourceCompletenessStatus.source_completeness.{field_name} must be a "
+            f"non-negative integer; got {numeric}; rule_id={SOURCE_COMPLETENESS_COUNT_RULE_ID}"
+        )
+    return numeric
 
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
-        raise ValueError(f"SourceCompletenessStatus.{field_name} must be a tuple")
-    result = tuple(str(value) for value in values if str(value))
-    if not result:
+        raise TypeError(f"SourceCompletenessStatus.{field_name} must be a tuple of strings")
+    if not all(isinstance(value, str) for value in values):
+        raise TypeError(f"SourceCompletenessStatus.{field_name} must contain strings")
+    if not values:
         raise ValueError(f"SourceCompletenessStatus.{field_name} must not be empty")
-    return result
+    return values
 
 
 def _plain_jsonable(value: Any) -> Any:

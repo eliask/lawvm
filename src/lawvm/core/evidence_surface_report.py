@@ -6,6 +6,20 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import (
+    require_string_key_mapping,
+    require_string_sequence,
+)
+
+
+EVIDENCE_SURFACE_SUMMARY_RULE_ID = "evidence_surface_report.summary_mapping"
+EVIDENCE_SURFACE_FILTERS_RULE_ID = "evidence_surface_report.filters_mapping"
+EVIDENCE_SURFACE_FILTERED_SUMMARY_RULE_ID = (
+    "evidence_surface_report.filtered_summary_mapping"
+)
+EVIDENCE_SURFACE_JSONL_RULE_ID = "evidence_surface_report.evidence_jsonl_mapping"
+EVIDENCE_SURFACE_ROW_RULE_ID = "evidence_surface_report.row_mapping"
+EVIDENCE_SURFACE_DETAIL_RULE_ID = "evidence_surface_report.detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,28 +59,71 @@ class EvidenceSurfaceReport:
         _require_bool("dry_run_claims", self.dry_run_claims)
         _require_bool("agreement_claims", self.agreement_claims)
         _require_bool("rows_truncated", self.rows_truncated)
-        _require_mapping("summary", self.summary)
-        _require_mapping("filters", self.filters)
-        _require_mapping("filtered_summary", self.filtered_summary)
-        _require_mapping("evidence_jsonl", self.evidence_jsonl)
-        _require_mapping("detail", self.detail)
+        summary = require_string_key_mapping(
+            self.summary,
+            owner="EvidenceSurfaceReport",
+            field_name="summary",
+            rule_id=EVIDENCE_SURFACE_SUMMARY_RULE_ID,
+        )
+        filters = require_string_key_mapping(
+            self.filters,
+            owner="EvidenceSurfaceReport",
+            field_name="filters",
+            rule_id=EVIDENCE_SURFACE_FILTERS_RULE_ID,
+        )
+        filtered_summary = require_string_key_mapping(
+            self.filtered_summary,
+            owner="EvidenceSurfaceReport",
+            field_name="filtered_summary",
+            rule_id=EVIDENCE_SURFACE_FILTERED_SUMMARY_RULE_ID,
+        )
+        evidence_jsonl = require_string_key_mapping(
+            self.evidence_jsonl,
+            owner="EvidenceSurfaceReport",
+            field_name="evidence_jsonl",
+            rule_id=EVIDENCE_SURFACE_JSONL_RULE_ID,
+        )
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="EvidenceSurfaceReport",
+            field_name="detail",
+            rule_id=EVIDENCE_SURFACE_DETAIL_RULE_ID,
+        )
         rows = tuple(self.rows)
         if not all(isinstance(row, Mapping) for row in rows):
             raise ValueError("EvidenceSurfaceReport.rows must contain mappings")
-        object.__setattr__(self, "rows", rows)
-        object.__setattr__(self, "summary", freeze_mapping(self.summary))
-        object.__setattr__(self, "filters", freeze_mapping(self.filters))
+        typed_rows = tuple(
+            require_string_key_mapping(
+                row,
+                owner="EvidenceSurfaceReport",
+                field_name=f"rows[{index}]",
+                rule_id=EVIDENCE_SURFACE_ROW_RULE_ID,
+            )
+            for index, row in enumerate(rows)
+        )
+        # Rows are evidence owned by this report, not a live view over a
+        # frontend's working dictionaries. Snapshot each row at the typed
+        # waist so a caller cannot rewrite a committed report (including
+        # nested lists/dicts) after construction and silently change a later
+        # projection or digest.
+        object.__setattr__(self, "rows", tuple(freeze_mapping(row) for row in typed_rows))
+        object.__setattr__(self, "summary", freeze_mapping(summary))
+        object.__setattr__(self, "filters", freeze_mapping(filters))
         object.__setattr__(
             self,
             "filtered_summary",
-            freeze_mapping(self.filtered_summary),
+            freeze_mapping(filtered_summary),
         )
-        object.__setattr__(self, "evidence_jsonl", freeze_mapping(self.evidence_jsonl))
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        object.__setattr__(self, "evidence_jsonl", freeze_mapping(evidence_jsonl))
+        object.__setattr__(self, "detail", freeze_mapping(detail))
         object.__setattr__(
             self,
             "written_paths",
-            tuple(str(item) for item in self.written_paths if str(item)),
+            require_string_sequence(
+                self.written_paths,
+                owner="EvidenceSurfaceReport",
+                field_name="written_paths",
+            ),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -95,7 +152,9 @@ class EvidenceSurfaceReport:
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "")
+    if not isinstance(value, str):
+        raise TypeError(f"EvidenceSurfaceReport.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"EvidenceSurfaceReport.{field_name} is required")
     return text
@@ -104,11 +163,6 @@ def _required_string(field_name: str, value: Any) -> str:
 def _require_bool(field_name: str, value: Any) -> None:
     if not isinstance(value, bool):
         raise ValueError(f"EvidenceSurfaceReport.{field_name} must be boolean")
-
-
-def _require_mapping(field_name: str, value: Any) -> None:
-    if not isinstance(value, Mapping):
-        raise ValueError(f"EvidenceSurfaceReport.{field_name} must be a mapping")
 
 
 def _plain_jsonable(value: Any) -> Any:

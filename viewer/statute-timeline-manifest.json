@@ -1,42 +1,95 @@
-[
-  {
-    "statute_id": "301/2004",
-    "title": "Ulkomaalaislaki",
-    "db": "data/301-2004.db",
-    "change_count": 94,
-    "lang": "fi",
-    "jurisdiction": "fi"
-  },
-  {
-    "statute_id": "423/2003",
-    "title": "Kielilaki",
-    "db": "data/423-2003.db",
-    "change_count": 13,
-    "lang": "fi",
-    "jurisdiction": "fi"
-  },
-  {
-    "statute_id": "1086/2003",
-    "title": "Saamen kielilaki",
-    "db": "data/1086-2003.db",
-    "change_count": 9,
-    "lang": "fi",
-    "jurisdiction": "fi"
-  },
-  {
-    "statute_id": "1093/1996",
-    "title": "Metsälaki",
-    "db": "data/1093-1996.db",
-    "change_count": 14,
-    "lang": "fi",
-    "jurisdiction": "fi"
-  },
-  {
-    "statute_id": "527/2014",
-    "title": "Ympäristönsuojelulaki",
-    "db": "data/527-2014.db",
-    "change_count": 40,
-    "lang": "fi",
-    "jurisdiction": "fi"
-  }
-]
+{
+  "statutes": [
+    {
+      "statute_id": "301/2004",
+      "title": "Ulkomaalaislaki",
+      "db": "data/301-2004.db",
+      "change_count": 94,
+      "lang": "fi",
+      "jurisdiction": "fi"
+    },
+    {
+      "statute_id": "423/2003",
+      "title": "Kielilaki",
+      "db": "data/423-2003.db",
+      "change_count": 13,
+      "lang": "fi",
+      "jurisdiction": "fi"
+    },
+    {
+      "statute_id": "1086/2003",
+      "title": "Saamen kielilaki",
+      "db": "data/1086-2003.db",
+      "change_count": 9,
+      "lang": "fi",
+      "jurisdiction": "fi"
+    },
+    {
+      "statute_id": "1093/1996",
+      "title": "Metsälaki",
+      "db": "data/1093-1996.db",
+      "change_count": 14,
+      "lang": "fi",
+      "jurisdiction": "fi"
+    },
+    {
+      "statute_id": "527/2014",
+      "title": "Ympäristönsuojelulaki",
+      "db": "data/527-2014.db",
+      "change_count": 40,
+      "lang": "fi",
+      "jurisdiction": "fi"
+    },
+    {
+      "statute_id": "9/2023",
+      "title": "Luonnonsuojelulaki",
+      "db": "data/9-2023.db",
+      "change_count": 5,
+      "lang": "fi",
+      "jurisdiction": "fi"
+    },
+    {
+      "statute_id": "1087/2013",
+      "title": "Laki metsätuhojen torjunnasta",
+      "db": "data/1087-2013.db",
+      "change_count": 10,
+      "lang": "fi",
+      "jurisdiction": "fi"
+    },
+    {
+      "statute_id": "71/2023",
+      "title": "Laki metsätalouden määräaikaisesta kannustejärjestelmästä",
+      "db": "data/71-2023.db",
+      "change_count": 5,
+      "lang": "fi",
+      "jurisdiction": "fi"
+    },
+    {
+      "schema": "statute-family-graph.v1",
+      "statute_id": "fi-family/592-1991-859-2018",
+      "title": "Säteilylaki (1991–2018 successor chain)",
+      "family_db": "data/fi-family-592-1991-859-2018.db",
+      "default_segment_id": "segment:592/1991",
+      "aliases": ["fi:säteilylaki"],
+      "change_count": 32,
+      "lang": "fi",
+      "jurisdiction": "fi",
+      "segments": [
+        {
+          "segment_id": "segment:592/1991",
+          "work_id": "592/1991",
+          "title": "Säteilylaki",
+          "aliases": ["1991/592"],
+          "change_count": 21
+        },
+        {
+          "segment_id": "segment:859/2018",
+          "work_id": "859/2018",
+          "title": "Säteilylaki",
+          "aliases": ["2018/859"],
+          "change_count": 9
+        }
+      ]
+    }
+  ]
+}

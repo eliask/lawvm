@@ -17,6 +17,8 @@ BASE_NUM_IN_INTRO_MISMATCH: Final[str] = "base_num_in_intro_mismatch"
 BASE_DIGIT_RESET_SPLIT: Final[str] = "base_digit_reset_split"
 BASE_DUPLICATE_TAIL_SPLIT: Final[str] = "base_duplicate_tail_split"
 BASE_DUPLICATE_SIBLING_DROP: Final[str] = "base_duplicate_sibling_drop"
+BASE_DUPLICATE_NUM_CONTENT_RECOVERED: Final[str] = "base_duplicate_num_content_recovered"
+BASE_DUPLICATE_SUBNUM_CONTENT_RECOVERED: Final[str] = "base_duplicate_subnum_content_recovered"
 BASE_INTRO_LIST_RESTART_SPLIT: Final[str] = "base_intro_list_restart_split"
 BASE_INTRO_LIST_TAIL_MOMENT_SPLIT: Final[str] = "base_intro_list_tail_moment_split"
 BASE_TREATY_PROTOCOL_MOMENT_SPLIT: Final[str] = "base_treaty_protocol_moment_split"
@@ -40,6 +42,8 @@ FINLAND_SOURCE_NORMALIZATION_KINDS: Final[tuple[str, ...]] = (
     BASE_DIGIT_RESET_SPLIT,
     BASE_DUPLICATE_TAIL_SPLIT,
     BASE_DUPLICATE_SIBLING_DROP,
+    BASE_DUPLICATE_NUM_CONTENT_RECOVERED,
+    BASE_DUPLICATE_SUBNUM_CONTENT_RECOVERED,
     BASE_INTRO_LIST_RESTART_SPLIT,
     BASE_INTRO_LIST_TAIL_MOMENT_SPLIT,
     BASE_TREATY_PROTOCOL_MOMENT_SPLIT,

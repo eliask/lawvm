@@ -7,6 +7,7 @@ import importlib
 from typing import Any, Mapping
 
 from lawvm.core.frontier_work_item import FrontierWorkItem, frontier_work_item_with_claim_template
+from lawvm.core.projection_rows import require_mapping_rows
 from lawvm.core.source_witness import DigestWitness
 
 
@@ -63,9 +64,14 @@ def mapping_str_int(value: Any) -> Mapping[str, int]:
 
 
 def mapping_sequence(value: Any) -> tuple[Mapping[str, Any], ...]:
-    if not isinstance(value, list | tuple):
-        return ()
-    return tuple(item for item in value if isinstance(item, Mapping))
+    """Validate a Finland proof-surface row collection without dropping rows."""
+
+    return require_mapping_rows(
+        value,
+        owner="FinlandProofSurface",
+        field_name="rows",
+        allow_single_mapping=False,
+    )
 
 
 def authorization_rows_with_report(

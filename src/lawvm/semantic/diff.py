@@ -134,6 +134,21 @@ def _normalize_wording_for_diff(text: str, label: str = "") -> str:
     return text.strip()
 
 
+def _normalize_aligned_wording(text: str, label: str, match_basis: str) -> str:
+    """Normalize wording after a comparison-only content/sequence pairing.
+
+    A malformed oracle list may retain a printed ordinal in the wording while
+    replay stores it in the structural label.  The alignment basis is the
+    typed witness that permits removing that one presentation prefix; ordinary
+    exact-label comparisons remain label-aware and unchanged.
+    """
+
+    normalized = _normalize_wording_for_diff(text, label)
+    if match_basis in {"content_anchor", "sequence_alignment"}:
+        normalized = _MOMENTTI_ORDINAL_PREFIX_RE.sub("", normalized, count=1)
+    return normalized
+
+
 _REPEAL_LABEL_BASES = frozenset({"editorial_repeal_notice", "repeal_placeholder"})
 
 
@@ -447,7 +462,18 @@ def semantic_diff_events(
         elif node.left.label != node.right.label:
             left_badge = node.left.display_badge()
             right_badge = node.right.display_badge()
-            if left_badge != right_badge:
+            # A content/sequence alignment may deliberately pair an explicit
+            # replay label with a synthetic ordinal label from an oracle
+            # projection.  That ordinal is a positional witness, not a legal
+            # address; once the content anchor has established the comparison
+            # pair, do not charge the synthetic number as a canonical-label
+            # divergence.  The alignment basis remains in the surrounding
+            # evidence for auditability.
+            synthetic_alignment = node.match_basis in {
+                "content_anchor",
+                "sequence_alignment",
+            }
+            if left_badge != right_badge and not synthetic_alignment:
                 events.append(
                     SemanticDiffEvent(
                         kind="canonical_label_changed",
@@ -526,8 +552,8 @@ def semantic_diff_events(
                 lt = _normalize_heading_for_diff(lt)
                 rt = _normalize_heading_for_diff(rt)
             else:
-                lt = _normalize_wording_for_diff(lt, node.left.label)
-                rt = _normalize_wording_for_diff(rt, node.right.label)
+                lt = _normalize_aligned_wording(lt, node.left.label, node.match_basis)
+                rt = _normalize_aligned_wording(rt, node.right.label, node.match_basis)
             if lt != rt:
                 events.append(
                     SemanticDiffEvent(
@@ -549,8 +575,12 @@ def semantic_diff_events(
             or (
                 left_wording is not None
                 and right_wording is not None
-                and _normalize_wording_for_diff(left_wording.text, node.left.label)
-                != _normalize_wording_for_diff(right_wording.text, node.right.label)
+                and _normalize_aligned_wording(
+                    left_wording.text, node.left.label, node.match_basis
+                )
+                != _normalize_aligned_wording(
+                    right_wording.text, node.right.label, node.match_basis
+                )
             )
         ):
             events.append(

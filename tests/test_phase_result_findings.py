@@ -198,6 +198,34 @@ def test_phase_signal_details_reject_non_mappings() -> None:
         )
 
 
+def test_phase_signal_details_reject_non_string_keys() -> None:
+    with pytest.raises(TypeError, match=r"phase_result\.typed_detail_mapping"):
+        Observation(
+            kind="ELAB.SOURCE_PATHOLOGY",
+            stage="elab",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+    with pytest.raises(TypeError, match=r"phase_result\.typed_detail_mapping"):
+        Obligation(
+            kind="ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY",
+            stage="strict",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+    with pytest.raises(TypeError, match=r"phase_result\.typed_detail_mapping"):
+        Violation(
+            kind="RUNTIME.VIOLATION",
+            stage="apply",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+    with pytest.raises(TypeError, match=r"phase_result\.typed_detail_mapping"):
+        Finding(
+            kind="ELAB.SOURCE_PATHOLOGY",
+            role="observation",
+            stage="elab",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+
+
 def test_phase_builder_violate_accepts_tree_invariant_violation_kind() -> None:
     builder = PhaseBuilder()
     builder.violate(

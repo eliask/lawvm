@@ -16,7 +16,7 @@ from lawvm.core.named_swallow import build_named_swallow_finding
 from lawvm.core.phase_result import Finding
 from lawvm.finland.op_provenance import representative_scope_tag
 from lawvm.finland.ops import AmendmentOp, OpType, projection_scope_confidence
-from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 from lawvm.finland.johtolause import parse_clause, derive_features
 
 if TYPE_CHECKING:
@@ -28,10 +28,20 @@ def _target_detail_for_unit_kind(
     target_norm: str = "",
     target_chapter: str = "",
 ) -> dict[str, object]:
+    canonical_chapter = (
+        canonical_structural_label("chapter", _norm_num_token(target_chapter))
+        if target_chapter
+        else ""
+    )
     return {
         "target_unit_kind": target_unit_kind,
         "target_norm": target_norm,
-        "target_chapter": target_chapter,
+        "target_chapter": canonical_chapter,
+        **(
+            {"target_chapter_surface": target_chapter}
+            if canonical_chapter != target_chapter
+            else {}
+        ),
     }
 
 

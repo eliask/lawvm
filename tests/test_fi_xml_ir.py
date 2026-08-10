@@ -53,6 +53,54 @@ def test_fi_xml_to_ir_node_preserves_table_rows_as_paragraphs() -> None:
     assert paragraphs[1].attrs["row_anchor"] == "tampere"
 
 
+def test_fi_xml_to_ir_node_folds_direct_section_court_table() -> None:
+    """A wrapper-less historical section uses the same canonical row IR."""
+    xml = etree.fromstring(
+        """
+        <section>
+          <num>1 §</num>
+          <content>
+            <table>
+              <tr><td>Käräjäoikeus</td><td>Kanslia</td><td>Istunnot</td></tr>
+              <tr><td>Kemi</td><td>Kemi</td><td>Kemi</td></tr>
+              <tr><td>Tornio</td><td>Tornio</td><td>Tornio</td></tr>
+            </table>
+            <p class="omission"/>
+          </content>
+        </section>
+        """
+    )
+
+    section = fi_xml_to_ir_node(xml, _fi_label_postprocessor)
+
+    subsection = next(child for child in section.children if child.kind == IRNodeKind.SUBSECTION)
+    paragraphs = [child for child in subsection.children if child.kind == IRNodeKind.PARAGRAPH]
+    assert [paragraph.attrs["row_anchor"] for paragraph in paragraphs] == ["kemi", "tornio"]
+    assert any(child.kind == IRNodeKind.OMISSION for child in subsection.children)
+
+
+def test_fi_xml_to_ir_node_uses_same_rows_for_swedish_court_table() -> None:
+    """The FI-leading/SV-body lane must not need a Swedish replay resolver."""
+    xml = etree.fromstring(
+        """
+        <subsection>
+          <content>
+            <table>
+              <tr><td>Tingsrätt</td><td>Kansli</td><td>Sammanträde</td></tr>
+              <tr><td>Kemi</td><td>Kemi</td><td>Kemi</td></tr>
+              <tr><td>Torneå</td><td>Torneå</td><td>Torneå</td></tr>
+            </table>
+          </content>
+        </subsection>
+        """
+    )
+
+    subsection = fi_xml_to_ir_node(xml, _fi_label_postprocessor)
+
+    paragraphs = [child for child in subsection.children if child.kind == IRNodeKind.PARAGRAPH]
+    assert [paragraph.attrs["row_anchor"] for paragraph in paragraphs] == ["kemi", "torneå"]
+
+
 def test_fi_xml_to_ir_node_splits_paragraph_wrapped_numbered_table_items() -> None:
     xml = etree.fromstring(
         """
@@ -361,6 +409,72 @@ def test_real_1999_785_section_4_preserves_repeated_dotted_digit_rows() -> None:
     assert [child.label for child in subparagraphs] == [str(index) for index in range(1, 18)]
     assert "maitoa ja maitopohjaisia tuotteita" in irnode_to_text(subparagraphs[0])
     assert "heinää ja olkea" in irnode_to_text(subparagraphs[-1])
+
+
+def test_real_2002_1000_preserves_hierarchical_subparagraph_runs() -> None:
+    """The 2002/1000 base export repeats parent ``<num>`` values in subitems."""
+    xml_bytes = get_corpus_store().read_source("2002/1000")
+    assert xml_bytes is not None
+    root = etree.fromstring(xml_bytes)
+    section_el = next(element for element in root.findall(".//{*}section") if element.get("eId") == "sec_1")
+
+    raw = fi_xml_to_ir_node(section_el, _fi_label_postprocessor)
+    normalized, facts = normalize_source_ir(raw, "2002/1000")
+
+    subsection_2 = next(child for child in normalized.children if child.attrs.get("eId") == "sec_1__subsec_2")
+    first_item = next(child for child in subsection_2.children if child.attrs.get("eId") == "sec_1__subsec_2__para_1")
+    subparagraphs = [child for child in first_item.children if child.kind == IRNodeKind.SUBPARAGRAPH]
+    assert [child.label for child in subparagraphs] == ["1", "2", "3", "4"]
+    assert [next(grandchild.text for grandchild in child.children if grandchild.kind == IRNodeKind.NUM) for child in subparagraphs] == [
+        "1.1.",
+        "1.2.",
+        "1.3.",
+        "1.4.",
+    ]
+
+    subsection_3 = next(child for child in normalized.children if child.attrs.get("eId") == "sec_1__subsec_3")
+    nested_item = next(child for child in subsection_3.children if child.attrs.get("eId") == "sec_1__subsec_3__para_2")
+    nested_container = next(child for child in nested_item.children if child.kind == IRNodeKind.SUBPARAGRAPH)
+    tail_subparagraphs = [child for child in nested_container.children if child.kind == IRNodeKind.SUBPARAGRAPH and child.label]
+    assert [child.label for child in tail_subparagraphs[-2:]] == ["2", "3"]
+    assert any(fact.kind_value == "base_duplicate_subnum_content_recovered" for fact in facts)
+
+
+def test_real_2002_1000_preserves_gapped_paragraph_run_after_sub_clause_peer() -> None:
+    """Section 1 mom. 6 keeps source items 1, 2, and 4 under one moment.
+
+    The base export repeats the parent ``6.`` label on each paragraph and
+    transports item 3 as an unnumbered paragraph with a subparagraph list.  The
+    content/eId witness must recover the gapped run before generic duplicate
+    handling or section-level tail splitting can discard items.
+    """
+    xml_bytes = get_corpus_store().read_source("2002/1000")
+    assert xml_bytes is not None
+    root = etree.fromstring(xml_bytes)
+    section_el = next(element for element in root.findall(".//{*}section") if element.get("eId") == "sec_1")
+
+    raw = fi_xml_to_ir_node(section_el, _fi_label_postprocessor)
+    normalized, facts = normalize_source_ir(raw, "2002/1000")
+
+    subsection_6 = next(
+        child for child in normalized.children if child.attrs.get("eId") == "sec_1__subsec_6"
+    )
+    paragraphs = [child for child in subsection_6.children if child.kind == IRNodeKind.PARAGRAPH]
+    assert [paragraph.label for paragraph in paragraphs] == ["1", "2", "4"]
+    text = irnode_to_text(subsection_6)
+    assert "6.3. Lain 6 §:ssä tarkoitettu luvan peruuttaminen" in text
+    assert "Luvan peruuttamista harkittaessa" in text
+    assert not any(child.attrs.get("eId") == "sec_1__subsec_7" for child in normalized.children)
+    assert any(
+        fact.kind_value == "base_duplicate_num_content_recovered"
+        and fact.path == ("section:1", "subsection:6")
+        for fact in facts
+    )
+    assert not any(
+        fact.kind_value == "base_duplicate_sibling_drop"
+        and fact.path == ("section:1", "subsection:6")
+        for fact in facts
+    )
 
 
 def test_fi_xml_to_ir_node_nests_unique_letter_subparagraphs_under_introducer_item() -> None:
@@ -2264,6 +2378,9 @@ def test_production_ingest_witnesses_drops_labels_and_repairs() -> None:
     assert INGEST_POSITIONAL_LABEL in codes
     assert INGEST_STRUCTURAL_REPAIR in codes
 
+    positional = next(o for o in observations if o["kind"] == INGEST_POSITIONAL_LABEL)
+    assert positional["section_address"] == "section:1"
+
     # Dropped-child witness embeds the offending tag + parent for triage.
     dropped = next(o for o in observations if o["kind"] == INGEST_DROPPED_CHILD)
     assert dropped["tag"] == "foobar"
@@ -2295,3 +2412,48 @@ def test_production_ingest_clean_statute_has_empty_metadata() -> None:
 
     ctx = StatuteContext.from_xml(xml)
     assert dict(ctx.ingest_metadata) == {}
+
+
+def test_sv_label_postprocessor_mirrors_fi_for_swedish_keywords() -> None:
+    from lawvm.finland.helpers import _sv_label_postprocessor
+
+    assert _sv_label_postprocessor("chapter", "1kap.") == "1"
+    assert _sv_label_postprocessor("chapter", "kap7") == "7"
+    assert _sv_label_postprocessor("chapter", "luku5") == "5"
+    assert _sv_label_postprocessor("chapter", "ikap.") == "1"  # roman I
+    assert _sv_label_postprocessor("chapter", "xkap.") == "10"  # roman X
+    assert _sv_label_postprocessor("part", "iavdelningen.") == "1"  # I avdelningen
+    assert _sv_label_postprocessor("part", "iiavdelningen.") == "2"  # II avdelningen
+    assert _sv_label_postprocessor("part", "2avdelning") == "2"  # indefinite form
+    assert _sv_label_postprocessor("section", "2.") == "2"  # trailing dot
+    # non-structural labels pass through untouched
+    assert _sv_label_postprocessor("subsection", "1") == "1"
+    assert _sv_label_postprocessor("paragraph", "1)") == "1)"
+
+
+def test_fi_structural_label_postprocessor_rejects_language_markers_in_addresses() -> None:
+    from lawvm.finland.helpers import _fi_label_postprocessor
+
+    for raw, expected in (
+        ("luku5", "5"),
+        ("5luku", "5"),
+        ("kap7", "7"),
+        ("7kap", "7"),
+    ):
+        assert _fi_label_postprocessor("chapter", raw) == expected
+
+
+def test_fi_xml_ingest_keeps_marker_words_out_of_structural_labels() -> None:
+    root = etree.fromstring(
+        """
+        <body>
+          <chapter><num>Luku 5</num>
+            <section><num>1 §</num><content><p>text</p></content></section>
+          </chapter>
+        </body>
+        """
+    )
+    body = fi_xml_to_ir_node(root, _fi_label_postprocessor)
+    chapter = body.children[0]
+    assert chapter.kind is IRNodeKind.CHAPTER
+    assert chapter.label == "5"

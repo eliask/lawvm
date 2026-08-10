@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -10,7 +11,88 @@ from lawvm.core.adjudication_evidence import (
     adjudication_record_diagnostic_detail,
 )
 from lawvm.core.diagnostic_records import validate_diagnostic_detail
-from lawvm.replay_adjudication import CompileAdjudication, SourceAdjudication
+from lawvm.replay_adjudication import (
+    CompileAdjudication,
+    OracleCommensurability,
+    OracleCommensurabilityStatus,
+    SourceAdjudication,
+)
+
+
+def _oracle_commensurability() -> OracleCommensurability:
+    return OracleCommensurability(
+        work_id="2015/147",
+        language="sv",
+        legal_as_of="2024-12-19",
+        effect_event_id="2024/1011",
+        source_account_head="2024/1011",
+        included_amendment_root="2015/147",
+        observed_manifestation_id="finlex://sd-cons/2015/147/swe@20241219/main.xml",
+        keeper_version_tag="20241219",
+        keeper_date_consolidated="2024-12-19",
+        pairing_policy="fi.expression_lane.fi_johtolause_sv_body.v1",
+        status=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+    )
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    (
+        "work_id",
+        "language",
+        "legal_as_of",
+        "effect_event_id",
+        "source_account_head",
+        "included_amendment_root",
+        "observed_manifestation_id",
+        "keeper_version_tag",
+        "keeper_date_consolidated",
+        "pairing_policy",
+        "reason",
+    ),
+)
+def test_oracle_commensurability_requires_text_checkpoint_fields(field_name: str) -> None:
+    from dataclasses import replace
+
+    with pytest.raises(TypeError, match=field_name):
+        replace(_oracle_commensurability(), **{field_name: cast(Any, None)})
+
+
+def test_source_adjudication_rejects_untyped_commensurability() -> None:
+    with pytest.raises(TypeError, match="commensurability"):
+        SourceAdjudication(
+            statute_id="2015/147",
+            replay_mode="strict",
+            commensurability=cast(Any, {"status": "EXACT_COMMENSURATE"}),
+        )
+
+
+def _compile_adjudication() -> CompileAdjudication:
+    return CompileAdjudication(
+        kind="uk_replay_target_not_found",
+        message="target missing",
+        source_statute="ukpga/2000/1",
+        blocking=True,
+        phase="replay",
+        op_id="op-1",
+        detail={"target": "section:99"},
+    )
+
+
+@pytest.mark.parametrize("field_name", ("kind", "message", "source_statute", "phase", "op_id"))
+def test_compile_adjudication_requires_text_identity_fields(field_name: str) -> None:
+    with pytest.raises(TypeError, match=field_name):
+        replace(_compile_adjudication(), **{field_name: cast(Any, None)})
+
+
+def test_compile_adjudication_rejects_non_mapping_detail() -> None:
+    with pytest.raises(TypeError, match="detail must be a mapping"):
+        replace(_compile_adjudication(), detail=cast(Any, ("not", "a", "mapping")))
+
+
+def test_compile_adjudication_rejects_non_text_detail_keys() -> None:
+    with pytest.raises(TypeError, match="detail keys must be text"):
+        replace(_compile_adjudication(), detail=cast(Any, {1: "bad-key"}))
 
 
 def test_adjudication_diagnostic_detail_reads_carrier_blocking_and_phase() -> None:
@@ -113,6 +195,29 @@ def test_adjudication_record_diagnostic_detail_preserves_nonblocking_detail() ->
     assert validate_diagnostic_detail(detail) == ()
 
 
+def test_adjudication_mapping_rejects_malformed_detail_envelopes() -> None:
+    base = {
+        "kind": "text_duplication_warning",
+        "blocking": False,
+        "phase": "replay_fold",
+    }
+
+    with pytest.raises(TypeError, match=r"adjudication_evidence\.typed_detail_mapping"):
+        adjudication_record_diagnostic_detail({**base, "detail": None})
+    with pytest.raises(TypeError, match=r"adjudication_evidence\.typed_detail_mapping"):
+        adjudication_record_diagnostic_detail(
+            cast(Any, {**base, "detail": ["not-a-mapping"]})
+        )
+    with pytest.raises(TypeError, match=r"adjudication_evidence\.typed_detail_mapping"):
+        adjudication_record_diagnostic_detail(
+            cast(Any, {**base, "detail": {1: "malformed witness"}})
+        )
+
+    # Missing detail is the explicit optional absence and remains a valid
+    # record with the normal diagnostic defaults.
+    assert adjudication_record_diagnostic_detail(base)["strict_disposition"] == "record"
+
+
 def test_adjudication_record_requires_top_level_blocking() -> None:
     with pytest.raises(TypeError, match="typed bool 'blocking'"):
         adjudication_record_diagnostic_detail(
@@ -133,6 +238,36 @@ def test_adjudication_record_requires_top_level_phase() -> None:
                 "detail": {"kind": "duplicate_suffix_text"},
             }
         )
+
+
+@pytest.mark.parametrize(
+    ("record", "message"),
+    (
+        (
+            {
+                "kind": 17,
+                "blocking": False,
+                "phase": "replay",
+                "detail": {},
+            },
+            "AdjudicationEvidence.kind must be a string",
+        ),
+        (
+            {
+                "kind": "text_duplication_warning",
+                "blocking": False,
+                "phase": "replay",
+                "detail": {"rule_id": 17},
+            },
+            "AdjudicationEvidence.rule_id must be a string",
+        ),
+    ),
+)
+def test_adjudication_mapping_rejects_untyped_text_fields(
+    record: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(TypeError, match=message):
+        adjudication_record_diagnostic_detail(record)
 
 
 def test_blocking_finding_without_blocking_disposition_fails_loud() -> None:

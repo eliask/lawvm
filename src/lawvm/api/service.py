@@ -20,15 +20,22 @@ protocol, so the same semantics run locally and over HTTP (parity test).
 from __future__ import annotations
 
 import hashlib
+import datetime as dt
+import json
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Protocol, cast, runtime_checkable
+from typing import Any, Literal, Protocol, cast, runtime_checkable
 
 from lawvm.api import domain
+from lawvm.api.document_projection import (
+    DOCUMENT_NON_COORDINATE_KINDS,
+    document_address,
+    document_occurrence_ordinal,
+)
 from lawvm.api.domain import (
     BatchItem,
     BatchResult,
@@ -38,7 +45,9 @@ from lawvm.api.domain import (
     CompareQuery,
     CompareResult,
     Document,
+    DocumentResult,
     DocumentsResult,
+    DocumentNodeResult,
     Effect,
     EffectSetQuery,
     EffectSetResult,
@@ -49,8 +58,27 @@ from lawvm.api.domain import (
     EventsResult,
     ExportArtifact,
     ExportsResult,
+    FlatDocumentResult,
+    FlatDocumentRow,
+    ProvisionHistoryResult,
+    ProvisionHistoryVersion,
     ProvisionLinksResult,
+    ProvisionTextResult,
     QueryValidationError,
+    RegimeAtDateResult,
+    RegimeBoundarySummary,
+    RegimeComponentLineageResult,
+    RegimeComponentLineageSummary,
+    RegimeComparisonAccountSummary,
+    RegimeCorrespondenceResult,
+    RegimeCorrespondenceSummary,
+    RegimeEffectSummary,
+    RegimeEffectsResult,
+    RegimeSubjectSummary,
+    RegimeSummary,
+    RegimeTransitionsResult,
+    RegimeWorkSummary,
+    RegimesResult,
     Readiness,
     ReleaseIdentity,
     ResolveQuery,
@@ -59,6 +87,7 @@ from lawvm.api.domain import (
     SearchHit,
     SearchQuery,
     SearchResult,
+    SnapshotInfo,
     StateQuery,
     StateResult,
     StateSelector,
@@ -69,10 +98,44 @@ from lawvm.api.domain import (
     TimelineResult,
     TimelineVersion,
     UpcomingEffectsResult,
+    VersionInfo,
     WorkSummary,
+    WorkVersionsResult,
     canonical_json,
+    normalize_query_type,
+    normalize_territory,
+    normalize_language,
     to_jsonable,
 )
+from lawvm.api.regime_artifact import (
+    REGIME_GRAPH_SCHEMA,
+    ArtifactComponent,
+    ArtifactSubject,
+    RegimeArtifactGraph,
+    read_regime_artifact,
+)
+from lawvm.api.profiles import (
+    JurisdictionAdapter,
+    adapter_for,
+    supported_jurisdictions,
+)
+from lawvm.core.akn_projection import (
+    AKN_CANONICAL_PROFILE,
+    AKN_CANONICAL_PROFILE_URI,
+    AKN_SOURCE_PROFILE,
+    AKN_SOURCE_PROFILE_URI,
+    AknDiagnosticMode,
+    AknDocumentMetadata,
+    AknLifecycleEvent,
+    AknProjectionDiagnostic,
+    AknProjectionResult,
+    project_akn_statute,
+)
+from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.regime_history import RegimeValidationError
+from lawvm.core.statute_family import FamilyTransitionEffect
+from lawvm.core.timeline_results import MaterializationResult
+from lawvm.core.xml_parse import parse_corpus_xml
 
 
 class WorkNotFoundError(LookupError):
@@ -107,7 +170,7 @@ class LawVMService(Protocol):
     def resolve(self, query: ResolveQuery) -> ResolveResult: ...
     def state(self, query: StateQuery) -> StateResult: ...
     def timeline(self, query: TimelineQuery) -> TimelineResult: ...
-    def work(self, statute_id: str, jurisdiction: str = "fi") -> WorkSummary | None: ...
+    def work(self, statute_id: str, jurisdiction: str) -> WorkSummary | None: ...
     def structure(self, query: StructureQuery) -> StructureResult: ...
     def compare(self, query: CompareQuery) -> CompareResult: ...
     def documents(self, reference: str | None = None) -> DocumentsResult: ...
@@ -118,8 +181,99 @@ class LawVMService(Protocol):
     def events(self, query: EventsQuery) -> EventsResult: ...
     def upcoming_effects(self, as_of: str, *, jurisdiction: str = "fi") -> UpcomingEffectsResult: ...
     def exports(self) -> ExportsResult: ...
+    def regimes(self) -> RegimesResult: ...
+    def regime(self, regime_id: str) -> RegimeSummary: ...
+    def regime_transitions(self, regime_id: str) -> RegimeTransitionsResult: ...
+    def regime_effects(self, regime_id: str) -> RegimeEffectsResult: ...
+    def regime_correspondence(
+        self, regime_id: str, *, boundary_id: str | None, limit: int
+    ) -> RegimeCorrespondenceResult: ...
+    def regime_at_date(self, regime_id: str, as_of: str) -> RegimeAtDateResult: ...
+    def regime_component_lineage(
+        self,
+        regime_id: str,
+        *,
+        work_id: str | None,
+        address: str | None,
+        limit: int,
+    ) -> RegimeComponentLineageResult: ...
     def export_file(self, export_id: str) -> Path: ...
     def stats(self) -> dict[str, object]: ...
+    def document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> DocumentResult: ...
+    def document_node(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        address: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> DocumentNodeResult: ...
+    def flat_document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> FlatDocumentResult: ...
+    def provision_history(
+        self, work_id: str, *, jurisdiction: str, language: str, address: str
+    ) -> ProvisionHistoryResult: ...
+    def akn_document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+        diagnostic_mode: AknDiagnosticMode | None = None,
+        profile: str = AKN_CANONICAL_PROFILE,
+        profile_uri: str = AKN_CANONICAL_PROFILE_URI,
+        format: Literal["akn", "source"] = "akn",
+    ) -> AknProjectionResult: ...
+    def source_akn(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        diagnostic_mode: AknDiagnosticMode | None = None,
+    ) -> AknProjectionResult: ...
+    def source_xml(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+    ) -> bytes: ...
+    def provision_text(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        address: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> ProvisionTextResult: ...
+    def work_versions(self, work_id: str, *, jurisdiction: str) -> WorkVersionsResult: ...
     def batch(self, items: tuple[BatchItem, ...]) -> BatchResult: ...
 
 
@@ -261,6 +415,26 @@ class _TransitionGraphArtifact:
     path: Path
 
 
+@dataclass(frozen=True, slots=True)
+class _RegimeGraphArtifact:
+    regime_id: str
+    title: str
+    jurisdiction: str
+    language: str
+    schema: str
+    export_id: str
+    path: Path
+    kind: str
+    media_type: str
+    aliases: tuple[str, ...]
+    segment_ids: tuple[str, ...]
+    default_segment_id: str | None
+    size_bytes: int
+    sha256: str
+    mtime_ns: int
+    graph: RegimeArtifactGraph | None = None
+
+
 def _transition_export_id(statute_id: str) -> str:
     """Return a URL-safe artifact id without treating it as a file locator."""
     parts = statute_id.split("/")
@@ -271,6 +445,13 @@ def _transition_export_id(statute_id: str) -> str:
 
     encoded = base64.urlsafe_b64encode(statute_id.encode("utf-8")).decode("ascii").rstrip("=")
     return f"tg-id-{encoded}"
+
+
+def _regime_export_id(regime_id: str) -> str:
+    import base64
+
+    encoded = base64.urlsafe_b64encode(regime_id.encode("utf-8")).decode("ascii").rstrip("=")
+    return f"rg-{encoded}"
 
 
 class _TransitionGraphReader:
@@ -338,7 +519,15 @@ class _TransitionGraphReader:
             finally:
                 conn.close()
 
-            schema = self._required_meta_text(meta, "schema_version", candidate.name)
+            schema_raw = meta.get("schema_version")
+            schema_value = _json_meta(schema_raw) if schema_raw is not None else _json_meta(meta.get("schema"))
+            schema = schema_value if isinstance(schema_value, str) else ""
+            if schema == "statute-family-graph.v1":
+                # Family/regime artifacts are catalogued by the dedicated
+                # reader below.  A mixed transition directory is valid; the
+                # work reader must not try to interpret namespaced tables as a
+                # transition-graph.v1 work.
+                continue
             if schema != "transition-graph.v1":
                 raise TransitionGraphCatalogError(
                     f"transition artifact has unsupported schema {schema!r}: {candidate.name}"
@@ -445,21 +634,33 @@ class _TransitionGraphReader:
                 "SELECT date, content_hash, transition_id FROM active_at WHERE address = ? ORDER BY date ASC",
                 (address,),
             ).fetchall()
+            fallback = not rows and "/" not in address
+            if fallback:
+                # active_at is leaf-granular; a section/chapter-level query
+                # falls back to the subtree's change-date trail (union).
+                rows = conn.execute(
+                    "SELECT date, content_hash, transition_id FROM active_at "
+                    "WHERE address LIKE ? ORDER BY date ASC",
+                    (address + "/%",),
+                ).fetchall()
             versions: list[TimelineVersion] = []
-            group: list[tuple[str, str | None, str | None]] = []
-            last_hash: str | None = None
-            for row in rows:
-                date = row["date"]
-                ch = row["content_hash"]
-                if ch != last_hash:
-                    if group:
-                        versions.append(self._make_version(conn, group, expires=date))
-                    group = [(date, ch, row["transition_id"])]
-                    last_hash = ch
-                else:
-                    group.append((date, ch, row["transition_id"]))
-            if group:
-                versions.append(self._make_version(conn, group, expires=None))
+            if fallback:
+                versions = self._subtree_timeline(conn, rows)
+            else:
+                group: list[tuple[str, str | None, str | None]] = []
+                last_hash: str | None = None
+                for row in rows:
+                    date = row["date"]
+                    ch = row["content_hash"]
+                    if ch != last_hash:
+                        if group:
+                            versions.append(self._make_version(conn, group, expires=date))
+                        group = [(date, ch, row["transition_id"])]
+                        last_hash = ch
+                    else:
+                        group.append((date, ch, row["transition_id"]))
+                if group:
+                    versions.append(self._make_version(conn, group, expires=None))
             change_dates = self._change_dates(conn)
             return TimelineResult(
                 statute_id=artifact.statute_id,
@@ -479,6 +680,69 @@ class _TransitionGraphReader:
         if isinstance(value, str):
             return (value,)
         return tuple(str(d) for d in value) if isinstance(value, (list, tuple)) else ()
+
+    def version_sources(self, statute_id: str) -> tuple[tuple[str, tuple[tuple[str, str | None], ...]], ...]:
+        """Per effective date: the (source_id, source_ref) amendment pairs (source_id non-empty)."""
+        conn = self._connect(statute_id)
+        try:
+            rows = conn.execute(
+                "SELECT effective_date, source_id, source_ref FROM transitions "
+                "WHERE source_id != '' ORDER BY effective_date"
+            ).fetchall()
+        finally:
+            conn.close()
+        by_date: dict[str, list[tuple[str, str | None]]] = {}
+        for row in rows:
+            by_date.setdefault(row["effective_date"], []).append((row["source_id"], row["source_ref"]))
+        return tuple((date, tuple(seen)) for date, seen in sorted(by_date.items()))
+
+    def artifact_meta(self, canonical_id: str) -> tuple[str | None, str | None, str | None]:
+        """(kind, title, date) for a source artifact from any served work, else (None, None, None)."""
+        for artifact in self._served(jurisdiction="fi"):
+            conn = self._open(artifact.path)
+            try:
+                row = conn.execute(
+                    "SELECT kind, title, date FROM source_artifacts WHERE canonical_id = ?",
+                    (canonical_id,),
+                ).fetchone()
+            finally:
+                conn.close()
+            if row is not None:
+                return (row["kind"], row["title"], row["date"])
+        return (None, None, None)
+
+    def _subtree_timeline(self, conn: Any, rows: Any) -> list[TimelineVersion]:
+        """Collapse a subtree's leaf changes into a distinct change-date trail."""
+        versions: list[TimelineVersion] = []
+        seen_dates: set[str] = set()
+        for row in rows:
+            date = row["date"]
+            if date in seen_dates:
+                continue
+            seen_dates.add(date)
+            action = source_id = source_ref = None
+            if row["transition_id"]:
+                transition = conn.execute(
+                    "SELECT action, source_id, source_ref FROM transitions WHERE transition_id = ?",
+                    (row["transition_id"],),
+                ).fetchone()
+                if transition is not None:
+                    action = transition["action"]
+                    source_id = transition["source_id"]
+                    source_ref = transition["source_ref"]
+            versions.append(
+                TimelineVersion(
+                    effective=date,
+                    expires=None,
+                    content_hash=None,
+                    content_state="live",
+                    action=action,
+                    source_id=source_id,
+                    source_ref=source_ref,
+                    transition_id=row["transition_id"],
+                )
+            )
+        return versions
 
     def _make_version(
         self, conn: Any, group: list[tuple[str, str | None, str | None]], *, expires: str | None
@@ -504,7 +768,149 @@ class _TransitionGraphReader:
             action=action,
             source_id=source_id,
             source_ref=source_ref,
+            transition_id=transition_id,
         )
+
+    def provision_history(self, statute_id: str, address: str) -> tuple[ProvisionHistoryVersion, ...]:
+        """All PIT versions of one address (leaf or container) with rendered content.
+
+        Leaf addresses coalesce consecutive same-content rows; container
+        addresses fall back to the subtree's distinct content-set trail with
+        aggregated leaf text.
+        """
+        artifact = self._require_artifact(statute_id)
+        conn = self._open(artifact.path)
+        try:
+            rows = conn.execute(
+                "SELECT date, content_hash, transition_id FROM active_at WHERE address = ? ORDER BY date ASC",
+                (address,),
+            ).fetchall()
+            subtree = not rows
+            if subtree:
+                rows = conn.execute(
+                    "SELECT date, address, content_hash, transition_id FROM active_at "
+                    "WHERE address LIKE ? ORDER BY date ASC, address ASC",
+                    (address + "/%",),
+                ).fetchall()
+            versions = self._subtree_history(conn, rows) if subtree else self._leaf_history(conn, rows)
+            return tuple(versions)
+        finally:
+            conn.close()
+
+    def _leaf_history(self, conn: Any, rows: Any) -> list[ProvisionHistoryVersion]:
+        versions: list[ProvisionHistoryVersion] = []
+        group: list[tuple[str, str | None, str | None]] = []
+        last_hash: str | None = None
+        for row in rows:
+            date = row["date"]
+            ch = row["content_hash"]
+            if ch != last_hash:
+                if group:
+                    versions.append(self._history_version(conn, group, expires=date))
+                group = [(date, ch, row["transition_id"])]
+                last_hash = ch
+            else:
+                group.append((date, ch, row["transition_id"]))
+        if group:
+            versions.append(self._history_version(conn, group, expires=None))
+        return versions
+
+    def _subtree_history(self, conn: Any, rows: Any) -> list[ProvisionHistoryVersion]:
+        by_date: dict[str, set[str]] = {}
+        date_order: list[str] = []
+        transitions_by_date: dict[str, str | None] = {}
+        for row in rows:
+            date = row["date"]
+            if date not in by_date:
+                by_date[date] = set()
+                date_order.append(date)
+            if row["content_hash"]:
+                by_date[date].add(row["content_hash"])
+            if row["transition_id"]:
+                transitions_by_date[date] = row["transition_id"]
+        spans: list[tuple[str, set[str], str | None]] = []
+        for date in date_order:
+            key = by_date[date]
+            if spans and spans[-1][1] == key:
+                continue
+            spans.append((date, key, transitions_by_date.get(date)))
+        versions: list[ProvisionHistoryVersion] = []
+        for index, (effective, hashes, transition_id) in enumerate(spans):
+            expires = spans[index + 1][0] if index + 1 < len(spans) else None
+            content, content_available = self._subtree_content(conn, hashes)
+            versions.append(
+                self._history_version(
+                    conn,
+                    [(effective, None, transition_id)],
+                    expires=expires,
+                    content=content,
+                    content_available=content_available,
+                )
+            )
+        return versions
+
+    def _history_version(
+        self,
+        conn: Any,
+        group: list[tuple[str, str | None, str | None]],
+        *,
+        expires: str | None,
+        content: str | None = None,
+        content_available: bool | None = None,
+    ) -> ProvisionHistoryVersion:
+        effective = group[0][0]
+        content_hash = group[0][1]
+        transition_id = next((t for (_, _, t) in group if t), None)
+        action = source_id = source_ref = None
+        if transition_id:
+            row = conn.execute(
+                "SELECT action, source_id, source_ref FROM transitions WHERE transition_id = ?",
+                (transition_id,),
+            ).fetchone()
+            if row is not None:
+                action = row["action"]
+                source_id = row["source_id"]
+                source_ref = row["source_ref"]
+        if content is None or content_available is None:
+            content, content_available = self._blob_content(conn, content_hash)
+        source_title = published_on = None
+        if source_id:
+            _kind, title, date = self.artifact_meta(source_id)
+            source_title = title
+            published_on = date or None
+        return ProvisionHistoryVersion(
+            effective=effective,
+            expires=expires,
+            content=content,
+            content_available=content_available,
+            content_hash=content_hash,
+            action=action,
+            source_id=source_id,
+            source_title=source_title,
+            published_on=published_on,
+            source_ref=source_ref,
+            transition_id=transition_id,
+        )
+
+    def _blob_content(self, conn: Any, content_hash: str | None) -> tuple[str, bool]:
+        if not content_hash:
+            return "", False
+        row = conn.execute(
+            "SELECT content_json FROM content_blobs WHERE content_hash = ?", (content_hash,)
+        ).fetchone()
+        if row is None or row["content_json"] is None:
+            return "", False
+        text = _extract_blob_text(row["content_json"])
+        return text, bool(text.strip())
+
+    def _subtree_content(self, conn: Any, hashes: set[str]) -> tuple[str, bool]:
+        parts: list[str] = []
+        for content_hash in sorted(hashes):
+            text, ok = self._blob_content(conn, content_hash)
+            if ok:
+                parts.append(text)
+        joined = " ".join(parts)
+        return joined, bool(joined.strip())
 
     # -- slice 2/3: cross-work derived projections --------------------------
 
@@ -892,9 +1298,1513 @@ def _snippet(text: str, needle: str, radius: int = 60) -> str:
     return f"{prefix}{text[start:end]}{suffix}"
 
 
+class _RegimeGraphReader:
+    """Read-only catalog/query adapter for namespaced family graph exports."""
+
+    _LEGACY_EFFECTS = frozenset(
+        {
+            "savings_rule",
+            "legacy_effect_conversion",
+            "delegated_instrument_continuation",
+            "permit_continuation",
+            "decision_continuation",
+            "pending_proceeding_continuation",
+            "application_to_old_facts",
+        }
+    )
+
+    def __init__(self, directory: Path) -> None:
+        import sqlite3
+
+        self._sqlite3 = sqlite3
+        try:
+            self._directory = directory.resolve(strict=True)
+        except OSError as exc:
+            raise TransitionGraphCatalogError(f"transition artifact directory is unavailable: {directory}") from exc
+        if not self._directory.is_dir():
+            raise TransitionGraphCatalogError(f"transition artifact path is not a directory: {directory}")
+        artifacts = self._load_catalog()
+        self._artifacts = tuple(sorted(artifacts, key=lambda artifact: artifact.regime_id))
+        self._by_id = {artifact.regime_id: artifact for artifact in artifacts}
+        self._by_export_id = {artifact.export_id: artifact for artifact in artifacts}
+
+    def _load_catalog(self) -> list[_RegimeGraphArtifact]:
+        artifacts: list[_RegimeGraphArtifact] = []
+        owners: dict[str, str] = {}
+        export_owners: dict[str, str] = {}
+        try:
+            database_candidates = sorted(
+                (entry for entry in self._directory.iterdir() if entry.suffix == ".db"),
+                key=lambda entry: entry.name,
+            )
+            json_candidates = sorted(
+                (entry for entry in self._directory.iterdir() if entry.suffix == ".json"),
+                key=lambda entry: entry.name,
+            )
+        except OSError as exc:
+            raise TransitionGraphCatalogError(
+                f"cannot enumerate regime artifacts: {self._directory}"
+            ) from exc
+        for candidate in database_candidates:
+            conn: Any | None = None
+            try:
+                path = candidate.resolve(strict=True)
+                path.relative_to(self._directory)
+                conn = self._connect_path(path)
+                conn.row_factory = self._sqlite3.Row
+                meta = {row["key"]: row["value"] for row in conn.execute("SELECT key, value FROM meta")}
+                schema = _json_meta(meta.get("schema_version") or meta.get("schema"))
+            except ValueError as exc:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact escapes configured directory: {candidate.name}"
+                ) from exc
+            except OSError as exc:
+                if conn is not None:
+                    conn.close()
+                raise TransitionGraphCatalogError(
+                    f"regime artifact path is unavailable: {candidate.name}"
+                ) from exc
+            except self._sqlite3.Error as exc:
+                if conn is not None:
+                    conn.close()
+                raise TransitionGraphCatalogError(
+                    f"regime artifact is not a readable SQLite database: {candidate.name}"
+                ) from exc
+            if schema != "statute-family-graph.v1":
+                if conn is not None:
+                    conn.close()
+                continue
+            try:
+                regime_id = self._meta_required(meta, "family_id", candidate.name)
+                title = self._meta_optional_text(meta, "title") or regime_id
+                jurisdiction = self._meta_required(meta, "jurisdiction", candidate.name)
+                language = self._meta_required(meta, "lang", candidate.name)
+                aliases, segment_ids = self._validate_family_db(
+                    conn, meta=meta, regime_id=regime_id, name=candidate.name
+                )
+            finally:
+                if conn is not None:
+                    conn.close()
+            size_bytes, sha256, mtime_ns = self._artifact_file_meta(path, candidate.name)
+            self._append_artifact(
+                artifacts,
+                owners,
+                export_owners,
+                _RegimeGraphArtifact(
+                    regime_id=regime_id, title=title,
+                    jurisdiction=jurisdiction, language=language,
+                    schema="statute-family-graph.v1",
+                    export_id=_regime_export_id(regime_id), path=path,
+                    kind="statute_family_graph", media_type="application/x-sqlite3",
+                    aliases=aliases, segment_ids=segment_ids,
+                    default_segment_id=segment_ids[0],
+                    size_bytes=size_bytes, sha256=sha256, mtime_ns=mtime_ns,
+                ),
+                candidate.name,
+            )
+        for candidate in json_candidates:
+            try:
+                path = candidate.resolve(strict=True)
+                path.relative_to(self._directory)
+            except ValueError as exc:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact escapes configured directory: {candidate.name}"
+                ) from exc
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                # JSON manifests and unrelated sidecars share this directory.
+                # The exporter convention ``*.regime.json`` declares ownership
+                # even when bytes are malformed; fail that case loudly.
+                if candidate.name.endswith(".regime.json"):
+                    raise TransitionGraphCatalogError(
+                        f"declared regime JSON artifact is unreadable: {candidate.name}"
+                    ) from exc
+                continue
+            if not isinstance(raw, Mapping) or raw.get("schema") != REGIME_GRAPH_SCHEMA:
+                continue
+            try:
+                graph = read_regime_artifact(path)
+            except RegimeValidationError as exc:
+                raise TransitionGraphCatalogError(
+                    f"invalid regime graph {candidate.name}: {exc}"
+                ) from exc
+            jurisdictions = {work.jurisdiction for work in graph.works}
+            languages = {work.language for work in graph.works}
+            if len(jurisdictions) != 1 or len(languages) != 1:
+                raise TransitionGraphCatalogError(
+                    f"regime graph {candidate.name} must use one jurisdiction and language"
+                )
+            aliases = tuple(sorted({alias for work in graph.works for alias in work.aliases}))
+            segment_ids = tuple(work.work_id for work in graph.works)
+            size_bytes, sha256, mtime_ns = self._artifact_file_meta(path, candidate.name)
+            self._append_artifact(
+                artifacts,
+                owners,
+                export_owners,
+                _RegimeGraphArtifact(
+                    regime_id=graph.regime_id, title=graph.title,
+                    jurisdiction=next(iter(jurisdictions)), language=next(iter(languages)),
+                    schema=REGIME_GRAPH_SCHEMA,
+                    export_id=_regime_export_id(graph.regime_id), path=path,
+                    kind="regime_graph", media_type="application/json",
+                    aliases=aliases, segment_ids=segment_ids,
+                    default_segment_id=segment_ids[0],
+                    size_bytes=size_bytes, sha256=sha256, mtime_ns=mtime_ns,
+                    graph=graph,
+                ),
+                candidate.name,
+            )
+        return artifacts
+
+    @staticmethod
+    def _append_artifact(
+        artifacts: list[_RegimeGraphArtifact],
+        owners: dict[str, str],
+        export_owners: dict[str, str],
+        artifact: _RegimeGraphArtifact,
+        name: str,
+    ) -> None:
+        if artifact.regime_id in owners:
+            raise TransitionGraphCatalogError(
+                f"duplicate regime_id {artifact.regime_id!r} in {owners[artifact.regime_id]} and {name}"
+            )
+        if artifact.export_id in export_owners:
+            raise TransitionGraphCatalogError(
+                f"duplicate regime export id {artifact.export_id!r} in "
+                f"{export_owners[artifact.export_id]} and {name}"
+            )
+        owners[artifact.regime_id] = name
+        export_owners[artifact.export_id] = name
+        artifacts.append(artifact)
+
+    def _connect_path(self, path: Path) -> Any:
+        return self._sqlite3.connect(f"{path.as_uri()}?mode=ro&immutable=1", uri=True)
+
+    @staticmethod
+    def _artifact_file_meta(path: Path, name: str) -> tuple[int, str, int]:
+        try:
+            stat = path.stat()
+            digest = hashlib.sha256()
+            with path.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(chunk)
+        except OSError as exc:
+            raise TransitionGraphCatalogError(
+                f"regime artifact is unreadable: {name}"
+            ) from exc
+        return stat.st_size, digest.hexdigest(), stat.st_mtime_ns
+
+    @staticmethod
+    def _meta_optional_text(meta: Mapping[str, object], key: str) -> str | None:
+        value = _json_meta(meta.get(key))
+        return value.strip() if isinstance(value, str) and value.strip() else None
+
+    def _meta_required(self, meta: Mapping[str, object], key: str, name: str) -> str:
+        value = self._meta_optional_text(meta, key)
+        if value is None:
+            raise TransitionGraphCatalogError(f"regime artifact {name} missing meta.{key}")
+        return value
+
+    def _validate_family_db(
+        self,
+        conn: Any,
+        *,
+        meta: Mapping[str, object],
+        regime_id: str,
+        name: str,
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        required_tables = {
+            "family_segments",
+            "family_boundaries",
+            "family_boundary_effects",
+            "family_matches",
+        }
+        tables = {
+            row["name"]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        missing = sorted(required_tables - tables)
+        if missing:
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} missing required tables: {', '.join(missing)}"
+            )
+        statute_id = self._meta_optional_text(meta, "statute_id")
+        if statute_id != regime_id:
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} meta.statute_id must equal meta.family_id"
+            )
+        aliases_raw = _json_meta(meta.get("family_aliases"))
+        if not isinstance(aliases_raw, list) or any(
+            not isinstance(alias, str) or not alias.strip() for alias in aliases_raw
+        ):
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} meta.family_aliases must be a text array"
+            )
+        if len(set(aliases_raw)) != len(aliases_raw):
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} meta.family_aliases contains duplicates"
+            )
+        segment_rows = conn.execute(
+            "SELECT segment_id, ordinal, work_id, effective_from, effective_to "
+            "FROM family_segments ORDER BY ordinal, segment_id"
+        ).fetchall()
+        if not segment_rows:
+            raise TransitionGraphCatalogError(f"regime artifact {name} family_segments is empty")
+        segment_ids = tuple(row["segment_id"] for row in segment_rows)
+        work_ids = tuple(row["work_id"] for row in segment_rows)
+        if any(not isinstance(value, str) or not value.strip() for value in (*segment_ids, *work_ids)):
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} has an empty segment_id or work_id"
+            )
+        if len(set(segment_ids)) != len(segment_ids) or len(set(work_ids)) != len(work_ids):
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} segment and work ids must be unique"
+            )
+        if tuple(row["ordinal"] for row in segment_rows) != tuple(range(len(segment_rows))):
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} segment ordinals must be contiguous from zero"
+            )
+        declared_segments = _json_meta(meta.get("family_segments"))
+        if not isinstance(declared_segments, list) or tuple(declared_segments) != segment_ids:
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} meta.family_segments does not match family_segments"
+            )
+        for row in segment_rows:
+            self._validate_optional_iso_date(row["effective_from"], name, "segment effective_from")
+            self._validate_optional_iso_date(row["effective_to"], name, "segment effective_to")
+
+        boundary_rows = conn.execute(
+            "SELECT boundary_id, predecessor_segment_id, successor_segment_id, effective_from, "
+            "witness_id, rule_id, relation_status, effects_json FROM family_boundaries"
+        ).fetchall()
+        segment_set = set(segment_ids)
+        boundary_ids: set[str] = set()
+        boundary_by_id: dict[str, Any] = {}
+        for row in boundary_rows:
+            boundary_id = row["boundary_id"]
+            if not isinstance(boundary_id, str) or not boundary_id.strip():
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} has an empty boundary_id"
+                )
+            if boundary_id in boundary_ids:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} has duplicate boundary {boundary_id!r}"
+                )
+            boundary_ids.add(boundary_id)
+            boundary_by_id[boundary_id] = row
+            if row["predecessor_segment_id"] not in segment_set or row["successor_segment_id"] not in segment_set:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} references an unknown segment"
+                )
+            self._validate_required_iso_date(row["effective_from"], name, "boundary effective_from")
+            if row["relation_status"] != "accepted":
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} is not accepted"
+                )
+            if not row["witness_id"] or not row["rule_id"]:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} lacks witness/rule evidence"
+                )
+            declared = _json_meta(row["effects_json"])
+            if not isinstance(declared, list) or any(
+                not isinstance(effect, str) or effect not in {item.value for item in FamilyTransitionEffect}
+                for effect in declared
+            ):
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} has invalid effects_json"
+                )
+            if len(set(declared)) != len(declared):
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} declares duplicate effects"
+                )
+
+        effect_rows = conn.execute(
+            "SELECT boundary_id, effect, witness_id, rule_id, scope, effective_until "
+            "FROM family_boundary_effects"
+        ).fetchall()
+        observed: dict[str, set[str]] = {boundary_id: set() for boundary_id in boundary_ids}
+        for row in effect_rows:
+            boundary_id = row["boundary_id"]
+            if boundary_id not in boundary_ids:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} effect references unknown boundary {boundary_id!r}"
+                )
+            effect = row["effect"]
+            if not isinstance(effect, str) or effect not in {item.value for item in FamilyTransitionEffect}:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} has unknown effect {effect!r}"
+                )
+            if not row["witness_id"] or not row["rule_id"] or not isinstance(row["scope"], str):
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} effect lacks evidence or scope"
+                )
+            until = self._validate_optional_iso_date(
+                row["effective_until"], name, "effect effective_until"
+            )
+            boundary_date = dt.date.fromisoformat(boundary_by_id[boundary_id]["effective_from"])
+            if until is not None and until <= boundary_date:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} effect interval is not increasing"
+                )
+            observed[boundary_id].add(effect)
+        for boundary_id, row in boundary_by_id.items():
+            declared = set(cast(list[str], _json_meta(row["effects_json"])))
+            if observed[boundary_id] != declared:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} effect evidence does not match effects_json"
+                )
+
+        for row in conn.execute(
+            "SELECT boundary_id, evidence_json, candidates_json FROM family_matches"
+        ):
+            if row["boundary_id"] not in boundary_ids:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} correspondence references unknown boundary {row['boundary_id']!r}"
+                )
+            evidence = _json_meta(row["evidence_json"])
+            candidates = _json_meta(row["candidates_json"])
+            if not isinstance(evidence, Mapping) or not isinstance(candidates, list) or any(
+                not isinstance(address, str) or not address.strip() for address in candidates
+            ):
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} correspondence evidence/candidates JSON is invalid"
+                )
+        if "family_correspondence_candidates" in tables:
+            for row in conn.execute(
+                "SELECT boundary_id, score, text_similarity, token_overlap, evidence_json "
+                "FROM family_correspondence_candidates"
+            ):
+                if row["boundary_id"] not in boundary_ids:
+                    raise TransitionGraphCatalogError(
+                        f"regime artifact {name} candidate references unknown boundary {row['boundary_id']!r}"
+                    )
+                scores = (row["score"], row["text_similarity"], row["token_overlap"])
+                if any(not isinstance(score, (int, float)) or not 0.0 <= score <= 1.0 for score in scores):
+                    raise TransitionGraphCatalogError(
+                        f"regime artifact {name} candidate score is outside [0, 1]"
+                    )
+                if not isinstance(_json_meta(row["evidence_json"]), Mapping):
+                    raise TransitionGraphCatalogError(
+                        f"regime artifact {name} candidate evidence_json is invalid"
+                    )
+        for segment in segment_rows:
+            end = segment["effective_to"]
+            if not end:
+                continue
+            matching = [
+                boundary
+                for boundary in boundary_rows
+                if boundary["predecessor_segment_id"] == segment["segment_id"]
+                and boundary["effective_from"] == end
+                and "work_repeal" in observed[boundary["boundary_id"]]
+            ]
+            if not matching:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} segment {segment['segment_id']!r} closes without witnessed work_repeal"
+                )
+        return tuple(aliases_raw), segment_ids
+
+    @staticmethod
+    def _validate_required_iso_date(value: object, name: str, label: str) -> dt.date:
+        if not isinstance(value, str) or not value:
+            raise TransitionGraphCatalogError(f"regime artifact {name} {label} must be an ISO date")
+        try:
+            return dt.date.fromisoformat(value)
+        except ValueError as exc:
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} {label} must be an ISO date"
+            ) from exc
+
+    @classmethod
+    def _validate_optional_iso_date(cls, value: object, name: str, label: str) -> dt.date | None:
+        if value in (None, ""):
+            return None
+        return cls._validate_required_iso_date(value, name, label)
+
+    def _artifact(self, regime_id: str) -> _RegimeGraphArtifact:
+        artifact = self._by_id.get(regime_id) or self._by_export_id.get(regime_id)
+        if artifact is None:
+            raise WorkNotFoundError(regime_id, "no catalogued regime artifact")
+        return artifact
+
+    def _connect(self, regime_id: str) -> Any:
+        artifact = self._artifact(regime_id)
+        if artifact.graph is not None:
+            raise TransitionGraphCatalogError("JSON regime artifacts do not expose a SQLite connection")
+        try:
+            stat = artifact.path.stat()
+        except OSError as exc:
+            raise TransitionGraphCatalogError(
+                f"regime artifact disappeared after cataloging: {artifact.path.name}"
+            ) from exc
+        if stat.st_size != artifact.size_bytes or stat.st_mtime_ns != artifact.mtime_ns:
+            raise TransitionGraphCatalogError(
+                f"regime artifact changed after release cataloging: {artifact.path.name}"
+            )
+        conn = self._connect_path(artifact.path)
+        conn.row_factory = self._sqlite3.Row
+        return conn
+
+    def summaries(self) -> tuple[RegimeSummary, ...]:
+        return tuple(self.summary(artifact.regime_id) for artifact in self._artifacts)
+
+    def summary(self, regime_id: str) -> RegimeSummary:
+        artifact = self._artifact(regime_id)
+        if artifact.graph is not None:
+            graph = artifact.graph
+            return RegimeSummary(
+                regime_id=graph.regime_id,
+                title=graph.title,
+                jurisdiction=artifact.jurisdiction,
+                language=artifact.language,
+                schema=artifact.schema,
+                export_id=artifact.export_id,
+                works=tuple(
+                    RegimeWorkSummary(
+                        work_id=work.work_id,
+                        title=work.title,
+                        jurisdiction=work.jurisdiction,
+                        language=work.language,
+                        artifact=work.artifact,
+                        effective_from=work.effective_from.isoformat() if work.effective_from else None,
+                        effective_until=work.effective_until.isoformat() if work.effective_until else None,
+                        segment_id=work.work_id,
+                    )
+                    for work in graph.works
+                ),
+                boundaries=tuple(
+                    RegimeBoundarySummary(
+                        transition_id=transition.transition_id,
+                        predecessor_work_ids=transition.predecessor_work_ids,
+                        successor_work_ids=transition.successor_work_ids,
+                        effective_from=transition.effective_from.isoformat(),
+                        disposition=transition.disposition.value,
+                        witness_ids=transition.witness_ids,
+                        rule_id=transition.rule_id,
+                    )
+                    for transition in graph.transitions
+                ),
+            )
+        conn = self._connect(artifact.regime_id)
+        try:
+            rows = conn.execute(
+                "SELECT segment_id, work_id, title, jurisdiction, lang, artifact, effective_from, effective_to "
+                "FROM family_segments ORDER BY ordinal, segment_id"
+            ).fetchall()
+            boundaries = conn.execute(
+                "SELECT boundary_id, predecessor_segment_id, successor_segment_id, effective_from, "
+                "relation_status, witness_id, rule_id FROM family_boundaries "
+                "ORDER BY effective_from, boundary_id"
+            ).fetchall()
+            segment_work = {
+                row["segment_id"]: row["work_id"]
+                for row in conn.execute("SELECT segment_id, work_id FROM family_segments")
+            }
+            works = tuple(
+                RegimeWorkSummary(
+                    work_id=row["work_id"], title=row["title"],
+                    jurisdiction=row["jurisdiction"], language=row["lang"],
+                    artifact=row["artifact"], effective_from=row["effective_from"] or None,
+                    effective_until=row["effective_to"] or None,
+                    segment_id=row["segment_id"],
+                )
+                for row in rows
+            )
+            boundary_summaries = tuple(
+                RegimeBoundarySummary(
+                    transition_id=row["boundary_id"],
+                    predecessor_work_ids=(segment_work[row["predecessor_segment_id"]],),
+                    successor_work_ids=(segment_work[row["successor_segment_id"]],),
+                    effective_from=row["effective_from"],
+                    disposition=row["relation_status"],
+                    witness_ids=(row["witness_id"],),
+                    rule_id=row["rule_id"],
+                )
+                for row in boundaries
+            )
+            return RegimeSummary(
+                regime_id=artifact.regime_id,
+                title=artifact.title,
+                jurisdiction=artifact.jurisdiction,
+                language=artifact.language,
+                schema=artifact.schema,
+                export_id=artifact.export_id,
+                works=works,
+                boundaries=boundary_summaries,
+            )
+        finally:
+            conn.close()
+
+    def transitions(self, regime_id: str) -> RegimeTransitionsResult:
+        summary = self.summary(regime_id)
+        return RegimeTransitionsResult(
+            regime_id=summary.regime_id, transitions=summary.boundaries
+        )
+
+    def effects(self, regime_id: str) -> RegimeEffectsResult:
+        artifact = self._artifact(regime_id)
+        if artifact.graph is not None:
+            return RegimeEffectsResult(
+                regime_id=artifact.regime_id,
+                effects=tuple(
+                    RegimeEffectSummary(
+                        regime_id=artifact.regime_id,
+                        transition_id=transition.transition_id,
+                        effect_id=effect.effect_id,
+                        effect=effect.effect.value,
+                        valid_from=effect.valid_from.isoformat(),
+                        effective_until=(
+                            effect.effective_until.isoformat() if effect.effective_until else None
+                        ),
+                        disposition=effect.disposition.value,
+                        rule_id=effect.rule_id,
+                        witness_ids=effect.witness_ids,
+                        source_work_ids=tuple(
+                            dict.fromkeys(subject.work_id for subject in effect.source_subjects)
+                        ),
+                        target_work_ids=tuple(
+                            dict.fromkeys(subject.work_id for subject in effect.target_subjects)
+                        ),
+                        scope=effect.scope,
+                        source_subjects=tuple(
+                            self._subject_summary(subject) for subject in effect.source_subjects
+                        ),
+                        target_subjects=tuple(
+                            self._subject_summary(subject) for subject in effect.target_subjects
+                        ),
+                        claim_maximum_axis=effect.claim.maximum_axis.value,
+                        claim_excluded_axes=tuple(axis.value for axis in effect.claim.excluded_axes),
+                        evidence_refs=effect.witness_ids,
+                    )
+                    for transition in artifact.graph.transitions
+                    for effect in transition.effects
+                ),
+            )
+        conn = self._connect(artifact.regime_id)
+        try:
+            segment_work = {
+                row["segment_id"]: row["work_id"]
+                for row in conn.execute("SELECT segment_id, work_id FROM family_segments")
+            }
+            boundary_endpoints = {
+                row["boundary_id"]: (
+                    segment_work[row["predecessor_segment_id"]],
+                    segment_work[row["successor_segment_id"]],
+                )
+                for row in conn.execute(
+                    "SELECT boundary_id, predecessor_segment_id, successor_segment_id FROM family_boundaries"
+                )
+            }
+            rows = conn.execute(
+                "SELECT boundary_id, effect_ordinal, effect, effective_until, rule_id, "
+                "witness_id, witness_text, source_locator, scope FROM family_boundary_effects "
+                "ORDER BY boundary_id, effect_ordinal"
+            ).fetchall()
+            effects = tuple(
+                self._effect_summary(
+                    artifact.regime_id,
+                    row,
+                    boundary_endpoints[row["boundary_id"]],
+                    self._boundary_date(conn, row["boundary_id"]),
+                )
+                for row in rows
+            )
+            return RegimeEffectsResult(regime_id=artifact.regime_id, effects=effects)
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _subject_summary(subject: ArtifactSubject) -> RegimeSubjectSummary:
+        return RegimeSubjectSummary(
+            work_id=subject.work_id, role=subject.role, address=subject.address
+        )
+
+    @staticmethod
+    def _effect_summary(
+        regime_id: str,
+        row: Any,
+        endpoints: tuple[str, str],
+        valid_from: str,
+    ) -> RegimeEffectSummary:
+        predecessor, successor = endpoints
+        source = (predecessor,) if row["scope"] == "predecessor_work" else ()
+        target = (successor,) if row["scope"] == "successor_work" else ()
+        effect = row["effect"]
+        return RegimeEffectSummary(
+            regime_id=regime_id,
+            transition_id=row["boundary_id"],
+            effect_id=f"{row['boundary_id']}:effect:{row['effect_ordinal']}",
+            effect=effect,
+            valid_from=valid_from,
+            effective_until=row["effective_until"],
+            disposition="accepted_projection",
+            rule_id=row["rule_id"],
+            witness_ids=(row["witness_id"],),
+            # The compact family schema stores endpoint segments and a free
+            # text scope, not typed effect subjects.  Do not infer subjects
+            # from the effect name; the richer JSON schema exposes those.
+            source_work_ids=source,
+            target_work_ids=target,
+            scope=row["scope"],
+            witness_text=row["witness_text"],
+            evidence_refs=(row["witness_id"], row["source_locator"]),
+        )
+
+    @staticmethod
+    def _boundary_date(conn: Any, boundary_id: str) -> str:
+        row = conn.execute(
+            "SELECT effective_from FROM family_boundaries WHERE boundary_id = ?", (boundary_id,)
+        ).fetchone()
+        if row is None:
+            raise TransitionGraphCatalogError(f"family effect references unknown boundary {boundary_id!r}")
+        return row["effective_from"]
+
+    def correspondence(
+        self, regime_id: str, *, boundary_id: str | None, limit: int,
+    ) -> RegimeCorrespondenceResult:
+        if limit < 1 or limit > 1000:
+            raise QueryValidationError("regime correspondence limit must be between 1 and 1000")
+        artifact = self._artifact(regime_id)
+        if artifact.graph is not None:
+            if boundary_id and all(
+                transition.transition_id != boundary_id for transition in artifact.graph.transitions
+            ):
+                raise WorkNotFoundError(boundary_id, "no such regime transition")
+            rows: list[RegimeCorrespondenceSummary] = []
+            accounts: list[RegimeComparisonAccountSummary] = []
+            for transition in artifact.graph.transitions:
+                if boundary_id is not None and transition.transition_id != boundary_id:
+                    continue
+                comparison = transition.comparison
+                if comparison is None:
+                    continue
+                predecessor_accounted = (
+                    comparison.predecessor_account.observed
+                    + comparison.predecessor_account.accepted
+                    + comparison.predecessor_account.candidate
+                    + comparison.predecessor_account.ambiguous
+                    + comparison.predecessor_account.unmapped
+                    + comparison.predecessor_account.blocked
+                    + comparison.predecessor_account.out_of_scope
+                )
+                successor_accounted = (
+                    comparison.successor_account.observed
+                    + comparison.successor_account.accepted
+                    + comparison.successor_account.candidate
+                    + comparison.successor_account.ambiguous
+                    + comparison.successor_account.unmapped
+                    + comparison.successor_account.blocked
+                    + comparison.successor_account.out_of_scope
+                )
+                accounts.append(
+                    RegimeComparisonAccountSummary(
+                        transition_id=transition.transition_id,
+                        comparison_profile=comparison.comparison_profile,
+                        predecessor_snapshot_date=(
+                            comparison.predecessor_snapshot_date.isoformat()
+                            if comparison.predecessor_snapshot_date else None
+                        ),
+                        successor_snapshot_date=(
+                            comparison.successor_snapshot_date.isoformat()
+                            if comparison.successor_snapshot_date else None
+                        ),
+                        predecessor_total=comparison.predecessor_account.total,
+                        predecessor_accounted=predecessor_accounted,
+                        successor_total=comparison.successor_account.total,
+                        successor_accounted=successor_accounted,
+                    )
+                )
+                for assertion in comparison.assertions:
+                    predecessors = tuple(
+                        self._component_subject(component, "predecessor")
+                        for component in assertion.predecessor_components
+                    )
+                    successors = tuple(
+                        self._component_subject(component, "successor")
+                        for component in assertion.successor_components
+                    )
+                    basis_scores = {
+                        basis.kind: basis.score
+                        for basis in assertion.basis_records
+                        if basis.score is not None
+                    }
+                    claim = assertion.claim
+                    rows.append(
+                        RegimeCorrespondenceSummary(
+                            regime_id=artifact.regime_id,
+                            boundary_id=transition.transition_id,
+                            predecessor_address=(
+                                predecessors[0].address if len(predecessors) == 1 else None
+                            ),
+                            successor_address=(
+                                successors[0].address if len(successors) == 1 else None
+                            ),
+                            status=assertion.disposition,
+                            raw_status=assertion.relation_kind,
+                            score=assertion.ranking_score,
+                            text_similarity=basis_scores.get("text_similarity"),
+                            token_overlap=basis_scores.get("token_overlap"),
+                            rule_id="",
+                            candidate_addresses=tuple(
+                                component.address for component in successors
+                                if component.address is not None
+                            ),
+                            predecessor_components=predecessors,
+                            successor_components=successors,
+                            claim_axis=assertion.claim_axis.value,
+                            claim_maximum_axis=(
+                                claim.maximum_axis.value if claim is not None else assertion.claim_axis.value
+                            ),
+                            claim_excluded_axes=(
+                                tuple(axis.value for axis in claim.excluded_axes)
+                                if claim is not None else ()
+                            ),
+                            evidence_ids=assertion.evidence_refs,
+                        )
+                    )
+            rows.sort(key=lambda row: (row.boundary_id, row.predecessor_address or "", row.successor_address or ""))
+            return RegimeCorrespondenceResult(
+                regime_id=artifact.regime_id,
+                boundary_id=boundary_id,
+                rows=tuple(rows[:limit]),
+                accounts=tuple(accounts),
+            )
+        conn = self._connect(artifact.regime_id)
+        try:
+            params: list[object] = []
+            where = ""
+            if boundary_id:
+                where = " WHERE boundary_id = ?"
+                params.append(boundary_id)
+            rows = conn.execute(
+                "SELECT boundary_id, predecessor_address, successor_address, status, raw_status, "
+                "rule_id, candidates_json FROM family_matches" + where +
+                " ORDER BY boundary_id, row_ordinal LIMIT ?",
+                (*params, limit),
+            ).fetchall()
+            import json as _json
+
+            result_rows_list = [
+                RegimeCorrespondenceSummary(
+                    regime_id=artifact.regime_id,
+                    boundary_id=row["boundary_id"],
+                    predecessor_address=row["predecessor_address"],
+                    successor_address=row["successor_address"],
+                    status=row["status"], raw_status=row["raw_status"],
+                    score=None, text_similarity=None, token_overlap=None,
+                    rule_id=row["rule_id"],
+                    candidate_addresses=tuple(_json.loads(row["candidates_json"] or "[]")),
+                )
+                for row in rows
+            ]
+            # Ranked textual candidates are a separate observation table.  Do
+            # not collapse them into an accepted family match: expose their
+            # score components and keep the disposition explicitly candidate.
+            candidate_table = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' "
+                "AND name='family_correspondence_candidates'"
+            ).fetchone()
+            if candidate_table is not None:
+                candidate_params: list[object] = []
+                candidate_where = ""
+                if boundary_id:
+                    candidate_where = " WHERE boundary_id = ?"
+                    candidate_params.append(boundary_id)
+                candidate_rows = conn.execute(
+                    "SELECT boundary_id, predecessor_address, successor_address, rank, score, "
+                    "text_similarity, token_overlap, rule_id FROM family_correspondence_candidates"
+                    + candidate_where + " ORDER BY boundary_id, rank, row_ordinal LIMIT ?",
+                    (*candidate_params, limit),
+                ).fetchall()
+                result_rows_list.extend(
+                    RegimeCorrespondenceSummary(
+                        regime_id=artifact.regime_id,
+                        boundary_id=row["boundary_id"],
+                        predecessor_address=row["predecessor_address"],
+                        successor_address=row["successor_address"],
+                        status="candidate",
+                        raw_status="text_correspondence_candidate",
+                        score=float(row["score"]),
+                        text_similarity=float(row["text_similarity"]),
+                        token_overlap=float(row["token_overlap"]),
+                        rule_id=row["rule_id"],
+                        candidate_addresses=(row["successor_address"],),
+                    )
+                    for row in candidate_rows
+                )
+            result_rows_list.sort(
+                key=lambda row: (
+                    row.boundary_id,
+                    0 if row.raw_status != "text_correspondence_candidate" else 1,
+                    -(row.score if row.score is not None else -1.0),
+                    row.predecessor_address or "",
+                    row.successor_address or "",
+                )
+            )
+            return RegimeCorrespondenceResult(
+                regime_id=artifact.regime_id, boundary_id=boundary_id,
+                rows=tuple(result_rows_list[:limit]),
+            )
+        finally:
+            conn.close()
+
+    def component_lineage(
+        self,
+        regime_id: str,
+        *,
+        work_id: str | None,
+        address: str | None,
+        limit: int,
+    ) -> RegimeComponentLineageResult:
+        if limit < 1 or limit > 1000:
+            raise QueryValidationError("regime component lineage limit must be between 1 and 1000")
+        if address is not None and not address.strip():
+            raise QueryValidationError("regime component lineage address must be non-empty")
+        if work_id is not None and not work_id.strip():
+            raise QueryValidationError("regime component lineage work_id must be non-empty")
+        artifact = self._artifact(regime_id)
+        if artifact.graph is None:
+            # Family matches remain available from /correspondence.  They do
+            # not carry typed claim axes, so promoting them to lineage here
+            # would overstate what the compact SQLite artifact proves.
+            return RegimeComponentLineageResult(
+                regime_id=artifact.regime_id, work_id=work_id, address=address, rows=()
+            )
+        rows: list[RegimeComponentLineageSummary] = []
+        for transition in artifact.graph.transitions:
+            comparison = transition.comparison
+            if comparison is not None:
+                for assertion in comparison.assertions:
+                    predecessors = tuple(
+                        self._component_subject(component, "predecessor")
+                        for component in assertion.predecessor_components
+                    )
+                    successors = tuple(
+                        self._component_subject(component, "successor")
+                        for component in assertion.successor_components
+                    )
+                    subjects = (*predecessors, *successors)
+                    if work_id is not None and all(subject.work_id != work_id for subject in subjects):
+                        continue
+                    if address is not None and all(subject.address != address for subject in subjects):
+                        continue
+                    claim = assertion.claim
+                    rows.append(
+                        RegimeComponentLineageSummary(
+                            regime_id=artifact.regime_id,
+                            transition_id=transition.transition_id,
+                            lineage_id=assertion.assertion_id,
+                            relation_kind=assertion.relation_kind,
+                            disposition=assertion.disposition,
+                            predecessor_components=predecessors,
+                            successor_components=successors,
+                            claim_maximum_axis=(
+                                claim.maximum_axis.value if claim is not None else assertion.claim_axis.value
+                            ),
+                            claim_excluded_axes=(
+                                tuple(axis.value for axis in claim.excluded_axes)
+                                if claim is not None else ()
+                            ),
+                            evidence_ids=assertion.evidence_refs,
+                            rule_id="",
+                            replay_authorized=False,
+                        )
+                    )
+            for effect in transition.effects:
+                predecessors = tuple(
+                    self._subject_summary(subject)
+                    for subject in effect.source_subjects
+                    if subject.address is not None
+                )
+                successors = tuple(
+                    self._subject_summary(subject)
+                    for subject in effect.target_subjects
+                    if subject.address is not None
+                )
+                if not predecessors and not successors:
+                    continue
+                subjects = (*predecessors, *successors)
+                if work_id is not None and all(subject.work_id != work_id for subject in subjects):
+                    continue
+                if address is not None and all(subject.address != address for subject in subjects):
+                    continue
+                rows.append(
+                    RegimeComponentLineageSummary(
+                        regime_id=artifact.regime_id,
+                        transition_id=transition.transition_id,
+                        lineage_id=effect.effect_id,
+                        relation_kind=effect.effect.value,
+                        disposition=effect.disposition.value,
+                        predecessor_components=predecessors,
+                        successor_components=successors,
+                        claim_maximum_axis=effect.claim.maximum_axis.value,
+                        claim_excluded_axes=tuple(
+                            axis.value for axis in effect.claim.excluded_axes
+                        ),
+                        evidence_ids=effect.witness_ids,
+                        rule_id=effect.rule_id,
+                        replay_authorized=False,
+                    )
+                )
+        rows.sort(key=lambda row: (row.transition_id, row.lineage_id))
+        return RegimeComponentLineageResult(
+            regime_id=artifact.regime_id,
+            work_id=work_id,
+            address=address,
+            rows=tuple(rows[:limit]),
+        )
+
+    @staticmethod
+    def _component_subject(
+        component: ArtifactComponent, role: str
+    ) -> RegimeSubjectSummary:
+        return RegimeSubjectSummary(
+            work_id=component.work_id, role=role, address=component.address
+        )
+
+    def at_date(self, regime_id: str, as_of: str) -> RegimeAtDateResult:
+        try:
+            date_value = dt.date.fromisoformat(as_of)
+        except ValueError as exc:
+            raise QueryValidationError("regime as_of must be an ISO date") from exc
+        as_of = date_value.isoformat()
+        artifact = self._artifact(regime_id)
+        if artifact.graph is not None:
+            return self._json_at_date(artifact, date_value)
+        summary = self.summary(artifact.regime_id)
+        primary = tuple(
+            work.work_id for work in summary.works
+            if (work.effective_from is None or work.effective_from <= as_of)
+            and (work.effective_until is None or as_of < work.effective_until)
+        )
+        effects = self.effects(artifact.regime_id).effects
+        active = tuple(
+            effect for effect in effects
+            if effect.valid_from <= as_of
+            and (effect.effective_until is None or as_of < effect.effective_until)
+        )
+        legacy = sorted({
+            work_id
+            for effect in active if effect.effect in self._LEGACY_EFFECTS
+            for work_id in (*effect.source_work_ids, *effect.target_work_ids)
+            if work_id not in primary
+        })
+        residuals: tuple[str, ...] = ()
+        return RegimeAtDateResult(
+            regime_id=artifact.regime_id,
+            as_of=as_of,
+            primary_work_ids=primary,
+            legacy_relevant_work_ids=tuple(legacy),
+            active_effect_ids=tuple(effect.effect_id for effect in active),
+            residuals=residuals,
+        )
+
+    def _json_at_date(
+        self, artifact: _RegimeGraphArtifact, as_of: dt.date
+    ) -> RegimeAtDateResult:
+        graph = artifact.graph
+        if graph is None:
+            raise TransitionGraphCatalogError("expected a JSON regime graph")
+        primary: list[str] = []
+        legacy: set[str] = set()
+        active_effect_ids: list[str] = []
+        residuals = [f"{row.code}: {row.detail}" for row in graph.residuals]
+        for work in graph.works:
+            all_incoming = tuple(
+                transition
+                for transition in graph.transitions
+                if work.work_id in transition.successor_work_ids
+            )
+            incoming = tuple(
+                transition
+                for transition in all_incoming if transition.disposition.authoritative
+            )
+            start = work.effective_from
+            if all_incoming and not incoming:
+                residuals.append(
+                    f"successor_not_admitted: work {work.work_id} has no authoritative incoming transition"
+                )
+                continue
+            if incoming:
+                # Exporters may carry a candidate-derived work effective_from.
+                # The witnessed transition is the admissible source for a
+                # successor's regime-axis start.
+                start = min(transition.effective_from for transition in incoming)
+            end = work.effective_until
+            repeal_dates = tuple(
+                transition.effective_from
+                for transition in graph.transitions
+                if work.work_id in transition.predecessor_work_ids
+                and transition.disposition.authoritative
+                and transition.effective_from > (start or dt.date.min)
+                and any(
+                    effect.effect is FamilyTransitionEffect.WORK_REPEAL
+                    and effect.disposition.authoritative
+                    and effect.scope.strip() in {
+                        "", "predecessor_work", "whole_work", "whole_statute"
+                    }
+                    and any(
+                        subject.work_id == work.work_id and subject.address is None
+                        for subject in effect.source_subjects
+                    )
+                    for effect in transition.effects
+                )
+            )
+            if repeal_dates:
+                repeal_date = min(repeal_dates)
+                end = repeal_date if end is None else min(end, repeal_date)
+            if (start is None or start <= as_of) and (end is None or as_of < end):
+                primary.append(work.work_id)
+        for transition in graph.transitions:
+            if not transition.disposition.authoritative:
+                residuals.append(
+                    f"transition_not_authoritative: transition {transition.transition_id} "
+                    f"has disposition {transition.disposition.value}"
+                )
+                continue
+            if transition.effective_from > as_of:
+                continue
+            for effect in transition.effects:
+                if not effect.disposition.authoritative:
+                    continue
+                if effect.valid_from <= as_of and (
+                    effect.effective_until is None or as_of < effect.effective_until
+                ):
+                    active_effect_ids.append(effect.effect_id)
+                    if effect.effect.value in self._LEGACY_EFFECTS:
+                        legacy.update(subject.work_id for subject in effect.source_subjects)
+                        legacy.update(subject.work_id for subject in effect.target_subjects)
+            if transition.disposition.value != "source_explicit":
+                residuals.append(
+                    f"transition_reviewed_projection: transition {transition.transition_id} "
+                    "admitted as reviewed, not source-explicit"
+                )
+        legacy.difference_update(primary)
+        return RegimeAtDateResult(
+            regime_id=artifact.regime_id,
+            as_of=as_of.isoformat(),
+            primary_work_ids=tuple(primary),
+            legacy_relevant_work_ids=tuple(sorted(legacy)),
+            active_effect_ids=tuple(sorted(active_effect_ids)),
+            residuals=tuple(residuals),
+        )
+
+    def exports(self) -> tuple[ExportArtifact, ...]:
+        artifacts: list[ExportArtifact] = []
+        for artifact in self._artifacts:
+            artifacts.append(
+                ExportArtifact(
+                    export_id=artifact.export_id,
+                    kind=artifact.kind,
+                    work_id=artifact.regime_id,
+                    title=artifact.title,
+                    schema=artifact.schema,
+                    media_type=artifact.media_type,
+                    size_bytes=artifact.size_bytes,
+                    sha256=artifact.sha256,
+                    download_path=f"/v1/exports/{artifact.export_id}/download",
+                    jurisdiction=artifact.jurisdiction,
+                    language=artifact.language,
+                    aliases=artifact.aliases,
+                    segment_ids=artifact.segment_ids,
+                    default_segment_id=artifact.default_segment_id,
+                )
+            )
+        return tuple(artifacts)
+
+    def export_path(self, export_id: str) -> Path:
+        artifact = self._artifact(export_id)
+        try:
+            stat = artifact.path.stat()
+        except OSError as exc:
+            raise TransitionGraphCatalogError(
+                f"regime artifact disappeared after cataloging: {artifact.path.name}"
+            ) from exc
+        if stat.st_size != artifact.size_bytes or stat.st_mtime_ns != artifact.mtime_ns:
+            raise TransitionGraphCatalogError(
+                f"regime artifact changed after release cataloging: {artifact.path.name}"
+            )
+        return artifact.path
+
+
 # ---------------------------------------------------------------------------
 # Statute-id / reference helpers (fi)
 # ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# Bilingual source document reader (best-effort, presentation-only).
+# Reads the official current fin/swe statute XML from the corpus archive and
+# projects it through the owned IR parse into a hierarchical document tree.
+# Never replay authority; address projection is the same class of label
+# normalization the transition-graph exporter already uses.
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Jurisdiction-neutral source document reader (best-effort, presentation-only).
+# Reads official statute XML from a jurisdiction's archive through the adapter
+# (profiles.py) and projects it into a hierarchical document tree keyed by the
+# canonical ``address`` plus an optional source-occurrence ``eId`` witness.
+# An eId is local to the selected expression; it is not assumed to align
+# Finnish and Swedish trees and never grants replay authority.
+# ---------------------------------------------------------------------------
+
+# Kinds that are not legal coordinates (no address) in the document tree.
+_NO_ADDRESS_KINDS = DOCUMENT_NON_COORDINATE_KINDS
+
+
+def _scalar_num_heading(node: Any) -> tuple[str, str]:
+    """Lift the structural ``num``/``heading`` children into scalar fields."""
+    num = ""
+    heading = ""
+    for child in node.children:
+        kind = str(child.kind)
+        if kind == "num" and not num:
+            num = _flatten_text(child).strip()
+        elif kind == "heading" and not heading:
+            heading = _flatten_text(child).strip()
+    return num, heading
+
+
+def _annotate_tree(node: IRNode, prefix: str = "") -> dict[str, Any]:
+    """Project an IRNode to a jsonable dict with eId + canonical address attached.
+
+    Structural ``num``/``heading`` children are lifted to scalar fields and
+    dropped from ``children`` so consumers need no domain knowledge to read a
+    node (API_UNIVERSAL_DOCUMENT_SURFACE_PLAN §2.1).
+    """
+    seen: dict[tuple[str, str, str], int] = {}
+
+    def visit(current: IRNode, current_prefix: str) -> dict[str, Any]:
+        kind = str(current.kind)
+        label = current.label
+        ordinal = document_occurrence_ordinal(current, current_prefix, seen)
+        address = document_address(current, current_prefix, ordinal=ordinal)
+        out: dict[str, Any] = {"kind": kind, "label": label, "text": current.text}
+        eid = current.attrs.get("eId")
+        if eid:
+            out["eId"] = eid
+        if address:
+            out["address"] = address
+        num, heading = _scalar_num_heading(current)
+        if num:
+            out["num"] = num
+        if heading:
+            out["heading"] = heading
+        child_prefix = address if address is not None else current_prefix
+        children = [
+            visit(child, child_prefix)
+            for child in current.children
+            if str(child.kind) not in ("num", "heading")
+        ]
+        if children:
+            out["children"] = children
+        return out
+
+    return visit(node, prefix)
+
+
+def _own_text(node: Any) -> str:
+    """Flatten a node's OWN prose, excluding addressed children (separate rows)."""
+    parts: list[str] = []
+    if node.text and node.text.strip():
+        parts.append(node.text)
+    for child in node.children:
+        kind = str(child.kind)
+        if kind in ("num", "heading"):
+            continue
+        addressed = bool(child.label) and kind not in _NO_ADDRESS_KINDS
+        if not addressed:
+            child_text = _flatten_text(child)
+            if child_text:
+                parts.append(child_text)
+    return " ".join(parts)
+
+
+def _flat_rows(node: IRNode, prefix: str = "") -> list[FlatDocumentRow]:
+    """Depth-first (document-order) rows of every addressed node."""
+    rows: list[FlatDocumentRow] = []
+
+    seen: dict[tuple[str, str, str], int] = {}
+
+    def visit(current: IRNode, current_prefix: str) -> None:
+        kind = str(current.kind)
+        label = current.label
+        ordinal = document_occurrence_ordinal(current, current_prefix, seen)
+        address = document_address(current, current_prefix, ordinal=ordinal)
+        if address:
+            assert label is not None
+            num, heading = _scalar_num_heading(current)
+            eid = current.attrs.get("eId")
+            rows.append(
+                FlatDocumentRow(
+                    address=address,
+                    kind=kind,
+                    label=label,
+                    num=num,
+                    heading=heading,
+                    eId=str(eid) if eid else None,
+                    content=_own_text(current),
+                )
+            )
+        child_prefix = address if address is not None else current_prefix
+        for child in current.children:
+            visit(child, child_prefix)
+
+    visit(node, prefix)
+    return rows
+
+
+def _find_subtree(node: Mapping[str, object], target: str) -> Mapping[str, object] | None:
+    """Locate the node whose canonical address (or eId) matches ``target``."""
+    if node.get("address") == target or node.get("eId") == target:
+        return node
+    children = node.get("children")
+    if isinstance(children, list):
+        for child in children:
+            if isinstance(child, Mapping):
+                found = _find_subtree(cast(Mapping[str, object], child), target)
+                if found is not None:
+                    return found
+    return None
+
+
+def _collect_node_kinds(node: Any, acc: set[str] | None = None) -> set[str]:
+    acc = set() if acc is None else acc
+    kind = str(node.kind)
+    if kind not in _NO_ADDRESS_KINDS and kind not in ("body", "act", "akomaNtoso"):
+        acc.add(kind)
+    for child in node.children:
+        _collect_node_kinds(child, acc)
+    return acc
+
+
+def _flatten_text(node: Any) -> str:
+    parts: list[str] = []
+    if node.text and node.text.strip():
+        parts.append(node.text)
+    for child in node.children:
+        child_text = _flatten_text(child)
+        if child_text:
+            parts.append(child_text)
+    return " ".join(parts)
+
+
+def _node_text_map(node: IRNode, prefix: str = "") -> dict[str, str]:
+    """Map canonical addresses and selected-expression eIds to text.
+
+    Canonical addresses are the cross-language lookup waist.  An eId is kept
+    only as a convenience selector within this one expression tree because
+    source eIds are occurrence evidence, not multilingual identity.
+    """
+    out: dict[str, str] = {}
+    seen: dict[tuple[str, str, str], int] = {}
+
+    def visit(current: IRNode, current_prefix: str) -> None:
+        ordinal = document_occurrence_ordinal(current, current_prefix, seen)
+        address = document_address(current, current_prefix, ordinal=ordinal)
+        if address:
+            out[address] = _flatten_text(current)
+        eid = current.attrs.get("eId")
+        if eid:
+            out.setdefault(str(eid), _flatten_text(current))
+        child_prefix = address if address is not None else current_prefix
+        for child in current.children:
+            visit(child, child_prefix)
+
+    visit(node, prefix)
+    return out
+
+
+def _creation_dates(xml: bytes) -> tuple[str | None, str | None]:
+    root = parse_corpus_xml(xml)
+
+    def date_for(name: str) -> str | None:
+        el = root.find(f".//{{*}}FRBRdate[@name='{name}']")
+        if el is None:
+            return None
+        value = el.get("date")
+        return value if value else None
+
+    return date_for("dateIssued"), date_for("datePublished")
+
+
+def _pit_lifecycle_events(
+    runtime: Any,
+    *,
+    canonical: str,
+    engine_id: str,
+    as_of: str,
+) -> tuple[tuple[AknLifecycleEvent, ...], tuple[AknProjectionDiagnostic, ...]]:
+    """Collect source-owned lifecycle events for a materialized PIT.
+
+    AKN ``singleVersion`` is not merely a snapshot body: it has to explain the
+    lifecycle that produced the represented state.  The replay runtime already
+    carries this provenance on each ``ProvisionVersion.source``.  We collect
+    each dated source wave once, retain an explicit diagnostic when any version
+    lacks that provenance, and never infer an amendment from rendered text.
+    """
+
+    events_by_key: dict[tuple[str, str, str], AknLifecycleEvent] = {}
+    unsourced_versions = 0
+    for timeline in runtime.timelines.values():
+        for version in timeline.versions:
+            if version.effective > as_of:
+                continue
+            source = version.source
+            if source is None or not source.statute_id.strip():
+                unsourced_versions += 1
+                source_id = "lawvm"
+                event_type = "generation" if not events_by_key else "amendment"
+                href = None
+            else:
+                source_id = source.statute_id.strip()
+                event_type = "generation" if source_id in {canonical, engine_id} else "amendment"
+                href = f"lawvm://source/{source_id}"
+            event_date = (source.effective.strip() if source is not None and source.effective.strip() else version.effective)
+            if event_date > as_of:
+                continue
+            key = (event_date, source_id, event_type)
+            events_by_key.setdefault(
+                key,
+                AknLifecycleEvent(
+                    date=event_date,
+                    source_id=source_id,
+                    event_type=event_type,
+                    href=href,
+                ),
+            )
+
+    diagnostics: list[AknProjectionDiagnostic] = []
+    if unsourced_versions:
+        diagnostics.append(
+            AknProjectionDiagnostic(
+                code="AKN.LIFECYCLE_UNSOURCED_VERSION",
+                path="meta.lifecycle",
+                detail=(
+                    f"{unsourced_versions} replay version(s) before {as_of} lack a typed "
+                    "OperationSource; lifecycle coverage is qualified"
+                ),
+                blocking=True,
+            )
+        )
+    if not events_by_key:
+        # Keep the XML shape inspectable while making the absence of source
+        # authority explicit.  The event is a projection marker, not a legal
+        # claim; the blocking diagnostic prevents a complete-status reading.
+        events_by_key[(as_of, "lawvm", "generation")] = AknLifecycleEvent(
+            date=as_of,
+            source_id="lawvm",
+            event_type="generation",
+        )
+        diagnostics.append(
+            AknProjectionDiagnostic(
+                code="AKN.LIFECYCLE_NO_EVENTS",
+                path="meta.lifecycle",
+                detail="replay runtime exposed no source-owned versions through the requested PIT date",
+                blocking=True,
+            )
+        )
+    events = tuple(
+        event
+        for _key, event in sorted(
+            events_by_key.items(),
+            key=lambda item: (item[0][0], item[0][1], item[0][2]),
+        )
+    )
+    return events, tuple(diagnostics)
+
+
+class SourceDocumentReader:
+    """Adapter-driven reader of official jurisdiction statute XML."""
+
+    def __init__(
+        self,
+        adapter: Any,
+        *,
+        locator_reader: Callable[[str], bytes | None] | None = None,
+        archive_locators: Callable[[str], list[str]] | None = None,
+        cache_size: int = 16,
+    ) -> None:
+        self._adapter = adapter
+        self._locator_reader = locator_reader or self._default_locator_reader
+        self._archive_locators = archive_locators
+        self._cache = _RuntimeCache(cache_size)
+
+    def _default_locator_reader(self, locator: str) -> bytes | None:
+        from lawvm.corpus_store import get_corpus_store
+
+        return get_corpus_store().read_locator(locator)
+
+    def source_xml(self, engine_id: str, language: str) -> bytes | None:
+        locator = self._adapter.source_locator(engine_id, language)
+        if locator is None:
+            return None
+        return self._locator_reader(locator)
+
+    def source_metadata(self, engine_id: str, language: str) -> AknDocumentMetadata:
+        """Return the small typed metadata subset needed by AKN projection."""
+        xml = self.source_xml(engine_id, language)
+        if not xml:
+            return AknDocumentMetadata(language=language)
+        issued, published = _creation_dates(xml)
+        return AknDocumentMetadata(
+            language=language,
+            date_issued=issued,
+            date_published=published,
+            source_uri=self._adapter.source_locator(engine_id, language),
+        )
+
+    def languages(self, engine_id: str) -> tuple[str, ...]:
+        return tuple(
+            language
+            for language in self._adapter.language_codes()
+            if self.source_xml(engine_id, language) is not None
+        )
+
+    def tree(self, engine_id: str, language: str) -> Any | None:
+        key = f"{engine_id}|{language}"
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        xml = self.source_xml(engine_id, language)
+        if not xml:
+            return None
+        tree = self._adapter.parse_document(xml, language)
+        self._cache.put(key, tree)
+        return tree
+
+    def enactment_dates(self, engine_id: str) -> tuple[str | None, str | None]:
+        xml = self.source_xml(engine_id, self._adapter.default_language)
+        if not xml:
+            return (None, None)
+        return _creation_dates(xml)
+
+    def snapshots(self, engine_id: str) -> tuple[SnapshotInfo, ...]:
+        prefix = self._adapter.snapshot_locator_prefix(engine_id)
+        if prefix is None:
+            return ()
+        if self._archive_locators is not None:
+            locators = self._archive_locators(prefix)
+        else:
+            try:
+                from lawvm.finland.corpus import list_cached_consolidated_locators
+                from lawvm.corpus_store import get_corpus_store
+
+                store = get_corpus_store()
+                locators = list_cached_consolidated_locators(store, engine_id)
+            except Exception:
+                return ()
+        snapshots: list[SnapshotInfo] = []
+        for locator in sorted(locators):
+            parsed = self._adapter.parse_snapshot_locator(locator)
+            if parsed is None:
+                continue
+            language, snapshot_id, date = parsed
+            snapshots.append(SnapshotInfo(id=snapshot_id, language=language, date=date))
+        return tuple(sorted(snapshots, key=lambda s: (s.language, s.id)))
+
 
 
 def domain_statute_canonical(statute_id: str) -> str:
@@ -1016,6 +2926,10 @@ class LocalServiceConfig:
     # CONSULT_QUERIES.md Q11: N is a maximum, not a reservation; tuned from
     # measured per-runtime RSS / cache-hit data.
     runtime_cache_size: int = 50
+    # Replay materializations are also bounded.  They are keyed by statute,
+    # PIT date, query type, and territory so concurrent requests for the same
+    # expensive state single-flight instead of replaying it repeatedly.
+    pit_cache_size: int = 50
     release: ReleaseIdentity | None = None
 
 
@@ -1028,19 +2942,41 @@ class LocalService:
         *,
         state_resolver: StateResolver | None = None,
         corpus_present: CorpusPresentCheck | None = None,
+        source_reader: SourceDocumentReader | None = None,
     ) -> None:
         self._config = config or LocalServiceConfig()
         self._release = self._config.release or default_release()
         self._runtime_cache = _RuntimeCache(self._config.runtime_cache_size)
-        # Bound simultaneous cold replay peaks across different statutes. Warm
-        # lookups never touch this slot; systemd remains the hard RSS ceiling.
-        self._cold_compile_slot = threading.Semaphore(1)
+        self._pit_cache = _RuntimeCache(self._config.pit_cache_size)
         self._reader = (
             _TransitionGraphReader(self._config.transition_dir) if self._config.transition_dir is not None else None
+        )
+        self._regime_reader = (
+            _RegimeGraphReader(self._config.transition_dir)
+            if self._config.transition_dir is not None
+            else None
         )
         self._state_resolver = state_resolver or self._default_state_resolver
         self._corpus_present = corpus_present or self._default_corpus_present
         self._known_missing: set[str] = set()
+        # Q11: a global slot serializes cold compiles across different statutes
+        # so concurrent cold-replay memory peaks stay bounded.
+        import threading
+
+        self._cold_compile_slot = threading.Semaphore(1)
+        self._source_default = source_reader or SourceDocumentReader(adapter_for("fi"))
+        self._source_by_jurisdiction: dict[str, SourceDocumentReader] = {"fi": self._source_default}
+
+    def _source_for(self, jurisdiction: str) -> SourceDocumentReader:
+        adapter = adapter_for(jurisdiction)
+        reader = self._source_by_jurisdiction.get(jurisdiction)
+        if reader is None:
+            reader = SourceDocumentReader(adapter)
+            self._source_by_jurisdiction[jurisdiction] = reader
+        return reader
+
+    def _adapter(self, jurisdiction: str) -> JurisdictionAdapter:
+        return adapter_for(jurisdiction)
 
     def healthz(self) -> Readiness:
         return Readiness(ok=True, checks=(("process", "ok"),))
@@ -1050,13 +2986,18 @@ class LocalService:
         checks.append(("transition_dir", "configured" if self._reader is not None else "not_configured"))
         checks.append(("state_runtime", "available"))
         checks.append(("runtime_cache", f"{self._runtime_cache.size}/{self._runtime_cache.capacity}"))
+        checks.append(("pit_cache", f"{self._pit_cache.size}/{self._pit_cache.capacity}"))
         return Readiness(ok=True, checks=tuple(checks))
 
     def capabilities(self) -> CapabilitiesResult:
+        jurisdictions = supported_jurisdictions()
+        languages = tuple(
+            sorted({lang for j in jurisdictions for lang in adapter_for(j).language_codes()})
+        )
         return CapabilitiesResult(
             api_version="v1",
-            jurisdiction="fi",
-            languages=("fi",),
+            jurisdictions=jurisdictions,
+            languages=languages,
             selection_profiles=("lawvm.selection.governing_text.v1", "lawvm.selection.in_force_text.v1"),
             operations=(
                 ("resolve", domain.MATURITY_STABLE),
@@ -1067,6 +3008,16 @@ class LocalService:
                 ("structure", domain.MATURITY_PREVIEW),
                 ("compare", domain.MATURITY_PREVIEW),
                 ("documents", domain.MATURITY_PREVIEW),
+                ("document_source", domain.MATURITY_PREVIEW),
+                ("document_pit", domain.MATURITY_PREVIEW),
+                ("document_flat", domain.MATURITY_PREVIEW),
+                ("document_node", domain.MATURITY_PREVIEW),
+                ("provision_text", domain.MATURITY_PREVIEW),
+                ("provision_history", domain.MATURITY_PREVIEW),
+                ("work_versions", domain.MATURITY_PREVIEW),
+                ("akn_source", domain.MATURITY_PREVIEW),
+                ("akn_pit", domain.MATURITY_PREVIEW),
+                ("source", domain.MATURITY_PREVIEW),
                 ("effects", domain.MATURITY_PREVIEW),
                 ("effect_sets", domain.MATURITY_PREVIEW),
                 ("search", domain.MATURITY_PREVIEW),
@@ -1105,18 +3056,712 @@ class LocalService:
             raise WorkNotFoundError(query.statute_id, "transition_dir not configured")
         return self._reader.provision_timeline(query.statute_id, query.provision)
 
-    def work(self, statute_id: str, jurisdiction: str = "fi") -> WorkSummary | None:
+    def work(self, statute_id: str, jurisdiction: str) -> WorkSummary | None:
         if self._reader is None:
             return None
+        adapter = self._adapter(jurisdiction)
+        canonical = adapter.canonical_work_id(statute_id)
         try:
-            return self._reader.work_summary(statute_id)
+            summary = self._reader.work_summary(canonical)
         except WorkNotFoundError:
             return None
+        engine = adapter.engine_work_id(statute_id)
+        languages = self._source_for(jurisdiction).languages(engine)
+        return replace(summary, languages=languages)
+
+    def document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> DocumentResult:
+        language = normalize_language(language)
+        as_of, query_type, territory = self._normalize_pit_selector(as_of, query_type, territory)
+        adapter = self._adapter(jurisdiction)
+        if language not in adapter.language_codes():
+            raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
+        canonical = adapter.canonical_work_id(work_id)
+        engine = adapter.engine_work_id(work_id)
+        if as_of is not None:
+            tree = self._pit_tree(
+                engine,
+                jurisdiction=jurisdiction,
+                language=language,
+                as_of=as_of,
+                query_type=query_type,
+                territory=territory,
+            )
+            return DocumentResult(
+                work_id=canonical,
+                jurisdiction=jurisdiction,
+                language=language,
+                title=self._work_title(canonical, jurisdiction),
+                node_kinds=tuple(sorted(_collect_node_kinds(tree))),
+                tree=_annotate_tree(tree),
+                source=f"lawvm://replay/{canonical}",
+                best_effort=True,
+                as_of=as_of,
+                query_type=query_type,
+                territory=territory,
+            )
+        source = self._source_for(jurisdiction)
+        tree = source.tree(engine, language)
+        if tree is None:
+            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
+        title = self._work_title(canonical, jurisdiction)
+        return DocumentResult(
+            work_id=canonical,
+            jurisdiction=jurisdiction,
+            language=language,
+            title=title,
+            node_kinds=tuple(sorted(_collect_node_kinds(tree))),
+            tree=_annotate_tree(tree),
+            source="official_source",
+            best_effort=True,
+            as_of=None,
+            query_type=query_type,
+            territory=territory,
+        )
+
+    def document_node(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        address: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> DocumentNodeResult:
+        language = normalize_language(language)
+        as_of, query_type, territory = self._normalize_pit_selector(as_of, query_type, territory)
+        adapter = self._adapter(jurisdiction)
+        if language not in adapter.language_codes():
+            raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
+        canonical = adapter.canonical_work_id(work_id)
+        engine = adapter.engine_work_id(work_id)
+        if as_of is not None:
+            tree = self._pit_tree(
+                engine,
+                jurisdiction=jurisdiction,
+                language=language,
+                as_of=as_of,
+                query_type=query_type,
+                territory=territory,
+            )
+            source_uri = f"lawvm://replay/{canonical}"
+        else:
+            tree = self._source_for(jurisdiction).tree(engine, language)
+            source_uri = "official_source"
+        if tree is None:
+            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
+        found = _find_subtree(_annotate_tree(tree), address)
+        return DocumentNodeResult(
+            work_id=canonical,
+            jurisdiction=jurisdiction,
+            language=language,
+            address=address,
+            found=found is not None,
+            node=dict(found) if found is not None else None,
+            source=source_uri,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+        )
+
+    def flat_document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> FlatDocumentResult:
+        language = normalize_language(language)
+        as_of, query_type, territory = self._normalize_pit_selector(as_of, query_type, territory)
+        adapter = self._adapter(jurisdiction)
+        if language not in adapter.language_codes():
+            raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
+        canonical = adapter.canonical_work_id(work_id)
+        engine = adapter.engine_work_id(work_id)
+        if as_of is not None:
+            tree = self._pit_tree(
+                engine,
+                jurisdiction=jurisdiction,
+                language=language,
+                as_of=as_of,
+                query_type=query_type,
+                territory=territory,
+            )
+            return FlatDocumentResult(
+                work_id=canonical,
+                jurisdiction=jurisdiction,
+                language=language,
+                title=self._work_title(canonical, jurisdiction),
+                body=tuple(_flat_rows(tree)),
+                as_of=as_of,
+                source=f"lawvm://replay/{canonical}",
+                best_effort=True,
+                query_type=query_type,
+                territory=territory,
+            )
+        tree = self._source_for(jurisdiction).tree(engine, language)
+        if tree is None:
+            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
+        return FlatDocumentResult(
+            work_id=canonical,
+            jurisdiction=jurisdiction,
+            language=language,
+            title=self._work_title(canonical, jurisdiction),
+            body=tuple(_flat_rows(tree)),
+            source="official_source",
+            best_effort=True,
+            as_of=None,
+            query_type=query_type,
+            territory=territory,
+        )
+
+    def provision_history(
+        self, work_id: str, *, jurisdiction: str, language: str, address: str
+    ) -> ProvisionHistoryResult:
+        language = normalize_language(language)
+        adapter = self._adapter(jurisdiction)
+        if language not in adapter.language_codes():
+            raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
+        canonical = adapter.canonical_work_id(work_id)
+        requested_address = address.strip()
+        resolved_address: str | None = None
+        if not requested_address:
+            raise QueryValidationError("address: must be non-empty")
+        # A source eId is an occurrence selector within the requested
+        # expression.  Resolve it once through that source tree, then ask the
+        # transition graph for the canonical address it owns.  A canonical
+        # address is retained as-is so historical/rekeyed nodes that are
+        # absent from the original source remain queryable through the graph;
+        # no cross-language eId equivalence is inferred.
+        engine = adapter.engine_work_id(work_id)
+        source_tree = self._source_for(jurisdiction).tree(engine, language)
+        if source_tree is not None:
+            selected = _find_subtree(_annotate_tree(source_tree), requested_address)
+            candidate = selected.get("address") if selected is not None else None
+            if isinstance(candidate, str) and candidate:
+                resolved_address = candidate
+        graph_address = resolved_address or requested_address
+        if self._reader is None:
+            return ProvisionHistoryResult(
+                work_id=canonical,
+                jurisdiction=jurisdiction,
+                language=language,
+                address=requested_address,
+                available=False,
+                note="no transition-graph export is configured",
+                resolved_address=resolved_address,
+            )
+        if language != adapter.default_language:
+            return ProvisionHistoryResult(
+                work_id=canonical,
+                jurisdiction=jurisdiction,
+                language=language,
+                address=requested_address,
+                available=False,
+                note="point-in-time history is only available in the default language",
+                resolved_address=resolved_address,
+            )
+        try:
+            versions = self._reader.provision_history(canonical, graph_address)
+        except WorkNotFoundError:
+            return ProvisionHistoryResult(
+                work_id=canonical,
+                jurisdiction=jurisdiction,
+                language=language,
+                address=requested_address,
+                available=False,
+                note="no transition-graph export for this work",
+                resolved_address=resolved_address,
+            )
+        return ProvisionHistoryResult(
+            work_id=canonical,
+            jurisdiction=jurisdiction,
+            language=language,
+            address=requested_address,
+            available=bool(versions),
+            versions=versions,
+            resolved_address=resolved_address or graph_address,
+        )
+
+    def _normalize_pit_selector(
+        self, as_of: str | None, query_type: str, territory: str | None
+    ) -> tuple[str | None, domain.QueryType, str | None]:
+        normalized_type = normalize_query_type(query_type)
+        normalized_territory = normalize_territory(territory)
+        if as_of is None:
+            if normalized_type != "governing" or normalized_territory is not None:
+                raise QueryValidationError(
+                    "query_type/territory require a PIT as_of date; source documents have no PIT selector"
+                )
+            return None, normalized_type, None
+        if not isinstance(as_of, str) or not as_of.strip():
+            raise QueryValidationError("as_of: must be YYYY-MM-DD")
+        value = as_of.strip()
+        try:
+            from datetime import date
+
+            date.fromisoformat(value)
+        except ValueError as exc:
+            raise QueryValidationError("as_of: must be YYYY-MM-DD") from exc
+        return value, normalized_type, normalized_territory
+
+    def _pit_materialization(
+        self,
+        engine: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str,
+        query_type: str,
+        territory: str | None,
+    ) -> MaterializationResult:
+        """Replay one PIT selector once and retain its owned result in a bounded LRU."""
+        adapter = self._adapter(jurisdiction)
+        if jurisdiction != "fi":
+            raise QueryValidationError(
+                "consolidated PIT document surface is currently available only for jurisdiction 'fi'"
+            )
+        if language != adapter.default_language:
+            raise QueryValidationError(
+                f"consolidated PIT document surface currently supports only language {adapter.default_language!r}"
+            )
+        normalized_type = normalize_query_type(query_type)
+        normalized_territory = normalize_territory(territory)
+        key = "|".join(
+            (
+                self._release.release_id,
+                jurisdiction,
+                language,
+                engine,
+                as_of,
+                normalized_type,
+                normalized_territory or "*",
+            )
+        )
+        cached = self._pit_cache.get(key)
+        if cached is not None:
+            return cast(MaterializationResult, cached)
+        # The flight is per selector, so concurrent requests for the same
+        # statute/date/scope wait for one replay while unrelated selectors can
+        # still proceed under the global cold-compile slot.
+        with self._pit_cache.compile_flight(key):
+            cached = self._pit_cache.get(key)
+            if cached is not None:
+                return cast(MaterializationResult, cached)
+            runtime = self._runtime_for(engine)
+            from lawvm.core.timeline import materialize_pit_ex
+
+            materialized = materialize_pit_ex(
+                runtime.timelines,
+                as_of,
+                base=runtime.base,
+                query_type=normalized_type,
+                territory=normalized_territory,
+                migration_events=runtime.migration_events,
+            )
+            self._pit_cache.put(key, materialized)
+            self._pit_cache.note_compile()
+            return materialized
+
+    def _pit_tree(
+        self,
+        engine: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> Any:
+        """Replay-materialize the consolidated PIT IR body (fi default language)."""
+        materialized = self._pit_materialization(
+            engine,
+            jurisdiction=jurisdiction,
+            language=language,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+        )
+        return materialized.statute.body
+
+    def akn_document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+        diagnostic_mode: AknDiagnosticMode | None = None,
+        profile: str = AKN_CANONICAL_PROFILE,
+        profile_uri: str = AKN_CANONICAL_PROFILE_URI,
+        format: Literal["akn", "source"] = "akn",
+    ) -> AknProjectionResult:
+        """Project either source XML or a replayed PIT state into AKN XML.
+
+        Source projection uses the adapter-owned parsed IR.  PIT projection
+        uses the cached replay runtime and core materialization directly; the
+        HTTP layer never replays or reparses XML.
+        """
+        if format not in {"akn", "source"}:
+            raise QueryValidationError(f"unsupported AKN format: {format!r}")
+        if format == "source" and as_of is not None:
+            raise QueryValidationError("lawvm.source cannot select a PIT date")
+        if profile == AKN_SOURCE_PROFILE and as_of is not None:
+            raise QueryValidationError("lawvm.source profile cannot represent a PIT projection")
+        if format == "source":
+            profile = AKN_SOURCE_PROFILE
+            profile_uri = AKN_SOURCE_PROFILE_URI
+        language = normalize_language(language)
+        as_of, query_type, territory = self._normalize_pit_selector(as_of, query_type, territory)
+        adapter = self._adapter(jurisdiction)
+        if language not in adapter.language_codes():
+            raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
+        canonical = adapter.canonical_work_id(work_id)
+        engine = adapter.engine_work_id(work_id)
+        source = self._source_for(jurisdiction)
+        if as_of is None:
+            tree = source.tree(engine, language)
+            if tree is None:
+                raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
+            source_metadata = source.source_metadata(engine, language)
+            metadata = AknDocumentMetadata(
+                jurisdiction=jurisdiction,
+                language=language,
+                date_issued=source_metadata.date_issued,
+                date_published=source_metadata.date_published,
+                source_uri=source_metadata.source_uri,
+            )
+            return project_akn_statute(
+                IRStatute(statute_id=canonical, title=self._work_title(canonical, jurisdiction), body=tree),
+                metadata=metadata,
+                kind="source",
+                release_id=self._release.release_id,
+                profile=profile,
+                profile_uri=profile_uri,
+                diagnostic_mode=diagnostic_mode,
+                query_type=query_type,
+                territory=territory,
+            )
+
+        assert as_of is not None
+        materialized = self._pit_materialization(
+            engine,
+            jurisdiction=jurisdiction,
+            language=language,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+        )
+        materialization_diagnostics = tuple(
+            AknProjectionDiagnostic(
+                code=f"AKN.PIT_{issue.rule_id}",
+                path="materialization",
+                detail=issue.message,
+                blocking=issue.blocking,
+            )
+            for issue in materialized.issues
+        )
+        lifecycle, lifecycle_diagnostics = _pit_lifecycle_events(
+            self._runtime_for(engine),
+            canonical=canonical,
+            engine_id=engine,
+            as_of=as_of,
+        )
+        materialized_metadata = AknDocumentMetadata(
+            jurisdiction=jurisdiction,
+            language=language,
+            date_issued=materialized.statute.metadata.get("dateIssued") if isinstance(materialized.statute.metadata.get("dateIssued"), str) else None,
+            date_published=materialized.statute.metadata.get("datePublished") if isinstance(materialized.statute.metadata.get("datePublished"), str) else None,
+            source_uri=f"lawvm://replay/{canonical}",
+        )
+        pit_statute = materialized.statute
+        if pit_statute.statute_id != canonical:
+            # Replay engines use the engine-oriented year/number id; the API
+            # projection must expose the jurisdiction-canonical work id and
+            # must do so by constructing a new immutable IR container, never
+            # by mutating the materializer's result.
+            pit_statute = IRStatute(
+                statute_id=canonical,
+                title=pit_statute.title,
+                body=pit_statute.body,
+                supplements=pit_statute.supplements,
+                metadata=pit_statute.metadata,
+            )
+        return project_akn_statute(
+            pit_statute,
+            metadata=materialized_metadata,
+            kind="pit",
+            as_of=as_of,
+            release_id=self._release.release_id,
+            profile=profile,
+            profile_uri=profile_uri,
+            diagnostics=materialization_diagnostics + lifecycle_diagnostics,
+            lifecycle=lifecycle,
+            diagnostic_mode=diagnostic_mode,
+            query_type=query_type,
+            territory=territory,
+        )
+
+    def source_akn(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        diagnostic_mode: AknDiagnosticMode | None = None,
+    ) -> AknProjectionResult:
+        """Return the repaired source-document AKN projection.
+
+        The adapter parses the retained manifestation, then the core emits
+        standards-shaped AKN from the repaired IR. Source quirks that cannot
+        be proven are retained as typed diagnostics; raw bytes remain an
+        acquisition witness and are not this product.
+        """
+
+        return self.akn_document(
+            work_id,
+            jurisdiction=jurisdiction,
+            language=language,
+            diagnostic_mode=diagnostic_mode,
+            profile=AKN_SOURCE_PROFILE,
+            profile_uri=AKN_SOURCE_PROFILE_URI,
+        )
+
+    def source_xml(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+    ) -> bytes:
+        """Return the repaired ``lawvm.source`` projection bytes.
+
+        This convenience method mirrors :meth:`RemoteService.source_xml` and
+        the HTTP ``format=source`` response.  Raw retained manifestation bytes
+        are available only through the explicitly named source-reader seam
+        (and :meth:`raw_source_xml` for local source-plane tooling).
+        """
+
+        return self.source_akn(
+            work_id,
+            jurisdiction=jurisdiction,
+            language=language,
+        ).xml
+
+    def raw_source_xml(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+    ) -> bytes:
+        """Return raw retained manifestation bytes as source evidence.
+
+        This is intentionally not part of the HTTP service protocol.  It is a
+        local acquisition/source-plane escape hatch for provenance and
+        comparison tools; it is never the repaired document product or a PIT
+        materialization.
+        """
+
+        language = normalize_language(language)
+        adapter = self._adapter(jurisdiction)
+        if language not in adapter.language_codes():
+            raise QueryValidationError(
+                f"language {language!r} is not supported for jurisdiction {jurisdiction!r}"
+            )
+        canonical = adapter.canonical_work_id(work_id)
+        engine = adapter.engine_work_id(work_id)
+        xml = self._source_for(jurisdiction).source_xml(engine, language)
+        if xml is None:
+            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
+        return bytes(xml)
+
+    def provision_text(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        address: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> ProvisionTextResult:
+        language = normalize_language(language)
+        as_of, query_type, territory = self._normalize_pit_selector(as_of, query_type, territory)
+        adapter = self._adapter(jurisdiction)
+        if language not in adapter.language_codes():
+            raise QueryValidationError(f"language {language!r} is not supported for jurisdiction {jurisdiction!r}")
+        canonical = adapter.canonical_work_id(work_id)
+        engine = adapter.engine_work_id(work_id)
+        address = address.strip()
+        if not address:
+            raise QueryValidationError("address: must be non-empty")
+        if as_of is not None:
+            tree = self._pit_tree(
+                engine,
+                jurisdiction=jurisdiction,
+                language=language,
+                as_of=as_of,
+                query_type=query_type,
+                territory=territory,
+            )
+            source_uri = f"lawvm://replay/{canonical}"
+        else:
+            tree = self._source_for(jurisdiction).tree(engine, language)
+            source_uri = "official_source"
+        if tree is None:
+            raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
+        text = _node_text_map(tree).get(address)
+        return ProvisionTextResult(
+            work_id=canonical,
+            jurisdiction=jurisdiction,
+            language=language,
+            address=address,
+            available=text is not None,
+            text=text or "",
+            source=source_uri,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+        )
+
+    def work_versions(self, work_id: str, *, jurisdiction: str) -> WorkVersionsResult:
+        adapter = self._adapter(jurisdiction)
+        canonical = adapter.canonical_work_id(work_id)
+        engine = adapter.engine_work_id(work_id)
+        title = self._work_title(canonical, jurisdiction)
+        source = self._source_for(jurisdiction)
+        enactment, published = source.enactment_dates(engine)
+        languages = source.languages(engine)
+        snapshots = source.snapshots(engine)
+        versions: list[VersionInfo] = []
+        commencement: str | None = None
+        if self._reader is not None:
+            summary = self._reader.work_summary(canonical)
+            change_dates = summary.change_dates
+            if change_dates:
+                commencement = change_dates[0]
+            source_by_date = dict(self._reader.version_sources(canonical))
+            for index, date in enumerate(change_dates):
+                if index == 0:
+                    versions.append(VersionInfo(effective=date, kind="original", title=title))
+                    continue
+                sources = source_by_date.get(date, ())
+                # One VersionInfo per distinct amendment (a single act produces
+                # many per-subsection transition rows on the same date).
+                distinct: dict[str, str | None] = {}
+                for source_id, source_ref in sources:
+                    distinct.setdefault(source_id, source_ref)
+                if not distinct:
+                    versions.append(VersionInfo(effective=date, kind="amendment", source_id=None))
+                    continue
+                for source_id, source_ref in distinct.items():
+                    _kind, artifact_title, artifact_date = self._reader.artifact_meta(source_id)
+                    versions.append(
+                        VersionInfo(
+                            effective=date,
+                            kind="amendment",
+                            source_id=source_id,
+                            title=artifact_title,
+                            published_on=artifact_date or None,
+                            source_ref=source_ref,
+                        )
+                    )
+        else:
+            first_snapshot_date = next((s.date for s in snapshots if s.date), None)
+            commencement = first_snapshot_date or None
+        return WorkVersionsResult(
+            work_id=canonical,
+            jurisdiction=jurisdiction,
+            title=title,
+            enactment_date=enactment,
+            published=published,
+            commencement=commencement,
+            languages=languages,
+            versions=tuple(versions),
+            snapshots=snapshots,
+            best_effort=True,
+        )
+
+    def _work_title(self, canonical: str, jurisdiction: str = "fi") -> str:
+        adapter = self._adapter(jurisdiction)
+        if self._reader is not None:
+            try:
+                return self._reader.work_summary(canonical).title
+            except WorkNotFoundError:
+                pass
+        engine = adapter.engine_work_id(canonical)
+        xml = self._source_for(jurisdiction).source_xml(engine, adapter.default_language)
+        if xml:
+            try:
+                root = parse_corpus_xml(xml)
+                title = root.find(".//{*}docTitle")
+                if title is not None and title.text:
+                    return title.text.strip()
+            except ValueError:
+                pass
+        return canonical
 
     def structure(self, query: StructureQuery) -> StructureResult:
         if self._reader is None:
             raise WorkNotFoundError(query.statute_id, "transition_dir not configured")
-        return self._reader.structure(query.statute_id, query.as_of)
+        # The transition export's display_nodes lane is the cheap governing
+        # structure projection.  Non-default PIT selectors must use the same
+        # replay-owned tree as document/flat/node surfaces; otherwise a
+        # territory or in-force request would silently receive governing data.
+        if query.query_type != "governing" or query.territory is not None:
+            as_of, query_type, territory = self._normalize_pit_selector(
+                query.as_of, query.query_type, query.territory
+            )
+            assert as_of is not None
+            adapter = self._adapter(query.jurisdiction)
+            canonical = adapter.canonical_work_id(query.statute_id)
+            tree = self._pit_tree(
+                adapter.engine_work_id(query.statute_id),
+                jurisdiction=query.jurisdiction,
+                language=adapter.default_language,
+                as_of=as_of,
+                query_type=query_type,
+                territory=territory,
+            )
+            rows = _flat_rows(tree)
+            return StructureResult(
+                statute_id=canonical,
+                as_of=as_of,
+                nodes=tuple(
+                    StructureNode(
+                        address=row.address,
+                        kind=row.kind,
+                        label=row.label,
+                        num=row.num,
+                        heading=row.heading,
+                    )
+                    for row in rows
+                ),
+                query_type=query_type,
+                territory=territory,
+            )
+        return replace(
+            self._reader.structure(query.statute_id, query.as_of),
+            query_type=query.query_type,
+            territory=query.territory,
+        )
 
     def compare(self, query: CompareQuery) -> CompareResult:
         if query.left.statute_id != query.right.statute_id:
@@ -1255,12 +3900,63 @@ class LocalService:
         return self._reader.upcoming_effects(as_of, jurisdiction=jurisdiction)
 
     def exports(self) -> ExportsResult:
-        if self._reader is None:
+        if self._reader is None and self._regime_reader is None:
             return ExportsResult(artifacts=())
-        return self._reader.exports()
+        transition_artifacts = self._reader.exports() if self._reader is not None else ExportsResult(artifacts=())
+        regime_artifacts = self._regime_reader.exports() if self._regime_reader is not None else ()
+        return ExportsResult(artifacts=(*transition_artifacts.artifacts, *regime_artifacts))
+
+    def regimes(self) -> RegimesResult:
+        if self._regime_reader is None:
+            return RegimesResult(regimes=())
+        return RegimesResult(regimes=self._regime_reader.summaries())
+
+    def regime(self, regime_id: str) -> RegimeSummary:
+        if self._regime_reader is None:
+            raise WorkNotFoundError(regime_id, "transition_dir not configured")
+        return self._regime_reader.summary(regime_id)
+
+    def regime_transitions(self, regime_id: str) -> RegimeTransitionsResult:
+        if self._regime_reader is None:
+            raise WorkNotFoundError(regime_id, "transition_dir not configured")
+        return self._regime_reader.transitions(regime_id)
+
+    def regime_effects(self, regime_id: str) -> RegimeEffectsResult:
+        if self._regime_reader is None:
+            raise WorkNotFoundError(regime_id, "transition_dir not configured")
+        return self._regime_reader.effects(regime_id)
+
+    def regime_correspondence(
+        self, regime_id: str, *, boundary_id: str | None, limit: int,
+    ) -> RegimeCorrespondenceResult:
+        if self._regime_reader is None:
+            raise WorkNotFoundError(regime_id, "transition_dir not configured")
+        return self._regime_reader.correspondence(
+            regime_id, boundary_id=boundary_id, limit=limit
+        )
+
+    def regime_at_date(self, regime_id: str, as_of: str) -> RegimeAtDateResult:
+        if self._regime_reader is None:
+            raise WorkNotFoundError(regime_id, "transition_dir not configured")
+        return self._regime_reader.at_date(regime_id, as_of)
+
+    def regime_component_lineage(
+        self,
+        regime_id: str,
+        *,
+        work_id: str | None,
+        address: str | None,
+        limit: int,
+    ) -> RegimeComponentLineageResult:
+        if self._regime_reader is None:
+            raise WorkNotFoundError(regime_id, "transition_dir not configured")
+        return self._regime_reader.component_lineage(
+            regime_id, work_id=work_id, address=address, limit=limit
+        )
 
     def stats(self) -> dict[str, object]:
         cache_stats = self._runtime_cache.stats_snapshot()
+        pit_stats = self._pit_cache.stats_snapshot()
         return {
             "runtime_cache": {
                 "hits": cache_stats["hits"],
@@ -1269,14 +3965,28 @@ class LocalService:
                 "size": self._runtime_cache.size,
                 "capacity": self._runtime_cache.capacity,
             },
+            "pit_cache": {
+                "hits": pit_stats["hits"],
+                "misses": pit_stats["misses"],
+                "materializations": pit_stats["compiles"],
+                "size": self._pit_cache.size,
+                "capacity": self._pit_cache.capacity,
+            },
             "release": self._release.release_id,
         }
 
     def export_file(self, export_id: str) -> Path:
         """Resolve an export id exclusively through the validated artifact catalog."""
-        if self._reader is None:
+        if self._reader is None and self._regime_reader is None:
             raise WorkNotFoundError(export_id, "transition_dir not configured")
-        return self._reader.export_path(export_id)
+        if self._reader is not None:
+            try:
+                return self._reader.export_path(export_id)
+            except WorkNotFoundError:
+                pass
+        if self._regime_reader is not None:
+            return self._regime_reader.export_path(export_id)
+        raise WorkNotFoundError(export_id, "no such export")
 
     def _state_payload(self, selector: StateSelector) -> Mapping[str, object]:
         engine_id = domain_statute_engine(selector.statute_id)
@@ -1339,18 +4049,7 @@ class LocalService:
         query_type: str,
         territory: str | None,
     ) -> Mapping[str, object]:
-        runtime = self._runtime_cache.get(engine_id)
-        if runtime is None:
-            # Single-flight: waiters reuse the runtime the first caller compiles.
-            with self._runtime_cache.compile_flight(engine_id):
-                runtime = self._runtime_cache.get(engine_id)
-                if runtime is None:
-                    with self._cold_compile_slot:
-                        from lawvm.provision_state import compile_provision_state_runtime
-
-                        runtime = compile_provision_state_runtime(statute_id=engine_id)
-                        self._runtime_cache.put(engine_id, runtime)
-                        self._runtime_cache.note_compile()
+        runtime = self._runtime_for(engine_id)
         return runtime.resolve(
             provision=provision,
             as_of=as_of,
@@ -1358,6 +4057,25 @@ class LocalService:
             query_type=query_type,
             territory=territory,
         )
+
+    def _runtime_for(self, engine_id: str) -> Any:
+        # Release identity is part of the cache/flight key: a mutable dev
+        # service may rotate its data snapshot without allowing an old runtime
+        # to answer a new release's query.
+        cache_key = f"{self._release.release_id}|{engine_id}"
+        runtime = self._runtime_cache.get(cache_key)
+        if runtime is None:
+            # Single-flight: waiters reuse the runtime the first caller compiles.
+            with self._runtime_cache.compile_flight(cache_key):
+                runtime = self._runtime_cache.get(cache_key)
+                if runtime is None:
+                    with self._cold_compile_slot:
+                        from lawvm.provision_state import compile_provision_state_runtime
+
+                        runtime = compile_provision_state_runtime(statute_id=engine_id)
+                        self._runtime_cache.put(cache_key, runtime)
+                        self._runtime_cache.note_compile()
+        return runtime
 
     def _resolve_reference(self, reference: str, *, jurisdiction: str, work: str | None) -> ResolvedRef:
         from lawvm.finland.statute_id import split_year_num

@@ -15,6 +15,13 @@ from lawvm.core.typed_carrier_protocols import (
     CompileAdjudicationProtocol,
     coerce_adjudication,
 )
+from lawvm.core.projection_rows import (
+    require_mapping_string,
+    require_string_key_mapping,
+)
+
+
+ADJUDICATION_DETAIL_RULE_ID = "adjudication_evidence.typed_detail_mapping"
 
 
 def text_or_none(value: Any) -> str | None:
@@ -22,6 +29,18 @@ def text_or_none(value: Any) -> str | None:
         return None
     text = str(value)
     return text if text else None
+
+
+def _mapping_text(row: Mapping[str, Any], field_name: str) -> str | None:
+    """Read a legacy mapping text field without stringifying malformed evidence."""
+
+    value = require_mapping_string(
+        row.get(field_name),
+        owner="AdjudicationEvidence",
+        field_name=field_name,
+        required=False,
+    )
+    return value or None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,16 +110,16 @@ def _adjudication_input(
         # resolution). Runtime behaviour is unchanged: ``isinstance`` is the
         # runtime guard; the cast is the ty-only narrowing hint.
         mapping_view = _mapping_view(adjudication)
-        raw_kind = mapping_view.get("kind")
-        raw_detail = mapping_view.get("detail")
-        raw_op_id = mapping_view.get("op_id")
-        raw_source_statute = mapping_view.get("source_statute")
-        raw_message = mapping_view.get("message")
+        raw_kind = _mapping_text(mapping_view, "kind")
+        raw_detail = mapping_view["detail"] if "detail" in mapping_view else {}
+        raw_op_id = _mapping_text(mapping_view, "op_id")
+        raw_source_statute = _mapping_text(mapping_view, "source_statute")
+        raw_message = _mapping_text(mapping_view, "message")
         raw_blocking = mapping_view.get("blocking")
-        raw_phase = mapping_view.get("phase")
+        raw_phase = _mapping_text(mapping_view, "phase")
     else:
         raw_kind = getattr(adjudication, "kind", None)
-        raw_detail = getattr(adjudication, "detail", None)
+        raw_detail = getattr(adjudication, "detail", {})
         raw_op_id = getattr(adjudication, "op_id", None)
         raw_source_statute = getattr(adjudication, "source_statute", None)
         raw_message = getattr(adjudication, "message", None)
@@ -145,7 +164,7 @@ def _adjudication_kind(
         # the ``_mapping_view`` helper centralizes the residual cast for the
         # union narrowing quirk documented in ``typed_carrier_protocols``.
         mapping_view = _mapping_view(adjudication)
-        raw_kind = mapping_view.get("kind")
+        raw_kind = _mapping_text(mapping_view, "kind")
     else:
         raw_kind = getattr(adjudication, "kind", None)
     return text_or_none(raw_kind) or default_kind
@@ -192,9 +211,12 @@ def adjudication_kind_counts(adjudications: Iterable[Any]) -> dict[str, int]:
 
 
 def _mapping_or_empty(value: Any) -> Mapping[str, Any]:
-    if isinstance(value, Mapping):
-        return value
-    return {}
+    return require_string_key_mapping(
+        value,
+        owner="AdjudicationEvidence",
+        field_name="detail",
+        rule_id=ADJUDICATION_DETAIL_RULE_ID,
+    )
 
 
 def _resolve_disposition(
@@ -225,7 +247,7 @@ def _build_diagnostic_detail(
     phase: str,
     detail: Mapping[str, Any],
 ) -> dict[str, Any]:
-    raw_strict = text_or_none(detail.get("strict_disposition"))
+    raw_strict = _mapping_text(detail, "strict_disposition")
     strict_disposition = _resolve_disposition(
         blocking=blocking, kind=kind, raw_strict=raw_strict
     )
@@ -235,15 +257,15 @@ def _build_diagnostic_detail(
         if str(key) not in DIAGNOSTIC_DETAIL_ENVELOPE_KEYS
     }
     return diagnostic_detail(
-        rule_id=text_or_none(detail.get("rule_id")) or kind,
+        rule_id=_mapping_text(detail, "rule_id") or kind,
         phase=phase,
         blocking=blocking,
-        family=text_or_none(detail.get("family")) or "",
-        reason=text_or_none(detail.get("reason")) or "",
-        message=text_or_none(detail.get("message")) or "",
+        family=_mapping_text(detail, "family") or "",
+        reason=_mapping_text(detail, "reason") or "",
+        message=_mapping_text(detail, "message") or "",
         strict_disposition=strict_disposition,
         quirks_disposition=coerce_quirks_disposition(
-            text_or_none(detail.get("quirks_disposition")) or QuirksDisposition.RECORD
+            _mapping_text(detail, "quirks_disposition") or QuirksDisposition.RECORD
         ),
         detail=local_detail,
     )
@@ -261,8 +283,8 @@ def adjudication_record_diagnostic_detail(record: Mapping[str, Any]) -> dict[str
     and phase provenance.
     """
 
-    kind = text_or_none(record.get("kind")) or "compile_adjudication"
-    detail = _mapping_or_empty(record.get("detail"))
+    kind = _mapping_text(record, "kind") or "compile_adjudication"
+    detail = _mapping_or_empty(record["detail"] if "detail" in record else {})
     blocking = _require_blocking(record, record.get("blocking"), kind=kind)
     phase = _require_phase(record.get("phase"), kind=kind)
     return _build_diagnostic_detail(

@@ -180,6 +180,9 @@ def current_text_verification_matrix_from_mapping(
 ) -> CurrentTextVerificationMatrix:
     """Build a typed current-text verification matrix from report rows."""
 
+    detail = matrix.get("detail", {})
+    if not isinstance(detail, Mapping):
+        raise TypeError("CurrentTextVerificationMatrix.detail must be a mapping")
     return CurrentTextVerificationMatrix(
         current_body_text_contains_target_phrase=matrix.get(
             "current_body_text_contains_target_phrase",
@@ -200,7 +203,7 @@ def current_text_verification_matrix_from_mapping(
             "target_phrase_in_operative_text_not_commentary",
             "unknown",
         ),
-        detail=matrix.get("detail", {}) if isinstance(matrix.get("detail", {}), Mapping) else {},
+        detail=detail,
     )
 
 
@@ -388,12 +391,16 @@ class VerifySummary:
 
 
 def _require_field(value: str, name: str) -> None:
-    if not str(value or "").strip():
+    if not isinstance(value, str):
+        raise TypeError(f"{name} must be a string")
+    if not value.strip():
         raise ValueError(f"{name} must be non-empty")
 
 
 def _current_text_gate_status(field_name: str, value: Any) -> CurrentTextGateStatus:
-    text = str(value or "").strip()
+    if not isinstance(value, str):
+        raise TypeError(f"CurrentTextVerificationMatrix.{field_name} must be a string")
+    text = value.strip()
     if text == "n/a":
         text = "not_applicable"
     if text not in CURRENT_TEXT_GATE_STATUSES:

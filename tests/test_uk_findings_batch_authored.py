@@ -192,7 +192,8 @@ def test_each_authored_claim_validates_and_emits_its_finding():
     The archive is a refreshed source generation. If a persisted claim's effect
     id has drifted out of the live feed, schema validation remains useful, but
     the claim cannot be promoted or emit a finding without an exact subject;
-    that production residual is covered separately below.
+    that production residual is covered separately below. Archive drift is
+    tolerated as an explicit, bounded residual rather than silent data rot.
     """
     assert _AUTHORED_ROWS, "no authored findings-only claims discovered on disk"
     archive = Farchive(str(_DB_PATH))

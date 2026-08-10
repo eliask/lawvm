@@ -29,6 +29,10 @@ synthetic op target (no marker leakage into the address tuple itself).
 """
 from __future__ import annotations
 
+from typing import MutableMapping, cast
+
+import pytest
+
 from lawvm.core.cross_act_same_moment import (
     BASIS_LATER_ENACTMENT,
     DEFAULT_UNPROVEN_RESOLUTION_LABEL,
@@ -709,6 +713,39 @@ def test_neutral_precedence_claim_validator_preserves_record_id_field() -> None:
         "winner_effect_id": "record-b",
         "winner_affecting_act_id": "act-a",
     }
+
+
+def test_same_moment_conflict_evidence_maps_are_frozen() -> None:
+    op_ids_by_act: dict[str, tuple[str, ...]] = {"act-a": ("op-a",)}
+    conflict = DetectedSameMomentConflict(
+        effective_date="2026-01-01",
+        affected_target="section:5",
+        conflicting_affecting_acts=("act-a",),
+        conflicting_op_ids=("op-a",),
+        op_ids_by_act=op_ids_by_act,
+    )
+
+    op_ids_by_act["post_construction"] = ("op-b",)
+    assert dict(conflict.op_ids_by_act) == {"act-a": ("op-a",)}
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(MutableMapping[str, tuple[str, ...]], conflict.op_ids_by_act)[
+            "direct_mutation"
+        ] = ("op-c",)
+
+    record_ids_by_act: dict[str, tuple[str, ...]] = {"act-a": ("record-a",)}
+    record = DetectedSameMomentConflictRecord(
+        effective_date="2026-01-01",
+        affected_target="section:5",
+        conflicting_affecting_acts=("act-a",),
+        conflicting_record_ids=("record-a",),
+        record_ids_by_act=record_ids_by_act,
+    )
+    record_ids_by_act["post_construction"] = ("record-b",)
+    assert dict(record.record_ids_by_act) == {"act-a": ("record-a",)}
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(MutableMapping[str, tuple[str, ...]], record.record_ids_by_act)[
+            "direct_mutation"
+        ] = ("record-c",)
 
 
 #─ POSITIVE: default-overridable incompatible_payload_predicate

@@ -52,6 +52,15 @@ from lawvm.core.provenance_graph import (
 )
 
 
+PROVENANCE_MATERIAL_DISCRIMINATOR_RULE_ID = "provenance_graph.material_discriminator"
+PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID = (
+    "provenance_graph.assertion_required_field"
+)
+PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID = (
+    "provenance_graph.attestation_required_field"
+)
+
+
 # ---------------------------------------------------------------------------
 # JSON serialization helpers
 # ---------------------------------------------------------------------------
@@ -95,8 +104,84 @@ def _serialize_assertion(a: ProvenanceAssertion) -> dict[str, Any]:
     }
 
 
+def _required_assertion_mapping(
+    payload: dict[str, Any],
+    field_name: str,
+) -> dict[str, Any]:
+    if field_name not in payload:
+        raise ValueError(
+            f"ProvenanceAssertion payload is missing required field {field_name!r}; "
+            f"rule_id={PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID}"
+        )
+    value = payload[field_name]
+    if not isinstance(value, dict):
+        raise TypeError(
+            f"ProvenanceAssertion field {field_name!r} must be a JSON object; "
+            f"got {type(value).__name__}; "
+            f"rule_id={PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID}"
+        )
+    return value
+
+
+def _required_assertion_list(
+    payload: dict[str, Any],
+    field_name: str,
+) -> list[Any]:
+    if field_name not in payload:
+        raise ValueError(
+            f"ProvenanceAssertion payload is missing required field {field_name!r}; "
+            f"rule_id={PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID}"
+        )
+    value = payload[field_name]
+    if not isinstance(value, list):
+        raise TypeError(
+            f"ProvenanceAssertion field {field_name!r} must be a JSON list; "
+            f"got {type(value).__name__}; "
+            f"rule_id={PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID}"
+        )
+    return value
+
+
+def _required_attestation_mapping(
+    payload: dict[str, Any],
+    field_name: str,
+) -> dict[str, Any]:
+    if field_name not in payload:
+        raise ValueError(
+            f"ProvenanceAttestation payload is missing required field {field_name!r}; "
+            f"rule_id={PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID}"
+        )
+    value = payload[field_name]
+    if not isinstance(value, dict):
+        raise TypeError(
+            f"ProvenanceAttestation field {field_name!r} must be a JSON object; "
+            f"got {type(value).__name__}; "
+            f"rule_id={PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID}"
+        )
+    return value
+
+
+def _required_attestation_list(
+    payload: dict[str, Any],
+    field_name: str,
+) -> list[Any]:
+    if field_name not in payload:
+        raise ValueError(
+            f"ProvenanceAttestation payload is missing required field {field_name!r}; "
+            f"rule_id={PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID}"
+        )
+    value = payload[field_name]
+    if not isinstance(value, list):
+        raise TypeError(
+            f"ProvenanceAttestation field {field_name!r} must be a JSON list; "
+            f"got {type(value).__name__}; "
+            f"rule_id={PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID}"
+        )
+    return value
+
+
 def _deserialize_assertion(d: dict[str, Any]) -> ProvenanceAssertion:
-    valid_at_d = d["valid_at"]
+    valid_at_d = _required_assertion_mapping(d, "valid_at")
     valid_at = Interval(
         start=date.fromisoformat(valid_at_d["start"]),
         end=date.fromisoformat(valid_at_d["end"]) if valid_at_d.get("end") else None,
@@ -109,7 +194,7 @@ def _deserialize_assertion(d: dict[str, Any]) -> ProvenanceAssertion:
             normalization_policy_id=r["normalization_policy_id"],
             byte_range=(r["byte_range"][0], r["byte_range"][1]),
         )
-        for r in d.get("source_refs", [])
+        for r in _required_assertion_list(d, "source_refs")
     )
     dependency_refs = tuple(
         ArtifactRef(
@@ -117,7 +202,7 @@ def _deserialize_assertion(d: dict[str, Any]) -> ProvenanceAssertion:
             artifact_id=r["artifact_id"],
             content_hash=r["content_hash"],
         )
-        for r in d.get("dependency_refs", [])
+        for r in _required_assertion_list(d, "dependency_refs")
     )
     return ProvenanceAssertion(
         assertion_id=d["assertion_id"],
@@ -125,9 +210,9 @@ def _deserialize_assertion(d: dict[str, Any]) -> ProvenanceAssertion:
         jurisdiction=d["jurisdiction"],
         kind=d["kind"],
         layer=d["layer"],
-        scope=d.get("scope", {}),
-        target=d.get("target", {}),
-        value=d.get("value", {}),
+        scope=_required_assertion_mapping(d, "scope"),
+        target=_required_assertion_mapping(d, "target"),
+        value=_required_assertion_mapping(d, "value"),
         source_refs=source_refs,
         dependency_refs=dependency_refs,
         valid_at=valid_at,
@@ -186,18 +271,30 @@ def _serialize_attestation(a: ProvenanceAttestation) -> dict[str, Any]:
 
 def _deserialize_attestation(d: dict[str, Any]) -> ProvenanceAttestation:
     def _deser_material(m: dict[str, Any]) -> ArtifactRef | SourceRef:
-        if m.get("_type") == "ArtifactRef":
+        if not isinstance(m, dict):
+            raise TypeError(
+                "ProvenanceAttestation.materials entries must be mappings; "
+                f"rule_id={PROVENANCE_MATERIAL_DISCRIMINATOR_RULE_ID}"
+            )
+        material_type = m.get("_type")
+        if material_type == "ArtifactRef":
             return ArtifactRef(
                 artifact_type=m["artifact_type"],
                 artifact_id=m["artifact_id"],
                 content_hash=m["content_hash"],
             )
-        return SourceRef(
-            artifact_digest=m["artifact_digest"],
-            structural_locator=m["structural_locator"],
-            bounded_quote_hash=m["bounded_quote_hash"],
-            normalization_policy_id=m["normalization_policy_id"],
-            byte_range=(m["byte_range"][0], m["byte_range"][1]),
+        if material_type == "SourceRef":
+            return SourceRef(
+                artifact_digest=m["artifact_digest"],
+                structural_locator=m["structural_locator"],
+                bounded_quote_hash=m["bounded_quote_hash"],
+                normalization_policy_id=m["normalization_policy_id"],
+                byte_range=(m["byte_range"][0], m["byte_range"][1]),
+            )
+        raise ValueError(
+            "ProvenanceAttestation.materials entry has unsupported _type "
+            f"{material_type!r}; expected 'ArtifactRef' or 'SourceRef'; "
+            f"rule_id={PROVENANCE_MATERIAL_DISCRIMINATOR_RULE_ID}"
         )
 
     producer_d = d["producer"]
@@ -228,10 +325,10 @@ def _deserialize_attestation(d: dict[str, Any]) -> ProvenanceAttestation:
         attestation_id=d["attestation_id"],
         attestation_kind=d["attestation_kind"],
         subject=subject,
-        materials=tuple(_deser_material(m) for m in d.get("materials", [])),
+        materials=tuple(_deser_material(m) for m in _required_attestation_list(d, "materials")),
         producer=producer,
         produced_at=datetime.fromisoformat(d["produced_at"]),
-        payload=d.get("payload", {}),
+        payload=_required_attestation_mapping(d, "payload"),
         signature=sig,
     )
 

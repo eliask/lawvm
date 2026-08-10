@@ -13,6 +13,7 @@ from typing import Any, Literal, Mapping
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import FrozenDict, freeze_mapping
+from lawvm.core.projection_rows import require_mapping_string
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 
@@ -83,8 +84,12 @@ class TargetResolutionCandidate:
     detail: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if not str(self.target or "").strip():
-            raise ValueError("TargetResolutionCandidate.target must be non-empty")
+        _require_non_empty_string("TargetResolutionCandidate.target", self.target)
+        object.__setattr__(
+            self,
+            "reason",
+            _optional_string("TargetResolutionCandidate.reason", self.reason),
+        )
         object.__setattr__(
             self,
             "detail",
@@ -120,21 +125,53 @@ class TargetResolutionCoverage:
     detail: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if not str(self.rule_id or "").strip():
-            raise ValueError("TargetResolutionCoverage.rule_id must be non-empty")
-        if not str(self.phase or "").strip():
-            raise ValueError("TargetResolutionCoverage.phase must be non-empty")
-        if not str(self.reason or "").strip():
-            raise ValueError("TargetResolutionCoverage.reason must be non-empty")
-        if not str(self.resolution_status or "").strip():
-            raise ValueError("TargetResolutionCoverage.resolution_status must be non-empty")
+        for field_name, value in (
+            ("rule_id", self.rule_id),
+            ("phase", self.phase),
+            ("reason", self.reason),
+            ("resolution_status", self.resolution_status),
+            ("source_target", self.source_target),
+        ):
+            _require_non_empty_string(f"TargetResolutionCoverage.{field_name}", value)
+        object.__setattr__(
+            self,
+            "selected_target",
+            _optional_string(
+                "TargetResolutionCoverage.selected_target",
+                self.selected_target,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "scope_confidence",
+            _optional_string(
+                "TargetResolutionCoverage.scope_confidence",
+                self.scope_confidence,
+            ),
+        )
+        object.__setattr__(
+            self,
+            "strict_disposition",
+            _optional_string(
+                "TargetResolutionCoverage.strict_disposition",
+                self.strict_disposition,
+            ),
+        )
+        _require_nonnegative_int(
+            "TargetResolutionCoverage.candidate_count",
+            self.candidate_count,
+        )
+        _require_bool("TargetResolutionCoverage.blocking", self.blocking)
+        if not isinstance(self.quirks_disposition, QuirksDisposition):
+            raise TypeError(
+                "TargetResolutionCoverage.quirks_disposition must be a "
+                "QuirksDisposition"
+            )
         if self.resolution_status not in _VALID_TARGET_RESOLUTION_STATUSES:
             raise ValueError(
                 f"TargetResolutionCoverage.resolution_status must be one of "
                 f"{sorted(_VALID_TARGET_RESOLUTION_STATUSES)}"
             )
-        if not str(self.source_target or "").strip():
-            raise ValueError("TargetResolutionCoverage.source_target must be non-empty")
         candidates = tuple(self.candidates)
         if not all(isinstance(candidate, TargetResolutionCandidate) for candidate in candidates):
             raise ValueError(
@@ -146,8 +183,6 @@ class TargetResolutionCoverage:
             "detail",
             _frozen_target_resolution_detail("TargetResolutionCoverage.detail", self.detail),
         )
-        if self.candidate_count < 0:
-            raise ValueError("TargetResolutionCoverage.candidate_count must be non-negative")
         if self.candidate_count < len(self.candidates):
             raise ValueError(
                 "TargetResolutionCoverage.candidate_count must cover listed candidates"
@@ -210,8 +245,18 @@ def target_resolution_candidate_from_mapping(row: Mapping[str, Any]) -> TargetRe
 
     detail = {key: value for key, value in row.items() if key not in {"target", "reason"}}
     return TargetResolutionCandidate(
-        target=str(row.get("target") or ""),
-        reason=str(row.get("reason") or ""),
+        target=require_mapping_string(
+            row.get("target"),
+            owner="TargetResolutionCandidate",
+            field_name="target",
+            required=False,
+        ),
+        reason=require_mapping_string(
+            row.get("reason"),
+            owner="TargetResolutionCandidate",
+            field_name="reason",
+            required=False,
+        ),
         detail=detail,
     )
 
@@ -236,3 +281,28 @@ def _frozen_target_resolution_detail(source: str, values: Mapping[str, Any]) -> 
     if not isinstance(values, Mapping):
         raise ValueError(f"{source} must be a mapping")
     return freeze_mapping(values)
+
+
+def _require_non_empty_string(field_name: str, value: Any) -> None:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    if not value.strip():
+        raise ValueError(f"{field_name} must be non-empty")
+
+
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    return value
+
+
+def _require_nonnegative_int(field_name: str, value: Any) -> None:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError(f"{field_name} must be an integer")
+    if value < 0:
+        raise ValueError(f"{field_name} must be non-negative")
+
+
+def _require_bool(field_name: str, value: Any) -> None:
+    if not isinstance(value, bool):
+        raise TypeError(f"{field_name} must be a boolean")

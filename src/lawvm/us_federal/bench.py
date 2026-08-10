@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from lawvm.core.bench_contract import BenchUnitResult
 
 from lawvm.us_federal.dry_run import (
+    US_DRY_RUN_SECTION_PARTITION_OVERLAP_RULE_ID,
     USDryRunReport,
     USDryRunWindowError,
     build_us_dry_run_from_archive,
@@ -162,6 +163,12 @@ class WindowResult:
     deferred_op: int = 0
     refusals: int = 0
     coverage_fraction: float | None = None
+    # Typed observations from the report's disjoint section partition.  They do
+    # not add population counts: shadowed/overlapping lanes remain auditable
+    # without inflating the headline denominator.
+    partition_shadowed_sections: tuple[str, ...] = ()
+    partition_overlap_sections: tuple[str, ...] = ()
+    partition_unclassified_sections: tuple[str, ...] = ()
 
     def to_jsonable(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -192,6 +199,11 @@ class WindowResult:
                 "sunset_reversion": self.sunset_reversion,
                 "deferred_op": self.deferred_op,
                 "refusals": self.refusals,
+                "partition_shadowed_sections": list(self.partition_shadowed_sections),
+                "partition_overlap_sections": list(self.partition_overlap_sections),
+                "partition_unclassified_sections": list(
+                    self.partition_unclassified_sections
+                ),
             }
         )
         return payload
@@ -234,6 +246,7 @@ def us_bench_unit_result(result: "WindowResult") -> "BenchUnitResult":
             ("missing_source", result.missing_source),
             ("sunset_reversion", result.sunset_reversion),
             ("deferred_op", result.deferred_op),
+            ("unclassified_partition", len(result.partition_unclassified_sections)),
         ):
             if count:
                 residue[name] = int(count)
@@ -330,12 +343,33 @@ class BenchReport:
         n_oracle_suspect = sum(r.oracle_suspect for r in ev)
         n_sunset_reversion = sum(r.sunset_reversion for r in ev)
         n_deferred_op = sum(r.deferred_op for r in ev)
+        n_lawvm_wrong = sum(r.lawvm_wrong for r in ev)
+        n_missing_source = sum(r.missing_source for r in ev)
+        n_unclassified = sum(len(r.partition_unclassified_sections) for r in ev)
+        n_shadowed = sum(len(r.partition_shadowed_sections) for r in ev)
+        n_overlapping_rows = sum(len(r.partition_overlap_sections) for r in ev)
+        accounted = (
+            numer
+            + n_lawvm_wrong
+            + n_oracle_suspect
+            + n_missing_source
+            + n_sunset_reversion
+            + n_deferred_op
+            + n_unclassified
+        )
+        partition_gap = denom - accounted
+        partition_status = "ok" if partition_gap == 0 else "blocked"
         # Structurally-unwitnessable: oracle_suspect (F1 editorial) + sunset_reversion
         # (F2 temporal reversion) + deferred_op (F3 OLRC editorial pre-dating of a
         # future-effective amendment — LawVM lowered the right op but the after-edition
         # cutoff precedes its effective date; the OLRC pre-incorporated the text).
         n_structurally_unwitnessable = n_oracle_suspect + n_sunset_reversion + n_deferred_op
-        source_present_denom = denom - n_structurally_unwitnessable
+        source_present_denom = max(0, denom - n_structurally_unwitnessable)
+        source_present_fraction = (
+            (numer / source_present_denom)
+            if source_present_denom and partition_status == "ok"
+            else None
+        )
         return {
             "windows_evaluated": len(ev),
             "windows_skipped": len(self.skipped()),
@@ -361,11 +395,12 @@ class BenchReport:
             "coverage_source_present": {
                 "numerator": numer,
                 "denominator": source_present_denom,
-                "fraction": (numer / source_present_denom) if source_present_denom else None,
+                "fraction": source_present_fraction,
                 "excluded_oracle_suspect": n_oracle_suspect,
                 "excluded_sunset_reversion": n_sunset_reversion,
                 "excluded_deferred_op": n_deferred_op,
                 "excluded_total": n_structurally_unwitnessable,
+                "partition_reconciliation_status": partition_status,
                 "denominator_note": (
                     "oracle-changed sections minus structurally-unwitnessable buckets "
                     "(oracle_suspect = OLRC editorial pathology F1; "
@@ -383,11 +418,28 @@ class BenchReport:
             "coverage_by_title_class": _coverage_by_title_class(ev),
             "disposition_breakdown": {
                 "agreement": numer,
-                "lawvm_wrong": sum(r.lawvm_wrong for r in ev),
+                "lawvm_wrong": n_lawvm_wrong,
                 "oracle_suspect": n_oracle_suspect,
-                "missing_source": sum(r.missing_source for r in ev),
+                "missing_source": n_missing_source,
                 "sunset_reversion": n_sunset_reversion,
-                "deferred_op": sum(r.deferred_op for r in ev),
+                "deferred_op": n_deferred_op,
+                "unclassified": n_unclassified,
+            },
+            "partition_reconciliation": {
+                "rule_id": US_DRY_RUN_SECTION_PARTITION_OVERLAP_RULE_ID,
+                "status": partition_status,
+                "population_total": denom,
+                "accounted_total": accounted,
+                "gap": partition_gap,
+                "overlap_count": max(0, -partition_gap),
+                "unclassified_count": n_unclassified,
+                "shadowed_lane_count": n_shadowed,
+                "overlapping_row_disposition_count": n_overlapping_rows,
+                "detail": (
+                    "Each oracle-changed section must be owned by exactly one "
+                    "agreement/residual disposition; shadowed evidence is reported "
+                    "separately and never counted twice."
+                ),
             },
             "refusals_total": sum(r.refusals for r in ev),
         }
@@ -539,6 +591,13 @@ def evaluate_window(archive: UsArchiveReader, window: BenchWindow) -> WindowResu
     summary = report.summary()
     ns = summary["north_star"]
     disp = summary["residual_disposition_counts"]
+    partition = summary["section_partition"]
+    shadowed = tuple(
+        sorted(
+            set(partition["shadowed_deferred"])
+            | set(partition["shadowed_sunset"])
+        )
+    )
     return WindowResult(
         window=window,
         window_status=WindowStatus.EVALUATED,
@@ -553,6 +612,11 @@ def evaluate_window(archive: UsArchiveReader, window: BenchWindow) -> WindowResu
         deferred_op=ns.get("deferred_op_section_count", 0),
         refusals=summary["sections_refused"],
         coverage_fraction=ns["coverage_fraction"],
+        partition_shadowed_sections=shadowed,
+        partition_overlap_sections=tuple(
+            sorted(partition["overlapping_row_dispositions"])
+        ),
+        partition_unclassified_sections=tuple(sorted(partition["unclassified"])),
     )
 
 

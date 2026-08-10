@@ -478,15 +478,13 @@ def test_adjudication_kind_counts_rejects_bare_string() -> None:
 def test_frontier_work_item_closure_rejects_bare_string_assertion() -> None:
     """Production-lane fire-drill for ``frontier_work_item_claim_closure_report``.
 
-    The bare-string smuggle fails at the existing ``_claim_assertion_mapping``
-    ``TypeError`` boundary (preserved by the typed-parameters change).  The new
-    typed ``ClaimAssertion | Mapping[str, Any]`` parameter does NOT degrade the
-    existing fail-loud posture -- if anything, it makes the boundary statically
-    checkable too.
+    The bare-string smuggle fails at the named ``coerce_assertion`` boundary.
+    The typed ``ClaimAssertion | Mapping[str, Any]`` parameter therefore keeps
+    the production path fail-loud instead of allowing a dynamic-shape fallback.
     """
     item = _make_frontier_work_item(work_item_id="fi-smuggle-probe-assertion")
     authorization_result = _make_authorization_result()
-    with pytest.raises(TypeError):
+    with pytest.raises(UnregisteredClaimAssertion):
         frontier_work_item_claim_closure_report(
             item,
             assertion="bare_string_assertion",  # ty: ignore[invalid-argument-type]
@@ -498,7 +496,7 @@ def test_frontier_work_item_closure_rejects_bare_string_authorization_result() -
     """Same fail-loud posture for the ``authorization_result`` parameter."""
     item = _make_frontier_work_item(work_item_id="fi-smuggle-probe-authorization")
     assertion = _make_provenance_assertion()
-    with pytest.raises(TypeError):
+    with pytest.raises(UnregisteredAuthorizationResult):
         frontier_work_item_claim_closure_report(
             item,
             assertion=assertion,
@@ -551,6 +549,41 @@ def test_frontier_work_item_closure_accepts_mapping_adapters() -> None:
         authorization_result=authorization_result,
     )
     assert report.rows[0]["frontier_ref_matches"] in (True, False)
+
+
+def test_frontier_work_item_closure_rejects_untyped_authorization_mapping_fields() -> None:
+    """Mapping adapters must retain the typed authorization shape.
+
+    ``bool("false")`` is true in Python; accepting that wire value would make
+    an evidence projection report an authorized policy when the source said the
+    opposite.  The production closure boundary must reject it before the
+    authorization flag reaches the report or a phase-gate decision.
+    """
+    item = _make_frontier_work_item(work_item_id="fi-mapping-authorized-smuggle")
+    assertion: dict[str, Any] = {
+        "assertion_id": "claim-1",
+        "jurisdiction": "fi",
+        "kind": "fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION",
+        "scope": {},
+        "target": {},
+        "value": {},
+    }
+    authorization_result: dict[str, Any] = {
+        "subject_id": "claim-1",
+        "policy_id": "fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION.strict",
+        "profile_name": "fi_strict",
+        "authorized": "false",
+        "satisfied_clauses": (),
+        "unsatisfied_clauses": (),
+        "forbidden_present": (),
+        "evidence_bundle_hash": "sha256:" + "a" * 64,
+    }
+    with pytest.raises(TypeError, match=r"AuthorizationResult\.authorized.*boolean"):
+        frontier_work_item_claim_closure_report(
+            item,
+            assertion=assertion,
+            authorization_result=authorization_result,
+        )
 
 
 # --------------------------------------------------------------------------- #

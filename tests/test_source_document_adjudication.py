@@ -10,7 +10,10 @@ privileges a producer.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Optional, Tuple
+
+import pytest
 
 from lawvm.core.source_document import (
     Adjudication,
@@ -161,3 +164,31 @@ def test_iteration_composes_a_higher_layer() -> None:
     assert layer1.iteration == 1
     assert set(layer1.corroborating_producers) == {"native_pdf", "vision"}
     assert layer1.assurance is AssuranceTier.MULTI_WITNESS_ADJUDICATED
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    (
+        ("source_candidate_run_ids", ("run-1", 2)),
+        ("corroborating_producers", ("vision", object())),
+    ),
+)
+def test_adjudication_rejects_non_string_provenance_members(
+    field_name: str, value: tuple[object, ...]
+) -> None:
+    adjudication = ReferenceAdjudicator().adjudicate(
+        _REGION, (_candidate("text", "native_pdf:1"),)
+    )
+
+    with pytest.raises(TypeError, match="must contain strings"):
+        replace(adjudication, **{field_name: value})
+
+
+@pytest.mark.parametrize("field_name", ("source_candidate_run_ids", "corroborating_producers"))
+def test_adjudication_rejects_empty_provenance_members(field_name: str) -> None:
+    adjudication = ReferenceAdjudicator().adjudicate(
+        _REGION, (_candidate("text", "native_pdf:1"),)
+    )
+
+    with pytest.raises(ValueError, match="must contain non-empty strings"):
+        replace(adjudication, **{field_name: ("",)})

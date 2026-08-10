@@ -15,6 +15,7 @@ from lawvm.core.apply_seam import (
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.mutation_boundary_proof import MUTATION_BOUNDARY_FINDING_AT_OP_CODE
 from lawvm.core.mutation_events import DeclaredMutationAllowance
+from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.statute_tree_paths import (
     STATUTE_FOREST_ROOT_LABEL,
@@ -287,7 +288,8 @@ def test_rooted_recovery_covers_only_declared_compartment() -> None:
         source_statute=before.statute_id,
     )
     assert any(
-        finding.kind == "APPLY.RECOVERY_ALLOWANCE_REJECTED"
+        isinstance(finding, Finding)
+        and finding.kind == "APPLY.RECOVERY_ALLOWANCE_REJECTED"
         for finding in unregistered.findings
     )
     assert [
@@ -338,7 +340,8 @@ def test_uk_recovery_validator_rejects_registered_rule_on_wrong_root() -> None:
         source_statute=before.statute_id,
     )
     assert any(
-        finding.kind == "APPLY.RECOVERY_ALLOWANCE_REJECTED"
+        isinstance(finding, Finding)
+        and finding.kind == "APPLY.RECOVERY_ALLOWANCE_REJECTED"
         for finding in result.findings
     )
     assert any(
@@ -476,7 +479,8 @@ def test_whole_act_statute_metadata_escape_is_observed_and_blocked_in_strict_mod
         source_statute=before.statute_id,
     )
     assert any(
-        finding.kind == "APPLY.MUTATION_BOUNDARY_VIOLATION_AT_OP"
+        isinstance(finding, Finding)
+        and finding.kind == "APPLY.MUTATION_BOUNDARY_VIOLATION_AT_OP"
         and finding.blocking
         for finding in strict.findings
     )

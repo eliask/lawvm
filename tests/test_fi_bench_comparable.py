@@ -175,8 +175,9 @@ def test_is_self_comparable_already_expired_returns_false() -> None:
     # The easiest way: supply effective_date = 2021-12-01 and mock expiry.
     import unittest.mock as mock
 
-    with mock.patch(
-        "lawvm.finland.metadata._amendment_expiry_date",
+    with mock.patch.object(
+        consolidated_store,
+        "_amendment_expiry_date",
         return_value=dt.date(2021, 12, 1),
     ):
         archive = _FixtureArchive(

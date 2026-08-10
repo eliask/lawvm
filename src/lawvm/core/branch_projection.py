@@ -7,9 +7,14 @@ from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 from lawvm.core.branch_authority import BranchGraphEdge, LegalBranch, branch_graph_edges_from_operations
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_string_key_mapping
 
 if TYPE_CHECKING:
     from lawvm.core.ir import LegalOperation
+
+
+BRANCH_IMPACT_ROW_DETAIL_RULE_ID = "branch_projection.row_detail_mapping"
+BRANCH_IMPACT_PROJECTION_DETAIL_RULE_ID = "branch_projection.projection_detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,19 +36,31 @@ class BranchImpactRow:
     detail: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if not self.row_id:
-            raise ValueError("BranchImpactRow.row_id must be non-empty")
-        if not self.branch_id:
-            raise ValueError("BranchImpactRow.branch_id must be non-empty")
-        if not self.edge_kind:
-            raise ValueError("BranchImpactRow.edge_kind must be non-empty")
-        if not self.target_statute_id:
-            raise ValueError("BranchImpactRow.target_statute_id must be non-empty")
-        if not self.projection_status:
-            raise ValueError("BranchImpactRow.projection_status must be non-empty")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("BranchImpactRow.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        for field_name, value in (
+            ("row_id", self.row_id),
+            ("branch_id", self.branch_id),
+            ("edge_kind", self.edge_kind),
+            ("target_statute_id", self.target_statute_id),
+            ("projection_status", self.projection_status),
+        ):
+            _require_text(value, f"BranchImpactRow.{field_name}")
+        for field_name, value in (
+            ("scenario_id", self.scenario_id),
+            ("target_address", self.target_address),
+            ("operation_id", self.operation_id),
+            ("source_artifact_id", self.source_artifact_id),
+            ("source_unit_id", self.source_unit_id),
+            ("current_text", self.current_text),
+            ("branch_text", self.branch_text),
+        ):
+            _require_text(value, f"BranchImpactRow.{field_name}", allow_empty=True)
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="BranchImpactRow",
+            field_name="detail",
+            rule_id=BRANCH_IMPACT_ROW_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -64,8 +81,8 @@ class BranchImpactProjection:
     def __post_init__(self) -> None:
         if not isinstance(self.branch, LegalBranch):
             raise ValueError("BranchImpactProjection.branch must be a LegalBranch")
-        if not self.projection_status:
-            raise ValueError("BranchImpactProjection.projection_status must be non-empty")
+        _require_text(self.projection_status, "BranchImpactProjection.projection_status")
+        _require_text(self.message, "BranchImpactProjection.message", allow_empty=True)
         rows = tuple(self.rows)
         if not all(isinstance(row, BranchImpactRow) for row in rows):
             raise ValueError("BranchImpactProjection.rows must contain BranchImpactRow records")
@@ -81,9 +98,13 @@ class BranchImpactProjection:
                 f"{', '.join(mismatched_rows)}"
             )
         object.__setattr__(self, "rows", rows)
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("BranchImpactProjection.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="BranchImpactProjection",
+            field_name="detail",
+            rule_id=BRANCH_IMPACT_PROJECTION_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -218,3 +239,13 @@ def _branch_impact_row_id(edge: BranchGraphEdge, index: int) -> str:
 
 def _target_key(row: BranchImpactRow) -> str:
     return f"{row.target_statute_id}#{row.target_address}"
+
+
+def _require_text(value: object, name: str, *, allow_empty: bool = False) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{name} must be a string")
+    if not allow_empty and not value.strip():
+        raise ValueError(f"{name} must be non-empty")
+    if allow_empty and value and not value.strip():
+        raise ValueError(f"{name} must be empty or non-blank")
+    return value

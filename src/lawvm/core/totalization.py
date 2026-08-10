@@ -1,6 +1,6 @@
 """The θ (theta) TotalizationTable — a first-class, typed totalization policy.
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §2.3
+Design reference:  §2.3
 ("Totalization: the real per-jurisdiction semantic parameter") and §7 delta #2
 ("θ TotalizationTable on the profile … the biggest semantic unification").
 
@@ -43,8 +43,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Union
+from typing import Any, Mapping, Union, cast
 
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.semantic_types import StructuralAction
 
 __all__ = [
@@ -174,7 +175,9 @@ class Reject:
     code: str
 
     def __post_init__(self) -> None:
-        if not self.code:
+        if not isinstance(self.code, str):
+            raise TypeError("Reject.code must be a string")
+        if not self.code.strip():
             raise ValueError("Reject requires a non-empty rejection code")
 
 
@@ -192,7 +195,9 @@ class NoopIdempotent:
     code: str
 
     def __post_init__(self) -> None:
-        if not self.code:
+        if not isinstance(self.code, str):
+            raise TypeError("NoopIdempotent.code must be a string")
+        if not self.code.strip():
             raise ValueError("NoopIdempotent requires a non-empty code")
 
 
@@ -214,11 +219,15 @@ class Recover:
     rewritten_action: StructuralAction
 
     def __post_init__(self) -> None:
-        if not self.rule_id:
+        if not isinstance(self.rule_id, str):
+            raise TypeError("Recover.rule_id must be a string")
+        if not self.rule_id.strip():
             raise ValueError(
                 "Recover requires a non-empty recovery rule_id (a recovery must "
                 "be witnessed by a rule the WriteReceipt/adjudication cites)"
             )
+        if not isinstance(self.rewritten_action, StructuralAction):
+            raise TypeError("Recover.rewritten_action must be a StructuralAction")
 
 
 #: A θ disposition sum type: what the totalization does off-domain for one
@@ -246,24 +255,60 @@ class TotalizationTable:
     """
 
     jurisdiction: str
-    rows: dict[tuple[StructuralAction, FailureClass], Disposition]
+    rows: Mapping[tuple[StructuralAction, FailureClass], Disposition]
     default: Disposition = Reject("totalization_default_reject")
 
     def __post_init__(self) -> None:
-        if not self.jurisdiction:
+        if not isinstance(self.jurisdiction, str):
+            raise TypeError("TotalizationTable.jurisdiction must be a string")
+        if not self.jurisdiction.strip():
             raise ValueError("TotalizationTable requires a non-empty jurisdiction tag")
-        # Freeze the rows mapping to an immutable snapshot (the dataclass is
-        # frozen but a plain dict field is still mutable through aliasing).
-        object.__setattr__(self, "rows", dict(self.rows))
+        if not isinstance(self.rows, Mapping):
+            raise TypeError("TotalizationTable.rows must be a mapping")
+        # Freeze the rows mapping to an immutable snapshot.  A frozen dataclass
+        # does not freeze a plain dict field: callers could otherwise mutate the
+        # table after construction and silently change the declared disposition
+        # used by replay/conformance checks.
+        rows_snapshot: dict[tuple[StructuralAction, FailureClass], Disposition] = {}
         for cell, disposition in self.rows.items():
-            self._validate_disposition(cell, disposition)
+            typed_cell = self._validate_cell(cell)
+            self._validate_disposition(typed_cell, disposition)
+            rows_snapshot[typed_cell] = disposition
+        # ``FrozenDict`` is typed for the string-keyed JSON-facing metadata
+        # maps used elsewhere in core; θ cells deliberately use a typed enum
+        # pair as their key.  The cast documents that this local immutable
+        # wrapper preserves the non-string cell key rather than serializing it.
+        frozen_rows = FrozenDict(cast(Mapping[str, Any], rows_snapshot))
+        object.__setattr__(
+            self,
+            "rows",
+            cast(Mapping[tuple[StructuralAction, FailureClass], Disposition], frozen_rows),
+        )
         self._validate_disposition(None, self.default)
+
+    @staticmethod
+    def _validate_cell(cell: object) -> tuple[StructuralAction, FailureClass]:
+        if not isinstance(cell, tuple) or len(cell) != 2:
+            raise TypeError(
+                "TotalizationTable.rows keys must be (StructuralAction, FailureClass) tuples"
+            )
+        action, failure_class = cell
+        if not isinstance(action, StructuralAction):
+            raise TypeError("TotalizationTable cell action must be a StructuralAction")
+        if not isinstance(failure_class, FailureClass):
+            raise TypeError("TotalizationTable cell failure class must be a FailureClass")
+        return action, failure_class
 
     @staticmethod
     def _validate_disposition(
         cell: tuple[StructuralAction, FailureClass] | None,
         disposition: Disposition,
     ) -> None:
+        if not isinstance(disposition, (Reject, NoopIdempotent, Recover)):
+            where = "default" if cell is None else f"cell {cell!r}"
+            raise TypeError(
+                f"TotalizationTable {where} must contain a Reject, NoopIdempotent, or Recover"
+            )
         if isinstance(disposition, Recover) and not disposition.rule_id:
             where = "default" if cell is None else f"cell {cell!r}"
             raise ValueError(
@@ -279,4 +324,5 @@ class TotalizationTable:
         Returns the declared row for the cell, or ``default`` (the §2.3 strict
         default) for any unlisted cell — the table is total over the grid.
         """
-        return self.rows.get((action, failure_class), self.default)
+        cell = self._validate_cell((action, failure_class))
+        return self.rows.get(cell, self.default)

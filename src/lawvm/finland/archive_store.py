@@ -11,6 +11,8 @@ frontends own their locality, generic core owns the shared waist).
 """
 
 from __future__ import annotations
+from typing import TYPE_CHECKING
+
 from typing_extensions import override
 
 import re
@@ -19,6 +21,7 @@ from pathlib import Path
 from lawvm.corpus_store import ArchiveLike, CorpusStore
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.consolidated_artifacts import (
+    ConsolidatedArtifactSelector,
     build_canonical_consolidated_locator,
     build_consolidated_corrigendum_locator,
     build_consolidated_main_locator,
@@ -27,6 +30,9 @@ from lawvm.finland.consolidated_artifacts import (
     parse_consolidated_corrigendum_locator,
     parse_versioned_consolidated_main_locator,
 )
+
+if TYPE_CHECKING:
+    from lawvm.core.expression_account import LegalExpressionRef
 
 
 # ---------------------------------------------------------------------------
@@ -185,6 +191,48 @@ class ArchiveCorpusStore(CorpusStore):
     def read_source(self, sid: str) -> bytes | None:
         url = statute_url(sid)
         return self._archive.get(url)
+
+    def read_source_expression(self, ref: "LegalExpressionRef") -> bytes | None:
+        """Read one exact Finland source expression from the archive.
+
+        The bilingual replay lane uses this explicit expression boundary; it
+        never falls back from Swedish to Finnish when the requested expression
+        is absent.
+        """
+        from lawvm.core.expression_account import LegalExpressionRef
+        from lawvm.finland.language import expression_ref_to_finlex_locator_key
+
+        if not isinstance(ref, LegalExpressionRef):
+            raise TypeError("expression source read requires LegalExpressionRef")
+        sid, language = expression_ref_to_finlex_locator_key(ref)
+        return self._archive.get(statute_url(sid, language))
+
+    def read_oracle_expression(
+        self,
+        ref: "LegalExpressionRef",
+        selector: ConsolidatedArtifactSelector | None = None,
+    ) -> bytes | None:
+        """Read one language-isolated consolidated artifact from the archive.
+
+        This mirrors the transparent store's expression surface for callers
+        that deliberately use the lower-level archive adapter.  Selection is
+        performed by embedded artifact identity and the requested Finlex
+        language; a missing Swedish artifact never crosses to ``fin``.
+        """
+        from lawvm.core.expression_account import LegalExpressionRef
+        from lawvm.finland.consolidated_store import select_cached_consolidated_artifact
+        from lawvm.finland.language import expression_ref_to_finlex_locator_key
+
+        if not isinstance(ref, LegalExpressionRef):
+            raise TypeError("oracle expression read requires LegalExpressionRef")
+        sid, language = expression_ref_to_finlex_locator_key(ref)
+        chosen = select_cached_consolidated_artifact(
+            self._archive,
+            sid,
+            selector=selector or ConsolidatedArtifactSelector.latest_cached_editorial(),
+            lang=language,
+        )
+        return chosen.xml if chosen is not None else None
 
     @override
     def read_locator(self, locator: str) -> bytes | None:

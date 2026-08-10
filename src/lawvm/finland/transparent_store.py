@@ -66,6 +66,8 @@ from lawvm.core.stage_result import (
     EvidenceBundle,
     StageResult,
 )
+from lawvm.core.expression_account import LegalExpressionRef
+from lawvm.finland.language import expression_ref_to_finlex_locator_key
 from lawvm.finland.source_model import content_digest_witness
 from lawvm.finland.corpus import (
     list_cached_consolidated_locators,
@@ -75,6 +77,7 @@ from lawvm.finland.corpus import (
 from lawvm.finland.consolidated_artifacts import (
     build_consolidated_listing_locator,
     build_missing_consolidated_locator,
+    build_versioned_consolidated_main_glob,
     ConsolidatedArtifactSelector,
     parse_versioned_consolidated_main_locator,
 )
@@ -178,9 +181,14 @@ def _http_get_bytes(url: str) -> bytes | None:
     return None
 
 
-def _source_missing_url(sid: str) -> str:
-    """Local negative-cache URL for missing source/amendment XML."""
-    return f"finlex://missing/sd/{sid}/fin/main.xml"
+def _source_missing_url(sid: str, lang: str = "fin") -> str:
+    """Local negative-cache URL for missing source/amendment XML.
+
+    Language-partitioned (D1): the Finnish negative-cache entry for a work must
+    not suppress its Swedish source expression, and vice versa — one expression's
+    absence is an expression fact, not a work fact.
+    """
+    return f"finlex://missing/sd/{sid}/{lang}/main.xml"
 
 
 def _oracle_missing_url(sid: str) -> str:
@@ -556,9 +564,22 @@ class TransparentCorpusStore(CorpusStore):
         self._last_api_call: float = 0.0
         self._oracle_index_cache: dict[str, str] | None = None
         self._selected_pit_cache: dict[
-            tuple[str, ConsolidatedArtifactSelector | None],
-            tuple[bytes, str] | None,
+            tuple[str, ConsolidatedArtifactSelector | None, str],
+            tuple[str, str] | None,
         ] = {}
+
+    def clear_replay_caches(self) -> None:
+        """Release selected PIT locators retained by one replay's path.
+
+        ``_selected_pit_cache`` is deliberately a per-store read-through cache
+        so repeated oracle reads during one replay do not rescan the archive.
+        Its values are now only small locator/version pairs, but the replay
+        boundary still owns their lifetime so a worker does not accumulate one
+        entry for every statute.  The archive remains the durable cache and no
+        semantic state is lost.
+        """
+
+        self._selected_pit_cache.clear()
 
     # ------------------------------------------------------------------
     # Rate limiting
@@ -620,11 +641,11 @@ class TransparentCorpusStore(CorpusStore):
     # PIT XML fetch
     # ------------------------------------------------------------------
 
-    def _fetch_pit_xml(self, year: str, num: str, pit_version: str) -> bytes | None:
+    def _fetch_pit_xml(self, year: str, num: str, pit_version: str, lang: str = "fin") -> bytes | None:
         """Fetch one PIT XML from the API using its amendment-id label. Returns None on 404."""
         # Try without /main.xml first (some API endpoints only serve the bare URL),
         # then fall back to /main.xml for endpoints that require it.
-        url = f"{_API_BASE}/{year}/{num}/fin@{pit_version}"
+        url = f"{_API_BASE}/{year}/{num}/{lang}@{pit_version}"
         self._rate_limit()
         if self._verbose:
             print(f"[TransparentStore] Fetching PIT XML: {url}", file=sys.stderr)
@@ -644,23 +665,42 @@ class TransparentCorpusStore(CorpusStore):
         year: str,
         num: str,
         selector: ConsolidatedArtifactSelector | None = None,
+        lang: str = "fin",
     ) -> tuple[bytes, str] | None:
-        """Return (xml_bytes, embedded_version_tag) for the selected cached PIT."""
+        """Return (xml_bytes, embedded_version_tag) for the selected cached PIT.
+
+        The cache stores only the selected archive locator and version tag.
+        Keeping the XML bytes here made a long-lived benchmark worker retain
+        one full consolidated document per statute; reading the selected
+        locator on a cache hit preserves selection reuse without retaining
+        source payloads across replay/scoring boundaries.
+        """
         sid = f"{year}/{num}"
-        cache_key = (sid, selector)
+        cache_key = (sid, selector, lang)
         if cache_key in self._selected_pit_cache:
-            return self._selected_pit_cache[cache_key]
+            cached = self._selected_pit_cache[cache_key]
+            if cached is None:
+                return None
+            locator, version_tag = cached
+            xml = self._archive.get(locator)
+            if xml is not None:
+                return xml, version_tag
+            # The archive changed underneath the process; discard the stale
+            # locator and reselect so a missing read cannot become a silent
+            # oracle absence.
+            self._selected_pit_cache.pop(cache_key, None)
         artifact = select_cached_consolidated_artifact(
             self._archive,
             sid,
             selector=selector,
+            lang=lang,
         )
         if artifact is None:
             self._selected_pit_cache[cache_key] = None
             return None
-        selected = (artifact.xml, artifact.version_tag)
+        selected = (artifact.locator, artifact.version_tag)
         self._selected_pit_cache[cache_key] = selected
-        return selected
+        return artifact.xml, artifact.version_tag
 
     def _refresh_oracle(self, sid: str) -> bytes | None:
         """Run the refresh cascade for one statute.
@@ -770,10 +810,16 @@ class TransparentCorpusStore(CorpusStore):
         self,
         sid: str,
         selector: ConsolidatedArtifactSelector,
+        lang: str = "fin",
     ) -> bytes | None:
-        """Return the consolidated oracle selected by an explicit selector."""
+        """Return the consolidated oracle selected by an explicit selector.
+
+        ``lang`` is the Finlex archive language code (``fin`` default preserves
+        the legacy Finnish behaviour); expression-aware callers thread the
+        resolved code so oracle selection never crosses languages.
+        """
         year, num = sid.split("/", 1)
-        cached = self._cached_selected_pit(year, num, selector=selector)
+        cached = self._cached_selected_pit(year, num, selector=selector, lang=lang)
         if cached is not None:
             return cached[0]
         return None
@@ -872,23 +918,27 @@ class TransparentCorpusStore(CorpusStore):
         if conflicts:
             raise KnownMissingSourceRegistryInvalid(tuple(conflicts))
 
-    def _read_source_bytes(self, sid: str) -> bytes | None:
+    def _read_source_bytes(self, sid: str, lang: str = "fin") -> bytes | None:
         """Read original enacted statute XML bytes (Farchive cache only).
 
         Live source fetch is reserved for explicit refresh_source() calls.
         A present canonical archive artifact takes precedence over the
         repo-managed permanent-404 list. The list is negative evidence only; it
         must never suppress source bytes that have subsequently been acquired.
+
+        ``lang`` is the Finlex archive code (``fin``/``swe``). The expression-
+        aware surface (:meth:`read_source_expression`) threads the language so a
+        Swedish source expression resolves to ``finlex://sd/.../swe/main.xml``.
         """
         from lawvm.corpus_store import statute_url
-        url = statute_url(sid)
+        url = statute_url(sid, lang)
         # Check archive (source/amendment XMLs live under finlex://sd/... locators)
         data = self._archive.get(url)
         if data is not None:
             return data
         if sid in _KNOWN_MISSING_SOURCES:
             return None
-        if self._archive.has(_source_missing_url(sid)):
+        if self._archive.has(_source_missing_url(sid, lang)):
             return None
 
         return None
@@ -965,8 +1015,148 @@ class TransparentCorpusStore(CorpusStore):
         return self._archive.get(locator)
 
     # ------------------------------------------------------------------
-    # Content-addressed read witnesses
+    # Expression-aware source access (QA3 §10 Tranche 3 — D1)
     # ------------------------------------------------------------------
+    #
+    # Additive Finland-store surface for the bilingual program. The legacy
+    # ``read_source``/``read_oracle``/``read_attachment_media`` methods remain
+    # Finnish-language wrappers (0-delta). These new methods resolve a
+    # ``LegalExpressionRef`` (work + language) to a Finlex archive locator via
+    # ``lawvm.finland.language``; the archive SID remains a locator key, never a
+    # work identity. All reads are archive-only (the deterministic offline lane);
+    # live refresh stays Finnish-scoped and explicit.
+
+    def read_source_expression(self, ref: LegalExpressionRef) -> bytes | None:
+        """Read original enacted statute XML for one expression (archive only).
+
+        Returns None when that expression's source is absent. An absent Swedish
+        expression is an expression fact: the Finnish negative cache for the same
+        work never suppresses it (language-partitioned negative cache).
+        """
+        sid, lang = expression_ref_to_finlex_locator_key(ref)
+        return self._read_source_bytes(sid, lang=lang)
+
+    def read_source_expression_staged(self, ref: LegalExpressionRef) -> StageResult[bytes] | None:
+        """Read one expression's source as a typed :class:`StageResult`.
+
+        Mirrors :meth:`read_source_staged` for the language-aware surface: on a
+        present read the account carries the content-addressed source witness and
+        the conservative Farchive-cache bundle admission (footing, never replay
+        authority). ``coverage`` is the identity empty certificate and there are
+        no residuals on success — the same fail-loud contract as the legacy
+        staged read.
+        """
+        sid, lang = expression_ref_to_finlex_locator_key(ref)
+        witnessed = self._read_with_witness(
+            self._read_source_bytes(sid, lang=lang),
+            sid,
+            "amendment_source_xml",
+            locator=statute_url(sid, lang),
+            source_lane=_FI_FARCHIVE_SOURCE_LANE,
+        )
+        if witnessed is None:
+            return None
+        data, witness = witnessed
+        admission = self._source_bundle_admission(sid)
+        return StageResult(
+            value=data,
+            evidence=EvidenceBundle((witness,)),
+            coverage=EMPTY_COVERAGE,
+            authority=AuthoritySurface(source_admission=admission),
+        )
+
+    def read_oracle_expression(
+        self,
+        ref: LegalExpressionRef,
+        selector: ConsolidatedArtifactSelector | None = None,
+    ) -> bytes | None:
+        """Read the best cached consolidated oracle for one expression.
+
+        ``selector`` is the payload-identity selector from
+        ``consolidated_artifacts`` (latest editorial by default). Selection is
+        restricted to artifacts whose Finlex archive language matches the
+        expression — a ``swe`` PIT never falls back to a ``fin`` PIT even when
+        the Swedish one is absent. A FRBR-language mismatch between the requested
+        expression and the cached artifact's embedded identity is reported by
+        :meth:`read_oracle_expression_with_info`, not silently accepted.
+        """
+        sid, lang = expression_ref_to_finlex_locator_key(ref)
+        return self.select_oracle(sid, selector or ConsolidatedArtifactSelector.latest_cached_editorial(), lang=lang)
+
+    def read_oracle_expression_with_info(
+        self,
+        ref: LegalExpressionRef,
+        selector: ConsolidatedArtifactSelector | None = None,
+    ) -> tuple[bytes | None, str]:
+        """Return (oracle bytes, embedded_version_tag) for one expression.
+
+        The second element is the embedded keeper version tag when the artifact
+        carries one, else ``""``. Language isolation is enforced exactly as in
+        :meth:`read_oracle_expression`; a requested-SV/FI-mismatch never selects
+        across languages.
+        """
+        sid, lang = expression_ref_to_finlex_locator_key(ref)
+        year, num = sid.split("/", 1)
+        selected = self._cached_selected_pit(
+            year,
+            num,
+            selector=selector or ConsolidatedArtifactSelector.latest_cached_editorial(),
+            lang=lang,
+        )
+        if selected is None:
+            return None, ""
+        return selected[0], selected[1]
+
+    def list_expression_versions(self, ref: LegalExpressionRef) -> tuple[str, ...]:
+        """List cached keeper version tags for one expression (archive only).
+
+        Tags are treated as opaque :term:`KeeperTemporalVersionId` values (QA3
+        A1) — no event semantics are assumed here; the snapshot-to-event resolver
+        (Tranche 4) assigns those. The union comes from the cached PIT listing
+        and the cached ``sd-cons`` artifacts for exactly this sid+language.
+        Deterministic and offline: nothing is fetched when the archive lacks it.
+        """
+        sid, lang = expression_ref_to_finlex_locator_key(ref)
+        year, num = sid.split("/", 1)
+        tags: set[str] = set()
+        listing_locator = self._pit_listing_locator(year, num)
+        if self._archive.has(listing_locator):
+            raw = self._archive.get(listing_locator)
+            if raw is not None:
+                tags.update(_parse_cached_pit_listing(raw))
+        for locator in self._archive.locators(
+            build_versioned_consolidated_main_glob(sid=sid, lang=lang)
+        ):
+            parts = parse_versioned_consolidated_main_locator(locator, lang=lang)
+            if parts is not None and parts.version:
+                tags.add(parts.version)
+        return tuple(sorted(tags))
+
+    def read_expression_attachment(
+        self,
+        ref: LegalExpressionRef,
+        filename: str,
+    ) -> bytes | None:
+        """Read an attachment (PDF/media) for one expression.
+
+        Tries the versioned ``sd-cons`` media family first, then the unversioned
+        ``sd/`` media locator, both restricted to the expression's language.
+        """
+        sid, lang = expression_ref_to_finlex_locator_key(ref)
+        pattern = f"finlex://sd-cons/{sid}/{lang}@%/media/{filename}"
+        best_data: bytes | None = None
+        best_pit = -2
+        for url in self._archive.locators(pattern):
+            m = re.search(rf"/{lang}@(\d+)/", url)
+            pit_key = int(m.group(1)) if m else -1
+            if pit_key > best_pit:
+                data = self._archive.get(url)
+                if data is not None:
+                    best_pit = pit_key
+                    best_data = data
+        if best_data is not None:
+            return best_data
+        return self._archive.get(f"finlex://sd/{sid}/{lang}/media/{filename}")
 
     def read_source_witness(self, sid: str) -> tuple[bytes, SourceWitness] | None:
         """Return source XML bytes paired with a content-addressed witness.

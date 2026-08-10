@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -75,7 +76,7 @@ def test_op_emitted_without_warrant_is_silent_widen() -> None:
             effect_id="e1",
             disposition=EffectDisposition.OP_EMITTED,
             op_count=1,
-            warrant="",
+            warrant="   ",
         )
 
 
@@ -85,7 +86,7 @@ def test_typed_rejection_requires_a_kind() -> None:
         EffectReceipt(
             effect_id="e1",
             disposition=EffectDisposition.TYPED_REJECTION,
-            finding_kind="",
+            finding_kind="   ",
         )
 
 
@@ -111,6 +112,32 @@ def test_typed_observation_cannot_also_emit_ops() -> None:
 def test_empty_effect_id_is_rejected() -> None:
     with pytest.raises(ReplayConservationError, match="effect_id must be non-empty"):
         EffectReceipt(effect_id="", disposition=EffectDisposition.OP_EMITTED, op_count=1, warrant="w")
+    with pytest.raises(ReplayConservationError, match="effect_id must be non-empty"):
+        EffectReceipt(effect_id="   ", disposition=EffectDisposition.OP_EMITTED, op_count=1, warrant="w")
+
+
+def test_effect_receipt_rejects_untyped_field_shapes() -> None:
+    with pytest.raises(ReplayConservationError, match="effect_id must be a string"):
+        EffectReceipt(
+            effect_id=cast(Any, 1),
+            disposition=EffectDisposition.OP_EMITTED,
+            op_count=1,
+            warrant="w",
+        )
+    with pytest.raises(ReplayConservationError, match="disposition must be an EffectDisposition"):
+        EffectReceipt(
+            effect_id="e1",
+            disposition=cast(Any, "op_emitted"),
+            op_count=1,
+            warrant="w",
+        )
+    with pytest.raises(ReplayConservationError, match="op_count must be an integer"):
+        EffectReceipt(
+            effect_id="e1",
+            disposition=EffectDisposition.OP_EMITTED,
+            op_count=cast(Any, True),
+            warrant="w",
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -125,6 +152,41 @@ def _ok_receipt(eid: str) -> EffectReceipt:
         op_count=1,
         warrant=f"warrant:{eid}",
     )
+
+
+def test_effect_ledger_normalizes_iterables_without_aliasing_them() -> None:
+    source_effect_ids = ["e1"]
+    receipts = [_ok_receipt("e1")]
+    ledger = EffectLedger(
+        unit_id="2024/1",
+        source_effect_ids=cast(Any, source_effect_ids),
+        receipts=cast(Any, receipts),
+    )
+
+    source_effect_ids.append("e2")
+    receipts.clear()
+
+    assert ledger.source_effect_ids == ("e1",)
+    assert ledger.receipts == (_ok_receipt("e1"),)
+
+
+def test_effect_ledger_rejects_untyped_members() -> None:
+    with pytest.raises(ReplayConservationError, match="source_effect_ids must contain strings"):
+        EffectLedger(
+            unit_id="2024/1",
+            source_effect_ids=cast(Any, ("e1", 2)),
+        )
+    with pytest.raises(ReplayConservationError, match="receipts must contain EffectReceipt"):
+        EffectLedger(
+            unit_id="2024/1",
+            source_effect_ids=("e1",),
+            receipts=cast(Any, ("not-a-receipt",)),
+        )
+    with pytest.raises(ReplayConservationError, match="source_effect_ids must contain non-empty"):
+        EffectLedger(
+            unit_id="2024/1",
+            source_effect_ids=("e1", "   "),
+        )
 
 
 def test_clean_ledger_has_no_violations() -> None:
@@ -267,6 +329,43 @@ def test_census_from_assignments_surfaces_out_of_set_assignment() -> None:
     # id and flagged as undeclared — never silently dropped or coerced.
     assert census.counts["mystery_bucket"] == 1
     assert any("undeclared bucket" in m for m in partition_violations(census))
+
+
+def test_partition_census_rejects_malformed_denominator_and_counts() -> None:
+    """Negative and bool-as-int values cannot balance a legal partition."""
+    with pytest.raises(ValueError, match="total must be non-negative"):
+        PartitionCensus(total=-1, bucket_ids=("owned",), counts={"owned": 0})
+    with pytest.raises(ValueError, match="non-negative integers"):
+        PartitionCensus(total=1, bucket_ids=("owned",), counts={"owned": -1})
+    with pytest.raises(ValueError, match="non-negative integers"):
+        PartitionCensus(total=1, bucket_ids=("owned",), counts={"owned": True})
+
+
+def test_partition_census_rejects_ambiguous_bucket_declarations() -> None:
+    """Closed-set and breach-bucket declarations must be explicit and unique."""
+    with pytest.raises(ValueError, match="bucket_ids must be unique"):
+        PartitionCensus(
+            total=1,
+            bucket_ids=("owned", "owned"),
+            counts={"owned": 1},
+        )
+    with pytest.raises(ValueError, match="must be declared bucket ids"):
+        PartitionCensus(
+            total=1,
+            bucket_ids=("owned",),
+            counts={"owned": 1},
+            unaccounted_bucket_ids=("missing",),
+        )
+
+
+def test_partition_census_freezes_count_evidence() -> None:
+    """Mutating the source mapping cannot rewrite an already-built census."""
+    counts = {"owned": 1}
+    census = PartitionCensus(total=1, bucket_ids=("owned",), counts=counts)
+    counts["owned"] = 99
+    assert census.counts["owned"] == 1
+    with pytest.raises(TypeError, match="immutable"):
+        cast(Any, census.counts)["owned"] = 2
 
 
 # ---------------------------------------------------------------------------

@@ -38,6 +38,7 @@ from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.ir import LegalOperation
 from lawvm.core.replay_contracts import ReplayCheckpointCallback
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+from lawvm.finland.expression_lane import FinlandExpressionLane
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +76,7 @@ class ReplayXmlRequest:
     strict_johto_temporal: bool = False
     oracle_selector: ConsolidatedArtifactSelector | None = None
     pilot_evidence_inputs: FiPilotReplayEvidenceInputs | None = None
+    expression_lane: FinlandExpressionLane | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +134,7 @@ class ResolvedReplayXmlCall:
     strict_johto_temporal: bool
     oracle_selector: ConsolidatedArtifactSelector | None
     pilot_evidence_inputs: FiPilotReplayEvidenceInputs | None
+    expression_lane: FinlandExpressionLane | None
     compiled_ops_out: Optional[list[dict[str, object]]]
     replay_meta_out: Optional[Dict[str, object]]
     lo_ops_out: Optional[list[LegalOperation]]
@@ -214,6 +217,7 @@ def _call_replay_xml_unsuppressed(
     sinks = sinks or ReplayXmlSinks()
     if (
         request.pilot_evidence_inputs is not None
+        or request.expression_lane is not None
         or sinks.pilot_timeline_pit_inclusions_out is not None
         or sinks.canonical_op_stages_out is not None
         or sinks.source_group_binding_results_out is not None
@@ -297,6 +301,7 @@ def resolve_replay_xml_request(
         strict_johto_temporal=request.strict_johto_temporal,
         oracle_selector=request.oracle_selector,
         pilot_evidence_inputs=request.pilot_evidence_inputs,
+        expression_lane=request.expression_lane,
         compiled_ops_out=sinks.compiled_ops_out,
         replay_meta_out=sinks.replay_meta_out,
         lo_ops_out=sinks.lo_ops_out,

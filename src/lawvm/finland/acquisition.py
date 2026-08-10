@@ -11,6 +11,7 @@ from lawvm.core.compile_result import StrictProfile
 from lawvm.core.provenance import SourceAnchor, compute_source_anchor
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.finland.citation_routing import (
+    ExpressionCitationWitness,
     OP_KEYWORDS,
     extract_pending_amendment_target_id,
     route_amendment,
@@ -426,6 +427,7 @@ def build_amendment_acquisition_result(
     strict_profile: Optional[StrictProfile] = None,
     lacks_operative_structure: Optional[bool] = None,
     operative_structure_tags: Optional[Sequence[str]] = None,
+    expression_citation_witness: ExpressionCitationWitness | None = None,
 ) -> AmendmentAcquisitionResult:
     if muutos_tree is None:
         muutos_tree = etree.fromstring(xml_bytes)
@@ -513,6 +515,7 @@ def build_amendment_acquisition_result(
         source_title=source_title,
         parent_title=parent_title,
         parent_issue_date=parent_issue_date,
+        expression_citation_witness=expression_citation_witness,
     )
     route_target_amendment_id = ""
     if str(route_reason or "") == "pending_amendment_of_parent_skip":

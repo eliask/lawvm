@@ -167,6 +167,30 @@ SOURCE_PATHOLOGY_PROOF_RULES: dict[str, FinlandSourcePathologyProofRule] = {
         frontier_status="source_pathology_frontier",
         required_claim_kind="fi.v1.PAYLOAD_COMPLETENESS_RESOLUTION",
     ),
+    "SECTIONLESS_BODY_ROOT_PAYLOAD": FinlandSourcePathologyProofRule(
+        code="SECTIONLESS_BODY_ROOT_PAYLOAD",
+        lane="source_pathology",
+        owner_phase="payload_normalization",
+        strict_disposition="block",
+        quirks_disposition=QuirksDisposition.RECORD,
+        frontier_family="fi_sectionless_body_root_payload",
+        frontier_status="source_pathology_frontier",
+        required_claim_kind="fi.v1.PAYLOAD_COMPLETENESS_RESOLUTION",
+        required_proofs=(
+            "source_identity_proof",
+            "explicit_target_identity_proof",
+            "canonical_named_row_clause_proof",
+            "mutation_boundary_proof_before_replay_promotion",
+        ),
+        safe_default=(
+            "admit_only_canonical_named_row_actions_and_block_broad_section_replace"
+        ),
+        forbidden_shortcuts=(
+            "treat_sectionless_wrapper_as_whole_section_snapshot",
+            "invent_missing_section_coordinate_from_wrapper_position",
+            "silently_drop_the_source_topology_finding",
+        ),
+    ),
     "BODY_SECTION_LABEL_MISMATCH_PAYLOAD": FinlandSourcePathologyProofRule(
         code="BODY_SECTION_LABEL_MISMATCH_PAYLOAD",
         lane="source_pathology",

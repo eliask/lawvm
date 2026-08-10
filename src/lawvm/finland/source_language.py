@@ -11,6 +11,7 @@ from lxml import etree
 from lawvm.core.ir import LegalAddress
 from lawvm.core.phase_result import Finding
 from lawvm.core.source_witness import SourceWitness
+from lawvm.finland.language import finlex_language_to_tag
 
 
 FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID = (
@@ -29,11 +30,35 @@ FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID = (
 
 
 class TargetVersionLanguage(Enum):
-    """Language identity used by source expressions and cited wordings."""
+    """Canonical LawVM language identity used by source/cited expressions.
 
-    FINNISH = "fin"
-    SWEDISH = "swe"
+    Finlex's ``fin``/``swe`` values are source-locator spellings only.  They
+    are converted at this ingest boundary and remain available in the witness
+    ``attribute_value`` when the exact source attribute must be shown.
+    """
+
+    FINNISH = "fi"
+    SWEDISH = "sv"
     UNSPECIFIED = "unspecified"
+
+
+def _canonical_target_language(value: object) -> TargetVersionLanguage | None:
+    """Convert a canonical or Finlex source language value to one enum value."""
+
+    if not isinstance(value, str):
+        return None
+    if value in {
+        TargetVersionLanguage.FINNISH.value,
+        TargetVersionLanguage.SWEDISH.value,
+    }:
+        return TargetVersionLanguage(value)
+    try:
+        mapped = finlex_language_to_tag(value).value
+    except ValueError:
+        # This is the source/evidence admission boundary: unknown language
+        # metadata remains unresolved rather than being guessed.
+        return None
+    return TargetVersionLanguage(mapped)
 
 
 class TargetVersionConstruction(Enum):
@@ -80,9 +105,10 @@ class SourceExpressionLanguageWitness:
             raise ValueError("source expression language witness must be resolved")
         if self.attribute_name != "language":
             raise ValueError("source expression language attribute must be 'language'")
-        if self.attribute_value != self.language.value:
+        source_language = _canonical_target_language(self.attribute_value)
+        if source_language is not self.language:
             raise ValueError(
-                "source expression language witness value must match language"
+                "source expression language witness value must map to language"
             )
         if self.rule_id != FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID:
             raise ValueError("source expression language witness rule is invalid")
@@ -223,12 +249,11 @@ def source_expression_language_witness(
     if len(language_elements) != 1:
         return None
     language = language_elements[0].get("language")
-    if language not in {
-        TargetVersionLanguage.FINNISH.value,
-        TargetVersionLanguage.SWEDISH.value,
-    }:
+    if not isinstance(language, str):
         return None
-    resolved = TargetVersionLanguage(language)
+    resolved = _canonical_target_language(language)
+    if resolved is None:
+        return None
     return SourceExpressionLanguageWitness(
         language=resolved,
         rule_id=FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID,
@@ -266,15 +291,13 @@ def language_admission_source_witness(
             "language-admission finding must carry its source language witness"
         )
     language_value = language_row.get("language")
-    if language_value not in {
-        TargetVersionLanguage.FINNISH.value,
-        TargetVersionLanguage.SWEDISH.value,
-    }:
+    resolved_language = _canonical_target_language(language_value)
+    if resolved_language is None:
         raise TypeError(
             "language-admission finding carries an invalid source language"
         )
     language_witness = SourceExpressionLanguageWitness(
-        language=TargetVersionLanguage(language_value),
+        language=resolved_language,
         rule_id=str(language_row.get("rule_id") or ""),
         source_path=str(language_row.get("source_path") or ""),
         attribute_name=str(language_row.get("attribute_name") or ""),
@@ -292,10 +315,8 @@ def language_admission_source_witness(
             )
         candidate_language = candidate_row.get("language")
         candidate_span = candidate_row.get("source_span")
-        if candidate_language not in {
-            TargetVersionLanguage.FINNISH.value,
-            TargetVersionLanguage.SWEDISH.value,
-        } or (
+        resolved_candidate_language = _canonical_target_language(candidate_language)
+        if resolved_candidate_language is None or (
             not isinstance(candidate_span, tuple)
             or len(candidate_span) != 2
             or any(type(index) is not int for index in candidate_span)
@@ -308,7 +329,7 @@ def language_admission_source_witness(
                 cited_statute_id=str(
                     candidate_row.get("cited_statute_id") or ""
                 ),
-                language=TargetVersionLanguage(candidate_language),
+                language=resolved_candidate_language,
                 rule_id=str(candidate_row.get("rule_id") or ""),
                 source_span=(candidate_span[0], candidate_span[1]),
             )

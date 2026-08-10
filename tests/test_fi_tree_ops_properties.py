@@ -373,6 +373,32 @@ def test_find_label_sequence_gap_warnings_detects_internal_section_gap() -> None
     assert warnings[0]["missing_labels"] == ["108", "109"]
 
 
+def test_find_label_sequence_gap_warnings_bounds_enormous_ordinal_gap() -> None:
+    """A pathological label must not materialize an enormous ordinal range."""
+
+    huge_label = str(10**18)
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="10",
+                children=(
+                    IRNode(kind=IRNodeKind.SECTION, label="1"),
+                    IRNode(kind=IRNodeKind.SECTION, label=huge_label),
+                ),
+            ),
+        ),
+    )
+
+    warnings = find_label_sequence_gap_warnings(body)
+
+    assert len(warnings) == 1
+    assert warnings[0]["kind"] == "label_sequence_internal_gap"
+    assert warnings[0]["missing_labels"] == [str(i) for i in range(2, 14)]
+    assert warnings[0]["missing_label_count"] == 10**18 - 2
+
+
 def test_find_label_sequence_gap_warnings_does_not_require_chapter_section_start_at_one() -> None:
     body = IRNode(
         kind=IRNodeKind.BODY,

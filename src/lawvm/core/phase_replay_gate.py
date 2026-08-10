@@ -236,7 +236,9 @@ class PhaseLocalReplayGate:
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "").strip()
+    if not isinstance(value, str):
+        raise TypeError(f"PhaseLocalReplayGate.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"PhaseLocalReplayGate.{field_name} is required")
     return text
@@ -244,11 +246,12 @@ def _required_string(field_name: str, value: Any) -> str:
 
 def _string_tuple(field_name: str, values: Any, *, allow_empty: bool = False) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
-        raise ValueError(f"PhaseLocalReplayGate.{field_name} must be a tuple")
-    normalized = tuple(str(value) for value in values if str(value))
-    if not allow_empty and not normalized:
+        raise TypeError(f"PhaseLocalReplayGate.{field_name} must be a tuple of strings")
+    if not all(isinstance(value, str) for value in values):
+        raise TypeError(f"PhaseLocalReplayGate.{field_name} must contain strings")
+    if not allow_empty and not values:
         raise ValueError(f"PhaseLocalReplayGate.{field_name} is required")
-    return normalized
+    return values
 
 
 def _plain_jsonable(value: Any) -> Any:

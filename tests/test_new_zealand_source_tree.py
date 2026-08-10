@@ -278,6 +278,20 @@ def test_parse_nz_source_document_preserves_non_structural_history_notes() -> No
     assert document.document_history[0].amending_work_id == "act_public_2025_4"
 
 
+def test_parse_nz_source_document_history_iterator_keeps_namespaced_notes() -> None:
+    xml = b"""\
+<n:act xmlns:n="urn:nz">
+  <n:end><n:notes><n:history-note id="HN-ns">
+    Long Title: repealed, on 1 January 2025, by section 4 of the Example Amendment Act 2025 (2025 No 4).
+  </n:history-note></n:notes></n:end>
+</n:act>
+"""
+
+    document = parse_nz_source_document(xml)
+
+    assert [note.xml_id for note in document.document_history] == ["HN-ns"]
+
+
 def test_parse_nz_source_document_marks_end_skeleton_nodes_without_dropping_them() -> None:
     xml = b"""\
 <act>

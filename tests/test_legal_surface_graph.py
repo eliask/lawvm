@@ -10,8 +10,11 @@ Phase 0:
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.legal_surface_assembler import (
     AuthorityFirewallError,
     SurfaceAssemblyError,
@@ -26,6 +29,9 @@ from lawvm.core.legal_surface_graph import (
     SourceUnitRef,
     SurfaceEdge,
     SurfaceGraphSubject,
+    SurfaceLensRun,
+    SurfaceDiagnostic,
+    LegalSurfaceGraph,
     SurfaceNode,
 )
 from lawvm.core.legal_surface_lens import (
@@ -115,6 +121,112 @@ def _assemble(lens_results: tuple[SurfaceLensResult, ...]):
         source_units=_source_units(),
         lens_results=lens_results,
     )
+
+
+def test_subject_and_lens_run_snapshot_mapping_evidence() -> None:
+    scope = {"nested": {"values": [1]}}
+    subject = SurfaceGraphSubject(
+        jurisdiction="fi",
+        work_id="fi:act:301/2004",
+        scope=scope,
+        surface_time="2026-01-01",
+        source_bundle_hash="bundlehash0",
+        language="fi",
+    )
+    scope["nested"]["values"].append(2)
+
+    assert isinstance(subject.scope, FrozenDict)
+    assert subject.scope["nested"]["values"] == (1,)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        subject.scope["new"] = "blocked"
+
+    coverage = {"nested": {"seen": 1}}
+    run = SurfaceLensRun(
+        lens_id="fi.test.v0",
+        schema_version="v0",
+        jurisdiction="fi",
+        produced_node_kinds=(),
+        produced_edge_kinds=(),
+        coverage=coverage,
+    )
+    coverage["nested"]["seen"] = 2
+
+    assert isinstance(run.coverage, FrozenDict)
+    assert run.coverage["nested"]["seen"] == 1
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        run.coverage["new"] = "blocked"
+
+
+def test_graph_node_index_is_a_snapshot() -> None:
+    node = SurfaceNode(
+        node_id="n1",
+        node_kind="reference_expr",
+        authority_role="surface_fact",
+        jurisdiction="fi",
+        source_ref=_span(),
+        lens_id="fi.test.v0",
+        rule_id="fi.test.v0",
+        node_status="resolved",
+        payload_hash="payload-hash",
+        payload={},
+    )
+    nodes = {node.node_id: node}
+    graph = LegalSurfaceGraph(
+        schema="lawvm.legal_surface_graph.v0",
+        graph_id="graph-id",
+        subject=_subject(),
+        source_units=_source_units(),
+        lens_runs=(),
+        nodes=nodes,
+        edges=(),
+        build_diagnostics=(),
+    )
+    nodes["n2"] = node
+
+    assert isinstance(graph.nodes, FrozenDict)
+    assert tuple(graph.nodes) == ("n1",)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        graph.nodes["n2"] = node
+
+
+def test_source_refs_reject_invalid_identity_and_spans() -> None:
+    with pytest.raises(ValueError, match="source_unit_id"):
+        replace(_span(), source_unit_id="")
+    with pytest.raises(ValueError, match="source_hash"):
+        replace(_span(), source_hash="")
+    with pytest.raises(ValueError, match="text_hash"):
+        replace(_span(), text_hash="")
+    with pytest.raises(ValueError, match="char_start"):
+        replace(_span(), char_start=-1)
+    with pytest.raises(ValueError, match="char_end"):
+        replace(_span(), char_start=20, char_end=19)
+
+    valid_unit = _source_units()[0]
+    with pytest.raises(ValueError, match="source_unit_id"):
+        replace(valid_unit, source_unit_id="")
+    with pytest.raises(ValueError, match="work_id"):
+        replace(valid_unit, work_id="")
+    with pytest.raises(ValueError, match="source_hash"):
+        replace(valid_unit, source_hash="")
+
+    # A zero-width span remains valid for a typed, unlocatable witness.
+    assert replace(_span(), char_start=4, char_end=4).char_end == 4
+
+
+def test_surface_diagnostic_rejects_unowned_fields() -> None:
+    with pytest.raises(ValueError, match="code"):
+        SurfaceDiagnostic(code=" ", severity="info", message="details")
+    with pytest.raises(ValueError, match="severity"):
+        SurfaceDiagnostic(code="surface.test", severity="fatal", message="details")
+    with pytest.raises(ValueError, match="message"):
+        SurfaceDiagnostic(code="surface.test", severity="info", message="\t")
+
+    diagnostic = SurfaceDiagnostic(
+        code="surface.test",
+        severity="warning",
+        message="details",
+    )
+    assert diagnostic.code == "surface.test"
 
 
 # ── (1) node_id stable under rerun ───────────────────────────────────────────

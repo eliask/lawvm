@@ -29,7 +29,12 @@ from enum import Enum
 from typing import TYPE_CHECKING, Mapping, Optional
 
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.mutation_boundary import RenumberedTreePaths, TreePath, TreePaths
+from lawvm.core.mutation_boundary import (
+    RenumberedTreePaths,
+    TreePath,
+    TreePaths,
+    validate_tree_path,
+)
 
 if TYPE_CHECKING:
     from lawvm.core.provenance import SourceAnchor
@@ -147,6 +152,64 @@ def _paths_consistent_under_prefix(
     return False
 
 
+def _receipt_path(value: object, *, field_name: str) -> TreePath:
+    """Validate one receipt path and return its canonical tuple shape."""
+
+    if type(value) is not tuple:
+        raise TypeError(f"WriteReceipt.{field_name} must be exactly tuple")
+    steps: list[tuple[str, str]] = []
+    for index, step in enumerate(value):
+        if (
+            type(step) is not tuple
+            or len(step) != 2
+            or type(step[0]) is not str
+            or type(step[1]) is not str
+        ):
+            raise TypeError(
+                f"WriteReceipt.{field_name}[{index}] must be an exact pair of strings"
+            )
+        steps.append((step[0], step[1]))
+    path = tuple(steps)
+    issues = validate_tree_path(path, field_name=f"WriteReceipt.{field_name}")
+    if issues:
+        raise ValueError("; ".join(issues))
+    return path
+
+
+def _receipt_optional_path(value: object, *, field_name: str) -> TreePath | None:
+    if value is None:
+        return None
+    return _receipt_path(value, field_name=field_name)
+
+
+def _receipt_paths(value: object, *, field_name: str) -> TreePaths:
+    if type(value) is not tuple:
+        raise TypeError(f"WriteReceipt.{field_name} must be exactly tuple")
+    return tuple(
+        _receipt_path(path, field_name=f"{field_name}[{index}]")
+        for index, path in enumerate(value)
+    )
+
+
+def _receipt_renumbered_paths(value: object) -> RenumberedTreePaths:
+    if type(value) is not tuple:
+        raise TypeError("WriteReceipt.renumbered_paths must be exactly tuple")
+    normalized: list[tuple[TreePath, TreePath]] = []
+    for index, pair in enumerate(value):
+        if type(pair) is not tuple or len(pair) != 2:
+            raise TypeError(
+                "WriteReceipt.renumbered_paths "
+                f"[{index}] must be an exact (old_path, new_path) pair"
+            )
+        normalized.append(
+            (
+                _receipt_path(pair[0], field_name=f"renumbered_paths[{index}].old"),
+                _receipt_path(pair[1], field_name=f"renumbered_paths[{index}].new"),
+            )
+        )
+    return tuple(normalized)
+
+
 @dataclass(frozen=True, slots=True)
 class WriteReceipt:
     """Record of one landed semantic write (contract §4).
@@ -196,6 +259,37 @@ class WriteReceipt:
     source_anchor: "SourceAnchor | None" = None
 
     def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "bound_target_path",
+            _receipt_optional_path(self.bound_target_path, field_name="bound_target_path"),
+        )
+        object.__setattr__(
+            self,
+            "landed_primary_path",
+            _receipt_optional_path(
+                self.landed_primary_path,
+                field_name="landed_primary_path",
+            ),
+        )
+        for field_name in (
+            "created_paths",
+            "replaced_paths",
+            "removed_paths",
+            "consumed_paths",
+            "placeholder_created_paths",
+            "placeholder_consumed_paths",
+        ):
+            object.__setattr__(
+                self,
+                field_name,
+                _receipt_paths(getattr(self, field_name), field_name=field_name),
+            )
+        object.__setattr__(
+            self,
+            "renumbered_paths",
+            _receipt_renumbered_paths(self.renumbered_paths),
+        )
         # Mirror ExecutionAuthorization.detail: freeze the mappings so callers
         # cannot mutate ``pre_hashes`` / ``post_hashes`` post-construction. The
         # receipt is the producer-side record of a landed write; downstream

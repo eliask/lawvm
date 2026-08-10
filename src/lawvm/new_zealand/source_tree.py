@@ -289,7 +289,11 @@ def _parse_nz_source_document_uncached(
             amend_instruction_text_nodes_by_candidate=amend_instruction_text_nodes_by_candidate,
         )
 
-    for note in _iter_localname(root, "history-note"):
+    # lxml's wildcard QName iterator performs the local-name match in C while
+    # retaining both namespaced and unnamespaced NZ source tags. This is the
+    # document-level counterpart to the typed attachment walk above; no history
+    # witness or ownership decision is changed.
+    for note in root.iter("{*}history-note"):
         if _element_source_key(note) not in attached_history_note_keys:
             document_history.append(_history_witness(note))
 

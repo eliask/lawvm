@@ -211,6 +211,100 @@ def test_materialize_pit_keeps_body_level_tombstone_when_same_label_chapter_sect
     assert section_paths[(("chapter", "8"), ("section", "70"))] == "70 § renumbered commencement"
 
 
+def test_repeal_tombstone_does_not_resurrect_after_temporary_source_expiry() -> None:
+    """A temporary act's expiry must not make its REPEAL tombstone temporary.
+
+    The source act may carry a sunset and therefore produce a matched temporal
+    expiry override. That expiry is provenance for the act, not a lifetime for
+    the repeal: at the boundary the old permanent paragraph must stay absent.
+    """
+
+    target = LegalAddress(
+        path=(
+            ("section", "1"),
+            ("subsection", "1"),
+            ("paragraph", "1"),
+        )
+    )
+    base = IRStatute(
+        statute_id="test/repeal-expiry",
+        title="Repeal expiry test",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.PARAGRAPH,
+                                    label="1",
+                                    text="old text must stay repealed",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    source = OperationSource(
+        statute_id="2003/1112",
+        enacted="2003-12-17",
+        effective="2004-01-01",
+        expires="2006-01-01",
+    )
+    op = LegalOperation(
+        op_id="repeal-temporary-source",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=target,
+        source=source,
+        group_id="g:repeal-temporary-source",
+    )
+    scope = TemporalScope(target_statute=base.statute_id)
+    events = (
+        TemporalEvent(
+            event_id="g:repeal-temporary-source:commence",
+            group_id=op.group_id,
+            kind="commence",
+            effective="2004-01-01",
+            activation_rule=ActivationRule(
+                kind="fixed_date", effective_date="2004-01-01"
+            ),
+            scope=scope,
+        ),
+        TemporalEvent(
+            event_id="g:repeal-temporary-source:expire",
+            group_id=op.group_id,
+            kind="expire",
+            expires="2006-01-01",
+            scope=scope,
+        ),
+    )
+
+    timelines = compile_timelines(base, [op], temporal_events=events)
+    repeal_version = timelines[target].versions[-1]
+    assert repeal_version.content is None
+    assert repeal_version.expires == ""
+    assert repeal_version.variant_kind == "permanent"
+
+    result = materialize_pit_ex(timelines, "2006-01-01", base=base)
+    assert target not in {
+        address
+        for address, _node in _iter_nodes_with_address(result.statute.body)
+    }
+    repeal_tombstone = next(
+        tomb for tomb in result.tombstones if tomb.address == target
+    )
+    assert repeal_tombstone.disposition == "repeal"
+    assert repeal_tombstone.variant_kind == "permanent"
+
+
 # ---------------------------------------------------------------------------
 # Strategies (generators for hypothesis)
 # ---------------------------------------------------------------------------

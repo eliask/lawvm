@@ -44,6 +44,10 @@ from typing import Any, cast
 import pytest
 
 from lawvm.core.legal_surface_assembler import SurfaceAssemblyError
+from lawvm.core.statute_family import (
+    FamilyTransitionEffect,
+    FamilyTransitionEffectEvidence,
+)
 from lawvm.core.reference_mention import (
     ReferenceMention,
     reference_mention_to_row,
@@ -151,6 +155,26 @@ _XML_RADIATION_SUCCESSOR = f"""<?xml version="1.0" encoding="UTF-8"?>
   </content></section></body></act>
 </akomaNtoso>
 """.encode("utf-8")
+
+
+def _reference_edge() -> StatuteSuccessorEdge:
+    return StatuteSuccessorEdge(
+        predecessor_work_id="1991/592",
+        successor_work_id="859/2018",
+        effective_from=dt.date(2018, 12, 15),
+        witness_id="finlex:1991/592:repealed-by:859/2018",
+        witness_text="Tämä laki on kumottu lailla 859/2018.",
+        effects=(FamilyTransitionEffect.REFERENCE_SUBSTITUTION,),
+        effect_evidence=(
+            FamilyTransitionEffectEvidence(
+                effect=FamilyTransitionEffect.REFERENCE_SUBSTITUTION,
+                witness_id="finlex:1991/592:reference-substitution",
+                witness_text="references are redirected",
+                rule_id="test.reference_substitution",
+                scope="references_to_predecessor",
+            ),
+        ),
+    )
 
 _SYNTHETIC_CASES = [
     ("123/2020", _XML_PLAIN_AND_INTERNAL),
@@ -288,13 +312,7 @@ def test_graph_to_reference_mentions_returns_valid_records() -> None:
 
 def test_graph_projects_reference_successor_rows_without_rewriting_fi_refs() -> None:
     """B5 successor rows are public projection rows, not fi_refs rewrites."""
-    edge = StatuteSuccessorEdge(
-        predecessor_work_id="1991/592",
-        successor_work_id="859/2018",
-        effective_from=dt.date(2018, 12, 15),
-        witness_id="finlex:1991/592:repealed-by:859/2018",
-        witness_text="Tämä laki on kumottu lailla 859/2018.",
-    )
+    edge = _reference_edge()
     graph = build_legal_surface_graph(
         _XML_RADIATION_SUCCESSOR,
         "527/2014",
@@ -348,13 +366,7 @@ def test_graph_projects_reference_successor_rows_without_rewriting_fi_refs() -> 
 
 def test_reference_successor_projection_rejects_unknown_status_payload() -> None:
     """Successor graph payload strings are retyped before row projection."""
-    edge = StatuteSuccessorEdge(
-        predecessor_work_id="1991/592",
-        successor_work_id="859/2018",
-        effective_from=dt.date(2018, 12, 15),
-        witness_id="finlex:1991/592:repealed-by:859/2018",
-        witness_text="Tämä laki on kumottu lailla 859/2018.",
-    )
+    edge = _reference_edge()
     graph = build_legal_surface_graph(
         _XML_RADIATION_SUCCESSOR,
         "527/2014",
@@ -383,13 +395,7 @@ def test_reference_successor_projection_rejects_unknown_status_payload() -> None
 
 def test_reference_successor_projection_rejects_invalid_chain_date() -> None:
     """Successor chain witnesses retype effective_from before row projection."""
-    edge = StatuteSuccessorEdge(
-        predecessor_work_id="1991/592",
-        successor_work_id="859/2018",
-        effective_from=dt.date(2018, 12, 15),
-        witness_id="finlex:1991/592:repealed-by:859/2018",
-        witness_text="Tämä laki on kumottu lailla 859/2018.",
-    )
+    edge = _reference_edge()
     graph = build_legal_surface_graph(
         _XML_RADIATION_SUCCESSOR,
         "527/2014",

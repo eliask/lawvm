@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import MutableMapping, cast
+
 import pytest
 
 from lawvm.core.bench_aggregate import (
@@ -54,6 +56,26 @@ def test_axis_must_be_in_unit_interval() -> None:
         _scored("x", structural_err=1.5, residue={"k": 1})
     with pytest.raises(BenchContractError):
         _scored("x", structural_err=-0.1)
+
+
+def test_bench_result_freezes_residue_evidence_and_validates_status() -> None:
+    residue = {"unit_missing_left": 2}
+    result = _scored("x", structural_err=0.5, residue=residue)
+
+    residue["changed_after_construction"] = 1
+    assert dict(result.residue_buckets) == {"unit_missing_left": 2}
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        cast(MutableMapping[str, int], result.residue_buckets)["direct_mutation"] = 1
+
+    with pytest.raises(BenchContractError, match="BenchStatus"):
+        BenchUnitResult(unit_id="x", bench_unit_status=cast(BenchStatus, "scored"))
+
+
+def test_bench_result_rejects_malformed_residue_counts() -> None:
+    with pytest.raises(BenchContractError, match="non-negative integer"):
+        _scored("x", structural_err=0.5, residue={"bad": True})
+    with pytest.raises(BenchContractError, match="non-negative integer"):
+        _scored("x", structural_err=0.5, residue={"bad": -1})
 
 
 def test_none_axis_is_allowed_not_attempted() -> None:

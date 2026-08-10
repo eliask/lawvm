@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -182,3 +183,63 @@ def test_source_lane_selection_requires_selected_lane_to_be_attempted_or_explici
     routed_detail = routed.to_diagnostic_detail()
     assert routed_detail["source_lane_attempts"][0]["lane_attempt_status"] == "selected"
     assert routed_detail["selected_lane_route_from"] == "sec1_fallback"
+
+
+def test_source_lane_rejects_untyped_direct_metadata() -> None:
+    attempt = SourceLaneAttempt(
+        lane="legacy",
+        locator="source://legacy",
+        lane_attempt_status="selected",
+    )
+    evidence = SourceLaneSelectionEvidence(
+        rule_id="test_source_lane_selected",
+        phase="acquisition",
+        reason="typed lane selected",
+        selected_lane="legacy",
+        selected_locator="source://legacy",
+        attempts=(attempt,),
+    )
+
+    with pytest.raises(TypeError, match="lane.*string"):
+        replace(attempt, lane=cast(Any, 1))
+    with pytest.raises(TypeError, match="locator.*string"):
+        replace(attempt, locator=cast(Any, 1))
+    with pytest.raises(TypeError, match="lane_attempt_status.*string"):
+        replace(attempt, lane_attempt_status=cast(Any, 1))
+    with pytest.raises(TypeError, match="rule_id.*string"):
+        replace(evidence, rule_id=cast(Any, 1))
+    with pytest.raises(TypeError, match="selected_locator.*string"):
+        replace(evidence, selected_locator=cast(Any, 1))
+    with pytest.raises(TypeError, match="blocking.*boolean"):
+        replace(evidence, blocking=cast(Any, 1))
+    with pytest.raises(TypeError, match="strict_disposition.*string"):
+        replace(evidence, strict_disposition=cast(Any, 1))
+    with pytest.raises(TypeError, match="quirks_disposition.*QuirksDisposition"):
+        replace(evidence, quirks_disposition=cast(Any, "record"))
+    with pytest.raises(TypeError, match="selected_lane_route_from.*string"):
+        SourceLaneSelectionEvidence(
+            rule_id="test_source_lane_route",
+            phase="acquisition",
+            reason="route proof must stay typed",
+            selected_lane="legacy_pre_routing",
+            attempts=(attempt,),
+            detail={
+                "selected_lane_route_from": 1,
+                "selected_lane_routing_rule": "named route",
+            },
+        )
+
+
+def test_source_lane_mapping_rejects_untyped_wire_metadata() -> None:
+    with pytest.raises(TypeError, match="lane.*string"):
+        source_lane_attempt_from_mapping(
+            {"lane": 1, "lane_attempt_status": "selected"}
+        )
+    with pytest.raises(TypeError, match="locator.*string"):
+        source_lane_attempt_from_mapping(
+            {"lane": "legacy", "locator": 1, "lane_attempt_status": "selected"}
+        )
+    with pytest.raises(TypeError, match="lane_attempt_status.*string"):
+        source_lane_attempt_from_mapping(
+            {"lane": "legacy", "lane_attempt_status": 1}
+        )

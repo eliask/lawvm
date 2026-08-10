@@ -83,14 +83,45 @@ class TemporalResolutionEvidence:
     detail: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if not str(self.rule_id or "").strip():
-            raise ValueError("TemporalResolutionEvidence.rule_id must be non-empty")
-        if not str(self.phase or "").strip():
-            raise ValueError("TemporalResolutionEvidence.phase must be non-empty")
-        if not str(self.reason or "").strip():
-            raise ValueError("TemporalResolutionEvidence.reason must be non-empty")
-        if not str(self.temporal_evidence_status or "").strip():
-            raise ValueError("TemporalResolutionEvidence.status must be non-empty")
+        for field_name, value in (
+            ("rule_id", self.rule_id),
+            ("phase", self.phase),
+            ("reason", self.reason),
+            ("temporal_evidence_status", self.temporal_evidence_status),
+        ):
+            _require_non_empty_string(
+                f"TemporalResolutionEvidence.{field_name}",
+                value,
+            )
+        object.__setattr__(
+            self,
+            "family",
+            _required_string(
+                "TemporalResolutionEvidence.family",
+                self.family,
+            ),
+        )
+        for field_name in (
+            "effective_date",
+            "as_of",
+            "source_locator",
+            "authority_layer",
+            "strict_disposition",
+        ):
+            object.__setattr__(
+                self,
+                field_name,
+                _optional_string(
+                    f"TemporalResolutionEvidence.{field_name}",
+                    getattr(self, field_name),
+                ),
+            )
+        _require_bool("TemporalResolutionEvidence.blocking", self.blocking)
+        if not isinstance(self.quirks_disposition, QuirksDisposition):
+            raise TypeError(
+                "TemporalResolutionEvidence.quirks_disposition must be a "
+                "QuirksDisposition"
+            )
         if self.temporal_evidence_status not in _VALID_TEMPORAL_RESOLUTION_STATUSES:
             raise ValueError(
                 f"TemporalResolutionEvidence.status must be one of "
@@ -160,3 +191,26 @@ def _frozen_temporal_resolution_detail(source: str, values: Mapping[str, Any]) -
     if not isinstance(values, Mapping):
         raise ValueError(f"{source} must be a mapping")
     return freeze_mapping(values)
+
+
+def _require_non_empty_string(field_name: str, value: Any) -> None:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    if not value.strip():
+        raise ValueError(f"{field_name} must be non-empty")
+
+
+def _required_string(field_name: str, value: Any) -> str:
+    _require_non_empty_string(field_name, value)
+    return value
+
+
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    return value
+
+
+def _require_bool(field_name: str, value: Any) -> None:
+    if not isinstance(value, bool):
+        raise TypeError(f"{field_name} must be a boolean")

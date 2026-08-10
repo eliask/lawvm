@@ -36,9 +36,13 @@ unaccounted (untyped), and no op may be unwarranted (phantom).
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
 from typing import Mapping, Sequence
+
+from lawvm.core.frozen_values import freeze_mapping
 
 
 class EffectDisposition(str, Enum):
@@ -109,7 +113,19 @@ class EffectReceipt:
     warrant: str = ""
 
     def __post_init__(self) -> None:
-        if not self.effect_id:
+        if not isinstance(self.effect_id, str):
+            raise ReplayConservationError("EffectReceipt.effect_id must be a string")
+        if not isinstance(self.disposition, EffectDisposition):
+            raise ReplayConservationError(
+                "EffectReceipt.disposition must be an EffectDisposition"
+            )
+        if type(self.op_count) is not int or isinstance(self.op_count, bool):
+            raise ReplayConservationError("EffectReceipt.op_count must be an integer")
+        if not isinstance(self.finding_kind, str):
+            raise ReplayConservationError("EffectReceipt.finding_kind must be a string")
+        if not isinstance(self.warrant, str):
+            raise ReplayConservationError("EffectReceipt.warrant must be a string")
+        if not self.effect_id.strip():
             raise ReplayConservationError(
                 "EffectReceipt.effect_id must be non-empty — an effect with no "
                 "identity cannot be reconciled"
@@ -126,7 +142,7 @@ class EffectReceipt:
                     "no finding is a SILENT-CONSUME; emit a typed rejection/observation "
                     "instead"
                 )
-            if not self.warrant:
+            if not self.warrant.strip():
                 raise ReplayConservationError(
                     f"effect {self.effect_id!r}: OP_EMITTED with empty warrant — every "
                     "emitted op must trace to a source warrant (no phantom op / "
@@ -135,7 +151,7 @@ class EffectReceipt:
         else:
             # Typed rejection / observation: must carry a non-empty type, and
             # must NOT also claim emitted ops (that would be two dispositions).
-            if not self.finding_kind:
+            if not self.finding_kind.strip():
                 raise ReplayConservationError(
                     f"effect {self.effect_id!r}: disposition {self.disposition.value!r} "
                     "but empty finding_kind — a typed disposition MUST carry the kind "
@@ -176,6 +192,36 @@ class EffectLedger:
     source_effect_ids: tuple[str, ...]
     receipts: tuple[EffectReceipt, ...] = ()
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.unit_id, str):
+            raise ReplayConservationError("EffectLedger.unit_id must be a string")
+        if isinstance(self.source_effect_ids, (str, bytes)) or not isinstance(
+            self.source_effect_ids, Iterable
+        ):
+            raise ReplayConservationError(
+                "EffectLedger.source_effect_ids must be an iterable of strings"
+            )
+        source_effect_ids = tuple(self.source_effect_ids)
+        if not all(isinstance(effect_id, str) for effect_id in source_effect_ids):
+            raise ReplayConservationError(
+                "EffectLedger.source_effect_ids must contain strings"
+            )
+        if not all(effect_id.strip() for effect_id in source_effect_ids):
+            raise ReplayConservationError(
+                "EffectLedger.source_effect_ids must contain non-empty strings"
+            )
+        if isinstance(self.receipts, (str, bytes)) or not isinstance(self.receipts, Iterable):
+            raise ReplayConservationError(
+                "EffectLedger.receipts must be an iterable of EffectReceipt records"
+            )
+        receipts = tuple(self.receipts)
+        if not all(isinstance(receipt, EffectReceipt) for receipt in receipts):
+            raise ReplayConservationError(
+                "EffectLedger.receipts must contain EffectReceipt records"
+            )
+        object.__setattr__(self, "source_effect_ids", source_effect_ids)
+        object.__setattr__(self, "receipts", receipts)
+
     @property
     def emitted_op_total(self) -> int:
         return sum(r.op_count for r in self.receipts)
@@ -203,18 +249,18 @@ def conservation_violations(ledger: EffectLedger) -> list[str]:
     guarantees them; this function adds the *cross-receipt* partition checks.
     """
     violations: list[str] = []
-    source_ids = list(ledger.source_effect_ids)
-    source_set = set(source_ids)
-    if len(source_set) != len(source_ids):
-        dupes = sorted({i for i in source_ids if source_ids.count(i) > 1})
+    source_counts = Counter(ledger.source_effect_ids)
+    source_set = set(source_counts)
+    if any(count > 1 for count in source_counts.values()):
+        dupes = sorted(
+            effect_id for effect_id, count in source_counts.items() if count > 1
+        )
         violations.append(
             f"unit {ledger.unit_id!r}: duplicate source_effect_ids {dupes} — the "
             "effect denominator must be a set"
         )
 
-    seen: dict[str, int] = {}
-    for r in ledger.receipts:
-        seen[r.effect_id] = seen.get(r.effect_id, 0) + 1
+    seen = Counter(r.effect_id for r in ledger.receipts)
 
     # No duplicate receipt (an effect accounted twice).
     for eid, n in sorted(seen.items()):
@@ -284,6 +330,64 @@ class PartitionCensus:
     bucket_ids: tuple[str, ...]
     counts: Mapping[str, int]
     unaccounted_bucket_ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Validate and freeze the census denominator and bucket counts.
+
+        The census is an audit carrier, not a mutable working accumulator.  A
+        caller mutating the original ``counts`` mapping after construction
+        would otherwise rewrite the evidence behind a previously checked
+        partition.  Likewise, Python's ``bool``-is-an-``int`` relationship and
+        negative counts could let malformed data balance to the declared total.
+        Reject those shapes at the typed waist while leaving missing/extra
+        *bucket keys* representable for :func:`partition_violations` to report
+        as typed partition leaks.
+        """
+        if type(self.total) is not int or isinstance(self.total, bool):
+            raise ValueError("PartitionCensus.total must be an integer")
+        if self.total < 0:
+            raise ValueError("PartitionCensus.total must be non-negative")
+
+        bucket_ids = tuple(self.bucket_ids)
+        if any(type(bucket_id) is not str or not bucket_id for bucket_id in bucket_ids):
+            raise ValueError("PartitionCensus.bucket_ids must contain non-empty strings")
+        if len(set(bucket_ids)) != len(bucket_ids):
+            raise ValueError("PartitionCensus.bucket_ids must be unique")
+
+        unaccounted_bucket_ids = tuple(self.unaccounted_bucket_ids)
+        if any(
+            type(bucket_id) is not str or not bucket_id
+            for bucket_id in unaccounted_bucket_ids
+        ):
+            raise ValueError(
+                "PartitionCensus.unaccounted_bucket_ids must contain non-empty strings"
+            )
+        if len(set(unaccounted_bucket_ids)) != len(unaccounted_bucket_ids):
+            raise ValueError("PartitionCensus.unaccounted_bucket_ids must be unique")
+        undeclared_unaccounted = set(unaccounted_bucket_ids) - set(bucket_ids)
+        if undeclared_unaccounted:
+            raise ValueError(
+                "PartitionCensus.unaccounted_bucket_ids must be declared bucket ids: "
+                f"{sorted(undeclared_unaccounted)!r}"
+            )
+
+        if not isinstance(self.counts, Mapping):
+            raise ValueError("PartitionCensus.counts must be a mapping")
+        for bucket_id, count in self.counts.items():
+            if type(bucket_id) is not str or not bucket_id:
+                raise ValueError("PartitionCensus.counts keys must be non-empty strings")
+            if type(count) is not int or isinstance(count, bool):
+                raise ValueError(
+                    "PartitionCensus.counts values must be non-negative integers"
+                )
+            if count < 0:
+                raise ValueError(
+                    "PartitionCensus.counts values must be non-negative integers"
+                )
+
+        object.__setattr__(self, "bucket_ids", bucket_ids)
+        object.__setattr__(self, "unaccounted_bucket_ids", unaccounted_bucket_ids)
+        object.__setattr__(self, "counts", freeze_mapping(self.counts))
 
     @property
     def partition_total(self) -> int:

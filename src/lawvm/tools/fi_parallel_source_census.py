@@ -31,12 +31,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional, Protocol
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.consolidated_artifacts import (
     build_versioned_consolidated_main_glob,
     extract_consolidated_xml_identity,
@@ -55,9 +55,15 @@ JSONL_NAME = "fi_parallel_source_census_v0.jsonl"
 SUMMARY_NAME = "fi_parallel_source_summary_v0.json"
 
 # finlex://sd/{year/num}/{lang}/main.xml  — original enacted expression.
-_ORIGINAL_MAIN_RE = re.compile(r"^finlex://sd/(?P<sid>\d{4}/[^/]+)/(?P<lang>fin|swe)/main\.xml$")
+_ORIGINAL_MAIN_RE = compile_classifier_regex(
+    r"^finlex://sd/(?P<sid>\d{4}/[^/]+)/(?P<lang>fin|swe)/main\.xml$",
+    classifier_id="lawvm.fi.parallel_source_census.original_main",
+)
 # finlex://sd/{sid}/{lang}/media/{filename} — original attachment media.
-_ORIGINAL_MEDIA_RE = re.compile(r"^finlex://sd/(?P<sid>\d{4}/[^/]+)/(?P<lang>fin|swe)/media/.+$")
+_ORIGINAL_MEDIA_RE = compile_classifier_regex(
+    r"^finlex://sd/(?P<sid>\d{4}/[^/]+)/(?P<lang>fin|swe)/media/.+$",
+    classifier_id="lawvm.fi.parallel_source_census.original_media",
+)
 _CORRIGENDUM_LANG_PREFIX = {"sk": "fin", "fs": "swe"}
 
 
@@ -133,6 +139,7 @@ def _bucket_sources(archive: _ArchiveLike) -> _WorkBuckets:
     for lang in LANGUAGES:
         # Originals: finlex://sd/{sid}/{lang}/main.xml
         for loc in archive.locators(f"finlex://sd/%/{lang}/main.xml"):
+            # lawvm-regex: owning_parser — bounded finlex://sd/.../main.xml locator; not prose
             m = _ORIGINAL_MAIN_RE.match(loc)
             if m and m.group("lang") == lang:
                 buckets.originals[lang].add(m.group("sid"))
@@ -144,6 +151,7 @@ def _bucket_sources(archive: _ArchiveLike) -> _WorkBuckets:
                 buckets.pits[lang].setdefault(parts.sid, set()).add(parts.version)
         # Original attachments: finlex://sd/{sid}/{lang}/media/{filename}
         for loc in archive.locators(f"finlex://sd/%/{lang}/media/%"):
+            # lawvm-regex: owning_parser — bounded finlex://sd/.../media/... locator; not prose
             m = _ORIGINAL_MEDIA_RE.match(loc)
             if m and m.group("lang") == lang:
                 buckets.attachments[lang][m.group("sid")] += 1

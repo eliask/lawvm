@@ -8,6 +8,9 @@ and the PartitionResult-vs-FilterResult relationship. See
 
 from __future__ import annotations
 
+from dataclasses import replace
+from typing import Any, cast
+
 import pytest
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
@@ -127,6 +130,37 @@ def test_residual_defaults_blocking() -> None:
     assert benign.blocking is False
 
 
+def test_residual_rejects_untyped_direct_metadata() -> None:
+    residual = Residual(
+        kind="typed_residual",
+        reason="explicit residue",
+        scope="source-unit",
+        source_unit_id="unit-1",
+        char_start=1,
+        char_end=4,
+        text="residue",
+    )
+
+    with pytest.raises(TypeError, match="kind.*string"):
+        replace(residual, kind=cast(Any, 1))
+    with pytest.raises(TypeError, match="scope.*string"):
+        replace(residual, scope=cast(Any, 1))
+    with pytest.raises(TypeError, match="source_unit_id.*string"):
+        replace(residual, source_unit_id=cast(Any, 1))
+    with pytest.raises(TypeError, match="char_start.*integer"):
+        replace(residual, char_start=cast(Any, "1"))
+    with pytest.raises(TypeError, match="char_end.*integer"):
+        replace(residual, char_end=cast(Any, True))
+    with pytest.raises(ValueError, match="char_start must be non-negative"):
+        replace(residual, char_start=-1)
+    with pytest.raises(ValueError, match="char_end must be >= Residual.char_start"):
+        replace(residual, char_end=0)
+    with pytest.raises(TypeError, match="text.*string"):
+        replace(residual, text=cast(Any, 1))
+    with pytest.raises(TypeError, match="blocking.*boolean"):
+        replace(residual, blocking=cast(Any, 1))
+
+
 # ---------------------------------------------------------------------------
 # CoverageCertificate — the partition account.
 # ---------------------------------------------------------------------------
@@ -163,6 +197,11 @@ def test_coverage_certificate_open_account_not_a_partition() -> None:
 def test_coverage_certificate_rejects_negative() -> None:
     with pytest.raises(ValueError):
         CoverageCertificate(total=-1)
+
+
+def test_coverage_certificate_rejects_untyped_unit() -> None:
+    with pytest.raises(TypeError, match="unit.*string"):
+        CoverageCertificate(unit=cast(Any, 1))
 
 
 # ---------------------------------------------------------------------------

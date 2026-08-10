@@ -12,6 +12,7 @@ from lawvm.api.domain import (
     StateQuery,
     TimelineQuery,
     canonical_json,
+    normalize_language,
     to_jsonable,
 )
 
@@ -86,3 +87,12 @@ def test_timeline_query_requires_provision() -> None:
         TimelineQuery.from_dict({"statute_id": "9/2023"})
     query = TimelineQuery.from_dict({"statute_id": "9/2023", "provision": "section:1"})
     assert query.provision == "section:1"
+
+
+def test_normalize_language_uses_two_letter_wire_codes() -> None:
+    assert normalize_language(" FI ") == "fi"
+    assert normalize_language("sv") == "sv"
+    with pytest.raises(QueryValidationError):
+        normalize_language("fin")
+    with pytest.raises(QueryValidationError):
+        normalize_language("swe")

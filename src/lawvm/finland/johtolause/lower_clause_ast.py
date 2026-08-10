@@ -87,6 +87,7 @@ from lawvm.finland.johtolause.surface_resolve import (
     ResolutionWitness as SurfaceResolutionWitness,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.finland.helpers import canonical_fi_clause_label
 
 
 FI_TEXT_AMEND_UNLOWERABLE_EMPTY_SELECTOR_RULE_ID = "fi.text_amend.unlowerable_empty_selector.v1"
@@ -268,12 +269,13 @@ def _build_target_address(
     """
     path: list[tuple[str, str]] = []
     if part:
-        path.append(("part", part))
+        path.append(("part", canonical_fi_clause_label("part", part)))
     if chapter:
-        path.append(("chapter", chapter))
+        path.append(("chapter", canonical_fi_clause_label("chapter", chapter)))
 
     if kind is TargetKind.SECTION:
-        path.append((kind.leaf_kind(), label))
+        leaf_kind = kind.leaf_kind()
+        path.append((leaf_kind, canonical_fi_clause_label(leaf_kind, label)))
         if momentti:
             path.append(("subsection", str(momentti)))
             if item:
@@ -284,7 +286,8 @@ def _build_target_address(
         # CHAPTER / PART / NIMIKE / APPENDIX: a single leaf segment keyed on
         # the canonical leaf-kind. leaf_kind() is the exhaustive helper, so a
         # new TargetKind member is a compile-time error, not a missing branch.
-        path.append((kind.leaf_kind(), label))
+        leaf_kind = kind.leaf_kind()
+        path.append((leaf_kind, canonical_fi_clause_label(leaf_kind, label)))
 
     addr_special: Optional[FacetKind] = None
     if special:
@@ -329,9 +332,9 @@ def _build_destination_address(
 
     dest_path: list[tuple[str, str]] = []
     if dest_kind not in ("part",) and renumber_dest_part:
-        dest_path.append(("part", renumber_dest_part))
+        dest_path.append(("part", canonical_fi_clause_label("part", renumber_dest_part)))
     if dest_kind in ("section", "subsection", "item", "subitem") and renumber_dest_chapter:
-        dest_path.append(("chapter", renumber_dest_chapter))
+        dest_path.append(("chapter", canonical_fi_clause_label("chapter", renumber_dest_chapter)))
     if dest_kind in ("subsection", "item", "subitem") and source_label:
         dest_path.append(("section", source_label))
     if dest_kind in ("item", "subitem") and momentti:
@@ -339,7 +342,7 @@ def _build_destination_address(
     if dest_kind == "subitem" and item:
         dest_path.append(("item", item))
     if effective_label:
-        dest_path.append((dest_kind, effective_label))
+        dest_path.append((dest_kind, canonical_fi_clause_label(dest_kind, effective_label)))
     return LegalAddress(path=tuple(dest_path)) if dest_path else None
 
 
@@ -372,6 +375,11 @@ def _lower_resolved_target_ref(
     parse_witness = _typed_parse_witness(
         node.surface_witness, node.resolution_witness
     )
+    canonical_renumber_dest = (
+        canonical_fi_clause_label(node.kind.leaf_kind(), node.renumber_dest)
+        if node.renumber_dest
+        else ""
+    )
 
     # --- Whole-target (no sub_refs) ---
     if not node.sub_refs:
@@ -402,7 +410,7 @@ def _lower_resolved_target_ref(
                 LabelAmend(
                     action=LabelAction.RENUMBER,
                     target=target,
-                    new_label=node.renumber_dest or None,
+                    new_label=canonical_renumber_dest or None,
                     destination=dest,
                     notes=notes,
                     source_tokens=source_tokens,
@@ -429,7 +437,7 @@ def _lower_resolved_target_ref(
                 LabelAmend(
                     action=LabelAction.RENUMBER,
                     target=target,
-                    new_label=node.renumber_dest,
+                    new_label=canonical_renumber_dest,
                     destination=dest,
                     notes=notes,
                     source_tokens=source_tokens,
@@ -506,7 +514,7 @@ def _lower_resolved_target_ref(
                 LabelAmend(
                     action=heading_action,
                     target=target,
-                    new_label=node.renumber_dest or None,
+                    new_label=canonical_renumber_dest or None,
                     destination=dest,
                     notes=notes,
                     source_tokens=source_tokens,
@@ -535,7 +543,7 @@ def _lower_resolved_target_ref(
                 LabelAmend(
                     action=LabelAction.RENUMBER,
                     target=target,
-                    new_label=node.renumber_dest or None,
+                    new_label=canonical_renumber_dest or None,
                     destination=dest,
                     notes=notes,
                     source_tokens=source_tokens,
@@ -744,7 +752,7 @@ def _lower_resolved_scope_block(
         if len(scoped_parts) == 1:
             scope_part = next(iter(scoped_parts))
             scope_path.append(("part", scope_part))
-    scope_path.append((scope_kind, node.scope_label))
+    scope_path.append((scope_kind, canonical_fi_clause_label(scope_kind, node.scope_label)))
     scope = LegalAddress(path=tuple(scope_path))
 
     children: List[ClauseNode] = []

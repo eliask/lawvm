@@ -32,19 +32,19 @@ import hashlib
 import re
 from dataclasses import dataclass, replace as dc_replace
 from collections.abc import Sequence
-from typing import List
+from typing import TYPE_CHECKING, List
 
 from lawvm.core.frontend_phase_surface import (
     FrontendDiagnostic,
     frontend_diagnostic_findings,
 )
-from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.tree_ops import normalized_label_key
 from lawvm.core.clause_ast import ItemShiftClause, NamedRowClause
-from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.johtolause.clause_patterns import (
     parse_named_table_row_mixed_clauses,
     parse_named_table_row_single_clauses,
@@ -74,6 +74,9 @@ from lawvm.finland.ops import (
 )
 from lawvm.finland.target_selector_facades import fi_section_target, replace_target
 from lawvm.core.quirks_disposition import QuirksDisposition
+
+if TYPE_CHECKING:
+    from lawvm.finland.source_model import SourcePayloadLookupResult
 
 _SPARSE_OSALTA_ROW_OMISSION_RULE_ID = "fi.sparse_osalta_row_omission_repeal.v1"
 _SPARSE_OSALTA_ROW_OMISSION_TAG = "sparse_osalta_row_omission_repeal"
@@ -1058,6 +1061,8 @@ def _supplement_jolloin_moment_renumber_ops(
 def _supplement_named_table_row_mixed_clause_ops(
     ops: List[AmendmentOp],
     johto: str,
+    *,
+    sectionless_body_payload: "SourcePayloadLookupResult | None" = None,
 ) -> List[AmendmentOp]:
     """Recover mixed repeal+replace row-table clauses that PEG flattens.
 
@@ -1110,6 +1115,148 @@ def _supplement_named_table_row_mixed_clause_ops(
                 or _NAMED_TABLE_ROW_MIXED_RECOVERY_RULE_ID
             ),
         )
+
+    def _token_span_for_chars(start: int, end: int) -> tuple[int, int] | None:
+        covered = [
+            index
+            for index, token in enumerate(parser_evidence.parser_tokens)
+            if token.char_end > start and token.char_start < end
+        ]
+        if covered:
+            return min(covered), max(covered) + 1
+        # Citation/name transport tokens may intentionally carry no character
+        # coordinates (their source text was folded into a typed placeholder).
+        # Bind the witness to the nearest canonical token interval instead of
+        # pretending the placeholder has a source span of its own.
+        tokens = parser_evidence.parser_tokens
+        before = [
+            index
+            for index, token in enumerate(tokens)
+            if token.char_start >= 0 and token.char_end <= start
+        ]
+        after = [
+            index
+            for index, token in enumerate(tokens)
+            if token.char_start >= 0 and token.char_start >= end
+        ]
+        token_start = before[-1] + 1 if before else 0
+        token_end = after[0] if after else len(tokens)
+        if token_start > 0 and tokens[token_start - 1].char_end == start:
+            token_start -= 1
+        return (
+            (token_start, token_end)
+            if token_end > token_start
+            else None
+        )
+
+    def _with_action_witness(
+        op: AmendmentOp,
+        *,
+        action: StructuralAction,
+        action_start: int,
+        action_end: int,
+        op_id: str | None = None,
+    ) -> AmendmentOp:
+        """Carry the canonical clause span onto a recovered action.
+
+        The grammar's broad section operation can be witnessed by the trailing
+        ``1 §`` token, while the mixed recognizer owns the preceding named-row
+        action.  Replacing that span with the parser-token span of the canonical
+        mixed carrier keeps the derived repeal/replace pair auditable without
+        introducing a second surface parser.
+        """
+        token_span = _token_span_for_chars(action_start, action_end)
+        if op.lo is None or token_span is None:
+            return dc_replace(
+                op,
+                op_id=op_id or op.op_id,
+                witness_rule_id=_NAMED_TABLE_ROW_MIXED_RECOVERY_RULE_ID,
+            )
+        return dc_replace(
+            op,
+            op_id=op_id or op.op_id,
+            witness_rule_id=_NAMED_TABLE_ROW_MIXED_RECOVERY_RULE_ID,
+            lo=dc_replace(
+                op.lo,
+                op_id=op_id or op.lo.op_id,
+                action=action,
+                witness_rule_id=_NAMED_TABLE_ROW_MIXED_RECOVERY_RULE_ID,
+                parse_witness=ParseWitness(
+                    rule_id=_NAMED_TABLE_ROW_MIXED_RECOVERY_RULE_ID,
+                    source_span=token_span,
+                ),
+            ),
+        )
+
+    # A sectionless body root is a source-topology witness, not permission to
+    # apply a broad section replacement.  When the canonical parser emitted one
+    # broad section op for a mixed named-row clause, split that op into the
+    # source-owned row repeal and row replacement before the payload stage.  The
+    # source-model result is deliberately required here: the same prose shape
+    # without the sectionless-body witness retains the ordinary parser output.
+    def _has_named_row_table_payload(payload_ir: object) -> bool:
+        if not isinstance(payload_ir, IRNode) or payload_ir.kind is not IRNodeKind.SECTION:
+            return False
+        subsections = [
+            child for child in payload_ir.children if child.kind is IRNodeKind.SUBSECTION
+        ]
+        if len(subsections) != 1:
+            return False
+        paragraphs = [
+            child for child in subsections[0].children if child.kind is IRNodeKind.PARAGRAPH
+        ]
+        return bool(paragraphs) and all(
+            str(child.attrs.get("row_anchor", "")).strip() for child in paragraphs
+        )
+
+    sectionless_shape_is_admissible = (
+        sectionless_body_payload is not None
+        and sectionless_body_payload.payload_basis
+        in {"body_inventory", "coverage_payload_ref", "sectionless_body_root"}
+        and sectionless_body_payload.payload_ir is not None
+        and _has_named_row_table_payload(sectionless_body_payload.payload_ir)
+        and sectionless_body_payload.query.unit_kind == "section"
+        and len(supplemented) == 1
+        and supplemented[0].op_type in {OpType.REPLACE, OpType.INSERT}
+        and supplemented[0].target_cols.target_unit_kind == "section"
+        and supplemented[0].target_cols.target_paragraph is None
+        and supplemented[0].target_cols.target_item is None
+        and not supplemented[0].target_cols.target_special
+    )
+    if sectionless_shape_is_admissible:
+        broad = supplemented[0]
+        for clause in clauses:
+            if (
+                clause.repeal_section != clause.replace_section
+                or clause.repeal_section
+                != sectionless_body_payload.query.label
+            ):
+                continue
+            if broad.target_cols.target_section != clause.replace_section:
+                continue
+            replacement = _with_mixed_rows(
+                broad,
+                clause.replace_rows.targets,
+            )
+            replacement = _with_action_witness(
+                replacement,
+                action=StructuralAction.REPLACE,
+                action_start=clause.replace_source_start,
+                action_end=clause.source_end,
+            )
+            repeal = _with_action_witness(
+                dc_replace(
+                    replacement,
+                    op_id=f"{broad.op_id}:named_repeal",
+                    op_type=OpType.REPEAL,
+                    named_row_targets=tuple(clause.repeal_rows.targets),
+                ),
+                action=StructuralAction.REPEAL,
+                action_start=clause.source_start,
+                action_end=clause.replace_source_start,
+                op_id=f"{broad.op_id}:named_repeal",
+            )
+            return [repeal, replacement]
 
     for idx, clause in enumerate(clauses):
         tagged_repeal = False

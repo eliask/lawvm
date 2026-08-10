@@ -16,6 +16,7 @@ from lawvm.core.effect_lifecycle import (
     validate_effect_graph_closure,
     validate_effect_graph_unique_ids,
 )
+from lawvm.finland.effect_terminal_account import FiSvEffectTerminal
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.identity_ledger import IdentityLedger
@@ -213,6 +214,9 @@ class ReplayProducts:
     source_effects: tuple[EffectRef, ...] = ()
     effect_relations: tuple[EffectRelation, ...] = ()
     effect_lifecycle_events: tuple[EffectLifecycleEvent, ...] = ()
+    # Evidence only: one terminal row per source-backed operation on the
+    # FI→SV expression rail.  These rows never authorize or alter replay.
+    fi_sv_effect_terminal_account: tuple[FiSvEffectTerminal, ...] = ()
     materialization_spec: Optional[MaterializationSpec] = None
     source_adjudication: Optional[SourceAdjudication] = None
     fold_timeline_authority_residuals: tuple[

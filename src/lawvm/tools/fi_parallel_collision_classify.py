@@ -32,12 +32,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.tools.export_persistence import write_jsonl
 from lawvm.tools.fi_parallel_address_align import _neutral_analysis, _normalized_collisions
 from lawvm.tools.fi_parallel_pit_align import _pit_locator
@@ -51,25 +51,49 @@ DEFAULT_OUT_DIR = Path("data/fi/evidence")
 JSONL_NAME = "fi_parallel_collision_classify_v0.jsonl"
 SUMMARY_NAME = "fi_parallel_collision_classify_summary_v0.json"
 
-#: Determinable subset of QA2 §5's taxonomy.
-CLASSIFICATIONS: tuple[str, ...] = (
+#: Collision-SHAPE classes (QA3 §6): the raw-eId/disambiguator SHAPE, determinable
+#: from labels alone. There is deliberately no "unclassified" member — every
+#: non-empty input maps to one of these, so the shape distribution is evidence
+#: about eId shape, NOT proof that a legal state is clean (that is the separate
+#: OPERATIVE-ROLE dimension).
+COLLISION_SHAPES: tuple[str, ...] = (
     "duplicate_label",
     "revision_suffix_only",
     "one_bare_one_versioned",
     "version_stacked_structural",
     "normalizer_collision",
-    "unclassified",
 )
 
-_VERSION_TOKEN_RE = re.compile(r"v\d{8}")
-#: The ``#`` disambiguator appended by the address enumerator for colliding siblings:
-#: either an occurrence ordinal (``#2``) or the raw source eId (``#chp_17v...__para_2v...``).
-_ORDINAL_ONLY_RE = re.compile(r"^#\d+$")
+#: Operative-role resolution status (QA3 §6) — the INDEPENDENT dimension that
+#: actually determines legal-state admission. v0 computes NOTHING here: content/
+#: source-role analysis has not run, so every current row is ``not_computed``.
+OPERATIVE_ROLE_STATUSES: tuple[str, ...] = (
+    "single_operative_proved",
+    "no_operative_proved",
+    "multiple_operative",
+    "ambiguous",
+    "not_computed",
+)
+
+#: Legal-state admission derived from BOTH dimensions (QA3 §6). With operative
+#: role not_computed, every v0 row is ``qualified`` (a usable observation, never a
+#: clean admitted state).
+LEGAL_STATE_ADMISSIONS: tuple[str, ...] = ("admitted", "qualified", "blocked")
+
+_VERSION_TOKEN_RE = compile_classifier_regex(
+    r"v\d{8}",
+    classifier_id="lawvm.fi.parallel_collision_classify.version_token",
+)
 
 
 @dataclass(frozen=True, slots=True)
 class CollisionRow:
-    """One classified colliding normalized address within one (work, version, language) state."""
+    """One classified colliding normalized address within one (work, version, language) state.
+
+    Two axes (QA3 §6): ``collision_shape`` (raw-eId shape, determinable) and
+    ``operative_role_resolution`` (who is operative — v0 is always ``not_computed``).
+    ``legal_state_admission`` is derived from both axes.
+    """
 
     schema: str
     work_id: str
@@ -77,9 +101,11 @@ class CollisionRow:
     language: str
     normalized_address: str
     raw_count: int
-    classification: str
-    raw_samples: tuple[str, ...]
-    eid_samples: tuple[str, ...]
+    collision_shape: str
+    operative_role_resolution: str = "not_computed"
+    legal_state_admission: str = "qualified"
+    raw_samples: tuple[str, ...] = ()
+    eid_samples: tuple[str, ...] = ()
 
 
 @dataclass
@@ -97,23 +123,25 @@ def _eid_skeleton(raw_label: str) -> str:
     return _VERSION_TOKEN_RE.sub("", raw_label)
 
 
-def classify_collision(raw_labels: list[str]) -> str:
-    """Classify one colliding normalized address from its raw label occurrences.
+def classify_collision_shape(raw_labels: list[str]) -> str:
+    """Classify the raw-eId SHAPE of one colliding normalized address (QA3 §6).
 
     ``raw_labels`` are the RAW label components (the part after ``kind:`` in the
     raw address) that all normalized to the same value. Versioned-eId cases are
     checked FIRST (a revision stack shares the same printed label, so the printed
-    label must not short-circuit to ``duplicate_label``). Determinable-only: the
-    QA2 buckets that need content/role analysis (operative vs retained, split/merge)
-    are reported as ``unclassified`` and block a clean claim.
+    label must not short-circuit to ``duplicate_label``). This is the SHAPE axis
+    ONLY — it says nothing about which occurrence is operative. The production
+    caller always passes >= 2 raw labels; empty input is a defensive ``ValueError``
+    (never an unclassifiable bucket that could be read as "resolved").
     """
     if not raw_labels:
-        return "unclassified"
+        raise ValueError("classify_collision_shape requires >= 1 raw label")
     # Strip the "#<disambiguator>" suffix to get the printed label itself.
     printed = [label.split("#", 1)[0] for label in raw_labels]
     disambiguators = [label.split("#", 1)[1] if "#" in label else "" for label in raw_labels]
 
     # 1. At least one occurrence carries a versioned eId (revision-stack family).
+    # lawvm-regex: owning_parser — bounded vYYYYMMDD eId version-token extraction
     versioned = [d for d in disambiguators if _VERSION_TOKEN_RE.search(d)]
     if versioned:
         bare_count = sum(1 for d in disambiguators if not d)
@@ -132,7 +160,7 @@ def classify_collision(raw_labels: list[str]) -> str:
     if len(set(printed)) > 1:
         return "normalizer_collision"
 
-    return "unclassified"
+    raise ValueError(f"classify_collision_shape: unclassifiable input {raw_labels!r}")
 
 
 def assess(
@@ -149,7 +177,6 @@ def assess(
     rows: list[CollisionRow] = []
     class_counts: Counter = Counter()
     by_language: dict[str, Counter] = {"fin": Counter(), "swe": Counter()}
-    blocking_works: set[str] = set()
 
     for sid in works:
         shared = sorted(buckets.pits["fin"].get(sid, set()) & buckets.pits["swe"].get(sid, set()))
@@ -168,16 +195,16 @@ def assess(
             for lang, (raw, norm) in per_lang_analysis.items():
                 for colliding in _normalized_collisions(norm):
                     raws = [rl for rl, nl in zip(raw, norm, strict=True) if nl == colliding]
-                    classification = classify_collision([rl.split(":", 1)[-1] for rl in raws])
-                    class_counts[classification] += 1
-                    by_language[lang][classification] += 1
-                    if classification == "unclassified":
-                        blocking_works.add(sid)
+                    shape = classify_collision_shape([rl.split(":", 1)[-1] for rl in raws])
+                    class_counts[shape] += 1
+                    by_language[lang][shape] += 1
                     rows.append(
                         CollisionRow(
                             schema=SCHEMA, work_id=sid, version=version, language=lang,
                             normalized_address=colliding, raw_count=len(raws),
-                            classification=classification,
+                            collision_shape=shape,
+                            operative_role_resolution="not_computed",
+                            legal_state_admission="qualified",
                             raw_samples=tuple(rl.split(":", 1)[-1] for rl in raws[:3]),
                             eid_samples=tuple(
                                 rl.split("#", 1)[1] for rl in raws[:3] if "#" in rl
@@ -185,15 +212,14 @@ def assess(
                         )
                     )
 
-    # Collect a couple of typed examples per classification for the summary.
+    # Collect a couple of typed examples per shape for the summary.
     by_class: dict[str, list[CollisionRow]] = {}
     for row in rows:
-        by_class.setdefault(row.classification, []).append(row)
+        by_class.setdefault(row.collision_shape, []).append(row)
 
     summary = _build_summary(
         class_counts=class_counts,
         by_language=by_language,
-        blocking_works=blocking_works,
         example_rows=by_class,
     )
     return CollisionInventory(rows=rows, works=tuple(works), summary=summary)
@@ -203,22 +229,19 @@ def _build_summary(
     *,
     class_counts: Counter,
     by_language: dict[str, Counter],
-    blocking_works: set[str],
     example_rows: dict[str, list[CollisionRow]],
 ) -> dict[str, Any]:
-    classifications = {
-        c: class_counts.get(c, 0) for c in CLASSIFICATIONS
-    }
+    shapes = {c: class_counts.get(c, 0) for c in COLLISION_SHAPES}
     per_language = {
-        lang: {c: by_language[lang].get(c, 0) for c in CLASSIFICATIONS}
+        lang: {c: by_language[lang].get(c, 0) for c in COLLISION_SHAPES}
         for lang in ("fin", "swe")
     }
     examples = []
-    for c in CLASSIFICATIONS:
+    for c in COLLISION_SHAPES:
         for row in (example_rows.get(c) or [])[:2]:
             examples.append(
                 {
-                    "classification": c,
+                    "collision_shape": c,
                     "work_id": row.work_id,
                     "version": row.version,
                     "language": row.language,
@@ -227,28 +250,41 @@ def _build_summary(
                     "eid_samples": list(row.eid_samples),
                 }
             )
+    total = sum(class_counts.values())
     return {
         "schema": SCHEMA,
         "kind": KIND,
         "generated_from": f"{DEFAULT_ARCHIVE} (offline cache; v0)",
-        "collision_count": sum(class_counts.values()),
-        "classifications": classifications,
+        "collision_count": total,
+        "collision_shapes": shapes,
         "per_language": per_language,
-        "blocking": {
-            "unclassified_count": classifications["unclassified"],
-            "blocking_works": len(blocking_works),
+        "operative_role_resolution": {
             "note": (
-                "QA2 §5: unclassified and 'multiple apparently operative' block a clean "
-                "observed legal-state claim for the affected (work, version, language) state. "
-                "The determinable buckets here classify the raw-eId revision structure; the "
-                "operative-vs-retained role and split/merge buckets need content analysis."
+                "QA3 §6: operative-role resolution is an INDEPENDENT axis from the raw-eId "
+                "shape. v0 has NOT run content/source-role analysis, so every row is "
+                "not_computed — this is not evidence that collisions are resolved."
             ),
+            "single_operative_proved": 0,
+            "no_operative_proved": 0,
+            "multiple_operative": 0,
+            "ambiguous": 0,
+            "not_computed": total,
+        },
+        "legal_state_admission": {
+            "note": (
+                "derived from BOTH axes. With operative role not_computed, every v0 row is "
+                "'qualified' — a usable observation, never a clean admitted legal state."
+            ),
+            "admitted": 0,
+            "qualified": total,
+            "blocked": 0,
         },
         "examples": examples,
         "known_gaps": [
-            "v0 classifies from raw labels + eId disambiguators only; it does NOT verify which "
-            "occurrence is operative (content/role analysis) or detect split/merge.",
-            "one_bare_one_versioned is a CANDIDATE for QA2's 'one operative + one historical-retained', "
+            "v0 classifies the raw-eId SHAPE only; it does NOT verify which occurrence is operative "
+            "(content/role analysis), detect split/merge, or prove a canonical observed state can "
+            "safely select one occurrence. operative_role_resolution stays not_computed until that runs.",
+            "one_bare_one_versioned is a CANDIDATE for 'one operative + one historical-retained', "
             "not a proof of that role.",
         ],
     }
@@ -262,7 +298,9 @@ def _row_to_dict(row: CollisionRow) -> dict[str, Any]:
         "language": row.language,
         "normalized_address": row.normalized_address,
         "raw_count": row.raw_count,
-        "classification": row.classification,
+        "collision_shape": row.collision_shape,
+        "operative_role_resolution": row.operative_role_resolution,
+        "legal_state_admission": row.legal_state_admission,
         "raw_samples": list(row.raw_samples),
         "eid_samples": list(row.eid_samples),
     }
@@ -281,17 +319,24 @@ def _emit(inventory: CollisionInventory, out_dir: Path) -> tuple[Path, Path]:
 
 def collision_headline(inventory: CollisionInventory) -> str:
     s = inventory.summary
-    c = s["classifications"]
+    c = s["collision_shapes"]
+    role = s["operative_role_resolution"]
+    admit = s["legal_state_admission"]
     lines = [
-        "FI↔SV source-occurrence collision classifier (QA2 §5 / D4, offline v0)",
+        "FI↔SV source-occurrence collision SHAPE classifier (QA3 §6, offline v0)",
         f"  colliding normalized addresses: {s['collision_count']}",
-        "  classification:",
+        "  collision shape (raw-eId/disambiguator, determinable):",
         f"    revision_suffix_only: {c['revision_suffix_only']}   one_bare_one_versioned: {c['one_bare_one_versioned']}",
         f"    version_stacked_structural: {c['version_stacked_structural']}   duplicate_label: {c['duplicate_label']}",
-        f"    normalizer_collision: {c['normalizer_collision']}   unclassified: {c['unclassified']}",
-        "  blocking (QA2 §5):",
-        f"    unclassified count: {s['blocking']['unclassified_count']}   affected works: {s['blocking']['blocking_works']}",
-        f"  examples: {len(s['examples'])} (see summary json)",
+        f"    normalizer_collision: {c['normalizer_collision']}",
+        "  operative role resolution (INDEPENDENT axis, NOT computed in v0):",
+        f"    not_computed: {role['not_computed']}   (single_operative_proved: 0 — content analysis has not run)",
+        "  legal-state admission (derived from both axes):",
+        f"    admitted: {admit['admitted']}   qualified: {admit['qualified']}   blocked: {admit['blocked']}",
+        "  honest reading: ~91% of rows have a version-stacked eId SHAPE (supports the",
+        "  source-occurrence hypothesis); operative-role selection and a clean legal-state",
+        "  claim remain uncomputed. See summary json.",
+        f"  examples: {len(s['examples'])}",
     ]
     return "\n".join(lines)
 

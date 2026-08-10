@@ -148,6 +148,55 @@ def test_source_anchor_jsonable_is_byte_unit() -> None:
     assert j["source_artifact_id"] == "2020/1"
 
 
+def test_source_anchor_rejects_untyped_coordinates_and_identity() -> None:
+    with pytest.raises(TypeError, match="source_artifact_id must be a string"):
+        SourceAnchor(
+            source_artifact_id=cast(Any, object()),
+            byte_offset=0,
+            byte_len=1,
+            quote_hash="sha256:" + "0" * 64,
+        )
+    with pytest.raises(ValueError, match="source_artifact_id must be non-empty"):
+        SourceAnchor(
+            source_artifact_id="  ",
+            byte_offset=0,
+            byte_len=1,
+            quote_hash="sha256:" + "0" * 64,
+        )
+    with pytest.raises(TypeError, match="byte_offset must be an int"):
+        SourceAnchor(
+            source_artifact_id="2020/1",
+            byte_offset=cast(Any, 1.5),
+            byte_len=1,
+            quote_hash="sha256:" + "0" * 64,
+        )
+    with pytest.raises(TypeError, match="byte_len must be an int"):
+        SourceAnchor(
+            source_artifact_id="2020/1",
+            byte_offset=0,
+            byte_len=cast(Any, True),
+            quote_hash="sha256:" + "0" * 64,
+        )
+    with pytest.raises(TypeError, match="quote_hash must be a string"):
+        SourceAnchor(
+            source_artifact_id="2020/1",
+            byte_offset=0,
+            byte_len=1,
+            quote_hash=cast(Any, object()),
+        )
+
+
+@pytest.mark.parametrize("quote_hash", ["sha256:short", "sha256:" + "g" * 64])
+def test_source_anchor_rejects_malformed_quote_hash(quote_hash: str) -> None:
+    with pytest.raises(ValueError, match="lowercase 64-hex digest"):
+        SourceAnchor(
+            source_artifact_id="2020/1",
+            byte_offset=0,
+            byte_len=1,
+            quote_hash=quote_hash,
+        )
+
+
 # ---------------------------------------------------------------------------
 # 2. the anchor reaches the production receipt consumer (not severed)
 # ---------------------------------------------------------------------------

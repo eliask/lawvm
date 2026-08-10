@@ -327,6 +327,8 @@ def irnode_from_dict(data: dict[str, Any]) -> "IRNode":
 
     if any(key in data for key in ("schema", "producer", "version", "payload", "status")):
         raise ValueError("IRNode.from_dict expects a bare node payload; unpack the artifact envelope first")
+    if "kind" not in data:
+        raise ValueError("IRNode payload missing required field 'kind'")
     kind_raw = data.get("kind", "")
     if isinstance(kind_raw, IRNodeKind):
         kind = kind_raw
@@ -334,12 +336,42 @@ def irnode_from_dict(data: dict[str, Any]) -> "IRNode":
         kind = IRNodeKind(kind_raw)
     else:
         raise TypeError(f"IRNode.kind must be a string or IRNodeKind, got {type(kind_raw).__name__}")
+    label = data.get("label")
+    if label is not None and not isinstance(label, str):
+        raise TypeError(
+            "IRNode payload field 'label' must be a string or null, "
+            f"got {type(label).__name__}"
+        )
+    text = data.get("text", "")
+    if not isinstance(text, str):
+        raise TypeError(
+            "IRNode payload field 'text' must be a string, "
+            f"got {type(text).__name__}"
+        )
+    attrs = data.get("attrs", {})
+    if not isinstance(attrs, dict):
+        raise TypeError(
+            "IRNode payload field 'attrs' must be a mapping, "
+            f"got {type(attrs).__name__}"
+        )
+    children = data.get("children", [])
+    if not isinstance(children, (list, tuple)):
+        raise TypeError(
+            "IRNode payload field 'children' must be a sequence, "
+            f"got {type(children).__name__}"
+        )
+    for index, child in enumerate(children):
+        if not isinstance(child, dict):
+            raise TypeError(
+                f"IRNode payload field 'children[{index}]' must be a mapping, "
+                f"got {type(child).__name__}"
+            )
     return IRNode(
         kind=kind,
-        label=data.get("label"),
-        text=data.get("text", ""),
-        attrs=FrozenDict(dict(data.get("attrs", {}))),
-        children=tuple(irnode_from_dict(child) for child in data.get("children", [])),
+        label=label,
+        text=text,
+        attrs=FrozenDict(dict(attrs)),
+        children=tuple(irnode_from_dict(child) for child in children),
     )
 
 
@@ -351,13 +383,51 @@ def ir_statute_from_dict(data: dict[str, Any]) -> "IRStatute":
         raise ValueError("IRStatute.from_dict expects a bare statute payload; unpack the artifact envelope first")
     if "schedules" in data:
         raise ValueError("IRStatute.from_dict rejects schedules payload; use supplements")
+    for field_name in ("statute_id", "title", "body"):
+        if field_name not in data:
+            raise ValueError(f"IRStatute payload missing required field {field_name!r}")
+    statute_id = data["statute_id"]
+    title = data["title"]
+    body = data["body"]
+    if not isinstance(statute_id, str):
+        raise TypeError(
+            "IRStatute payload field 'statute_id' must be a string, "
+            f"got {type(statute_id).__name__}"
+        )
+    if not isinstance(title, str):
+        raise TypeError(
+            "IRStatute payload field 'title' must be a string, "
+            f"got {type(title).__name__}"
+        )
+    if not isinstance(body, dict):
+        raise TypeError(
+            "IRStatute payload field 'body' must be a mapping, "
+            f"got {type(body).__name__}"
+        )
     serialized_supplements = data.get("supplements", [])
+    if not isinstance(serialized_supplements, (list, tuple)):
+        raise TypeError(
+            "IRStatute payload field 'supplements' must be a sequence, "
+            f"got {type(serialized_supplements).__name__}"
+        )
+    for index, supplement in enumerate(serialized_supplements):
+        if not isinstance(supplement, dict):
+            raise TypeError(
+                f"IRStatute payload field 'supplements[{index}]' must be a mapping, "
+                f"got {type(supplement).__name__}"
+            )
+    metadata = data.get("metadata", {})
+    if not isinstance(metadata, dict):
+        raise TypeError(
+            "IRStatute payload field 'metadata' must be a mapping, "
+            f"got {type(metadata).__name__}"
+        )
     return IRStatute(
-        statute_id=data.get("statute_id", "0/0"),
-        title=data.get("title", "Unknown"),
-        body=irnode_from_dict(data.get("body", {})),
+        statute_id=statute_id,
+        title=title,
+        body=irnode_from_dict(body),
         supplements=[irnode_from_dict(s) for s in serialized_supplements],
-        metadata=data.get("metadata", {}),
+        metadata=metadata,
     )
 
 

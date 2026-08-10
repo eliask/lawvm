@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_mapping_rows
 from lawvm.core.temporal_resolution import (
     TEMPORAL_FUTURE_EFFECTIVE_DATE,
     TEMPORAL_UNKNOWN_EFFECTIVE_DATE,
@@ -209,12 +210,16 @@ class ProofGateSummary:
                 self.recovery_authorization_status_counts,
             ),
         ):
-            object.__setattr__(self, field_name, freeze_mapping(_count_mapping(value)))
+            object.__setattr__(
+                self,
+                field_name,
+                freeze_mapping(_count_mapping(value, strict_keys=True)),
+            )
         object.__setattr__(self, "safe_default", _required_string("safe_default", self.safe_default))
         object.__setattr__(
             self,
             "does_not_claim",
-            tuple(str(item) for item in self.does_not_claim if str(item)),
+            _string_tuple("does_not_claim", self.does_not_claim),
         )
         if "replay_authorization" not in self.does_not_claim:
             raise ValueError("ProofGateSummary.does_not_claim must include replay_authorization")
@@ -317,7 +322,7 @@ def proof_gate_summary_from_surfaces(
     schema: str,
     scope: str,
     closed: bool,
-    failed_gates: Any,
+    failed_gates: object,
     unowned_counts: Mapping[str, Any] | None = None,
     manual_or_other_frontier_work_items: Any = (),
     coverage_frontier_work_items: Any = (),
@@ -345,10 +350,16 @@ def proof_gate_summary_from_surfaces(
 ) -> ProofGateSummary:
     """Build passive proof-gate accounting from shared report rows."""
 
-    failed_gate_rows = tuple(str(gate) for gate in _sequence(failed_gates) if str(gate))
+    failed_gate_rows = _failed_gate_sequence(failed_gates)
     unowned = _nonzero_count_mapping(unowned_counts or {})
-    coverage_frontiers = _mapping_rows(coverage_frontier_work_items)
-    non_coverage_frontiers = _mapping_rows(manual_or_other_frontier_work_items)
+    coverage_frontiers = _mapping_rows(
+        coverage_frontier_work_items,
+        field_name="coverage_frontier_work_items",
+    )
+    non_coverage_frontiers = _mapping_rows(
+        manual_or_other_frontier_work_items,
+        field_name="manual_or_other_frontier_work_items",
+    )
     manual_claim_frontiers = tuple(
         row
         for row in non_coverage_frontiers
@@ -359,7 +370,10 @@ def proof_gate_summary_from_surfaces(
         row for row in non_coverage_frontiers if id(row) not in manual_ids
     )
     all_frontiers = (*manual_claim_frontiers, *other_frontiers, *coverage_frontiers)
-    closure_rows = _mapping_rows(frontier_claim_closure_rows)
+    closure_rows = _mapping_rows(
+        frontier_claim_closure_rows,
+        field_name="frontier_claim_closure_rows",
+    )
     closure_phase_gate_required_count = sum(
         1 for row in closure_rows if bool(row.get("phase_gate_required"))
     )
@@ -369,7 +383,10 @@ def proof_gate_summary_from_surfaces(
     closure_effect_execution_authorization_count = sum(
         1 for row in closure_rows if bool(row.get("effect_execution_authorization"))
     )
-    candidate_sets = _mapping_rows(candidate_set_coverages)
+    candidate_sets = _mapping_rows(
+        candidate_set_coverages,
+        field_name="candidate_set_coverages",
+    )
     incomplete_candidate_sets = tuple(
         row
         for row in candidate_sets
@@ -541,10 +558,22 @@ def proof_gate_summary_from_surfaces(
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "")
+    if not isinstance(value, str):
+        raise TypeError(f"ProofGateSummary.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"ProofGateSummary.{field_name} is required")
     return text
+
+
+def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
+    if isinstance(values, str) or not isinstance(values, tuple):
+        raise TypeError(f"ProofGateSummary.{field_name} must be a tuple of strings")
+    if not all(isinstance(value, str) for value in values):
+        raise TypeError(f"ProofGateSummary.{field_name} must contain strings")
+    if not all(value for value in values):
+        raise ValueError(f"ProofGateSummary.{field_name} must not contain empty strings")
+    return values
 
 
 def _require_nonnegative_int(field_name: str, value: Any) -> None:
@@ -582,23 +611,34 @@ def _summary_count_mapping(evidence: Mapping[str, Any], field_name: str) -> dict
         raise ValueError(f"ProofGateSummary.{field_name}: {exc}") from exc
 
 
-def _count_mapping(value: Mapping[str, Any]) -> dict[str, int]:
+def _count_mapping(
+    value: Mapping[str, Any],
+    *,
+    strict_keys: bool = False,
+) -> dict[str, int]:
     if not isinstance(value, Mapping):
         raise ValueError("ProofGateSummary count fields must be mappings")
-    return _nonzero_count_mapping(value)
+    return _nonzero_count_mapping(value, strict_keys=strict_keys)
 
 
-def _nonzero_count_mapping(value: Mapping[str, Any]) -> dict[str, int]:
+def _nonzero_count_mapping(
+    value: Mapping[str, Any],
+    *,
+    strict_keys: bool = False,
+) -> dict[str, int]:
     counts: dict[str, int] = {}
     for key, count in value.items():
-        if not str(key):
+        if strict_keys and not isinstance(key, str):
+            raise TypeError("ProofGateSummary count keys must be strings")
+        key_text = key if isinstance(key, str) else str(key)
+        if not key_text:
             continue
         if not isinstance(count, int) or isinstance(count, bool):
             raise ValueError("ProofGateSummary count values must be non-negative integers")
         if count < 0:
             raise ValueError("ProofGateSummary count values must be non-negative integers")
         if count:
-            counts[str(key)] = count
+            counts[key_text] = count
     return counts
 
 
@@ -611,22 +651,40 @@ def _count_values(values: Any) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _mapping_rows(value: Any) -> tuple[dict[str, Any], ...]:
-    if isinstance(value, Mapping):
-        return (dict(value),)
-    if not isinstance(value, (list, tuple)):
-        return ()
-    return tuple(dict(row) for row in value if isinstance(row, Mapping))
+def _mapping_rows(value: object, *, field_name: str) -> tuple[dict[str, Any], ...]:
+    """Normalize one projection row collection without dropping input."""
+
+    return tuple(
+        dict(row)
+        for row in require_mapping_rows(
+            value,
+            owner="ProofGateSummary",
+            field_name=field_name,
+            allow_single_mapping=True,
+        )
+    )
 
 
-def _sequence(value: Any) -> tuple[Any, ...]:
+def _failed_gate_sequence(value: object) -> tuple[str, ...]:
     if value is None:
         return ()
-    if isinstance(value, (str, bytes)):
-        return (value,)
-    if isinstance(value, (list, tuple, set, frozenset)):
-        return tuple(value)
-    return (value,)
+    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
+        raise TypeError(
+            "ProofGateSummary.failed_gates must be a list/tuple of strings"
+        )
+    normalized: list[str] = []
+    for index, gate in enumerate(value):
+        if not isinstance(gate, str):
+            raise TypeError(
+                f"ProofGateSummary.failed_gates[{index}] must be a string"
+            )
+        text = gate.strip()
+        if not text:
+            raise ValueError(
+                f"ProofGateSummary.failed_gates[{index}] must be non-empty"
+            )
+        normalized.append(text)
+    return tuple(normalized)
 
 
 def _matches_prefix(value: Any, prefixes: tuple[str, ...]) -> bool:

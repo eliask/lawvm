@@ -1,7 +1,16 @@
 """Tests for the Finland SourceSurfaceBundle builder (Pro r5 Phase 1)."""
 from __future__ import annotations
 
-from lawvm.core.legal_surface_lens import source_bytes_of
+import pytest
+
+from lawvm.core.frozen_values import FrozenDict
+from lawvm.core.legal_surface_graph import SourceSpanRef
+from lawvm.core.legal_surface_lens import (
+    SourceSurfaceUnit,
+    SurfaceAnalysisContext,
+    SurfaceLensResult,
+    source_bytes_of,
+)
 from lawvm.finland.legal_surface.bundle import (
     build_surface_bundle,
     decode_body_text,
@@ -87,3 +96,53 @@ def test_locate_span_absent_surface_is_none() -> None:
     ref, cur = locate_span(unit, "this text is not present", cursor=0)
     assert ref is None
     assert cur == 0
+
+
+def test_surface_lens_carriers_snapshot_mapping_views() -> None:
+    metadata = {"nested": {"values": [1]}}
+    unit = SourceSurfaceUnit(
+        source_unit_id="u1",
+        work_id="w1",
+        address=None,
+        raw_text="x",
+        source_hash="source-hash",
+        source_ref=SourceSpanRef(
+            source_unit_id="u1",
+            source_hash="source-hash",
+            work_id="w1",
+            address=None,
+            char_start=0,
+            char_end=1,
+            text_hash="text-hash",
+        ),
+        metadata=metadata,
+    )
+    metadata["nested"]["values"].append(2)
+
+    assert isinstance(unit.metadata, FrozenDict)
+    assert unit.metadata["nested"]["values"] == (1,)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        unit.metadata["new"] = "blocked"
+
+    options = {"nested": {"values": [1]}}
+    context = SurfaceAnalysisContext(options=options)
+    options["nested"]["values"].append(2)
+    assert isinstance(context.options, FrozenDict)
+    assert context.options["nested"]["values"] == (1,)
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        context.options["new"] = "blocked"
+
+    coverage = {"nested": {"count": 1}}
+    result = SurfaceLensResult(
+        lens_id="test.lens.v0",
+        node_seeds=(),
+        edge_seeds=(),
+        residuals=(),
+        diagnostics=(),
+        coverage=coverage,
+    )
+    coverage["nested"]["count"] = 2
+    assert isinstance(result.coverage, FrozenDict)
+    assert result.coverage["nested"]["count"] == 1
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        result.coverage["new"] = "blocked"

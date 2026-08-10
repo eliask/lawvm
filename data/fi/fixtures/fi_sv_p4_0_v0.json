@@ -1,0 +1,157 @@
+{
+  "schema": "lawvm.fi.p4_0_fixture.experimental.v0",
+  "fixture_id": "fi_sv_p4_0_v0",
+  "fixture_status": "accepted_silver",
+  "checkpoint_status": "silver",
+  "recorded": "2026-08-08",
+  "generator_commit": "ca0ff5beb",
+  "selection_rationale": "original SV pre-target state + earliest observed SV snapshot post-state; no intervening compiled event touches the target subtree",
+  "work_ids": {
+    "affecting_work": "fi:act:1179/2013",
+    "affected_work": "fi:act:688/2012"
+  },
+  "source_bundle_root": "data/finlex.farchive",
+  "operation": {
+    "family": "whole_section_replace",
+    "target_address": "section:38",
+    "effect_date_source": "shared_instrument_metadata"
+  },
+  "manifestations": {
+    "fin_amender": {
+      "locator": "finlex://sd/2013/1179/fin/main.xml",
+      "sha256": "b712cb7855db047b..."
+    },
+    "sv_amender": {
+      "locator": "finlex://sd/2013/1179/swe/main.xml",
+      "sha256": "ceafedf308dcc1d7..."
+    }
+  },
+  "candidate_pre_post_snapshots": {
+    "target_sv_observed_versions": [
+      {
+        "version": "20191485",
+        "sha256": "b63f0c51977ed4b3...",
+        "alignment_verdict": "exact"
+      },
+      {
+        "version": "20221362",
+        "sha256": "c7441c0bf36cd318...",
+        "alignment_verdict": "exact"
+      },
+      {
+        "version": "20230671",
+        "sha256": "b0b100dc715f362e...",
+        "alignment_verdict": "exact"
+      }
+    ],
+    "note": "versions are recent keeper republish snapshots (dateConsolidated 2023-04-14); the version-tag -> legislative-event mapping for the 2013/1179 event is UNRESOLVED (QA3 A1/A2). A Gold or Silver checkpoint fixture must be proved by the snapshot-to-event resolver before P4-0 is accepted."
+  },
+  "non_guarantees": [
+    "swedish amendment language not independently parsed",
+    "no public replay authority",
+    "no full-history claim",
+    "observed post-state remains a fallible keeper checkpoint",
+    "silver grade, not gold: no consecutive SV snapshots bracket the 2013 event (no 20131179-tagged SV PIT exists); the post-state is the earliest observed SV snapshot (20191485)",
+    "payload binding is a presentation-normalized text match, not a replayed structural equality"
+  ],
+  "selection": {
+    "schema": "fi_parallel_p4_select.v0",
+    "fixture_id": "fi_sv_p4_0_v0",
+    "selection_status": "accepted_silver",
+    "affected_work": "fi:act:2012/688",
+    "affecting_work": "fi:act:2013/1179",
+    "target_address": "chapter:5/section:38",
+    "grade": "silver",
+    "pre_state": {
+      "kind": "original_sv_source",
+      "locator": "finlex://sd/2012/688/swe/main.xml",
+      "present": true,
+      "sha256": "0070d2418cecff4a604018b34edded3347f55f62d01ebafd8282e94acb393649",
+      "target_section_text": "38 § Handräckning Bestämmelser om polisens skyldighet att lämna handräckning finns i 40 § i polislagen (493/1995)."
+    },
+    "post_state": {
+      "kind": "sv_pit_earliest",
+      "locator": "finlex://sd-cons/2012/688/swe@20191485/main.xml",
+      "present": true,
+      "sha256": "b63f0c51977ed4b33a5f8b63bb4fa030b9afb1c2533d9e40e5193444799474fd",
+      "target_section_text": "38 § Handräckning Bestämmelser om polisens skyldighet att ge handräckning finns i 9 kap. 1 § i polislagen (872/2011) ."
+    },
+    "event": {
+      "amendment_id": "2013/1179",
+      "effect_date": "2014-01-01",
+      "affected_addresses": [
+        "chapter:5/section:38"
+      ]
+    },
+    "intervening_events": [
+      {
+        "amendment_id": "2019/1485",
+        "affected_addresses": [
+          "chapter:2/section:10/subsection:3",
+          "chapter:2/section:9/subsection:1",
+          "chapter:2/section:9/subsection:2",
+          "chapter:3/section:13/subsection:3",
+          "chapter:3/section:13/subsection:4",
+          "chapter:4/section:30/subsection:1",
+          "chapter:5/section:31",
+          "chapter:5/section:32",
+          "chapter:5/section:33",
+          "chapter:5/section:34",
+          "chapter:5/section:35",
+          "chapter:5/section:36/subsection:1",
+          "chapter:5/section:36/subsection:4",
+          "chapter:5/section:37",
+          "chapter:6/section:41/subsection:2",
+          "chapter:6/section:42"
+        ],
+        "touches_target": false
+      }
+    ],
+    "proof": {
+      "grade_ladder": {
+        "candidate": "silver",
+        "selection_status": "accepted_silver"
+      },
+      "target_affecting_event": {
+        "amendment_id": "2013/1179",
+        "effect_date": "2014-01-01",
+        "affected_addresses": [
+          "chapter:5/section:38"
+        ]
+      },
+      "no_intervening_target_effect": {
+        "holds": true,
+        "intervening_events": [
+          {
+            "amendment_id": "2019/1485",
+            "affected_addresses": [
+              "chapter:2/section:10/subsection:3",
+              "chapter:2/section:9/subsection:1",
+              "chapter:2/section:9/subsection:2",
+              "chapter:3/section:13/subsection:3",
+              "chapter:3/section:13/subsection:4",
+              "chapter:4/section:30/subsection:1",
+              "chapter:5/section:31",
+              "chapter:5/section:32",
+              "chapter:5/section:33",
+              "chapter:5/section:34",
+              "chapter:5/section:35",
+              "chapter:5/section:36/subsection:1",
+              "chapter:5/section:36/subsection:4",
+              "chapter:5/section:37",
+              "chapter:6/section:41/subsection:2",
+              "chapter:6/section:42"
+            ],
+            "touches_target": false
+          }
+        ]
+      },
+      "payload_binding": {
+        "amender_sv_payload_present": true,
+        "payload_target_text_equals_post_state": true,
+        "payload_target_text_differs_from_pre_state": true
+      },
+      "rationale": "original SV pre-target state + earliest observed SV snapshot post-state; no intervening compiled event touches the target subtree"
+    }
+  }
+}

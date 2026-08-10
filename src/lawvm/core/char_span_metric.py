@@ -168,9 +168,9 @@ def _locate_span_in(blob: str, fragment: str) -> Optional[Span]:
 def _section_text(value: object, *, operation: str) -> str:
     """Project a char-span state (or legacy raw text) to section text.
 
-    The apply seam threads the metric's typed state carrier, while the
-    standalone char-span audit API historically accepts raw strings.  Keep
-    both entry points explicit at this metric boundary; callers must not
+    ``apply_op`` threads the metric's typed state carrier, while the standalone
+    char-span audit API historically accepts raw strings.  Keep both entry
+    points explicit at this metric boundary; neither caller should have to
     reach into the carrier or silently coerce an unrelated object.
     """
     if isinstance(value, CharSpanState):

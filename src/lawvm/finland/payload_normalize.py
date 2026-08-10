@@ -42,9 +42,13 @@ from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import normalized_label_key
 from lawvm.finland.helpers import _norm_num_token, _norm_row_anchor_text
 from lawvm.finland.labels import leaf_label_identity_key
+from lawvm.finland.source_pathology import SECTIONLESS_BODY_ROOT_PAYLOAD_ATTR
 from lawvm.finland.source_pathology import build_container_membership_mismatch_pathology
 from lawvm.finland.source_pathology import build_destructive_shape_loss_risk_pathology
 from lawvm.finland.source_pathology import build_sparse_item_body_missing_pathology
+from lawvm.finland.source_pathology import (
+    build_sectionless_body_root_payload_pathology,
+)
 from lawvm.finland.merge import (
     _drop_suspicious_partial_subsection_shell_replaces,
     _drop_suspicious_partial_whole_section_replaces,
@@ -72,6 +76,9 @@ if TYPE_CHECKING:
 
 _NUMBERED_TABLE_XML_SUBSECTION_OFFSET_RULE = "ELAB.NUMBERED_TABLE_XML_SUBSECTION_OFFSET"
 _INTERNAL_ORDERED_LIST_INSERT_RULE = "ELAB.INTERNAL_ORDERED_LIST_INSERT_REWRITE"
+_NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE_RULE = (
+    "ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE"
+)
 _INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED = (
     "ELAB.INTERNAL_ORDERED_LIST_INSERT_IDENTITY_UNRESOLVED"
 )
@@ -277,6 +284,7 @@ class TableRowRewriteResult:
     muutos_ir: Optional[IRNode]
     rewritten: bool = False
     rejected_ops: tuple[FailedOp, ...] = ()
+    observation: ElaborationObservation | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -7273,7 +7281,11 @@ def _paragraph_text_row_anchor(paragraph: IRNode) -> str:
     return _norm_row_anchor_text(irnode_to_text(paragraph))
 
 
-def _match_live_row_anchor(anchor: str, live_by_anchor: Dict[str, IRNode]) -> Optional[IRNode]:
+def _match_live_row_anchor(
+    anchor: str,
+    live_by_anchor: Dict[str, IRNode],
+    row_anchor_aliases: Mapping[str, str] | None = None,
+) -> Optional[IRNode]:
     key = _norm_row_anchor_text(anchor)
     if not key:
         return None
@@ -7288,6 +7300,17 @@ def _match_live_row_anchor(anchor: str, live_by_anchor: Dict[str, IRNode]) -> Op
         candidates.append(key[:-2] + "i")
     if key.endswith("n"):
         candidates.append(key[:-1])
+    aliases = row_anchor_aliases or {}
+    # Alias lookup is intentionally performed over the same bounded
+    # nominative candidates as the ordinary FI matcher.  The source pair may
+    # prove ``oulu`` → ``uleåborg`` while the johtolause names ``oulun``;
+    # morphological recovery reaches the source anchor first, then the typed
+    # expression alias reaches the Swedish payload anchor.
+    candidates.extend(
+        aliases[candidate]
+        for candidate in tuple(candidates)
+        if candidate in aliases and aliases[candidate]
+    )
     seen_candidates: Set[str] = set()
     for candidate in candidates:
         if candidate in seen_candidates:
@@ -7315,6 +7338,49 @@ def _match_live_row_anchor(anchor: str, live_by_anchor: Dict[str, IRNode]) -> Op
     if best is None or best_score < 0.80 or best_score - second_best < 0.05:
         return None
     return best
+
+
+def _match_amendment_row_anchor(
+    anchor: str,
+    amendment_by_anchor: Dict[str, IRNode],
+    row_anchor_aliases: Mapping[str, str] | None = None,
+) -> Optional[IRNode]:
+    """Match one target row to a source row carrying a compound label.
+
+    A historical table payload can publish the replacement row as a compound
+    anchor (``kemi-tornio``) while the Finnish leading clause names the source
+    row by its pre-amendment owner (``kemin``).  This is a source-payload shape
+    fact, not permission to fuzzy-match arbitrary siblings: first use the
+    canonical row matcher, then admit exactly one anchor whose first hyphenated
+    component is the canonical target stem.  Ties remain unresolved.
+    """
+    direct = _match_live_row_anchor(
+        anchor,
+        amendment_by_anchor,
+        row_anchor_aliases,
+    )
+    if direct is not None:
+        return direct
+    key = _norm_row_anchor_text(anchor)
+    if not key:
+        return None
+    stems = {key}
+    if key.endswith("in"):
+        stems.add(key[:-2] + "i")
+    if key.endswith("n"):
+        stems.add(key[:-1])
+    aliases = row_anchor_aliases or {}
+    stems.update(
+        aliases[stem]
+        for stem in tuple(stems)
+        if stem in aliases and aliases[stem]
+    )
+    candidates = [
+        paragraph
+        for row_anchor, paragraph in amendment_by_anchor.items()
+        if any(row_anchor.startswith(f"{stem}-") for stem in stems)
+    ]
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def _single_subsection_row_table(section: Optional[IRNode]) -> Optional[IRNode]:
@@ -7602,7 +7668,25 @@ def _rewrite_named_row_table_replaces(
     if not live_by_anchor or (not amend_by_anchor and len(content_only_children) != 1):
         return TableRowRewriteResult(tuple(group_ops), muutos_ir, False)
 
+    def _failed_named_row(op: AmendmentOp, named_row: str) -> FailedOp:
+        return FailedOp.from_scope(
+            amendment_id=op.source_statute or "",
+            description=op.description(),
+            reason=(
+                "ELAB.UNRESOLVED_NAMED_ROW_REPLACE: "
+                f"named_row_target={named_row!r} has no unique live/payload row "
+                "under the paired source structural seam"
+            ),
+            reason_code="UNRESOLVED_NAMED_ROW_REPLACE",
+            target_section=str(op.target_cols.target_section or ""),
+            target_unit_kind=op.target_cols.target_unit_kind,
+            target_chapter=op.target_cols.target_chapter,
+            target_subsection=_op_target_subsection_label(op),
+            target_item=op.target_cols.target_item,
+        )
+
     rewritten_ops: List[AmendmentOp] = []
+    rejected_ops: list[FailedOp] = []
     relabelled_paragraphs: List[IRNode] = []
     changed = False
     for op in group_ops:
@@ -7618,16 +7702,26 @@ def _rewrite_named_row_table_replaces(
             continue
 
         matched = False
+        unresolved_rows: list[str] = []
         content_text = (
             _strip_table_header_prefix(irnode_to_text(content_only_children[0]))
             if len(content_only_children) == 1
             else ""
         )
         for named_row in named_rows:
-            live_paragraph = _match_live_row_anchor(named_row, live_by_anchor)
+            live_paragraph = _match_live_row_anchor(
+                named_row,
+                live_by_anchor,
+                ctx.row_anchor_aliases,
+            )
             if live_paragraph is None or not live_paragraph.label:
+                unresolved_rows.append(named_row)
                 continue
-            amend_paragraph = _match_live_row_anchor(named_row, amend_by_anchor)
+            amend_paragraph = _match_amendment_row_anchor(
+                named_row,
+                amend_by_anchor,
+                ctx.row_anchor_aliases,
+            )
             if amend_paragraph is not None:
                 relabelled_paragraphs.append(
                     IRNode(
@@ -7648,6 +7742,7 @@ def _rewrite_named_row_table_replaces(
                     )
                 )
             else:
+                unresolved_rows.append(named_row)
                 continue
             rewritten_ops.append(
                 dc_replace(
@@ -7666,14 +7761,22 @@ def _rewrite_named_row_table_replaces(
             )
             matched = True
 
+        rejected_ops.extend(_failed_named_row(op, row) for row in unresolved_rows)
         if matched:
             changed = True
             continue
 
-        rewritten_ops.append(op)
+        # A named-row op that resolves no row must not fall through as a broad
+        # section replacement. Preserve the unresolved target as a receipt.
+        continue
 
     if not changed:
-        return TableRowRewriteResult(tuple(group_ops), muutos_ir, False)
+        return TableRowRewriteResult(
+            tuple(rewritten_ops),
+            muutos_ir,
+            False,
+            rejected_ops=tuple(rejected_ops),
+        )
 
     rebuilt_subsection_children = [
         child for child in (amend_sub.children if amend_sub is not None else []) if child.kind != IRNodeKind.PARAGRAPH
@@ -7698,7 +7801,12 @@ def _rewrite_named_row_table_replaces(
     if not replaced:
         rebuilt_section_children.append(rebuilt_subsection)
     rebuilt_muutos_ir = _tops._with_children(muutos_ir, rebuilt_section_children)
-    return TableRowRewriteResult(tuple(rewritten_ops), rebuilt_muutos_ir, True)
+    return TableRowRewriteResult(
+        tuple(rewritten_ops),
+        rebuilt_muutos_ir,
+        True,
+        rejected_ops=tuple(rejected_ops),
+    )
 
 
 def _rewrite_partial_whole_section_table_payload(
@@ -8129,14 +8237,22 @@ def _rewrite_named_row_table_repeals(
     target_unit_kind: TargetUnitKind,
     target_norm: str,
     target_chapter: Optional[str],
+    muutos_ir: Optional[IRNode],
     group_ops: List[AmendmentOp],
 ) -> TableRowRewriteResult:
     """Resolve named row-table repeals into concrete row item targets.
 
-    Uses ``ctx.live_node`` (Class 2: local subtree).
+    Uses ``ctx.live_node`` (Class 2: local subtree).  When a paired-expression
+    payload publishes a replacement row as a compound anchor (for example
+    ``kemi-torneå``), a same-group named repeal may refer to the omitted
+    component in the Finnish leading clause (``tornion``).  That bridge is
+    admitted only for one exact replacement/repeal pair, one compound payload
+    row, and one uniquely matching live tail row.  It is a structural source
+    pairing, not a language dictionary or fuzzy LegalAddress lookup; any
+    ambiguity remains a rejected operation.
     """
     if target_unit_kind != "section":
-        return TableRowRewriteResult(tuple(group_ops), None, False)
+        return TableRowRewriteResult(tuple(group_ops), muutos_ir, False)
 
     def _is_named_row_repeal(op: AmendmentOp) -> bool:
         return (
@@ -8171,10 +8287,98 @@ def _rewrite_named_row_table_repeals(
         kept = tuple(op for op in group_ops if not _is_named_row_repeal(op))
         return TableRowRewriteResult(
             kept,
-            None,
+            muutos_ir,
             False,
             rejected_ops=rejected,
         )
+
+    amend_sub = _single_subsection_row_table(muutos_ir)
+    amend_by_anchor = (
+        {
+            _row_anchor(paragraph): paragraph
+            for paragraph in amend_sub.children
+            if paragraph.kind == IRNodeKind.PARAGRAPH and _row_anchor(paragraph)
+        }
+        if amend_sub is not None
+        else {}
+    )
+
+    def _bridge_compound_row(
+        named_row: str,
+        live_by_anchor: Dict[str, IRNode],
+    ) -> tuple[IRNode, str, str] | None:
+        """Return ``(live_tail, source_anchor, replacement_target)`` uniquely.
+
+        The source payload's first compound component is owned by the named
+        replacement operation.  The only remaining component is eligible for
+        a sibling repeal.  Requiring exactly one candidate prevents a payload
+        row from authorizing an unrelated sibling when the source is sparse or
+        malformed.
+        """
+        if len(amend_by_anchor) == 0:
+            return None
+        replacement_candidates: list[tuple[IRNode, str, str]] = []
+        for replacement in group_ops:
+            if not (
+                replacement.op_type == OpType.REPLACE
+                and replacement.target_cols.target_paragraph is None
+                and replacement.target_cols.target_item is None
+                and not replacement.target_cols.target_special
+                and replacement.named_row_targets
+            ):
+                continue
+            for replacement_target in replacement.named_row_targets:
+                key = _norm_row_anchor_text(replacement_target)
+                if not key:
+                    continue
+                stems = {key}
+                if key.endswith("in"):
+                    stems.add(key[:-2] + "i")
+                if key.endswith("n"):
+                    stems.add(key[:-1])
+                source_rows = [
+                    (anchor, paragraph)
+                    for anchor, paragraph in amend_by_anchor.items()
+                    if "-" in anchor
+                    and any(anchor.startswith(f"{stem}-") for stem in stems)
+                ]
+                if len(source_rows) != 1:
+                    continue
+                source_anchor, _source_paragraph = source_rows[0]
+                components = tuple(
+                    component
+                    for component in source_anchor.split("-")
+                    if component
+                )
+                if len(components) < 2:
+                    continue
+                live_tails: list[IRNode] = []
+                for component in components[1:]:
+                    live_paragraph = _match_live_row_anchor(
+                        component,
+                        live_by_anchor,
+                        ctx.row_anchor_aliases,
+                    )
+                    if live_paragraph is not None and live_paragraph.label:
+                        if all(
+                            live_paragraph.label != existing.label
+                            for existing in live_tails
+                        ):
+                            live_tails.append(live_paragraph)
+                if (
+                    len(live_tails) == 1
+                    and len(live_tails) == len(components) - 1
+                ):
+                    replacement_candidates.append(
+                        (
+                            live_tails[0],
+                            source_anchor,
+                            replacement_target,
+                        )
+                    )
+        if len(replacement_candidates) != 1:
+            return None
+        return replacement_candidates[0]
 
     live_sub = _single_subsection_row_table(ctx.live_node)
     use_text_anchors = False
@@ -8202,6 +8406,7 @@ def _rewrite_named_row_table_repeals(
     rewritten_ops: List[AmendmentOp] = []
     rejected_ops: list[FailedOp] = []
     changed = False
+    bridge_details: list[dict[str, str]] = []
     for op in group_ops:
         if not (
             op.op_type == OpType.REPEAL and op.target_cols.target_paragraph is None and op.target_cols.target_item is None and not op.target_cols.target_special
@@ -8217,7 +8422,26 @@ def _rewrite_named_row_table_repeals(
         matched_rows: List[IRNode] = []
         seen_labels: Set[str] = set()
         for named_row in named_rows:
-            live_paragraph = _match_live_row_anchor(named_row, live_by_anchor)
+            live_paragraph = _match_live_row_anchor(
+                named_row,
+                live_by_anchor,
+                ctx.row_anchor_aliases,
+            )
+            if live_paragraph is None:
+                bridge = _bridge_compound_row(named_row, live_by_anchor)
+                if bridge is not None:
+                    live_paragraph, source_anchor, replacement_target = bridge
+                    bridge_details.append(
+                        {
+                            "source_named_row": named_row,
+                            "replacement_named_row": replacement_target,
+                            "compound_payload_anchor": source_anchor,
+                            "live_row_anchor": (
+                                _row_anchor(live_paragraph)
+                                or _paragraph_text_row_anchor(live_paragraph)
+                            ),
+                        }
+                    )
             if live_paragraph is None or not live_paragraph.label or live_paragraph.label in seen_labels:
                 matched_rows = []
                 break
@@ -8248,9 +8472,25 @@ def _rewrite_named_row_table_repeals(
 
     return TableRowRewriteResult(
         tuple(rewritten_ops),
-        None,
+        muutos_ir,
         changed,
         rejected_ops=tuple(rejected_ops),
+        observation=(
+            ElaborationObservation(
+                kind=_NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE_RULE,
+                stage="payload_elaboration",
+                detail={
+                    "target_section": target_norm,
+                    "target_chapter": target_chapter or "",
+                    "rule_id": "fi.named_table_row_compound_expression_bridge.v1",
+                    "source_shape": "paired_expression_compound_row",
+                    "bridges": bridge_details,
+                    "strict_disposition": "block_if_not_unique",
+                },
+            )
+            if bridge_details
+            else None
+        ),
     )
 
 
@@ -8376,10 +8616,13 @@ def elaborate_payload_against_live(
         target_unit_kind,
         target_norm,
         target_chapter,
+        muutos_ir,
         group_ops,
     )
     group_ops = list(table_row_repeals.group_ops)
     rejected_ops.extend(table_row_repeals.rejected_ops)
+    if table_row_repeals.observation is not None:
+        observations.append(table_row_repeals.observation)
     table_row_named_replaces = _rewrite_named_row_table_replaces(
         ctx,
         target_unit_kind,
@@ -8444,6 +8687,22 @@ def elaborate_payload_against_live(
         muutos_ir,
         group_ops,
     )
+    if (
+        muutos_ir is not None
+        and bool(muutos_ir.attrs.get(SECTIONLESS_BODY_ROOT_PAYLOAD_ATTR))
+    ):
+        source_statute = next(
+            (str(op.source_statute or "") for op in group_ops if op.source_statute),
+            "",
+        )
+        source_pathologies.append(
+            build_sectionless_body_root_payload_pathology(
+                source_statute=source_statute,
+                target_section=target_norm,
+                target_chapter=target_chapter or "",
+                target_part=ctx.target_part or "",
+            )
+        )
     rejected_ops.extend(partial_whole_section_rejected_ops)
     if group_ops:
         group_ops, extra_pathologies, partial_subsection_shell_rejected_ops = _drop_suspicious_partial_subsection_shell_replaces(

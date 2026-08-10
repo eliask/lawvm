@@ -1,6 +1,6 @@
 """SurfaceLens protocol, minimal source substrate, and lens result seeds.
 
-Authoritative design: ``notes_internal/pro_on_fi_theory_grammar5.txt`` §D2
+Authoritative design:  §D2
 (lens contract), §D4 (minimal substrate-first).
 
 A lens emits **seeds**, not final graph nodes/edges. The assembler
@@ -22,6 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Mapping, Protocol, runtime_checkable
 
+from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.legal_surface_graph import (
     AuthorityRole,
     SourceSpanRef,
@@ -71,6 +72,14 @@ class SourceSurfaceUnit:
     # clause/sentence owns this span?" instead of a magic char window.
     clause_index: object | None = None
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.metadata, Mapping):
+            raise TypeError("SourceSurfaceUnit.metadata must be a mapping")
+        # Unit metadata is a substrate view, not a mutable side channel. Take a
+        # recursive snapshot so callers cannot change the evidence/context a
+        # later lens observes by retaining or mutating the input mapping.
+        object.__setattr__(self, "metadata", freeze_mapping(self.metadata))
+
 
 @dataclass(frozen=True, slots=True)
 class SourceSurfaceBundle:
@@ -112,6 +121,14 @@ class SurfaceAnalysisContext:
 
     surface_time: str | None = None
     options: Mapping[str, object] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.options, Mapping):
+            raise TypeError("SurfaceAnalysisContext.options must be a mapping")
+        # Lens options are read-only services/configuration at the phase
+        # boundary. Snapshot the mapping so a lens cannot observe caller-side
+        # mutation half-way through one analysis pass.
+        object.__setattr__(self, "options", freeze_mapping(self.options))
 
 
 # ── Seeds emitted by lenses (§D2) ────────────────────────────────────────────
@@ -176,6 +193,14 @@ class SurfaceLensResult:
     residuals: tuple[SurfaceResidualSeed, ...]
     diagnostics: tuple[SurfaceDiagnostic, ...]
     coverage: Mapping[str, object]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.coverage, Mapping):
+            raise TypeError("SurfaceLensResult.coverage must be a mapping")
+        # Coverage is evidence emitted by the lens. Preserve the result as a
+        # stable snapshot so downstream assembly/reporting cannot silently
+        # rewrite the accounting after the lens has returned.
+        object.__setattr__(self, "coverage", freeze_mapping(self.coverage))
 
 
 # ── Lens contract (§D2) ──────────────────────────────────────────────────────

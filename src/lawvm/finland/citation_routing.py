@@ -6,7 +6,9 @@ Extracted from grafter.py (Phase H, lines 1799--1973).
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.johtolause.affected_statute import (
     instrument_from_text,
     parse_routing_surface,
@@ -44,6 +46,112 @@ _LEGACY_GENITIVE_BY_HEAD: dict[str, str] = {
     "asetus": "asetuksen",
     "päätös": "päätöksen",
 }
+
+
+FI_EXPRESSION_PAIR_CITATION_RULE_ID = "fi.expression_pair.citation_witness.v1"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceCitationToken:
+    """Language-neutral source citation token carried across the pair seam.
+
+    The token is a source/syntax fact only.  It has no replay authority until
+    :func:`expression_pair_citation_validates_parent` proves the complete,
+    single-citation pair against the routed parent id.
+    """
+
+    number: str
+    year: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExpressionCitationWitness:
+    """Typed citation evidence from the FI operation and paired payload texts."""
+
+    operation_citations: tuple[SourceCitationToken, ...]
+    payload_citations: tuple[SourceCitationToken, ...]
+    rule_id: str = FI_EXPRESSION_PAIR_CITATION_RULE_ID
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_EXPRESSION_PAIR_CITATION_RULE_ID:
+            raise ValueError("unregistered expression-pair citation rule")
+        for field_name in ("operation_citations", "payload_citations"):
+            value = getattr(self, field_name)
+            if type(value) is not tuple or any(
+                not isinstance(token, SourceCitationToken) for token in value
+            ):
+                raise TypeError(f"{field_name} must be a tuple of SourceCitationToken")
+
+    def as_detail(self) -> dict[str, object]:
+        return {
+            "rule_id": self.rule_id,
+            "operation_citations": [
+                {"number": token.number, "year": token.year}
+                for token in self.operation_citations
+            ],
+            "payload_citations": [
+                {"number": token.number, "year": token.year}
+                for token in self.payload_citations
+            ],
+        }
+
+
+_SOURCE_CITATION_RE = compile_classifier_regex(
+    r"\(\s*(?P<number>\d{1,5})\s*/\s*(?P<year>\d{2,4})\s*\)",
+    classifier_id="fi.citation_routing.source_citation_token",
+)
+
+
+def parse_source_citation_tokens(text: str) -> tuple[SourceCitationToken, ...]:
+    """Parse the shared ``(number/year)`` citation surface once.
+
+    This parser is deliberately language-neutral and returns evidence only;
+    routing still requires the exact paired-source proof below.
+    """
+
+    return tuple(
+        SourceCitationToken(
+            number=match.group("number"),
+            year=match.group("year"),
+        )
+        for match in _SOURCE_CITATION_RE.finditer(text)
+    )
+
+
+def expression_pair_citation_validates_parent(
+    *,
+    citation_guard_johto: str,
+    parent_id: str,
+    witness: ExpressionCitationWitness | None,
+) -> bool:
+    """Prove a single FI citation typo from its paired source citation.
+
+    The proof is intentionally narrow: the routed FI clause and witness must
+    contain exactly one citation each; both citations must name the same
+    statute number; the payload expression must name the exact parent id; and
+    the FI year must differ.  Multi-citation or mixed-language cases remain a
+    routing residual instead of being guessed.
+    """
+
+    if witness is None:
+        return False
+    operation_citations = parse_source_citation_tokens(citation_guard_johto)
+    if operation_citations != witness.operation_citations:
+        return False
+    if len(operation_citations) != 1 or len(witness.payload_citations) != 1:
+        return False
+    try:
+        parent_year, parent_number = parent_id.split("/", 1)
+        if not parent_year.isdigit() or not parent_number.isdigit():
+            return False
+    except ValueError:
+        return False
+    operation = operation_citations[0]
+    payload = witness.payload_citations[0]
+    if operation.number != payload.number or payload.number != parent_number:
+        return False
+    payload_years = {parent_year, parent_year[-2:]}
+    return payload.year in payload_years and operation.year not in payload_years
 
 
 def _split_title_head(norm_title: str) -> tuple[str, str] | None:
@@ -485,6 +593,7 @@ def route_amendment(
     source_title: str = "",
     parent_title: str = "",
     parent_issue_date: str = "",
+    expression_citation_witness: ExpressionCitationWitness | None = None,
 ) -> tuple[bool, str]:
     """Decide whether an amendment should be applied to this parent statute.
 
@@ -535,6 +644,9 @@ def route_amendment(
       "citation_typo_rewrite_parent_validated"
                                — citation token disagrees, but parent metadata
                                  validates the affected-statute head
+      "citation_typo_rewrite_expression_pair_validated"
+                               — citation token disagrees, but the exact paired
+                                 source citation validates the parent id
       "leading_meta_repeal_then_parent_ops"
                                — a leading repealed-amendment citation was not
                                  treated as the base-statute target citation
@@ -587,6 +699,12 @@ def route_amendment(
                 return False, "pending_amendment_of_parent_skip"
             if _looks_like_nojalla_authority_clause(citation_guard_johto or johto):
                 return False, "delegated_authority_nojalla_skip"
+            if expression_pair_citation_validates_parent(
+                citation_guard_johto=citation_guard_johto or johto,
+                parent_id=parent_id,
+                witness=expression_citation_witness,
+            ):
+                return True, "citation_typo_rewrite_expression_pair_validated"
             if _target_head_matches_parent_metadata(
                 johto=citation_guard_johto or johto,
                 parent_title=parent_title,

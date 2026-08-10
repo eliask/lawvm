@@ -133,6 +133,23 @@ _BRANCH_LIFECYCLE_VALUES = frozenset({
 })
 
 
+def _require_text(value: object, name: str, *, allow_empty: bool = False) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{name} must be a string")
+    if not allow_empty and not value.strip():
+        raise ValueError(f"{name} must be non-empty")
+    if allow_empty and value and not value.strip():
+        raise ValueError(f"{name} must be empty or non-blank")
+    return value
+
+
+def _require_choice(value: object, allowed: frozenset[str], name: str) -> str:
+    typed_value = _require_text(value, name)
+    if typed_value not in allowed:
+        raise ValueError(f"unsupported {name}: {typed_value!r}")
+    return typed_value
+
+
 @dataclass(frozen=True)
 class BranchContext:
     """Authority/status selector for a legal graph or materialization query."""
@@ -143,10 +160,10 @@ class BranchContext:
     scenario_id: str = ""
 
     def __post_init__(self) -> None:
-        if self.authority_layer not in _AUTHORITY_VALUES:
-            raise ValueError(f"unsupported authority_layer: {self.authority_layer!r}")
-        if self.legal_status not in _STATUS_VALUES:
-            raise ValueError(f"unsupported legal_status: {self.legal_status!r}")
+        _require_choice(self.authority_layer, _AUTHORITY_VALUES, "authority_layer")
+        _require_choice(self.legal_status, _STATUS_VALUES, "legal_status")
+        _require_text(self.branch_id, "branch_id", allow_empty=True)
+        _require_text(self.scenario_id, "scenario_id", allow_empty=True)
         if self.authority_layer in NON_ENACTED_AUTHORITIES and not self.branch_id:
             raise ValueError(
                 f"authority_layer={self.authority_layer!r} requires a branch_id"
@@ -181,8 +198,17 @@ class LegalBranch:
     terminated_by: str = ""
 
     def __post_init__(self) -> None:
-        if not self.branch_id:
-            raise ValueError("LegalBranch.branch_id must be non-empty")
+        _require_text(self.branch_id, "LegalBranch.branch_id")
+        _require_choice(self.authority_layer, _AUTHORITY_VALUES, "LegalBranch.authority_layer")
+        _require_choice(self.legal_status, _STATUS_VALUES, "LegalBranch.legal_status")
+        for field_name, value in (
+            ("scenario_id", self.scenario_id),
+            ("parent_branch_id", self.parent_branch_id),
+            ("source_artifact_id", self.source_artifact_id),
+            ("title", self.title),
+            ("terminated_by", self.terminated_by),
+        ):
+            _require_text(value, f"LegalBranch.{field_name}", allow_empty=True)
         BranchContext(
             authority_layer=self.authority_layer,
             legal_status=self.legal_status,
@@ -232,10 +258,20 @@ class BranchGraphEdge:
     legal_status: LegalStatus = UNKNOWN_STATUS
 
     def __post_init__(self) -> None:
-        if not self.branch_id:
-            raise ValueError("BranchGraphEdge.branch_id must be non-empty")
-        if self.edge_kind not in _BRANCH_EDGE_VALUES:
-            raise ValueError(f"unsupported branch edge kind: {self.edge_kind!r}")
+        _require_text(self.branch_id, "BranchGraphEdge.branch_id")
+        _require_choice(self.edge_kind, _BRANCH_EDGE_VALUES, "BranchGraphEdge.edge_kind")
+        _require_choice(self.authority_layer, _AUTHORITY_VALUES, "BranchGraphEdge.authority_layer")
+        _require_choice(self.legal_status, _STATUS_VALUES, "BranchGraphEdge.legal_status")
+        for field_name, value in (
+            ("scenario_id", self.scenario_id),
+            ("source_artifact_id", self.source_artifact_id),
+            ("source_statute_id", self.source_statute_id),
+            ("source_unit_id", self.source_unit_id),
+            ("target_statute_id", self.target_statute_id),
+            ("target_address", self.target_address),
+            ("operation_id", self.operation_id),
+        ):
+            _require_text(value, f"BranchGraphEdge.{field_name}", allow_empty=True)
         BranchContext(
             authority_layer=self.authority_layer,
             legal_status=self.legal_status,
@@ -273,14 +309,25 @@ class BranchLifecycleEvent:
     derived_enacted_source_id: str = ""
 
     def __post_init__(self) -> None:
-        if not self.event_id:
-            raise ValueError("BranchLifecycleEvent.event_id must be non-empty")
-        if not self.branch_id:
-            raise ValueError("BranchLifecycleEvent.branch_id must be non-empty")
-        if self.event_kind not in _BRANCH_LIFECYCLE_VALUES:
-            raise ValueError(f"unsupported branch lifecycle kind: {self.event_kind!r}")
-        if self.resulting_status not in _STATUS_VALUES:
-            raise ValueError(f"unsupported resulting_status: {self.resulting_status!r}")
+        _require_text(self.event_id, "BranchLifecycleEvent.event_id")
+        _require_text(self.branch_id, "BranchLifecycleEvent.branch_id")
+        _require_choice(
+            self.event_kind,
+            _BRANCH_LIFECYCLE_VALUES,
+            "BranchLifecycleEvent.event_kind",
+        )
+        _require_choice(
+            self.resulting_status,
+            _STATUS_VALUES,
+            "BranchLifecycleEvent.resulting_status",
+        )
+        for field_name, value in (
+            ("scenario_id", self.scenario_id),
+            ("source_artifact_id", self.source_artifact_id),
+            ("event_date", self.event_date),
+            ("derived_enacted_source_id", self.derived_enacted_source_id),
+        ):
+            _require_text(value, f"BranchLifecycleEvent.{field_name}", allow_empty=True)
         terminal_status_by_event = {
             BRANCH_WITHDRAWN: WITHDRAWN_STATUS,
             BRANCH_FAILED: FAILED_STATUS,
@@ -311,8 +358,6 @@ class BranchLifecycleEvent:
             "resulting_status": self.resulting_status,
             "derived_enacted_source_id": self.derived_enacted_source_id,
         }
-
-
 def branch_context_from_source(source: "OperationSource | None") -> BranchContext:
     if source is None:
         return DEFAULT_ENACTED_CONTEXT
