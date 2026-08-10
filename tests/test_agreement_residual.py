@@ -53,6 +53,11 @@ def test_agreement_residual_rejects_untyped_direct_metadata() -> None:
         replace(residual, missing_proofs=cast(Any, ("proof", 1)))
     with pytest.raises(TypeError, match="forbidden_shortcuts.*tuple"):
         replace(residual, forbidden_shortcuts=cast(Any, ["shortcut"]))
+    with pytest.raises(
+        TypeError,
+        match=r"agreement_residual\.typed_detail_mapping",
+    ):
+        replace(residual, detail=cast(Any, {1: "malformed witness"}))
 
 
 def test_agreement_surface_rejects_untyped_direct_metadata() -> None:
@@ -140,6 +145,29 @@ def test_agreement_mapping_boundary_rejects_untyped_fields(
                 "residuals": [payload],
             }
         )
+
+
+def test_agreement_mapping_boundary_rejects_present_malformed_detail() -> None:
+    payload = _residual().to_dict()
+    base = {
+        "jurisdiction": "fi",
+        "agreement_surface": "replay_vs_oracle",
+        "materialization_id": "fi:2001/1234:materialization",
+        "comparison_target_id": "oracle:2001/1234",
+        "comparison_kind": "residual_classification",
+    }
+
+    for detail in (None, {1: "malformed witness"}):
+        with pytest.raises(
+            TypeError,
+            match=r"agreement_residual\.typed_detail_mapping",
+        ):
+            agreement_surface_evidence_report(
+                {
+                    **base,
+                    "residuals": [{**payload, "detail": detail}],
+                }
+            )
 
 
 def test_agreement_residual_keeps_optional_source_artifact_empty() -> None:

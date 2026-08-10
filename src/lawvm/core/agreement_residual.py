@@ -7,7 +7,11 @@ from typing import Any, Literal, Mapping, cast
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.projection_rows import require_mapping_string, require_string_sequence
+from lawvm.core.projection_rows import (
+    require_mapping_string,
+    require_string_key_mapping,
+    require_string_sequence,
+)
 
 
 AgreementResidualFamily = Literal[
@@ -46,6 +50,7 @@ MaterializationKind = Literal[
 _VALID_FAMILIES = frozenset(AgreementResidualFamily.__args__)
 _VALID_STATUSES = frozenset(AgreementResidualStatus.__args__)
 _VALID_MATERIALIZATION_KINDS = frozenset(MaterializationKind.__args__)
+AGREEMENT_RESIDUAL_DETAIL_RULE_ID = "agreement_residual.typed_detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,9 +136,13 @@ class AgreementResidual:
         )
         if not self.forbidden_shortcuts:
             raise ValueError("AgreementResidual.forbidden_shortcuts is required")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("AgreementResidual.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="AgreementResidual",
+            field_name="detail",
+            rule_id=AGREEMENT_RESIDUAL_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -459,13 +468,12 @@ def _agreement_residual_rows(
 def _residual(row: AgreementResidual | Mapping[str, Any]) -> AgreementResidual:
     if isinstance(row, AgreementResidual):
         return row
-    detail = row.get("detail")
-    if detail is None:
-        detail_mapping: Mapping[str, Any] = {}
-    elif isinstance(detail, Mapping):
-        detail_mapping = detail
-    else:
-        raise TypeError("AgreementResidual.detail must be a mapping")
+    detail_mapping = require_string_key_mapping(
+        row["detail"] if "detail" in row else {},
+        owner="AgreementResidual",
+        field_name="detail",
+        rule_id=AGREEMENT_RESIDUAL_DETAIL_RULE_ID,
+    )
     return AgreementResidual(
         residual_id=require_mapping_string(
             row.get("residual_id"),
