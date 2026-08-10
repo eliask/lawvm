@@ -64,6 +64,7 @@ from lawvm.core.timeline_consistency import (
     verify_consistency,
 )
 from lawvm.core.timeline_lineage import (
+    LineageBranchAmbiguityError,
     affecting_acts as _affecting_acts,
     current_address_from_migration_events as _current_address_from_migration_events,
     diff_statute as _diff_statute,
@@ -2875,34 +2876,61 @@ def materialize_pit_ex(
         migration_events,
         as_of=as_of,
         source_suppression_events=selection_migration_events,
+        timeline_issue_sink=selection_issues,
     )
-    inactive_expiry_by_projected_address: Dict[LegalAddress, str] = {}
-    inactive_temporary_expiry_by_projected_address: Dict[LegalAddress, str] = {}
-    for address, expiry in inactive_expiry_by_address.items():
-        projected_address = (
-            _current_address_from_migration_events(
+    lineage_branch_addresses = {
+        issue.address
+        for issue in selection_issues
+        if issue.kind == "ambiguous_migration_branch" and issue.address is not None
+    }
+    projected_auxiliary_addresses: dict[LegalAddress, LegalAddress | None] = {}
+
+    def _project_auxiliary_address(address: LegalAddress) -> LegalAddress | None:
+        """Project expiry metadata without turning a lineage branch into a crash."""
+
+        if address in projected_auxiliary_addresses:
+            return projected_auxiliary_addresses[address]
+        try:
+            projected = _current_address_from_migration_events(
                 address,
                 migration_events,
                 as_of_date=as_of,
                 address_prefix_matches=_address_prefix_matches,
             )
+        except LineageBranchAmbiguityError as exc:
+            if address not in lineage_branch_addresses:
+                lineage_branch_addresses.add(address)
+                _record_timeline_issue(
+                    selection_issues,
+                    kind="ambiguous_migration_branch",
+                    message=str(exc),
+                    address=address,
+                )
+            projected = None
+        projected_auxiliary_addresses[address] = projected
+        return projected
+
+    inactive_expiry_by_projected_address: Dict[LegalAddress, str] = {}
+    inactive_temporary_expiry_by_projected_address: Dict[LegalAddress, str] = {}
+    for address, expiry in inactive_expiry_by_address.items():
+        projected_address = (
+            _project_auxiliary_address(address)
             if migration_events
             else address
         )
+        if projected_address is None:
+            continue
         current_expiry = inactive_expiry_by_projected_address.get(projected_address, "")
         if expiry > current_expiry:
             inactive_expiry_by_projected_address[projected_address] = expiry
     for address, expiry in inactive_temporary_expiry_by_address.items():
         projected_address = (
-            _current_address_from_migration_events(
-                address,
-                migration_events,
-                as_of_date=as_of,
-                address_prefix_matches=_address_prefix_matches,
-            )
+            _project_auxiliary_address(address)
             if migration_events
             else address
         )
+        if projected_address is None:
+            continue
         current_expiry = inactive_temporary_expiry_by_projected_address.get(projected_address, "")
         if expiry > current_expiry:
             inactive_temporary_expiry_by_projected_address[projected_address] = expiry
@@ -2912,15 +2940,12 @@ def materialize_pit_ex(
     inactive_temporary_tombstone_version_by_projected_address: Dict[LegalAddress, ProvisionVersion] = {}
     for address, version in inactive_temporary_tombstone_version_by_address.items():
         projected_address = (
-            _current_address_from_migration_events(
-                address,
-                migration_events,
-                as_of_date=as_of,
-                address_prefix_matches=_address_prefix_matches,
-            )
+            _project_auxiliary_address(address)
             if migration_events
             else address
         )
+        if projected_address is None:
+            continue
         existing = inactive_temporary_tombstone_version_by_projected_address.get(projected_address)
         if existing is None or (version.expires or "") > (existing.expires or ""):
             inactive_temporary_tombstone_version_by_projected_address[projected_address] = version
@@ -2942,6 +2967,7 @@ def materialize_pit_ex(
             "cross_source_same_moment_selection_conflict",
         }
     }
+    owned_selection_ambiguities.update(lineage_branch_addresses)
     for address in ambiguous_addresses:
         if address in owned_selection_ambiguities:
             continue

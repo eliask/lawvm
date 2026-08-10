@@ -24,8 +24,11 @@ from lawvm.core.timeline_addresses import (
     legal_address_sort_key,
     legal_address_prefix,
 )
-from lawvm.core.timeline_lineage import current_address_from_migration_events
-from lawvm.core.timeline_results import TombstoneRecord
+from lawvm.core.timeline_lineage import (
+    LineageBranchAmbiguityError,
+    current_address_from_migration_events,
+)
+from lawvm.core.timeline_results import TimelineIssue, TombstoneRecord
 from lawvm.core.timeline_selection import content_is_repeal_placeholder
 
 
@@ -1469,6 +1472,7 @@ def project_materialization_selection_states(
     *,
     as_of: str,
     source_suppression_events: tuple[MigrationEvent, ...] = (),
+    timeline_issue_sink: list[TimelineIssue] | None = None,
 ) -> tuple[
     dict[LegalAddress, Optional[IRNode]],
     dict[LegalAddress, ProvisionVersion],
@@ -1515,17 +1519,36 @@ def project_materialization_selection_states(
         selected_is_native: bool = False
 
     projected: dict[LegalAddress, _ProjectedBucket] = {}
+    ambiguous_lineage_addresses: set[LegalAddress] = set()
     suppressed_source_addresses: set[LegalAddress] = set()
     for state in sorted(
         selection_states,
         key=lambda item: legal_address_sort_key(item.address),
     ):
-        migrated_address = current_address_from_migration_events(
-            state.address,
-            migration_events,
-            as_of_date=as_of,
-            address_prefix_matches=_address_prefix_matches,
-        )
+        try:
+            migrated_address = current_address_from_migration_events(
+                state.address,
+                migration_events,
+                as_of_date=as_of,
+                address_prefix_matches=_address_prefix_matches,
+            )
+        except LineageBranchAmbiguityError as exc:
+            # The strict lineage query must continue to reject a branch, but
+            # PIT materialization has a typed ambiguity waist: withholding the
+            # source address is safer than aborting the whole statute or letting
+            # Python's event order select one successor.  Keep the diagnostic
+            # attached to the materialization issue sink when one is supplied.
+            if state.address not in ambiguous_lineage_addresses:
+                ambiguous_lineage_addresses.add(state.address)
+                if timeline_issue_sink is not None:
+                    timeline_issue_sink.append(
+                        TimelineIssue(
+                            kind="ambiguous_migration_branch",
+                            message=str(exc),
+                            address=state.address,
+                        )
+                    )
+            continue
         if migrated_address != state.address:
             suppressed_source_addresses.add(state.address)
         bucket = projected.setdefault(migrated_address, _ProjectedBucket())
@@ -1621,6 +1644,12 @@ def project_materialization_selection_states(
             continue
         if bucket.inactive:
             active[address] = None
+    for address in sorted(
+        ambiguous_lineage_addresses,
+        key=legal_address_sort_key,
+    ):
+        active[address] = None
+        ambiguous_addresses.append(address)
     # ``rekeyed_only`` lineage plans have already projected the selected
     # timeline rows onto their destination addresses, so they deliberately do
     # not pass their events as ``migration_events`` (which would re-key the
