@@ -596,10 +596,17 @@ def _read_oracle_bytes_for_language(
     from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
     from lawvm.finland.language import (
         expression_ref_to_finlex_locator_key,
+        finlex_language_to_tag,
+        canonical_finlex_language_code,
         finland_sid_to_work_ref,
     )
 
-    ref = LegalExpressionRef(work=finland_sid_to_work_ref(statute_id), language=LanguageTag(value=lang))
+    finlex_lang = canonical_finlex_language_code(lang)
+    expression_lang = finlex_language_to_tag(finlex_lang).value
+    ref = LegalExpressionRef(
+        work=finland_sid_to_work_ref(statute_id),
+        language=LanguageTag(value=expression_lang),
+    )
     if pit_version:
         sid, finlex_lang = expression_ref_to_finlex_locator_key(ref)
         locator = f"finlex://sd-cons/{sid}/{finlex_lang}@{pit_version}/main.xml"

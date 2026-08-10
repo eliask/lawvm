@@ -46,6 +46,12 @@ class _FakeCorpus:
         return self._archive.get(corpus.statute_url(statute_id))
 
 
+class _ExpressionCorpus(_FakeCorpus):
+    def read_oracle_expression(self, ref: Any, selector: Any = None) -> bytes:
+        self.expression_language = ref.language.value
+        return b"sv-oracle"
+
+
 class _FakeArchiveStore:
     def __init__(self, locator_map: dict[str, list[str]], blobs: dict[str, bytes]) -> None:
         self._locator_map = locator_map
@@ -1085,3 +1091,18 @@ def test_sv_oracle_context_adapts_expression_tag_to_swe_archive_code() -> None:
     assert context.version_tag == "20150147"
     assert context.cutoff_date == dt.date(2015, 2, 12)
     assert context.manifestation_digest
+
+
+def test_swe_oracle_fallback_adapts_archive_code_to_expression_tag() -> None:
+    fake = _ExpressionCorpus({}, {})
+
+    oracle = corpus._read_oracle_bytes_for_language(
+        "2015/147",
+        cast(Any, fake),
+        pit_version="",
+        selector=None,
+        lang="swe",
+    )
+
+    assert oracle == b"sv-oracle"
+    assert fake.expression_language == "sv"
