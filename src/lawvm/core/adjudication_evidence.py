@@ -1,6 +1,8 @@
 """Shared projection from replay adjudications to corpus evidence rows."""
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, cast, overload
 
@@ -22,6 +24,7 @@ from lawvm.core.projection_rows import (
 
 
 ADJUDICATION_DETAIL_RULE_ID = "adjudication_evidence.typed_detail_mapping"
+ADJUDICATION_FINDING_ID_RULE_ID = "adjudication_evidence.finding_identity"
 
 
 def text_or_none(value: Any) -> str | None:
@@ -271,6 +274,69 @@ def _build_diagnostic_detail(
     )
 
 
+def _canonical_identity_value(value: Any, *, path: str) -> object:
+    """Convert detail payload values to a deterministic identity shape.
+
+    Finding identity cannot depend on mapping insertion order or collection
+    position.  The detail carrier is an evidence-plane boundary, so unsupported
+    values fail loudly instead of being stringified into an unstable object
+    representation (or falling back to an ordinal).
+    """
+
+    if value is None or type(value) in (str, int, float, bool):
+        return value
+    if isinstance(value, Mapping):
+        entries: list[tuple[str, object]] = []
+        for key, inner in value.items():
+            if not isinstance(key, str):
+                raise TypeError(
+                    f"{ADJUDICATION_FINDING_ID_RULE_ID}: non-string detail key at {path}"
+                )
+            entries.append(
+                (key, _canonical_identity_value(inner, path=f"{path}.{key}"))
+            )
+        return {key: inner for key, inner in sorted(entries)}
+    if isinstance(value, (list, tuple)):
+        return [
+            _canonical_identity_value(inner, path=f"{path}[{index}]")
+            for index, inner in enumerate(value)
+        ]
+    if isinstance(value, (set, frozenset)):
+        normalized = [
+            _canonical_identity_value(inner, path=f"{path}[]") for inner in value
+        ]
+        return sorted(
+            normalized,
+            key=lambda item: json.dumps(
+                item, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ),
+        )
+    raise TypeError(
+        f"{ADJUDICATION_FINDING_ID_RULE_ID}: unsupported detail value at {path}: "
+        f"{type(value).__name__}"
+    )
+
+
+def _adjudication_identity_digest(record: AdjudicationEvidenceInput) -> str:
+    """Return the stable semantic discriminator for an op-less finding."""
+
+    identity = {
+        "kind": record.kind,
+        "message": record.message,
+        "source_statute": record.source_statute,
+        "blocking": record.blocking,
+        "phase": record.phase,
+        "detail": _canonical_identity_value(record.detail, path="detail"),
+    }
+    encoded = json.dumps(
+        identity,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()[:20]
+
+
 def adjudication_record_diagnostic_detail(record: Mapping[str, Any]) -> dict[str, Any]:
     """Build the shared diagnostic envelope for a replay adjudication record.
 
@@ -311,12 +377,10 @@ def _adjudication_finding_id(
     frontend_id: str,
     base_id: str,
     as_of: str,
-    index: int,
-    kind: str,
-    op_id: str,
+    record: AdjudicationEvidenceInput,
 ) -> str:
-    suffix = op_id or f"adjudication-{index + 1}"
-    return f"{frontend_id}:{base_id}:{as_of}:{kind}:{suffix}"
+    suffix = record.op_id or f"adjudication-{_adjudication_identity_digest(record)}"
+    return f"{frontend_id}:{base_id}:{as_of}:{record.kind}:{suffix}"
 
 
 def adjudication_finding_evidence_rows(
@@ -329,7 +393,8 @@ def adjudication_finding_evidence_rows(
     """Project replay compile adjudications into shared corpus finding rows."""
 
     rows: list[CorpusFindingEvidenceRow] = []
-    for index, adjudication in enumerate(adjudications):
+    finding_ids: set[str] = set()
+    for adjudication in adjudications:
         record = _adjudication_input(adjudication, default_kind="compile_adjudication")
         detail = _build_diagnostic_detail(
             kind=record.kind,
@@ -338,16 +403,21 @@ def adjudication_finding_evidence_rows(
             detail=record.detail,
         )
         source_statute = record.source_statute or base_id
+        finding_id = _adjudication_finding_id(
+            frontend_id=frontend_id,
+            base_id=base_id,
+            as_of=as_of,
+            record=record,
+        )
+        if finding_id in finding_ids:
+            raise ValueError(
+                "adjudication evidence rows must have unique finding_id values: "
+                f"{finding_id}; rule_id={ADJUDICATION_FINDING_ID_RULE_ID}"
+            )
+        finding_ids.add(finding_id)
         rows.append(
             CorpusFindingEvidenceRow(
-                finding_id=_adjudication_finding_id(
-                    frontend_id=frontend_id,
-                    base_id=base_id,
-                    as_of=as_of,
-                    index=index,
-                    kind=record.kind,
-                    op_id=record.op_id,
-                ),
+                finding_id=finding_id,
                 frontend_id=frontend_id,
                 family=record.kind,
                 rule_id=str(detail["rule_id"]),
