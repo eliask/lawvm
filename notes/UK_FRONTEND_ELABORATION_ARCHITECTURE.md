@@ -3223,3 +3223,15 @@ is 5,537 passed, 16 skipped, and 4 expected xpasses. The source-first
 ``ukpga/2020/17`` canary remains 98.4% commenced replay EID with effect
 accounting and guard-liveness PASS; per-op boundary observations fall 327 →
 143 and replay-bug adjudications 560 → 376.
+
+### v252 table-entry row writes carry their physical table boundary (2026-08-10)
+
+Typed table-entry row inserts resolve a logical section/subsection target and
+then copy-on-write the containing enacted ``table`` node. The helper now
+captures that table's indexed physical path before the write and declares the
+existing ``uk_effect_table_entry_row_insert`` recovery allowance only after the
+ancestor-chain replacement succeeds. This is a narrow evidence declaration:
+the source-owned row selector still owns target resolution, and an unindexed
+table earns no recovery allowance. A wrapped body table-row production witness
+and the focused boundary/replay/receipt set (430 passed) are green; the full UK
+shard is 5,538 passed, 16 skipped, and 4 expected xpasses.
