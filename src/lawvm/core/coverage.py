@@ -79,6 +79,8 @@ class CoveragePayloadRef(Protocol):
 
 
 def _string_tuple(values: Tuple[str, ...], *, field_name: str) -> tuple[str, ...]:
+    if isinstance(values, str):
+        raise TypeError(f"{field_name} must be an iterable of strings, not a string")
     result = tuple(values)
     if not all(isinstance(value, str) for value in result):
         raise ValueError(f"{field_name} must contain strings")
@@ -173,6 +175,11 @@ class CoverageClaim:
     def __post_init__(self) -> None:
         if self.claim_kind not in _COVERAGE_CLAIM_KINDS:
             raise ValueError(f"unsupported CoverageClaim.claim_kind: {self.claim_kind!r}")
+        if isinstance(self.covered_unit_ids, str):
+            raise TypeError(
+                "CoverageClaim.covered_unit_ids must be an iterable of strings, "
+                "not a string"
+            )
         covered_unit_ids = frozenset(self.covered_unit_ids)
         if not all(isinstance(unit_id, str) and unit_id for unit_id in covered_unit_ids):
             raise ValueError("CoverageClaim.covered_unit_ids must contain non-empty strings")
