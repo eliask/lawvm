@@ -91,10 +91,15 @@ def test_pack_projects_agreement_and_missing_source_gap_without_replay_claim() -
     assert summary["window_count"] == 1
     assert summary["windows"] == ["title99:2023->2024"]
     # The agreeing section 10 -> one operation row; section 30 changed-but-unclaimed
-    # -> one missing_source finding row.
-    assert summary["row_kind_counts"] == {"finding": 1, "operation": 1}
-    assert summary["disposition_counts"] == {"agreement": 1, DISPOSITION_MISSING_SOURCE: 1}
-    assert summary["title_counts"] == {"99": 2}
+    # -> one missing_source finding row; and the unresolved changed-section
+    # mutation-boundary proof -> one blocking finding row.
+    assert summary["row_kind_counts"] == {"finding": 2, "operation": 1}
+    assert summary["disposition_counts"] == {
+        "agreement": 1,
+        DISPOSITION_MISSING_SOURCE: 1,
+        "mutation_boundary_proof": 1,
+    }
+    assert summary["title_counts"] == {"99": 3}
     assert summary["rule_id_counts"][US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID] == 1
 
     rows = pack.evidence_rows()
@@ -116,6 +121,16 @@ def test_pack_projects_agreement_and_missing_source_gap_without_replay_claim() -
     assert miss["rule_id"] == US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID
     assert miss["evidence"]["section_key"] == "99:30"
     assert miss["evidence"]["disposition"] == DISPOSITION_MISSING_SOURCE
+
+    boundary = next(
+        r for r in by_id.values() if r.get("family") == "mutation_boundary_proof"
+    )
+    assert boundary["blocking"] is True
+    assert boundary["strict_disposition"] == "block"
+    assert boundary["evidence"]["status"] == "unresolved"
+    assert boundary["evidence"]["unexplained_changed_path_count"] == 1
+    assert boundary["evidence"]["detail"]["boundary_proof_status"] == "unresolved"
+    assert validate_corpus_finding_evidence_row(boundary) == ()
 
 
 def test_lawvm_wrong_residual_row_carries_offending_text_verbatim() -> None:
@@ -145,8 +160,8 @@ def test_jsonl_round_trip_validates_as_report_query_rows(tmp_path) -> None:
     count = write_evidence_pack_jsonl(pack, path)
 
     records = load_report_query_records((path,), validate=True)
-    assert count == 2
-    assert len(records) == 2
+    assert count == 3
+    assert len(records) == 3
     for record in records:
         assert record.validation_issues == ()
         row = record.evidence_row
@@ -173,7 +188,7 @@ def test_row_kind_and_rule_id_filters() -> None:
     operations = pack.filtered_evidence_rows(row_kind="operation")
     findings = pack.filtered_evidence_rows(row_kind="finding")
     assert len(operations) == 1
-    assert len(findings) == 1
+    assert len(findings) == 2
 
     by_rule = pack.filtered_evidence_rows(rule_id=US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID)
     assert len(by_rule) == 1
@@ -184,9 +199,9 @@ def test_to_jsonable_truncates_and_reports_filters() -> None:
     pack = build_single_window_evidence_pack(_build_report())
     payload = pack.to_jsonable(row_limit=1)
     assert payload["replay_claims"] is False
-    assert payload["filtered_evidence_rows"] == 2
+    assert payload["filtered_evidence_rows"] == 3
     assert payload["rows_truncated"] is True
-    assert payload["rows_omitted"] == 1
+    assert payload["rows_omitted"] == 2
     assert len(payload["evidence_rows"]) == 1
 
     filtered = pack.to_jsonable(disposition=DISPOSITION_MISSING_SOURCE)
@@ -231,7 +246,7 @@ def test_ordinary_lowering_finding_is_a_typed_evidence_row() -> None:
     assert row["evidence"]["target_phrase"] == finding.target_phrase
     assert row["evidence"]["raw_text"] == finding.raw_text
     assert validate_corpus_finding_evidence_row(row) == ()
-    assert pack.summary()["total_evidence_rows"] == 3
+    assert pack.summary()["total_evidence_rows"] == 4
 
 
 def test_oracle_editorial_note_finding_is_a_typed_evidence_row() -> None:
@@ -259,7 +274,7 @@ def test_oracle_editorial_note_finding_is_a_typed_evidence_row() -> None:
     assert row["evidence"]["note_text"] == finding.note_text
     assert row["evidence"]["detail"]["section_key"] == "99:10"
     assert validate_corpus_finding_evidence_row(row) == ()
-    assert pack.summary()["total_evidence_rows"] == 3
+    assert pack.summary()["total_evidence_rows"] == 4
 
 
 def test_heading_projection_is_a_typed_evidence_row() -> None:
@@ -289,7 +304,7 @@ def test_heading_projection_is_a_typed_evidence_row() -> None:
     assert row["evidence"]["raw_text"] == projection.raw_text
     assert row["evidence"]["detail"]["source_instruction_id"] == "heading-1"
     assert validate_corpus_finding_evidence_row(row) == ()
-    assert pack.summary()["total_evidence_rows"] == 3
+    assert pack.summary()["total_evidence_rows"] == 4
 
 
 def test_duplicate_section_witness_is_a_typed_evidence_row() -> None:
@@ -315,7 +330,7 @@ def test_duplicate_section_witness_is_a_typed_evidence_row() -> None:
     assert list(row["evidence"]["candidate_text_lengths"]) == [120, 135]
     assert row["evidence"]["detail"]["edition_year"] == "2024"
     assert validate_corpus_finding_evidence_row(row) == ()
-    assert pack.summary()["total_evidence_rows"] == 3
+    assert pack.summary()["total_evidence_rows"] == 4
 
 
 def test_typed_dry_run_observations_are_evidence_rows() -> None:
@@ -394,7 +409,7 @@ def test_typed_dry_run_observations_are_evidence_rows() -> None:
         assert detail["family"] == observation.family
         assert detail["rule_id"] == observation.rule_id
         assert validate_corpus_finding_evidence_row(row) == ()
-    assert pack.summary()["total_evidence_rows"] == 8
+    assert pack.summary()["total_evidence_rows"] == 9
 
 
 def test_same_moment_adjudication_is_a_blocking_evidence_row() -> None:
@@ -437,7 +452,7 @@ def test_same_moment_adjudication_is_a_blocking_evidence_row() -> None:
     assert row["evidence"]["window"]["key"] == "title99:2023->2024"
     assert row["evidence"]["detail"]["detail"]["effective_date"] == "2024-01-01"
     assert validate_corpus_finding_evidence_row(row) == ()
-    assert pack.summary()["total_evidence_rows"] == 3
+    assert pack.summary()["total_evidence_rows"] == 4
 
 
 def test_ambiguous_sunset_finding_is_a_temporal_evidence_row() -> None:
@@ -465,7 +480,7 @@ def test_ambiguous_sunset_finding_is_a_temporal_evidence_row() -> None:
     assert row["evidence"]["disposition"] == "sunset_note_unproven"
     assert row["evidence"]["note_text"] == finding.note_text
     assert validate_corpus_finding_evidence_row(row) == ()
-    assert pack.summary()["total_evidence_rows"] == 3
+    assert pack.summary()["total_evidence_rows"] == 4
 
 
 def test_multi_window_pack_aggregates_rows() -> None:
@@ -474,9 +489,9 @@ def test_multi_window_pack_aggregates_rows() -> None:
     assert isinstance(pack, USEvidencePackReport)
     summary = pack.summary()
     assert summary["window_count"] == 2
-    # Each window contributes the same 2 rows (1 op + 1 finding).
-    assert summary["total_evidence_rows"] == 4
-    assert summary["row_kind_counts"] == {"finding": 2, "operation": 2}
+    # Each window contributes the same 3 rows (1 op + 2 findings).
+    assert summary["total_evidence_rows"] == 6
+    assert summary["row_kind_counts"] == {"finding": 4, "operation": 2}
 
 
 # ---------------------------------------------------------------------------

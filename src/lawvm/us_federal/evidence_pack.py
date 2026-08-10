@@ -4,9 +4,10 @@ This module does not re-run lowering, recompute dispositions, or repair residual
 It is a faithful PROJECTION of what the dry-run kernel
 (:func:`lawvm.us_federal.dry_run.build_us_dry_run_from_archive`) already emits for a
 window: each per-section agreement/residual row, plus the boundary-level gaps
-(``missing_source`` oracle-changed-but-not-claimed sections, ``sunset_reversion``
-temporal reclassifications, bounded oracle-editorial note findings, and typed
-non-authoritative observations) and the typed refusals, become one shared
+(``missing_source`` oracle-changed-but-not-claimed sections, the typed mutation
+boundary proof, ``sunset_reversion`` temporal reclassifications, bounded
+oracle-editorial note findings, and typed non-authoritative observations) and the
+typed refusals, become one shared
 report-query-compatible evidence row.
 
 The point is auditability: the bench currently reports ``lawvm_wrong`` /
@@ -30,8 +31,8 @@ Honesty contract (mirrors the dry-run kernel and AGENTS.md §0/§9):
 The exported rows are :class:`lawvm.core.evidence_contracts.CorpusOperationEvidenceRow`
 (per-section agreements and materialized residuals) and
 :class:`lawvm.core.evidence_contracts.CorpusFindingEvidenceRow` (the boundary
-``missing_source`` gap, the ``sunset_reversion`` temporal reclassification, ordinary
-lowering findings, typed recovery/migration observations, heading projections,
+``missing_source`` gap, the mutation-boundary proof, the ``sunset_reversion``
+temporal reclassification, ordinary lowering findings, typed recovery/migration observations, heading projections,
 duplicate-label witnesses, oracle-editorial note findings, same-moment
 adjudications, and
 typed refusals — rows that have no single materialized op text). Every finding's
@@ -56,6 +57,7 @@ from lawvm.core.evidence_contracts import (
     evidence_row_kind,
     evidence_rule_ids,
 )
+from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.us_federal.amendatory import USAmendatoryFinding
@@ -229,6 +231,54 @@ def _missing_source_finding(report: USDryRunReport, section_key: str) -> CorpusF
             "section_key": section_key,
             "disposition": DISPOSITION_MISSING_SOURCE,
             "oracle_changed": True,
+        },
+    )
+
+
+def _boundary_proof_finding(
+    report: USDryRunReport, proof: MutationBoundaryProof
+) -> CorpusFindingEvidenceRow:
+    """Project the report's changed-section boundary proof into one finding row.
+
+    The dry-run report already owns the proof that compares the oracle's changed
+    section set with the section set claimed by lowered operations. Keeping only
+    the resulting ``missing_source`` rows would discard the proof's path sets,
+    over-claim witness, and status. Export the typed carrier verbatim as evidence;
+    it remains non-authoritative and never grants replay permission. An unresolved
+    or violated boundary is blocking for any later promotion, even though the
+    evidence-pack itself remains a dry-run projection.
+    """
+    window = _window_dict(report)
+    status = proof.boundary_proof_status
+    blocking = status != "proved"
+    return CorpusFindingEvidenceRow(
+        finding_id=(
+            f"us-dry-run:{window['key']}:mutation_boundary:{proof.operation_id}:"
+            f"{proof.rule_id}"
+        ),
+        frontend_id=_FRONTEND_ID,
+        family="mutation_boundary_proof",
+        rule_id=proof.rule_id,
+        phase=proof.owner_phase,
+        message=(
+            f"mutation boundary proof is {status} for dry-run window "
+            f"{window['key']}"
+        ),
+        source_artifact_id=proof.operation_id,
+        source_unit_id=window["key"],
+        blocking=blocking,
+        strict_disposition="block" if blocking else _STRICT_WARN,
+        quirks_disposition=_QUIRKS_RECORD,
+        evidence={
+            "window": window,
+            "status": status,
+            "path_set_invariant_holds": proof.path_set_invariant_holds,
+            "changed_path_count": len(proof.changed_paths),
+            "selected_target_path_count": len(proof.selected_target_paths),
+            "covered_changed_path_count": len(proof.covered_changed_paths),
+            "unexplained_changed_path_count": len(proof.unexplained_changed_paths),
+            "detail": proof.to_dict(),
+            "replay_claims": False,
         },
     )
 
@@ -549,6 +599,7 @@ class USEvidencePackReport:
         for report in self.window_reports:
             for section_row in report.rows:
                 rows.append(_operation_row(report, section_row))
+            rows.append(_boundary_proof_finding(report, report.boundary_proof))
             # Boundary-level gaps: oracle-changed sections the kernel never claimed.
             # A sunset_reversion is an EXPLAINED change (temporal layer), surfaced as
             # its own finding; the remainder are missing_source.
