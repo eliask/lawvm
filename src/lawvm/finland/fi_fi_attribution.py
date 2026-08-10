@@ -41,7 +41,7 @@ from lawvm.core.agreement_residual import AgreementResidualFamily
 from lawvm.core.ctsf_residual_report import CTSFResidualReport, residual_set_report
 from lawvm.core.ctsf_state_index import StateIndex, StateIndexResidual
 from lawvm.core.ir import IRNode, LegalOperation
-from lawvm.core.provenance import MigrationEvent
+from lawvm.core.provenance import MigrationEvent, SourceAnchor
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_event_account import (
     SemanticEventAccount,
@@ -96,6 +96,7 @@ FI_FIRST_DIVERGENT_TRANSITION_RULE_ID = "fi.fi.first_divergent_transition.v1"
 FI_FIRST_TRANSITION_CAPTURE_RULE_ID = "fi.fi.first_divergent_transition_capture.v1"
 FI_IDEMPOTENT_REPEAT_RULE_ID = "fi.fi.idempotent_repeat.v1"
 FI_TEXT_PATCH_MATCH_RULE_ID = "fi.fi.text_patch_match.v1"
+FI_RECEIPT_SOURCE_ANCHOR_JOIN_RULE_ID = "fi.fi.receipt_source_anchor_join.v1"
 FI_SOURCE_TEXT_QUALITY_RULE_ID = "fi.fi.source_text_quality_candidate.v1"
 FI_ALIGNMENT_ORDINAL_RULE_ID = "fi.fi.alignment_ordinal_residual.v1"
 FI_VERSION_SELECTION_RESIDUAL_RULE_ID = "fi.fi.version_selection_precedence_unproved.v1"
@@ -2538,6 +2539,51 @@ def _typed_table_payload_present(payload: IRNode | None) -> bool:
     return any(_typed_table_payload_present(child) for child in payload.children)
 
 
+def _source_anchored_receipt_join(
+    operation: LegalOperation,
+    *,
+    receipts: tuple[WriteReceipt, ...],
+    operation_key_counts: Mapping[
+        tuple[SourceAnchor, str, tuple[tuple[str, str], ...]], int
+    ],
+) -> tuple[WriteReceipt, ...]:
+    """Join a normalized operation to one receipt through exact source footing.
+
+    The FI apply fold uses local ``op_0``/``op_1`` ids while the later timeline
+    projection gives the same operation a source-qualified id.  Reusing the
+    local id would either leave every landed write unjoined or, worse, attach a
+    receipt from another amendment.  A receipt may cross this seam only when
+    the typed source anchor, action, and target footprint identify exactly one
+    canonical operation.  Missing anchors and repeated candidates remain
+    unjoined residuals; no address or source text is inferred here.
+    """
+
+    source = operation.source
+    if source is None or source.source_anchor is None:
+        return ()
+    primary_path = tuple(operation.target.path)
+    key = (source.source_anchor, operation.action.value.casefold(), primary_path)
+    if operation_key_counts.get(key, 0) != 1:
+        return ()
+    matches = tuple(
+        receipt
+        for receipt in receipts
+        if receipt.source_anchor == source.source_anchor
+        and receipt.action.casefold() == operation.action.value.casefold()
+        and primary_path
+        in tuple(
+            path
+            for path in (
+                receipt.bound_target_path,
+                receipt.landed_primary_path,
+                *receipt.declared_footprint,
+            )
+            if path is not None
+        )
+    )
+    return matches if len(matches) == 1 else ()
+
+
 def _semantic_structural_path(
     semantic_path: tuple[str, ...],
 ) -> tuple[tuple[str, str], ...] | None:
@@ -2786,9 +2832,10 @@ def build_fi_fi_replay_evidence(
     """
 
     operation_rows = tuple(operations)
+    receipt_rows = tuple(write_receipts)
 
     receipts_by_operation: dict[str, list[WriteReceipt]] = {}
-    for receipt in write_receipts:
+    for receipt in receipt_rows:
         if not isinstance(receipt, WriteReceipt):
             raise TypeError("FI-FI replay receipts must be WriteReceipt records")
         receipts_by_operation.setdefault(receipt.op_id, []).append(receipt)
@@ -2851,6 +2898,25 @@ def build_fi_fi_replay_evidence(
     )
     source_manifestation_by_statute = dict(source_manifestation_pairs)
 
+    # Canonical timeline ids are minted after the apply fold, while receipts
+    # retain the local per-amendment id.  Pre-compute the exact source-anchor
+    # operation keys so a shared receipt can never be credited to two repeated
+    # writes at the same target.  Ambiguous keys intentionally stay residual.
+    operation_key_counts: Counter[
+        tuple[SourceAnchor, str, tuple[tuple[str, str], ...]]
+    ] = Counter()
+    for operation in operation_rows:
+        source = operation.source
+        if source is None or source.source_anchor is None:
+            continue
+        operation_key_counts[
+            (
+                source.source_anchor,
+                operation.action.value.casefold(),
+                tuple(operation.target.path),
+            )
+        ] += 1
+
     occurrences: list[FiFiOperationOccurrence] = []
     for operation in operation_rows:
         if not isinstance(operation, LegalOperation):
@@ -2863,6 +2929,14 @@ def build_fi_fi_replay_evidence(
         target_paths: list[tuple[tuple[str, str], ...]] = [tuple(operation.target.path)]
         receipt_rule_ids: list[str] = []
         matched_receipts = receipts_by_operation.get(operation.op_id, ())
+        if not matched_receipts:
+            matched_receipts = _source_anchored_receipt_join(
+                operation,
+                receipts=receipt_rows,
+                operation_key_counts=operation_key_counts,
+            )
+            if matched_receipts:
+                receipt_rule_ids.append(FI_RECEIPT_SOURCE_ANCHOR_JOIN_RULE_ID)
         for receipt in matched_receipts:
             for candidate in (
                 receipt.bound_target_path,
@@ -5249,6 +5323,7 @@ __all__ = [
     "FI_FIRST_DIVERGENT_TRANSITION_RULE_ID",
     "FI_FIRST_TRANSITION_CAPTURE_RULE_ID",
     "FI_IDEMPOTENT_REPEAT_RULE_ID",
+    "FI_RECEIPT_SOURCE_ANCHOR_JOIN_RULE_ID",
     "FI_PARAMETER_UPDATE_RULE_ID",
     "FI_PARAMETER_SOURCE_JOIN_RULE_ID",
     "FI_REPEAL_TOMBSTONE_RULE_ID",
