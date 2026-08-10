@@ -49,7 +49,7 @@ import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from lawvm.core.evidence_support import (
     best_section_similarity_cleaned,
@@ -979,6 +979,12 @@ class _EvolvingTree:
         }
 
     def _rebuild(self, nodes: list[NZSourceNode]) -> None:
+        self._publish_nodes(nodes)
+        self._rebuild_indexes()
+
+    def _publish_nodes(self, nodes: list[NZSourceNode]) -> None:
+        """Publish a carried node sequence without changing its index snapshot."""
+
         self.document = NZSourceDocument(
             xml_locator=self.document.xml_locator,
             version_id=self.document.version_id,
@@ -986,7 +992,45 @@ class _EvolvingTree:
             nodes=tuple(nodes),
             document_history=self.document.document_history,
         )
-        self._rebuild_indexes()
+
+    def _patch_unique_insert_indexes(
+        self,
+        inserted_nodes: Sequence[NZSourceNode],
+    ) -> bool:
+        """Add a collision-free inserted subtree to the warm lookup indexes.
+
+        An insert changes document membership but leaves every pre-existing node
+        and path in place.  When all inserted exact paths and leading-part suffixes
+        are absent from the current indexes (and unique within the payload), the
+        first-wins/duplicate buckets have no ordering decision to make: adding
+        each new node directly is byte-identical to a full rebuild.  Any collision
+        is deliberately rejected from this fast path, because a collision would
+        need to preserve document-order promotion inside a duplicate bucket; the
+        caller then uses the canonical full rebuild.  This is an index-maintenance
+        optimization only — the legal node sequence has already been published.
+        """
+
+        new_paths: set[tuple[str, ...]] = set()
+        new_leading_suffixes: set[tuple[str, ...]] = set()
+        for node in inserted_nodes:
+            path = node.path
+            if path in self._node_index_cache or path in new_paths:
+                return False
+            new_paths.add(path)
+            if path and _cached_is_leading_part_segment(path[0]):
+                suffix = path[1:]
+                if (
+                    suffix in self._leading_part_nodes_by_suffix
+                    or suffix in new_leading_suffixes
+                ):
+                    return False
+                new_leading_suffixes.add(suffix)
+
+        for node in inserted_nodes:
+            self._node_index_cache[node.path] = node
+            if node.path and _cached_is_leading_part_segment(node.path[0]):
+                self._leading_part_nodes_by_suffix[node.path[1:]] = node
+        return True
 
     def _rebuild_with_path_replacements(
         self,
@@ -1186,7 +1230,11 @@ class _EvolvingTree:
                 continue
             new_nodes.append(node)
             i += 1
-        self._rebuild(new_nodes)
+        self._publish_nodes(new_nodes)
+        if not self._patch_unique_insert_indexes(rebased_subtree):
+            # A path collision needs the canonical document-order duplicate
+            # promotion logic; never approximate it in the fast path.
+            self._rebuild_indexes()
 
 
 @dataclass
@@ -2216,6 +2264,8 @@ def _op_local_divergence(
     *,
     materialized_index: _NodeTextIndex | None = None,
     oracle_index_cache: dict[str, _NodeTextIndex] | None = None,
+    cleaned_text_cache: dict[_CleanedNodeSimilarityKey, str] | None = None,
+    ratio_cache: dict[tuple[str, str], float] | None = None,
 ) -> "NZChainDivergence | None":
     """Op-local honesty check for a content-producing op (or ``None`` if it agrees).
 
@@ -2249,13 +2299,27 @@ def _op_local_divergence(
     oracle_node = _resolve_oracle_node_for_target(
         oracle_doc, applied_op.target_path, oracle_index=oracle_index
     )
-    local_similarity = (
-        section_similarity(
-            _node_similarity_text(materialized_node), _node_similarity_text(oracle_node)
+    if oracle_node is None:
+        local_similarity = 0.0
+    else:
+        # This is the same pure evidence-only score used by the similarity
+        # curve.  Reuse its per-chain cleaned-text and ratio caches so an
+        # op-local honesty check cannot pay for a Levenshtein computation the
+        # curve (or another op) already performed.  The threshold and score
+        # remain unchanged; only duplicate work is removed.
+        materialized_text = _cached_cleaned_node_similarity_text(
+            materialized_node,
+            cleaned_text_cache,
         )
-        if oracle_node is not None
-        else 0.0
-    )
+        oracle_text = _cached_cleaned_node_similarity_text(
+            oracle_node,
+            cleaned_text_cache,
+        )
+        local_similarity = _cached_section_similarity_cleaned(
+            materialized_text,
+            oracle_text,
+            ratio_cache,
+        )
     if local_similarity >= _OP_LOCAL_DIVERGENCE_THRESHOLD:
         return None
     return NZChainDivergence(
@@ -2602,6 +2666,8 @@ def build_chain_replay(
                     parsed_cache,
                     materialized_index=tree.node_index(),
                     oracle_index_cache=oracle_index_cache,
+                    cleaned_text_cache=cleaned_similarity_text_cache,
+                    ratio_cache=similarity_ratio_cache,
                 )
                 if divergence is not None:
                     divergences.append(divergence)

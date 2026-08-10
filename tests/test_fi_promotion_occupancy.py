@@ -5624,6 +5624,7 @@ def test_apply_batch_finalizer_reconstructs_audit_instead_of_trusting_pair() -> 
     tampered_audit = dc_replace(
         occurrence.landed_write_evidence.audit,
         audit_status="violation",
+        undeclared_paths=((('section', '2'),),),
     )
     tampered = dc_replace(
         occurrence,

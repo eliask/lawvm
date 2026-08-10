@@ -52,6 +52,8 @@ class FiFiDossier:
             raise ValueError("FI-FI dossier requires at least one event witness")
         if self.candidate_root_event_id not in self.event_ids:
             raise ValueError("candidate root must be linked in event_ids")
+        if self.event_occurrence_count < len(self.event_ids):
+            raise ValueError("dossier occurrence count must cover linked events")
         if self.raw_edit_mass < 0 or self.ctsf_edit_mass < 0:
             raise ValueError("dossier edit masses must be non-negative")
         if self.event_occurrence_count < 1:

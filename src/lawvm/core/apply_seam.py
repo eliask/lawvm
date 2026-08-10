@@ -1470,9 +1470,12 @@ def apply_op(
                     detail="rewritten materialization returned a second failure",
                 )
         else:
-            # Measure a failed candidate before rollback.  A partial write is
-            # never admitted to legal state, but it remains a typed invariant
-            # witness instead of disappearing behind the recovery policy.
+            # ``skip`` is only a legal disposition when the failed
+            # materializer preserved the exact pre-op legal state.  A partial
+            # write is a recovery-contract violation, not a candidate that may
+            # be silently rolled back into replay.  The independent region
+            # metric is the witness for this boundary, so the check remains
+            # valid for every state representation.
             recovery_disposition = "skipped"
             failed_candidate_region = profile.region_metric.observed_region(
                 base_state,
@@ -1481,14 +1484,22 @@ def apply_op(
             failed_candidate_write = not profile.region_metric.is_empty(
                 failed_candidate_region
             )
+            if failed_candidate_write:
+                raise ApplySeamRecoveryContractViolation(
+                    failure,
+                    action="skip",
+                    detail=(
+                        "skip disposition requires failed materialization to "
+                        "preserve base state"
+                    ),
+                )
             # Preserve the materializer's typed skip findings while normalizing
-            # both equal-but-fresh and changed candidates to exact input
-            # identity.  ``failed_candidate_write`` and the hard finding below
-            # keep a changed failed attempt auditable.
+            # an equal-but-fresh state to exact input identity.  A failed op is
+            # never a landed write, regardless of the materializer's claim.
             result = MaterializeResult(
                 new_state=base_state,
                 findings=result.findings,
-                applied=result.applied,
+                applied=False,
             )
 
     new_state = result.new_state

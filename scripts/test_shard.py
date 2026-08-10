@@ -1213,6 +1213,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # observations lane (its STAGED strict twin APPLY.RECEIPT_TOTALITY_REQUIRED
         # registered but unrouted). Synthetic-profile mechanism coverage.
         "test_receipt_totality.py",
+        "test_write_receipt_hash_contract.py",
         # XP-06 cross-jurisdiction invariant-parity audit: the read-mostly
         # analysis that builds the invariant x frontend parity matrix from the
         # real ApplyProfile registrations (AST-scanned) + the FI reference upper
