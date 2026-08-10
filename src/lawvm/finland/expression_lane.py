@@ -60,7 +60,7 @@ _SWEDISH_PART_MARKER_RE = compile_classifier_regex(
 
 
 class ExpressionLaneSourceMissing(LookupError):
-    """An exact expression required by a bilingual source pair is absent."""
+    """An exact expression required by a paired source lane is absent."""
 
     def __init__(self, *, statute_id: str, language: FinlandExpressionLanguage) -> None:
         self.statute_id = statute_id
@@ -342,7 +342,7 @@ class FinlandExpressionSourcePair:
     payload_bytes: bytes
     operation_digest: DigestWitness
     payload_digest: DigestWitness
-    rule_id: str = FI_JOHTO_SV_BODY_RULE_ID
+    rule_id: str = FI_JOHTO_PAYLOAD_BODY_RULE_ID
     operation_section_labels: tuple[str, ...] = ()
     payload_section_labels: tuple[str, ...] = ()
     missing_payload_section_labels: tuple[str, ...] = ()
@@ -452,7 +452,7 @@ class FinlandExpressionLane:
 
     operation_language: FinlandExpressionLanguage
     payload_language: FinlandExpressionLanguage
-    rule_id: str = FI_JOHTO_SV_BODY_RULE_ID
+    rule_id: str = FI_JOHTO_PAYLOAD_BODY_RULE_ID
 
     @classmethod
     def fi_johtolause_sv_body(cls) -> "FinlandExpressionLane":
