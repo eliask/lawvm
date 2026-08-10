@@ -624,6 +624,38 @@ class _UKRepealTableQuotedWordsSelector(NamedTuple):
 # so eviction is O(keys-for-this-root) via evict_source_root_caches() (§2.7).
 _REPEAL_EXTENT_TABLE_CACHE: _RootScopedCache = _RootScopedCache()
 _UK_TABLE_ROWSPAN_ROWS_CACHE: _RootScopedCache = _RootScopedCache()
+# The source-owned table-entry recognizers resolve an exact XML ``id``/``eId``
+# for many effects from the same immutable affecting-act root.  Keep the
+# document-order buckets root-scoped so repeated lookups do not rescan the
+# complete tree, while preserving duplicate detection (callers still require
+# exactly one matching element).  Explicit eviction is part of the source-root
+# lifecycle contract; see ``source_context.evict_source_root_caches``.
+_SOURCE_ID_ELEMENTS_CACHE: _RootScopedCache = _RootScopedCache()
+
+
+def _source_elements_by_id(
+    source_root: ET._Element,
+) -> dict[str, tuple[ET._Element, ...]]:
+    """Index source ``id``/``eId`` values in document order for one root.
+
+    The old callers each walked ``source_root.iter()`` and selected a single
+    exact attribute value.  This index is intentionally only a lookup aid:
+    duplicate values remain in the bucket and callers retain the existing
+    ``len(...) == 1`` proof gate rather than silently choosing the first node.
+    When both attributes are present, ``id`` wins exactly as the old
+    ``element.get("id") or element.get("eId")`` expression did.
+    """
+    cached = _SOURCE_ID_ELEMENTS_CACHE.get(source_root)
+    if cached is not None:
+        return cached
+    by_id: dict[str, list[ET._Element]] = {}
+    for element in source_root.iter():
+        element_id = element.get("id") or element.get("eId")
+        if element_id:
+            by_id.setdefault(str(element_id), []).append(element)
+    result = {element_id: tuple(elements) for element_id, elements in by_id.items()}
+    _SOURCE_ID_ELEMENTS_CACHE[source_root] = result
+    return result
 
 
 def _strip_outer_uk_quotes(text: str) -> str:
@@ -1455,11 +1487,7 @@ def _uk_repeal_table_source_column_hint(
         _clean_num(ref_match.group("paragraph")),
     )
     source_id = source_stem + ("-" + "-".join(labels) if labels else "")
-    source_elements = tuple(
-        element
-        for element in source_root.iter()
-        if str(element.get("id") or element.get("eId") or "") == source_id
-    )
+    source_elements = _source_elements_by_id(source_root).get(source_id, ())
     if len(source_elements) != 1:
         return None
     source_element = source_elements[0]
@@ -1621,11 +1649,7 @@ def _uk_source_entry_instruction(
         _clean_num(ref_match.group("paragraph")),
         "-".join(labels),
     )
-    source_elements = tuple(
-        element
-        for element in source_root.iter()
-        if str(element.get("id") or element.get("eId") or "") == source_id
-    )
+    source_elements = _source_elements_by_id(source_root).get(source_id, ())
     if len(source_elements) != 1:
         return None
     source_element = source_elements[0]
@@ -1760,11 +1784,7 @@ def _uk_source_list_entry_instruction(
         _clean_num(ref_match.group("paragraph")),
         "-".join(labels),
     )
-    source_elements = tuple(
-        element
-        for element in source_root.iter()
-        if str(element.get("id") or element.get("eId") or "") == source_id
-    )
+    source_elements = _source_elements_by_id(source_root).get(source_id, ())
     if len(source_elements) != 1:
         return None
     source_element = source_elements[0]
