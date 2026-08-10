@@ -19,6 +19,58 @@ from lawvm.core.source_document.anchors import BBox
 from lawvm.core.source_document.ir import AssuranceTier, SourceDocumentNode
 
 
+_FREEFORM_KINDS = frozenset({"math", "verbatim"})
+_FREEFORM_REASONS = frozenset(
+    {
+        "marginalia",
+        "complex_layout",
+        "image_baked",
+        "garbled_source",
+        "ambiguous",
+        "rotated",
+        "handwritten",
+    }
+)
+_CONVERGENCE_TERMINATIONS = frozenset(
+    {
+        "empty_patch",
+        "fixpoint",
+        "oscillation",
+        "max_iters",
+        "gated_single_pass",
+        "truncated",
+        "appraised_blank",
+        "unreadable_page",
+        "geom_deterministic",
+    }
+)
+
+
+def _require_non_negative_int(field_name: str, value: object) -> None:
+    if type(value) is not int or value < 0:
+        raise TypeError(f"{field_name} must be a non-negative exact int")
+
+
+def _require_string_tuple(field_name: str, value: object) -> None:
+    if type(value) is not tuple:
+        raise TypeError(f"{field_name} must be a tuple of strings")
+    for index, item in enumerate(value):
+        if not isinstance(item, str) or not item:
+            raise TypeError(
+                f"{field_name} entries must be non-empty strings; index={index}"
+            )
+
+
+def _require_non_negative_int_tuple(field_name: str, value: object) -> None:
+    if type(value) is not tuple:
+        raise TypeError(f"{field_name} must be a tuple of non-negative exact ints")
+    for index, item in enumerate(value):
+        if type(item) is not int or item < 0:
+            raise TypeError(
+                f"{field_name} entries must be non-negative exact ints; index={index}"
+            )
+
+
 @dataclass(frozen=True, slots=True)
 class SpanRef:
     """Ledger → immutable-evidence address: a child-index path into a page tree.
@@ -57,6 +109,21 @@ class FreeformRegion:
     kind: str  # "math" | "verbatim"
     reason: str  # marginalia|complex_layout|image_baked|garbled_source|ambiguous|rotated|handwritten
     bbox: Optional[BBox]
+
+    def __post_init__(self) -> None:
+        _require_non_negative_int_tuple("FreeformRegion.node_path", self.node_path)
+        if not isinstance(self.kind, str) or self.kind not in _FREEFORM_KINDS:
+            raise ValueError(
+                "FreeformRegion.kind must be one of "
+                f"{sorted(_FREEFORM_KINDS)}"
+            )
+        if not isinstance(self.reason, str) or self.reason not in _FREEFORM_REASONS:
+            raise ValueError(
+                "FreeformRegion.reason must be one of "
+                f"{sorted(_FREEFORM_REASONS)}"
+            )
+        if self.bbox is not None and not isinstance(self.bbox, BBox):
+            raise TypeError("FreeformRegion.bbox must be a BBox or None")
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +168,23 @@ class ConvergenceInfo:
     read_attempts: int = 1
     regions_read: int = 0
 
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("ConvergenceInfo.rounds", self.rounds),
+            ("ConvergenceInfo.patches_total", self.patches_total),
+            ("ConvergenceInfo.rereads", self.rereads),
+            ("ConvergenceInfo.read_attempts", self.read_attempts),
+            ("ConvergenceInfo.regions_read", self.regions_read),
+        ):
+            _require_non_negative_int(field_name, value)
+        _require_string_tuple("ConvergenceInfo.round_hashes", self.round_hashes)
+        _require_string_tuple("ConvergenceInfo.gate_reasons", self.gate_reasons)
+        if not isinstance(self.termination, str) or self.termination not in _CONVERGENCE_TERMINATIONS:
+            raise ValueError(
+                "ConvergenceInfo.termination must be one of "
+                f"{sorted(_CONVERGENCE_TERMINATIONS)}"
+            )
+
 
 @dataclass(frozen=True, slots=True)
 class PageSimulacrum:
@@ -117,3 +201,19 @@ class PageSimulacrum:
     convergence: ConvergenceInfo
     assurance: AssuranceTier
     raw_wire_digests: Tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        _require_non_negative_int("PageSimulacrum.page_num", self.page_num)
+        if type(self.nodes) is not tuple:
+            raise TypeError("PageSimulacrum.nodes must be a tuple")
+        if not all(isinstance(node, SourceDocumentNode) for node in self.nodes):
+            raise TypeError("PageSimulacrum.nodes must contain SourceDocumentNode values")
+        if type(self.freeform) is not tuple:
+            raise TypeError("PageSimulacrum.freeform must be a tuple")
+        if not all(isinstance(region, FreeformRegion) for region in self.freeform):
+            raise TypeError("PageSimulacrum.freeform must contain FreeformRegion values")
+        if not isinstance(self.convergence, ConvergenceInfo):
+            raise TypeError("PageSimulacrum.convergence must be a ConvergenceInfo")
+        if not isinstance(self.assurance, AssuranceTier):
+            raise TypeError("PageSimulacrum.assurance must be an AssuranceTier")
+        _require_string_tuple("PageSimulacrum.raw_wire_digests", self.raw_wire_digests)
