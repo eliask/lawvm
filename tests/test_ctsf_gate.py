@@ -24,6 +24,7 @@ import pytest
 from lawvm.core.ctsf_gate import (
     FAIL_FAMILIES,
     GATE_BASELINE_PATH,
+    CTSF_BASELINE_JSON_SHAPE_RULE_ID,
     REAL_ANCHOR_CORPUS_SIDS,
     REAL_ANCHOR_JURISDICTION,
     GATE_MODE,
@@ -33,6 +34,10 @@ from lawvm.core.ctsf_gate import (
     format_report,
     frozen_gate_corpus,
     load_baseline,
+    load_ee_baseline,
+    load_eu_baseline,
+    load_nz_baseline,
+    load_uk_baseline,
     main as ctsf_gate_main,
     real_anchor_corpus_available,
     residual_set,
@@ -206,6 +211,30 @@ def test_baseline_round_trips(tmp_path):
 
 def test_baseline_path_is_under_tests_data():
     assert GATE_BASELINE_PATH.parts[:2] == ("tests", "data")
+
+
+@pytest.mark.parametrize(
+    "loader",
+    [load_baseline, load_ee_baseline, load_eu_baseline, load_nz_baseline, load_uk_baseline],
+)
+@pytest.mark.parametrize(
+    ("payload", "error_type"),
+    [
+        ([], TypeError),
+        ({}, ValueError),
+        ({"residuals": []}, TypeError),
+        ({"residuals": {"x": {"replay_bug": "1"}}}, TypeError),
+        ({"residuals": {"x": {"replay_bug": True}}}, TypeError),
+    ],
+)
+def test_all_ctsf_baseline_loaders_reject_malformed_shapes(
+    tmp_path, loader, payload, error_type
+) -> None:
+    path = tmp_path / "baseline.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(error_type, match=CTSF_BASELINE_JSON_SHAPE_RULE_ID):
+        loader(path)
 
 
 # ---------------------------------------------------------------------------
