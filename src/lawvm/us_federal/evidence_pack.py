@@ -31,7 +31,8 @@ The exported rows are :class:`lawvm.core.evidence_contracts.CorpusOperationEvide
 (per-section agreements and materialized residuals) and
 :class:`lawvm.core.evidence_contracts.CorpusFindingEvidenceRow` (the boundary
 ``missing_source`` gap, the ``sunset_reversion`` temporal reclassification, ordinary
-lowering findings, oracle-editorial note findings, same-moment adjudications, and
+lowering findings, heading projections, oracle-editorial note findings,
+same-moment adjudications, and
 typed refusals — rows that have no single materialized op text). Every finding's
 ``rule_id`` is an existing cataloged
 ``us_…`` witness rule;
@@ -60,6 +61,7 @@ from lawvm.us_federal.amendatory import USAmendatoryFinding
 from lawvm.us_federal.dry_run import (
     DISPOSITION_MISSING_SOURCE,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
+    USDryRunHeadingProjection,
     USDryRunOracleEditorialFinding,
     USDryRunReport,
     USDryRunRefusal,
@@ -344,6 +346,47 @@ def _oracle_editorial_finding(
     )
 
 
+def _heading_projection_finding(
+    report: USDryRunReport, projection: USDryRunHeadingProjection
+) -> CorpusFindingEvidenceRow:
+    """Project one held-out heading surgery as a typed source finding.
+
+    The section row carries the resulting comparison disposition, while this
+    finding owns the source instruction and exact heading operands that explain
+    why the body-text waist could not authorize a heading mutation. Keep the
+    capability gap visible without adding a second section residual or changing
+    replay authority.
+    """
+    window = _window_dict(report)
+    finding_key = projection.source_instruction_id or projection.section_key
+    return CorpusFindingEvidenceRow(
+        finding_id=(
+            f"us-dry-run:{window['key']}:{finding_key}:heading_projection:"
+            f"{projection.source_rule_id}"
+        ),
+        frontend_id=_FRONTEND_ID,
+        family=projection.family,
+        rule_id=projection.source_rule_id,
+        phase=_OWNER_PHASE,
+        message="heading-only amendment is held out from section-text replay",
+        source_artifact_id=projection.source_instruction_id or projection.section_key,
+        source_unit_id=projection.section_key,
+        blocking=False,
+        strict_disposition=_STRICT_WARN,
+        quirks_disposition=_QUIRKS_RECORD,
+        evidence={
+            "window": window,
+            "section_key": projection.section_key,
+            "source_instruction_id": projection.source_instruction_id,
+            "source_rule_id": projection.source_rule_id,
+            "old_text": projection.old_text,
+            "new_text": projection.new_text,
+            "raw_text": projection.raw_text,
+            "detail": projection.to_jsonable(),
+        },
+    )
+
+
 def _same_moment_finding(
     report: USDryRunReport, finding: CompileAdjudication
 ) -> CorpusFindingEvidenceRow:
@@ -429,6 +472,8 @@ class USEvidencePackReport:
                 rows.append(_refusal_finding(report, refusal))
             for finding in report.lowering_findings:
                 rows.append(_lowering_finding(report, finding))
+            for projection in report.heading_projections:
+                rows.append(_heading_projection_finding(report, projection))
             for finding in report.oracle_editorial_findings:
                 rows.append(_oracle_editorial_finding(report, finding))
             for finding in report.same_moment_findings:

@@ -25,6 +25,7 @@ from lawvm.us_federal.dry_run import (
     DISPOSITION_MISSING_SOURCE,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
     US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+    USDryRunHeadingProjection,
     USDryRunOracleEditorialFinding,
     USDryRunReport,
     build_us_dry_run,
@@ -250,6 +251,36 @@ def test_oracle_editorial_note_finding_is_a_typed_evidence_row() -> None:
     assert row["evidence"]["note_head"] == finding.note_head
     assert row["evidence"]["note_text"] == finding.note_text
     assert row["evidence"]["detail"]["section_key"] == "99:10"
+    assert validate_corpus_finding_evidence_row(row) == ()
+    assert pack.summary()["total_evidence_rows"] == 3
+
+
+def test_heading_projection_is_a_typed_evidence_row() -> None:
+    """Held-out heading operands remain queryable without body-text mutation."""
+    projection = USDryRunHeadingProjection(
+        section_key="99:10",
+        source_instruction_id="heading-1",
+        source_rule_id="us_amendatory_heading_replace_not_section_representable",
+        old_text="Old heading",
+        new_text="New heading",
+        raw_text="Section 10 heading is amended by striking Old heading and inserting New heading.",
+    )
+    report = replace(_build_report(), heading_projections=(projection,))
+    pack = build_single_window_evidence_pack(report)
+
+    rows = [
+        row.to_dict()
+        for row in pack.filtered_evidence_rows(rule_id=projection.source_rule_id)
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["family"] == "heading_projection"
+    assert row["source_artifact_id"] == "heading-1"
+    assert row["source_unit_id"] == "99:10"
+    assert row["evidence"]["old_text"] == projection.old_text
+    assert row["evidence"]["new_text"] == projection.new_text
+    assert row["evidence"]["raw_text"] == projection.raw_text
+    assert row["evidence"]["detail"]["source_instruction_id"] == "heading-1"
     assert validate_corpus_finding_evidence_row(row) == ()
     assert pack.summary()["total_evidence_rows"] == 3
 
