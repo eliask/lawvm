@@ -1,17 +1,18 @@
-"""Explicit bilingual source pairing for Finland replay.
+"""Explicit paired-expression source seam for Finland replay.
 
 The Finland replay kernel is language-neutral at the legal-state boundary.  A
-source act, however, has two authentic expressions.  This module owns the one
-permitted cross-expression join used by the FI-SV lane:
+source act may, however, expose more than one authentic expression.  This
+module owns the one permitted cross-expression join used by the current
+production lane:
 
 * the Finnish expression supplies the johtolause and source metadata;
-* the Swedish expression supplies the amendment body payloads;
+* the explicitly selected payload expression supplies amendment body text;
 * the existing Finland compiler, target resolver, temporal code, and apply
   seam consume the resulting paired source model.
 
 The pair is an evidence-bearing source projection, not a second replay kernel
 and not an executable operation.  A missing expression is a typed failure;
-there is no Finnish fallback for the Swedish body.
+there is no implicit language fallback.
 """
 
 from __future__ import annotations
@@ -65,7 +66,7 @@ class ExpressionLaneSourceMissing(LookupError):
         self.statute_id = statute_id
         self.language = language
         super().__init__(
-            f"{FI_JOHTO_SV_BODY_RULE_ID}: source expression absent for "
+            f"{FI_JOHTO_PAYLOAD_BODY_RULE_ID}: source expression absent for "
             f"{statute_id} ({language.value}); add the exact Finlex expression "
             "or record the lane as unavailable"
         )
@@ -139,7 +140,7 @@ class ExpressionSectionStructure:
 
 @dataclass(frozen=True, slots=True)
 class ExpressionSectionStructureDivergence:
-    """Bounded witness for one FI/SV section-shape disagreement."""
+    """Bounded witness for one paired-expression section-shape disagreement."""
 
     section_label: str
     operation_structure: ExpressionSectionStructure
@@ -472,8 +473,9 @@ class FinlandExpressionLane:
         The language is explicit because the source/evidence seam is shared
         across Finland expression lanes.  The archive currently exposes FI
         and SV; callers must choose one rather than silently falling back to
-        Swedish or Finnish.  ``fi_johtolause_sv_body`` remains the named
-        compatibility constructor for the production FI–SV bench.
+        another expression.  ``fi_johtolause_sv_body`` remains the named
+        compatibility constructor for callers that intentionally select the
+        historical FI–SV policy identifier.
         """
 
         if type(payload_language) is not FinlandExpressionLanguage:
@@ -502,7 +504,7 @@ class FinlandExpressionLane:
         *,
         operation_bytes: bytes | None = None,
     ) -> FinlandExpressionSourcePair:
-        """Read exactly the requested FI and SV source expressions."""
+        """Read exactly the requested operation and payload expressions."""
 
         fi_bytes = operation_bytes
         if fi_bytes is None:
@@ -513,10 +515,10 @@ class FinlandExpressionLane:
             raise ExpressionLaneSourceMissing(
                 statute_id=statute_id, language=self.operation_language
             )
-        sv_bytes = store.read_source_expression(
+        payload_bytes = store.read_source_expression(
             self.expression_ref(statute_id, self.payload_language)
         )
-        if sv_bytes is None:
+        if payload_bytes is None:
             raise ExpressionLaneSourceMissing(
                 statute_id=statute_id, language=self.payload_language
             )
@@ -525,16 +527,16 @@ class FinlandExpressionLane:
             payload_section_labels,
             missing,
         ), structure_divergences = _expression_pair_coverage_from_bytes(
-            fi_bytes, sv_bytes
+            fi_bytes, payload_bytes
         )
         return FinlandExpressionSourcePair(
             statute_id=statute_id,
             operation_language=self.operation_language,
             payload_language=self.payload_language,
             operation_bytes=fi_bytes,
-            payload_bytes=sv_bytes,
+            payload_bytes=payload_bytes,
             operation_digest=_digest(fi_bytes),
-            payload_digest=_digest(sv_bytes),
+            payload_digest=_digest(payload_bytes),
             rule_id=self.rule_id,
             operation_section_labels=operation_section_labels,
             payload_section_labels=payload_section_labels,
@@ -651,7 +653,7 @@ class FinlandExpressionLane:
         bodies = tuple(root.findall(".//{*}body"))
         if len(bodies) != 1:
             raise ExpressionLaneSourceMalformed(
-                f"{FI_JOHTO_SV_BODY_RULE_ID}: {role} expression has "
+                f"{FI_JOHTO_PAYLOAD_BODY_RULE_ID}: {role} expression has "
                 f"{len(bodies)} body elements; expected exactly one"
             )
         return bodies[0]
@@ -670,7 +672,7 @@ def _parse_expression_tree(data: bytes, *, role: str) -> etree._Element:
     except etree.XMLSyntaxError as exc:
         snippet = data.decode("utf-8", errors="replace")[:400]
         raise ExpressionLaneSourceMalformed(
-            f"{FI_JOHTO_SV_BODY_RULE_ID}: {role} expression XML is malformed; "
+            f"{FI_JOHTO_PAYLOAD_BODY_RULE_ID}: {role} expression XML is malformed; "
             f"source_snippet={snippet!r}; parser_error={exc}"
         ) from exc
 

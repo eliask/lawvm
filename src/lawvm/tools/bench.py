@@ -287,8 +287,11 @@ def _run_replay_with_bench_warning_capture(
     expression_lane = None
     if lang == "sv":
         from lawvm.finland.expression_lane import FinlandExpressionLane
+        from lawvm.finland.language import FinlandExpressionLanguage
 
-        expression_lane = FinlandExpressionLane.fi_johtolause_sv_body()
+        expression_lane = FinlandExpressionLane.fi_johtolause_payload_body(
+            payload_language=FinlandExpressionLanguage.SV
+        )
     elif lang != "fi":
         raise ValueError(f"unsupported Finland bench expression language {lang!r}")
     request = ReplayXmlRequest(
@@ -866,8 +869,11 @@ def _bench_oracle_tree(
     # grammar.  Reuse the explicit expression lane's structural projection so
     # section-key comparison remains on the ordinary Finland code path.
     from lawvm.finland.expression_lane import FinlandExpressionLane
+    from lawvm.finland.language import FinlandExpressionLanguage
 
-    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV
+    )
     return lane.normalized_payload_tree(etree.tostring(root, encoding="utf-8"))
 
 

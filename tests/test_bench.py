@@ -556,6 +556,7 @@ def test_sv_bench_routes_through_typed_expression_lane(monkeypatch) -> None:
     assert lane is not None
     assert lane.operation_language.value == "fi"
     assert lane.payload_language.value == "sv"
+    assert lane.rule_id == "fi.expression_lane.fi_johtolause_payload_body.v1"
 
 
 def test_sv_bench_text_score_reads_sv_oracle(monkeypatch) -> None:
