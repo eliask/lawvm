@@ -35,6 +35,8 @@ from lawvm.core.ir import (
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.us_federal.us_ordering import (
     US_SAME_MOMENT_CONFLICT_KIND,
+    US_SAME_MOMENT_WITHHELD_RULE_ID,
+    admit_us_same_moment_conflicts,
     order_us_ops,
     us_ordering_profile,
     us_same_moment_effective_date,
@@ -200,6 +202,39 @@ def test_same_enacted_date_incompatible_replace_emits_blocking_finding():
         "PL 118-10",
         "PL 118-20",
     }
+
+
+def test_unresolved_same_moment_admission_withholds_every_participant():
+    """A blocking conflict is conserved as refusals, never sequence-selected."""
+    conflicting = [
+        _replace("a", 1, "100", "PL 118-10", "2024-01-15", text="alpha"),
+        _replace("b", 1, "100", "PL 118-20", "2024-01-15", text="beta"),
+    ]
+    unrelated = _replace(
+        "c", 2, "101", "PL 118-20", "2024-01-15", text="unrelated"
+    )
+
+    result = order_us_ops([*conflicting, unrelated])
+    dispositions = admit_us_same_moment_conflicts(result)
+
+    assert [op.op_id for op in dispositions.accepted_items] == ["c"]
+    assert [item.item.op_id for item in dispositions.rejected_items] == ["a", "b"]
+    assert all(item.blocking for item in dispositions.rejected_items)
+    assert {
+        item.reason_code for item in dispositions.rejected_items
+    } == {US_SAME_MOMENT_WITHHELD_RULE_ID}
+
+
+def test_non_conflicting_same_moment_ops_remain_admitted():
+    """Compatible/redundant operations are not over-withheld by the guard."""
+    ops = [
+        _repeal("a", 1, "100", "PL 118-10", "2024-01-15"),
+        _repeal("b", 1, "100", "PL 118-20", "2024-01-15"),
+    ]
+    dispositions = admit_us_same_moment_conflicts(order_us_ops(ops))
+
+    assert [op.op_id for op in dispositions.accepted_items] == ["a", "b"]
+    assert dispositions.rejected_items == ()
 
 
 def test_repeal_vs_replace_same_enacted_date_emits_finding():

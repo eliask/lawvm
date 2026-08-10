@@ -2309,6 +2309,17 @@ def test_build_us_dry_run_carries_same_moment_findings_through_the_report(
         "PL 99-100",
         "PL 99-101",
     }
+    assert {
+        refusal.op_id for refusal in report.refusals
+        if refusal.rule_id.endswith("_withheld")
+    } == {
+        "PL 99-100#replace-10",
+        "PL 99-101#replace-10",
+    }
+    assert not any(
+        row.op_id in {"PL 99-100#replace-10", "PL 99-101#replace-10"}
+        for row in report.rows
+    )
 
     payload = report.to_jsonable()
     serialized = payload["same_moment_findings"][0]

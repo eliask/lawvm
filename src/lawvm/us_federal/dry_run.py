@@ -100,7 +100,11 @@ from lawvm.us_federal.amendatory import (
     lower_plaw_amendatory,
 )
 from lawvm.us_federal.label_algebra import US_LABEL_ALGEBRA
-from lawvm.us_federal.us_ordering import order_us_ops
+from lawvm.us_federal.us_ordering import (
+    US_SAME_MOMENT_CONFLICT_KIND,
+    admit_us_same_moment_conflicts,
+    order_us_ops,
+)
 from lawvm.us_federal.sources import (
     UsArchiveReader,
     extract_usc_edition_currency,
@@ -2754,9 +2758,9 @@ class USDryRunReport:
     # whenever two affecting acts change the SAME section at the SAME applied
     # moment (``effective or enacted``) with incompatible whole-target payloads —
     # a collision the prior ``(enacted_date, statute_id)`` application order
-    # silently resolved by iteration with zero finding. ADDITIVE: empty for a
-    # collision-free window (the common case), and the kernel never reorders/drops
-    # an op, so apply order — and thus the rows/refusals — stays byte-identical.
+    # silently resolved by iteration with zero finding. The finding is retained
+    # as evidence, while unresolved participants are also conserved as blocking
+    # refusals before they reach the section materializer.
     same_moment_findings: tuple[CompileAdjudication, ...] = ()
     # F3 (lowering-time deferral): section keys ("35:103") whose future-effective
     # whole-section/whole-chapter "amended to read as follows" rewrite was WITHHELD
@@ -7476,18 +7480,35 @@ def build_us_dry_run(
     # sequence, and the sort is STABLE, so ops sharing a sequence (an instruction's
     # primary op + its ``extra_operations``) keep their ``operations()`` input
     # order. The ordered op stream is therefore byte-identical to the old sorted
-    # report × ``operations()`` iteration — the per-section routing below preserves
-    # the exact application order. The kernel ADDITIVELY emits a ``us``-prefixed
-    # same-moment cross-act finding (bucketed by ``effective or enacted`` — US
-    # amendments apply at enactment) for a genuine same-moment incompatible-payload
-    # collision the old order-dependent path silently resolved. Apply order is
-    # unchanged (the detector never reorders/drops ops), so non-colliding corpora
-    # stay byte-identical; only a real collision adds a finding.
+    # report × ``operations()`` iteration for non-colliding inputs. The kernel
+    # emits a ``us``-prefixed same-moment cross-act finding (bucketed by
+    # ``effective or enacted`` — US amendments apply at enactment) for a genuine
+    # incompatible-payload collision. The explicit US admission seam below then
+    # conserves every unresolved participant as a blocking refusal; no sequence
+    # order is allowed to choose a winner.
     flat_ops: list[LegalOperation] = []
     for _enacted, _statute_id, _blob, report in lowered_reports:
         flat_ops.extend(report.operations())
     ordered_result = order_us_ops(flat_ops)
     same_moment_findings = tuple(ordered_result.findings)
+    same_moment_dispositions = admit_us_same_moment_conflicts(ordered_result)
+    for rejected in same_moment_dispositions.rejected_items:
+        operation = rejected.item
+        refusals.append(
+            USDryRunRefusal(
+                op_id=operation.op_id,
+                rule_id=rejected.reason_code,
+                message=rejected.reason,
+                target_address=str(operation.target),
+                detail={
+                    "blocking": rejected.blocking,
+                    "conflict_kind": US_SAME_MOMENT_CONFLICT_KIND,
+                    "safe_default": "over_retain_until_precedence_claim_is_validated",
+                    "replay_authorized": False,
+                },
+            )
+        )
+    admitted_ops = same_moment_dispositions.accepted_items
 
     # Same-target whole-section INSERTs are a distinct ambiguity from the
     # cross-act REPLACE/REPEAL detector above.  The source can contain two
@@ -7498,7 +7519,7 @@ def build_us_dry_run(
     # refusal lane and must not poison an otherwise active insert.
     active_ops = tuple(
         operation
-        for operation in ordered_result.ops
+        for operation in admitted_ops
         if _op_not_yet_in_force(operation) is None
     )
     section_rekey_plans = _section_renumber_reinsert_plans(
@@ -7544,7 +7565,7 @@ def build_us_dry_run(
     container_fanout_ops: list[LegalOperation] = []
     container_fanout_witnesses: dict[str, _ContainerScopeFanout] = {}
     container_fanout_matched_op_ids: set[str] = set()
-    for operation in ordered_result.ops:
+    for operation in admitted_ops:
         # Temporal guard: skip instructions that are not yet in force, or that
         # have already expired, relative to the after-edition snapshot. Both
         # source-side effective and expiry dates travel in OperationSource so the

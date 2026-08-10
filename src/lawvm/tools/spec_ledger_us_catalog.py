@@ -953,6 +953,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "blocking ambiguity and the spec ledger records the finding without treating "
         "sequence order as a proved legal precedence."
     ),
+    "us_same_moment_cross_act_incompatible_payload_withheld": (
+        "A blocking same-moment cross-act ambiguity with no validated precedence "
+        "claim conserves every participating operation as a typed refusal before "
+        "section replay; no participant is silently selected by sequence order."
+    ),
     "us_dry_run_residual_match_text_not_found_in_before_section": (
         "Contradiction: an op's quoted match_text was not found in the before/running "
         "section text — the kernel refuses to fuzzy-match into a guess and surfaces a "
