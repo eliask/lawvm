@@ -1013,11 +1013,13 @@ class AmendmentSourceModel:
         return self.payload_tree if self.payload_tree is not None else self.muutos_tree
 
     def compiler_tree(self) -> etree._Element:
-        """Return the read-only FI-johto/payload compiler projection.
+        """Return the read-only FI-johto/payload compatibility projection.
 
         The operation tree remains the source/metadata witness.  Only the body
-        subtree is projected from ``payload_tree``; all downstream compilation
-        still runs through the existing Finland structural code.
+        subtree is projected from ``payload_tree``.  This adapter exists for
+        legacy/debug callers that explicitly need one XML view; production
+        operation compilation must use ``muutos_tree`` plus the typed payload
+        lookup methods, and therefore must not call this method.
         """
         if self.payload_tree is None:
             return self.muutos_tree
@@ -3128,7 +3130,11 @@ class AmendmentSourceModel:
         with muutos_node_lookup_cache_scope():
             return compile_ops(
                 johto=johto,
-                muutos_tree=self.compiler_tree(),
+                # The canonical FI compiler receives the operation/metadata
+                # witness, never the compatibility FI-document/SV-body
+                # projection. Paired payload access is owned by this source
+                # model and is consumed through its typed lookup methods.
+                muutos_tree=self.muutos_tree,
                 master=master,
                 base_ir=base_ir,
                 amendment_id=amendment_id,
@@ -3158,7 +3164,10 @@ class AmendmentSourceModel:
         return enrich_ops(
             ops,
             amendment_id,
-            self.compiler_tree(),
+            # Keep operation metadata and legal-effect enrichment on the
+            # Finnish source tree. A hybrid document is a projection/debug
+            # adapter, not a semantic compiler input.
+            self.muutos_tree,
             master,
             johto,
             base_ir=base_ir,

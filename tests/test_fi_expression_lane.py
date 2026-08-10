@@ -12,6 +12,7 @@ import pytest
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.observation_registry import get_finding_spec
+from lawvm.core.phase_result import PhaseResult
 from lawvm.core.source_witness import DigestWitness
 from lawvm.finland.expression_lane import (
     ExpressionLaneSourceMalformed,
@@ -864,6 +865,67 @@ def test_source_model_reuses_fi_structure_with_sv_payload_body() -> None:
     assert b"FI johtolause" in projected
     assert b"svensk payload" in projected
     assert b"finsk payload" not in projected
+
+
+def test_source_model_enrichment_does_not_consume_hybrid_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production enrichment seam keeps the FI operation tree canonical."""
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = b"<akomaNtoso><act><body><section><num>1</num></section></body></act></akomaNtoso>"
+    sv = b"<akomaNtoso><act><body><section><num>1</num><content><p>sv</p></content></section></body></act></akomaNtoso>"
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2099/1",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+    captured: dict[str, object] = {}
+
+    def reject_compatibility_projection(_self: AmendmentSourceModel) -> etree._Element:
+        pytest.fail("production enrichment must not call compiler_tree()")
+
+    monkeypatch.setattr(
+        AmendmentSourceModel,
+        "compiler_tree",
+        reject_compatibility_projection,
+    )
+
+    def capture_tree(*args: object, **_kwargs: object) -> list[object]:
+        captured["tree"] = args[2]
+        return []
+
+    model.enrich_ops_from_amendment_tree(
+        enrich_ops=capture_tree,
+        ops=[],
+        amendment_id="2099/1",
+    )
+
+    assert captured["tree"] is model.muutos_tree
+
+    def capture_compile(*, muutos_tree: etree._Element, **_kwargs: object) -> PhaseResult:
+        captured["compile_tree"] = muutos_tree
+        return PhaseResult(output=[])
+
+    model.normalize_and_compile_ops(
+        compile_ops=capture_compile,
+        johto="",
+        master=None,  # type: ignore[arg-type]
+        base_ir=None,
+        amendment_id="2099/1",
+        source_title="",
+        used_preamble_body_fallback=False,
+        parent_id="",
+        strict_profile=None,
+        parse_result=None,
+        regex_recognition_coverage_out=None,
+        amendment_metadata=None,
+    )
+
+    assert captured["compile_tree"] is model.muutos_tree
 
 
 def test_chapter_container_binding_does_not_repeat_its_own_context() -> None:
