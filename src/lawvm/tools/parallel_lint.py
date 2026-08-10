@@ -114,6 +114,56 @@ class LintPair:
 
 
 @dataclass(frozen=True, slots=True)
+class AddressPath:
+    """Parsed hierarchy used to choose the comparison frontier.
+
+    Replay exports may expose a parent row alongside its descendants (for
+    example a section and its subsections).  Comparing both would compare the
+    same legal material twice, and comparing a parent on one side with a child
+    on the other would mix incompatible units.  This small projection carrier
+    keeps address topology explicit without assigning legal identity across
+    languages.
+    """
+
+    raw: str
+    root: str | None
+    parts: tuple[tuple[str, str], ...]
+
+    @classmethod
+    def parse(cls, raw: str) -> "AddressPath":
+        value = raw.strip()
+        if not value:
+            raise ValueError("address must be non-empty")
+        root: str | None = None
+        body = value
+        if value.startswith("@"):
+            root_part, separator, body = value.partition(" ")
+            if not separator or not root_part[1:] or not body:
+                raise ValueError(f"invalid compartment address {raw!r}")
+            root = root_part[1:]
+        pieces: list[tuple[str, str]] = []
+        for piece in body.split("/"):
+            kind, separator, label = piece.partition(":")
+            if not separator or not kind or not label:
+                raise ValueError(f"invalid address segment {piece!r} in {raw!r}")
+            pieces.append((kind, label))
+        if not pieces:
+            raise ValueError(f"address has no path segments: {raw!r}")
+        return cls(raw=value, root=root, parts=tuple(pieces))
+
+    def is_strict_prefix_of(self, other: "AddressPath") -> bool:
+        return (
+            self.root == other.root
+            and len(self.parts) < len(other.parts)
+            and other.parts[: len(self.parts)] == self.parts
+        )
+
+    @property
+    def leaf_kind(self) -> str:
+        return self.parts[-1][0]
+
+
+@dataclass(frozen=True, slots=True)
 class ParallelLintFinding:
     """One candidate disagreement at a work/date/address expression."""
 
@@ -121,6 +171,7 @@ class ParallelLintFinding:
     work_id: str
     date: str
     address: str
+    granularity: str
     disagreement: ParallelTextDisagreement
     left_path: str
     right_path: str
@@ -138,6 +189,7 @@ class ParallelLintFinding:
             "work_id": self.work_id,
             "date": self.date,
             "address": self.address,
+            "granularity": self.granularity,
             "kind": self.disagreement.kind,
             "canonical": self.disagreement.canonical,
             "present_in": self.disagreement.present_in,
@@ -660,6 +712,33 @@ def _clip_text(text: str, limit: int = 400) -> str:
     return compact if len(compact) <= limit else compact[: limit - 1] + "…"
 
 
+def _comparison_frontier(
+    left_texts: dict[str, str], right_texts: dict[str, str]
+) -> tuple[tuple[str, AddressPath], ...]:
+    """Return exact-address units at the deepest available pair granularity.
+
+    The union is used deliberately: a parent is not comparable when either
+    expression exposes a descendant beneath it.  This avoids a false parent
+    comparison when one language has a finer export.  Only exact addresses in
+    both expressions are returned; missing/cross-address correspondence stays
+    outside this audit's scope.
+    """
+
+    parsed: dict[str, AddressPath] = {}
+    for address in sorted(set(left_texts).union(right_texts)):
+        parsed[address] = AddressPath.parse(address)
+    prefixes: set[tuple[str | None, tuple[tuple[str, str], ...]]] = set()
+    for path in parsed.values():
+        for depth in range(1, len(path.parts)):
+            prefixes.add((path.root, path.parts[:depth]))
+    common = set(left_texts).intersection(right_texts)
+    return tuple(
+        (address, parsed[address])
+        for address in sorted(common)
+        if (parsed[address].root, parsed[address].parts) not in prefixes
+    )
+
+
 def scan_pair(
     pair: LintPair,
     *,
@@ -681,10 +760,11 @@ def scan_pair(
             right_texts = _texts_at(right_conn, pair.right, date_value)
             left_addresses = set(left_texts)
             right_addresses = set(right_texts)
-            compared += len(left_addresses.intersection(right_addresses))
+            frontier = _comparison_frontier(left_texts, right_texts)
+            compared += len(frontier)
             left_only += len(left_addresses - right_addresses)
             right_only += len(right_addresses - left_addresses)
-            for address in sorted(left_addresses.intersection(right_addresses)):
+            for address, address_path in frontier:
                 disagreements = cross_check_parallel_text(
                     left_texts[address],
                     right_texts[address],
@@ -699,6 +779,7 @@ def scan_pair(
                             work_id=pair.left.work_id,
                             date=date_value,
                             address=address,
+                            granularity=address_path.leaf_kind,
                             disagreement=disagreement,
                             left_path=str(pair.left.path),
                             right_path=str(pair.right.path),
@@ -1021,6 +1102,7 @@ def main(args: argparse.Namespace) -> None:
 
 
 __all__ = [
+    "AddressPath",
     "ExpressionArtifact",
     "LintDiagnostic",
     "DiscoveryResult",

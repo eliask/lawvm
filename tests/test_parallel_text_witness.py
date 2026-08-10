@@ -147,6 +147,11 @@ def test_integer_kind_is_opt_in_and_then_fires() -> None:
     assert ("7", "swe") in canon
 
 
+def test_integer_kind_accepts_adjacent_sentence_punctuation() -> None:
+    spec = InvariantSpec(name="t", compare_kinds=(KIND_INTEGER,))
+    assert cross_check_parallel_text("vuonna 2024, luku 3.", "år 2024, kapitel 3.", spec=spec) == ()
+
+
 def test_symbol_profile_compares_unique_context_typed_symbols_ignoring_order() -> None:
     spec = InvariantSpec(name="symbols", compare_kinds=(KIND_SYMBOL,))
     # Formula letters and protected operators are compared as a set.  The

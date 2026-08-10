@@ -114,10 +114,12 @@ _DECIMAL_RE = compile_classifier_regex(
     enable_prefilter=False,
 )
 
-# A standalone integer run, not part of a citation / decimal (the negative
-# lookarounds reject a neighbouring ``.`` ``,`` ``/`` or digit).
+# A standalone integer run.  Punctuation is allowed on either side (``1991,``
+# and ``2024.`` are ordinary legal prose); the extraction branch below removes
+# spans already owned by the citation/decimal/date recognizers instead of
+# treating punctuation as part of integer identity.
 _INTEGER_RE = compile_classifier_regex(
-    r"(?<![\d.,/])\d+(?![\d.,/])",
+    r"(?<![\d/])\d+(?![\d/])",
     classifier_id="ingest.parallel_text_witness.integer",
     enable_prefilter=False,
 )
@@ -333,8 +335,13 @@ def extract_invariant_tokens(
                 acc.setdefault(canon, []).append(m.group(0))
         elif kind == KIND_INTEGER:
             date_spans = tuple(match.span() for match in _DATE_RE.finditer(normalised))
+            decimal_spans = tuple(match.span() for match in _DECIMAL_RE.finditer(normalised))
+            citation_spans = tuple(match.span() for match in _CITATION_RE.finditer(normalised))
             for m in _INTEGER_RE.finditer(normalised):
-                if any(m.start() < end and start < m.end() for start, end in date_spans):
+                if any(
+                    m.start() < end and start < m.end()
+                    for start, end in (*date_spans, *decimal_spans, *citation_spans)
+                ):
                     continue
                 acc.setdefault(m.group(0), []).append(m.group(0))
         elif kind == KIND_SYMBOL:

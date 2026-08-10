@@ -76,6 +76,41 @@ def _write_transition(
     conn.close()
 
 
+def _write_transition_units(
+    path: Path,
+    *,
+    work_id: str,
+    language: str,
+    units: dict[str, str],
+) -> None:
+    conn = sqlite3.connect(path)
+    _meta(
+        conn,
+        {
+            "schema_version": TRANSITION_GRAPH_SCHEMA,
+            "statute_id": work_id,
+            "title": "Synthetic work",
+            "jurisdiction": "synthetic",
+            "lang": language,
+            "change_dates": ["2020-01-01"],
+        },
+    )
+    conn.execute("CREATE TABLE active_at (date TEXT, address TEXT, content_hash TEXT)")
+    conn.execute(
+        "CREATE TABLE content_blobs (content_hash TEXT PRIMARY KEY, content_json BLOB)"
+    )
+    rows: list[tuple[str, str, str]] = []
+    blobs: list[tuple[str, str]] = []
+    for index, (address, text) in enumerate(sorted(units.items())):
+        content_hash = f"h{index}"
+        rows.append(("2020-01-01", address, content_hash))
+        blobs.append((content_hash, json.dumps({"text": text})))
+    conn.executemany("INSERT INTO active_at VALUES (?, ?, ?)", rows)
+    conn.executemany("INSERT INTO content_blobs VALUES (?, ?)", blobs)
+    conn.commit()
+    conn.close()
+
+
 def _write_family(path: Path, *, language: str) -> None:
     conn = sqlite3.connect(path)
     _meta(
@@ -181,6 +216,61 @@ def test_scan_reports_invariant_candidates_and_keeps_date_equivalence(tmp_path: 
         (KIND_INTEGER, "42"),
         (KIND_INTEGER, "43"),
     }
+
+
+def test_scan_compares_only_the_deepest_pair_frontier(tmp_path: Path) -> None:
+    _write_transition_units(
+        tmp_path / "fi.db",
+        work_id="2020/1",
+        language="fi",
+        units={
+            "section:1": "parent (7/2020)",
+            "section:1/subsection:1": "child (7/2020)",
+        },
+    )
+    _write_transition_units(
+        tmp_path / "sv.db",
+        work_id="2020/1",
+        language="sv",
+        units={
+            "section:1": "parent (8/2020)",
+            "section:1/subsection:1": "child (8/2020)",
+        },
+    )
+    pair = select_pairs(discover_artifacts(tmp_path).artifacts).pairs[0]
+    result = scan_pair(
+        pair,
+        spec=InvariantSpec(name="citation", compare_kinds=(KIND_CITATION,)),
+    )
+    assert result.compared_addresses == 1
+    assert {(item.address, item.granularity) for item in result.findings} == {
+        ("section:1/subsection:1", "subsection"),
+    }
+
+
+def test_scan_does_not_mix_parent_with_finer_counterpart(tmp_path: Path) -> None:
+    _write_transition_units(
+        tmp_path / "fi.db",
+        work_id="2020/1",
+        language="fi",
+        units={"section:1": "parent (7/2020)"},
+    )
+    _write_transition_units(
+        tmp_path / "sv.db",
+        work_id="2020/1",
+        language="sv",
+        units={
+            "section:1": "parent (8/2020)",
+            "section:1/subsection:1": "child (9/2020)",
+        },
+    )
+    pair = select_pairs(discover_artifacts(tmp_path).artifacts).pairs[0]
+    result = scan_pair(
+        pair,
+        spec=InvariantSpec(name="citation", compare_kinds=(KIND_CITATION,)),
+    )
+    assert result.compared_addresses == 0
+    assert result.findings == ()
 
 
 def test_run_streams_jsonl_and_summary(tmp_path: Path) -> None:
