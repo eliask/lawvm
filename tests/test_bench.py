@@ -1731,7 +1731,7 @@ def test_sv_2002_1126_repeal_shell_survives_temporary_source_expiry() -> None:
     oracle_section = oracle_sections["section:4"]
     diff = build_semantic_diff_support(
         semantic_structure_from_ir(replay_section),
-        semantic_structure_from_oracle(oracle_section),
+        semantic_structure_from_oracle(oracle_section, jurisdiction="sv"),
     )["semantic_diff"]
 
     assert diff["kind"] == "editorial_only"
