@@ -93,6 +93,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_SOURCE_TRUNCATED_PAYLOAD_RULE_ID,
     US_DRY_RUN_RESIDUAL_SUBSECTION_NODE_NOT_LOCATED_RULE_ID,
     US_DRY_RUN_RESIDUAL_PARTIAL_COMPOSITION_MID_CHAIN_GAP_RULE_ID,
+    US_DRY_RUN_RESIDUAL_TEXT_TARGET_NODE_ABSENT_RULE_ID,
     US_DRY_RUN_RESIDUAL_SOURCE_TREE_PARSE_AMBIGUOUS_RULE_ID,
     US_DRY_RUN_RESIDUAL_TARGET_ANCESTOR_ABSENT_IN_SOURCE_TREE_RULE_ID,
     US_DRY_RUN_RESIDUAL_TARGET_LEVEL_ABSENT_IN_SOURCE_TREE_RULE_ID,
@@ -3682,6 +3683,55 @@ def test_real_title50_98g_compound_tail_preserves_later_paragraphs() -> None:
         "/us/pl/118/31/dA/tXIV/stB/s1411/e/2/B/" in refusal.op_id
         for refusal in report.refusals
     )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_98h1_absent_text_anchor_is_a_source_gap_not_replay_bug() -> None:
+    """PL 118-31 §1411(c)(i) names an Act-relative anchor absent in the USC edition.
+
+    The neighboring §1411(c)(ii) patch still lands on §98h–1, so the section is
+    materially composed.  The refused c(i) anchor must remain visible and type the
+    surviving mismatch as a source-footing gap; billing the whole row as
+    ``lawvm_wrong`` would erase the exact lowering/frontier witness.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        assert locators == {"PL 118-31": "us://plaw/118/publ31.xml"}
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:98h–1"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_TARGET_NODE_ABSENT_RULE_ID
+    assert row.disposition == DISPOSITION_MISSING_SOURCE
+    assert row.materialized_text != ""
+    assert row.materialized_text != row.oracle_text
+    assert "/us/pl/118/31/dA/tXIV/stB/s1411/c/1/C/ii" in row.op_id
+    refusal = next(
+        item
+        for item in report.refusals
+        if item.op_id.endswith("/s1411/c/1/C/i")
+    )
+    assert refusal.rule_id == US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID
+    assert "required by section 11(a)(2) of this Act" in refusal.message
 
 
 @pytest.mark.skipif(
@@ -7672,6 +7722,38 @@ def test_absent_anchor_on_a_later_composed_op_is_refused_not_a_section_tanking_r
     # The absent-anchor op is a visible typed refusal, never silently dropped.
     refusal_rules = {r.rule_id for r in report.refusals}
     assert US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID in refusal_rules
+
+
+def test_absent_anchor_from_before_with_sibling_mismatch_is_a_source_gap() -> None:
+    # A source operation names an anchor that is absent from the initial before
+    # edition, while a sibling operation still lands on the same section.  The
+    # refusal is a lowering/source-footing witness, not a reason to charge the
+    # surviving composition as a replay bug.  The nearby test above proves the
+    # distinction: an anchor consumed by an earlier sibling was present in the
+    # before edition and remains a lawvm_wrong order/resolution residual.
+    pl3 = _plaw_bytes_strike_insert(
+        congress=99, number=3, title=99, section="10", struck="15-year", inserted="17-year"
+    )
+    absent = _plaw_bytes_strike_insert(
+        congress=99,
+        number=4,
+        title=99,
+        section="10",
+        struck="anchor absent from before",
+        inserted="99-year",
+    )
+    report = _build({"PL 99-3": pl3, "PL 99-4": absent})
+    row = {item.section_key: item for item in report.rows}["99:10"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_TARGET_NODE_ABSENT_RULE_ID
+    assert row.disposition == DISPOSITION_MISSING_SOURCE
+    assert row.materialized_text != ""
+    assert "17-year" in row.materialized_text
+    assert any(
+        item.rule_id == US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID
+        and "anchor absent from before" in item.message
+        for item in report.refusals
+    )
 
 
 # ---------------------------------------------------------------------------

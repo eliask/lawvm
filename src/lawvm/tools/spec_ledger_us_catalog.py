@@ -925,6 +925,14 @@ _US_RULE_SPECS: Dict[str, str] = {
         "empty ``lawvm_wrong``. The surviving composition is preserved; the section is a "
         "missing_source (cnf_unsupported) resolver gap, never a wrong materialization."
     ),
+    "us_dry_run_residual_text_target_node_absent_in_before_edition": (
+        "Capability gap: a text-patch anchor was explicitly refused because the "
+        "source-named text is absent from the initial before edition, while another "
+        "sibling operation still composed the changed section. Preserve the landed "
+        "source-faithful text and classify the remaining mismatch as missing_source; "
+        "the per-op refusal remains a separate visible witness and an anchor consumed "
+        "by an earlier sibling stays a replay/order residual."
+    ),
     "us_dry_run_recovered_bare_leaf_target_via_unique_suffix_match": (
         "A sub-section-scoped op whose target address has a bare-leaf path (paragraph/"
         "subparagraph/clause without its parent subsection prefix) was recovered by "

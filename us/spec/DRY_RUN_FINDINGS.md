@@ -387,6 +387,37 @@ oracle changed set. The next AGREEMENT-yielding lever is the punctuation
 strike_insert form ("striking the period at the end and inserting '; and'", 16
 remaining) — its strike anchor is descriptive prose, not a quotedText.
 
+## F10 — absent source text anchor with surviving sibling composition — RESOLVED (accounting)
+
+The section-text materializer already refuses a text patch whose exact anchor is
+not present in the before/running edition.  Previously, if another operation on
+the same section still landed, the final changed-oracle mismatch fell through to
+the generic `lawvm_wrong` residual.  That erased the distinction between two
+different witnesses:
+
+- an anchor consumed by an earlier sibling was present in the initial before
+  edition and remains a replay/order residual; and
+- an anchor absent from the initial before edition is a source/lowering frontier,
+  while the sibling's source-faithful composition must be retained.
+
+The dry-run now emits
+`us_dry_run_residual_text_target_node_absent_in_before_edition` for the second
+shape, with `missing_source` disposition.  The original per-operation refusal
+(`us_dry_run_refused_text_or_renumber_target_node_absent_in_before_edition`) and
+its offending anchor remain visible; no text is repaired to the oracle and no
+execution authority is granted.
+
+The synthetic pair `test_absent_anchor_from_before_with_sibling_mismatch` /
+`test_absent_anchor_on_a_later_composed_op_is_refused_not_a_section_tanking_residual`
+pins both sides of the distinction.  The real witness is PL 118-31 §1411(c)(i)
+on Title 50 §98h–1: its Act-relative anchor `required by section 11(a)(2) of
+this Act, including a review of` is absent from the 2022 USC text, while
+§1411(c)(ii) still composes.  The row is now a non-billable `missing_source`
+residual with the refusal carried separately.  In the Title 50 2022→2023
+manifest this reduces `lawvm_wrong` **9 → 8** and increases the accounted
+`missing_source` lane **43 → 44**; the materialized text is byte-for-byte
+unchanged.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

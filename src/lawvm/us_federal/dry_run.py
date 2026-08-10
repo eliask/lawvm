@@ -229,6 +229,18 @@ US_DRY_RUN_RESIDUAL_HEADING_NOT_SECTION_REPRESENTABLE_RULE_ID = (
 US_DRY_RUN_RESIDUAL_PARTIAL_COMPOSITION_MID_CHAIN_GAP_RULE_ID = (
     "us_dry_run_residual_partial_composition_mid_chain_target_unresolved"
 )
+# A text-patch anchor was refused because the source names text absent from the
+# before edition, while another operation still composed a changed section.  The
+# refusal is already preserved as a typed receipt; when the surviving composition
+# disagrees with the changed oracle, the section is a source-footing capability gap,
+# not evidence that the landed sibling replay is wrong.  Keep this residual distinct
+# from the per-op refusal and from the generic mid-chain gap so the comparison ledger
+# can explain why the section is non-billable.  A refusal caused by an earlier sibling
+# consuming an anchor that *was* present in the before edition is deliberately not in
+# this family: that remains a replay/order residual.
+US_DRY_RUN_RESIDUAL_TEXT_TARGET_NODE_ABSENT_RULE_ID = (
+    "us_dry_run_residual_text_target_node_absent_in_before_edition"
+)
 # A structural-redesignation payload introduced a clause whose body is a bare
 # prefix in the source XML (e.g., USLM quotedContent ended after "(i) any member"),
 # while the oracle shows the full clause body.  The materialization is source-faithful;
@@ -7497,6 +7509,14 @@ def build_us_dry_run(
         # any residual left by an incidental conforming each-place strike on the (now
         # vestigial) before-body is NOT a wrong materialization.
         refused_structural_repeal = False
+        # A refused text target whose exact source anchor is absent from the initial
+        # before edition is a source-footing witness.  Keep it separate from
+        # ``partial_composition_gap``: a refusal does not return the empty
+        # node-not-located signal, so a later landed sibling can otherwise make the
+        # final mismatch look like a plain replay bug.  We only set this for anchors
+        # absent from the *initial* before text; an anchor consumed by an earlier
+        # sibling remains a replay/order residual.
+        refused_text_target = False
         # Tracks the CURRENT text of each sub-section node a prior op in this
         # section's composition rewrote, so several ops against the SAME node (a
         # multi-patch instruction, or two SAME-anchor patches on different
@@ -7551,6 +7571,14 @@ def build_us_dry_run(
             if isinstance(outcome, USDryRunRefusal):
                 refusals.append(outcome)
                 composed_refused = True
+                if outcome.rule_id == US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID:
+                    patch = operation.text_patch
+                    refused_text_target = refused_text_target or bool(
+                        patch is not None
+                        and not _token_in_text(
+                            before_text, patch.selector.match_text
+                        )
+                    )
                 if (
                     operation.action is StructuralAction.REPEAL
                     and outcome.rule_id
@@ -8035,6 +8063,17 @@ def build_us_dry_run(
                     rule_id = (
                         US_DRY_RUN_RESIDUAL_PARTIAL_COMPOSITION_MID_CHAIN_GAP_RULE_ID
                     )
+                disposition = DISPOSITION_MISSING_SOURCE
+            elif refused_text_target and oracle_changed_here:
+                # A text/RENUMBER target was explicitly refused because the
+                # before/running edition did not expose the source-named node or
+                # anchor, while at least one sibling operation still composed.  The
+                # refusal remains visible above; the surviving source-faithful text
+                # is preserved, but a changed-oracle mismatch cannot be charged as a
+                # replay bug when the section contains this unresolved source lane.
+                # Keep the rule narrower than the generic mid-chain gap so the
+                # comparison ledger records the exact capability frontier.
+                rule_id = US_DRY_RUN_RESIDUAL_TEXT_TARGET_NODE_ABSENT_RULE_ID
                 disposition = DISPOSITION_MISSING_SOURCE
             else:
                 rule_id = US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
