@@ -7818,10 +7818,11 @@ _REDESIGNATE_LAYOUT_SUFFIX_RE = compile_classifier_regex(
     classifier_id="us.amendatory.redesignate_layout_suffix",
 )
 # A small enacted variant places the lineage marker between the moved-unit noun
-# and the margin offset (``moving such paragraphs, as so redesignated, 2 ems to
-# the left``). Keep this as a separate exact classifier instead of an optional
-# nested branch in the shared pattern: the regex safety gate rejects nested
-# backtracking quantifiers, and the two patterns remain independently auditable.
+# and the margin offset (``and by moving such paragraphs, as so redesignated,
+# 2 ems to the left``). Keep this as a separate exact classifier instead of an
+# optional nested branch in the shared pattern: the regex safety gate rejects
+# nested backtracking quantifiers, and the two patterns remain independently
+# auditable. Source witness: PL 114-27 §§502/506.
 _REDESIGNATE_LAYOUT_SUFFIX_LINEAGE_RE = compile_classifier_regex(
     r",?\s+and\s+(?:moving|realigning)\s+"
     r"(?:the\x20margin\x20of\x20(?:such|those|the)|such|those|the)\x20"
@@ -7832,6 +7833,32 @@ _REDESIGNATE_LAYOUT_SUFFIX_LINEAGE_RE = compile_classifier_regex(
     r"flush\x20to\x20the\x20left\x20margin)\s*(?:[.;]|$)",
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_layout_suffix_lineage",
+)
+# PL 114-27 §§502/506 use the non-parenthesized transport spelling
+# ``and by moving such paragraphs, as so redesignated, 2 ems ...``. Keep the
+# ``by`` form as an exact sibling classifier rather than an optional branch in
+# the shared regex: the safety gate rejects nested backtracking quantifiers and
+# each source spelling remains independently auditable.
+_REDESIGNATE_LAYOUT_SUFFIX_BY_RE = compile_classifier_regex(
+    r",?\x20and\x20by\x20(?:moving|realigning)\x20"
+    r"(?:the\x20margin\x20of\x20(?:such|those|the)|such|those|the)\x20"
+    r"(?:subsections?|paragraphs?|subparagraphs?|clauses?|subclauses?|items?)\x20"
+    r"(?:(?:one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\x20"
+    r"ems?\x20(?:to|from)\x20the\x20(?:left|right)(?:\x20margin)?|"
+    r"flush\x20to\x20the\x20left\x20margin)\s*(?:[.;]|$)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_layout_suffix_by",
+)
+_REDESIGNATE_LAYOUT_SUFFIX_BY_LINEAGE_RE = compile_classifier_regex(
+    r",?\x20and\x20by\x20(?:moving|realigning)\x20"
+    r"(?:the\x20margin\x20of\x20(?:such|those|the)|such|those|the)\x20"
+    r"(?:subsections?|paragraphs?|subparagraphs?|clauses?|subclauses?|items?)"
+    r",\x20as\x20so\x20redesignated,\x20"
+    r"(?:(?:one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\x20"
+    r"ems?\x20(?:to|from)\x20the\x20(?:left|right)(?:\x20margin)?|"
+    r"flush\x20to\x20the\x20left\x20margin)\s*(?:[.;]|$)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_layout_suffix_by_lineage",
 )
 # PL 114-94 §1120(a)(1)(A) wraps the same presentation-only direction in a
 # parenthetical and inserts ``by`` before the moved-unit noun: ``(and by moving
@@ -7884,7 +7911,7 @@ def _strip_indenting_suffix(raw_text: str) -> str:
       - ``and adjusting the margins accordingly``
       - ``and conforming the margins accordingly`` (including its parenthesized
         ``(and conforming the margins accordingly)`` variant)
-      - terminal ``and moving/realigning <named units> N ems ...`` layout tails
+      - terminal ``and [by] moving/realigning <named units> N ems ...`` layout tails
       - the bounded sibling-ordering tail ``and moving those/the redesignated
         <units> so as to appear in alphabetical order``
 
@@ -7908,12 +7935,14 @@ def _strip_indenting_suffix(raw_text: str) -> str:
     t = re.sub(r",?\s+and\s+adjusting\s+the\s+margins\s+accordingly[^;,]*(?:[;,]|$)", "", t)
     t = _REDESIGNATE_CONFORMING_MARGINS_PAREN_RE.sub("", t)
     t = _REDESIGNATE_CONFORMING_MARGINS_SUFFIX_RE.sub("", t)
-    # "and moving/realigning such/those/the <units> N ems ..." — the enacted
+    # "and [by] moving/realigning such/those/the <units> N ems ..." — the enacted
     # layout instruction is not a label mutation. Keep the recognizer terminal
     # and pronoun-led so a semantic move of a specifically named unit cannot be
     # swallowed by a broad text-tail cleanup (§1.0 / §1.11).
     t = _REDESIGNATE_LAYOUT_SUFFIX_LINEAGE_RE.sub("", t)
+    t = _REDESIGNATE_LAYOUT_SUFFIX_BY_LINEAGE_RE.sub("", t)
     t = _REDESIGNATE_LAYOUT_SUFFIX_PAREN_BY_RE.sub("", t)
+    t = _REDESIGNATE_LAYOUT_SUFFIX_BY_RE.sub("", t)
     t = _REDESIGNATE_LAYOUT_SUFFIX_RE.sub("", t)
     # The ordering directive is not a margin-only cleanup, but removing its
     # terminal prose here lets the canonical label parser lower the independently

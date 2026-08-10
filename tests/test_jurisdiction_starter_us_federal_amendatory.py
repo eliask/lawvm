@@ -8316,6 +8316,7 @@ def test_redesignate_range_with_conforming_margins_suffix_lowers_normally():
         "and realigning those subparagraphs 4 ems from the left margin;",
         "and realigning those subparagraphs flush to the left margin.",
         "and moving such paragraphs, as so redesignated, 2 ems to the left.",
+        "and by moving such subparagraphs, as so redesignated, 2 ems to the right;",
         "(and by moving the subclauses 2 ems to the right);",
     ),
 )
@@ -8350,6 +8351,11 @@ def test_redesignate_layout_normalizer_does_not_swallow_semantic_move_tail():
         "inserting the following new text"
     )
     assert us_amendatory._strip_indenting_suffix(raw) == raw
+    by_semantic_raw = raw.replace(
+        "and realigning paragraph (2)",
+        "and by moving paragraph (2)",
+    )
+    assert us_amendatory._strip_indenting_suffix(by_semantic_raw) == by_semantic_raw
     conforming_raw = (
         "by redesignating paragraphs (1) through (4) as subparagraphs (A) through "
         "(D), respectively, and conforming the margins accordingly and inserting "
@@ -8410,6 +8416,43 @@ def test_real_pl116_92_s3506_comma_range_redesignation_lowers():
     ops = (instr.operation, *instr.extra_operations)
     assert len(ops) == 10
     assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE for op in ops)
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_27_by_moving_lineage_tails_lower():
+    # Canonical witnesses: PL 114-27 §§502(1)(A), 506(1), and 506(2). The
+    # non-parenthesized ``and by moving such ..., as so redesignated`` tails are
+    # presentation-only; the explicit cross-kind ranges remain typed RENUMBERs.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 27)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-27",
+        enacted="2015-05-22",
+        proof_title="19",
+    )
+    expected = {
+        "/s502/1/A": (4, RULE_REDESIGNATE_RANGE_CROSS_KIND),
+        "/s506/1": (2, RULE_REDESIGNATE_PAIRS),
+        "/s506/2": (2, RULE_REDESIGNATE_PAIRS),
+    }
+    for suffix, (expected_count, expected_rule) in expected.items():
+        instr = next(item for item in report.instructions if item.instruction_id.endswith(suffix))
+        assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
+        assert instr.finding is None
+        assert instr.operation is not None
+        ops = (instr.operation, *instr.extra_operations)
+        assert len(ops) == expected_count
+        assert all(op.witness_rule_id == expected_rule for op in ops)
 
 
 def test_real_pl116_283_excerpt_lowers_redesignate_with_moving_tail():

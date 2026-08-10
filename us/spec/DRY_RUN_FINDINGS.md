@@ -1023,6 +1023,20 @@ The classifier is fenced from ordinary statutory redesignations, and the
 synthetic positive/negative plus archive-backed PL 114-94 witness pin the
 residual accounting and strict-mode boundary.
 
+## F53 — `and by moving ... as so redesignated` tails stay presentation-only — RESOLVED
+
+PL 114-27 §§502(1)(A), 506(1), and 506(2) append the non-parenthesized
+`and by moving such ... , as so redesignated, 2 ems ...` directive to explicit
+cross-kind redesignation ranges. The `by` transport word is an OLRC layout
+instruction, not a second semantic move; the existing typed range parser already
+proves the source/destination labels.
+
+The bounded layout recognizer now accepts the optional `by` only with a terminal
+pronoun-led unit group and the explicit em/margin endpoint, while a specifically
+named semantic move remains untouched. Synthetic positive/negative tests and the
+archive-backed PL 114-27 witness pin the three lowered ranges and their typed
+`RENUMBER` operations.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
