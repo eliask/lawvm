@@ -38,6 +38,22 @@
 // =====================================================================
 // Jurisdiction profiles: presentation of legal structure + provenance links
 // =====================================================================
+// Source nodes may carry a printed structural number such as `1 luku` or
+// `1 §`.  That text is a useful Finnish-source witness, but it must not leak
+// into an English/Swedish interface label.  This is presentation-only
+// normalization: it never changes an address, node, or replay value.
+function structuralNumberForUi(value, fallback) {
+  const raw = String(value == null ? '' : value).trim();
+  const fallbackText = String(fallback == null ? '' : fallback).trim();
+  if (!raw) return fallbackText;
+  const stripped = raw
+    .replace(/^(?:chapter|section|subsection|paragraph|subparagraph|luku|pykälä|momentti|kohta|alakohta|kapitel|kap\.?|punkten|underpunkten|§)\s*/iu, '')
+    .replace(/\s*(?:chapter|section|subsection|paragraph|subparagraph|luku|pykälä|momentti|kohta|alakohta|kapitel|kap\.?|punkten|underpunkten|§|mom\.?)\s*$/iu, '')
+    .replace(/[.)]\s*$/u, '')
+    .trim();
+  return stripped || fallbackText;
+}
+
 const JURIS = {
   fi: {
     lang: 'fi',
@@ -45,6 +61,21 @@ const JURIS = {
     // (preferred when present — it is source text, not invented), `lbl` the
     // engine label, `ordinal` a positional fallback only.
     kindLabel(kind, num, lbl, ordinal) {
+      const value = structuralNumberForUi(num || lbl, ordinal);
+      if (uiLang === 'en') {
+        if (kind === 'chapter') return value ? `Chapter ${value}` : 'Chapter';
+        if (kind === 'section') return value ? `Section ${value}` : 'Section';
+        if (kind === 'subsection') return value ? `Subsection ${value}` : 'Subsection';
+        if (kind === 'paragraph') return value ? `Paragraph ${value}` : 'Paragraph';
+        if (kind === 'subparagraph') return value ? `Subparagraph ${value}` : 'Subparagraph';
+      }
+      if (uiLang === 'sv') {
+        if (kind === 'chapter') return value ? `${value} kap.` : 'kap.';
+        if (kind === 'section') return value ? `${value} §` : '§';
+        if (kind === 'subsection') return value ? `${value} mom.` : 'mom.';
+        if (kind === 'paragraph') return value ? `${value} punkten` : 'punkten';
+        if (kind === 'subparagraph') return value ? `${value} underpunkten` : 'underpunkten';
+      }
       if (kind === 'chapter') return num || (lbl ? `${lbl} luku` : 'luku');
       if (kind === 'section') return num || (lbl ? `${lbl} §` : '§');
       if (kind === 'subsection') return `${lbl || ordinal} mom.`;
@@ -56,6 +87,14 @@ const JURIS = {
     // UI; § and mom. are shared notation.
     addrSeg(kind, n) {
       const sv = uiLang === 'sv';
+      const value = structuralNumberForUi(n, n);
+      if (uiLang === 'en') {
+        if (kind === 'chapter') return value ? `Chapter ${value}` : 'Chapter';
+        if (kind === 'section') return value ? `Section ${value}` : 'Section';
+        if (kind === 'subsection') return value ? `Subsection ${value}` : 'Subsection';
+        if (kind === 'paragraph') return value ? `Paragraph ${value}` : 'Paragraph';
+        if (kind === 'subparagraph') return value ? `Subparagraph ${value}` : 'Subparagraph';
+      }
       if (kind === 'chapter') return sv ? `${n} kap.` : `${n} luku`;
       if (kind === 'section') return `${n} §`;
       if (kind === 'subsection') return `${n} mom.`;

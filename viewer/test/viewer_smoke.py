@@ -999,13 +999,18 @@ with sync_playwright() as p:
     check("EN toggle", page.locator(".mode-btn[data-mode='law']").text_content() == "Law in force",
           page.locator(".mode-btn[data-mode='law']").text_content())
     check("EN verify badge re-rendered", page.locator(".verify-badge.verify-ok").count() == 1)
+    en_addr = page.evaluate(
+        "(() => { const l = document.querySelector('#toc .toc-ch .toc-num'); return l ? l.textContent : ''; })()")
+    check("EN address formatting translates Finnish structural labels",
+          not any(token in en_addr.lower() for token in ("luku", "kohta", "mom."))
+          and any(token in en_addr for token in ("Chapter", "Section", "Subsection")), en_addr)
     page.click("#lang-toggle button[data-lang='sv']")
     page.wait_for_timeout(900)
     check("SV toggle", page.locator(".mode-btn[data-mode='law']").text_content() == "Gällande lydelse",
           page.locator(".mode-btn[data-mode='law']").text_content())
     sv_addr = page.evaluate(
         "(() => { const l = document.querySelector('#toc .toc-ch .toc-num'); return l ? l.textContent : ''; })()")
-    check("SV address formatting (kap.)", "luku" in sv_addr or "kap" in sv_addr, sv_addr)
+    check("SV address formatting (kap.)", "luku" not in sv_addr.lower() and "kap" in sv_addr, sv_addr)
     page.click("#lang-toggle button[data-lang='fi']")
     page.wait_for_timeout(900)
     check("FI toggle restores", page.locator(".mode-btn[data-mode='law']").text_content() == "Oikeustila")
