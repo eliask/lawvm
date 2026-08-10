@@ -595,12 +595,13 @@ function semanticNavToTarget(row, status, source) {
     return;
   }
   const addr = (status === 'resolved') ? semanticTargetAddress(row, target) : null;
-  if (statuteId && statuteId !== currentStatuteId) {
-    statuteSel.value = pickerStatuteId(statuteId);
-    loadStatute(statuteId, { statute: statuteId, mode: 'law', address: addr || null });
+  const navigationId = preferredNavigationStatuteId(statuteId);
+  if (navigationId && navigationId !== currentStatuteId) {
+    statuteSel.value = pickerStatuteId(navigationId);
+    loadStatute(navigationId, { statute: navigationId, mode: 'law', address: addr || null });
     return;
   }
-  if (statuteId === currentStatuteId || (!statuteId && addr)) {
+  if (navigationId === currentStatuteId || (!navigationId && addr)) {
     goToAddrAtDate(addr || null, null);
     return;
   }
@@ -2147,8 +2148,9 @@ statuteSel.addEventListener('change', () => {
   if (!statuteSel.value) return;
   statuteSearch.value = '';
   rebuildStatuteOptions();
-  statuteSel.value = pickerStatuteId(statuteSel.value) || statuteSel.value;
-  loadStatute(statuteSel.value);
+  const targetId = preferredNavigationStatuteId(statuteSel.value) || statuteSel.value;
+  statuteSel.value = pickerStatuteId(targetId) || statuteSel.value;
+  loadStatute(targetId);
 });
 statuteSearch.addEventListener('input', () => rebuildStatuteOptions(statuteSearch.value));
 statuteSearch.addEventListener('keydown', e => {
@@ -2160,8 +2162,9 @@ statuteSearch.addEventListener('keydown', e => {
   e.preventDefault();
   statuteSearch.value = '';
   rebuildStatuteOptions();
-  statuteSel.value = pickerStatuteId(entry);
-  loadStatute(entry.statute_id);
+  const targetId = preferredNavigationStatuteId(entry.statute_id);
+  statuteSel.value = pickerStatuteId(targetId);
+  loadStatute(targetId);
 });
 document.querySelectorAll('#lang-toggle button').forEach(b => {
   b.addEventListener('click', () => setUiLang(b.dataset.lang));
@@ -2654,6 +2657,28 @@ function pickerStatuteId(statuteIdOrEntry) {
     ? manifestEntryForId(statuteIdOrEntry)
     : statuteIdOrEntry;
   return entry && entry.picker_id ? entry.picker_id : (entry && entry.statute_id) || '';
+}
+
+function explicitExpressionIdentifier(value) {
+  return /(?:~|@|:)[A-Za-z]{2,}(?:-[A-Za-z0-9]+)?$/u.test(String(value || '').trim());
+}
+
+// Navigation targets are normally canonical work IDs (the picker and family
+// graph use the default FI row as their stable identity). Preserve an explicit
+// language-qualified target, but otherwise follow the expression language the
+// reader is currently using when that sibling exists.
+function preferredNavigationStatuteId(statuteId) {
+  const raw = String(statuteId || '').trim();
+  const requested = manifestEntryForId(raw);
+  if (!requested) return raw;
+  if (explicitExpressionIdentifier(raw)) return requested.statute_id;
+  const current = manifestEntryForId(currentStatuteId);
+  const language = String(current && current.lang || '').trim().toLowerCase();
+  if (!language) return requested.statute_id;
+  const groupId = sourceExpressionGroup(requested);
+  const group = groupId ? expressionGroups.get(groupId) : null;
+  const preferred = group && group.get(language);
+  return preferred ? preferred.statute_id : requested.statute_id;
 }
 
 async function resolveFamilyDescriptors(entries) {
@@ -4225,7 +4250,8 @@ function renderFamilyTransitionMode() {
       return;
     }
     const successor = canonicalManifestStatuteId(boundary.successor_id) || boundary.successor_id;
-    if (manifestEntryForId(successor)) await loadStatute(successor);
+    const targetId = preferredNavigationStatuteId(successor);
+    if (manifestEntryForId(targetId)) await loadStatute(targetId);
   });
   updateAxisCursor();
 }
@@ -4239,7 +4265,8 @@ function renderFamilyCorrespondenceMode() {
 
 async function activateFamilyGraphPoint(point, options) {
   if (!activeFamilyGraph || !point) return;
-  const targetId = canonicalManifestStatuteId(point.statute_id) || point.statute_id;
+  const pointStatuteId = canonicalManifestStatuteId(point.statute_id) || point.statute_id;
+  const targetId = preferredNavigationStatuteId(pointStatuteId);
   if (point.boundary_id && !(options && options.skipTransition)) {
     showFamilyTransition(point.boundary_id, point);
     return;
@@ -4277,9 +4304,10 @@ function wireFamilyRail() {
       const statuteId = btn.dataset.familyStatute;
       if (!statuteId) return;
       const canonicalId = canonicalManifestStatuteId(statuteId) || statuteId;
-      if (canonicalId !== currentStatuteId) {
-        statuteSel.value = pickerStatuteId(canonicalId);
-        await loadStatute(canonicalId);
+      const targetId = preferredNavigationStatuteId(canonicalId);
+      if (targetId !== currentStatuteId) {
+        statuteSel.value = pickerStatuteId(targetId);
+        await loadStatute(targetId);
       }
       const pointId = btn.dataset.familyPoint;
       const point = pointId && activeFamilyGraph
@@ -7729,9 +7757,10 @@ function wireFamilyComparisonLinks(root) {
       const addr = btn.dataset.familyAddress;
       if (!statuteId || !addr) return;
       const canonicalId = canonicalManifestStatuteId(statuteId) || statuteId;
-      if (canonicalId !== currentStatuteId) {
-        statuteSel.value = pickerStatuteId(canonicalId);
-        await loadStatute(canonicalId);
+      const targetId = preferredNavigationStatuteId(canonicalId);
+      if (targetId !== currentStatuteId) {
+        statuteSel.value = pickerStatuteId(targetId);
+        await loadStatute(targetId);
       }
       setMode('law');
       goToAddrAtDate(addr, changeDates[curDateIdx]);
@@ -8047,12 +8076,24 @@ function permalinkUrl(address) {
   return location.origin + location.pathname + '#' + params.toString();
 }
 
+function decodeHashStatuteId(raw) {
+  let value = String(raw || '');
+  // URLSearchParams decodes one layer. A copied permalink can carry a second
+  // layer (``301%252F2004``), so remove only that remaining URI-escape layer
+  // instead of allowing an encoded statute ID to miss the manifest index.
+  if (/%[0-9A-F]{2}/iu.test(value)) {
+    try { value = decodeURIComponent(value); } catch (e) { /* keep raw value */ }
+  }
+  return value;
+}
+
 function parseHash() {
   if (!location.hash || location.hash.length < 2) return null;
   const params = new URLSearchParams(location.hash.slice(1));
-  if (!params.get('s')) return null;
+  const statute = decodeHashStatuteId(params.get('s'));
+  if (!statute) return null;
   return {
-    statute: params.get('s'),
+    statute,
     mode: params.get('m') || 'law',
     date: params.get('d') || null,
     address: params.get('a') || null,
@@ -8151,7 +8192,8 @@ window.addEventListener('hashchange', () => {
   if (suppressHashUpdate) return;
   const pl = parseHash();
   if (!pl) return;
-  const canonicalId = canonicalManifestStatuteId(pl.statute);
+  const targetId = preferredNavigationStatuteId(pl.statute);
+  const canonicalId = canonicalManifestStatuteId(targetId);
   if (!canonicalId) { loadStatute(pl.statute, pl); return; }
   const canonicalPermalink = { ...pl, statute: canonicalId };
   if (canonicalId !== currentStatuteId) {

@@ -1051,6 +1051,14 @@ with sync_playwright() as p:
     sv_addr = page.evaluate(
         "(() => { const l = document.querySelector('#toc .toc-ch .toc-num'); return l ? l.textContent : ''; })()")
     check("SV address formatting (kap.)", "luku" not in sv_addr.lower() and "kap" in sv_addr, sv_addr)
+    page.select_option("#statute-select", "423/2003")
+    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    check("statute navigation follows selected SV expression",
+          page.evaluate("currentStatuteId") == "423/2003~sv"
+          and page.locator("#expression-toggle button.active").get_attribute("data-lang") == "sv",
+          page.evaluate("currentStatuteId"))
+    page.select_option("#statute-select", "301/2004")
+    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
     page.click("#lang-toggle button[data-lang='fi']")
     page.wait_for_timeout(900)
     check("FI toggle restores", page.locator(".mode-btn[data-mode='law']").text_content() == "Oikeustila")

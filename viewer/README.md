@@ -170,6 +170,11 @@ changes only the viewer chrome and structural labels; it does not select or
 translate the statute expression. The hash value takes precedence over the
 remembered language-toggle preference.
 
+When the current source expression is Swedish (or another available language),
+ordinary statute/family navigation follows that expression automatically. An
+explicit language-qualified target such as `301/2004~sv` remains explicit; if a
+target has no matching expression, its available default is used.
+
 The same viewer can discover every served transition graph from the LawVM HTTP
 API instead of maintaining a duplicate statute manifest. Point `?api=` at an
 API started with a transition-export directory:
