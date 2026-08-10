@@ -456,6 +456,11 @@ RULE_INSERT_PUNCT_WORD_ANCHOR = "us_amend_insert_punct_word_anchor"
 # a first-occurrence string replace that could hit mid-text punctuation.
 RULE_STRIKE_INSERT_END_PUNCT = "us_amend_strike_insert_end_punctuation"
 RULE_INSERT_END_PUNCT = "us_amend_insert_end_punctuation"
+# Source-order terminal punctuation variant: ``inserting at the end before the
+# period the following: <quotedText>``.  Keep it distinct from the ordinary
+# ``inserting before the period ...`` family so the inverted source order is
+# explicit in the evidence ledger. Source witness: PL 114-92 §1105(c)(1).
+RULE_INSERT_END_PUNCT_PREFIX = "us_amend_insert_end_punctuation_prefix"
 # ``adding`` or ``inserting a period/semicolon/comma/colon at the end`` is a
 # typed terminal append, not a structural child insertion.  The USLM corpus
 # uses both verbs for this same punctuation-word construction (for example,
@@ -4709,7 +4714,10 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
         # is intentionally outside this classifier.
         if _SENTENCE_POSITIONAL_INSERT_RE.search(raw_text) is not None:
             return "insert_after"
-        if _END_PUNCT_INSERT_RE.search(raw_text) is not None:
+        if (
+            _INSERT_END_PUNCT_PREFIX_RE.search(action_prefix) is not None
+            or _END_PUNCT_INSERT_RE.search(raw_text) is not None
+        ):
             return "insert_end_punct"
         return "insert_after"
     if "add" in has and "at the end" in lowered:
@@ -5099,6 +5107,15 @@ _QUOTED_STRIKE_AT_END_RE = re.compile(
 # inserts ~470 chars were silently blocked from `insert_end_punct` and dropped
 # into the `insert_after_missing_operands` bucket). Hot-path classifier:
 # routed through ``compile_classifier_regex`` (AGENTS.md §2.4).
+# Source-order terminal punctuation prefilter: the anchor phrase comes after
+# ``at the end``.  Keep the classifier bounded and prefix-scoped; the lowerer
+# still requires exactly one typed quotedText operand before minting a patch.
+_INSERT_END_PUNCT_PREFIX_RE = compile_classifier_regex(
+    r"\binserting[ \t]{1,20}at[ \t]{1,20}the[ \t]{1,20}end[ \t]{1,20}"
+    r"before[ \t]{1,20}the[ \t]{1,20}(?P<punct>period|semicolon|comma)\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_end_punctuation_prefix",
+)
 _END_PUNCT_INSERT_RE = re.compile(
     r"inserting\s+"
     # Some source units put ``the following`` before the punctuation anchor
@@ -11373,8 +11390,39 @@ def _lower_instruction(
         # "the following:" prefix) captures ``ins_post``. Either may be present; if
         # both are (only possible in pathological synthetic input), prefer the
         # post-connector quote (the canonical "the following: '<X>'" Form B shape).
-        m = _END_PUNCT_INSERT_RE.search(raw_text)
-        if m is not None:
+        prefix_match = _INSERT_END_PUNCT_PREFIX_RE.search(
+            re.split(r'["“]', raw_text, maxsplit=1)[0]
+        )
+        m: re.Match[str] | None = None
+        if prefix_match is not None:
+            if len(quoted) != 1 or payload_node is not None:
+                finding = _finding(
+                    END_PUNCT_INSERT_NO_QUOTED_CAPTURE_FINDING_RULE_ID,
+                    "source-order terminal insert requires exactly one typed "
+                    "quotedText operand and no structural payload; held out "
+                    "rather than treating a nested block as phrase text",
+                )
+            else:
+                punct = _end_punctuation_char(prefix_match.group("punct")) or "."
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_INSERT_END_PUNCT_PREFIX,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=TextSelector(
+                            match_text=punct,
+                            occurrence=-1,
+                            occurrence_mode="Last",
+                        ),
+                        replacement=quoted[0] + punct,
+                    ),
+                    target=_text_strike_target,
+                    extra_provenance_tags=(RULE_INSERT_END_PUNCT_PREFIX,),
+                )
+                witness_rule_id = RULE_INSERT_END_PUNCT_PREFIX
+        else:
+            m = _END_PUNCT_INSERT_RE.search(raw_text)
+        if prefix_match is None and m is not None:
             ins_pre = m.group("ins_pre")
             ins_post = m.group("ins_post")
             ins_quoted = ins_post or ins_pre
@@ -11416,7 +11464,7 @@ def _lower_instruction(
                     target=_text_strike_target,
                 )
                 witness_rule_id = RULE_INSERT_END_PUNCT
-        else:
+        elif prefix_match is None:
             finding = _finding(
                 END_PUNCT_INSERT_NO_QUOTED_CAPTURE_FINDING_RULE_ID,
                 "end-punctuation insert matched classify but not regex",

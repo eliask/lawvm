@@ -1278,6 +1278,23 @@ wrong-host payload remains the existing typed residual. Synthetic positive /
 negative, materialization, and archive-backed PL 114-255 witnesses pin the
 source-order normalization and mutation boundary.
 
+## F70 — source-order terminal inserts retain the punctuation boundary — RESOLVED
+
+PL 114-92 §1105(c)(1) says `inserting at the end before the period the
+following: “, or any individual covered by section 1599e of title 10”`. The
+existing terminal-punctuation family recognizes `inserting before the period …`
+but not this source-order inversion, so the typed quoted phrase was left in the
+generic insert residual.
+
+The classifier now routes only the bounded unquoted prefix to
+`us_amend_insert_end_punctuation_prefix`. Lowering requires exactly one typed
+`quotedText` operand and emits a last-occurrence terminal `TEXT_REPLACE` whose
+replacement is the phrase followed by the named punctuation. Structural,
+multi-quote, or missing operands remain the existing typed terminal residual;
+the ordinary terminal family is unchanged. Synthetic positive/negative and the
+archive-backed PL 114-92 witness pin the punctuation boundary and source-order
+normalization.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

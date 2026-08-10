@@ -42,6 +42,7 @@ from lawvm.us_federal.amendatory import (
     HEADING_CAPITALIZATION_FINDING_RULE_ID,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
     INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+    END_PUNCT_INSERT_NO_QUOTED_CAPTURE_FINDING_RULE_ID,
     UNRECOGNIZED_AMENDATORY_FORM_FINDING_RULE_ID,
     INSERT_AFTER_TABLE_OF_SECTIONS_MISSING_CATCHLINE_FINDING_RULE_ID,
     DASHED_SECTION_INSERT_FINDING_RULE_ID,
@@ -76,6 +77,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_INSERT_NODE_BEFORE,
     RULE_INSERT_NODE_BEFORE_PREFIX,
+    RULE_INSERT_END_PUNCT_PREFIX,
     RULE_INSERT_REDESIGNATE_COMPOUND,
     RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
     RULE_INSERT_NESTED_SECTION_AFTER_HOST,
@@ -11706,6 +11708,89 @@ def test_insert_before_period_at_the_end_lowers_to_terminal_text_replace():
     assert patch.selector.occurrence == -1
     assert patch.selector.occurrence_mode == "Last"
     assert patch.replacement == " and section 507(d)."
+
+
+def test_insert_at_end_before_period_prefix_lowers_to_terminal_text_replace():
+    # Source-order terminal form: ``at the end before the period``.  The
+    # punctuation remains the typed last-occurrence anchor; the quoted phrase
+    # supplies the inserted text.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t5/s3321/c">Section 3321(c) of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> at the end before '
+        'the period the following: “<quotedText>, or any individual covered by section '
+        '1599e of title 10</quotedText>”.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="5")
+    )
+    assert instr.action == "insert_end_punct"
+    assert instr.witness_rule_id == RULE_INSERT_END_PUNCT_PREFIX
+    patch = _patch(instr)
+    assert patch.selector.match_text == "."
+    assert patch.selector.occurrence == -1
+    assert patch.selector.occurrence_mode == "Last"
+    assert patch.replacement == ", or any individual covered by section 1599e of title 10."
+
+
+def test_insert_at_end_before_period_prefix_structural_payload_stays_residual():
+    # NEGATIVE: a structural quotedContent block cannot be treated as phrase text
+    # merely because the source-order terminal prefix matched.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t5/s3321/c">Section 3321(c) of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> at the end before '
+        'the period the following: <quotedContent><paragraph><num value="1">“(1) '
+        'Not a phrase payload.</num><content>Wrong lane.</content></paragraph>'
+        '</quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(
+        _synthetic_plaw(body), proof_title="5"
+    ).instructions[0]
+    assert instr.action == "insert_end_punct"
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == END_PUNCT_INSERT_NO_QUOTED_CAPTURE_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(), reason="canonical US archive is not configured"
+)
+def test_real_pl114_92_s1105_source_order_terminal_insert_lowers():
+    # Real-corpus witness: PL 114-92 §1105(c)(1) / 5 U.S.C. §3321(c).
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-92",
+        enacted="2015-11-25",
+        proof_title="5",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s1105/c/1")
+    )
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_INSERT_END_PUNCT_PREFIX
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "5"), ("section", "3321"), ("subsection", "c"))
+    )
+    patch = _patch(instr)
+    assert patch.replacement == ", or any individual covered by section 1599e of title 10."
 
 
 def test_insert_following_before_period_at_the_end_lowers_to_terminal_text_replace():
