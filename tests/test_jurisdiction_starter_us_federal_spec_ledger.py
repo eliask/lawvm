@@ -60,6 +60,7 @@ from lawvm.us_federal.dry_run import (
 )
 from lawvm.us_federal.spec_ledger_adapter import (
     US_LEGACY_UNKNOWN,
+    _amendatory_report_witness_firings,
     build_us_spec_ledger,
     build_us_spec_ledger_parallel,
     ledger_to_dict,
@@ -252,6 +253,28 @@ def _synthetic_report() -> USDryRunReport:
         claimed_sections=("11:10", "11:20", "11:40"),
         sunset_reversions=(),
     )
+
+
+def test_amendatory_ledger_firings_count_every_compound_operation() -> None:
+    """The spec-ledger witness stream preserves range members, not just the primary."""
+    from lawvm.us_federal.amendatory import lower_plaw_amendatory
+
+    uslm = (
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm">'
+        "<meta><congress>116</congress><docNumber>900</docNumber>"
+        "<approvedDate>2020-01-01</approvedDate></meta><main>"
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsections (i) through (k) as subsections (j) through (l), respectively.'
+        '</content></section>'
+        "</main></lawDoc>"
+    ).encode()
+    report = lower_plaw_amendatory(uslm)
+
+    firings = _amendatory_report_witness_firings(report)
+    assert firings["us_amend_redesignate_range"] == 3
 
 
 def test_agree_corroborates_residual_contradicts_refusal_only_fires() -> None:

@@ -58,6 +58,7 @@ from lawvm.tools.spec_ledger_us_catalog import (
     US_NON_RULE_LITERALS,
     us_confidence,
 )
+from lawvm.us_federal.amendatory import USAmendatoryReport
 from lawvm.us_federal.bench import (
     BenchWindow,
     WindowResult,
@@ -135,14 +136,40 @@ def _amendatory_witness_firings(
         if blob is None:
             continue
         report = lower_plaw_amendatory(blob, statute_id=statute_id)
-        for instruction in report.instructions:
-            rid = instruction.witness_rule_id or ""
-            if rid:
-                firings[rid] += 1
+        for rid, count in _amendatory_report_witness_firings(report).items():
+            firings[rid] += count
         for finding in report.findings:
             rid = finding.rule_id or ""
             if rid:
                 firings[rid] += 1
+    return dict(firings)
+
+
+def _amendatory_report_witness_firings(report: USAmendatoryReport) -> Dict[str, int]:
+    """Count one witness firing for every emitted op member.
+
+    A source instruction can own a primary operation plus ``extra_operations``
+    (for example, one RENUMBER per member of a redesignation range). The ledger
+    describes these as compiled-op firings, so counting only the instruction's
+    primary witness under-reports the evidence stream. Instructions with no
+    operation remain visible through their typed instruction witness.
+    """
+    firings: Dict[str, int] = defaultdict(int)
+    for instruction in report.instructions:
+        operations = (
+            (instruction.operation,)
+            if instruction.operation is not None
+            else ()
+        ) + instruction.extra_operations
+        if operations:
+            for operation in operations:
+                rid = operation.witness_rule_id or instruction.witness_rule_id
+                if rid:
+                    firings[rid] += 1
+            continue
+        rid = instruction.witness_rule_id or ""
+        if rid:
+            firings[rid] += 1
     return dict(firings)
 
 
