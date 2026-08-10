@@ -284,7 +284,8 @@ class MaterializationTotalityResult:
             raise MaterializationTotalityError(
                 "MaterializationTotalityResult.dispositions must be a mapping"
             )
-        for address_key, disposition in self.dispositions.items():
+        disposition_map = dict(self.dispositions)
+        for address_key, disposition in disposition_map.items():
             if not isinstance(address_key, str) or not address_key:
                 raise MaterializationTotalityError(
                     "MaterializationTotalityResult.dispositions keys must be non-empty strings"
@@ -294,8 +295,38 @@ class MaterializationTotalityResult:
                     f"MaterializationTotalityResult.dispositions[{address_key!r}] "
                     f"has unknown disposition {disposition!r}"
                 )
+        shortfall_keys = tuple(shortfall.address_key for shortfall in shortfalls)
+        if len(set(shortfall_keys)) != len(shortfall_keys):
+            raise MaterializationTotalityError(
+                "MaterializationTotalityResult.shortfalls must name each address at most once"
+            )
+        violation_keys = {
+            address_key
+            for address_key, disposition in disposition_map.items()
+            if disposition == UnitDisposition.VIOLATION.value
+        }
+        if set(shortfall_keys) != violation_keys:
+            raise MaterializationTotalityError(
+                "MaterializationTotalityResult.shortfalls must name exactly the VIOLATION dispositions"
+            )
+        if not disposition_map:
+            expected_verdict = MaterializationTotalityVerdict.NOT_COMPUTED
+        elif violation_keys:
+            expected_verdict = MaterializationTotalityVerdict.INCOMPLETE
+        elif any(
+            disposition != UnitDisposition.PRESENT.value
+            for disposition in disposition_map.values()
+        ):
+            expected_verdict = MaterializationTotalityVerdict.TOTAL_WITH_RESIDUALS
+        else:
+            expected_verdict = MaterializationTotalityVerdict.TOTAL
+        if self.verdict is not expected_verdict:
+            raise MaterializationTotalityError(
+                "MaterializationTotalityResult.verdict contradicts its dispositions "
+                f"and shortfalls: expected {expected_verdict.value}, got {self.verdict.value}"
+            )
         object.__setattr__(self, "shortfalls", shortfalls)
-        object.__setattr__(self, "dispositions", freeze_mapping(self.dispositions))
+        object.__setattr__(self, "dispositions", freeze_mapping(disposition_map))
 
     @property
     def present_count(self) -> int:

@@ -34,6 +34,9 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.materialization_universe import (
     DEFAULT_UNIVERSE_DOMAIN,
     MaterializationTotalityCode,
+    MaterializationTotalityError,
+    MaterializationTotalityResult,
+    MaterializationTotalityShortfall,
     MaterializationTotalityVerdict,
     UnitDisposition,
     check_materialization_totality,
@@ -89,6 +92,42 @@ def test_core_fires_named_silent_drop_independent_of_jurisdiction() -> None:
     assert res.verdict is MaterializationTotalityVerdict.INCOMPLETE
     assert {s.address_key for s in res.shortfalls} == {"sec_2"}
     assert res.shortfalls[0].code is MaterializationTotalityCode.SILENTLY_DROPPED_UNIT
+
+
+def _silent_drop_shortfall(address_key: str = "sec_2") -> MaterializationTotalityShortfall:
+    return MaterializationTotalityShortfall(
+        code=MaterializationTotalityCode.SILENTLY_DROPPED_UNIT,
+        address_key=address_key,
+        detail="synthetic silent drop witness",
+    )
+
+
+def test_materialization_result_rejects_verdict_partition_drift() -> None:
+    with pytest.raises(MaterializationTotalityError, match="verdict contradicts"):
+        MaterializationTotalityResult(
+            verdict=MaterializationTotalityVerdict.TOTAL,
+            universe_root="root",
+            dispositions={"sec_2": UnitDisposition.VIOLATION.value},
+            shortfalls=(_silent_drop_shortfall(),),
+        )
+
+
+def test_materialization_result_requires_shortfall_for_each_violation() -> None:
+    with pytest.raises(MaterializationTotalityError, match="shortfalls must name exactly"):
+        MaterializationTotalityResult(
+            verdict=MaterializationTotalityVerdict.INCOMPLETE,
+            universe_root="root",
+            dispositions={"sec_2": UnitDisposition.VIOLATION.value},
+        )
+
+
+def test_materialization_result_rejects_uncomputed_nonempty_partition() -> None:
+    with pytest.raises(MaterializationTotalityError, match="verdict contradicts"):
+        MaterializationTotalityResult(
+            verdict=MaterializationTotalityVerdict.NOT_COMPUTED,
+            universe_root="root",
+            dispositions={"sec_2": UnitDisposition.PRESENT.value},
+        )
 
 
 def test_fi_facade_is_the_core_bound_to_the_fi_domain() -> None:
