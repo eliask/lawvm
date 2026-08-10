@@ -51,6 +51,7 @@ from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.oracle_comparison import strip_promulgation_closure_tail
 from lawvm.finland.process_acquisition import FiSourceWitnessProjection
 from lawvm.finland.ops import LawLevelTextPatchApplyObservation
+from lawvm.finland.promotion_apply_occurrence import FiPromotionApplyOccurrence
 from lawvm.replay_adjudication import (
     OracleCommensurability,
     OracleCommensurabilityStatus,
@@ -1946,6 +1947,67 @@ def _stable_operation_occurrence_id(
     return f"fi-fi-operation:{digest[:32]}"
 
 
+def _derive_idempotent_repeat_proofs(
+    *,
+    apply_occurrences: Iterable[FiPromotionApplyOccurrence],
+    operation_occurrences: Mapping[str, FiFiOperationOccurrence],
+) -> tuple[FiFiIdempotentRepeatProof, ...]:
+    """Join apply-bound exact no-write observations to source operations.
+
+    The apply boundary is the sole owner of the no-write fact.  This helper
+    only transports an already validated observation into the FI-FI evidence
+    waist; it never infers a repeat from a missing receipt or from comparison
+    text.  An occurrence that cannot join its source-backed operation is a
+    broken evidence seam and fails loudly rather than minting an orphan proof.
+    """
+
+    derived: list[FiFiIdempotentRepeatProof] = []
+    for apply_occurrence in apply_occurrences:
+        if type(apply_occurrence) is not FiPromotionApplyOccurrence:
+            raise TypeError(
+                "FI-FI promotion apply occurrences must be typed records"
+            )
+        observation = apply_occurrence.idempotent_no_write_observation
+        if observation is None:
+            continue
+        operation = apply_occurrence.operation_frame.legal_operation
+        source_statute = apply_occurrence.resolved_op.resolved_source_statute
+        if not source_statute:
+            raise ValueError(
+                "FI-FI idempotent no-write observation lacks a source statute"
+            )
+        occurrence_id = _stable_operation_occurrence_id(
+            operation_id=operation.op_id,
+            source_statute=source_statute,
+            sequence=operation.sequence,
+            action=operation.action.value,
+            target_path=tuple(operation.target.path),
+        )
+        operation_occurrence = operation_occurrences.get(occurrence_id)
+        if operation_occurrence is None:
+            raise ValueError(
+                "FI-FI idempotent no-write observation has no source operation "
+                f"occurrence: {operation.op_id}"
+            )
+        if operation_occurrence.source_statute != source_statute:
+            raise ValueError(
+                "FI-FI idempotent no-write source statute disagrees with its "
+                f"operation occurrence: {operation.op_id}"
+            )
+        derived.append(
+            FiFiIdempotentRepeatProof(
+                rule_id=FI_IDEMPOTENT_REPEAT_RULE_ID,
+                operation_occurrence_id=occurrence_id,
+                target_path=tuple(observation.target_path),
+                before_state_root=observation.before_state_root,
+                after_state_root=observation.after_state_root,
+                repeat_operation_id=operation.op_id,
+                noop_code=observation.noop_code,
+            )
+        )
+    return tuple(derived)
+
+
 def build_fi_fi_replay_evidence(
     operations: Iterable[LegalOperation],
     write_receipts: Iterable[WriteReceipt],
@@ -1961,6 +2023,7 @@ def build_fi_fi_replay_evidence(
     law_level_text_patch_observations: Iterable[
         LawLevelTextPatchApplyObservation
     ] = (),
+    promotion_apply_occurrences: Iterable[FiPromotionApplyOccurrence] = (),
 ) -> FiFiReplayEvidence:
     """Project typed replay captures into a conservative FI-FI join index.
 
@@ -2105,8 +2168,11 @@ def build_fi_fi_replay_evidence(
     tombstone_rows = tuple(tombstones)
     if not all(isinstance(item, TombstoneRecord) for item in tombstone_rows):
         raise TypeError("FI-FI replay tombstones must be TombstoneRecord records")
-    repeat_proofs = tuple(idempotent_repeat_proofs)
-    if not all(isinstance(item, FiFiIdempotentRepeatProof) for item in repeat_proofs):
+    supplied_repeat_proofs = tuple(idempotent_repeat_proofs)
+    if not all(
+        isinstance(item, FiFiIdempotentRepeatProof)
+        for item in supplied_repeat_proofs
+    ):
         raise TypeError("FI-FI idempotent repeat proofs must be typed records")
     transition_witnesses = tuple(first_transition_witnesses)
     if not all(
@@ -2136,6 +2202,26 @@ def build_fi_fi_replay_evidence(
     ):
         raise TypeError("FI-FI text patch observations must be typed records")
     occurrence_by_operation = {item.operation_id: item for item in occurrences}
+    occurrence_by_id = {
+        item.operation_occurrence_id: item for item in occurrences
+    }
+    derived_repeat_proofs = _derive_idempotent_repeat_proofs(
+        apply_occurrences=promotion_apply_occurrences,
+        operation_occurrences=occurrence_by_id,
+    )
+    repeat_proofs: list[FiFiIdempotentRepeatProof] = []
+    repeat_proof_by_occurrence: dict[str, FiFiIdempotentRepeatProof] = {}
+    for proof in (*supplied_repeat_proofs, *derived_repeat_proofs):
+        prior = repeat_proof_by_occurrence.get(proof.operation_occurrence_id)
+        if prior is not None:
+            if prior != proof:
+                raise ValueError(
+                    "FI-FI idempotent repeat proofs conflict for operation "
+                    f"occurrence {proof.operation_occurrence_id}"
+                )
+            continue
+        repeat_proof_by_occurrence[proof.operation_occurrence_id] = proof
+        repeat_proofs.append(proof)
     observation_proofs: list[FiFiTextPatchMatchProof] = []
     for observation in observations:
         occurrence = occurrence_by_operation.get(observation.op_id)
@@ -2166,7 +2252,7 @@ def build_fi_fi_replay_evidence(
         source_manifestation_ids=source_manifestation_pairs,
         commensurability=commensurability,
         tombstones=tombstone_rows,
-        idempotent_repeat_proofs=repeat_proofs,
+        idempotent_repeat_proofs=tuple(repeat_proofs),
         text_patch_match_proofs=tuple((*supplied_match_proofs, *observation_proofs)),
         parameter_source_proofs=supplied_parameter_proofs,
         table_selector_proofs=supplied_table_selector_proofs,
@@ -3521,6 +3607,7 @@ def _build_fi_fi_statute_result(
         canonical_operations: list[LegalOperation] = []
         failed_operations: list[Any] = []
         source_witnesses: list[FiSourceWitnessProjection] = []
+        promotion_apply_occurrences: list[FiPromotionApplyOccurrence] = []
         replay_master = replay_xml(
             request=ReplayXmlRequest(
                 parent_id=statute_id,
@@ -3535,6 +3622,7 @@ def _build_fi_fi_statute_result(
                 lo_ops_out=canonical_operations,
                 failed_ops_out=failed_operations,
                 source_witness_projections_out=source_witnesses,
+                promotion_apply_occurrences_out=promotion_apply_occurrences,
             ),
         )
         comparisons, oracle_content_absent = compute_statute_section_comparisons(
@@ -3593,6 +3681,7 @@ def _build_fi_fi_statute_result(
                 law_level_text_patch_observations=(
                     replay_master.products.law_level_text_patch_observations
                 ),
+                promotion_apply_occurrences=promotion_apply_occurrences,
             ),
         )
         return _FiFiStatuteWorkResult(statute_row=row, event_rows=event_rows)

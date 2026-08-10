@@ -14,6 +14,9 @@ if TYPE_CHECKING:
         FiPilotLocalCommitResult,
         FiPilotMainFoldPublicationResult,
     )
+    from lawvm.finland.promotion_apply_occurrence import (
+        FiPromotionApplyOccurrence,
+    )
     from lawvm.finland.replay_request import FiPilotReplayEvidenceInputs
 
 from lawvm.corpus_store import CorpusStore
@@ -183,6 +186,7 @@ class ReplaySignalBuffers:
     source_witness_projections: list["FiSourceWitnessProjection"]
     pilot_local_transition_commits: list["FiPilotLocalCommitResult"]
     pilot_main_fold_publications: list["FiPilotMainFoldPublicationResult"]
+    promotion_apply_occurrences: list["FiPromotionApplyOccurrence"]
 
     @classmethod
     def empty(cls) -> "ReplaySignalBuffers":
@@ -209,6 +213,7 @@ class ReplaySignalBuffers:
             source_witness_projections=[],
             pilot_local_transition_commits=[],
             pilot_main_fold_publications=[],
+            promotion_apply_occurrences=[],
         )
 
     @classmethod
@@ -230,6 +235,9 @@ class ReplaySignalBuffers:
         restructure_plans_out: Optional[List[Any]] = None,
         source_witness_projections_out: Optional[
             List["FiSourceWitnessProjection"]
+        ] = None,
+        promotion_apply_occurrences_out: Optional[
+            List["FiPromotionApplyOccurrence"]
         ] = None,
     ) -> "ReplaySignalBuffers":
         """Build buffers backed by legacy out-parameter lists where provided."""
@@ -281,6 +289,11 @@ class ReplaySignalBuffers:
             ),
             pilot_local_transition_commits=[],
             pilot_main_fold_publications=[],
+            promotion_apply_occurrences=(
+                promotion_apply_occurrences_out
+                if promotion_apply_occurrences_out is not None
+                else []
+            ),
         )
 
     def process_sinks(
@@ -299,6 +312,9 @@ class ReplaySignalBuffers:
         ] = None,
         source_group_binding_results_out: Optional[
             List["StageResult[tuple[FiSourceGroupBinding, ...]]"]
+        ] = None,
+        promotion_apply_occurrences_out: Optional[
+            List["FiPromotionApplyOccurrence"]
         ] = None,
     ) -> ProcessAmendmentSinks:
         return ProcessAmendmentSinks(
@@ -326,6 +342,11 @@ class ReplaySignalBuffers:
             ),
             pilot_main_fold_publications_out=(
                 pilot_main_fold_publications_out
+            ),
+            promotion_apply_occurrences_out=(
+                promotion_apply_occurrences_out
+                if promotion_apply_occurrences_out is not None
+                else self.promotion_apply_occurrences
             ),
         )
 
@@ -914,6 +935,9 @@ def execute_replay_plan(
     source_witness_projections_out: Optional[
         List["FiSourceWitnessProjection"]
     ] = None,
+    promotion_apply_occurrences_out: Optional[
+        List["FiPromotionApplyOccurrence"]
+    ] = None,
     strict_profile: Any = None,
     logger: Any = None,
     checkpoint_callback: Optional[ReplayCheckpointCallback] = None,
@@ -938,6 +962,7 @@ def execute_replay_plan(
         migration_events_out=migration_events_out,
         temporal_events_out=temporal_events_out,
         source_witness_projections_out=source_witness_projections_out,
+        promotion_apply_occurrences_out=promotion_apply_occurrences_out,
         restructure_plans_out=restructure_plans_out,
     )
     signals.findings.extend(
@@ -1155,6 +1180,9 @@ def execute_replay_plan(
                     signals.source_group_binding_results
                     if capture_source_group_bindings
                     else None
+                ),
+                promotion_apply_occurrences_out=(
+                    signals.promotion_apply_occurrences
                 ),
             ),
         )

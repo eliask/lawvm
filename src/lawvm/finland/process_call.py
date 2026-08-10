@@ -45,6 +45,9 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.pilot_target_cue_account import FiPilotCueAccountResult
     from lawvm.finland.pilot_text_occurrence import FiPilotOccurrenceResult
+    from lawvm.finland.promotion_apply_occurrence import (
+        FiPromotionApplyOccurrence,
+    )
 
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -153,6 +156,9 @@ class ResolvedProcessAmendmentCall:
     pilot_authorization_assessments_out: Optional[
         list["FiPilotAuthorizationAssessmentResult"]
     ]
+    promotion_apply_occurrences_out: Optional[
+        list["FiPromotionApplyOccurrence"]
+    ]
 
 
 def resolve_process_amendment_call(
@@ -232,4 +238,5 @@ def resolve_process_amendment_call(
         pilot_authorization_assessments_out=(
             sinks.pilot_authorization_assessments_out
         ),
+        promotion_apply_occurrences_out=sinks.promotion_apply_occurrences_out,
     )

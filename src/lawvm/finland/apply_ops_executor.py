@@ -1038,6 +1038,9 @@ def _apply_ops_to_tree_typed(
                     findings_out=findings_out,
                     observed_touch_results_out=observed_touch_results_out,
                     section_attempt_recorder=sinks.section_attempt_recorder,
+                    promotion_apply_occurrences_out=(
+                        sinks.promotion_apply_occurrences_out
+                    ),
                 ),
             )
         else:

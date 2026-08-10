@@ -138,6 +138,9 @@ def replay_xml(
     source_group_binding_results_out = (
         replay_call.source_group_binding_results_out
     )
+    promotion_apply_occurrences_out = (
+        replay_call.promotion_apply_occurrences_out
+    )
     pilot_inclusions_out = replay_call.pilot_timeline_pit_inclusions_out
     pilot_inputs = replay_call.pilot_evidence_inputs
     if pilot_inputs is not None and pilot_inclusions_out is None:
@@ -203,6 +206,9 @@ def replay_xml(
             write_audits_out=replay_call.write_audits_out,
             source_witness_projections_out=(
                 replay_call.source_witness_projections_out
+            ),
+            promotion_apply_occurrences_out=(
+                promotion_apply_occurrences_out
             ),
         )
         seed_replay_base_evidence_signals(

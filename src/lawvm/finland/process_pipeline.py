@@ -419,6 +419,9 @@ def process_muutoslaki_resolved(
     pilot_main_fold_publications_out = (
         process_call.pilot_main_fold_publications_out
     )
+    promotion_apply_occurrences_out = (
+        process_call.promotion_apply_occurrences_out
+    )
     pilot_repeated_shadows_out: (
         list[FiPilotDryRunTransitionVerificationResult] | None
     ) = (
@@ -1813,6 +1816,9 @@ def process_muutoslaki_resolved(
                 ),
                 pilot_main_fold_publications_out=(
                     pilot_main_fold_publications
+                ),
+                promotion_apply_occurrences_out=(
+                    promotion_apply_occurrences_out
                 ),
             ),
         )
