@@ -5,6 +5,7 @@ from typing import Any, cast
 import pytest
 
 from lawvm.core.filter_result import (
+    FILTER_RESULT_CARRIER_SHAPE_RULE_ID,
     FilterConservationError,
     FilterResult,
     PendingItem,
@@ -45,6 +46,25 @@ def test_filter_result_rejected_reason_counts_group_owned_rejections() -> None:
 def test_rejected_item_requires_reason() -> None:
     with pytest.raises(ValueError, match="reason"):
         RejectedItem(item="drop-a", reason="")
+
+
+@pytest.mark.parametrize("field_name", ("reason", "reason_code"))
+def test_rejected_item_rejects_non_string_text_fields(field_name: str) -> None:
+    values: dict[str, Any] = {"reason": "unsupported", "reason_code": "code"}
+    values[field_name] = 7
+    with pytest.raises(TypeError, match=FILTER_RESULT_CARRIER_SHAPE_RULE_ID):
+        RejectedItem(item="drop-a", **cast(Any, values))
+
+
+@pytest.mark.parametrize("field_name", ("accepted_items", "rejected_items", "pending_items"))
+def test_filter_result_rejects_scalar_lanes(field_name: str) -> None:
+    with pytest.raises(TypeError, match=FILTER_RESULT_CARRIER_SHAPE_RULE_ID):
+        FilterResult(**cast(Any, {field_name: "not-a-lane"}))
+
+
+def test_filter_result_from_parts_rejects_scalar_lane_before_string_splitting() -> None:
+    with pytest.raises(TypeError, match=FILTER_RESULT_CARRIER_SHAPE_RULE_ID):
+        filter_result_from_parts(accepted_items=cast(Any, "not-a-lane"))
 
 
 def test_filter_result_normalizes_iterables_to_tuples() -> None:
