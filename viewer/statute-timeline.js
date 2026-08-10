@@ -4017,19 +4017,17 @@ function familyModeButtonsHtml() {
   if (!currentFamily) return '';
   const boundaries = acceptedFamilyBoundaries(currentFamily);
   if (!boundaries.length) return '';
-  const hasComparison = boundaries.some(boundary => {
-    const comparison = boundary.comparison || {};
-    return (Array.isArray(comparison.rows) && comparison.rows.length)
-      || (Array.isArray(comparison.correspondence) && comparison.correspondence.length);
-  });
-  return `<button class="mode-btn family-mode-btn" data-mode="transition">${escHtml(tr('modeTransition'))}</button>`
-    + (hasComparison
-      ? `<button class="mode-btn family-mode-btn" data-mode="correspondence">${escHtml(tr('modeCorrespondence'))}</button>`
-      : '');
+  // Cross-work correspondence candidates are an internal evidence projection,
+  // not a user-facing reading mode.  Keep the witnessed transition dossier as
+  // the only family-specific action in the shell.
+  return `<button class="mode-btn family-mode-btn" data-mode="transition">${escHtml(tr('modeTransition'))}</button>`;
 }
 
 function familyRailHtml() {
-  if (activeFamilyGraph) return familySegmentRailHtml();
+  // A family graph already has one chronological scrubber.  A second row of
+  // segment buttons duplicated that axis and made the transition look like a
+  // separate timeline, so graph families deliberately render no rail here.
+  if (activeFamilyGraph) return '';
   if (!currentFamily || currentFamily.segments.length < 2) return '';
   const accepted = acceptedFamilyBoundaries(currentFamily);
   let html = `<div class="family-rail" id="family-rail">`
@@ -4066,46 +4064,6 @@ function familyRailHtml() {
       + `${escHtml(currentFamily.diagnostics.join(', '))}</div>`;
   }
   return html;
-}
-
-// The scrubber is the single chronological axis.  Keep this rail to compact
-// work labels and witnessed boundary diamonds only; a second family-wide axis
-// duplicated the scrubber and made the transition state look like a separate
-// timeline rather than a navigation seam.
-function familySegmentRailHtml() {
-  if (!currentFamily || !familyGraphTimelinePoints.length) return '';
-  const points = familyGraphTimelinePoints.slice().sort((a, b) => a.axis_ordinal - b.axis_ordinal);
-  let html = `<div class="family-rail family-graph-rail" id="family-rail">`
-    + `<span class="family-rail-label">${escHtml(tr('familyMajorVersions'))}</span>`
-    + `<div class="family-segments" role="list">`;
-  currentFamily.segments.forEach((segment, index) => {
-    const segmentPoints = points.filter(point => point.segment_id === segment.segment_id);
-    if (!segmentPoints.length) return;
-    const first = segmentPoints.find(point => !['major', 'boundary'].includes(point.kind)) || segmentPoints[0];
-    const segmentId = canonicalManifestStatuteId(segment.statute_id) || segment.statute_id;
-    const current = segmentId === currentStatuteId;
-    const incoming = index > 0
-      ? acceptedFamilyBoundaries(currentFamily).find(boundary =>
-        (canonicalManifestStatuteId(boundary.successor_id) || boundary.successor_id) === segmentId)
-      : null;
-    if (index > 0) {
-      const markerTitle = incoming
-        ? tr('familyMajorBoundaryTip', incoming.effective_from, incoming.witness_id)
-        : tr('familyRelationshipUnproven');
-      html += `<span class="family-boundary${incoming ? ' accepted' : ' unproven'}"`
-        + ` title="${escAttr(markerTitle)}" aria-label="${escAttr(markerTitle)}">`
-        + `${incoming ? '◆' : '◇'}</span>`;
-    }
-    const entry = manifestEntryForId(segment.statute_id);
-    const title = segment.title || (entry && entry.title) || segment.statute_id;
-    html += `<button type="button" class="family-segment family-graph-segment${current ? ' current' : ''}"`
-      + ` data-family-statute="${escAttr(segment.statute_id)}"`
-      + ` data-family-point="${escAttr(first.point_id || '')}" role="listitem"`
-      + ` aria-current="${current ? 'true' : 'false'}"${entry ? '' : ' disabled'}`
-      + ` title="${escAttr(title)}"><span>${escHtml(segment.statute_id)}</span>`
-      + `<small>${escHtml(title)}</small></button>`;
-  });
-  return html + '</div></div>';
 }
 
 function selectableFamilyGraphPoints() {
@@ -4202,8 +4160,6 @@ function familyTransitionDossierHtml(boundary) {
   const evidence = Array.isArray(boundary.effect_evidence) ? boundary.effect_evidence : [];
   const rows = boundary.comparison && Array.isArray(boundary.comparison.rows)
     ? boundary.comparison.rows : [];
-  const candidates = boundary.comparison && Array.isArray(boundary.comparison.correspondence)
-    ? boundary.comparison.correspondence : [];
   const count = status => rows.filter(row => familyComparisonStatus(row, boundary) === status).length;
   const account = ['mapped_equal', 'mapped_equal_text', 'mapped_different', 'same_content',
     'same_text', 'same_address_different', 'candidate', 'ambiguous',
@@ -4231,11 +4187,10 @@ function familyTransitionDossierHtml(boundary) {
     }
     html += `</section>`;
   }
-  if (account.length || candidates.length) {
+  if (account.length) {
     html += `<section class="family-transition-account"><h3>${escHtml(tr('familyBoundarySummary'))}</h3>`
       + `<div class="family-comparison-summary">`
       + account.map(([status, amount]) => `<span><b>${amount}</b> ${escHtml(familyRowLabel(status))}</span>`).join('')
-      + (candidates.length ? `<span><b>${candidates.length}</b> ${escHtml(tr('familyBestCorrespondence'))}</span>` : '')
       + `</div></section>`;
   }
   html += `<button type="button" class="family-transition-open" id="family-transition-open">`
@@ -4668,7 +4623,11 @@ function wireSecJump() {
 }
 
 function setMode(m, skipRender) {
-  const familyModes = ['transition', 'correspondence'];
+  // Keep old correspondence permalinks loadable, but retire the candidate
+  // browser from the public UI. Candidate rows remain evidence data for
+  // future tooling; the viewer exposes only the witnessed transition dossier.
+  if (m === 'correspondence') m = 'transition';
+  const familyModes = ['transition'];
   if (familyModes.includes(m) && !currentFamily) m = 'law';
   if (m === 'expression-compare' && !pairedExpressionEntry(manifestEntryForId(currentStatuteId))) m = 'law';
   if (mode === 'expression-compare' && m !== 'expression-compare') closeExpressionCompare();
@@ -4682,7 +4641,7 @@ function setMode(m, skipRender) {
   const hints = {
     law: 'hintLaw', amendments: 'hintAmendments', search: 'hintSearch', compare: 'hintCompare',
     'expression-compare': 'hintExpressionCompare',
-    transition: 'hintTransition', correspondence: 'hintCorrespondence',
+    transition: 'hintTransition',
   };
   hint.textContent = tr(hints[m] || 'hintLaw');
   if (!skipRender) {
@@ -4904,9 +4863,10 @@ async function selectFamilyOrigin(point, opts) {
   curVerificationStatus = expected && got === expected && countMatches ? 'ok' : 'fail';
   if (slot) {
     if (expected && got === expected && countMatches) {
-      slot.innerHTML = `<span class="verify-badge verify-ok" title="${escAttr(tr('familyOriginVerifyTip'))}">`
+      slot.innerHTML = `<span class="verification-success">`
+        + `<span class="verify-badge verify-ok" title="${escAttr(tr('familyOriginVerifyTip'))}">`
         + `${escHtml(tr('familyOriginVerifyOk'))}</span>`
-        + `<span class="verify-hash">tree ${escHtml(got.slice(0, 12))}…</span>`;
+        + `<span class="verify-hash">tree ${escHtml(got.slice(0, 12))}…</span></span>`;
     } else {
       const reason = !countMatches ? tr('familyOriginCountMismatch') : tr('verifyFailHash');
       slot.innerHTML = `<span class="verify-badge verify-fail">${escHtml(tr('verifyFail'))} — ${escHtml(reason)}</span>`;
@@ -4936,9 +4896,10 @@ async function selectFamilyOrigin(point, opts) {
 
 function verifyBadgeHtml(treeHash) {
   const tip = tr('verifyTip');
-  return `<span class="verify-badge verify-ok" title="${escAttr(tip)}">${escHtml(tr('verifyOk'))}</span>`
+  return `<span class="verification-success">`
+    + `<span class="verify-badge verify-ok" title="${escAttr(tip)}">${escHtml(tr('verifyOk'))}</span>`
     + `<span class="verify-info" tabindex="0" role="button" aria-label="${escAttr(tr('verifyInfoAria'))}" title="${escAttr(tip)}">ⓘ</span>`
-    + `<span class="verify-hash">tree ${escHtml(treeHash.slice(0, 12))}…</span>`;
+    + `<span class="verify-hash">tree ${escHtml(treeHash.slice(0, 12))}…</span></span>`;
 }
 
 // =====================================================================
@@ -5155,7 +5116,7 @@ function familyHandoverHtml() {
     + `<p>${escHtml(tr('familyHandoverNote'))}</p>`
     + familyBoundaryEffectsHtml(boundary)
     + familyComparisonSummaryHtml(rows, boundary)
-    + `<button type="button" id="family-handover-compare">${escHtml(tr('familyInspectBoundary'))}</button>`
+    + `<button type="button" id="family-handover-transition">${escHtml(tr('familyInspectBoundary'))}</button>`
     + `</aside>`;
 }
 
@@ -5190,8 +5151,8 @@ function renderLaw(opts) {
   document.getElementById('expand-all').addEventListener('click', () => setAllCollapsed(false));
   document.getElementById('collapse-all').addEventListener('click', () => setAllCollapsed(true));
   document.getElementById('focus-changes-context').addEventListener('click', focusChangedContext);
-  const handoverCompare = document.getElementById('family-handover-compare');
-  if (handoverCompare) handoverCompare.addEventListener('click', () => setMode('correspondence'));
+  const handoverTransition = document.getElementById('family-handover-transition');
+  if (handoverTransition) handoverTransition.addEventListener('click', () => setMode('transition'));
   const tf = document.getElementById('toc-filter');
   tf.addEventListener('input', () => filterToc(tf.value));
   tf.addEventListener('keydown', (e) => { if (e.key === 'Enter') jumpFirstTocMatch(); });
@@ -8231,7 +8192,7 @@ function showPermalinkProof(embeddedPrefix) {
   const slot = document.getElementById('verify-slot');
   if (!slot) return;
   const badge = matches
-    ? `<span class="perma-proof ok" title="${escAttr(tr('citeProofOkTip'))}">${escHtml(tr('citeProofOk'))}</span>`
+    ? `<span class="perma-proof ok verification-success" title="${escAttr(tr('citeProofOkTip'))}">${escHtml(tr('citeProofOk'))}</span>`
     : `<span class="perma-proof fail" title="${escAttr(embeddedPrefix)} ≠ ${escAttr(curTreeHash.slice(0, 16))}">${escHtml(tr('citeProofFail'))}</span>`;
   slot.insertAdjacentHTML('beforeend', ' ' + badge);
 }

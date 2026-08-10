@@ -267,8 +267,9 @@ The sidecar keeps each boundary’s comparison once in the top-level
 work IDs (older nested-row descriptors are still read for compatibility).
 
 The **Compare** mode is reserved for tracked changes between two dates of one
-act. A separate **Correspondence** mode shows neutral observations across an
-act boundary, so candidates cannot be mistaken for amendments. Equal address
+act. Cross-work correspondence remains a neutral evidence projection in the
+artifact, but is not exposed as a reading mode in the demo viewer; the
+**Transition** dossier is the single public boundary view. Equal address
 plus
 equal certified content hash is labelled “same content at the same address”; it
 is not called unchanged and does not establish provision identity. Equal
@@ -279,11 +280,11 @@ insertions, removals, or repeals. Same-address different text is shown in
 neutral predecessor/successor columns. The optional
 `family_correspondence_candidates` projection also ranks deterministic
 text-similarity candidates across addresses and shows a neutral before/after
-diff for inspection. These are review aids only: they never establish identity
-or a legal cross-work mapping. Only an explicit witnessed correspondence on
-an accepted boundary may produce a tracked cross-work diff. The separate
-**Transition** mode shows the boundary witness and any independently evidenced
-legal effects before the successor origin is opened.
+diff for inspection in internal/review tooling. These are review aids only: they
+never establish identity or a legal cross-work mapping. Only an explicit
+witnessed correspondence on an accepted boundary may produce a tracked
+cross-work diff. The **Transition** mode shows the boundary witness and any
+independently evidenced legal effects before the successor origin is opened.
 
 A storage-efficient family may instead use one `statute-family-graph.v1`
 SQLite artifact. The manifest declares its exact segment identities; the

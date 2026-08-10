@@ -526,6 +526,10 @@ select {
 .verify-pending { background: #f0f0ec; color: var(--muted); border: 1px solid var(--border); }
 .verify-unavailable { background: #fff6d8; color: #765b00; border: 1px solid #e6cf79; }
 .verify-hash { font-family: var(--mono); font-size: 0.66rem; color: var(--muted); margin-left: 0.45rem; }
+/* Successful hashes/proofs remain in the DOM for diagnostics and smoke
+   tooling, but are intentionally quiet in the reading UI. Failures and
+   source gaps stay visible so uncertainty is never hidden. */
+.verification-success { display: none !important; }
 .verify-info { display: inline-flex; align-items: center; justify-content: center; width: 1.2rem; height: 1.2rem; margin-left: 0.25rem; border-radius: 50%; background: #eef2f6; color: var(--accent); font-size: 0.74rem; cursor: help; user-select: none; }
 .perma-proof { font-size: 0.7rem; font-weight: 700; padding: 0.18rem 0.45rem; border-radius: 5px; margin-left: 0.35rem; }
 .perma-proof.ok { background: var(--ins-bg); color: var(--green); border: 1px solid #bfe6cd; }
