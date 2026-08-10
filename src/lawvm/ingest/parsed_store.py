@@ -197,6 +197,7 @@ def deserialize_defacsimile_ledger(data: bytes) -> "DeFacsimileLedger":
         DeFacsimileClaim,
         DeFacsimileLedger,
         DeFacsimileOp,
+        _json_string_field,
         _json_int_sequence,
         _json_mapping,
         _json_sequence,
@@ -227,8 +228,8 @@ def deserialize_defacsimile_ledger(data: bytes) -> "DeFacsimileLedger":
                 _ref(_json_mapping(a, field_name="claims[].absorbed[]"))
                 for a in _json_sequence(c, "absorbed")
             ),
-            method=c.get("method", "model_adjudicated"),
-            rationale=c.get("rationale", ""),
+            method=_json_string_field(c, "method", default="model_adjudicated"),
+            rationale=_json_string_field(c, "rationale", default=""),
         )
         for c in (
             _json_mapping(item, field_name="claims[]")

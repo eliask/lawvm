@@ -51,6 +51,7 @@ from lawvm.ingest.defacsimile import (
     DeFacsimileClaim,
     DeFacsimileOp,
     DE_FACSIMILE_JSON_MAPPING_RULE_ID,
+    DE_FACSIMILE_JSON_SCALAR_RULE_ID,
     apply_ledger,
     defacsimile,
     verify_ledger,
@@ -410,6 +411,49 @@ def test_workspace_deserializer_rejects_non_object_root(raw: str) -> None:
     """A scalar JSON root must not silently become an empty workspace."""
     with pytest.raises(TypeError, match=DE_FACSIMILE_JSON_MAPPING_RULE_ID):
         deserialize_workspace(raw.encode("utf-8"))
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [("producer_id", 0), ("round", "1"), ("rationale", None)],
+)
+def test_workspace_deserializer_rejects_scalar_mark_fields(
+    field_name: str, value: object
+) -> None:
+    """Mark identity/audit fields must not be stringified or int-coerced."""
+    ws = Workspace()
+    ws.post(
+        Mark(
+            kind=MarkKind.DECIDE_DROP,
+            region=(SpanRef(1, (0,)),),
+            producer_id="producer",
+            round=1,
+            claim=_drop_claim(1, 0),
+        )
+    )
+    payload = json.loads(serialize_workspace(ws).decode("utf-8"))
+    payload["marks"][0][field_name] = value
+
+    with pytest.raises(TypeError, match=DE_FACSIMILE_JSON_SCALAR_RULE_ID):
+        deserialize_workspace(json.dumps(payload).encode("utf-8"))
+
+
+def test_workspace_deserializer_rejects_scalar_claim_method() -> None:
+    ws = Workspace()
+    ws.post(
+        Mark(
+            kind=MarkKind.DECIDE_DROP,
+            region=(SpanRef(1, (0,)),),
+            producer_id="producer",
+            round=1,
+            claim=_drop_claim(1, 0),
+        )
+    )
+    payload = json.loads(serialize_workspace(ws).decode("utf-8"))
+    payload["marks"][0]["claim"]["method"] = 0
+
+    with pytest.raises(TypeError, match=DE_FACSIMILE_JSON_SCALAR_RULE_ID):
+        deserialize_workspace(json.dumps(payload).encode("utf-8"))
 
 
 def test_blackboard_determinism_twice_identical() -> None:

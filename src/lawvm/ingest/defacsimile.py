@@ -30,6 +30,8 @@ from lawvm.ingest.simulacrum import PageSimulacrum, SpanRef
 
 DE_FACSIMILE_JSON_SEQUENCE_RULE_ID = "ingest.defacsimile_json.sequence_shape"
 DE_FACSIMILE_JSON_MAPPING_RULE_ID = "ingest.defacsimile_json.mapping_shape"
+DE_FACSIMILE_JSON_SCALAR_RULE_ID = "ingest.defacsimile_json.scalar_shape"
+_MISSING_JSON_FIELD = object()
 
 
 def _json_sequence(
@@ -86,6 +88,45 @@ def _json_mapping(value: object, *, field_name: str) -> dict:
             f"rule_id={DE_FACSIMILE_JSON_SEQUENCE_RULE_ID}"
         )
     return dict(value)
+
+
+def _json_string_field(
+    payload: Mapping[str, object], field_name: str, *, default: object = _MISSING_JSON_FIELD
+) -> str:
+    """Read a persisted string without stringifying malformed scalar evidence."""
+    if field_name not in payload:
+        if default is _MISSING_JSON_FIELD:
+            raise KeyError(
+                f"{field_name} is required; rule_id={DE_FACSIMILE_JSON_SCALAR_RULE_ID}"
+            )
+        if type(default) is not str:
+            raise TypeError(
+                f"{field_name} default must be a string; "
+                f"rule_id={DE_FACSIMILE_JSON_SCALAR_RULE_ID}"
+            )
+        return default
+    value = payload[field_name]
+    if type(value) is not str:
+        raise TypeError(
+            f"{field_name} must be a string; got {type(value).__name__}; "
+            f"rule_id={DE_FACSIMILE_JSON_SCALAR_RULE_ID}"
+        )
+    return value
+
+
+def _json_int_field(payload: Mapping[str, object], field_name: str) -> int:
+    """Read a persisted exact integer without numeric/string coercion."""
+    if field_name not in payload:
+        raise KeyError(
+            f"{field_name} is required; rule_id={DE_FACSIMILE_JSON_SCALAR_RULE_ID}"
+        )
+    value = payload[field_name]
+    if type(value) is not int:
+        raise TypeError(
+            f"{field_name} must be an exact int; got {type(value).__name__}; "
+            f"rule_id={DE_FACSIMILE_JSON_SCALAR_RULE_ID}"
+        )
+    return value
 
 
 def _json_int_sequence(
