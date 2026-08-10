@@ -35,6 +35,33 @@ def test_timeline_issue_rejects_unknown_kind() -> None:
         TimelineIssue(kind=cast(Any, "python_order_won"), message="unowned selection")
 
 
+def test_timeline_issue_normalizes_witness_iterables() -> None:
+    issue = TimelineIssue(
+        kind="missing_replace_target",
+        message="target missing",
+        witness_event_ids=cast(Any, ["evt-2", "evt-1"]),
+        witness_source_statutes=cast(Any, ["2024/2", "2024/1", "2024/1"]),
+        witness_execution_dates=cast(Any, ["2024-02-01", "2024-01-01", "2024-01-01"]),
+    )
+
+    assert issue.witness_event_ids == ("evt-1", "evt-2")
+    assert issue.witness_source_statutes == ("2024/1", "2024/2")
+    assert issue.witness_execution_dates == ("2024-01-01", "2024-02-01")
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    ("witness_event_ids", "witness_source_statutes", "witness_execution_dates"),
+)
+def test_timeline_issue_rejects_scalar_witness_strings(field_name: str) -> None:
+    with pytest.raises(TypeError, match="iterable of strings"):
+        TimelineIssue(
+            kind="missing_replace_target",
+            message="target missing",
+            **cast(Any, {field_name: "evt-1"}),
+        )
+
+
 def test_materialization_coverage_normalizes_required_dimensions() -> None:
     certificate = MaterializationCoverage(
         as_of="2024-01-01",
