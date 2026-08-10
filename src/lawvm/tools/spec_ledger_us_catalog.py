@@ -600,6 +600,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "quotedContent child proves the anchor kind, parent host, and distinct "
         "new label; unproved forms remain the insert residual."
     ),
+    "us_amend_insert_node_after_such": (
+        "An 'inserting after such <unit> (label) the following' instruction "
+        "retains the inherited typed predecessor and admits a sibling INSERT "
+        "only when one same-kind quotedContent child and its exact parent host "
+        "prove the new label; unproved forms remain residual."
+    ),
     "us_amend_insert_end_punctuation_prefix": (
         "A source-order 'inserting at the end before the period/semicolon/comma "
         "the following' instruction emits a terminal TEXT_REPLACE only with one "
@@ -1778,6 +1784,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_applicability_at_enactment": US_CONFIDENCE_CERTAIN,
     "us_amend_insert_node_before_unit": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_before_prefix": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_node_after_such": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_end_punctuation_prefix": US_CONFIDENCE_HEURISTIC,
     "us_amend_normalize_structural_quote_markers": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_structural_quote_marker_normalized": US_CONFIDENCE_HEURISTIC,

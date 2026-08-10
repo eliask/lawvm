@@ -1295,6 +1295,23 @@ the ordinary terminal family is unchanged. Synthetic positive/negative and the
 archive-backed PL 114-92 witness pin the punctuation boundary and source-order
 normalization.
 
+## F71 — inherited `such` anchors retain the sibling boundary — RESOLVED
+
+PL 114-42 §2(4) says `inserting after such subparagraph (X) the following new
+subparagraph (Y)`. The ordinary structural-anchor recognizer accepts a direct
+`after subparagraph (X)` phrase, but not the source-owned `such` qualifier, so
+the explicit predecessor and typed payload were left as a generic
+`insert_after_missing_operands` residual.
+
+The lowering seam now recognizes this bounded `such` spelling and admits an
+`INSERT` only when the resolved host is the exact parent of the named anchor,
+`quotedContent` has one same-kind child, and that child’s leading label proves a
+distinct sibling target. The operation carries
+`us_amend_insert_node_after_such` and the existing explicit-subunit scope
+provenance; mismatched or missing payloads remain residual. Synthetic
+positive/negative, materialization, and archive-backed PL 114-42 witnesses pin
+the inherited anchor and mutation boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

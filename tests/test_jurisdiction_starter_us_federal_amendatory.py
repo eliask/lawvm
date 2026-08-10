@@ -71,6 +71,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_BEFORE_QUOTED_CONTENT,
     RULE_INSERT_END_PUNCT,
     RULE_INSERT_NODE_AFTER,
+    RULE_INSERT_NODE_AFTER_SUCH,
     RULE_TARGET_TITLE_SCOPE_INSERT_NODE_AFTER,
     RULE_INSERT_AT_END_SUBUNIT,
     RULE_INSERT_AT_END_NEW_SUBUNIT,
@@ -6818,6 +6819,145 @@ def test_real_pl114_255_s6004_source_order_before_insert_lowers():
     assert instr.operation.payload is not None
     assert instr.operation.payload.children[0].kind is IRNodeKind.SUBSECTION
     assert instr.operation.payload.children[0].label == "a"
+
+
+def test_insert_node_after_such_lowers_inherited_anchor_and_materializes():
+    # ``such`` is an enacted inheritance qualifier, not a reason to broaden the
+    # target. The resolved paragraph is the exact parent of subparagraph (X),
+    # and the typed payload owns the new subparagraph (Y).
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s1395cc/a/1">Paragraph 1 of subsection (a) '
+        'of section 1395cc of title 42, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after such '
+        'subparagraph (X) the following new subparagraph:'
+        '<quotedContent><subparagraph><num value="Y">“(Y) New notification.</num>'
+        '<content>The Secretary shall provide the notification.</content></subparagraph>'
+        '</quotedContent>.</content></section>'
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42")
+    )
+    assert instr.action == "insert_after"
+    assert instr.witness_rule_id == RULE_INSERT_NODE_AFTER_SUCH
+    op = instr.operation
+    assert op is not None
+    assert op.anchor == LegalAddress(
+        path=(
+            ("title", "42"),
+            ("section", "1395cc"),
+            ("subsection", "a"),
+            ("paragraph", "1"),
+            ("subparagraph", "X"),
+        )
+    )
+    assert op.target == LegalAddress(
+        path=(
+            ("title", "42"),
+            ("section", "1395cc"),
+            ("subsection", "a"),
+            ("paragraph", "1"),
+            ("subparagraph", "Y"),
+        )
+    )
+    assert RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE in op.provenance_tags
+    before = synthetic_usc_section(
+        title=42,
+        section="1395cc",
+        text="(X) Existing notification.",
+    )
+    node_overrides: dict[tuple[tuple[str, str], ...], str] = {
+        (
+            ("subsection", "a"),
+            ("paragraph", "1"),
+            ("subparagraph", "X"),
+        ): "(X) Existing notification."
+    }
+    outcome = _materialize_one(
+        op,
+        before.statutory_text,
+        before_section=before,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert materialized.index("(X) Existing notification.") < materialized.index(
+        "(Y) New notification."
+    )
+
+
+def test_insert_node_after_such_mismatched_payload_stays_residual():
+    # NEGATIVE: a paragraph payload cannot satisfy a ``such subparagraph``
+    # anchor, even though both carry a leading label.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s1395cc/a/1">Paragraph 1 of subsection (a) '
+        'of section 1395cc of title 42, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after such '
+        'subparagraph (X) the following new subparagraph:'
+        '<quotedContent><paragraph><num value="Y">“(Y) Wrong level.</num>'
+        '<content>This is not a subparagraph.</content></paragraph></quotedContent>.'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(
+        _synthetic_plaw(body), proof_title="42"
+    ).instructions[0]
+    assert instr.action == "insert_after"
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(), reason="canonical US archive is not configured"
+)
+def test_real_pl114_42_s2_4_insert_after_such_subparagraph_lowers():
+    # Real-corpus witness: PL 114-42 §2(4) / 42 U.S.C. §1395cc(a)(1)(X).
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 42)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-42",
+        enacted="2015-04-16",
+        proof_title="42",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s2/4")
+    )
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_INSERT_NODE_AFTER_SUCH
+    assert instr.operation is not None
+    assert instr.operation.anchor == LegalAddress(
+        path=(
+            ("title", "42"),
+            ("section", "1395cc"),
+            ("subsection", "a"),
+            ("paragraph", "1"),
+            ("subparagraph", "X"),
+        )
+    )
+    assert instr.operation.target == LegalAddress(
+        path=(
+            ("title", "42"),
+            ("section", "1395cc"),
+            ("subsection", "a"),
+            ("paragraph", "1"),
+            ("subparagraph", "Y"),
+        )
+    )
+    assert instr.operation.payload is not None
+    assert instr.operation.payload.children[0].label == "Y"
 
 
 @pytest.mark.skipif(

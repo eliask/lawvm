@@ -373,6 +373,12 @@ RULE_REDESIGNATE_CHAPTER = "us_amend_redesignate_chapter"
 # title. Source witness: PL 116-283 §8215(c)(1).
 RULE_REDESIGNATE_SUBCHAPTER = "us_amend_redesignate_subchapter"
 RULE_INSERT_NODE_AFTER = "us_amend_insert_node_after_unit"
+# ``inserting after such subparagraph (X) the following new subparagraph``
+# carries an explicit inherited anchor label, but the ``such`` source qualifier
+# is outside the ordinary node-anchor grammar. Keep this recovery distinct so
+# the qualifier and its typed sibling proof remain auditable.
+# Source witness: PL 114-42 §2(4), 42 U.S.C. §1395cc(a)(1)(X).
+RULE_INSERT_NODE_AFTER_SUCH = "us_amend_insert_node_after_such"
 # A whole-title chapeau (``Title N, United States Code``) can own a typed
 # section-sibling insertion when the enacted clause names its predecessor
 # explicitly (``inserting after section M the following new section``).  The
@@ -6917,6 +6923,17 @@ _INSERT_NODE_AFTER_RE = re.compile(
     r"(?:the\s+following|(?=[\"“]))",
     re.IGNORECASE,
 )
+# ``inserting after such subparagraph (X) the following`` carries a source-owned
+# inherited anchor. The bounded prefilter keeps ``such`` visible; the lowerer
+# still requires an exact parent host and a typed payload child before emitting
+# replay authority.
+_INSERT_NODE_AFTER_SUCH_RE = compile_classifier_regex(
+    rf"\binserting[ \t]{{1,20}}after[ \t]{{1,20}}such[ \t]{{1,20}}"
+    rf"(?P<kind>{_KIND_WORDS})[ \t]{{1,20}}\((?P<label>[0-9A-Za-z]{{1,20}})\)"
+    r"[ \t]{1,20}(?:following|the[ \t]{1,20}following)\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_node_after_such",
+)
 # Source-order sibling splice: ``before subsection (b), as redesignated by
 # paragraph (2), by inserting the following``.  This is deliberately a separate
 # recognizer from ``_INSERT_NODE_AFTER_RE``: the latter owns the ordinary
@@ -12004,6 +12021,7 @@ def _lower_instruction(
         container_heading_anchor = _INSERT_AFTER_CONTAINER_HEADING_RE.search(raw_text)
         nested_anchor = _NESTED_SECTION_INSERT_RE.search(raw_text)
         node_anchor = _INSERT_NODE_AFTER_RE.search(raw_text)
+        such_node_anchor = _INSERT_NODE_AFTER_SUCH_RE.search(raw_text)
         node_before_prefix = _insert_node_before_prefix_match(
             re.split(r'["“]', raw_text, maxsplit=1)[0]
         )
@@ -12254,6 +12272,87 @@ def _lower_instruction(
                     ),
                 )
                 witness_rule_id = RULE_INSERT_NODE_BEFORE_PREFIX
+        elif such_node_anchor is not None:
+            # ``inserting after such subparagraph (X) the following new
+            # subparagraph`` names an inherited predecessor explicitly. Admit
+            # only one typed quotedContent child of the same kind, under the
+            # exact parent already resolved for the instruction. The operation
+            # keeps the predecessor as anchor and the payload label as target;
+            # no live-tree scan or raw payload marker may widen the host.
+            anchor_kind = (such_node_anchor.group("kind") or "").lower()
+            anchor_label = such_node_anchor.group("label") or ""
+            parent_kind = (
+                _USC_LEVELS[_USC_LEVELS.index(anchor_kind) - 1]
+                if anchor_kind in _USC_LEVELS and _USC_LEVELS.index(anchor_kind) > 0
+                else "section"
+                if anchor_kind == _USC_LEVELS[0]
+                else ""
+            )
+            payload_child = (
+                payload_node.children[0]
+                if payload_node is not None and len(payload_node.children) == 1
+                else None
+            )
+            payload_child_kind = (
+                payload_child.attrs.get("source_kind", payload_child.kind.value)
+                if payload_child is not None
+                else ""
+            )
+            payload_label = payload_child.label if payload_child is not None else None
+            payload_leading_label = (
+                _leading_payload_label(payload_node.text or "")
+                if payload_node is not None
+                else None
+            )
+            host_address: LegalAddress | None
+            if address.path and address.path[-1] == (anchor_kind, anchor_label):
+                host_address = address.parent()
+            elif address.leaf_kind() == parent_kind:
+                host_address = address
+            else:
+                host_address = None
+            proof_ok = (
+                payload_node is not None
+                and payload_node.kind is IRNodeKind.CONTENT
+                and bool(payload_node.text)
+                and payload_child is not None
+                and bool(payload_label)
+                and payload_child_kind == anchor_kind
+                and payload_leading_label is not None
+                and payload_leading_label.casefold() == payload_label.casefold()
+                and payload_label.casefold() != anchor_label.casefold()
+                and bool(parent_kind)
+                and host_address is not None
+            )
+            if not proof_ok:
+                finding = _finding(
+                    INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                    "inherited such-anchor insert requires one typed quotedContent "
+                    "child matching the anchor kind, a distinct child label, and "
+                    "an exact parent host; held out rather than inventing a sibling",
+                )
+            else:
+                assert payload_node is not None
+                assert payload_label is not None
+                assert host_address is not None
+                anchor_address = LegalAddress(
+                    path=(*host_address.path, (anchor_kind, anchor_label))
+                )
+                target_address = LegalAddress(
+                    path=(*host_address.path, (anchor_kind, payload_label))
+                )
+                op = _make_op(
+                    StructuralAction.INSERT,
+                    rule_id=RULE_INSERT_NODE_AFTER_SUCH,
+                    payload=payload_node,
+                    anchor=anchor_address,
+                    target=target_address,
+                    extra_provenance_tags=(
+                        RULE_INSERT_NODE_AFTER_SUCH,
+                        RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE,
+                    ),
+                )
+                witness_rule_id = RULE_INSERT_NODE_AFTER_SUCH
         elif _INSERT_BEFORE_UNQUOTED_ITEM_RE.search(raw_text) is not None:
             # ``inserting before the item relating to <description> the
             # following new item: “...”`` carries one unquoted statutory-list
