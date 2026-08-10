@@ -14553,6 +14553,107 @@ def test_real_pl114_328_large_shared_lineage_section_redesignate_lowers():
     assert all(op.witness_rule_id == RULE_REDESIGNATE_SECTION for op in ops)
 
 
+def test_ordinal_subunit_scope_refines_such_redesignation_with_finding():
+    # A nested chapeau may disambiguate a duplicate child label with an ordinal
+    # (``in the second subparagraph (W)—``).  The typed target uses the label;
+    # the existing ordinal-dropped finding preserves the positional uncertainty.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101/1">Section 101 of title 11, '
+        'United States Code</ref></content>'
+        '<paragraph identifier="/us/pl/116/900/s1/1"><num value="1">(1) </num>'
+        '<chapeau>in the second subparagraph (W)—</chapeau>'
+        '<subparagraph identifier="/us/pl/116/900/s1/1/A">'
+        '<num value="A">(A) </num><content>by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> such '
+        'subparagraph as subparagraph (X);</content></subparagraph></paragraph>'
+        '</section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
+    assert instr.target_address == LegalAddress(
+        path=(
+            ("title", "11"),
+            ("section", "101"),
+            ("subparagraph", "W"),
+        )
+    )
+    assert instr.operation is not None
+    assert instr.operation.destination == LegalAddress(
+        path=(
+            ("title", "11"),
+            ("section", "101"),
+            ("subparagraph", "X"),
+        )
+    )
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_REDESIGNATE_ORDINAL_DROPPED
+    assert RULE_REDESIGNATE_ORDINAL_DROPPED in instr.operation.provenance_tags
+
+
+def test_sentence_ordinal_does_not_refine_such_subunit_redesignation():
+    # Nearby prose naming a sentence ordinal is not a structural child scope;
+    # the parent-only target therefore remains the strict redesignation residual.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101/1">Section 101 of title 11, '
+        'United States Code</ref></content>'
+        '<paragraph identifier="/us/pl/116/900/s1/1"><num value="1">(1) </num>'
+        '<chapeau>in the second sentence—</chapeau>'
+        '<subparagraph identifier="/us/pl/116/900/s1/1/A">'
+        '<num value="A">(A) </num><content>by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> such '
+        'subparagraph as subparagraph (X);</content></subparagraph></paragraph>'
+        '</section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_42_ordinal_subparagraph_redesignate_lowers():
+    # Canonical witness: PL 114-42 §2(3)(A), duplicate subparagraph (W) scope.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 42)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="42")
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s2/3/A")
+    )
+    assert instr.target_address == LegalAddress(
+        path=(
+            ("title", "42"),
+            ("section", "1395cc"),
+            ("subsection", "a"),
+            ("paragraph", "1"),
+            ("subparagraph", "W"),
+        )
+    )
+    assert instr.operation is not None
+    assert instr.operation.destination == LegalAddress(
+        path=(
+            ("title", "42"),
+            ("section", "1395cc"),
+            ("subsection", "a"),
+            ("paragraph", "1"),
+            ("subparagraph", "X"),
+        )
+    )
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_REDESIGNATE_ORDINAL_DROPPED
+
+
 def test_chapter_level_redesignate_renumber_lowers_single_pair():
     # 'redesignating chapter 107 as chapter 106A' — chapter-level renumber with
     # bare numeral labels. Source witness: PL 108-375 §1074.

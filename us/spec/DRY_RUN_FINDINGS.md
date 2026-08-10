@@ -1193,6 +1193,22 @@ title-10 `RENUMBER`s in source order. Mismatched or unrecognized lineage
 remains residual. Synthetic positive/negative and archive-backed PL
 114-328 witnesses pin the scope and mapping.
 
+## F65 — ordinal child scope refines `such` redesignation — RESOLVED
+
+PL 114-42 §2(3)(A) says `in the second subparagraph (W)—by redesignating
+such subparagraph as subparagraph (X)`. The inherited target previously stopped
+at `title:42/section:1395cc/subsection:a/paragraph:1`, so the exact `such
+subparagraph` source kind could not be proven and the operation stayed a generic
+redesignation residual.
+
+The typed sub-unit anchor grammar now accepts the bounded source ordinal
+(`first`–`tenth`) before a labeled child. It refines the target to
+`…/subparagraph:W` and lowers the `W→X` `RENUMBER`; because the duplicate-label
+position is not representable in this address waist, the existing
+`us_amend_redesignate_ordinal_dropped` finding and provenance tag remain on the
+candidate. A sentence-ordinal near miss stays residual. Synthetic positive/
+negative and archive-backed PL 114-42 witnesses pin the target and uncertainty.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

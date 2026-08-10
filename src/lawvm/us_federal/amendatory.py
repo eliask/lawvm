@@ -2625,6 +2625,20 @@ _PROSE_TARGET_RE = re.compile(
     r"\s+of\s+title\s+(?P<title>\d+)",
 )
 _SEGMENT_RE = re.compile(r"\(([0-9A-Za-z]+)\)")
+# Source chapeaux sometimes disambiguate duplicate child labels with a bounded
+# ordinal: ``in the second subparagraph (W)—``.  The ordinal is a source witness
+# for target selection, not another LegalAddress level; the redesignation lane
+# carries the existing strict-rejectable ordinal-dropped finding when it cannot
+# preserve that positional discriminator in the operation address.
+_SUBUNIT_ORDINAL_WORDS = (
+    r"first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth"
+)
+_SUBUNIT_ORDINAL_SCOPE_RE = re.compile(
+    rf"\bin\s+(?:the\s+)?(?:{_SUBUNIT_ORDINAL_WORDS})\s+"
+    rf"(?:subsection|paragraph|subparagraph|clause|subclause)\s+"
+    r"\([0-9A-Za-z]+\)",
+    re.IGNORECASE,
+)
 # ref href: /us/usc/t11/s101/10A  or  /us/usc/t11/s362/c/1
 _HREF_TARGET_RE = re.compile(
     r"^/us/usc/t(?P<title>\d+)/s(?P<section>\d+[A-Za-z]*(?:[-‐‑‒–]\d+)?)"
@@ -2659,6 +2673,7 @@ _RELATIVE_PROSE_TARGET_RE = re.compile(
 _LEADING_SUBUNIT_ANCHOR_RE = re.compile(
     r"^\s*(?:\([0-9A-Za-z]+\)\s*)?"
     r"in\s+(?:(?:the\s+)?heading\s+(?:of|for)\s+)?"
+    rf"(?:(?:the\s+)?(?:{_SUBUNIT_ORDINAL_WORDS})\s+)?"
     r"(?P<kind>subsection|paragraph|subparagraph|clause|subclause)\s+"
     r"\((?P<label>[0-9A-Za-z]+)\)"
     r"(?P<more>(?:\s*\([0-9A-Za-z]+\))*)"
@@ -2749,6 +2764,7 @@ _ADD_AT_END_PUNCT_SUBUNIT_SCOPE_RE = compile_classifier_regex(
 # applied to typed source chapeau text, not arbitrary mid-prose.
 _ANY_SUBUNIT_ANCHOR_RE = re.compile(
     r"(?P<verb>in|amending|redesignating)\s+(?:(?:the\s+)?heading\s+(?:of|for)\s+)?"
+    rf"(?:(?:the\s+)?(?:{_SUBUNIT_ORDINAL_WORDS})\s+)?"
     r"(?P<kind>subsection|paragraph|subparagraph|clause|subclause)\s+"
     r"\((?P<label>[0-9A-Za-z]+)\)"
     r"(?P<more>(?:\s*\([0-9A-Za-z]+\))*)"
@@ -12827,7 +12843,10 @@ def _lower_instruction(
         #    secondary action connector and lower only the redesignate prefix.
         #    The held-out portion becomes RULE_REDESIGNATE_COMPOUND_HELD_OUT
         #    so it doesn't silently disappear (§1.8).
-        ordinal_present = _ORDINAL_TIEBREAKER_DETECT_RE.search(raw_text) is not None
+        ordinal_present = (
+            _ORDINAL_TIEBREAKER_DETECT_RE.search(raw_text) is not None
+            or _SUBUNIT_ORDINAL_SCOPE_RE.search(scope_text) is not None
+        )
         ordering_suffix_present = (
             _REDESIGNATE_ORDERING_SUFFIX_RE.search(raw_text) is not None
         )
@@ -14937,6 +14956,13 @@ def _iter_instruction_units(
                         inherited = _refine_with_subunit_scope_anchor(
                             inherited, ancestor_scope_text
                         )
+                    if _SUBUNIT_ORDINAL_SCOPE_RE.search(ancestor_scope_text) is not None:
+                        # Carry the ordinal-bearing chapeau into the lowering waist
+                        # even when the ancestor already supplied the target.  The
+                        # address carries the typed label; the scope witness lets a
+                        # redesignation emit the strict-rejectable ordinal-dropped
+                        # finding instead of silently erasing the discriminator.
+                        intermediate_scope_texts.append(ancestor_scope_text)
                 ancestor = parent_of.get(ancestor)
             if inherited is None:
                 # Top-level amendatory branches have no amendatory parent in the
