@@ -1348,6 +1348,23 @@ or label remains the existing strict-rejectable residual. Synthetic
 positive/negative and archive-backed PL 114-328 witnesses pin the source-owned
 identity and mutation boundary.
 
+## F74 — unquoted statutory-list item inserts retain the phrase boundary — RESOLVED
+
+PL 114-113 §403(a)(1)–(3) / 2 U.S.C. §905(g)(1)(B) says `inserting after the
+item relating to … the following:`. The item description is an unquoted
+statutory-list anchor while the new item is carried by a typed
+`quotedContent` phrase; the generic insert-after recognizer therefore left all
+three rows in `us_amendatory_insert_after_missing_operands`.
+
+The lowerer now routes this bounded after-item spelling to a typed phrase patch.
+It admits the operation only when the exact source anchor, one childless CONTENT
+payload, resolved USC section/sub-unit scope, and source payload text agree; the
+operation joins the new item after the anchor and retains any applicability
+finding. Editorial table-of-sections/table-of-chapters forms, compound tails,
+missing payloads, and mismatches remain typed residuals. Synthetic
+positive/negative and archive-backed PL 114-113 witnesses pin the phrase
+selector and mutation boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

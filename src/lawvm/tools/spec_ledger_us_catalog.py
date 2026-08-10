@@ -292,6 +292,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "and one exact quoted replacement on a resolved USC section/subunit; "
         "compound or mismatched forms remain typed residuals."
     ),
+    "us_amend_insert_after_unquoted_item_anchor": (
+        "A narrow 'insert after the item relating to <description> the following' "
+        "instruction admits one bounded source-captured list-item anchor and one "
+        "exact typed quotedContent replacement on a resolved USC section/subunit; "
+        "compound or mismatched forms remain typed residuals."
+    ),
     "us_amend_strike_insert_structural_unit_list_partial_payload": (
         "A strike-and-insert structural list may carry a typed payload for only "
         "a source-ordered subset of the struck labels; those members become "
@@ -1800,6 +1806,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_node_before_prefix": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_after_such": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_after_consisting": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_after_unquoted_item_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_end_punctuation_prefix": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_end_punctuation_structural": US_CONFIDENCE_HEURISTIC,
     "us_amend_normalize_structural_quote_markers": US_CONFIDENCE_HEURISTIC,
