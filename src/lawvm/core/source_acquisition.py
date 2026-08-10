@@ -37,6 +37,8 @@ SOURCE_ACQUISITION_ASSERTION_DETAIL_RULE_ID = "source_acquisition.assertion_deta
 SOURCE_ACQUISITION_ATTESTATION_DETAIL_RULE_ID = "source_acquisition.attestation_detail_mapping"
 SOURCE_BUNDLE_ADMISSION_DETAIL_RULE_ID = "source_acquisition.admission_detail_mapping"
 SOURCE_BUNDLE_POLICY_DETAIL_RULE_ID = "source_acquisition.policy_detail_mapping"
+SOURCE_ACQUISITION_STRING_RULE_ID = "source_acquisition.string_field"
+SOURCE_ACQUISITION_STRING_SEQUENCE_RULE_ID = "source_acquisition.string_sequence"
 
 
 @dataclass(frozen=True, slots=True)
@@ -455,16 +457,39 @@ def _source_bundle_admission_row(admission: SourceBundleAdmission) -> dict[str, 
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "")
+    if not isinstance(value, str):
+        raise TypeError(
+            f"{field_name} must be a string; rule_id={SOURCE_ACQUISITION_STRING_RULE_ID}"
+        )
+    text = value.strip()
     if not text:
-        raise ValueError(f"{field_name} is required")
+        raise ValueError(
+            f"{field_name} is required; rule_id={SOURCE_ACQUISITION_STRING_RULE_ID}"
+        )
     return text
 
 
 def _string_tuple(values: tuple[str, ...]) -> tuple[str, ...]:
-    if isinstance(values, str):
-        raise ValueError("expected a sequence of strings, got string")
-    return tuple(str(value) for value in values if str(value))
+    if isinstance(values, str) or not isinstance(values, tuple):
+        raise TypeError(
+            "expected a tuple of strings; "
+            f"rule_id={SOURCE_ACQUISITION_STRING_SEQUENCE_RULE_ID}"
+        )
+    normalized: list[str] = []
+    for index, value in enumerate(values):
+        if not isinstance(value, str):
+            raise TypeError(
+                f"source acquisition string sequence entry {index} must be a string; "
+                f"rule_id={SOURCE_ACQUISITION_STRING_SEQUENCE_RULE_ID}"
+            )
+        text = value.strip()
+        if not text:
+            raise ValueError(
+                f"source acquisition string sequence entry {index} must be non-empty; "
+                f"rule_id={SOURCE_ACQUISITION_STRING_SEQUENCE_RULE_ID}"
+            )
+        normalized.append(text)
+    return tuple(normalized)
 
 
 def _plain_jsonable(value: Any) -> Any:
