@@ -470,7 +470,7 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 ("provenance", "preservation", "comparative"), role="observation"),
     FindingSpec("SOURCE.EXPRESSION_PAIR_CITATION_CORRECTION", "process_acquisition",
                 "source_pathology", "info", "expression_lane",
-                "a single Finnish operation citation disagreed with the exact paired payload citation and was admitted only after exact-parent proof",
+                "one operation-expression citation disagreed with the exact paired payload citation and was admitted only after exact-parent proof",
                 ("provenance", "preservation", "strictness"), role="observation"),
     FindingSpec("SOURCE.EXPRESSION_PAIR_CONTRADICTION", "process_acquisition",
                 "source_pathology", "strict_fail", "expression_lane",

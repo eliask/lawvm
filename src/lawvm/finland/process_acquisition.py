@@ -644,7 +644,7 @@ class ProcessAcquisitionContext:
         self.record_finding(
             kind="SOURCE.EXPRESSION_PAIR_CITATION_CORRECTION",
             message=(
-                "The Finnish operation citation disagrees with the paired "
+                "The operation-expression citation disagrees with the paired "
                 "payload citation; the exact single-citation pair validated "
                 "the routed parent without rewriting either source artifact."
             ),
