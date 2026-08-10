@@ -394,7 +394,25 @@ class PartitionCensus:
         return sum(int(v) for v in self.counts.values())
 
     def is_partition(self) -> bool:
-        return self.partition_total == self.total
+        """Return whether this census is a clean closed-set partition.
+
+        Arithmetic equality alone is insufficient: a missing declared bucket
+        can be balanced by an undeclared bucket (or by an omitted zero bucket),
+        and a non-zero ``unaccounted_bucket_id`` is a closed-set breach even
+        when the counts sum to the denominator. Keep this predicate aligned
+        with :func:`partition_violations` because callers use it as the
+        promotion/totality gate rather than merely as a sum check.
+        """
+        declared = set(self.bucket_ids)
+        present = set(self.counts)
+        return (
+            present == declared
+            and self.partition_total == self.total
+            and all(
+                self.counts[bucket_id] == 0
+                for bucket_id in self.unaccounted_bucket_ids
+            )
+        )
 
 
 def partition_violations(census: PartitionCensus) -> list[str]:
@@ -415,7 +433,7 @@ def partition_violations(census: PartitionCensus) -> list[str]:
             f"census has undeclared bucket(s) {extra} — a bucket outside the closed set "
             "is an untyped 'other' bucket (partition leak)"
         )
-    if not census.is_partition():
+    if census.partition_total != census.total:
         violations.append(
             f"partition sum {census.partition_total} != total {census.total} — items "
             "vanished untyped or were double-counted"
