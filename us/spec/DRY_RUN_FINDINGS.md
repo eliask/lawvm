@@ -1398,6 +1398,23 @@ terminal-period case and the archive-backed PL 116-136 instruction pin the
 classification; ordinary `striking the period at the end` forms remain on the
 typed terminal-punctuation lowering lane.
 
+## F77 — flush-sentence placements retain their unlabeled source boundary — RESOLVED (typed residual)
+
+PL 116-260 §117(a) / 42 U.S.C. §1395x(iii)(3)(C) says `inserting after
+clause (ii) the following flush sentence`, while §204(b)(1)(B) says `striking
+the flush sentence after subparagraph (B)`. `flush sentence` is a source-tree
+continuation without a typed enumerator or exact text operand. The lowerer now
+recognizes the unquoted action-prefix descriptor and emits
+`us_amendatory_flush_sentence_not_section_representable` whenever the target
+proof exists; it does not widen the clause target, invent a sibling identity, or
+delete a neighbor. A phrase payload that merely contains the words `flush
+sentence` remains on the ordinary quoted-operand lane. The canonical §117(a)
+insert receives this typed residual; the canonical §204(b)(1)(B) strike remains
+the more fundamental `us_amendatory_target_unresolved` receipt because its
+codified target is absent, while a synthetic resolved-target strike pins the
+flush-sentence family. Synthetic positive/negative tests and the archive
+witnesses pin the residual accounting and the absence of replay authority.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

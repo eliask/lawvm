@@ -704,6 +704,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'inserting after the first/second/last sentence' instruction names a "
         "sentence boundary the section-text surface cannot locate without guessing."
     ),
+    "us_amendatory_flush_sentence_not_section_representable": (
+        "An insert-after or strike of a 'flush sentence' names an unlabeled USLM "
+        "continuation whose exact child boundary is not proven by the current "
+        "operation waist; hold it out rather than widening or deleting a sibling."
+    ),
     "us_amendatory_strike_following": (
         "Classifier id for recognizing 'striking <quoted> and all that follows' "
         "open-ended tail shapes that cannot be represented at section granularity."
@@ -1842,6 +1847,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_designation_anchor_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_designation_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_sentence_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_flush_sentence_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_sentence_redesignate_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_heading_capitalization_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_following": US_CONFIDENCE_HEURISTIC,

@@ -692,6 +692,14 @@ NEW_SECTION_INSERT_FINDING_RULE_ID = "us_amendatory_new_section_insert"
 # Emitting a named finding keeps the uncertainty visible rather than hiding it in
 # the generic unlowered bucket.
 SENTENCE_STRIKE_FINDING_RULE_ID = "us_amendatory_sentence_strike_not_section_representable"
+# A ``flush sentence`` is an unlabeled continuation in the USLM source tree.
+# The current operation waist can splice a typed child or patch an exact text
+# anchor, but it cannot prove the identity/boundary of a new or struck flush
+# continuation from the drafting descriptor alone. Keep the source-owned shape
+# visible instead of widening a child-level target or erasing a sibling.
+FLUSH_SENTENCE_FINDING_RULE_ID = (
+    "us_amendatory_flush_sentence_not_section_representable"
+)
 # A sentence-to-subparagraph redesignation names ordinal sentence positions,
 # not stable legal-address labels. Keep the structural conversion held out until
 # a source-span/identity carrier can prove each sentence without positional
@@ -5460,6 +5468,25 @@ _SENTENCE_STRIKE_RE = re.compile(
     r"\s+sentences?\b",
     re.IGNORECASE,
 )
+# ``inserting after clause (ii) the following flush sentence`` and
+# ``striking the flush sentence after subparagraph (B)`` name a source-tree
+# continuation without a typed enumerator. This is a classifier prefilter only;
+# ``_flush_sentence_match`` fences it to the unquoted action prefix before the
+# lowering branch emits the typed residual.
+_FLUSH_SENTENCE_RE = compile_classifier_regex(
+    r"\bflush\s+sentence\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.flush_sentence",
+)
+
+
+def _flush_sentence_match(raw_text: str) -> re.Match[str] | None:
+    """Return a flush-sentence descriptor from the source action prefix."""
+
+    action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+    return _FLUSH_SENTENCE_RE.search(action_prefix)
+
+
 _HEADING_STRIKE_RE = re.compile(
     r"striking\s+(?:the\s+)?(?:section|subsection|paragraph|subparagraph|clause|subclause)\s+(?:heading|(?:designation\s+and\s+)?heading)\b",
     re.IGNORECASE,
@@ -10403,6 +10430,17 @@ def _lower_instruction(
                     ),
                 )
                 witness_rule_id = RULE_STRIKE_PUNCT_WORD_ANCHOR
+    elif (
+        family == "strike_insert"
+        and _flush_sentence_match(raw_text) is not None
+        and _FUTURE_EFFECTIVE_RE.search(raw_text) is None
+    ):
+        finding = _finding(
+            FLUSH_SENTENCE_FINDING_RULE_ID,
+            "strike-and-insert names a flush sentence, an unlabeled source-tree "
+            "continuation whose exact child boundary is not proven; held out "
+            "rather than widening the target or deleting a sibling",
+        )
     elif family == "strike_insert":
         # A strike-and-insert unit that ALSO splices a whole new structural node
         # ("striking 'and' at the end of paragraph (1), … and by inserting after
@@ -11883,6 +11921,17 @@ def _lower_instruction(
                     target=_text_strike_target,
                 )
                 witness_rule_id = RULE_STRIKE_PUNCT_AFTER_QUOTED
+    elif (
+        family == "strike"
+        and _flush_sentence_match(raw_text) is not None
+        and _FUTURE_EFFECTIVE_RE.search(raw_text) is None
+    ):
+        finding = _finding(
+            FLUSH_SENTENCE_FINDING_RULE_ID,
+            "strike names a flush sentence, an unlabeled source-tree continuation "
+            "whose exact child boundary is not proven; held out rather than "
+            "deleting a sibling",
+        )
     elif family == "strike":
         # Tail / through-tail strikes name a quoted anchor but DELETE MORE than that
         # exact literal (everything after, or a bounded span). The BOUNDED "through"
@@ -12306,6 +12355,17 @@ def _lower_instruction(
                                 ),
                             )
                         )
+    elif (
+        family == "insert_after"
+        and _flush_sentence_match(raw_text) is not None
+        and _FUTURE_EFFECTIVE_RE.search(raw_text) is None
+    ):
+        finding = _finding(
+            FLUSH_SENTENCE_FINDING_RULE_ID,
+            "insert-after names a flush sentence, an unlabeled source-tree "
+            "continuation whose exact child boundary is not proven; held out "
+            "rather than inventing a sibling identity",
+        )
     elif family == "insert_after":
         section_heading_anchor = _INSERT_AFTER_SECTION_HEADING_RE.search(raw_text)
         container_heading_anchor = _INSERT_AFTER_CONTAINER_HEADING_RE.search(raw_text)

@@ -88,6 +88,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NESTED_SECTION_AFTER_HOST,
     RULE_INSERT_PUNCT_WORD_ANCHOR,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
+    FLUSH_SENTENCE_FINDING_RULE_ID,
     SENTENCE_REDESIGNATE_FINDING_RULE_ID,
     STRIKE_AFTER_PUNCTUATION_TAIL_FINDING_RULE_ID,
     SUBCHAPTER_INSERT_FINDING_RULE_ID,
@@ -14200,6 +14201,116 @@ def test_noncanonical_sentence_anchor_insert_forms_stay_typed_findings():
         assert instr.finding is not None
         assert instr.finding.rule_id == SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID
         assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_flush_sentence_insert_after_stays_typed_finding():
+    # ``flush sentence`` names an unlabeled source-tree continuation rather than
+    # a typed sibling. Do not turn ``after clause (ii)`` into a child INSERT
+    # whose payload identity is invented from the sentence prose. Source
+    # witness: PL 116-260 §117(a) / 42 U.S.C. 1395x(iii)(3)(C).
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t42/s1395x/iii/3/C">Section 1861(iii)(3)(C) of the '
+        'Social Security Act (42 U.S.C. 1395x(iii)(3)(C))</ref> is amended by '
+        '<amendingAction type="insert">inserting</amendingAction> after clause (ii) '
+        'the following flush sentence: “<quotedText>Clause (ii) shall not apply '
+        'to a self-administered drug or biological.</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.action == "insert_after"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == FLUSH_SENTENCE_FINDING_RULE_ID
+    assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_flush_sentence_strike_stays_typed_finding():
+    # ``striking the flush sentence after subparagraph (B)`` has no exact text
+    # operand and no typed child identity. Preserve it as a source-owned
+    # residual instead of falling through to target-unresolved/struck-unit
+    # guessing. Source witness: PL 116-260 §204(b)(1)(B).
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t42/s1395x/iii/3">Section 1861(iii)(3) of the '
+        'Social Security Act (42 U.S.C. 1395x(iii)(3))</ref> is amended by '
+        '<amendingAction type="delete">striking</amendingAction> the flush sentence '
+        'after subparagraph (B).'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.action == "strike"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == FLUSH_SENTENCE_FINDING_RULE_ID
+    assert instr.finding.rule_id != STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+
+
+def test_flush_sentence_payload_text_does_not_hijack_quoted_insert():
+    # The phrase is enacted payload here, not an action-prefix descriptor. The
+    # prefix-fenced classifier must leave the ordinary typed phrase swap alone.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s101">Section 101 of title 11, United States Code</ref> '
+        'is amended by <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>flush sentence</quotedText>” after '
+        '“<quotedText>anchor</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
+    assert instr.operation is not None
+    assert instr.finding is None
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_260_flush_sentence_shapes_stay_typed_findings():
+    # Canonical witnesses: §117(a)'s insert-after flush sentence and
+    # §204(b)(1)(B)'s strike of a flush sentence. Both retain their exact
+    # source-owned residual instead of the generic missing-operands buckets.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 260)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-260",
+        enacted="2020-12-27",
+        proof_title="42",
+    )
+    inserted = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/dCC/tI/stB/s117/a")
+    )
+    assert inserted.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert inserted.operation is None
+    assert inserted.finding is not None
+    assert inserted.finding.rule_id == FLUSH_SENTENCE_FINDING_RULE_ID
+    assert inserted.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+    struck = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/dCC/tII/s204/b/1/B")
+    )
+    # This source instruction also lacks a codified target in the title-42
+    # resolver, so the target gate correctly retains the more fundamental
+    # target-unresolved receipt. The synthetic resolved-target strike test above
+    # pins the flush-sentence family once the target proof exists.
+    assert struck.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert struck.operation is None
+    assert struck.finding is not None
+    assert struck.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
 
 
 def test_dashed_section_anchor_insert_stays_held_out_without_placement_proof():
