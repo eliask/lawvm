@@ -123,6 +123,7 @@ def test_frontend_phase_surface_projection_rejects_malformed_rows() -> None:
         "truth_claim": "phase diagnostics only",
         "source_hash": "abc123",
         "source_length": 12,
+        "authority_path": ["source_text", "ClauseAST"],
     }
     with pytest.raises(TypeError, match=r"FrontendPhaseSurface.phase_rows\[1\].*mapping"):
         frontend_phase_surface_evidence_report(
@@ -130,7 +131,16 @@ def test_frontend_phase_surface_projection_rejects_malformed_rows() -> None:
                 Any,
                 {
                     **base,
-                    "phase_rows": [{"phase": "parse"}, object()],
+                    "phase_rows": [
+                        {
+                            "phase": "parse",
+                            "phase_status": "reported",
+                            "artifact_kind": "ClauseAST",
+                            "authority_role": "surface_only",
+                            "produced": True,
+                        },
+                        object(),
+                    ],
                 },
             )
         )
@@ -139,6 +149,58 @@ def test_frontend_phase_surface_projection_rejects_malformed_rows() -> None:
         frontend_phase_surface_evidence_report(
             cast(Any, {**base, "diagnostics": object()})
         )
+
+
+def test_frontend_phase_surface_mapping_projection_rejects_untyped_fields() -> None:
+    base = {
+        "jurisdiction": "fi",
+        "frontend": "finland.demo",
+        "schema": "lawvm.frontend_phase_surface.v1",
+        "truth_claim": "phase diagnostics only",
+        "source_hash": "abc123",
+        "source_length": 12,
+        "authority_path": ["source_text", "ClauseAST"],
+        "phase_rows": [
+            {
+                "phase": "parse",
+                "phase_status": "reported",
+                "artifact_kind": "ClauseAST",
+                "authority_role": "surface_only",
+                "produced": True,
+            }
+        ],
+    }
+    with pytest.raises(TypeError, match="FrontendPhaseSurface.source_length.*integer"):
+        frontend_phase_surface_evidence_report({**base, "source_length": "12"})
+    with pytest.raises(TypeError, match="FrontendPhaseSurface.authority_path.*list/tuple"):
+        frontend_phase_surface_evidence_report({**base, "authority_path": "source_text"})
+    with pytest.raises(TypeError, match="FrontendPhaseRow.produced.*boolean"):
+        frontend_phase_surface_evidence_report(
+            {
+                **base,
+                "phase_rows": [
+                    {
+                        **base["phase_rows"][0],
+                        "produced": "yes",
+                    }
+                ],
+            }
+        )
+    with pytest.raises(TypeError, match="FrontendPhaseSurface.detail.*mapping"):
+        frontend_phase_surface_evidence_report({**base, "detail": "not-a-mapping"})
+
+    diagnostic = {
+        "diagnostic_id": "diag-1",
+        "jurisdiction": "fi",
+        "frontend": "finland.demo",
+        "phase": "parse",
+        "severity": "warning",
+        "rule_id": "fi.demo.parse",
+        "message": "parse residual",
+        "blocking": "false",
+    }
+    with pytest.raises(TypeError, match="FrontendDiagnostic.blocking.*boolean"):
+        frontend_phase_surface_evidence_report({**base, "diagnostics": [diagnostic]})
 
 
 def test_frontend_phase_surface_keeps_valid_typed_metadata() -> None:
