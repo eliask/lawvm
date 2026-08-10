@@ -32,6 +32,7 @@ from lawvm.finland.consolidated_store import SelectionProvenance
 from lawvm.finland.consolidated_store import select_cached_consolidated_path_index
 from lawvm.finland.consolidated_store import select_cached_consolidated_artifact_with_info
 from lawvm.finland.helpers import _parse_iso_date
+from lawvm.finland.language import canonical_finlex_language_code
 from lawvm.finland.oracle_comparison import normalize_finlex_oracle_comparison_text
 from lawvm.finland.oracle_versioned_children import strip_prior_wording_sibling
 
@@ -411,7 +412,11 @@ def get_consolidated_oracle_context(
     if cached is not None:
         return cached
     selected_artifact = None
-    selection_lang = "fin" if lang == "fi" else lang
+    # Artifact locators use Finlex's ``fin``/``swe`` codes, while the
+    # expression lane carries LawVM's canonical ``fi``/``sv`` tags.  Adapt at
+    # this one archive boundary; never let an ISO-639-1 tag become a storage
+    # glob and silently turn a present Swedish oracle into an empty identity.
+    selection_lang = canonical_finlex_language_code(lang)
     archive = getattr(corpus, "_archive", None)
     if archive is not None and hasattr(archive, "locators"):
         selected_artifact, _provenance = select_cached_consolidated_artifact_with_info(
