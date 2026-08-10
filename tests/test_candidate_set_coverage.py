@@ -186,3 +186,26 @@ def test_candidate_set_mapping_rejects_untyped_sequence_members() -> None:
             {**base, "blocker_families": [object()]},
             jurisdiction="fi",
         )
+
+
+def test_candidate_set_rejects_non_string_detail_keys() -> None:
+    coverage = _coverage()
+
+    with pytest.raises(TypeError, match=r"candidate_set_coverage\.typed_detail_mapping"):
+        replace(coverage, detail=cast(Any, {1: "malformed witness"}))
+
+    with pytest.raises(TypeError, match=r"candidate_set_coverage\.typed_detail_mapping"):
+        candidate_set_evidence_report(
+            cast(Any, {
+                "scope_id": "scope-1",
+                "candidate_set_kind": "interpretation",
+                "phase": "elaborate",
+                "rule_id": "candidate-set-test",
+                "reason": "synthetic malformed detail witness",
+                "completeness_status": "partial",
+                "candidate_count": 0,
+                "missing_candidate_count": 0,
+                1: "malformed witness",
+            }),
+            jurisdiction="fi",
+        )
