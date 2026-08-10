@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from difflib import SequenceMatcher
 import re
 from typing import Any
+
+from rapidfuzz.distance import Indel
 
 from lawvm.semantic.model import (
     _FACET_KINDS,
@@ -117,12 +118,25 @@ def _alignment_text(node: SemanticStructureNode) -> str:
     return _ALIGNMENT_LEADING_ORDINAL_RE.sub("", text, count=1)
 
 
-def _alignment_similarity(left: SemanticStructureNode, right: SemanticStructureNode) -> float:
-    left_text = _alignment_text(left)
-    right_text = _alignment_text(right)
+def _alignment_similarity_text(left_text: str, right_text: str) -> float:
+    """Return the bounded wording similarity used by fallback alignment.
+
+    This is comparison evidence only.  The previous implementation used
+    :class:`difflib.SequenceMatcher` for every cell in the sibling dynamic
+    program.  Large FI list/table projections can contain hundreds of
+    fallback siblings, making that quadratic cell loop quadratic *again* in
+    each wording length.  ``rapidfuzz`` is already a LawVM dependency and
+    computes the same normalized Indel-style similarity in native code; the
+    admission threshold and ambiguity handling remain unchanged.
+    """
+
     if not left_text or not right_text:
         return 0.0
-    return SequenceMatcher(None, left_text, right_text, autojunk=False).ratio()
+    return float(Indel.normalized_similarity(left_text, right_text))
+
+
+def _alignment_similarity(left: SemanticStructureNode, right: SemanticStructureNode) -> float:
+    return _alignment_similarity_text(_alignment_text(left), _alignment_text(right))
 
 
 def _shares_content_prefix(left: SemanticStructureNode, right: SemanticStructureNode) -> bool:
@@ -187,8 +201,15 @@ def _sequence_alignment_pairs(
         costs[i][cols] = 1.0 + costs[i + 1][cols]
     for j in range(cols - 1, -1, -1):
         costs[rows][j] = 1.0 + costs[rows][j + 1]
+    # Materialize each local witness once.  ``_alignment_text`` carries only
+    # comparison prose, never a legal identity or replay authority.
+    left_texts = [_alignment_text(node) for _index, node in left]
+    right_texts = [_alignment_text(node) for _index, node in right]
     similarities = [
-        [_alignment_similarity(left[i][1], right[j][1]) for j in range(cols)]
+        [
+            _alignment_similarity_text(left_texts[i], right_texts[j])
+            for j in range(cols)
+        ]
         for i in range(rows)
     ]
     for i in range(rows - 1, -1, -1):
