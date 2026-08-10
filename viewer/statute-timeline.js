@@ -529,7 +529,7 @@ function semanticNavToTarget(row, status, source) {
   }
   const addr = (status === 'resolved') ? semanticTargetAddress(row, target) : null;
   if (statuteId && statuteId !== currentStatuteId) {
-    statuteSel.value = statuteId;
+    statuteSel.value = pickerStatuteId(statuteId);
     loadStatute(statuteId, { statute: statuteId, mode: 'law', address: addr || null });
     return;
   }
@@ -2023,16 +2023,16 @@ loadViewerManifest().then(parsed => {
   // so each sample boots in its own language — FI manifest → fi, UK manifest →
   // en — before/while the first statute's DB loads. A manual toggle still wins
   // (uiLangOverride), and a manifest with no lang falls back to the en default.
-  const def = (manifest && manifest[0]) || {};
+  const def = (manifest && manifest.find(entry => entry.picker_visible !== false)) || {};
   applyLocale(def.lang || 'en', def.jurisdiction || 'generic');
   rebuildStatuteOptions();
   updateSourceExpressionToggle();
   const initial = parseHash();
   const initialEntry = initial ? manifestEntryForId(initial.statute) : null;
   const wanted = initialEntry ? initialEntry.statute_id
-    : (manifest.length ? manifest[0].statute_id : null);
+    : (def.statute_id || null);
   if (wanted) {
-    statuteSel.value = wanted;
+    statuteSel.value = pickerStatuteId(wanted);
     loadStatute(wanted, initial ? { ...initial, statute: wanted } : null);
   }
 }).catch(e => {
@@ -2043,7 +2043,7 @@ statuteSel.addEventListener('change', () => {
   if (!statuteSel.value) return;
   statuteSearch.value = '';
   rebuildStatuteOptions();
-  statuteSel.value = canonicalManifestStatuteId(statuteSel.value) || statuteSel.value;
+  statuteSel.value = pickerStatuteId(statuteSel.value) || statuteSel.value;
   loadStatute(statuteSel.value);
 });
 statuteSearch.addEventListener('input', () => rebuildStatuteOptions(statuteSearch.value));
@@ -2056,7 +2056,7 @@ statuteSearch.addEventListener('keydown', e => {
   e.preventDefault();
   statuteSearch.value = '';
   rebuildStatuteOptions();
-  statuteSel.value = entry.statute_id;
+  statuteSel.value = pickerStatuteId(entry);
   loadStatute(entry.statute_id);
 });
 document.querySelectorAll('#lang-toggle button').forEach(b => {
@@ -2222,8 +2222,9 @@ function setUiLang(lang) {
 
 function filteredManifestEntries(query) {
   const needle = String(query || '').trim().toLocaleLowerCase();
-  if (!needle) return manifest;
-  return manifest.filter(entry => [
+  const visible = manifest.filter(entry => entry.picker_visible !== false);
+  if (!needle) return visible;
+  return visible.filter(entry => [
     entry.statute_id,
     entry.work_id,
     entry.title,
@@ -2252,7 +2253,7 @@ function rebuildStatuteOptions(query) {
     opt.textContent = `${s.statute_id} — ${s.title}${count}`;
     statuteSel.appendChild(opt);
   }
-  statuteSel.value = cur;
+  statuteSel.value = pickerStatuteId(cur);
 }
 
 // Manifest v1 is the historical top-level statute array. The optional family
@@ -2288,6 +2289,58 @@ function normalizedAliases(raw, owner) {
   return aliases;
 }
 
+// A manifest may keep one canonical selector row and nest its language
+// artifacts under `expressions`.  The nested rows are still full artifact
+// descriptors (and therefore remain addressable for source-expression
+// switching), but they are not duplicate entries in the statute picker.
+function normalizedExpressionRows(raw, owner) {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) {
+    throw manifestDiagnostic('manifest_expressions_invalid', owner, 'expected_array');
+  }
+  return raw.map((item, index) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw manifestDiagnostic('manifest_expression_invalid', owner, index);
+    }
+    const lang = String(item.lang || '').trim().toLowerCase();
+    if (!lang) throw manifestDiagnostic('manifest_expression_language_missing', owner, index);
+    return { ...item, lang };
+  });
+}
+
+function expressionAliases(row, workId, language) {
+  const explicit = normalizedAliases(row.aliases, row.statute_id || workId);
+  if (explicit.length) return explicit;
+  return [`${workId}@${language}`, `${workId}:${language}`];
+}
+
+function standaloneExpressionEntry(parent, row, { pickerId, groupId }) {
+  const workId = String(row.work_id || parent.work_id || '').trim();
+  if (!workId) throw manifestDiagnostic('manifest_expression_work_id_missing', pickerId);
+  const language = String(row.lang || '').trim().toLowerCase();
+  const statuteId = String(row.statute_id || `${workId}~${language}`).trim();
+  if (!statuteId) throw manifestDiagnostic('manifest_expression_statute_id_missing', pickerId);
+  if (row.schema === 'statute-family-graph.v1') {
+    throw manifestDiagnostic('manifest_expression_family_nesting_invalid', pickerId, statuteId);
+  }
+  const child = {
+    ...row,
+    statute_id: statuteId,
+    work_id: workId,
+    expression_group: String(row.expression_group || groupId || '').trim(),
+    title: String(row.title || parent.title || workId),
+    jurisdiction: String(row.jurisdiction || parent.jurisdiction || 'generic'),
+    lang: language,
+    aliases: expressionAliases(row, workId, language),
+    picker_visible: false,
+    picker_id: pickerId,
+  };
+  if (!child.db && !child.api_url) {
+    throw manifestDiagnostic('manifest_expression_artifact_missing', pickerId, statuteId);
+  }
+  return child;
+}
+
 // Normalize manifest identities before any navigation.  Family artifacts are
 // projected as one virtual selector entry per explicitly declared segment;
 // they share an artifact key and family_db, but retain distinct work IDs.
@@ -2298,7 +2351,21 @@ function normalizeManifestEntries(rawEntries) {
     const entryId = String(raw.statute_id || '').trim();
     if (!entryId) throw manifestDiagnostic('manifest_statute_id_missing');
     if (raw.schema !== 'statute-family-graph.v1') {
-      entries.push({ ...raw, statute_id: entryId, aliases: normalizedAliases(raw.aliases, entryId) });
+      const parent = {
+        ...raw,
+        statute_id: entryId,
+        aliases: normalizedAliases(raw.aliases, entryId),
+        picker_visible: raw.picker_visible !== false,
+        picker_id: entryId,
+      };
+      entries.push(parent);
+      for (const expression of normalizedExpressionRows(raw.expressions, entryId)) {
+        entries.push(standaloneExpressionEntry(
+          parent,
+          expression,
+          { pickerId: entryId, groupId: sourceExpressionGroup(parent) },
+        ));
+      }
       continue;
     }
     const familyDb = String(raw.family_db || '').trim();
@@ -2319,6 +2386,7 @@ function normalizeManifestEntries(rawEntries) {
         title: String(segment.title || ''),
         aliases: normalizedAliases(segment.aliases, workId),
         change_count: Number.isInteger(segment.change_count) ? segment.change_count : null,
+        expressions: normalizedExpressionRows(segment.expressions, workId),
       };
     });
     const defaultId = String(raw.default_segment_id || '').trim();
@@ -2349,7 +2417,7 @@ function normalizeManifestEntries(rawEntries) {
       const languageAliases = selectorSuffix
         ? [`${segment.work_id}@${String(raw.lang || '').trim()}`, `${segment.work_id}:${String(raw.lang || '').trim()}`]
         : [];
-      entries.push({
+      const parent = {
         ...raw,
         statute_id: selectorId,
         work_id: segment.work_id,
@@ -2366,12 +2434,62 @@ function normalizeManifestEntries(rawEntries) {
         family_artifact_key: entryId,
         family_segment_id: segment.segment_id,
         family_manifest_segments: normalizedSegments,
+        picker_visible: raw.picker_visible !== false,
+        picker_id: selectorId,
         // Family and standalone artifacts use the same work-scoped group, so
         // a family segment can switch to a separately exported expression
         // even when that expression cannot safely be joined into one family
         // container (for example, a pre-commencement Swedish checkpoint).
         expression_group: `${String(raw.jurisdiction || 'generic')}:work:${segment.work_id}`,
-      });
+      };
+      entries.push(parent);
+      for (const expression of segment.expressions) {
+        if (expression.schema === 'statute-family-graph.v1') {
+          const childSegments = Array.isArray(expression.segments) ? expression.segments : [];
+          const childSegment = childSegments.find(item =>
+            String(item && (item.work_id || item.statute_id) || '').trim() === segment.work_id
+          );
+          if (!childSegment) {
+            throw manifestDiagnostic(
+              'family_graph_manifest_expression_segment_missing',
+              entryId, segment.work_id, expression.lang,
+            );
+          }
+          const childFamilyId = String(expression.statute_id || '').trim();
+          const childSuffix = String(expression.segment_selector_suffix || '').trim();
+          const childSelectorId = String(
+            childSegment.statute_id || `${segment.work_id}${childSuffix}`
+          ).trim();
+          const childEntry = {
+            ...expression,
+            statute_id: childSelectorId,
+            work_id: segment.work_id,
+            title: String(childSegment.title || expression.title || segment.work_id),
+            db: String(expression.family_db || expression.db || '').trim(),
+            family_db: String(expression.family_db || expression.db || '').trim(),
+            family_artifact_key: childFamilyId,
+            family_segment_id: String(childSegment.segment_id || '').trim(),
+            family_manifest_segments: childSegments,
+            aliases: expressionAliases(childSegment, segment.work_id, expression.lang),
+            expression_group: sourceExpressionGroup(parent),
+            picker_visible: false,
+            picker_id: selectorId,
+          };
+          if (!childEntry.db) {
+            throw manifestDiagnostic(
+              'family_graph_manifest_expression_artifact_missing',
+              entryId, segment.work_id, expression.lang,
+            );
+          }
+          entries.push(childEntry);
+          continue;
+        }
+        entries.push(standaloneExpressionEntry(
+          parent,
+          expression,
+          { pickerId: selectorId, groupId: sourceExpressionGroup(parent) },
+        ));
+      }
     }
   }
 
@@ -2403,6 +2521,13 @@ function manifestEntryForId(statuteId) {
 function canonicalManifestStatuteId(statuteId) {
   const entry = manifestEntryForId(statuteId);
   return entry ? entry.statute_id : null;
+}
+
+function pickerStatuteId(statuteIdOrEntry) {
+  const entry = typeof statuteIdOrEntry === 'string'
+    ? manifestEntryForId(statuteIdOrEntry)
+    : statuteIdOrEntry;
+  return entry && entry.picker_id ? entry.picker_id : (entry && entry.statute_id) || '';
 }
 
 async function resolveFamilyDescriptors(entries) {
@@ -3364,7 +3489,11 @@ async function hydrateLoadedStatute(entry, permalink, generation) {
   indexEvidenceEvents();
 
   metaInfo = {
-    title: metaValue('title') || entry.title || '',
+    // A grouped manifest may carry the localized Finlex heading for an
+    // expression even when an older DB's meta.title was copied from the
+    // default-language artifact.  The manifest value is presentation
+    // metadata; replay identity and verification remain DB-owned.
+    title: entry.title || metaValue('title') || '',
     lang: metaValue('lang') || entry.lang || 'en',
     jurisdiction: metaValue('jurisdiction') || entry.jurisdiction || 'generic',
     certGranularity: metaValue('certification_granularity') || metaValue('granularity') || 'chapter',
@@ -3404,7 +3533,7 @@ async function loadStatute(statuteId, permalink) {
   if (!entry) { app.innerHTML = `<p class="error-box">${escHtml(tr('notInManifest'))}</p>`; return; }
   const canonicalId = entry.statute_id;
   currentStatuteId = canonicalId;
-  statuteSel.value = canonicalId;
+  statuteSel.value = pickerStatuteId(entry);
   updateSourceExpressionToggle();
   currentFamily = familyForStatute(canonicalId);
   dataOriginInfo = entry.api_base ? {
@@ -3495,7 +3624,7 @@ async function loadStatute(statuteId, permalink) {
         if (!targetEntry) throw manifestDiagnostic('family_graph_point_manifest_segment_missing', desired.point_id);
         hydrateEntry = targetEntry;
         currentStatuteId = targetEntry.statute_id;
-        statuteSel.value = currentStatuteId;
+        statuteSel.value = pickerStatuteId(targetEntry);
         activeFamilySegmentId = desired.segment_id;
         hydratePermalink = {
           statute: currentStatuteId, mode: 'law', familyPoint: desired.point_id,
@@ -3925,7 +4054,7 @@ async function activateFamilyGraphPoint(point, options) {
     src: null, hashPrefix: null, d1: null, d2: null,
   };
   if (targetId !== currentStatuteId) {
-    statuteSel.value = targetId;
+    statuteSel.value = pickerStatuteId(targetId);
     await loadStatute(targetId, permalink);
     return;
   }
@@ -3982,7 +4111,7 @@ function wireFamilyRail() {
       if (!statuteId) return;
       const canonicalId = canonicalManifestStatuteId(statuteId) || statuteId;
       if (canonicalId !== currentStatuteId) {
-        statuteSel.value = canonicalId;
+        statuteSel.value = pickerStatuteId(canonicalId);
         await loadStatute(canonicalId);
       }
       const pointId = btn.dataset.familyPoint;
@@ -7291,7 +7420,7 @@ function wireFamilyComparisonLinks(root) {
       if (!statuteId || !addr) return;
       const canonicalId = canonicalManifestStatuteId(statuteId) || statuteId;
       if (canonicalId !== currentStatuteId) {
-        statuteSel.value = canonicalId;
+        statuteSel.value = pickerStatuteId(canonicalId);
         await loadStatute(canonicalId);
       }
       setMode('law');
@@ -7707,7 +7836,7 @@ window.addEventListener('hashchange', () => {
   if (!canonicalId) { loadStatute(pl.statute, pl); return; }
   const canonicalPermalink = { ...pl, statute: canonicalId };
   if (canonicalId !== currentStatuteId) {
-    statuteSel.value = canonicalId;
+    statuteSel.value = pickerStatuteId(canonicalId);
     loadStatute(canonicalId, canonicalPermalink);
     return;
   }

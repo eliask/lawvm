@@ -8,7 +8,10 @@ from typing import Any, Iterator
 
 from lawvm.tools.transition_graph_interlinks import LawvmInterlinkExportProvider
 from lawvm.tools.transition_graph_overlays import LawvmSurfaceOverlayExportProvider
-from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
+from lawvm.tools.transition_graph_profile import (
+    TitleMetadataResolver,
+    TransitionGraphExportProfile,
+)
 
 TransitionGraphReplayRunner = Callable[..., Any]
 TransitionGraphTreeMaterializer = Callable[[Any, str], Any]
@@ -22,6 +25,11 @@ class TransitionGraphJurisdictionAdapter:
     tree_materializer: TransitionGraphTreeMaterializer
     interlink_provider: LawvmInterlinkExportProvider | None = None
     overlay_provider: LawvmSurfaceOverlayExportProvider | None = None
+    # Optional language-specific source-heading projection.  The generic
+    # exporter keeps replay titles when an adapter has no source resolver;
+    # callers can still inspect the explicit title-source status in the
+    # manifest rather than mistaking a fallback for localized source data.
+    title_resolver: TitleMetadataResolver | None = None
     # Resource teardown is deliberately part of the adapter boundary.  A
     # replay runner may own jurisdiction-local caches (including caches keyed
     # by parsed XML roots) that cannot be discovered or safely cleared by the
@@ -66,6 +74,7 @@ def transition_graph_adapter_for_jurisdiction(
             materialize_fi_transition_graph_tree,
             run_fi_transition_graph_replay,
         )
+        from lawvm.finland.title_metadata import finlex_title_metadata
 
         return TransitionGraphJurisdictionAdapter(
             profile=finland_transition_graph_export_profile(),
@@ -73,6 +82,7 @@ def transition_graph_adapter_for_jurisdiction(
             tree_materializer=materialize_fi_transition_graph_tree,
             interlink_provider=fi_transition_graph_interlink_provider(),
             overlay_provider=fi_transition_graph_overlay_provider(),
+            title_resolver=finlex_title_metadata,
             task_cleanup=clear_fi_transition_graph_task_caches,
         )
     if code == "uk":

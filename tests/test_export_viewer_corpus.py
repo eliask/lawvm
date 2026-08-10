@@ -13,6 +13,7 @@ import pytest
 from lawvm.tools import export_viewer_corpus as exporter
 from lawvm.tools.export_transition_graph import ExportStats
 from lawvm.tools.transition_graph_jurisdictions import transition_graph_task_scope
+from lawvm.finland import title_metadata
 from tests.api_support import make_synthetic_family_db
 
 
@@ -72,6 +73,32 @@ def test_finnish_work_ids_accept_both_publisher_and_engine_orderings() -> None:
     assert exporter._canonical_fi_work_id("2023/9") == "9/2023"
 
 
+def test_finlex_title_metadata_reads_only_requested_expression(monkeypatch) -> None:
+    class FakeCorpus:
+        def read_source_expression(self, ref):
+            assert ref.language.value == "sv"
+            return b"<act><preface><docTitle> Samisk <i>spraklag</i> </docTitle></preface></act>"
+
+    monkeypatch.setattr(title_metadata, "get_corpus", lambda: FakeCorpus())
+    result = title_metadata.finlex_title_metadata("1086/2003", "sv")
+    assert result.title == "Samisk spraklag"
+    assert result.source == "finlex_source_expression"
+    assert result.status == "available"
+    assert result.locator == "finlex://sd/2003/1086/swe/main.xml"
+
+
+def test_finlex_title_metadata_keeps_source_absence_explicit(monkeypatch) -> None:
+    class FakeCorpus:
+        def read_source_expression(self, _ref):
+            return None
+
+    monkeypatch.setattr(title_metadata, "get_corpus", lambda: FakeCorpus())
+    result = title_metadata.finlex_title_metadata("1086/2003", "sv")
+    assert result.title is None
+    assert result.source == "replay_bundle"
+    assert result.status == "finlex_source_expression_unavailable"
+
+
 def test_export_writes_manifest_and_accounts_failed_language_job(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(
         exporter,
@@ -111,6 +138,74 @@ def test_export_writes_manifest_and_accounts_failed_language_job(tmp_path: Path,
     assert payload["statutes"][0]["statute_id"] == "2000/1"
     assert payload["statutes"][0]["db"] == "db/fi-2000-1.db"
     assert payload["failures"][0]["language"] == "sv"
+
+
+def test_export_groups_language_artifacts_under_one_selector(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        exporter,
+        "_work_ids_by_language",
+        lambda **_: {"fi": ("2000/1",), "sv": ("2000/1",)},
+    )
+    adapter = dataclasses.replace(
+        exporter._adapter_for("fi"),
+        title_resolver=lambda _work_id, language: exporter.ExportTitleMetadata(
+            title=f"Source title {language}",
+            source="test_source_expression",
+            status="available",
+        ),
+    )
+    monkeypatch.setattr(
+        exporter,
+        "_profile_for_jurisdiction",
+        lambda *_args: (adapter, object()),
+    )
+    monkeypatch.setattr(exporter, "_runner_for_jurisdiction", lambda *_args: object())
+
+    def fake_export(_work_id, out_path, **_kwargs):
+        return _stats(Path(out_path), "2000/1")
+
+    monkeypatch.setattr(exporter, "export_transition_graph", fake_export)
+    manifest = tmp_path / "manifest.json"
+    result = exporter.export_viewer_corpus(
+        out_dir=tmp_path / "db",
+        manifest_path=manifest,
+        languages=("fi", "sv"),
+        workers=1,
+    )
+
+    assert result.exported_count == 2
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    assert payload["manifest_entry_count"] == 1
+    assert [row["statute_id"] for row in payload["statutes"]] == ["2000/1"]
+    expressions = payload["statutes"][0]["expressions"]
+    assert [row["statute_id"] for row in expressions] == ["2000/1~sv"]
+    assert expressions[0]["lang"] == "sv"
+    assert expressions[0]["title"] == "Source title sv"
+    assert expressions[0]["title_source"] == "test_source_expression"
+
+
+def test_language_only_group_still_uses_canonical_picker_id(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        exporter,
+        "_work_ids_by_language",
+        lambda **_: {"sv": ("2000/1",)},
+    )
+    adapter = dataclasses.replace(
+        exporter._adapter_for("fi"),
+        title_resolver=lambda _work_id, language: exporter.ExportTitleMetadata(
+            title=f"Source title {language}", source="test", status="available",
+        ),
+    )
+    monkeypatch.setattr(exporter, "_profile_for_jurisdiction", lambda *_args: (adapter, object()))
+    monkeypatch.setattr(exporter, "_runner_for_jurisdiction", lambda *_args: object())
+    monkeypatch.setattr(exporter, "export_transition_graph", lambda _id, path, **_: _stats(Path(path), "2000/1"))
+    manifest = tmp_path / "manifest.json"
+    exporter.export_viewer_corpus(
+        out_dir=tmp_path / "db", manifest_path=manifest, languages=("sv",), workers=1,
+    )
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    assert [row["statute_id"] for row in payload["statutes"]] == ["2000/1"]
+    assert payload["statutes"][0]["lang"] == "sv"
 
 
 def test_dry_run_is_non_mutating_and_reports_job_count(tmp_path: Path, monkeypatch) -> None:

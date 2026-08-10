@@ -174,10 +174,17 @@ with sync_playwright() as p:
           source_toggle.is_visible()
           and page.locator("#expression-toggle button").count() >= 2
           and page.locator("#lang-toggle button").count() == 3)
+    picker_values = page.locator("#statute-select option").evaluate_all(
+        "options => options.map(option => option.value)"
+    )
+    check("language variants are grouped in the statute picker",
+          all(not str(value).endswith("~sv") for value in picker_values),
+          str(picker_values))
     page.click("#expression-toggle button[data-lang='sv']")
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
     check("source-expression switch loads the Swedish artifact",
-          page.locator("#statute-select").input_value().endswith("~sv"))
+          page.locator("#statute-select").input_value() == "1086/2003"
+          and page.locator("#expression-toggle button.active").get_attribute("data-lang") == "sv")
     page.click("#expression-toggle button[data-lang='fi']")
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
     expression_mode = page.locator(".mode-btn[data-mode='expression-compare']")

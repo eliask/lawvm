@@ -327,11 +327,29 @@ Legacy JSON sidecars and separate per-act databases remain supported.
 ### Export a viewer corpus
 
 The reproducible corpus command exports one certified SQLite graph per work and
-expression and writes a complete searchable manifest. Finnish (`fi`) entries
-use the raw work id; Swedish-expression (`sv`) entries use a language-qualified
-selector such as `2018/859~sv`, with `2018/859@sv` and `2018/859:sv` aliases.
-Successful exports carry their byte size and SHA-256; failed jobs remain in
-`failures[]` instead of being silently omitted.
+expression and writes a complete searchable manifest. The manifest exposes one
+canonical selector row per work (the registered default language); other
+expressions are nested under that row's `expressions` array. Their internal
+language-qualified ids (for example `2018/859~sv`, with
+`2018/859@sv`/`2018/859:sv` aliases) remain addressable for source-expression
+switching, but do not create duplicate `~sv` rows in the picker. Successful
+exports carry their byte size and SHA-256; failed jobs remain in `failures[]`
+instead of being silently omitted.
+
+Each row's `title` is a display heading, not a guessed short-name alias. When
+the jurisdiction adapter exposes structured source metadata, the exporter
+reads the requested expression's own title (Finlex AKN `docTitle` for FI/SV)
+and records `title_source: "finlex_source_expression"` plus its source locator.
+If that exact expression is absent, the manifest keeps the replay-bundle title
+and records an explicit `title_status` such as
+`finlex_source_expression_unavailable`; it never borrows the other language's
+heading. Other jurisdictions can provide the same typed title resolver or
+leave the status as `source_resolver_not_registered`.
+
+Finlex also maintains a separate bilingual common-name registry (the names
+used in everyday language). Those names are not the legal expression's AKN
+`docTitle`, so a corpus export must carry them as separately sourced aliases
+with their own provenance rather than silently replacing the localized title.
 
 ```sh
 # All FI source works + the witnessed FI→SV parallel universe where available.

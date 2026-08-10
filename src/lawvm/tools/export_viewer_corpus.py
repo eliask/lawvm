@@ -28,7 +28,7 @@ import os
 import re
 import sqlite3
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, Future, wait
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -39,6 +39,7 @@ from lawvm.tools.export_transition_graph import (
     export_transition_graph,
 )
 from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
+from lawvm.tools.transition_graph_profile import ExportTitleMetadata
 from lawvm.tools.transition_graph_jurisdictions import (
     TransitionGraphJurisdictionAdapter,
     transition_graph_adapter_for_jurisdiction,
@@ -337,17 +338,25 @@ def _entry_from_stats(
     manifest_path: Path,
     jurisdiction: str = "fi",
     default_language: str = "fi",
+    title_metadata: ExportTitleMetadata | None = None,
 ) -> dict[str, object]:
     # A language-qualified id is required for a non-default expression so the
     # viewer's identity index cannot silently let one expression overwrite the
     # other.  This applies equally to FI, UK, and future adapter languages.
     selector_id = work_id if language == default_language else f"{work_id}~{language}"
     aliases = [f"{work_id}@{language}", f"{work_id}:{language}"]
-    return {
+    metadata = title_metadata or ExportTitleMetadata(
+        title=None,
+        source="replay_bundle",
+        status="source_resolver_not_registered",
+    )
+    entry: dict[str, object] = {
         "statute_id": selector_id,
         "work_id": work_id,
         "expression_group": f"{jurisdiction}:work:{work_id}",
-        "title": stats.title or work_id,
+        "title": metadata.title or stats.title or work_id,
+        "title_source": metadata.source,
+        "title_status": metadata.status,
         "db": Path(os.path.relpath(db_path, start=manifest_path.parent)).as_posix(),
         "change_count": stats.n_change_dates,
         "lang": language,
@@ -357,6 +366,9 @@ def _entry_from_stats(
         "artifact_sha256": _sha256(db_path),
         "export_id": f"{jurisdiction}-transition-graph:{language}:{work_id}",
     }
+    if metadata.locator:
+        entry["title_source_locator"] = metadata.locator
+    return entry
 
 
 def _entry_from_existing_db(
@@ -367,6 +379,7 @@ def _entry_from_existing_db(
     manifest_path: Path,
     jurisdiction: str = "fi",
     default_language: str = "fi",
+    title_metadata: ExportTitleMetadata | None = None,
 ) -> dict[str, object]:
     """Read and validate one reusable transition artifact.
 
@@ -409,11 +422,18 @@ def _entry_from_existing_db(
     if not isinstance(change_dates, list) or not all(isinstance(item, str) for item in change_dates):
         raise ValueError(f"{db_path} meta.change_dates must be a JSON date array")
     selector_id = work_id if language == default_language else f"{work_id}~{language}"
-    return {
+    metadata = title_metadata or ExportTitleMetadata(
+        title=None,
+        source="replay_bundle",
+        status="source_resolver_not_registered",
+    )
+    entry: dict[str, object] = {
         "statute_id": selector_id,
         "work_id": work_id,
         "expression_group": f"{jurisdiction}:work:{work_id}",
-        "title": title,
+        "title": metadata.title or title,
+        "title_source": metadata.source,
+        "title_status": metadata.status,
         "db": Path(os.path.relpath(db_path, start=manifest_path.parent)).as_posix(),
         "change_count": len(change_dates),
         "lang": language,
@@ -423,9 +443,17 @@ def _entry_from_existing_db(
         "artifact_sha256": _sha256(db_path),
         "export_id": f"{jurisdiction}-transition-graph:{language}:{work_id}",
     }
+    if metadata.locator:
+        entry["title_source_locator"] = metadata.locator
+    return entry
 
 
-def _entry_from_family_db(db_path: Path, *, manifest_path: Path) -> dict[str, object]:
+def _entry_from_family_db(
+    db_path: Path,
+    *,
+    manifest_path: Path,
+    title_resolver: Callable[[str, str], ExportTitleMetadata] | None = None,
+) -> dict[str, object]:
     """Build a manifest entry for one validated namespaced family artifact.
 
     Family DBs are projection containers: their segment rows remain separate
@@ -506,10 +534,21 @@ def _entry_from_family_db(db_path: Path, *, manifest_path: Path) -> dict[str, ob
             raise ValueError(f"{db_path} change_dates is not valid JSON") from exc
         if not isinstance(dates, list) or not all(isinstance(date, str) for date in dates):
             raise ValueError(f"{db_path} segment {segment_id} change_dates is invalid")
-        segment_entries.append({
+        title_metadata = (
+            title_resolver(work_id, str(language))
+            if title_resolver is not None
+            else ExportTitleMetadata(
+                title=None,
+                source="family_db_meta",
+                status="source_resolver_not_registered",
+            )
+        )
+        segment_entry: dict[str, object] = {
             "segment_id": segment_id,
             "work_id": work_id,
-            "title": str(segment_title or work_id),
+            "title": title_metadata.title or str(segment_title or work_id),
+            "title_source": title_metadata.source,
+            "title_status": title_metadata.status,
             # Keep the reciprocal year/number spelling as an explicit
             # selector alias.  The family DB's work_id remains authoritative;
             # this only preserves the two established Finlex/engine display
@@ -518,7 +557,10 @@ def _entry_from_family_db(db_path: Path, *, manifest_path: Path) -> dict[str, ob
                 f"{work_id.split('/', 1)[1]}/{work_id.split('/', 1)[0]}"
             ] if work_id.count('/') == 1 else [],
             "change_count": len(dates),
-        })
+        }
+        if title_metadata.locator:
+            segment_entry["title_source_locator"] = title_metadata.locator
+        segment_entries.append(segment_entry)
     segment_ids = {str(item["segment_id"]) for item in segment_entries}
     effects_by_boundary: dict[str, list[str]] = {}
     for boundary_id, effect, witness_id, witness_text, rule_id in effect_rows:
@@ -632,6 +674,11 @@ def _export_job_worker(job: ViewerExportJob) -> ViewerExportOutcome:
                 replay_runner=runner,
                 tree_materializer=adapter.tree_materializer,
             )
+            title_metadata = (
+                adapter.title_resolver(job.work_id, job.language)
+                if adapter.title_resolver is not None
+                else None
+            )
             return ViewerExportOutcome(
                 job=job,
                 entry=_entry_from_stats(
@@ -642,6 +689,7 @@ def _export_job_worker(job: ViewerExportJob) -> ViewerExportOutcome:
                     manifest_path=job.manifest_path,
                     jurisdiction=job.jurisdiction,
                     default_language=adapter.profile.lang,
+                    title_metadata=title_metadata,
                 ),
             )
     except Exception as exc:  # noqa: BLE001 - every job receives a ledger row
@@ -788,6 +836,165 @@ def _parallel_export_outcomes(
     return tuple(outcomes)
 
 
+def _append_manifest_expression(parent: dict[str, object], variant: dict[str, object]) -> None:
+    """Attach one independently exported expression to its canonical row.
+
+    The nested row retains the complete artifact descriptor, including its
+    language-qualified selector id.  Grouping is a manifest projection only:
+    no database bytes or legal identity are merged.
+    """
+
+    variant_id = str(variant.get("statute_id") or "").strip()
+    if not variant_id:
+        raise ValueError("manifest expression is missing statute_id")
+    raw = parent.get("expressions")
+    if raw is None:
+        expressions: list[dict[str, object]] = []
+    elif isinstance(raw, list) and all(isinstance(item, dict) for item in raw):
+        expressions = cast(list[dict[str, object]], raw)
+    else:
+        raise ValueError(f"manifest row {parent.get('statute_id')!r} has invalid expressions")
+    for previous in expressions:
+        if str(previous.get("statute_id") or "").strip() == variant_id:
+            raise ValueError(f"manifest expression id collision: {variant_id!r}")
+    expressions.append(dict(variant))
+    expressions.sort(key=lambda item: (str(item.get("lang") or ""), str(item.get("statute_id") or "")))
+    parent["expressions"] = expressions
+
+
+def _family_segment_for_work(entry: dict[str, object], work_id: str) -> dict[str, object] | None:
+    segments = entry.get("segments")
+    if not isinstance(segments, list):
+        return None
+    for raw_segment in cast(list[object], segments):
+        if not isinstance(raw_segment, dict):
+            continue
+        segment = cast(dict[str, object], raw_segment)
+        if str(segment.get("work_id") or segment.get("statute_id") or "").strip() == work_id:
+            return segment
+    return None
+
+
+def _compose_grouped_manifest(
+    entries: Sequence[dict[str, object]],
+    family_entries: Sequence[dict[str, object]],
+    *,
+    default_language: str,
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """Group language variants under one canonical selector row.
+
+    Physical artifacts remain separate.  The only mutation is to the JSON
+    projection: a default-language row owns an ``expressions`` list containing
+    the other language descriptors.  Family containers use the same shape on
+    each segment so a standalone counterpart can still be opened without a
+    second top-level selector.
+    """
+
+    remaining = list(entries)
+    grouped_families: list[dict[str, object]] = []
+    consumed_entry_ids: set[int] = set()
+
+    # First pair family containers.  This is keyed by the explicit expression
+    # group emitted by the exporter; family IDs themselves are language-scoped
+    # projection identifiers and must not be used as identity crosswalks.
+    family_groups: dict[tuple[str, str], list[dict[str, object]]] = {}
+    for family in family_entries:
+        key = (str(family.get("jurisdiction") or ""), str(family.get("expression_group") or ""))
+        family_groups.setdefault(key, []).append(family)
+    for members in family_groups.values():
+        members.sort(key=lambda item: (
+            0 if str(item.get("lang") or "") == default_language else 1,
+            str(item.get("lang") or ""),
+            str(item.get("statute_id") or ""),
+        ))
+        parent = dict(members[0])
+        parent_segments = [dict(segment) for segment in cast(list[dict[str, object]], parent.get("segments", []))]
+        parent["segments"] = parent_segments
+        parent_lang = str(parent.get("lang") or "")
+        if parent_lang != default_language:
+            # A language-only corpus still gets one canonical work selector;
+            # the language remains in ``lang``/aliases, not in a duplicate
+            # top-level ``~sv`` id.  This also keeps family segment virtual
+            # selectors canonical when no default-language container exists.
+            parent["statute_id"] = str(parent.get("work_id") or parent.get("statute_id") or "")
+            parent["segment_selector_suffix"] = ""
+        parent_work_ids = {
+            str(segment.get("work_id") or segment.get("statute_id") or "").strip()
+            for segment in parent_segments
+        }
+        for child in members[1:]:
+            child_lang = str(child.get("lang") or "")
+            if child_lang == parent_lang:
+                raise ValueError(
+                    f"manifest family expression language collision: {parent.get('statute_id')!r}/{child_lang}"
+                )
+            for segment in parent_segments:
+                work_id = str(segment.get("work_id") or segment.get("statute_id") or "").strip()
+                child_segment = _family_segment_for_work(child, work_id)
+                if child_segment is None:
+                    raise ValueError(
+                        f"manifest family expression missing segment {work_id!r} for {child_lang!r}"
+                    )
+                variant = dict(child)
+                variant["statute_id"] = str(
+                    child_segment.get("statute_id")
+                    or f"{work_id}~{child_lang}"
+                )
+                variant["work_id"] = work_id
+                variant["segment_id"] = child_segment.get("segment_id")
+                variant["segment"] = dict(child_segment)
+                _append_manifest_expression(segment, variant)
+
+        # A counterpart may be a standalone DB rather than a family DB. Attach
+        # it at the matching segment and remove it from the top-level list.
+        for candidate in remaining:
+            if id(candidate) in consumed_entry_ids:
+                continue
+            if str(candidate.get("jurisdiction") or "") != str(parent.get("jurisdiction") or ""):
+                continue
+            work_id = str(candidate.get("work_id") or "").strip()
+            language = str(candidate.get("lang") or "")
+            if work_id not in parent_work_ids or language == parent_lang:
+                continue
+            segment = _family_segment_for_work(parent, work_id)
+            if segment is None:
+                continue
+            _append_manifest_expression(segment, candidate)
+            consumed_entry_ids.add(id(candidate))
+        grouped_families.append(parent)
+
+    # Ordinary transition-graph entries are grouped by their explicit work
+    # expression group.  Select the default language when present; otherwise
+    # use a deterministic lexical fallback and preserve the absence of the
+    # default expression in the nested list.
+    ordinary: dict[tuple[str, str], list[dict[str, object]]] = {}
+    for entry in remaining:
+        if id(entry) in consumed_entry_ids:
+            continue
+        key = (
+            str(entry.get("jurisdiction") or ""),
+            str(entry.get("work_id") or entry.get("statute_id") or "").strip(),
+        )
+        ordinary.setdefault(key, []).append(entry)
+    grouped_entries: list[dict[str, object]] = []
+    for members in ordinary.values():
+        members.sort(key=lambda item: (
+            0 if str(item.get("lang") or "") == default_language else 1,
+            str(item.get("lang") or ""),
+            str(item.get("statute_id") or ""),
+        ))
+        parent = dict(members[0])
+        if str(parent.get("lang") or "") != default_language:
+            parent["statute_id"] = str(parent.get("work_id") or parent.get("statute_id") or "")
+        for child in members[1:]:
+            _append_manifest_expression(parent, child)
+        grouped_entries.append(parent)
+
+    grouped_entries.sort(key=lambda item: str(item.get("statute_id") or ""))
+    grouped_families.sort(key=lambda item: str(item.get("statute_id") or ""))
+    return grouped_entries, grouped_families
+
+
 def export_viewer_corpus(
     *,
     out_dir: str | Path,
@@ -859,7 +1066,11 @@ def export_viewer_corpus(
     family_work_keys: set[tuple[str, str]] = set()
     for family_path in family_paths:
         try:
-            family_entry = _entry_from_family_db(family_path, manifest_path=manifest_file)
+            family_entry = _entry_from_family_db(
+                family_path,
+                manifest_path=manifest_file,
+                title_resolver=adapter.title_resolver,
+            )
             if family_entry["jurisdiction"] != jurisdiction:
                 raise ValueError(
                     f"{family_path} jurisdiction {family_entry['jurisdiction']!r} does not match "
@@ -935,6 +1146,11 @@ def export_viewer_corpus(
                         manifest_path=manifest_file,
                         jurisdiction=jurisdiction,
                         default_language=default_language,
+                        title_metadata=(
+                            adapter.title_resolver(work_id, language)
+                            if adapter.title_resolver is not None
+                            else None
+                        ),
                     )
                 )
                 reused_count += 1
@@ -984,6 +1200,11 @@ def export_viewer_corpus(
     entries.sort(key=lambda entry: (str(entry["statute_id"]), str(entry["lang"])))
     family_entries.sort(key=lambda entry: str(entry["statute_id"]))
     failures.sort(key=lambda row: (row.work_id, row.language))
+    manifest_entries, manifest_family_entries = _compose_grouped_manifest(
+        entries,
+        family_entries,
+        default_language=default_language,
+    )
     payload: dict[str, object] = {
         "schema": _MANIFEST_SCHEMA,
         "generated_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
@@ -993,11 +1214,11 @@ def export_viewer_corpus(
         "requested_count": len(jobs),
         "exported_count": len(entries) - reused_count,
         "newly_exported_count": len(entries) - reused_count,
-        "manifest_entry_count": len(entries) + len(family_entries),
+        "manifest_entry_count": len(manifest_entries) + len(manifest_family_entries),
         "skipped_count": reused_count,
         "reused_count": reused_count,
         "failure_count": len(failures),
-        "statutes": [*entries, *family_entries],
+        "statutes": [*manifest_entries, *manifest_family_entries],
         "families": [],
         "family_db_artifacts": [
             {
