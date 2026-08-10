@@ -49,7 +49,7 @@ import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from lawvm.core.evidence_support import (
     best_section_similarity_cleaned,
@@ -979,6 +979,12 @@ class _EvolvingTree:
         }
 
     def _rebuild(self, nodes: list[NZSourceNode]) -> None:
+        self._publish_nodes(nodes)
+        self._rebuild_indexes()
+
+    def _publish_nodes(self, nodes: list[NZSourceNode]) -> None:
+        """Publish a carried node sequence without changing its index snapshot."""
+
         self.document = NZSourceDocument(
             xml_locator=self.document.xml_locator,
             version_id=self.document.version_id,
@@ -986,7 +992,45 @@ class _EvolvingTree:
             nodes=tuple(nodes),
             document_history=self.document.document_history,
         )
-        self._rebuild_indexes()
+
+    def _patch_unique_insert_indexes(
+        self,
+        inserted_nodes: Sequence[NZSourceNode],
+    ) -> bool:
+        """Add a collision-free inserted subtree to the warm lookup indexes.
+
+        An insert changes document membership but leaves every pre-existing node
+        and path in place.  When all inserted exact paths and leading-part suffixes
+        are absent from the current indexes (and unique within the payload), the
+        first-wins/duplicate buckets have no ordering decision to make: adding
+        each new node directly is byte-identical to a full rebuild.  Any collision
+        is deliberately rejected from this fast path, because a collision would
+        need to preserve document-order promotion inside a duplicate bucket; the
+        caller then uses the canonical full rebuild.  This is an index-maintenance
+        optimization only — the legal node sequence has already been published.
+        """
+
+        new_paths: set[tuple[str, ...]] = set()
+        new_leading_suffixes: set[tuple[str, ...]] = set()
+        for node in inserted_nodes:
+            path = node.path
+            if path in self._node_index_cache or path in new_paths:
+                return False
+            new_paths.add(path)
+            if path and _cached_is_leading_part_segment(path[0]):
+                suffix = path[1:]
+                if (
+                    suffix in self._leading_part_nodes_by_suffix
+                    or suffix in new_leading_suffixes
+                ):
+                    return False
+                new_leading_suffixes.add(suffix)
+
+        for node in inserted_nodes:
+            self._node_index_cache[node.path] = node
+            if node.path and _cached_is_leading_part_segment(node.path[0]):
+                self._leading_part_nodes_by_suffix[node.path[1:]] = node
+        return True
 
     def _rebuild_with_path_replacements(
         self,
@@ -1186,7 +1230,11 @@ class _EvolvingTree:
                 continue
             new_nodes.append(node)
             i += 1
-        self._rebuild(new_nodes)
+        self._publish_nodes(new_nodes)
+        if not self._patch_unique_insert_indexes(rebased_subtree):
+            # A path collision needs the canonical document-order duplicate
+            # promotion logic; never approximate it in the fast path.
+            self._rebuild_indexes()
 
 
 @dataclass

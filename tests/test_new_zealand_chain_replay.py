@@ -271,6 +271,57 @@ def test_evolving_tree_indexes_conserve_every_emitted_node_after_mutations() -> 
     assert_indexes_match_document(tree)
 
 
+def test_unique_insert_patches_indexes_and_collisions_rebuild(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production insert seam skips O(N) rebuilds only for proven-new paths."""
+
+    rebuild_calls = 0
+    original_rebuild_indexes = chain_replay_module._EvolvingTree._rebuild_indexes
+
+    def counted_rebuild(current: _EvolvingTree) -> None:
+        nonlocal rebuild_calls
+        rebuild_calls += 1
+        original_rebuild_indexes(current)
+
+    monkeypatch.setattr(
+        chain_replay_module._EvolvingTree,
+        "_rebuild_indexes",
+        counted_rebuild,
+    )
+    tree = _EvolvingTree(
+        _doc((_node(("prov:1",), text="one"), _node(("prov:2",), text="two")))
+    )
+    assert rebuild_calls == 1
+
+    tree.insert_node(
+        ("prov:2",),
+        "before",
+        ("prov:1A",),
+        _node(("amend",), text="new"),
+        (),
+    )
+    # The exact path and every leading-part suffix are new, so the warm index is
+    # extended directly and no full document scan occurs.
+    assert rebuild_calls == 1
+    assert tree.node_index()[("prov:1A",)].text == "new"
+
+    tree.insert_node(
+        ("prov:2",),
+        "before",
+        ("prov:1",),
+        _node(("amend",), text="duplicate"),
+        (),
+    )
+    # A duplicate path would require document-order first-wins promotion; the
+    # conservative fast path rejects it and the canonical rebuild remains live.
+    assert rebuild_calls == 2
+    assert [node.text for node in tree.target_nodes(("prov:1",))] == [
+        "one",
+        "duplicate",
+    ]
+
+
 def test_apply_transition_emits_write_receipt_for_landed_repeal() -> None:
     tree = _EvolvingTree(
         _doc((_node(("prov:1",), text="alpha"), _node(("prov:2",), text="beta")))
