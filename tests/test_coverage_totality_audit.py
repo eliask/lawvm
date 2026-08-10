@@ -25,12 +25,16 @@ anti-drift checks in ``tests/test_finding_registry.py`` cover the wire binding).
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional, cast
+
+import pytest
 
 from lawvm.core.coverage import (
     CoverageClaim,
     CoverageDisposition,
+    CoverageGap,
     CoverageRejectedClaim,
+    CoverageReport,
     CoverageUnit,
 )
 from lawvm.core.coverage_totality import (
@@ -77,6 +81,136 @@ def _op(op_id: str = "o1") -> LegalOperation:
 def _reject_none(_unit: CoverageUnit) -> Optional[CoverageDisposition]:
     """A strict classifier that refuses to place any unit (always unclassified)."""
     return None
+
+
+def test_coverage_unit_rejects_untyped_identity_labels_and_tags() -> None:
+    with pytest.raises(TypeError, match="unit_id"):
+        CoverageUnit(
+            unit_id=cast(Any, 42),
+            kind="section",
+            observed_label="1",
+            parent_label=None,
+            payload_ref=None,
+        )
+    with pytest.raises(TypeError, match="observed_label"):
+        CoverageUnit(
+            unit_id="section_1",
+            kind="section",
+            observed_label=cast(Any, 1),
+            parent_label=None,
+            payload_ref=None,
+        )
+    with pytest.raises(TypeError, match="tags"):
+        CoverageUnit(
+            unit_id="section_1",
+            kind="section",
+            observed_label="1",
+            parent_label=None,
+            payload_ref=None,
+            tags=cast(Any, "nonoperative"),
+        )
+    with pytest.raises(ValueError, match="kind"):
+        CoverageUnit(
+            unit_id="section_1",
+            kind=" ",
+            observed_label="1",
+            parent_label=None,
+            payload_ref=None,
+        )
+
+
+def test_coverage_claim_rejects_string_as_id_or_evidence_sequence() -> None:
+    """A scalar string must not be reinterpreted as character-level evidence."""
+    with pytest.raises(TypeError, match="covered_unit_ids.*not a string"):
+        CoverageClaim(
+            claim_kind="explicit",
+            target=_ADDR,
+            covered_unit_ids=cast(Any, "section_1"),
+        )
+
+    with pytest.raises(TypeError, match="CoverageClaim.evidence.*not a string"):
+        CoverageClaim(
+            claim_kind="explicit",
+            target=_ADDR,
+            covered_unit_ids=frozenset({"section_1"}),
+            evidence=cast(Any, "manual"),
+        )
+
+
+def test_coverage_gap_and_rejected_claim_reject_string_evidence() -> None:
+    """All coverage evidence carriers share the same sequence contract."""
+    unit = _unit("section_1")
+    with pytest.raises(TypeError, match="CoverageGap.evidence.*not a string"):
+        CoverageGap(
+            unit=unit,
+            disposition="ambiguous_uncovered",
+            suggested_target=None,
+            evidence=cast(Any, "manual"),
+        )
+
+    with pytest.raises(TypeError, match="CoverageRejectedClaim.evidence.*not a string"):
+        CoverageRejectedClaim(
+            reason="unsupported",
+            target=_ADDR,
+            evidence=cast(Any, "manual"),
+        )
+
+
+def test_coverage_report_rejects_dangling_or_mismatched_gap_units() -> None:
+    observed = _unit("section_1", label="1")
+    dangling = _unit("section_2", label="2")
+    with pytest.raises(ValueError, match="present in report.units"):
+        CoverageReport(
+            units=(observed,),
+            claims=(),
+            gaps=(
+                CoverageGap(
+                    unit=dangling,
+                    disposition="ambiguous_uncovered",
+                    suggested_target=None,
+                ),
+            ),
+        )
+
+    mismatched = _unit("section_1", label="different")
+    with pytest.raises(ValueError, match="match the observed unit record"):
+        CoverageReport(
+            units=(observed,),
+            claims=(),
+            gaps=(
+                CoverageGap(
+                    unit=mismatched,
+                    disposition="ambiguous_uncovered",
+                    suggested_target=None,
+                ),
+            ),
+        )
+
+
+def test_coverage_report_rejects_duplicate_unit_ids() -> None:
+    """Duplicate source identities must not be collapsed by the gap index."""
+    first = _unit("section_1", label="1")
+    duplicate = _unit("section_1", label="different")
+
+    with pytest.raises(ValueError, match="unique unit_id values"):
+        CoverageReport(
+            units=(first, duplicate),
+            claims=(),
+            gaps=(),
+        )
+
+
+def test_coverage_report_rejects_identical_duplicate_gap_rows() -> None:
+    """One residual row must not be emitted twice verbatim."""
+    unit = _unit("section_1")
+    gap = CoverageGap(
+        unit=unit,
+        disposition="ambiguous_uncovered",
+        suggested_target=None,
+    )
+
+    with pytest.raises(ValueError, match="identical duplicate rows"):
+        CoverageReport(units=(unit,), claims=(), gaps=(gap, gap))
 
 
 # --- covered -----------------------------------------------------------------

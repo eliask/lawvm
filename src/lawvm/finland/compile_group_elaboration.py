@@ -427,10 +427,20 @@ def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGro
     observation_source_statute = group_surface.source_statute
     muutos_ir = group_surface.body_ir
     raw_muutos_ir = muutos_ir
+    expression_row_aliases = request.source_model.lookup_expression_row_anchor_aliases(
+        target_unit_kind,
+        target_norm,
+        target_chapter,
+        target_part,
+    )
     payload_ctx = build_payload_elaboration_context(
         target_ctx,
         lookups,
         row_anchor_normalizer=_norm_row_anchor_text,
+        row_anchor_aliases={
+            alias.operation_anchor: alias.payload_anchor
+            for alias in expression_row_aliases
+        },
     )
     muutos_ir, pre_prepare_pruned_sparse_tail_claims = prune_sparse_tail_claims_from_carrier(
         muutos_ir,
@@ -440,6 +450,23 @@ def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGro
         target_part=target_part,
     )
     pre_prepare_observations: list[dict[str, object]] = []
+    if expression_row_aliases:
+        pre_prepare_observations.append(
+            _internal_elaboration_observation_row(
+                kind="ELAB.NAMED_ROW_EXPRESSION_PAIR_BRIDGE",
+                stage="group_payload_normalization",
+                detail={
+                    "rule_id": "fi.named_table_row_expression_pair_bridge.v1",
+                    "source_shape": "paired_expression_structural_row_alias",
+                    "aliases": [alias.as_detail() for alias in expression_row_aliases],
+                    "strict_disposition": "block_if_not_unique",
+                },
+                source_statute=observation_source_statute,
+                target_unit_kind=target_unit_kind,
+                target_norm=target_norm,
+                target_chapter=target_chapter,
+            )
+        )
     if pre_prepare_pruned_sparse_tail_claims:
         pre_prepare_observations.append(
             _internal_elaboration_observation_row(

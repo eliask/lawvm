@@ -19,8 +19,10 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Literal, Mapping
+from typing import Literal, Mapping, cast
 
+from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_string_key_mapping
 from lawvm.core.tree_ops import TreePath
 
 ResolverBindingStatus = Literal[
@@ -61,6 +63,23 @@ WIDENING_RUNG_IDS = frozenset(
         RUNG_MIGRATION_LEDGER_FOLLOW,
     }
 )
+
+RESOLVER_BINDING_DETAIL_RULE_ID = "resolver_binding.detail_mapping"
+
+
+def _binding_detail(value: object) -> Mapping[str, str]:
+    detail = require_string_key_mapping(
+        value,
+        owner="ResolverBinding",
+        field_name="detail",
+        rule_id=RESOLVER_BINDING_DETAIL_RULE_ID,
+    )
+    if any(not isinstance(item, str) for item in detail.values()):
+        raise TypeError(
+            "ResolverBinding.detail values must be strings; "
+            f"rule_id={RESOLVER_BINDING_DETAIL_RULE_ID}"
+        )
+    return cast(Mapping[str, str], detail)
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +127,7 @@ class ResolverBinding:
                 )
         if self.fallback_used and not self.fallback_rule_id:
             raise ValueError("fallback_used requires a named fallback_rule_id")
+        object.__setattr__(self, "detail", freeze_mapping(_binding_detail(self.detail)))
 
 
 def binding_id_for(

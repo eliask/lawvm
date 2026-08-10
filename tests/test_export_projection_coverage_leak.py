@@ -1,6 +1,6 @@
 """Rank-21 projection-plane leak gates (untyped_boundary + silent_drop).
 
-Three coupled fixes, one per leak the ledger named:
+Four coupled fixes, one per projection-plane leak the ledger named or exposed:
 
   (a) ``export_fi_refs._try_write_parquet`` pins the EXPLICIT 20+1-field schema on
       the POPULATED write path, so a column rename/add/drop in the projected rows
@@ -9,6 +9,10 @@ Three coupled fixes, one per leak the ledger named:
   (b) ``export_parquet`` attaches a per-table ``projection_coverage`` leaf at
       write (parquet metadata + sidecar), so a partial emission cannot read as an
       all-provision-clean artifact.
+
+  (c) ``export_parquet`` retains a failed statute row and emits a typed finding
+      at both the worker and future boundaries, so a parallel failure cannot
+      silently shrink the corpus denominator.
 
 These exercise the writers directly on synthetic rows — no corpus.
 """
@@ -210,6 +214,100 @@ def test_projection_coverage_leaf_attached_to_parquet_metadata(tmp_path: Path) -
     assert recovered["corpus_size"] == 3
     assert recovered["row_count"] == 1
     assert recovered["omitted_row_count"] == 2
+
+
+def test_projection_worker_failure_is_conserved_as_typed_result(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """A failed worker owns its statute row and emits a diagnostic witness."""
+    from lawvm.tools import export_parquet
+
+    def _raise(_item):
+        raise RuntimeError("synthetic worker failure")
+
+    monkeypatch.setattr(
+        export_parquet, "_load_corpus", lambda _path: [(3, "2099/1")]
+    )
+    monkeypatch.setattr(export_parquet, "_project_worker", _raise)
+    result = export_parquet.export_projections(
+        corpus_path="synthetic",
+        data_dir=str(tmp_path),
+        workers=1,
+        use_parquet=False,
+    )
+
+    assert result["statutes"] == 1
+    assert result["findings"] == 1
+    rows = [
+        json.loads(line)
+        for line in (tmp_path / "statutes.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert rows[0]["run_status"] == "synthetic worker failure"
+    findings = [
+        json.loads(line)
+        for line in (tmp_path / "findings.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert findings[0]["rule_id"] == export_parquet.PROJECTION_WORKER_FAILED_RULE_ID
+    coverage = json.loads(
+        (tmp_path / "statutes.coverage.json").read_text(encoding="utf-8")
+    )
+    assert coverage["row_count"] == coverage["corpus_size"] == 1
+    assert coverage["omitted_row_count"] == 0
+
+
+def test_projection_worker_boundary_emits_failure_finding(monkeypatch) -> None:
+    """The worker's own exception boundary uses the same typed failure shape."""
+    from lawvm.tools import export_parquet
+
+    def _raise(*_args):
+        raise TypeError("synthetic projector type failure")
+
+    monkeypatch.setattr(export_parquet, "_project_one_statute", _raise)
+    statute_id, result, elapsed = export_parquet._project_worker((4, "2099/2", "x"))
+
+    assert statute_id == "2099/2"
+    assert elapsed >= 0
+    assert result["statute"][0]["amendment_count"] == 4
+    assert result["findings"][0]["rule_id"] == export_parquet.PROJECTION_WORKER_FAILED_RULE_ID
+    assert result["findings"][0]["error_type"] == "TypeError"
+
+
+def test_parallel_future_failure_is_conserved(monkeypatch, tmp_path: Path) -> None:
+    """The executor lane retains a statute when a future itself fails."""
+    from lawvm.tools import export_parquet
+    from lawvm.tools import _worker_pool
+
+    class _FailedFuture:
+        def result(self):
+            raise RuntimeError("synthetic future failure")
+
+    class _Pool:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def submit(self, _fn, _item):
+            return _FailedFuture()
+
+    monkeypatch.setattr(
+        export_parquet, "_load_corpus", lambda _path: [(5, "2099/3")]
+    )
+    monkeypatch.setattr(_worker_pool, "managed_executor", lambda _workers: _Pool())
+    monkeypatch.setattr(export_parquet, "as_completed", lambda futures: tuple(futures))
+    result = export_parquet.export_projections(
+        corpus_path="synthetic",
+        data_dir=str(tmp_path),
+        workers=2,
+        use_parquet=False,
+    )
+
+    assert result["statutes"] == 1
+    assert result["findings"] == 1
+    assert json.loads(
+        (tmp_path / "findings.jsonl").read_text(encoding="utf-8")
+    )["rule_id"] == export_parquet.PROJECTION_WORKER_FAILED_RULE_ID
 
 
 @pytest.mark.parametrize(

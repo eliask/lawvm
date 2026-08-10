@@ -88,6 +88,7 @@ from lawvm.finland.promotion_occupancy import (
     FiPromotionPreApplyOccupancyInput,
     FiResolverLegalPathEquivalenceWitness,
 )
+from lawvm.finland.pilot_validation_traversal import deduplicate_nested_validation
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.execution_subject_reconcile import (
     ActionReconciliationError,
@@ -787,6 +788,7 @@ def _shadow_candidate_reconciliation_failure(
     return None
 
 
+@deduplicate_nested_validation
 def validate_fi_promotion_shadow_candidate(
     result: FiPromotionShadowExecuted,
 ) -> FiPromotionShadowExecuted:

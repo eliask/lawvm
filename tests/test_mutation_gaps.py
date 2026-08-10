@@ -32,8 +32,8 @@ from lawvm.core.tree_ops import (
 )
 from lawvm.core.timeline import (
     _eligible,
-    _pick_latest,
     select_background_version,
+    select_active_version_ex,
     select_temporary_version,
 )
 
@@ -406,15 +406,11 @@ def test_eligible_expires_boundary():
 
 
 # ============================================================================
-# TIMELINE: _pick_latest repeal placeholder detection
-# Kills: x__pick_latest__mutmut_2 (content=version.content -> content=None)
-#        x__pick_latest__mutmut_4 (return False -> return True when content is None)
+# TIMELINE: same-moment operation sequence owns precedence
 # ============================================================================
 
 
-def test_pick_latest_prefers_substantive_over_repeal_placeholder():
-    """_pick_latest should prefer substantive content over repeal placeholders
-    when effective/enacted dates are equal."""
+def test_explicit_later_substantive_operation_supersedes_repeal_placeholder():
     repeal = ProvisionVersion(
         effective="2020-01-01",
         enacted="2020-01-01",
@@ -427,23 +423,30 @@ def test_pick_latest_prefers_substantive_over_repeal_placeholder():
             attrs={"lawvm_repeal_placeholder": "1"},
         ),
         source=OperationSource(statute_id="2020/100"),
+        operation_sequence=1,
     )
-    substantive = _make_version(
+    substantive = ProvisionVersion(
         effective="2020-01-01",
         enacted="2020-01-01",
-        text="Real substantive legal content here",
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="Real substantive legal content here",
+        ),
+        source=OperationSource(statute_id="2020/100"),
+        operation_sequence=2,
     )
-    # When repeal comes first in list, substantive should still win
-    result = _pick_latest([repeal, substantive])
-    assert result is not None
-    assert result.content is not None
-    assert result.content.attrs.get("lawvm_repeal_placeholder") != "1", (
-        "_pick_latest chose repeal placeholder over substantive content"
+    result = select_active_version_ex(
+        ProvisionTimeline(
+            address=LegalAddress(path=(("section", "1"),)),
+            versions=(substantive, repeal),
+        ),
+        "2021-01-01",
     )
+    assert result.version is substantive
 
 
-def test_pick_latest_repeal_placeholder_attr():
-    """_pick_latest detects repeal placeholder via attrs."""
+def test_explicit_later_repeal_operation_supersedes_substantive_content():
     repeal = ProvisionVersion(
         effective="2020-01-01",
         enacted="2020-01-01",
@@ -456,53 +459,26 @@ def test_pick_latest_repeal_placeholder_attr():
             attrs={"lawvm_repeal_placeholder": "1"},
         ),
         source=OperationSource(statute_id="2020/1"),
+        operation_sequence=2,
     )
-    substantive = _make_version(
+    substantive = ProvisionVersion(
         effective="2020-01-01",
         enacted="2020-01-01",
-        text="Real content",
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Real content"),
+        source=OperationSource(statute_id="2020/1"),
+        operation_sequence=1,
     )
-    result = _pick_latest([repeal, substantive])
-    assert result is not None
-    assert result.content is not None
-    assert result.content.attrs.get("lawvm_repeal_placeholder") != "1", (
-        "_pick_latest chose attr-flagged repeal placeholder"
-    )
-
-
-def test_pick_latest_prefers_same_source_same_date_repeal_placeholder():
-    """A repeal placeholder from the same amendment/date must beat carried substantive content."""
-    substantive = ProvisionVersion(
-        effective="2023-01-01",
-        enacted="2022-12-20",
-        expires="",
-        variant_kind="permanent",
-        content=IRNode(kind=IRNodeKind.SUBSECTION, label="4", text="old content"),
-        source=OperationSource(statute_id="2022/1149"),
-    )
-    repeal = ProvisionVersion(
-        effective="2023-01-01",
-        enacted="2022-12-20",
-        expires="",
-        variant_kind="permanent",
-        content=IRNode(
-            kind=IRNodeKind.SUBSECTION,
-            label="4",
-            attrs={"lawvm_repeal_placeholder": "1"},
+    result = select_active_version_ex(
+        ProvisionTimeline(
+            address=LegalAddress(path=(("section", "1"),)),
+            versions=(repeal, substantive),
         ),
-        source=OperationSource(statute_id="2022/1149"),
+        "2021-01-01",
     )
-    result = _pick_latest([substantive, repeal])
-    assert result is not None
-    assert result.content is not None
-    assert result.content.attrs.get("lawvm_repeal_placeholder") == "1", (
-        "_pick_latest failed to keep same-source repeal placeholder over carried substantive content"
-    )
+    assert result.version is repeal
 
 
-def test_pick_latest_none_content_not_repeal():
-    """A version with content=None should NOT be classified as a repeal placeholder.
-    Kills: mutmut_4 (return False -> return True)"""
+def test_explicit_later_substantive_operation_supersedes_none_content():
     tombstone = ProvisionVersion(
         effective="2020-01-01",
         enacted="2020-01-01",
@@ -510,19 +486,23 @@ def test_pick_latest_none_content_not_repeal():
         variant_kind="permanent",
         content=None,
         source=OperationSource(statute_id="2020/1"),
+        operation_sequence=1,
     )
-    substantive = _make_version(
+    substantive = ProvisionVersion(
         effective="2020-01-01",
         enacted="2020-01-01",
-        text="Real content",
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Real content"),
+        source=OperationSource(statute_id="2020/1"),
+        operation_sequence=2,
     )
-    result = _pick_latest([tombstone, substantive])
-    assert result is not None
-    # With the mutant (None content -> return True = is repeal), the tombstone
-    # would be deprioritized. But with a further mutation that inverts the bias,
-    # the behavior could change. The key test is that with 2 versions at same date,
-    # and one has content=None, the one with content wins.
-    assert result.content is not None, "_pick_latest should prefer version with content over None-content"
+    result = select_active_version_ex(
+        ProvisionTimeline(
+            address=LegalAddress(path=(("section", "1"),)),
+            versions=(substantive, tombstone),
+        ),
+        "2021-01-01",
+    )
+    assert result.version is substantive
 
 
 # ============================================================================

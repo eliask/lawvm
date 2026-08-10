@@ -279,12 +279,21 @@ class UKReplayStateMixin:
         self._invalidate_node_lookup_caches()
 
     def _node_eid_values(self, node: IRNode) -> tuple[str, ...]:
-        values: list[str] = []
-        for key in ("eId", "id"):
-            value = str(node.attrs.get(key) or "").strip()
-            if value and value not in values:
-                values.append(value)
-        return tuple(values)
+        # This helper is called for every node during warm-index builds and
+        # subtree re-keying.  The old two-key loop allocated a list and then
+        # performed a linear membership check on every visit, even though an
+        # IR node can contribute at most two values.  Keep the exact ordering
+        # and de-duplication semantics with direct branches instead.
+        attrs = node.attrs
+        if not attrs:
+            return ()
+        eid = str(attrs.get("eId") or "").strip()
+        legacy_id = str(attrs.get("id") or "").strip()
+        if not eid:
+            return (legacy_id,) if legacy_id else ()
+        if not legacy_id or legacy_id == eid:
+            return (eid,)
+        return (eid, legacy_id)
 
     def _eid_top_scope_key(self, eid: str) -> str:
         return _cached_eid_top_scope_key(str(eid or ""))
@@ -1006,6 +1015,19 @@ class UKReplayStateMixin:
         target_node: IRNode,
         path: tuple[int, ...] = (),
     ) -> Optional[tuple[int, ...]]:
+        # CoW fallback callers often need the physical integer path for a node
+        # whose eId is absent.  When the semantic path index is already warm,
+        # use its identity-checked path as a bounded guide instead of walking
+        # the entire tree for every fallback.  The semantic path is only a
+        # search guide: duplicate labels remain possible, so branch over all
+        # matching children and require the exact target identity at the leaf.
+        # If the index is cold/stale or a shape mismatch is observed, retain the
+        # original exhaustive DFS below; this optimization never broadens a
+        # target or changes the returned path.
+        if not path:
+            indexed = self._indexed_integer_path_for_node(root, target_node)
+            if indexed is not None:
+                return indexed
         if root is target_node:
             return path
         for i, child in enumerate(root.children):
@@ -1018,6 +1040,61 @@ class UKReplayStateMixin:
             if found is not None:
                 return found
         return None
+
+    def _indexed_integer_path_for_node(
+        self,
+        root: IRNode,
+        target_node: IRNode,
+    ) -> tuple[int, ...] | None:
+        """Resolve ``target_node`` through the warm semantic path index.
+
+        ``_node_tree_path_index`` stores stable kind/label paths rather than
+        positional identity.  Convert that path to integer child indexes only
+        after checking both indexed node identities and the requested root's
+        prefix.  Equal labels are handled by a small guided DFS and the exact
+        node identity is checked at the end, preserving duplicate-label
+        semantics and making the fast path observationally equivalent to
+        ``_find_path_to_node``.
+        """
+        if self._node_tree_path_index is None:
+            return None
+        root_entry = self._node_tree_path_index.get(id(root))
+        target_entry = self._node_tree_path_index.get(id(target_node))
+        if (
+            root_entry is None
+            or root_entry[0] is not root
+            or target_entry is None
+            or target_entry[0] is not target_node
+        ):
+            return None
+        root_path = root_entry[1]
+        target_path = target_entry[1]
+        if len(target_path) < len(root_path) or target_path[: len(root_path)] != root_path:
+            return None
+        suffix = target_path[len(root_path) :]
+        if not suffix:
+            return () if root is target_node else None
+
+        def _walk(
+            current: IRNode,
+            depth: int,
+            integer_path: tuple[int, ...],
+        ) -> tuple[int, ...] | None:
+            if depth == len(suffix):
+                return integer_path if current is target_node else None
+            wanted_kind, wanted_label = suffix[depth]
+            for index, child in enumerate(current.children):
+                if (
+                    _kind_str(child.kind) != wanted_kind
+                    or (child.label or "") != wanted_label
+                ):
+                    continue
+                found = _walk(child, depth + 1, integer_path + (index,))
+                if found is not None:
+                    return found
+            return None
+
+        return _walk(root, 0, ())
 
     def _replace_descendant_at_path(
         self,
@@ -1141,7 +1218,10 @@ class UKReplayStateMixin:
                 new_node,
             )
             self.statute = dc_replace(self.statute, body=new_body)
-            self._rekey_eid_index_after_cow_chain(chain)
+            self._rekey_eid_index_after_cow_chain(
+                chain,
+                preserve_existing_children=True,
+            )
             self._rekey_node_tree_path_index_after_cow_chain(chain)
             return True
         for s_idx, root in enumerate(self.statute.supplements):
@@ -1150,7 +1230,10 @@ class UKReplayStateMixin:
                 new_supplements[s_idx] = new_node
                 self.statute = dc_replace(self.statute, supplements=tuple(new_supplements))
                 chain = [(old_node, new_node)]
-                self._rekey_eid_index_after_cow_chain(chain)
+                self._rekey_eid_index_after_cow_chain(
+                    chain,
+                    preserve_existing_children=True,
+                )
                 self._rekey_node_tree_path_index_after_cow_chain(chain)
                 return True
             supp_path = self._find_path_to_node(root, old_node)
@@ -1163,7 +1246,10 @@ class UKReplayStateMixin:
                 new_supplements = list(self.statute.supplements)
                 new_supplements[s_idx] = new_supp_root
                 self.statute = dc_replace(self.statute, supplements=tuple(new_supplements))
-                self._rekey_eid_index_after_cow_chain(chain)
+                self._rekey_eid_index_after_cow_chain(
+                    chain,
+                    preserve_existing_children=True,
+                )
                 self._rekey_node_tree_path_index_after_cow_chain(chain)
                 return True
         return False
@@ -1757,6 +1843,8 @@ class UKReplayStateMixin:
     def _rekey_eid_index_after_cow_chain(
         self,
         chain: list[tuple[IRNode, IRNode]],
+        *,
+        preserve_existing_children: bool = False,
     ) -> None:
         """After a CoW ancestor rebuild, patch the warm EID index entries in
         place: only entries whose ``node`` or ``parent`` is one of the rebuilt
@@ -1766,15 +1854,25 @@ class UKReplayStateMixin:
         ``chain`` is leaf-first: ``[(old_node, new_node), (parent, new_parent),
         ..., (root, new_root)]`` inclusive of the rebuilt root.
 
-        Cost: O(W) iteration over the warm EID index (cheap dict walk) +
-        O(touched) ``NodeIndexEntry`` allocations, where ``touched`` is the
-        number of entries whose ``id(node)`` or ``id(parent)`` is in the
-        chain remap. For replaces deep in the tree (paragraph / subsection
-        leaves) the chain remap is short, so survivor subtrees outside the
-        rebuilt ancestor path keep their allocated entries — previously every
-        entry was re-allocated per CoW replace, which on W≈6000 / N≈400
-        statute = ~2.4M fresh ``NodeIndexEntry`` allocations that this patch
-        eliminates for survivor entries.
+        Cost: O(chain + touched) candidate lookups and
+        ``NodeIndexEntry`` allocations, where ``touched`` is the number of
+        entries whose ``id(node)`` or ``id(parent)`` is in the chain remap.
+        The candidate set is derived from each rebuilt node and its direct
+        children; no unrelated survivor entry can point at a rebuilt object.
+        Insert-style CoW callers set ``preserve_existing_children`` because
+        their rebuilt ancestors retain every existing child by identity and
+        add the new subtree only after this re-key step.  In that case the
+        candidate set is derived from the old owner only: the new owner would
+        otherwise scan the same survivor children a second time, while the
+        not-yet-indexed inserted subtree is handled by
+        ``_record_child_inserted``.  Replacement/removal callers keep the
+        conservative old-and-new scan because their child sets can differ.
+        For replaces deep in the tree (paragraph / subsection leaves) the
+        chain remap is short, so survivor subtrees outside the rebuilt ancestor
+        path keep their allocated entries — previously every entry was
+        re-allocated per CoW replace, which on W≈6000 / N≈400 statute meant
+        ~2.4M fresh ``NodeIndexEntry`` allocations that this patch eliminates
+        for survivor entries.
 
         Does NOT clear the warm EID index (preserving the contract pinned by
         ``test_executor_replace_*_warm_eid_index`` and
@@ -1783,16 +1881,46 @@ class UKReplayStateMixin:
         if not chain:
             return
         remap: dict[int, IRNode] = {id(old): new for old, new in chain}
+        # An exact-index entry can be affected only when its node is in the
+        # rebuilt chain or when its parent is in the chain.  The latter means
+        # the entry belongs to a direct child of that parent.  Derive those
+        # finite keys from the chain instead of scanning every EID in the
+        # statute on every CoW operation (the full scan was ~16s in the UK
+        # profile for one 2k-op replay).
+        candidate_exact_keys: set[str] = set()
         suffix_keys_to_rekey: set[tuple[str, str]] = set()
+        for old_node, new_node in chain:
+            owners = (
+                (old_node,)
+                if preserve_existing_children
+                else (old_node, new_node)
+            )
+            for owner in owners:
+                for node_eid in self._node_eid_values(owner):
+                    candidate_exact_keys.add(node_eid)
+                    lower_eid = node_eid.lower()
+                    if lower_eid != node_eid:
+                        candidate_exact_keys.add(lower_eid)
+                    suffix_keys_to_rekey.update(
+                        self._eid_suffix_alias_keys(node_eid)
+                    )
+                for child in owner.children:
+                    for node_eid in self._node_eid_values(child):
+                        candidate_exact_keys.add(node_eid)
+                        lower_eid = node_eid.lower()
+                        if lower_eid != node_eid:
+                            candidate_exact_keys.add(lower_eid)
+                        suffix_keys_to_rekey.update(
+                            self._eid_suffix_alias_keys(node_eid)
+                        )
         if self._eid_lookup_index is not None:
-            # Patch in place: iterate entries, but only allocate a fresh
-            # ``NodeIndexEntry`` when the entry's ``node`` or ``parent`` is
-            # in ``remap`` (i.e. touched by the rebuilt ancestor chain).
-            # Untouched entries keep their existing tuple.
-            # Replacing an existing value does not change dictionary size, so
-            # iterate the live view instead of allocating a full ``list`` of
-            # entries on every copy-on-write rebuild.
-            for eid, entry in self._eid_lookup_index.items():
+            # Patch in place: only candidate keys can refer to a rebuilt node
+            # or parent.  Untouched entries keep their existing tuple and are
+            # never visited.
+            for eid in candidate_exact_keys:
+                entry = self._eid_lookup_index.get(eid)
+                if entry is None:
+                    continue
                 new_node = remap.get(id(entry.node))
                 new_parent = (
                     remap.get(id(entry.parent))
@@ -1816,17 +1944,6 @@ class UKReplayStateMixin:
             # ambiguous) still re-keys its surviving suffix alias.  This turns
             # the suffix pass from a full dictionary walk into a bounded set of
             # candidate lookups while retaining the ambiguity semantics.
-            for old_node, new_node in chain:
-                for owner in (old_node, new_node):
-                    for child in owner.children:
-                        for node_eid in self._node_eid_values(child):
-                            suffix_keys_to_rekey.update(
-                                self._eid_suffix_alias_keys(node_eid)
-                            )
-                    for node_eid in self._node_eid_values(owner):
-                        suffix_keys_to_rekey.update(
-                            self._eid_suffix_alias_keys(node_eid)
-                        )
             for key in suffix_keys_to_rekey:
                 entry = self._eid_suffix_lookup_index.get(key)
                 if entry is None:

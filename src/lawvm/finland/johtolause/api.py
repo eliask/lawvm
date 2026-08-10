@@ -145,6 +145,17 @@ _TRANSPORT_ROMAN_ONE_MOMENTTI_RE = compile_classifier_regex(
     classifier_id="fi.johtolause.transport_roman_one_momentti_re",
     enable_prefilter=False,
 )
+_TRANSPORT_GLUED_VERB_LITERALS = (
+    "kumotaan",
+    "muutetaan",
+    "lisätään",
+    "siirretään",
+    "korvataan",
+)
+_TRANSPORT_DROPPED_PYKALA_VERB_LITERALS = (
+    *_TRANSPORT_GLUED_VERB_LITERALS,
+    "1isätään",
+)
 _HISTORICAL_PASSIVE_ANAPHORS = frozenset({"näistä", "niistä", "joista"})
 _PREVERBAL_REPLACE_ENUM_CATS = frozenset(
     {
@@ -167,36 +178,70 @@ def _normalize_transport_glued_verb_numeric_target(
     text: str,
 ) -> tuple[str, tuple[str, ...]]:
     rule_ids: list[str] = []
-    normalized = _TRANSPORT_GLUED_VERB_NUMERIC_TARGET_RE.sub(
-        r"\g<verb> \g<label>",
-        text,
-    )
+    normalized = text
+    # These are parser-owned transport repairs, not semantic classifiers.  A
+    # case-folded literal prefilter only decides whether a corresponding regex
+    # can possibly match; it never changes the accepted shape.  Keeping the
+    # prefilter conservative avoids five full substitutions on ordinary
+    # clauses while preserving re.I coverage (including mixed-case source).
+    folded = normalized.casefold()
+    if any(token in folded for token in _TRANSPORT_GLUED_VERB_LITERALS):
+        normalized = _TRANSPORT_GLUED_VERB_NUMERIC_TARGET_RE.sub(
+            r"\g<verb> \g<label>",
+            normalized,
+        )
     if normalized != text:
         rule_ids.append(_TRANSPORT_GLUED_VERB_NUMERIC_TARGET_SPACE_RULE_ID)
-    dropped_pykala_normalized = _TRANSPORT_DROPPED_PYKALA_BEFORE_BOUNDARY_RE.sub(
-        _restore_dropped_section_mark_before_boundary,
-        normalized,
-    )
+        folded = normalized.casefold()
+    if (
+        ")" in normalized
+        and (" sekä " in folded or " ja " in folded)
+        and any(token in folded for token in _TRANSPORT_DROPPED_PYKALA_VERB_LITERALS)
+    ):
+        dropped_pykala_normalized = _TRANSPORT_DROPPED_PYKALA_BEFORE_BOUNDARY_RE.sub(
+            _restore_dropped_section_mark_before_boundary,
+            normalized,
+        )
+    else:
+        dropped_pykala_normalized = normalized
     if dropped_pykala_normalized != normalized:
         rule_ids.append(_TRANSPORT_DROPPED_PYKALA_BEFORE_BOUNDARY_RULE_ID)
-    glued_lisataan_normalized = _TRANSPORT_OCR_GLUED_LISATAAN_RE.sub(
-        "lisätään",
-        dropped_pykala_normalized,
-    )
+        folded = dropped_pykala_normalized.casefold()
+    if "1isätään" in folded:
+        glued_lisataan_normalized = _TRANSPORT_OCR_GLUED_LISATAAN_RE.sub(
+            "lisätään",
+            dropped_pykala_normalized,
+        )
+    else:
+        glued_lisataan_normalized = dropped_pykala_normalized
     if glued_lisataan_normalized != dropped_pykala_normalized:
         rule_ids.append(_TRANSPORT_OCR_GLUED_LISATAAN_RULE_ID)
-    glued_structural_noun_normalized = (
-        _TRANSPORT_GLUED_STRUCTURAL_NOUN_NAIN_RE.sub(
-        r"\g<noun> \g<boundary>",
-        glued_lisataan_normalized,
-    )
-    )
+        folded = glued_lisataan_normalized.casefold()
+    if "näin" in folded and any(
+        token in folded for token in ("momentti", "kohta", "alakohta")
+    ):
+        glued_structural_noun_normalized = (
+            _TRANSPORT_GLUED_STRUCTURAL_NOUN_NAIN_RE.sub(
+                r"\g<noun> \g<boundary>",
+                glued_lisataan_normalized,
+            )
+        )
+    else:
+        glued_structural_noun_normalized = glued_lisataan_normalized
     if glued_structural_noun_normalized != glued_lisataan_normalized:
         rule_ids.append(_TRANSPORT_GLUED_STRUCTURAL_NOUN_NAIN_SPACE_RULE_ID)
-    roman_one_normalized = _TRANSPORT_ROMAN_ONE_MOMENTTI_RE.sub(
-        r"\g<prefix>1",
-        glued_structural_noun_normalized,
-    )
+        folded = glued_structural_noun_normalized.casefold()
+    if (
+        "§" in glued_structural_noun_normalized
+        and "momentti" in folded
+        and "i" in folded
+    ):
+        roman_one_normalized = _TRANSPORT_ROMAN_ONE_MOMENTTI_RE.sub(
+            r"\g<prefix>1",
+            glued_structural_noun_normalized,
+        )
+    else:
+        roman_one_normalized = glued_structural_noun_normalized
     if roman_one_normalized != glued_structural_noun_normalized:
         rule_ids.append(_TRANSPORT_ROMAN_ONE_MOMENTTI_RULE_ID)
     return roman_one_normalized, tuple(rule_ids)
@@ -345,13 +390,13 @@ def prepare_clause_parser_evidence(text: str) -> ClauseParserEvidenceTape:
     from lawvm.finland.johtolause.lexer import (
         normalize_tokenizer_text,
         repair_transport_glued_section_suffix_conjunction,
-        tokenize,
+        _tokenize_tuple,
     )
     from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
 
     transport_text, text_rule_ids = _normalize_transport_glued_verb_numeric_target(text)
     parser_text = normalize_tokenizer_text(transport_text)
-    raw_tokens = tokenize(parser_text)
+    raw_tokens = _tokenize_tuple(parser_text)
     repaired_tokens, repaired_section_suffix = (
         repair_transport_glued_section_suffix_conjunction(raw_tokens)
     )
@@ -677,7 +722,11 @@ def parse_clause(
     # OFF and sampled-out clauses do not invoke the expensive second parse. FULL
     # runs the exact historical predicate. Every selected production sample emits
     # a typed coverage row; any flagged drop/error also emits a typed residual row.
-    totality_evaluation = evaluate_parse_totality(text, totality_policy)
+    totality_evaluation = evaluate_parse_totality(
+        text,
+        totality_policy,
+        parsed_ops=ops,
+    )
     for totality_residual in totality_evaluation.residuals:
         if totality_residual.residual_kind is ParseTotalityResidualKind.SILENT_DROP:
             residuals.append(

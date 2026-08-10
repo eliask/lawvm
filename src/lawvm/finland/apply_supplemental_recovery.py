@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 from dataclasses import dataclass
-from typing import Dict, List, Literal, Optional, Set
+from typing import TYPE_CHECKING, Dict, List, Literal, Optional, Set
 
 from lawvm.core import tree_ops as _tops
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -73,9 +73,14 @@ from lawvm.finland.source_pathology import (
 )
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.scoped_section_resolver import find_unique_part_path
 from lawvm.finland.statute import ReplayState, StatuteContext
 
 logger = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+    from lawvm.core.stage_result import StageResult
+    from lawvm.finland.ops import ResolvedOp
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +122,9 @@ class ApplySupplementalRecoverySinks:
 
     compiled_ops_out: Optional[List[Dict[str, object]]] = None
     lo_ops_out: Optional[List[LegalOperation]] = None
+    canonical_op_stages_out: Optional[
+        List["StageResult[list[ResolvedOp]]"]
+    ] = None
     failed_ops_out: Optional[List[FailedOp]] = None
     source_pathologies_out: Optional[List[SourcePathology]] = None
     mutation_events_out: Optional[List[ApplyMutationEvent]] = None
@@ -181,7 +189,11 @@ def _emit_chapter_scaffold_ops(
         part_label = chapter_ref.part_label
         chapter_label = chapter_ref.chapter_label
         if part_label:
-            part_path = state.find("part", part_label)
+            part_path = find_unique_part_path(
+                state.ir,
+                part_label,
+                provision_index=state.provision_index,
+            )
             part_node = _tops.resolve(state.ir, part_path) if part_path is not None else None
             local_ch_path = (
                 _tops.find(part_node, "chapter", chapter_label)
@@ -394,6 +406,17 @@ def run_apply_supplemental_recovery(
             ),
         )
         uncov_rops = list(uncov_recovery.recovered_ops)
+        if sinks.canonical_op_stages_out is not None and uncov_rops:
+            # Recovery is a typed lowering lane, not an anonymous apply-side
+            # mutation.  Publish its already-bound ResolvedOps into the same
+            # canonical-op StageResult inventory used by ordinary compilation.
+            # No findings are re-derived here: recovery observations/findings
+            # remain on their existing channels, while this stage owns only the
+            # emitted typed operation population.
+            from lawvm.finland.compile_amendment import build_canonical_op_stage
+
+            recovery_stage, _ = build_canonical_op_stage(uncov_rops, [])
+            sinks.canonical_op_stages_out.append(recovery_stage)
         if sinks.observations_out is not None:
             sinks.observations_out.extend(
                 audit.to_observation(source_statute=request.amendment_id)

@@ -4,7 +4,7 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.observed_write_audit import (
     ObservedWriteAudit,
     build_observed_write_audit,
@@ -69,6 +69,74 @@ def test_observed_write_audit_clean_when_observed_and_receipt_paths_match() -> N
     assert audit.undeclared_paths == ()
     assert audit.unobserved_declared_paths == ()
     assert audit.matched_rule_ids == ()
+
+
+def test_observed_write_audit_uses_collision_free_ir_statute_compartment_paths() -> None:
+    before = IRStatute(
+        statute_id="base",
+        title="Base",
+        body=_body(_section("1", "body old")),
+        supplements=(_section("1", "supplement old"),),
+    )
+    after = IRStatute(
+        statute_id="base",
+        title="Base",
+        body=before.body,
+        supplements=(_section("1", "supplement new"),),
+    )
+    path = (
+        ("lawvm_root", "supplements"),
+        ("section", "1"),
+    )
+    receipt = WriteReceipt(
+        op_id="supplement_replace",
+        helper="test",
+        action="replace",
+        bound_target_path=path,
+        landed_primary_path=path,
+        replaced_paths=(path,),
+    )
+
+    audit = build_observed_write_audit(before, after, receipt)
+
+    assert audit.audit_status == "clean"
+    assert audit.observed_changed_paths == (path,)
+    assert audit.receipt_declared_paths == (path,)
+
+
+def test_observed_write_audit_does_not_flatten_equal_body_and_supplement_labels() -> None:
+    before = IRStatute(
+        statute_id="base",
+        title="Base",
+        body=_body(_section("1", "body old")),
+        supplements=(_section("1", "supplement old"),),
+    )
+    after = IRStatute(
+        statute_id="base",
+        title="Base",
+        body=_body(_section("1", "body new")),
+        supplements=before.supplements,
+    )
+    supplement_path = (
+        ("lawvm_root", "supplements"),
+        ("section", "1"),
+    )
+    receipt = WriteReceipt(
+        op_id="wrong_compartment",
+        helper="test",
+        action="replace",
+        bound_target_path=supplement_path,
+        landed_primary_path=supplement_path,
+        replaced_paths=(supplement_path,),
+    )
+
+    audit = build_observed_write_audit(before, after, receipt)
+
+    assert audit.audit_status == "violation"
+    assert audit.undeclared_paths == (
+        (("lawvm_root", "body"), ("section", "1")),
+    )
+    assert audit.unobserved_declared_paths == (supplement_path,)
 
 
 def test_observed_write_audit_qualified_for_named_relabel_parent_child_granularity() -> None:
@@ -368,4 +436,38 @@ def test_observed_write_audit_validates_qualified_rule_ids() -> None:
             undeclared_paths=(),
             unobserved_declared_paths=(),
             audit_status="qualified",
+        )
+
+
+def test_observed_write_audit_rejects_contradictory_status_rows() -> None:
+    path = (("section", "1"),)
+    with pytest.raises(ValueError, match="clean requires observed and declared"):
+        ObservedWriteAudit(
+            op_id="forged-clean",
+            observed_changed_paths=(path,),
+            receipt_declared_paths=((("section", "2"),),),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="clean",
+        )
+
+    with pytest.raises(ValueError, match="qualified cannot carry undeclared"):
+        ObservedWriteAudit(
+            op_id="forged-qualified",
+            observed_changed_paths=(path,),
+            receipt_declared_paths=(path,),
+            undeclared_paths=(path,),
+            unobserved_declared_paths=(),
+            audit_status="qualified",
+            matched_rule_ids=("named_rule",),
+        )
+
+    with pytest.raises(ValueError, match="violation requires a path divergence"):
+        ObservedWriteAudit(
+            op_id="forged-violation",
+            observed_changed_paths=(path,),
+            receipt_declared_paths=(path,),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="violation",
         )

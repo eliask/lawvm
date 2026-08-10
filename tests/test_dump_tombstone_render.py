@@ -255,3 +255,39 @@ def test_tombstone_record_rejects_empty_address_path() -> None:
             label="34",
             source_statute=_TOMB_SOURCE_STATUTE,
         )
+
+
+def test_tombstone_record_rejects_untyped_and_blank_metadata() -> None:
+    import pytest
+
+    valid_addr = LegalAddress(path=(('chapter', '5'), ('section', '34')))
+    with pytest.raises(TypeError, match="TombstoneRecord.address.*LegalAddress"):
+        TombstoneRecord(
+            address=cast(Any, "chapter:5/section:34"),
+            kind="section",
+            label="34",
+            source_statute=_TOMB_SOURCE_STATUTE,
+        )
+    with pytest.raises(TypeError, match="TombstoneRecord.kind.*string"):
+        TombstoneRecord(
+            address=valid_addr,
+            kind=cast(Any, 1),
+            label="34",
+            source_statute=_TOMB_SOURCE_STATUTE,
+        )
+    with pytest.raises(ValueError, match="TombstoneRecord.effective.*empty or non-blank"):
+        TombstoneRecord(
+            address=valid_addr,
+            kind="section",
+            label="34",
+            source_statute=_TOMB_SOURCE_STATUTE,
+            effective=" ",
+        )
+    with pytest.raises(TypeError, match="TombstoneRecord.variant_kind.*string"):
+        TombstoneRecord(
+            address=valid_addr,
+            kind="section",
+            label="34",
+            source_statute=_TOMB_SOURCE_STATUTE,
+            variant_kind=cast(Any, False),
+        )

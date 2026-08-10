@@ -179,6 +179,14 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "recovery", "warn", "frontend_compile",
                 "source expression language selected exactly one fully accounted cited-version candidate for an exact whole-section replacement",
                 ("parse_witness", "strictness"), role="observation"),
+    FindingSpec("ELAB.TARGET_VERSION_SELECTOR_DESCENDANT_PROVENANCE_ONLY", "frontend_compile",
+                "recovery", "warn", "frontend_compile",
+                "mixed-language cited-version evidence retained as provenance for an exact source-owned descendant without authorizing a target-version dependency",
+                ("parse_witness", "preservation", "strictness"), role="observation"),
+    FindingSpec("ELAB.TARGET_VERSION_SELECTOR_HEADING_PROVENANCE_ONLY", "frontend_compile",
+                "recovery", "warn", "frontend_compile",
+                "mixed-language cited-version evidence retained as provenance for an exact source-owned heading without authorizing a target-version dependency",
+                ("parse_witness", "preservation", "strictness"), role="observation"),
     FindingSpec("ELAB.MISSING_PAYLOAD_SURFACE", "_build_group_surface",
                 "recovery", "warn", "grafter",
                 "section_ir absent despite non-trivial ops; no payload surface to elaborate",
@@ -387,6 +395,14 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "recovery", "warn", "payload_normalize",
                 "partial province-table payload merged into live table using named_row_targets",
                 ("preservation", "ambiguity_resolution"), role="observation"),
+    FindingSpec("ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE", "group_payload_normalization",
+                "recovery", "strict_fail", "payload_normalize",
+                "paired-expression compound payload row supplied a uniquely witnessed live tail for a named sibling repeal",
+                ("parse_witness", "provenance", "preservation", "strictness"), role="observation"),
+    FindingSpec("ELAB.NAMED_ROW_EXPRESSION_PAIR_BRIDGE", "group_payload_normalization",
+                "recovery", "strict_fail", "compile_group_elaboration",
+                "paired-expression structural row evidence supplied a unique payload-language alias for a named row target",
+                ("parse_witness", "provenance", "preservation", "strictness"), role="observation"),
     FindingSpec("ELAB.NUMBERED_TABLE_TARGET_MERGE", "group_payload_normalization",
                 "recovery", "strict_fail", "payload_normalize",
                 "explicit numbered-table target merged into live section without authorizing a whole-section replacement",
@@ -444,6 +460,38 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "abridged base omits a whole chapter span no amendment body restates; "
                 "its delta-touched provisions diverge from the oracle by construction, not by replay fault",
                 ("negative", "comparative"), role="observation"),
+    FindingSpec("SOURCE.EXPRESSION_PAIR_BOUND", "process_acquisition",
+                "audit", "info", "expression_lane",
+                "operation and payload expressions were joined at the typed source-model payload seam",
+                ("provenance", "preservation"), role="observation"),
+    FindingSpec("SOURCE.EXPRESSION_PAYLOAD_BINDING", "process_acquisition",
+                "audit", "info", "expression_lane",
+                "an expression-local payload realization was validated at a typed source seam",
+                ("provenance", "preservation", "comparative"), role="observation"),
+    FindingSpec("SOURCE.EXPRESSION_PAIR_CITATION_CORRECTION", "process_acquisition",
+                "source_pathology", "info", "expression_lane",
+                "a single Finnish operation citation disagreed with the exact paired payload citation and was admitted only after exact-parent proof",
+                ("provenance", "preservation", "strictness"), role="observation"),
+    FindingSpec("SOURCE.EXPRESSION_PAIR_CONTRADICTION", "process_acquisition",
+                "source_pathology", "strict_fail", "expression_lane",
+                "paired source expressions disagree on typed section coverage; the payload realization is not proved",
+                ("provenance", "strictness", "preservation"), role="obligation"),
+    FindingSpec("SOURCE.EXPRESSION_BASE_PAIR_BOUND", "execute_replay_plan",
+                "audit", "info", "expression_lane",
+                "operation and payload expressions were joined at the replay-plan base-source seam",
+                ("provenance", "preservation"), role="observation"),
+    FindingSpec("SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION", "execute_replay_plan",
+                "source_pathology", "strict_fail", "expression_lane",
+                "paired base expressions disagree on typed section coverage; the payload realization is not proved",
+                ("provenance", "strictness", "preservation"), role="obligation"),
+    FindingSpec("SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE", "process_acquisition",
+                "source_pathology", "warn", "expression_lane",
+                "paired source expressions have matching section coverage but divergent typed direct-unit structure",
+                ("provenance", "comparative", "preservation"), role="observation"),
+    FindingSpec("SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE", "execute_replay_plan",
+                "source_pathology", "warn", "expression_lane",
+                "paired base expressions have matching section coverage but divergent typed direct-unit structure",
+                ("provenance", "comparative", "preservation"), role="observation"),
     FindingSpec("FI.PREAMBLE_BODY_PRE_ROUTING_FALLBACK", "process_muutoslaki",
                 "recovery", "strict_fail", "grafter",
                 "section 1 body text replaced the parsed preamble (fi: johtolause) before routing",
@@ -532,10 +580,6 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "audit", "warn", "grafter",
                 "restructure-plan op was explicitly deferred to the ordinary leaf/subtree replay path",
                 ("preservation", "strictness"), role="observation"),
-    FindingSpec("APPLY.GLOBAL_LABEL_DEDUP_APPLIED", "grafter",
-                "recovery", "warn", "grafter",
-                "global same-kind+label dedup backstop modified the replay tree",
-                ("safety_invariant", "preservation"), role="observation"),
     FindingSpec("APPLY.RECEIPT_BOUND_PREFIX_OF_LANDED", "apply_replay_authorization",
                 "audit", "warn", "grafter",
                 "receipt bound_target_path is a strict prefix of landed_primary_path "
@@ -805,16 +849,17 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
     # SCOPE-01/02 scope-lattice totality (read-only sweep over the FINAL
     # timelines). The full disjointness lattice is PART (missing carrier: no
     # populated structured scope predicate on FI selection rows); the CHECKABLE
-    # part is the precedence-rail residual — two co-effective distinct-content
-    # rows that share the precedence rank key (lex posterior does NOT separate
-    # them) and carry no disjoint scope predicate, so the winner depends on list
+    # part is the precedence-boundary residual — co-effective distinct-content
+    # frontier rows not separated by source-local operation sequence and carrying
+    # no disjoint scope predicate, so the winner would depend on list
     # order. Non-blocking (a real co-effective tie is a source fact to surface,
     # not a crash); the apply/selection engine's own ambiguous_missing_scope arm
-    # is the complementary live-query lane. Over the FI corpus it stands at 0.
+    # is the complementary live-query lane.
     FindingSpec("SCOPE.OVERLAP_WITHOUT_DISJOINT_SCOPE", "scope_lattice_totality",
                 "source_pathology", "warn", "fi_scope_lattice_totality",
-                "two co-effective versions at one address share the precedence-rail "
-                "rank key (effective/enacted/source) with distinct content and NO "
+                "two co-effective versions at one address remain on the same "
+                "selection frontier after source-local sequence precedence, with "
+                "distinct content and NO "
                 "disjoint scope predicate admits the overlap: the selection winner "
                 "would depend on list order, not a proved legal precedence or a "
                 "scope distinction, surfaced not silently order-resolved",
@@ -1213,6 +1258,10 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "recovery", "warn", "timeline",
                 "an exact incoming renumber snapshot was selected over the outgoing tombstone that closes the transit address's pre-wave occupant",
                 ("temporal_selection", "migration", "ambiguity_resolution"), role="observation"),
+    FindingSpec("TIME.SAME_WAVE_RENUMBER_VACATED_DESTINATION_SELECTED", "timeline",
+                "recovery", "warn", "timeline",
+                "an exact incoming renumber snapshot was selected over the same-operation vacancy tombstone at its destination",
+                ("temporal_selection", "migration", "ambiguity_resolution"), role="observation"),
     FindingSpec("TIME.RENUMBER_DESTINATION_PAYLOAD_ROOT_MISMATCH", "timeline",
                 "violation", "hard_fail", "timeline",
                 "a typed renumber destination payload does not match its exact destination root",
@@ -1388,9 +1437,9 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 ("safety_invariant", "provenance"), role="observation"),
     # receipt-totality (strict-blocking): the landed-writes <-> receipts bijection
     # broken (a landed write with no receipt, or a receipt with no landed write).
-    # The strict twin of APPLY.RECEIPT_TOTALITY_OBSERVED below; registered so the
-    # per-profile block-promotion path has a destination, but NO profile routes to
-    # it yet (observe-first; design §5).
+    # The strict twin of APPLY.RECEIPT_TOTALITY_OBSERVED below. Receipt-emitting
+    # universal apply profiles default to this enforcing lane: the provisional
+    # write is rolled back before it can leave the seam.
     FindingSpec("APPLY.RECEIPT_TOTALITY_REQUIRED", "apply",
                 "violation", "hard_fail", "apply_resolved_op",
                 "strict receipt-totality contract: the landed-writes <-> receipts "
@@ -1406,11 +1455,9 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
     # non-blocking observation (one per broken arm) to the separate
     # ``AppliedOp.observations`` lane, never to ``AppliedOp.findings``. The
     # receipt-emitting tree profiles synthesize exactly one receipt per landed
-    # write (the same ``landed`` seam branch), and the non-emitting profiles set
-    # ``receipts_expected=False``, so all 6 production profiles are 0-delta by
-    # construction. Observe-first per design §5; the staged promotion to
-    # ``...RECEIPT_TOTALITY_REQUIRED`` block is per-profile work once a frontend's
-    # apply run is MEASURED receipt-total (see ``notes/B_ENFORCEMENT_STATUS.md``).
+    # write (the same provisional-write seam branch), and the non-emitting
+    # profiles set ``receipts_expected=False``. Explicit observe mode remains for
+    # migration audits; it never authorizes a write.
     FindingSpec("APPLY.RECEIPT_TOTALITY_OBSERVED", "apply",
                 "audit", "warn", "apply_seam",
                 "the landed-writes <-> receipts bijection is broken (a landed write "
@@ -1418,6 +1465,18 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "WriteReceipt with no landed write); surfaced as a non-blocking "
                 "observation in the universal apply-seam observe lane (the receipt-"
                 "totality witness), never promoted to authority",
+                ("safety_invariant", "provenance"), role="observation"),
+    FindingSpec("APPLY.PHASE_LOCAL_ADMISSION_REQUIRED", "apply",
+                "violation", "hard_fail", "apply_seam",
+                "a state-mutating op reached apply without a decision from the "
+                "profile's exact-subject, exact-state phase-local admission "
+                "validator; the candidate is rejected before return",
+                ("safety_invariant", "provenance"), role="violation"),
+    FindingSpec("APPLY.PHASE_LOCAL_ADMISSION_OBSERVED", "apply",
+                "audit", "warn", "apply_seam",
+                "a state-mutating op reached apply without an admitted exact-subject, "
+                "exact-state phase-local decision; surfaced as an explicit migration "
+                "residual and never treated as replay authority",
                 ("safety_invariant", "provenance"), role="observation"),
     # XP-06 cross-jurisdiction invariant-parity audit (registry's self-flagged
     # thinnest axis). The READ-MOSTLY analysis in
@@ -1567,6 +1626,14 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "recovery", "info", "statute",
                 "base statute source normalization pruned a later duplicate-labelled sibling from a numbered sequence",
                 ("comparative", "preservation"), role="observation"),
+    FindingSpec("BASE_DUPLICATE_NUM_CONTENT_RECOVERED", "source_normalize",
+                "recovery", "info", "statute",
+                "base statute source normalization recovered repeated numbered XML labels from agreeing content ordinals and para_N source ids",
+                ("comparative", "preservation"), role="observation"),
+    FindingSpec("BASE_DUPLICATE_SUBNUM_CONTENT_RECOVERED", "source_normalize",
+                "recovery", "info", "statute",
+                "base statute source normalization recovered repeated subparagraph XML labels from agreeing hierarchical content ordinals and subpara_N source order",
+                ("comparative", "preservation"), role="observation"),
     FindingSpec("BASE_DIGIT_RESET_SPLIT", "source_normalize",
                 "recovery", "info", "statute",
                 "base statute source normalization split a digit-reset subparagraph run into a new sibling paragraph",
@@ -1631,6 +1698,10 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "audit", "info", "apply_resolved_op",
                 "replay recorded whether a resolved operation applied, failed, or required no apply pass",
                 ("preservation", "parse_witness"), role="observation"),
+    FindingSpec("APPLY.SV_EFFECT_TERMINAL", "replay_apply",
+                "audit", "info", "fi_sv_effect_terminal",
+                "FI→SV replay accounted for the terminal disposition of every source-backed operation",
+                ("preservation", "provenance"), role="observation"),
     FindingSpec("APPLY.UNCOVERED_BODY_DUPLICATE_CANDIDATE", "grafter_uncovered",
                 "recovery", "warn", "grafter_uncovered",
                 "uncovered-body recovery skipped a duplicate recovered section candidate",

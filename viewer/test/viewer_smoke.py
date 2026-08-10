@@ -10,22 +10,121 @@ run it manually after any viewer change.
 
 from typing_extensions import override
 import glob
+import hashlib
 import importlib
+import json
 import os
 import sys
 import threading
+import urllib.parse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 sync_playwright = importlib.import_module("playwright.sync_api").sync_playwright
 
 VIEWER_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+API_DB_NAME = "301-2004.db"
+API_DB_PATH = os.path.join(VIEWER_DIR, "data", API_DB_NAME)
+API_DB_SIZE = os.path.getsize(API_DB_PATH)
+with open(API_DB_PATH, "rb") as api_db_file:
+    API_DB_SHA256 = hashlib.file_digest(api_db_file, "sha256").hexdigest()
+API_RELEASE = "viewer-smoke-release"
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
     @override
     def log_message(self, format: str, *args: object) -> None:
         pass
+
+    def do_GET(self) -> None:
+        path = urllib.parse.urlsplit(self.path).path
+        if path == "/family-smoke-manifest.json":
+            payload = {
+                "statutes": [
+                    {"statute_id": "301/2004", "title": "Ulkomaalaislaki",
+                     "db": "data/301-2004.db", "change_count": 94,
+                     "lang": "fi", "jurisdiction": "fi"},
+                    {"statute_id": "423/2003", "title": "Kielilaki",
+                     "db": "data/423-2003.db", "change_count": 13,
+                     "lang": "fi", "jurisdiction": "fi"},
+                ],
+                "families": ["family-smoke.json"],
+            }
+            body = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/family-smoke.json":
+            payload = {
+                "schema": "statute-family.v1",
+                "family_id": "smoke:viewer-family",
+                "segments": [
+                    {"work_id": "423/2003", "title": "Kielilaki",
+                     "change_dates": ["2004-01-01", "2024-01-01"]},
+                    {"work_id": "301/2004", "title": "Ulkomaalaislaki",
+                     "effective_from": "2004-05-01",
+                     "change_dates": ["2004-05-01", "2025-01-01"]},
+                ],
+                "boundaries": [{
+                    "predecessor_work_id": "423/2003",
+                    "successor_work_id": "301/2004",
+                    "effective_from": "2004-05-01",
+                    "major_version": True,
+                    "relation": "successor_of",
+                    "witness_id": "smoke:synthetic-only",
+                    "witness_text": "synthetic viewer fixture; not a legal claim",
+                    "rule_id": "test.viewer.synthetic_family",
+                    "comparison": {"rows": []},
+                }],
+            }
+            body = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/v1/exports":
+            payload = {
+                "schema": "lawvm.exports.v1",
+                "release": {"release_id": API_RELEASE},
+                "data": {"artifacts": [{
+                    "export_id": "tg-301-2004",
+                    "kind": "transition_graph",
+                    "work_id": "301/2004",
+                    "title": "Ulkomaalaislaki",
+                    "schema": "transition-graph.v1",
+                    "media_type": "application/x-sqlite3",
+                    "size_bytes": API_DB_SIZE,
+                    "sha256": API_DB_SHA256,
+                    "download_path": "/v1/exports/tg-301-2004/download",
+                }]},
+            }
+            body = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-LawVM-Release-Id", API_RELEASE)
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/v1/exports/tg-301-2004/download":
+            pinned = self.headers.get("X-LawVM-Release-Id")
+            if pinned != API_RELEASE:
+                self.send_error(410, "release pin missing or stale")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-sqlite3")
+            self.send_header("Content-Length", str(API_DB_SIZE))
+            self.end_headers()
+            with open(API_DB_PATH, "rb") as source:
+                while chunk := source.read(1024 * 1024):
+                    self.wfile.write(chunk)
+            return
+        super().do_GET()
 
 
 server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=VIEWER_DIR))
@@ -62,6 +161,223 @@ with sync_playwright() as p:
     page.goto(BASE)
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
     check("verify badge OK", True)
+
+    # The optional family lane is projection-only. Drive its production
+    # normalizer and renderers with a synthetic witnessed boundary: accepted
+    # edges draw the transition marker, while an unsupported unchanged claim is
+    # preserved but downgraded to a visible candidate.
+    family_probe = page.evaluate("""() => {
+      const savedFamily = currentFamily;
+      const savedStatute = currentStatuteId;
+      const successor = currentStatuteId;
+      const firstDate = changeDates[0];
+      const family = normalizeFamilyDescriptor({
+        schema: 'statute-family.v1',
+        family_id: 'smoke:explicit-family',
+        segments: [
+          {work_id: 'SMOKE/OLD', title: 'Old smoke act', change_dates: ['1999-01-01']},
+          {work_id: successor, title: 'Current smoke act', effective_from: firstDate,
+           change_dates: [firstDate, changeDates[changeDates.length - 1]]},
+        ],
+        boundaries: [{
+          predecessor_work_id: 'SMOKE/OLD', successor_work_id: successor,
+          effective_from: firstDate, major_version: true,
+          relation: 'successor_of', witness_id: 'smoke:witness',
+          witness_text: 'explicit synthetic successor witness', rule_id: 'smoke.successor',
+          comparison: {rows: [
+            {predecessor_address: 'section:1', successor_address: 'section:1',
+             status: 'unchanged', evidence: {rule_id: 'same.hash', identity_status: 'unmapped_across_works',
+             basis: 'canonical_content_hash_equal', predecessor_hash: 'abc', successor_hash: 'abc'}},
+            {predecessor_address: 'section:2', successor_address: 'section:9',
+             status: 'unchanged', evidence: {rule_id: 'bad.claim', identity_status: 'unmapped_across_works',
+             basis: 'unwitnessed_equal_claim', predecessor_hash: 'def', successor_hash: 'different'}},
+            {predecessor_address: 'section:3', successor_address: 'section:3',
+             status: 'changed', predecessor_text: 'old provision text', successor_text: 'new provision text',
+             evidence: {rule_id: 'same.address.changed', identity_status: 'unmapped_across_works', basis: 'exact_address_comparison'}},
+            {predecessor_address: 'section:4', successor_address: null,
+             status: 'ambiguous', candidate_addresses: ['section:4a', 'section:4b'],
+             evidence: {rule_id: 'ambiguous.content', basis: 'residual'}},
+            {predecessor_address: 'section:5', successor_address: 'section:8',
+             status: 'changed', predecessor_text: 'mapped old text', successor_text: 'mapped new text',
+             evidence: {rule_id: 'mapped.changed', mapping_rule_id: 'explicit.crosswalk',
+             witness_id: 'crosswalk:witness', identity_status: 'mapped_across_works', basis: 'crosswalk'}},
+            {predecessor_address: 'section:6', successor_address: null,
+             status: 'unmapped_predecessor', predecessor_text: 'old-only observation',
+             evidence: {rule_id: 'unmapped', basis: 'residual'}},
+            {predecessor_address: null, successor_address: 'section:10',
+             status: 'unmapped_successor', successor_text: 'new-only observation',
+             evidence: {rule_id: 'unmapped', basis: 'residual'}},
+          ]},
+        }],
+      });
+      currentFamily = family;
+      currentStatuteId = successor;
+      const rail = familyRailHtml();
+      const axis = timeAxisInnerHtml();
+      const compare = familyBoundaryComparisonsHtml();
+      const familyModes = familyModeButtonsHtml();
+      const neutral = familyNeutralDiffHtml('candidate old text', 'candidate new text');
+      currentFamily = savedFamily;
+      currentStatuteId = savedStatute;
+      const host = document.createElement('div');
+      host.innerHTML = compare;
+      return {
+        normalized: family.segments.length === 2 && family.boundaries[0].relation_status === 'accepted',
+        transitionRail: rail.includes('family-boundary accepted'),
+        combinedAxis: rail.includes('family-axis-tick') && rail.includes('family-axis-major'),
+        transitionAxis: axis.includes('ta-major'),
+        explicitModes: familyModes.includes('data-mode="transition"')
+          && familyModes.includes('data-mode="correspondence"'),
+        neutralCandidateDiff: !neutral.includes('<ins') && !neutral.includes('<del')
+          && neutral.includes('family-diff-neutral'),
+        sameContent: host.querySelectorAll('.family-status-same_content').length,
+        sameAddressDifferent: host.querySelectorAll('.family-status-same_address_different').length,
+        candidates: host.querySelectorAll('.family-status-candidate').length,
+        ambiguous: host.querySelectorAll('.family-status-ambiguous').length,
+        mappedDiff: host.querySelectorAll('.family-status-mapped_different .diff-unified, .family-status-mapped_different .diff-stack').length,
+        unmapped: host.querySelectorAll('.family-status-unmapped_predecessor, .family-status-unmapped_successor').length,
+        falseLifecycle: host.querySelectorAll('.family-status-inserted, .family-status-removed').length,
+      };
+    }""")
+    check("family artifact normalizes explicit successor boundary", family_probe["normalized"], str(family_probe))
+    check("family rail marks accepted legislative transition", family_probe["transitionRail"], str(family_probe))
+    check("family rail has one continuous cross-segment axis", family_probe["combinedAxis"], str(family_probe))
+    check("time axis distinguishes legislative transition", family_probe["transitionAxis"], str(family_probe))
+    check("family transition and correspondence are explicit modes", family_probe["explicitModes"], str(family_probe))
+    check("candidate text comparison stays outside tracked diff markup", family_probe["neutralCandidateDiff"], str(family_probe))
+    check("equal cross-act content stays an identity-neutral observation", family_probe["sameContent"] == 1, str(family_probe))
+    check("same cross-act address with different text is not a changed counterpart", family_probe["sameAddressDifferent"] == 1, str(family_probe))
+    check("cross-address unchanged claim remains candidate", family_probe["candidates"] == 1, str(family_probe))
+    check("cross-act ambiguity remains visible", family_probe["ambiguous"] == 1, str(family_probe))
+    check("only accepted witnessed correspondence renders a tracked diff", family_probe["mappedDiff"] == 1, str(family_probe))
+    check("directional unmatched observations stay visible", family_probe["unmapped"] == 2, str(family_probe))
+    check("cross-act observations never use insertion or removal lifecycle classes", family_probe["falseLifecycle"] == 0, str(family_probe))
+
+    # A path-referenced statute-family.v1 sidecar goes through the complete
+    # manifest/bootstrap/load path. Switching its rail opens the other act's
+    # independently verified database rather than merging fold state.
+    family_page = browser.new_page()
+    family_page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    family_page.on("pageerror", lambda e: errors.append(str(e)))
+    family_page.goto(f"{BASE}?manifest=family-smoke-manifest.json")
+    family_page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    check("family sidecar renders continuous axis",
+          family_page.locator(".family-axis .family-axis-major").count() == 1)
+    family_page.locator(".family-segment[data-family-statute='423/2003']").click()
+    family_page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    selected_family_statute = family_page.input_value("#statute-select")
+    check("family segment switch loads independently verified act",
+          selected_family_statute == "423/2003", selected_family_statute)
+    family_page.close()
+
+    # The checked-in manifest also carries the real single-DB successor graph.
+    # Both segment folds share one opened SQLite object and one normal global
+    # timeline; the JSON-sidecar smoke above retains the legacy rail contract.
+    page.evaluate("loadStatute('1991/592')")
+    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    check("family manifest alias resolves to canonical predecessor",
+          page.locator("#statute-select").input_value() == "592/1991")
+    family_db_probe = page.evaluate(
+        "(() => { window.__familyDbSmoke = db; return {points: familyGraphTimelinePoints.length}; })()")
+    check("family graph uses one normal timeline with explicit work lanes",
+          page.locator("#timeaxis .ta-major").count() == 1
+          and page.locator("#family-rail.regime-history").count() == 1
+          and page.locator("#family-rail .regime-lane").count() >= 2)
+    check("family graph exposes all global points",
+          family_db_probe["points"] > len(page.evaluate("changeDates")), str(family_db_probe))
+    scrubber_row_probe = page.evaluate("""() => {
+      const row = document.querySelector('.scrubber-row');
+      const children = [...row.children].filter(el => getComputedStyle(el).display !== 'none');
+      const tops = children.map(el => Math.round(el.getBoundingClientRect().top));
+      return {height: Math.round(row.getBoundingClientRect().height), tops};
+    }""")
+    check("desktop scrubber metadata stays on one compact line",
+          scrubber_row_probe["height"] < 40
+          and max(scrubber_row_probe["tops"]) - min(scrubber_row_probe["tops"]) < 12,
+          str(scrubber_row_probe))
+    cursor_probe = page.evaluate("""() => {
+      const axis = document.querySelector('#timeaxis');
+      const cursor = document.querySelector('#ta-cursor');
+      if (!axis || !cursor) return {width: 999, inside: false};
+      const a = axis.getBoundingClientRect();
+      const c = cursor.getBoundingClientRect();
+      return {width: c.width, inside: c.top >= a.top && c.bottom <= a.bottom + 1};
+    }""")
+    check("timeline cursor stays a thin in-axis guide",
+          cursor_probe["width"] <= 4 and cursor_probe["inside"], str(cursor_probe))
+    check("real family exposes separate evidence modes",
+          page.locator(".mode-btn[data-mode='transition']").count() == 1
+          and page.locator(".mode-btn[data-mode='correspondence']").count() == 1)
+    page.click(".mode-btn[data-mode='correspondence']")
+    page.wait_for_timeout(500)
+    real_comparison_rows = page.locator(".family-mode-wrap .family-comparison-row").count()
+    check("real family comparison reaches viewer", real_comparison_rows > 700,
+          f"{real_comparison_rows} rows")
+    check("real family comparison renders neutral predecessor/successor text",
+          page.locator(".family-mode-wrap .family-row-texts").count() > 0
+          and page.locator(".family-mode-wrap .family-row-diff").count() == 0)
+    check("text-correspondence candidates do not assert legal insertions/removals",
+          page.locator(".family-mode-wrap .family-correspondence-row ins, "
+                       ".family-mode-wrap .family-correspondence-row del").count() == 0)
+    page.click(".mode-btn[data-mode='law']")
+    page.evaluate("""() => activateFamilyGraphPoint(
+      familyGraphTimelinePoints.find(p => p.statute_id === '859/2018'
+        && p.kind === 'checkpoint')
+    )""")
+    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    check("real successor point switches + verifies without reopening DB",
+          page.locator("#statute-select").input_value() == "859/2018")
+    check("family segment switch preserves SQLite object",
+          page.evaluate("db === window.__familyDbSmoke"))
+    origin_probe = page.evaluate("""async () => {
+      const origin = familyGraphTimelinePoints.find(
+        p => p.statute_id === '859/2018' && p.kind === 'origin');
+      await activateFamilyGraphPoint(origin);
+      const labels = [...document.querySelectorAll('#doc .node-label, #doc .pblock-num')]
+        .map(el => (el.textContent || '').trim()).filter(Boolean);
+      return {origin: familyOriginPoint && familyOriginPoint.point_id,
+              added: changedAddrs.size,
+              labels: labels.slice(0, 5), live: curLive.size,
+              previous: prevLive.size,
+              handover: document.querySelectorAll('.family-handover').length,
+              hash: curTreeHash, expected: origin.tree_hash};
+    }""")
+    check("family successor origin is a clean all-added act origin",
+          origin_probe["origin"] and origin_probe["added"] == origin_probe["live"]
+          and origin_probe["previous"] == 0,
+          str(origin_probe))
+    check("successor origin explains the cross-act handover",
+          origin_probe["handover"] == 1, str(origin_probe))
+    check("handover lists separately witnessed transition effects",
+          page.locator(".family-handover .family-boundary-effects").count() == 1
+          and page.locator(".family-handover .family-boundary-effect-evidence details").count() >= 6)
+    check("family successor origin keeps section labels",
+          bool(origin_probe["labels"]), str(origin_probe))
+    check("family origin verifies exported baseline hash",
+          origin_probe["hash"] == origin_probe["expected"], str(origin_probe))
+    page.evaluate("""async () => {
+      const predecessorLast = [...familyGraphTimelinePoints]
+        .filter(p => p.statute_id === '592/1991' && p.kind === 'checkpoint')
+        .sort((a, b) => a.axis_ordinal - b.axis_ordinal).at(-1);
+      await activateFamilyGraphPoint(predecessorLast);
+      document.activeElement && document.activeElement.blur && document.activeElement.blur();
+    }""")
+    predecessor_validity = page.locator("#validity").inner_text()
+    check("witnessed successor boundary closes predecessor validity interval",
+          "2018-08-15" in predecessor_validity and "2018-12-14" in predecessor_validity,
+          predecessor_validity)
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(700)
+    check("arrow navigation stops on the witnessed successor transition",
+          page.locator(".family-transition-dossier").count() == 1
+          and page.locator(".mode-btn[data-mode='transition'].active").count() == 1
+          and page.evaluate("selectedFamilyTransitionId === 'boundary:592/1991->859/2018:2018-12-15'"))
+    page.click("#family-transition-open")
+    page.wait_for_timeout(700)
+    check("the explicit transition action opens the successor origin",
+          page.evaluate("Boolean(familyOriginPoint && familyOriginPoint.boundary_id)"))
+    page.select_option("#statute-select", "301/2004")
+    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
 
     # Document rendered with sections as rows, momentti as prose blocks
     n_sections = page.locator("#doc .node.kind-section").count()
@@ -530,6 +846,10 @@ with sync_playwright() as p:
     chap15.scroll_into_view_if_needed()
     chap15.click()
     page.wait_for_selector(".inline-history", timeout=10000)
+    baseline_diff = page.locator(".inline-history .change.baseline details.diff summary")
+    if baseline_diff.count():
+        baseline_diff.first.click()
+        page.wait_for_timeout(120)
     n_diff_sections = page.locator(".inline-history .diff-box .dp-node.kind-section").count()
     check("inserted chapter history keeps section structure",
           n_diff_sections >= 2,
@@ -626,30 +946,68 @@ with sync_playwright() as p:
     page.select_option("#statute-select", "301/2004")
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
 
+    # Same-day commencement/first-amendment regression (9/2023 + 840/2023):
+    # the original unamended baseline is a separate history card, while the
+    # first dated version is attributed to 840/2023. The baseline is not an
+    # invented calendar date and the certified fold must still verify.
+    page.select_option("#statute-select", "9/2023")
+    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    baseline_contract = page.evaluate(
+        "({ available: initialStateAvailable, rows: initialLive.size, "
+        "date: document.querySelector('#sel-date')?.textContent || '' })")
+    check("9/2023 exports explicit original baseline",
+          baseline_contract.get("available") and baseline_contract.get("rows", 0) > 0,
+          str(baseline_contract))
+    page.select_option("#date-jump", label="2023-06-01")
+    page.wait_for_timeout(500)
+    page.evaluate("toggleInlineHistory('chapter:16/section:137/subsection:1')")
+    page.wait_for_selector(".inline-history", timeout=10000)
+    baseline_history = page.evaluate("""() => {
+      const panel = document.querySelector('.inline-history');
+      const text = panel ? panel.textContent : '';
+      return {
+        baseline: !!(panel && panel.querySelector('.change.baseline')),
+        originAdded: !!(panel && panel.querySelector('.change.baseline .op-origin')),
+        source: text.includes('840/2023'),
+        firstChanged: !!(panel && panel.querySelector('.change-op .op-kind')),
+      };
+    }""")
+    check("9/2023 history shows unamended baseline card",
+          baseline_history.get("baseline"), str(baseline_history))
+    check("9/2023 baseline renders original content as added",
+          baseline_history.get("originAdded"), str(baseline_history))
+    check("9/2023 first dated version cites 840/2023",
+          baseline_history.get("source") and baseline_history.get("firstChanged"),
+          str(baseline_history))
+    page.locator(".inline-history .hist-close").click()
+
     # Other statutes load + verify (manifest now has five).
     for sid in ["423/2003", "1093/1996"]:
         page.select_option("#statute-select", sid)
         page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
         check(f"statute {sid} loads + verifies", True)
 
-    # 527/2014 has a zero-delta checkpoint at 2028-05-01, then a fixed-term
-    # expiry on 2029-01-01. Surface both honestly in the primary law view.
+    # 527/2014 has a certified replacement at 2028-05-01, then a fixed-term
+    # expiry on 2033-01-01. Surface both explicitly in the primary law view.
     page.select_option("#statute-select", "527/2014")
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
     page.select_option("#date-jump", label="2028-05-01")
     page.wait_for_timeout(700)
-    zero_delta_meta = page.text_content("#date-meta") or ""
-    check("zero-delta checkpoint is labelled", "ei näkyviä tekstimuutoksia" in zero_delta_meta,
-          zero_delta_meta)
+    replacement_probe = page.evaluate(
+        "({ date: changeDates[curDateIdx], changed: addressesChangedAtSelectedDate().size })")
+    check("replacement checkpoint exposes its certified change",
+          replacement_probe.get("date") == "2028-05-01"
+          and replacement_probe.get("changed", 0) > 0,
+          str(replacement_probe))
     page.click("#focus-changes-toggle")
     page.wait_for_timeout(400)
-    zero_delta_empty = page.text_content("#doc") or ""
-    check("zero-delta changed-only view is empty",
-          "Ei näkyviä tekstimuutoksia" in zero_delta_empty,
-          zero_delta_empty[:120])
+    replacement_only = page.text_content("#doc") or ""
+    check("changed-only view focuses the replacement",
+          "18 §" in replacement_only and "2 luku" in replacement_only,
+          replacement_only[:160])
     page.click("#focus-changes-toggle")
     page.wait_for_timeout(400)
-    page.select_option("#date-jump", label="2029-01-01")
+    page.select_option("#date-jump", label="2033-01-01")
     page.wait_for_timeout(700)
     expired_197a = page.evaluate(
         "(() => { const el = document.querySelector('#doc .tombstone[data-addr$=\"section:197a/subsection:1\"]');"
@@ -690,6 +1048,25 @@ with sync_playwright() as p:
         "(() => { const h = CSS.highlights && CSS.highlights.get('lawvm-search');"
         " return h ? h.size : 0; })()")
     check("q-permalink re-highlights on reload", q_ranges >= 1, f"{q_ranges} ranges; {q_url.split('#')[-1][:70]}")
+
+    # API-backed acquisition uses the real export-catalog wire shape, pins the
+    # release on the database request, validates its SHA-256, and then enters
+    # the exact same checkpoint-verified viewer path.
+    api_page = browser.new_page()
+    api_page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    api_page.on("pageerror", lambda e: errors.append(str(e)))
+    api_origin = f"http://127.0.0.1:{server.server_address[1]}"
+    api_url = f"{BASE}?api={urllib.parse.quote(api_origin, safe='')}"
+    api_page.goto(api_url)
+    api_page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    check("API catalog statute loads + checkpoint verifies", True)
+    api_options = api_page.locator("#statute-select option").count()
+    check("API catalog populates statute selector", api_options == 2, f"{api_options} options")
+    api_origin_text = api_page.text_content(".data-origin-api") or ""
+    check("API release provenance is visible", API_RELEASE in api_origin_text, api_origin_text)
+    api_hash = api_page.evaluate("manifest[0].artifact_sha256")
+    check("API artifact digest is retained", api_hash == API_DB_SHA256, str(api_hash))
+    api_page.close()
 
     browser.close()
 

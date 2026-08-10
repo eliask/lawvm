@@ -69,6 +69,7 @@ from lawvm.core.invariant_detectors import (
     run_label_normalization_collision_detector,
     run_same_source_descendant_snapshot_shadow_detector,
 )
+from lawvm.core.replay_contracts import ReplayCheckpoint
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_UK_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
@@ -154,14 +155,13 @@ def _scan_tree_detector_steps_authoritative(
     per_step_violations: dict[str, list[str]] = {}
     step_order: List[str] = []
 
-    def _collect(checkpoint: Any) -> None:
-        snapshot = checkpoint.ir_snapshot
-        if snapshot is None:
+    def _collect(checkpoint: ReplayCheckpoint) -> None:
+        if checkpoint.ir_snapshot is None:
             raise SystemExit(
                 "invariant-bisect: replay checkpoint did not expose ir_snapshot; "
                 "cannot run tree detector authoritatively"
             )
-        ir = snapshot()
+        ir = checkpoint.require_ir_snapshot()
         mid = str(checkpoint.amendment_id)
         per_step_violations[mid] = _run_fi_invariant_detector_messages(ir, detector, target_path)
         step_order.append(mid)

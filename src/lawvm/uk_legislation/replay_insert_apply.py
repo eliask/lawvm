@@ -34,7 +34,7 @@ from lawvm.uk_legislation.replay_records import (
     uk_replay_blocking_action_target_detail,
     uk_replay_recovery_action_target_detail,
 )
-from lawvm.uk_legislation.replay_state import NodeLookupResult
+from lawvm.uk_legislation.replay_state import NodeLookupResult, _MISSING_NODE_LOOKUP
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.replay_target_gaps import (
     uk_crossheading_insert_target_gap,
@@ -1858,4 +1858,7 @@ class UKReplayInsertApplyMixin:
             )
             if res_node:
                 return NodeLookupResult(node=res_node, parent=res_parent, index=res_idx)
-        return NodeLookupResult(node=None, parent=None, index=None)
+        # Failed recursive probes are the common path for absent EIDs. Reuse
+        # the immutable typed sentinel rather than allocating a NamedTuple at
+        # every stack frame; callers only inspect its fields/equality.
+        return _MISSING_NODE_LOOKUP

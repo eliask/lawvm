@@ -6,9 +6,9 @@ at each pipeline phase and runs a structural detector on each.
 Phase sequence checked:
   before_state         — replay-fold tree immediately before amendment A
   direct_applied       — tree produced by applying amendment A to before_state
-                         via process_muutoslaki (raw, before post-process)
+                         via process_muutoslaki, including invariant accounting
   replay_fold_after_A  — replay-fold tree after processing amendment A
-                         (post-dedup, post-sort — via replay_xml stopped after A)
+                         (via replay_xml stopped after A)
   materialized_after_A — PIT-materialized tree after processing amendment A
 
 The first phase where the detector fires is the first_bad_phase.
@@ -120,7 +120,7 @@ def _attribute(
     if first_bad_phase == "replay_fold_after_A":
         return "medium", (
             "replay_fold_after_A is first bad but direct_applied_state is clean — "
-            "deduplication or post-fold step is involved; "
+            "a replay-fold projection step is involved; "
             "compare direct_applied vs fold trees"
         )
     if first_bad_phase == "materialized_after_A":
@@ -172,8 +172,8 @@ def build_diagnose_phase_bundle(
     # ------------------------------------------------------------------
     # Phase 1: before_state
     # Full replay_xml stopped before source_id.
-    # This state has been through dedup/sort/post-process — it is the
-    # authoritative "clean baseline" for diagnosis.
+    # This state is the conserved replay-fold product immediately before A.
+    # It is a baseline for phase attribution, not proof that the tree is clean.
     # ------------------------------------------------------------------
     with (
         contextlib.redirect_stdout(io.StringIO()),
@@ -194,7 +194,7 @@ def build_diagnose_phase_bundle(
     # ------------------------------------------------------------------
     # Phase 2: direct_applied_state
     # Apply only amendment A via process_muutoslaki to before_state.
-    # This is the "raw" fold result before post-process steps.
+    # This includes process_muutoslaki's post-apply invariant accounting.
     # ------------------------------------------------------------------
     with (
         contextlib.redirect_stdout(io.StringIO()),
@@ -216,8 +216,8 @@ def build_diagnose_phase_bundle(
     # ------------------------------------------------------------------
     # Phases 3 + 4: replay_fold_after_A and materialized_after_A
     # Full replay_xml stopped before the amendment that follows source_id.
-    # This gives us the post-dedup/sort fold state and the PIT-materialized
-    # state after processing source_id.
+    # This gives us the replay-fold state and the PIT-materialized state after
+    # processing source_id.
     # ------------------------------------------------------------------
     next_mid = amendment_ids[source_idx + 1] if source_idx + 1 < len(amendment_ids) else ""
     with (

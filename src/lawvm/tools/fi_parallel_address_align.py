@@ -48,6 +48,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.finland.helpers import canonical_structural_label
 from lawvm.tools.export_persistence import write_jsonl
 from lawvm.tools.fi_parallel_source_census import _bucket_sources, _fingerprint_node
 
@@ -129,7 +130,7 @@ def _strip_language_suffix(s: str) -> str:
     return s
 
 
-def _normalize_label(label: str) -> str:
+def _normalize_label(label: str, *, kind: str | None = None) -> str:
     """Normalize one raw ``<num>`` label to its cross-language canonical form.
 
     Handles the surface conventions that make otherwise-identical Finnish and
@@ -161,7 +162,12 @@ def _normalize_label(label: str) -> str:
     s = re.sub(r"\([0-9][0-9./-]*\)$", "", s).rstrip(".,:;§").strip()
     if not s:
         return s
-    s = _strip_language_suffix(s)
+    if kind in {"chapter", "part"}:
+        # Structural comparison uses the same canonical FI waist as replay;
+        # this tool must not grow a second LegalAddress grammar.
+        s = canonical_structural_label(kind, s)
+    else:
+        s = _strip_language_suffix(s)
     # lawvm-regex: owning_parser — bounded Roman-ordinal label token (i/iv/...)
     if _ROMAN_RE.match(s) and not any(ch.isdigit() for ch in s):
         s = s.upper()
@@ -178,7 +184,7 @@ def _normalize_path(path: tuple[tuple[str, str], ...]) -> str:
     """
     out: list[str] = []
     for kind, label in path:
-        norm = _normalize_label(label)
+        norm = _normalize_label(label, kind=kind)
         out.append(f"{kind}:{norm}" if norm else f"{kind}:{label}")
     return "/".join(out)
 
@@ -194,19 +200,26 @@ def _iter_addressed_paths(ir_root: Any) -> list[tuple[tuple[str, str], ...]]:
     from lawvm.tools.export_transition_graph import _unique_child_label
 
     paths: list[tuple[tuple[str, str], ...]] = []
-    used: dict[tuple[str, str], int] = {}
 
-    def _walk(node: Any, prefix: tuple[tuple[str, str], ...]) -> None:
+    def _walk(
+        node: Any,
+        prefix: tuple[tuple[str, str], ...],
+        used: dict[tuple[str, str], int] | None = None,
+    ) -> None:
+        sibling_uses = used if used is not None else {}
         for child in node.children:
             kind = str(child.kind)
             label = child.label or ""
             if label:
-                display = _unique_child_label(child, kind, label, used)
+                display = _unique_child_label(child, kind, label, sibling_uses)
                 path = prefix + ((kind, display),)
                 paths.append(path)
                 _walk(child, path)
             else:
-                _walk(child, prefix)
+                # Unlabeled wrappers are transparent for address scope.  Keep
+                # the parent sibling ledger so the alignment universe follows
+                # the exporter and cannot hide a duplicate behind a reset.
+                _walk(child, prefix, sibling_uses)
 
     _walk(ir_root, ())
     return paths

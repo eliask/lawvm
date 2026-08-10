@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from typing import Callable, Iterable, Sequence, Tuple, TypeAlias, cast
 
@@ -512,7 +513,7 @@ def _diff_ir_paths(before: IRNode, after: IRNode, path: TreePath) -> list[TreePa
             ):
                 return [path]
             duplicate_keys = {
-                key for key in before_keys if before_keys.count(key) > 1
+                key for key, count in Counter(before_keys).items() if count > 1
             }
             out: list[TreePath] = []
             for before_child, after_child, key in zip(
@@ -548,6 +549,65 @@ def _diff_ir_paths_identity_pruned(before: IRNode, after: IRNode, path: TreePath
         return []
     if _node_without_children(before) != _node_without_children(after):
         return [path]
+    before_children = before.children
+    after_children = after.children
+    if len(before_children) != len(after_children):
+        # A child insertion/removal changes the host's shape.  The ordinary
+        # key comparison below reaches the same conservative parent path, but
+        # the length check avoids allocating two full key tuples first.
+        return [path]
+
+    # Persistent replay rebuilds only the ancestor chain around a changed
+    # node.  On the common text/attribute replacement shape, every untouched
+    # sibling is the exact same IRNode object.  Find those few changed slots by
+    # identity before materialising all sibling path keys; then recurse only
+    # through the changed, uniquely keyed slots.  This preserves the existing
+    # duplicate-path proof by falling through to the original conservative
+    # machinery whenever a changed key is duplicated or its key changes.
+    changed_indices = [
+        index
+        for index, (before_child, after_child) in enumerate(
+            zip(before_children, after_children, strict=True)
+        )
+        if before_child is not after_child
+    ]
+    if not changed_indices:
+        return []
+    changed_keys: list[TreePathStep] = []
+    stable_key_slots = True
+    for index in changed_indices:
+        before_child = before_children[index]
+        after_child = after_children[index]
+        before_key = (_kind_str(before_child.kind), before_child.label or "")
+        after_key = (_kind_str(after_child.kind), after_child.label or "")
+        if before_key != after_key:
+            stable_key_slots = False
+            break
+        changed_keys.append(before_key)
+    if stable_key_slots:
+        changed_key_set = set(changed_keys)
+        seen_changed_keys: set[TreePathStep] = set()
+        duplicate_changed_key = False
+        for child in before_children:
+            key = (_kind_str(child.kind), child.label or "")
+            if key not in changed_key_set:
+                continue
+            if key in seen_changed_keys:
+                duplicate_changed_key = True
+                break
+            seen_changed_keys.add(key)
+        if not duplicate_changed_key:
+            out: list[TreePath] = []
+            for index, key in zip(changed_indices, changed_keys, strict=True):
+                out.extend(
+                    _diff_ir_paths_identity_pruned(
+                        before_children[index],
+                        after_children[index],
+                        path + (key,),
+                    )
+                )
+            return out
+
     before_keys = tuple((_kind_str(child.kind), child.label or "") for child in before.children)
     after_keys = tuple((_kind_str(child.kind), child.label or "") for child in after.children)
     if before_keys != after_keys:
@@ -563,7 +623,7 @@ def _diff_ir_paths_identity_pruned(before: IRNode, after: IRNode, path: TreePath
             ):
                 return [path]
             duplicate_keys = {
-                key for key in before_keys if before_keys.count(key) > 1
+                key for key, count in Counter(before_keys).items() if count > 1
             }
             out: list[TreePath] = []
             for before_child, after_child, key in zip(
@@ -616,7 +676,7 @@ def _duplicate_path_key_groups_are_unchanged(
     conservative parent-path result remains mandatory.
     """
 
-    duplicate_keys = {key for key in keys if keys.count(key) > 1}
+    duplicate_keys = {key for key, count in Counter(keys).items() if count > 1}
     return all(
         tuple(
             child

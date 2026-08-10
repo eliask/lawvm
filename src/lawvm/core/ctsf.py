@@ -4,8 +4,8 @@ A *constructive whitelist* successor to the neutralizer blacklist
 (``_section_diff_is_bench_neutralized`` and the ad-hoc "ignore whitespace /
 dot-leaders / RetainText / 'aiempi sanamuoto'" rules).
 
-Design source: ``notes_internal/FABLE_CORRECTNESS_METRIC.md`` (§1) and
-``notes_internal/pro_on_fable_notes.txt``.
+Design source:  (§1) and
+.
 
 Concept
 -------
@@ -431,6 +431,48 @@ def ctsf_equal(left: CTSFNode, right: CTSFNode) -> bool:
     Residuals and elision witnesses are audit metadata and do not participate.
     """
     return left._equality_key() == right._equality_key()
+
+
+def ctsf_normalize_wording(text: str, *, label: str = "") -> str:
+    """Apply the CTSF wording normalization used by semantic text-state.
+
+    Comparison adapters must not grow private "CNF" normalizers that silently
+    disagree with the constructive CTSF projection.  This small read-only
+    helper exposes the same grammar normalization used for a node's wording
+    facet; it does not decide occupancy, target scope, or replay authority.
+    """
+
+    if type(text) is not str or type(label) is not str:
+        raise TypeError("ctsf_normalize_wording expects text and label strings")
+    return _normalize_wording_for_diff(text, label)
+
+
+def ctsf_normalize_heading(text: str) -> str:
+    """Apply the CTSF heading normalization used by semantic text-state."""
+
+    if type(text) is not str:
+        raise TypeError("ctsf_normalize_heading expects a text string")
+    return _normalize_heading_for_diff(text)
+
+
+def ctsf_normalize_event_text(
+    text: str,
+    *,
+    heading: bool = False,
+    label: str = "",
+) -> str:
+    """Normalize a comparison event's text witness through CTSF rules.
+
+    Heading normalization is intentionally followed by the wording grammar's
+    presentation cleanup: semantic diff events may carry a heading facet whose
+    source serialization contains the same line-wrap/hyphen artifacts as a
+    wording facet.  This remains comparison-only and does not change a node.
+    """
+
+    if type(text) is not str or type(heading) is not bool or type(label) is not str:
+        raise TypeError("ctsf_normalize_event_text received an invalid field type")
+    normalized = ctsf_normalize_heading(text) if heading else text
+    return ctsf_normalize_wording(normalized, label=label)
 
 
 def collect_residuals(node: CTSFNode) -> tuple[CTSFResidual, ...]:

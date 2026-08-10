@@ -14,6 +14,7 @@ from typing import Any, Mapping, cast
 
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_string_key_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.substrate.canonical_json import CanonicalJsonError, JsonValue, canonical_json_bytes
 
@@ -23,6 +24,7 @@ _PHASE_REPLAY_GATE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "evidence_policy_result_as_phase_replay_gate",
     "frontier_closure_as_phase_replay_gate",
 )
+PHASE_REPLAY_GATE_DETAIL_RULE_ID = "phase_replay_gate.detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,15 +113,19 @@ class PhaseLocalReplayGate:
             "forbidden_shortcuts",
             _string_tuple("forbidden_shortcuts", self.forbidden_shortcuts),
         )
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("PhaseLocalReplayGate.detail must be a mapping")
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="PhaseLocalReplayGate",
+            field_name="detail",
+            rule_id=PHASE_REPLAY_GATE_DETAIL_RULE_ID,
+        )
         try:
-            canonical_json_bytes(cast(JsonValue, self.detail))
+            canonical_json_bytes(cast(JsonValue, detail))
         except CanonicalJsonError as exc:
             raise ValueError(
                 "PhaseLocalReplayGate.detail must be canonical JSON evidence"
             ) from exc
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     @property
     def missing_proofs(self) -> tuple[str, ...]:
@@ -236,7 +242,9 @@ class PhaseLocalReplayGate:
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "").strip()
+    if not isinstance(value, str):
+        raise TypeError(f"PhaseLocalReplayGate.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"PhaseLocalReplayGate.{field_name} is required")
     return text
@@ -244,11 +252,12 @@ def _required_string(field_name: str, value: Any) -> str:
 
 def _string_tuple(field_name: str, values: Any, *, allow_empty: bool = False) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
-        raise ValueError(f"PhaseLocalReplayGate.{field_name} must be a tuple")
-    normalized = tuple(str(value) for value in values if str(value))
-    if not allow_empty and not normalized:
+        raise TypeError(f"PhaseLocalReplayGate.{field_name} must be a tuple of strings")
+    if not all(isinstance(value, str) for value in values):
+        raise TypeError(f"PhaseLocalReplayGate.{field_name} must contain strings")
+    if not allow_empty and not values:
         raise ValueError(f"PhaseLocalReplayGate.{field_name} is required")
-    return normalized
+    return values
 
 
 def _plain_jsonable(value: Any) -> Any:

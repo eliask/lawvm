@@ -48,6 +48,7 @@ from lawvm.uk_legislation.table_selectors import (
     UK_TABLE_ENTRY_ROW_REPLACE_COLUMN_PRESERVATION_RULE_ID as _UK_TABLE_ENTRY_ROW_REPLACE_COLUMN_PRESERVATION_RULE_ID,
     UK_TABLE_ENTRY_GROUP_SOURCE_COLUMN_RULE_ID as _UK_TABLE_ENTRY_GROUP_SOURCE_COLUMN_RULE_ID,
     UK_TABLE_ENTRY_ROW_THIS_ACT_ALIAS_RULE_ID as _UK_TABLE_ENTRY_ROW_THIS_ACT_ALIAS_RULE_ID,
+    UK_TABLE_DIRECT_PAYLOAD_CARRIER_RULE_ID as _UK_TABLE_DIRECT_PAYLOAD_CARRIER_RULE_ID,
     UK_TABLE_SOURCE_PARENT_CONTEXT_RULE_ID as _UK_TABLE_SOURCE_PARENT_CONTEXT_RULE_ID,
     UK_TABLE_SOURCE_PARENT_CONTEXT_BOUNDARY_RULE_ID as _UK_TABLE_SOURCE_PARENT_CONTEXT_BOUNDARY_RULE_ID,
     UK_TABLE_TYPED_TARGET_TABLE_CARRIER_RULE_ID as _UK_TABLE_TYPED_TARGET_TABLE_CARRIER_RULE_ID,
@@ -821,6 +822,47 @@ def try_lower_table_row_insert(
     validated_column_index: int | None = None
     validated_selected_column_indices: tuple[int, ...] = ()
     if table_row_insert_selector is not None:
+        direct_table_payload_carrier = (
+            str(table_row_insert_selector.get("source_payload_mode") or "")
+            == "table_rows"
+            and _uk_schedule_list_entry_table_payload(extracted_el) is not None
+            # An explicit ``Table`` target already owns the table carrier.
+            # Preserve that typed-target lane so a direct payload cannot
+            # masquerade as source-named table evidence (the source clause
+            # may only say ``after the entry ...``).
+            and _uk_parent_target_before_table_marker(target) is None
+        )
+        if direct_table_payload_carrier:
+            # The direct Tabular/BlockAmendment payload is an exact source
+            # carrier for this row insertion.  Mark the selector as table
+            # scoped before source-parent binding so an unrelated outer
+            # instruction cannot promote it to a different column geometry.
+            table_row_insert_selector = {
+                **table_row_insert_selector,
+                "source_names_table": True,
+            }
+            _append_uk_effect_lowering_observation(
+                lowering_rejections_out,
+                rule_id=_UK_TABLE_DIRECT_PAYLOAD_CARRIER_RULE_ID,
+                family="source_table_elaboration",
+                reason_code="direct_tabular_payload_proves_table_carrier",
+                reason=(
+                    "UK table-row insertion carries a direct source-owned "
+                    "tabular payload; replay may use the containing provision "
+                    "as the table carrier, while source-parent text remains "
+                    "witness-only and cannot widen column scope."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=selector_text,
+                detail={
+                    "target": str(target),
+                    "selector_mode": str(
+                        table_row_insert_selector.get("selector_mode") or ""
+                    ),
+                    "source_payload_mode": "table_rows",
+                },
+            )
         table_row_insert_selector = bind_uk_table_row_selector_source_witness(
             table_row_insert_selector,
             effect_target_title=effect.affected_title,

@@ -26,10 +26,16 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Mapping, Optional
+from typing import TYPE_CHECKING, Mapping, Optional, cast
 
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.mutation_boundary import RenumberedTreePaths, TreePath, TreePaths
+from lawvm.core.mutation_boundary import (
+    RenumberedTreePaths,
+    TreePath,
+    TreePaths,
+    validate_tree_path,
+)
+from lawvm.core.projection_rows import require_string_key_mapping
 
 if TYPE_CHECKING:
     from lawvm.core.provenance import SourceAnchor
@@ -79,6 +85,10 @@ class DivergenceKind(str, Enum):
     #: bound and landed diverge in a non-prefix way; the receipt's
     #: mutation-boundary divergence is unexplained (strict mode blocks).
     UNEXPLAINED_DIVERGENCE = "unexplained_divergence"
+
+
+WRITE_RECEIPT_PRE_HASHES_RULE_ID = "write_receipt.pre_hashes_mapping"
+WRITE_RECEIPT_POST_HASHES_RULE_ID = "write_receipt.post_hashes_mapping"
 
 
 def _paths_consistent_under_prefix(
@@ -147,6 +157,85 @@ def _paths_consistent_under_prefix(
     return False
 
 
+def _receipt_path(value: object, *, field_name: str) -> TreePath:
+    """Validate one receipt path and return its canonical tuple shape."""
+
+    if type(value) is not tuple:
+        raise TypeError(f"WriteReceipt.{field_name} must be exactly tuple")
+    steps: list[tuple[str, str]] = []
+    for index, step in enumerate(value):
+        if (
+            type(step) is not tuple
+            or len(step) != 2
+            or type(step[0]) is not str
+            or type(step[1]) is not str
+        ):
+            raise TypeError(
+                f"WriteReceipt.{field_name}[{index}] must be an exact pair of strings"
+            )
+        steps.append((step[0], step[1]))
+    path = tuple(steps)
+    issues = validate_tree_path(path, field_name=f"WriteReceipt.{field_name}")
+    if issues:
+        raise ValueError("; ".join(issues))
+    return path
+
+
+def _receipt_optional_path(value: object, *, field_name: str) -> TreePath | None:
+    if value is None:
+        return None
+    return _receipt_path(value, field_name=field_name)
+
+
+def _receipt_paths(value: object, *, field_name: str) -> TreePaths:
+    if type(value) is not tuple:
+        raise TypeError(f"WriteReceipt.{field_name} must be exactly tuple")
+    return tuple(
+        _receipt_path(path, field_name=f"{field_name}[{index}]")
+        for index, path in enumerate(value)
+    )
+
+
+def _receipt_renumbered_paths(value: object) -> RenumberedTreePaths:
+    if type(value) is not tuple:
+        raise TypeError("WriteReceipt.renumbered_paths must be exactly tuple")
+    normalized: list[tuple[TreePath, TreePath]] = []
+    for index, pair in enumerate(value):
+        if type(pair) is not tuple or len(pair) != 2:
+            raise TypeError(
+                "WriteReceipt.renumbered_paths "
+                f"[{index}] must be an exact (old_path, new_path) pair"
+            )
+        normalized.append(
+            (
+                _receipt_path(pair[0], field_name=f"renumbered_paths[{index}].old"),
+                _receipt_path(pair[1], field_name=f"renumbered_paths[{index}].new"),
+            )
+        )
+    return tuple(normalized)
+
+
+def _receipt_hashes(
+    value: object,
+    *,
+    field_name: str,
+    rule_id: str,
+) -> Mapping[str, str]:
+    """Validate one receipt hash map at the evidence-bearing write boundary."""
+
+    hashes = require_string_key_mapping(
+        value,
+        owner="WriteReceipt",
+        field_name=field_name,
+        rule_id=rule_id,
+    )
+    if any(not isinstance(digest, str) for digest in hashes.values()):
+        raise TypeError(
+            f"WriteReceipt.{field_name} values must be strings; rule_id={rule_id}"
+        )
+    return cast(Mapping[str, str], hashes)
+
+
 @dataclass(frozen=True, slots=True)
 class WriteReceipt:
     """Record of one landed semantic write (contract §4).
@@ -196,6 +285,37 @@ class WriteReceipt:
     source_anchor: "SourceAnchor | None" = None
 
     def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "bound_target_path",
+            _receipt_optional_path(self.bound_target_path, field_name="bound_target_path"),
+        )
+        object.__setattr__(
+            self,
+            "landed_primary_path",
+            _receipt_optional_path(
+                self.landed_primary_path,
+                field_name="landed_primary_path",
+            ),
+        )
+        for field_name in (
+            "created_paths",
+            "replaced_paths",
+            "removed_paths",
+            "consumed_paths",
+            "placeholder_created_paths",
+            "placeholder_consumed_paths",
+        ):
+            object.__setattr__(
+                self,
+                field_name,
+                _receipt_paths(getattr(self, field_name), field_name=field_name),
+            )
+        object.__setattr__(
+            self,
+            "renumbered_paths",
+            _receipt_renumbered_paths(self.renumbered_paths),
+        )
         # Mirror ExecutionAuthorization.detail: freeze the mappings so callers
         # cannot mutate ``pre_hashes`` / ``post_hashes`` post-construction. The
         # receipt is the producer-side record of a landed write; downstream
@@ -205,8 +325,18 @@ class WriteReceipt:
         # §1.10 forbids at a typed semantic boundary. ``WriteReceipt`` is
         # ``frozen=True, slots=True``, so ``object.__setattr__`` is the only
         # way to write the frozen-mapping field post-init.
-        object.__setattr__(self, "pre_hashes", freeze_mapping(self.pre_hashes))
-        object.__setattr__(self, "post_hashes", freeze_mapping(self.post_hashes))
+        pre_hashes = _receipt_hashes(
+            self.pre_hashes,
+            field_name="pre_hashes",
+            rule_id=WRITE_RECEIPT_PRE_HASHES_RULE_ID,
+        )
+        post_hashes = _receipt_hashes(
+            self.post_hashes,
+            field_name="post_hashes",
+            rule_id=WRITE_RECEIPT_POST_HASHES_RULE_ID,
+        )
+        object.__setattr__(self, "pre_hashes", freeze_mapping(pre_hashes))
+        object.__setattr__(self, "post_hashes", freeze_mapping(post_hashes))
 
     @property
     def declared_footprint(self) -> TreePaths:

@@ -164,6 +164,21 @@ def test_scoped_block_same_chapter():
     assert child1.target == LegalAddress(path=(("chapter", "2"), ("section", "4")))
 
 
+def test_scoped_block_canonicalizes_source_chapter_marker():
+    ast = build_clause_ast(
+        [_op("M", "P", "3", chapter="7kap"), _op("M", "P", "4", chapter="7kap")],
+        "muutetaan 7 kap. 3 ja 4 §",
+    )
+
+    block = ast.verb_groups[0].nodes[0]
+    assert isinstance(block, ScopedBlock)
+    assert block.scope == LegalAddress(path=(("chapter", "7"),))
+    assert [child.target for child in block.children if isinstance(child, RefAmend)] == [
+        LegalAddress(path=(("chapter", "7"), ("section", "3"))),
+        LegalAddress(path=(("chapter", "7"), ("section", "4"))),
+    ]
+
+
 def test_scoped_block_distinguishes_part_and_chapter() -> None:
     """Same chapter label under different parts must not collapse into one scope."""
     ops = [
@@ -521,8 +536,8 @@ def test_native_backref_resolution_witness_reaches_legal_operation() -> None:
 
 def test_verb_s_renumber_destination():
     """Jolloin-based chapter renumber: verb=S with renumber_dest → destination."""
-    op = _op("S", "L", "3")
-    op.renumber_dest = "5"
+    op = _op("S", "L", "3kap")
+    op.renumber_dest = "5kap"
     ast = build_clause_ast([op], "jolloin 3 luku muuttuu 5 luvuksi")
 
     from lawvm.core.clause_ast import clause_ast_to_legal_ops

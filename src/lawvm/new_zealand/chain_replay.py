@@ -46,7 +46,8 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -56,7 +57,14 @@ from lawvm.core.evidence_support import (
     section_similarity,
     section_similarity_cleaned,
 )
-from lawvm.core.op_ordering import OrderingProfile, order_ops
+from lawvm.core.cross_act_same_moment import (
+    SAME_MOMENT_CONFLICT_REASON_CODE,
+    detect_same_moment_conflict_groups_generic,
+    same_moment_conflict_finding_kind,
+)
+from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.ir import LegalOperation
+from lawvm.core.op_ordering import OrderingProfile
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.new_zealand.acquisition import open_farchive
@@ -70,13 +78,14 @@ from lawvm.new_zealand.dry_run import (
     _is_before_tree_dependent_insert_label,
     _leaf_source_kind,
     _leaf_source_label,
+    _is_leading_part_segment,
+    _NON_BODY_SOURCE_ZONES,
     _node_digest,
     _occupancy,
     _parse_archived_version,
     _rebase_replacement_root,
     _replayable_repeal_rows,
     _replayable_text_replace_rows,
-    _resolve_target_nodes,
     _schedule_indirection_cache,
     _source_path_for_address,
     _source_path_for_tree_path,
@@ -129,6 +138,7 @@ SKIP_TARGET_ABSENT = "amendment_skipped_target_absent"
 SKIP_AMBIGUOUS_TARGET = "amendment_skipped_ambiguous_target"
 SKIP_ALREADY_TOMBSTONED = "amendment_skipped_already_tombstoned"
 SKIP_FUTURE = "amendment_skipped_future"
+SKIP_SAME_MOMENT_CONFLICT = "amendment_skipped_same_moment_conflict"
 # text_replace: the old_text does not occur exactly once in the CARRIED node, or
 # the literal substitution left the node text unchanged.
 SKIP_TEXT_OCCURRENCE_MISMATCH = "amendment_skipped_text_occurrence_mismatch"
@@ -195,6 +205,9 @@ _SKIP_RULE_ID: dict[str, str] = {
     SKIP_AMBIGUOUS_TARGET: "nz_chain_replay_target_ambiguous_in_evolving_tree",
     SKIP_ALREADY_TOMBSTONED: "nz_chain_replay_target_already_tombstoned_in_evolving_tree",
     SKIP_FUTURE: "nz_chain_replay_effective_date_after_latest_archived_version",
+    SKIP_SAME_MOMENT_CONFLICT: (
+        "nz_same_moment_cross_act_incompatible_payload_withheld"
+    ),
     SKIP_TEXT_OCCURRENCE_MISMATCH: "nz_chain_replay_text_old_text_not_single_occurrence_in_evolving_tree",
     SKIP_TEXT_APPLY_NO_OP: "nz_chain_replay_text_apply_left_node_unchanged",
     SKIP_AMENDING_UNRESOLVED: "nz_chain_replay_amending_work_or_provision_href_unresolved",
@@ -256,7 +269,7 @@ class NZChainOp:
     amending_work_id: str
     source_path: tuple[str, ...] | None
     target_resolution_status: str
-    operation: Any = None  # LegalOperation for repeal/text_replace; None otherwise
+    operation: LegalOperation | None = None
     amending_provision_href: str = ""  # replace/insert: cited amending provision
 
 
@@ -270,10 +283,11 @@ class NZChainTransition:
 
     amendment_date_iso: str
     ops: tuple[NZChainOp, ...]
+    same_moment_rejected_ops: tuple[NZChainOp, ...] = ()
 
     @property
     def n_ops(self) -> int:
-        return len(self.ops)
+        return len(self.ops) + len(self.same_moment_rejected_ops)
 
 
 @dataclass(frozen=True)
@@ -615,56 +629,127 @@ def nz_ordering_profile() -> OrderingProfile:
       precedence-rule registry yet, so every detected collision emits
       ``resolution: "sequence_order_unproven"``.
 
-    The routing is a LATENT no-op guarantee on today's corpus: the default
-    predicate only flags whole-target REPEAL-vs-REPLACE / REPLACE-vs-REPLACE
-    across distinct acts, but only NZ's repeal (``REPEAL``) and text_replace
-    (``TEXT_PATCH``) families carry a ``LegalOperation`` — replace/insert
-    ``NZChainOp``s carry ``operation=None`` and never enter the detector. Two
-    cross-act ``REPEAL``s are redundant (not order-determining) and ``TEXT_PATCH``
-    is fragment-level, so no collision fires. The wire still closes the capability
-    gap (a genuine cross-act REPEAL-vs-REPLACE collision, once replace ops carry
-    ops, would surface a §1.7 finding rather than being silently
-    ``amending_work_id``-order-resolved).
+    Detection is adapted at the typed ``NZChainOp`` waist because production
+    replace/insert chain records intentionally do not yet carry a lowered
+    ``LegalOperation``. The adapter delegates grouping to the shared core
+    detector and supplies only NZ's typed date/act/path/family accessors.
     """
     return OrderingProfile(finder_kind_prefix="nz")
 
 
-def _detect_nz_same_moment_findings(
+def _admit_nz_same_moment_ops(
     by_date: dict[str, list[NZChainOp]],
-) -> tuple[CompileAdjudication, ...]:
-    """Same-moment cross-act §1.7 pre-pass over the op-carrying chain ops.
-
-    Runs the unified ordering kernel (``order_ops`` + the shared
-    ``detect_cross_act_same_moment_conflicts`` delegate) per amendment-date bucket
-    — each bucket is one effective moment, so a collision within it is a
-    same-moment cross-act collision. Only ``NZChainOp``s that carry a
-    ``LegalOperation`` (repeal / text_replace) participate; replace/insert carry
-    ``operation=None`` and are outside the detector's op vocabulary.
-
-    ADDITIVE, mirroring EE/NO/SE/US: the detector never reorders or drops an op,
-    so the NZChainOp apply order below is byte-unchanged. It only emits blocking
-    findings for genuine same-moment cross-act incompatible-payload collisions
-    (there are none in today's corpus — see :func:`nz_ordering_profile`), closing
-    the capability gap latently.
-    """
-    from lawvm.core.ir import LegalOperation
-
-    profile = nz_ordering_profile()
+) -> tuple[tuple[CompileAdjudication, ...], frozenset[int]]:
+    """Return §1.7 findings and exact chain-op instances to withhold."""
     findings: list[CompileAdjudication] = []
+    rejected_instances: set[int] = set()
+
+    def _target(op: NZChainOp) -> str:
+        return "/".join(op.source_path or ())
+
+    def _op_id(op: NZChainOp) -> str:
+        return op.operation.op_id if op.operation is not None else op.row_id
+
+    def _incompatible(left: NZChainOp, right: NZChainOp) -> bool:
+        actions = {left.family, right.family}
+        if actions == {"repeal"}:
+            return False
+        return actions <= {"repeal", "replace"}
+
+    group_rule_id = same_moment_conflict_finding_kind("nz")
+    rejection_rule_id = "nz_same_moment_cross_act_incompatible_payload_withheld"
+    rejection_reason = (
+        "Same amendment date and target carry incompatible whole-target chain "
+        "operations from distinct amending works; replay is withheld until a "
+        "validated precedence claim proves the prevailing work."
+    )
     for amendment_date_iso in sorted(by_date):
-        # Only genuine ``LegalOperation`` payloads enter the shared detector: the
-        # repeal/text_replace families carry one, replace/insert carry ``None``,
-        # and the detector's op accessors (``.source``/``.action``/``.sequence``)
-        # are defined only for ``LegalOperation``.
-        moment_ops = [
-            op.operation
-            for op in by_date[amendment_date_iso]
-            if isinstance(op.operation, LegalOperation)
-        ]
-        if len(moment_ops) < 2:
-            continue
-        findings.extend(order_ops(moment_ops, profile).findings)
-    return tuple(findings)
+        moment_ops = by_date[amendment_date_iso]
+        conflicts = detect_same_moment_conflict_groups_generic(
+            moment_ops,
+            effective_date_of=lambda op: op.amendment_date_iso,
+            affecting_act_id_of=lambda op: op.amending_work_id,
+            affected_target_of=_target,
+            incompatible_payload_predicate=_incompatible,
+        )
+        for key, pairs in conflicts.items():
+            participants: list[NZChainOp] = []
+            seen_instances: set[int] = set()
+            for pair in pairs:
+                for op in pair:
+                    instance_id = id(op)
+                    if instance_id not in seen_instances:
+                        seen_instances.add(instance_id)
+                        rejected_instances.add(instance_id)
+                        participants.append(op)
+            acts = tuple(sorted({op.amending_work_id for op in participants}))
+            group_reason = (
+                "Two or more amending works change the same target at the same "
+                "amendment date with incompatible whole-target operations. "
+                + rejection_reason
+            )
+            group_detail = diagnostic_detail(
+                rule_id=group_rule_id,
+                family="temporal_recovery",
+                phase="apply",
+                reason=group_reason,
+                blocking=True,
+                detail={
+                    "affected_target": key.affected_target,
+                    "effective_date": key.effective_date,
+                    "reason_code": SAME_MOMENT_CONFLICT_REASON_CODE,
+                    "resolution": "withheld_pending_precedence_claim",
+                    "conflicting_affecting_acts": acts,
+                    "conflicting_ops": tuple(
+                        {
+                            "op_id": _op_id(op),
+                            "row_id": op.row_id,
+                            "affecting_act_id": op.amending_work_id,
+                            "action": op.family,
+                            "target": _target(op),
+                        }
+                        for op in participants
+                    ),
+                },
+            )
+            findings.append(
+                CompileAdjudication(
+                    kind=group_rule_id,
+                    message=group_reason,
+                    source_statute="",
+                    blocking=True,
+                    phase="apply",
+                    detail=group_detail,
+                )
+            )
+            for op in participants:
+                op_id = _op_id(op)
+                findings.append(
+                    CompileAdjudication(
+                        kind=rejection_rule_id,
+                        message=rejection_reason,
+                        source_statute="",
+                        op_id=op_id,
+                        blocking=True,
+                        phase="apply",
+                        detail=diagnostic_detail(
+                            rule_id=rejection_rule_id,
+                            family="temporal_recovery",
+                            phase="apply",
+                            reason=rejection_reason,
+                            blocking=True,
+                            detail={
+                                "op_id": op_id,
+                                "row_id": op.row_id,
+                                "affected_target": _target(op),
+                                "reason_code": SAME_MOMENT_CONFLICT_REASON_CODE,
+                                "resolution": "withheld_pending_precedence_claim",
+                                "replay_authorized": False,
+                            },
+                        ),
+                    )
+                )
+    return tuple(findings), frozenset(rejected_instances)
 
 
 def _bucket_ops_into_transitions(
@@ -689,16 +774,22 @@ def _bucket_ops_into_transitions(
     for op in ops:
         by_date.setdefault(op.amendment_date_iso, []).append(op)
 
-    same_moment_findings = _detect_nz_same_moment_findings(by_date)
+    same_moment_findings, rejected_instances = _admit_nz_same_moment_ops(by_date)
 
     transitions: list[NZChainTransition] = []
     for amendment_date_iso in sorted(by_date):
+        bucket = by_date[amendment_date_iso]
         ordered = sorted(
-            by_date[amendment_date_iso],
+            (op for op in bucket if id(op) not in rejected_instances),
             key=lambda op: (family_rank.get(op.family, 99), op.amending_work_id, op.row_id),
         )
+        rejected = tuple(op for op in bucket if id(op) in rejected_instances)
         transitions.append(
-            NZChainTransition(amendment_date_iso=amendment_date_iso, ops=tuple(ordered))
+            NZChainTransition(
+                amendment_date_iso=amendment_date_iso,
+                ops=tuple(ordered),
+                same_moment_rejected_ops=rejected,
+            )
         )
     return tuple(transitions), same_moment_findings
 
@@ -805,6 +896,13 @@ def _rebase_descendants(
     return rebased
 
 
+@lru_cache(maxsize=512)
+def _cached_is_leading_part_segment(path_segment: str) -> bool:
+    """Cache the shared wrapper predicate across repeated carried-tree scans."""
+
+    return _is_leading_part_segment(path_segment)
+
+
 @dataclass
 class _EvolvingTree:
     """A mutable wrapper over the carried document for in-chain amendments.
@@ -817,6 +915,68 @@ class _EvolvingTree:
     """
 
     document: NZSourceDocument
+    _node_index_cache: dict[tuple[str, ...], NZSourceNode] = field(
+        init=False, repr=False
+    )
+    _duplicate_nodes_by_path: dict[tuple[str, ...], tuple[NZSourceNode, ...]] = field(
+        init=False, repr=False
+    )
+    _leading_part_nodes_by_suffix: dict[tuple[str, ...], NZSourceNode] = field(
+        init=False, repr=False
+    )
+    _duplicate_leading_part_nodes_by_suffix: dict[
+        tuple[str, ...], tuple[NZSourceNode, ...]
+    ] = field(
+        init=False, repr=False
+    )
+
+    def __post_init__(self) -> None:
+        self._rebuild_indexes()
+
+    def _rebuild_indexes(self) -> None:
+        """Build the current tree's bounded lookup indexes once.
+
+        Every mutation replaces ``document`` and immediately rebuilds these
+        indexes.  The indexes therefore describe exactly one carried tree and
+        never retain an earlier legal state.  Target resolution uses the same
+        exact-path / one-leading-part-wrapper candidates as
+        :func:`lawvm.new_zealand.dry_run._resolve_target_nodes`, while
+        ``node_index`` preserves its first-wins duplicate-path contract.
+        """
+
+        node_index: dict[tuple[str, ...], NZSourceNode] = {}
+        duplicate_nodes: dict[tuple[str, ...], list[NZSourceNode]] = {}
+        leading_part: dict[tuple[str, ...], NZSourceNode] = {}
+        duplicate_leading_part: dict[tuple[str, ...], list[NZSourceNode]] = {}
+        for node in self.document.nodes:
+            first = node_index.get(node.path)
+            if first is not None:
+                duplicates = duplicate_nodes.get(node.path)
+                if duplicates is None:
+                    duplicate_nodes[node.path] = [node]
+                else:
+                    duplicates.append(node)
+            else:
+                node_index[node.path] = node
+            if node.path and _cached_is_leading_part_segment(node.path[0]):
+                suffix = node.path[1:]
+                first = leading_part.get(suffix)
+                if first is not None:
+                    duplicates = duplicate_leading_part.get(suffix)
+                    if duplicates is None:
+                        duplicate_leading_part[suffix] = [node]
+                    else:
+                        duplicates.append(node)
+                else:
+                    leading_part[suffix] = node
+        self._node_index_cache = node_index
+        self._duplicate_nodes_by_path = {
+            path: tuple(nodes) for path, nodes in duplicate_nodes.items()
+        }
+        self._leading_part_nodes_by_suffix = leading_part
+        self._duplicate_leading_part_nodes_by_suffix = {
+            path: tuple(nodes) for path, nodes in duplicate_leading_part.items()
+        }
 
     def _rebuild(self, nodes: list[NZSourceNode]) -> None:
         self.document = NZSourceDocument(
@@ -826,34 +986,116 @@ class _EvolvingTree:
             nodes=tuple(nodes),
             document_history=self.document.document_history,
         )
+        self._rebuild_indexes()
+
+    def _rebuild_with_path_replacements(
+        self,
+        nodes: list[NZSourceNode],
+        *,
+        path: tuple[str, ...],
+        replacements: tuple[tuple[NZSourceNode, NZSourceNode], ...],
+    ) -> None:
+        """Publish a same-path text/occupancy update without rescanning the tree.
+
+        Tombstones and text substitutions preserve every node path and every
+        duplicate/leading-part bucket; only the node values for one resolved
+        path change.  Patch those warm indexes by object identity instead of
+        rebuilding them from the full carried tuple.  Structural swaps/inserts
+        continue to use :meth:`_rebuild`, because their path buckets and
+        document membership genuinely change.
+        """
+
+        self.document = NZSourceDocument(
+            xml_locator=self.document.xml_locator,
+            version_id=self.document.version_id,
+            metadata=self.document.metadata,
+            nodes=tuple(nodes),
+            document_history=self.document.document_history,
+        )
+        if not replacements:
+            return
+        replacement_by_identity = {id(old): new for old, new in replacements}
+
+        def _replacement(node: NZSourceNode) -> NZSourceNode:
+            replacement = replacement_by_identity.get(id(node))
+            return node if replacement is None else replacement
+
+        first = self._node_index_cache.get(path)
+        if first is not None:
+            self._node_index_cache[path] = _replacement(first)
+        duplicate_nodes = self._duplicate_nodes_by_path.get(path)
+        if duplicate_nodes is not None:
+            self._duplicate_nodes_by_path[path] = tuple(
+                _replacement(node) for node in duplicate_nodes
+            )
+
+        if path and _is_leading_part_segment(path[0]):
+            suffix = path[1:]
+            leading = self._leading_part_nodes_by_suffix.get(suffix)
+            if leading is not None:
+                self._leading_part_nodes_by_suffix[suffix] = _replacement(leading)
+            duplicate_leading = self._duplicate_leading_part_nodes_by_suffix.get(suffix)
+            if duplicate_leading is not None:
+                self._duplicate_leading_part_nodes_by_suffix[suffix] = tuple(
+                    _replacement(node) for node in duplicate_leading
+                )
+
+    def target_nodes(self, source_path: tuple[str, ...]) -> tuple[NZSourceNode, ...]:
+        """Resolve live-body nodes at ``source_path`` in the carried tree."""
+
+        matches: list[NZSourceNode] = []
+        exact = self._node_index_cache.get(source_path)
+        if exact is not None:
+            matches.append(exact)
+            matches.extend(self._duplicate_nodes_by_path.get(source_path, ()))
+        leading = self._leading_part_nodes_by_suffix.get(source_path)
+        if leading is not None:
+            matches.append(leading)
+            matches.extend(
+                self._duplicate_leading_part_nodes_by_suffix.get(source_path, ())
+            )
+        return tuple(
+            node for node in matches if node.source_zone not in _NON_BODY_SOURCE_ZONES
+        )
 
     def node_index(self) -> dict[tuple[str, ...], NZSourceNode]:
         # Document order is preserved; on a duplicate path the first wins for
         # lookup (the resolver below enforces exactly-one anyway).
-        index: dict[tuple[str, ...], NZSourceNode] = {}
-        for node in self.document.nodes:
-            index.setdefault(node.path, node)
-        return index
+        return self._node_index_cache
 
     def tombstone(self, target_path: tuple[str, ...]) -> None:
         new_nodes: list[NZSourceNode] = []
+        replacements: list[tuple[NZSourceNode, NZSourceNode]] = []
         for node in self.document.nodes:
             if node.path == target_path and not node.deletion_status:
-                new_nodes.append(_tombstone_node(node))
+                replacement = _tombstone_node(node)
+                new_nodes.append(replacement)
+                replacements.append((node, replacement))
             else:
                 new_nodes.append(node)
-        self._rebuild(new_nodes)
+        self._rebuild_with_path_replacements(
+            new_nodes,
+            path=target_path,
+            replacements=tuple(replacements),
+        )
 
     def substitute_text(self, target_path: tuple[str, ...], old_text: str, new_text: str) -> None:
         """Single-occurrence text substitution on the node at ``target_path``."""
 
         new_nodes: list[NZSourceNode] = []
+        replacements: list[tuple[NZSourceNode, NZSourceNode]] = []
         for node in self.document.nodes:
             if node.path == target_path:
-                new_nodes.append(_substitute_node_text(node, old_text, new_text))
+                replacement = _substitute_node_text(node, old_text, new_text)
+                new_nodes.append(replacement)
+                replacements.append((node, replacement))
             else:
                 new_nodes.append(node)
-        self._rebuild(new_nodes)
+        self._rebuild_with_path_replacements(
+            new_nodes,
+            path=target_path,
+            replacements=tuple(replacements),
+        )
 
     def swap_subtree(
         self,
@@ -1090,7 +1332,10 @@ def apply_nz_transition_conserved(
         amending_root_cache = {}
 
     applied = 0
-    skips: list[NZChainSkip] = []
+    skips: list[NZChainSkip] = [
+        _skip(SKIP_SAME_MOMENT_CONFLICT, op)
+        for op in transition.same_moment_rejected_ops
+    ]
     applied_ops: list[_AppliedOp] = []
 
     for op in transition.ops:
@@ -1126,7 +1371,7 @@ def apply_nz_transition_conserved(
         applied_ops.append(result)
 
     return NZApplyTransitionConservedResult(
-        input_count=len(transition.ops),
+        input_count=transition.n_ops,
         applied_ops=tuple(applied_ops),
         skipped_items=tuple(skips),
     )
@@ -1160,7 +1405,7 @@ def _apply_repeal_op(tree: _EvolvingTree, op: NZChainOp) -> _AppliedOp | NZChain
     assert op.source_path is not None
     if op.target_resolution_status and op.target_resolution_status != "exact_source_path":
         return _skip(SKIP_UNRESOLVED_TARGET, op)
-    matches = _resolve_target_nodes(tree.document, op.source_path)
+    matches = tree.target_nodes(op.source_path)
     if len(matches) == 0:
         # Target not in the carried tree: already baked into the pre-2007 base,
         # removed by an earlier transition, or carry-forward drift. Honest skip.
@@ -1193,11 +1438,17 @@ def _apply_repeal_op(tree: _EvolvingTree, op: NZChainOp) -> _AppliedOp | NZChain
 def _apply_text_replace_op(tree: _EvolvingTree, op: NZChainOp) -> _AppliedOp | NZChainSkip:
     assert op.source_path is not None
     operation = op.operation
-    if operation is None or operation.text_patch is None or operation.text_patch.replacement is None:
+    if operation is None:
+        return _skip(SKIP_UNEXTRACTABLE, op)
+    patch = operation.text_patch
+    if patch is None:
+        return _skip(SKIP_UNEXTRACTABLE, op)
+    new_text = patch.replacement
+    if new_text is None:
         return _skip(SKIP_UNEXTRACTABLE, op)
     if op.target_resolution_status and op.target_resolution_status != "exact_source_path":
         return _skip(SKIP_UNRESOLVED_TARGET, op)
-    matches = _resolve_target_nodes(tree.document, op.source_path)
+    matches = tree.target_nodes(op.source_path)
     if len(matches) == 0:
         return _skip(SKIP_TARGET_ABSENT, op)
     if len(matches) > 1:
@@ -1206,9 +1457,7 @@ def _apply_text_replace_op(tree: _EvolvingTree, op: NZChainOp) -> _AppliedOp | N
     if _occupancy(target) != "substantive":
         return _skip(SKIP_ALREADY_TOMBSTONED, op)
 
-    patch = operation.text_patch
     old_text = patch.selector.match_text
-    new_text = patch.replacement
     # Single-occurrence precondition checked against the CARRIED node text (mirror
     # the dry-run kernel, which checks the before-tree node text). Zero or many is
     # a typed skip — the kernel never guesses which occurrence to edit.
@@ -1251,7 +1500,7 @@ def _apply_replace_op(
     assert op.source_path is not None
     if not op.amending_work_id or not op.amending_provision_href or archive is None:
         return _skip(SKIP_AMENDING_UNRESOLVED, op)
-    matches = _resolve_target_nodes(tree.document, op.source_path)
+    matches = tree.target_nodes(op.source_path)
     if len(matches) == 0:
         return _skip(SKIP_TARGET_ABSENT, op)
     if len(matches) > 1:
@@ -1466,7 +1715,7 @@ def _apply_insert_op(
     parent_source_path = new_node_source_path[:-1]
 
     # The new node must NOT already be in the carried tree (an insert ADDS it).
-    if len(_resolve_target_nodes(tree.document, new_node_source_path)) > 0:
+    if len(tree.target_nodes(new_node_source_path)) > 0:
         return _skip(SKIP_INSERT_ALREADY_PRESENT, op)
 
     # Family-D closed 2026-06-27: def-term case-fold collision. When the leaf
@@ -1508,7 +1757,7 @@ def _apply_insert_op(
     # Derive the anchor sibling + direction against the CARRIED tree (mirror the
     # dry-run, which derives against the before-tree).
     if is_nested:
-        parent_matches = _resolve_target_nodes(tree.document, parent_source_path)
+        parent_matches = tree.target_nodes(parent_source_path)
         if len(parent_matches) != 1:
             return _skip(SKIP_INSERT_ANCHOR_UNRESOLVED, op)
         resolved_parent_path = parent_matches[0].path
@@ -1533,7 +1782,7 @@ def _apply_insert_op(
         anchor_label, direction = top_anchor
         anchor_source_path = (f"{leaf_kind}:{anchor_label}",)
 
-    anchor_matches = _resolve_target_nodes(tree.document, anchor_source_path)
+    anchor_matches = tree.target_nodes(anchor_source_path)
     if len(anchor_matches) != 1:
         return _skip(SKIP_INSERT_ANCHOR_UNRESOLVED, op)
     anchor_node = anchor_matches[0]
@@ -1694,7 +1943,12 @@ def _stable_path(path: tuple[str, ...]) -> tuple[str, ...]:
 def _stable_text_index(document: NZSourceDocument) -> dict[tuple[str, ...], list[NZSourceNode]]:
     index: dict[tuple[str, ...], list[NZSourceNode]] = {}
     for node in document.nodes:
-        index.setdefault(_stable_path(node.path), []).append(node)
+        key = _stable_path(node.path)
+        bucket = index.get(key)
+        if bucket is None:
+            index[key] = [node]
+        else:
+            bucket.append(node)
     return index
 
 
@@ -1711,6 +1965,7 @@ def _cleaned_node_similarity_text(node: NZSourceNode) -> str:
 
 
 _CleanedNodeSimilarityKey = tuple[str, str, str]
+_NodeTextIndex = dict[tuple[str, ...], NZSourceNode]
 
 
 def _cached_cleaned_node_similarity_text(
@@ -1732,6 +1987,8 @@ def _cached_section_similarity_cleaned(
     lhs: str,
     rhs: str,
     cache: dict[tuple[str, str], float] | None,
+    *,
+    score_cutoff: float | None = None,
 ) -> float:
     """Memoized :func:`section_similarity_cleaned` over already-cleaned strings.
 
@@ -1746,13 +2003,28 @@ def _cached_section_similarity_cleaned(
     """
 
     if cache is None:
-        return section_similarity_cleaned(lhs, rhs)
+        if score_cutoff is None:
+            return section_similarity_cleaned(lhs, rhs)
+        return section_similarity_cleaned(lhs, rhs, score_cutoff=score_cutoff)
+    # Equality is the dominant cache-hit case on carry-forward versions.  Check
+    # it before forming/hashing the tuple key: the exact score is 1.0, so this
+    # is equivalent to the shared similarity kernel without a dict lookup.
+    if lhs == rhs:
+        return 1.0
     key = (lhs, rhs)
     cached = cache.get(key)
     if cached is not None:
         return cached
-    score = section_similarity_cleaned(lhs, rhs)
-    cache[key] = score
+    if score_cutoff is None:
+        score = section_similarity_cleaned(lhs, rhs)
+    else:
+        score = section_similarity_cleaned(lhs, rhs, score_cutoff=score_cutoff)
+    # A cutoff can turn an unknown below-threshold ratio into 0.0.  Do not
+    # memoize that sentinel as an exact score: a later max may use a lower
+    # cutoff and needs the real ratio.  Scores meeting the cutoff are exact;
+    # calls without a cutoff are exact by definition.
+    if score_cutoff is None or score >= score_cutoff:
+        cache[key] = score
     return score
 
 
@@ -1776,7 +2048,20 @@ def _cached_best_section_similarity_cleaned(
     best = -1.0
     for lhs in cleaned_replay:
         for rhs in cleaned_oracle:
-            score = _cached_section_similarity_cleaned(lhs, rhs, cache)
+            lhs_len = len(lhs)
+            rhs_len = len(rhs)
+            if lhs_len and rhs_len:
+                shorter = lhs_len if lhs_len < rhs_len else rhs_len
+                length_bound = (2.0 * shorter) / (lhs_len + rhs_len)
+                if length_bound < best:
+                    continue
+            cutoff = best if best > 0.0 else None
+            score = _cached_section_similarity_cleaned(
+                lhs,
+                rhs,
+                cache,
+                score_cutoff=cutoff,
+            )
             if score > best:
                 best = score
                 if best >= 1.0:
@@ -1794,9 +2079,18 @@ def _similarity_point(
     repeals_skipped: int,
     cleaned_text_cache: dict[_CleanedNodeSimilarityKey, str] | None = None,
     ratio_cache: dict[tuple[str, str], float] | None = None,
+    oracle_index_cache: dict[str, _NodeTextIndex] | None = None,
 ) -> NZChainSimilarityPoint:
     replayed_index = _node_text_index(replayed)
-    oracle_index = _node_text_index(oracle)
+    oracle_index = (
+        oracle_index_cache.get(version.version_id)
+        if oracle_index_cache is not None
+        else None
+    )
+    if oracle_index is None:
+        oracle_index = _node_text_index(oracle)
+        if oracle_index_cache is not None:
+            oracle_index_cache[version.version_id] = oracle_index
     all_paths = sorted(replayed_index.keys() | oracle_index.keys())
     shared_paths = replayed_index.keys() & oracle_index.keys()
     cleaned_text_by_node: dict[NZSourceNode, str] = {}
@@ -1919,6 +2213,9 @@ def _op_local_divergence(
     versions_asc: tuple[NZArchivedVersion, ...],
     archive: Any,
     parsed_cache: dict[str, NZSourceDocument | None],
+    *,
+    materialized_index: _NodeTextIndex | None = None,
+    oracle_index_cache: dict[str, _NodeTextIndex] | None = None,
 ) -> "NZChainDivergence | None":
     """Op-local honesty check for a content-producing op (or ``None`` if it agrees).
 
@@ -1935,10 +2232,23 @@ def _op_local_divergence(
     oracle_doc = _parse_archived_version(archive, oracle_version, parsed_cache)
     if oracle_doc is None:
         return None
-    materialized_node = _node_text_index(materialized).get(applied_op.target_path)
+    if materialized_index is None:
+        materialized_index = _node_text_index(materialized)
+    materialized_node = materialized_index.get(applied_op.target_path)
     if materialized_node is None:
         return None  # the produced node was overwritten by a later op; not this op
-    oracle_node = _resolve_oracle_node_for_target(oracle_doc, applied_op.target_path)
+    oracle_index = (
+        oracle_index_cache.get(oracle_version.version_id)
+        if oracle_index_cache is not None
+        else None
+    )
+    if oracle_index is None:
+        oracle_index = _node_text_index(oracle_doc)
+        if oracle_index_cache is not None:
+            oracle_index_cache[oracle_version.version_id] = oracle_index
+    oracle_node = _resolve_oracle_node_for_target(
+        oracle_doc, applied_op.target_path, oracle_index=oracle_index
+    )
     local_similarity = (
         section_similarity(
             _node_similarity_text(materialized_node), _node_similarity_text(oracle_node)
@@ -1961,6 +2271,8 @@ def _op_local_divergence(
 def _resolve_oracle_node_for_target(
     oracle_doc: NZSourceDocument,
     target_path: tuple[str, ...],
+    *,
+    oracle_index: _NodeTextIndex | None = None,
 ) -> NZSourceNode | None:
     """Resolve the oracle node at ``target_path`` with leading-part-drop tolerance.
 
@@ -2011,7 +2323,8 @@ def _resolve_oracle_node_for_target(
       are the parser's identity-vs-label choice and accepting them would
       silently cross-snapshot-collapse two distinct part identities.
     """
-    oracle_index = _node_text_index(oracle_doc)
+    if oracle_index is None:
+        oracle_index = _node_text_index(oracle_doc)
     # Fast path: exact-match (the common, no-part@-shape case).
     exact = oracle_index.get(target_path)
     if exact is not None:
@@ -2238,6 +2551,13 @@ def build_chain_replay(
     # this collapses the ~O(versions*nodes) redundant ratio calls to one per
     # distinct pair. The cached value is byte-identical to a fresh call.
     similarity_ratio_cache: dict[tuple[str, str], float] = {}
+    # Archived oracle documents are immutable within this chain and the same
+    # version is consulted by the per-op divergence lane and the similarity
+    # curve.  Keep one typed path index per version id instead of rebuilding the
+    # full mapping for every applied operation.  The version id is the same key
+    # used by ``parsed_cache``, so it remains stable without retaining a mutable
+    # tree or relying on Python object identity.
+    oracle_index_cache: dict[str, _NodeTextIndex] = {}
     # Per-family applied target paths (for the per-family oracle agreement check).
     applied_paths_by_family: dict[str, set[tuple[str, ...]]] = {
         family: set() for family in CHAIN_FAMILY_ORDER
@@ -2275,7 +2595,13 @@ def build_chain_replay(
             # a low local text similarity for a correct repeal is expected.
             if applied_op.family != "repeal":
                 divergence = _op_local_divergence(
-                    tree.document, applied_op, versions_asc, archive, parsed_cache
+                    tree.document,
+                    applied_op,
+                    versions_asc,
+                    archive,
+                    parsed_cache,
+                    materialized_index=tree.node_index(),
+                    oracle_index_cache=oracle_index_cache,
                 )
                 if divergence is not None:
                     divergences.append(divergence)
@@ -2306,6 +2632,7 @@ def build_chain_replay(
                 repeals_skipped=len(all_skips),
                 cleaned_text_cache=cleaned_similarity_text_cache,
                 ratio_cache=similarity_ratio_cache,
+                oracle_index_cache=oracle_index_cache,
             )
         )
 

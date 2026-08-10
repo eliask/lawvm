@@ -8,14 +8,21 @@ from lawvm.tools.export_transition_graph import (
     compute_change_dates,
 )
 from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
+from lawvm.finland.expression_lane import FinlandExpressionLane
 
 
 def run_fi_transition_graph_replay(
     statute_id_yearnum: str,
     *,
     profile: TransitionGraphExportProfile,
+    expression_lane: FinlandExpressionLane | None = None,
 ) -> ReplayBundle:
-    """Run the Finnish engine once and capture L2 ops plus timelines."""
+    """Run the Finnish engine once and capture L2 ops plus timelines.
+
+    ``expression_lane`` is optional so the ordinary Finnish export remains
+    unchanged.  The FI→SV viewer export uses the existing witnessed bilingual
+    source-pair seam; it does not introduce a second replay kernel.
+    """
     from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
@@ -31,6 +38,7 @@ def run_fi_transition_graph_replay(
             mode="legal_pit",
             as_of="9999-12-31",
             quiet=True,
+            expression_lane=expression_lane,
         ),
         sinks=ReplayXmlSinks(
             lo_ops_out=lo_ops,

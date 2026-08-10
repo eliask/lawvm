@@ -102,7 +102,7 @@ from lawvm.us_federal.amendatory import (
 from lawvm.us_federal.label_algebra import US_LABEL_ALGEBRA
 from lawvm.us_federal.us_ordering import (
     US_SAME_MOMENT_CONFLICT_KIND,
-    admit_us_same_moment_conflicts,
+    US_SAME_MOMENT_WITHHELD_RULE_ID,
     order_us_ops,
 )
 from lawvm.us_federal.sources import (
@@ -7490,25 +7490,36 @@ def build_us_dry_run(
     for _enacted, _statute_id, _blob, report in lowered_reports:
         flat_ops.extend(report.operations())
     ordered_result = order_us_ops(flat_ops)
-    same_moment_findings = tuple(ordered_result.findings)
-    same_moment_dispositions = admit_us_same_moment_conflicts(ordered_result)
-    for rejected in same_moment_dispositions.rejected_items:
+    # The shared ordering kernel is now the phase-local admission owner: its
+    # ``OrderedOps.dispositions`` already withholds every unresolved participant
+    # and carries one rejection receipt per op.  Keep only the group-level
+    # cross-act row on the report's same-moment evidence plane; the per-op
+    # findings remain conserved as the typed refusal receipts below.  Re-running
+    # the legacy US admission helper here would see an already-withheld stream
+    # and falsely report the participants as absent (representation regression).
+    same_moment_findings = tuple(
+        finding
+        for finding in ordered_result.findings
+        if finding.kind == US_SAME_MOMENT_CONFLICT_KIND and not finding.op_id
+    )
+    for rejected in ordered_result.dispositions.rejected_items:
         operation = rejected.item
+        detail = {
+            "blocking": rejected.blocking,
+            "safe_default": "over_retain_until_precedence_claim_is_validated",
+        }
+        if rejected.reason_code == US_SAME_MOMENT_WITHHELD_RULE_ID:
+            detail["conflict_kind"] = US_SAME_MOMENT_CONFLICT_KIND
         refusals.append(
             USDryRunRefusal(
                 op_id=operation.op_id,
                 rule_id=rejected.reason_code,
                 message=rejected.reason,
                 target_address=str(operation.target),
-                detail={
-                    "blocking": rejected.blocking,
-                    "conflict_kind": US_SAME_MOMENT_CONFLICT_KIND,
-                    "safe_default": "over_retain_until_precedence_claim_is_validated",
-                    "replay_authorized": False,
-                },
+                detail={**detail, "replay_authorized": False},
             )
         )
-    admitted_ops = same_moment_dispositions.accepted_items
+    admitted_ops = ordered_result.ops
 
     # Same-target whole-section INSERTs are a distinct ambiguity from the
     # cross-act REPLACE/REPEAL detector above.  The source can contain two

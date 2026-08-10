@@ -38,6 +38,11 @@ _SOURCE_DEFINITION_CHILD_CONTEXT_RE = re.compile(
 )
 
 
+UK_SOURCE_PARENT_DEFINITION_CHILD_AT_END_TEXT_INSERT_RULE_ID = (
+    "uk_effect_source_parent_definition_child_at_end_text_insertion_patch"
+)
+
+
 class SourceDefinitionChildContext(NamedTuple):
     term: str
     label: str
@@ -181,6 +186,36 @@ def _scope_fragment_substitutions_to_source_definition_parent(
     )
     if not definition_term:
         return fragments
+    # A child amendment row is excluded from ``parent_context_text`` by
+    # construction, so a parent such as ``in the definition of ...`` cannot
+    # itself carry the child label.  For the narrow source production
+    # ``at the end of paragraph (a), insert ...``, bind that label only when the
+    # typed target's terminal paragraph agrees with the explicit source label.
+    # This keeps the source-parent definition proof while refusing a bare
+    # repeated ``paragraph (a)`` mention to widen an unrelated target.
+    if not child_definition_term:
+        at_end_child_match = re.search(
+            r"\bat\s+the\s+end\s+of\s+paragraph\s*"
+            r"\((?P<label>[0-9A-Za-z]+)\)",
+            row_text,
+            flags=re.I,
+        )
+        target_path = target.path
+        target_terminal_kind = (
+            str(target_path[-1][0] or "").lower() if target_path else ""
+        )
+        target_terminal_label = (
+            _clean_num(str(target_path[-1][1] or "")) if target_path else ""
+        )
+        if (
+            at_end_child_match is not None
+            and target_terminal_kind == "paragraph"
+            and target_terminal_label
+            and target_terminal_label
+            == _clean_num(at_end_child_match.group("label"))
+        ):
+            child_definition_term = definition_term
+            child_definition_label = target_terminal_label
     scoped: list[dict[str, str]] = []
     changed = False
     source_parent_id = str(parent.get("id") or "")
@@ -206,6 +241,22 @@ def _scope_fragment_substitutions_to_source_definition_parent(
                 scoped_fragment["source_child_label"] = lbl
                 scoped_fragment["rule_id"] = "uk_effect_definition_child_repeal_text_patch"
                 changed = True
+                tail_connector = str(fragment.get("tail_connector") or "").strip().lower()
+                if tail_connector in {"and", "or"}:
+                    scoped.append(
+                        {
+                            "original": (
+                                f"TEXT_DEFINITION_CHILD_PARAGRAPH_{definition_term}"
+                                f"{US}{lbl}{US}BEFORE_FINAL{US}{tail_connector}"
+                            ),
+                            "replacement": "",
+                            "source_parent_id": source_parent_id,
+                            "source_definition_term": definition_term,
+                            "source_child_label": lbl,
+                            "source_child_preceding_connector": tail_connector,
+                            "rule_id": "uk_effect_definition_child_repeal_text_patch",
+                        }
+                    )
         elif range_match is not None:
             start = range_match.group("start").strip()
             end = range_match.group("end").strip()
@@ -234,6 +285,25 @@ def _scope_fragment_substitutions_to_source_definition_parent(
             scoped_fragment["source_parent_id"] = source_parent_id
             scoped_fragment["source_definition_term"] = child_definition_term or definition_term
             scoped_fragment["source_unscoped_match_text"] = original
+            changed = True
+        elif (
+            original == "TEXT_FROM__TO_END"
+            and str(fragment.get("rule_id") or "")
+            == "uk_effect_at_end_text_insertion_patch"
+            and child_definition_term
+            and child_definition_label
+        ):
+            scoped_fragment["original"] = (
+                f"TEXT_IN_DEFINITION_CHILD_PARAGRAPH_{child_definition_term}"
+                f"{US}{child_definition_label}{US}AT_END"
+            )
+            scoped_fragment["source_parent_id"] = source_parent_id
+            scoped_fragment["source_definition_term"] = child_definition_term
+            scoped_fragment["source_child_label"] = child_definition_label
+            scoped_fragment["source_unscoped_match_text"] = original
+            scoped_fragment["rule_id"] = (
+                UK_SOURCE_PARENT_DEFINITION_CHILD_AT_END_TEXT_INSERT_RULE_ID
+            )
             changed = True
         elif (
             original
@@ -265,17 +335,31 @@ def _source_definition_child_refined_target(
     target: LegalAddress,
     fragment: dict[str, str],
 ) -> Optional[LegalAddress]:
-    if str(fragment.get("rule_id") or "") not in {
+    fragment_rule_id = str(fragment.get("rule_id") or "")
+    if fragment_rule_id not in {
         "uk_effect_source_parent_definition_child_after_quoted_anchor_insert_text_patch",
         "uk_effect_source_carried_definition_child_at_end_insert_text_patch",
+        UK_SOURCE_PARENT_DEFINITION_CHILD_AT_END_TEXT_INSERT_RULE_ID,
     }:
         return None
     path = target.path
     if len(path) < 2:
         return None
-    if str(path[0][0] or "").lower() != "section" or str(path[1][0] or "").lower() != "paragraph":
+    if str(path[0][0] or "").lower() != "section":
         return None
-    if _clean_num(str(path[1][1] or "")) != _clean_num(str(fragment.get("source_child_label") or "")):
+    if fragment_rule_id == UK_SOURCE_PARENT_DEFINITION_CHILD_AT_END_TEXT_INSERT_RULE_ID:
+        if str(path[-1][0] or "").lower() != "paragraph":
+            return None
+        if len(path) > 2 and any(
+            str(kind or "").lower() != "subsection" for kind, _label in path[1:-1]
+        ):
+            return None
+        source_child_label = str(path[-1][1] or "")
+    else:
+        if str(path[1][0] or "").lower() != "paragraph":
+            return None
+        source_child_label = str(path[1][1] or "")
+    if _clean_num(source_child_label) != _clean_num(str(fragment.get("source_child_label") or "")):
         return None
     return dc_replace(
         target,

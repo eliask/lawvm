@@ -18,9 +18,13 @@ from lawvm.finland.effect_lifecycle_projection import (
     authorize_cross_act_commencement_candidate,
     build_finland_effect_lifecycle,
 )
+from lawvm.finland.effect_terminal_account import (
+    build_fi_sv_effect_terminal_account,
+)
 from lawvm.finland.effect_lifecycle_signals import EffectLifecycleOverride
 from lawvm.finland.ops import AmendmentOp, _apply_law_level_text_patches
 from lawvm.finland.corpus import (
+    get_consolidated_oracle_inspection,
     get_consolidated_oracle_absent_repeal_target_versions,
     get_consolidated_oracle_reflected_section_original_versions,
     get_consolidated_oracle_reflected_section_versions,
@@ -48,7 +52,11 @@ from lawvm.finland.replay_timeline_diagnostics import (
     fi_timeline_invariants_opt_in_enabled,
 )
 from lawvm.finland.replay_tree_normalize import hoist_trailing_wrapup_ir
-from lawvm.finland.source_adjudication import build_source_adjudication
+from lawvm.finland.source_adjudication import (
+    build_oracle_checkpoint_proof,
+    build_source_adjudication,
+    classify_oracle_commensurability,
+)
 from lawvm.finland.post_process import _consolidate_kumottu_range
 from lawvm.finland.temporal_rewrites import _base_chapter_expiry_temporal_events
 
@@ -82,6 +90,78 @@ class ReplayProductAssemblyRequest:
 def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayProducts:
     """Build, normalize, patch, and optionally validate replay products."""
     plan = request.plan
+    expression_language = (
+        plan.expression_lane.payload_language.value
+        if plan.expression_lane is not None
+        else "fi"
+    )
+    oracle_inspection = get_consolidated_oracle_inspection(
+        request.parent_id,
+        corpus=request.corpus,
+        selector=request.oracle_selector,
+        lang=expression_language,
+    )
+    source_head = (
+        str(plan.amendment_records[-1].get("statute_id") or "")
+        if plan.amendment_records
+        else request.parent_id
+    )
+    observed_manifestation_id = (
+        oracle_inspection.locator or oracle_inspection.version_tag
+    )
+    checkpoint_proof = build_oracle_checkpoint_proof(
+        work_id=request.parent_id,
+        language=expression_language,
+        legal_as_of=plan.cutoff_date.isoformat() if plan.cutoff_date else "",
+        effect_event_id=(
+            oracle_inspection.oracle_version_amendment_id
+            or plan.oracle_version_amendment_id
+            or ""
+        ),
+        source_account_head=source_head,
+        included_amendment_root=request.parent_id,
+        observed_manifestation_id=observed_manifestation_id,
+        observed_manifestation_digest=oracle_inspection.manifestation_digest,
+        keeper_version_tag=oracle_inspection.version_tag,
+        keeper_date_consolidated=(
+            oracle_inspection.cutoff_date.isoformat()
+            if oracle_inspection.cutoff_date
+            else ""
+        ),
+        pairing_policy=(
+            plan.expression_lane.rule_id
+            if plan.expression_lane is not None
+            else "fi_native_expression"
+        ),
+        lineage=plan.amendment_records,
+        selection_residuals=plan.amendment_selection_residuals,
+    )
+    commensurability = classify_oracle_commensurability(
+        work_id=request.parent_id,
+        language=expression_language,
+        legal_as_of=plan.cutoff_date.isoformat() if plan.cutoff_date else "",
+        effect_event_id=(
+            oracle_inspection.oracle_version_amendment_id
+            or plan.oracle_version_amendment_id
+            or ""
+        ),
+        source_account_head=source_head,
+        included_amendment_root=request.parent_id,
+        observed_manifestation_id=observed_manifestation_id,
+        keeper_version_tag=oracle_inspection.version_tag,
+        keeper_date_consolidated=(
+            oracle_inspection.cutoff_date.isoformat()
+            if oracle_inspection.cutoff_date
+            else ""
+        ),
+        pairing_policy=(
+            plan.expression_lane.rule_id
+            if plan.expression_lane is not None
+            else "fi_native_expression"
+        ),
+        oracle_suspect=plan.oracle_suspect or "",
+        checkpoint_proof=checkpoint_proof,
+    )
     source_adjudication = build_source_adjudication(
         request.parent_id,
         request.mode,
@@ -89,6 +169,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         oracle_version_amendment_id=plan.oracle_version_amendment_id or "",
         oracle_suspect=plan.oracle_suspect or "",
         lineage=plan.amendment_records,
+        commensurability=commensurability,
     )
     horizon = choose_replay_horizon(
         ReplayHorizonRequest(
@@ -220,6 +301,33 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             )
         )
         products.materialized_state = products.materialized_state.with_ir(split_materialized_ir)
+    if (
+        plan.expression_lane is not None
+        and plan.expression_lane.payload_language.value == "sv"
+    ):
+        resolved_operations = tuple(
+            operation
+            for stage in request.signals.canonical_op_stages
+            for operation in stage.value
+        )
+        terminal_account = build_fi_sv_effect_terminal_account(
+            legal_operations=tuple(request.capture_sinks.legal_operations or ()),
+            resolved_operations=resolved_operations,
+            canonical_op_residuals=tuple(
+                residual
+                for stage in request.signals.canonical_op_stages
+                for residual in stage.residuals
+            ),
+            observations=tuple(request.signals.elaboration_observations),
+            findings=tuple(request.signals.findings),
+        )
+        request.signals.elaboration_observations.extend(
+            row.to_observation() for row in terminal_account
+        )
+        products = replace(
+            products,
+            fi_sv_effect_terminal_account=terminal_account,
+        )
     return products
 
 

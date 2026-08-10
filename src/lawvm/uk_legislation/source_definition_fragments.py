@@ -22,6 +22,7 @@ from lawvm.uk_legislation.source_context import (
     _unique_source_ancestor_chain_by_tag_text,
 )
 from lawvm.uk_legislation.source_definition_context import (
+    UK_SOURCE_PARENT_DEFINITION_CHILD_AT_END_TEXT_INSERT_RULE_ID,
     _source_definition_child_context_from_ancestors,
     _source_definition_child_refined_target,
     _source_definition_term_from_ancestors,
@@ -858,6 +859,7 @@ def append_source_definition_fragment_observations(
             "uk_effect_source_parent_definition_after_quoted_anchor_insert_text_patch",
             "uk_effect_source_parent_definition_child_after_quoted_anchor_insert_text_patch",
             "uk_effect_source_parent_definition_child_substitution_text_patch",
+            UK_SOURCE_PARENT_DEFINITION_CHILD_AT_END_TEXT_INSERT_RULE_ID,
         }:
             continue
         _append_uk_effect_lowering_observation(

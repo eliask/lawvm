@@ -7,13 +7,14 @@ Depends on CorpusStore/Farchive and metadata helpers only.
 from __future__ import annotations
 
 import importlib
+import hashlib
 import re
 import weakref
 from functools import lru_cache
 import datetime as dt
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Protocol, Set, Tuple, cast
+from typing import TYPE_CHECKING, Dict, List, Optional, Protocol, Set, Tuple, cast, runtime_checkable
 
 import lxml.etree as etree
 
@@ -34,6 +35,9 @@ from lawvm.finland.helpers import _parse_iso_date
 from lawvm.finland.oracle_comparison import normalize_finlex_oracle_comparison_text
 from lawvm.finland.oracle_versioned_children import strip_prior_wording_sibling
 
+if TYPE_CHECKING:
+    from lawvm.core.expression_account import LegalExpressionRef
+
 importlib.import_module("lawvm.finland.inline_repeal_stub")
 from lawvm.finland.metadata import (
     _amendment_effective_date,
@@ -42,7 +46,7 @@ from lawvm.finland.metadata import (
 )
 
 _SELECTED_CONSOLIDATED_LOCATOR_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str], tuple[str, SelectionProvenance]]]" = weakref.WeakKeyDictionary()
-_CONSOLIDATED_ORACLE_CONTEXT_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str], ConsolidatedOracleContext]]" = weakref.WeakKeyDictionary()
+_CONSOLIDATED_ORACLE_CONTEXT_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str, str], ConsolidatedOracleContext]]" = weakref.WeakKeyDictionary()
 _SELECTED_CONSOLIDATED_PATH_INDEX_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str], Dict[str, str]]]" = weakref.WeakKeyDictionary()
 
 
@@ -109,6 +113,24 @@ def get_corpus() -> CorpusStore:
 
 class _ArchiveWithLocators(Protocol):
     def locators(self, pattern: str) -> list[str]: ...
+
+
+@runtime_checkable
+class _ExpressionOracleReader(Protocol):
+    """Typed oracle seam for language-isolated consolidated artifacts."""
+
+    def read_oracle_expression(
+        self,
+        ref: "LegalExpressionRef",
+        selector: ConsolidatedArtifactSelector | None = None,
+    ) -> bytes | None: ...
+
+
+@runtime_checkable
+class _ExpressionSourceReader(Protocol):
+    """Typed source-expression seam used by language-specific oracle checks."""
+
+    def read_source_expression(self, ref: "LegalExpressionRef") -> bytes | None: ...
 
 
 def _archive_from_source(source: object) -> object | None:
@@ -346,6 +368,9 @@ class ConsolidatedOracleContext:
     locator: str = ""
     cutoff_date: dt.date | None = None
     oracle_version_amendment_id: str = ""
+    version_tag: str = ""
+    language: str = "fin"
+    manifestation_digest: str = ""
 
 
 @dataclass(frozen=True)
@@ -356,11 +381,14 @@ class ConsolidatedOracleInspection:
     cutoff_date: dt.date | None = None
     oracle_version_amendment_id: str = ""
     selector_mode: str = ""
+    version_tag: str = ""
+    language: str = "fin"
+    manifestation_digest: str = ""
 
 
 def _consolidated_oracle_version_amendment_id(path: str) -> Optional[str]:
     """Extract the amendment statute ID (YYYY/NNN) embedded in a fin@ path."""
-    m = re.search(r"/fin@(\d{4})(\d+)/main\.xml$", path)
+    m = re.search(r"/(?:fin|swe|sv)@(\d{4})(\d+)/main\.xml$", path)
     if not m:
         return None
     return f"{m.group(1)}/{int(m.group(2))}"
@@ -370,32 +398,75 @@ def get_consolidated_oracle_context(
     statute_id: str,
     corpus: Optional[CorpusStore] = None,
     selector: ConsolidatedArtifactSelector | None = None,
+    *,
+    lang: str = "fin",
 ) -> ConsolidatedOracleContext:
-    """Return the selected consolidated-oracle context for *statute_id*."""
+    """Return the selected language-specific consolidated-oracle context."""
     if corpus is None:
         corpus = _get_corpus_store()
     mode, version_tag, date_value = _consolidated_selector_cache_key(selector)
-    cache_key = (statute_id, mode, version_tag, date_value)
+    cache_key = (statute_id, lang, mode, version_tag, date_value)
     corpus_cache = _CONSOLIDATED_ORACLE_CONTEXT_CACHE.setdefault(corpus, {})
     cached = corpus_cache.get(cache_key)
     if cached is not None:
         return cached
-    locator = _selected_consolidated_locator_for_statute(statute_id, corpus, selector)
+    selected_artifact = None
+    selection_lang = "fin" if lang == "fi" else lang
+    archive = getattr(corpus, "_archive", None)
+    if archive is not None and hasattr(archive, "locators"):
+        selected_artifact, _provenance = select_cached_consolidated_artifact_with_info(
+            archive,
+            statute_id,
+            selector=selector,
+            lang=selection_lang,
+        )
+        locator = selected_artifact.canonical_locator if selected_artifact is not None else ""
+    elif lang in {"fin", "fi"}:
+        locator = _selected_consolidated_locator_for_statute(statute_id, corpus, selector)
+    else:
+        # Expression-aware stores may expose bytes without a public locator.
+        # Keep the manifestation identity from the embedded XML below and do
+        # not fabricate a locator or a version tag.
+        locator = ""
     oracle_version_amendment_id = _consolidated_oracle_version_amendment_id(locator) if locator else None
-    if not locator:
+    selected_version_tag = selected_artifact.version_tag if selected_artifact is not None else ""
+    selected_date_consolidated = (
+        selected_artifact.date_consolidated if selected_artifact is not None else None
+    )
+    oracle_bytes = None
+    if not locator and lang not in {"fin", "fi"}:
+        oracle_bytes = _read_oracle_bytes_for_language(
+            statute_id,
+            corpus,
+            pit_version="",
+            selector=selector,
+            lang=lang,
+        )
+    if not locator and oracle_bytes is None:
         ctx = ConsolidatedOracleContext(
             locator=locator,
             cutoff_date=None,
             oracle_version_amendment_id=oracle_version_amendment_id or "",
+            version_tag=selected_version_tag,
+            language=lang,
+            manifestation_digest="",
         )
         corpus_cache[cache_key] = ctx
         return ctx
-    oracle_bytes = corpus.read_locator(locator)
+    if oracle_bytes is None:
+        oracle_bytes = (
+            selected_artifact.xml
+            if selected_artifact is not None
+            else corpus.read_locator(locator)
+        )
     if oracle_bytes is None:
         ctx = ConsolidatedOracleContext(
             locator=locator,
-            cutoff_date=None,
+            cutoff_date=selected_date_consolidated,
             oracle_version_amendment_id=oracle_version_amendment_id or "",
+            version_tag=selected_version_tag,
+            language=lang,
+            manifestation_digest="",
         )
         corpus_cache[cache_key] = ctx
         return ctx
@@ -403,11 +474,16 @@ def get_consolidated_oracle_context(
     if oracle_version_amendment_id is None:
         for el in tree.findall(".//{*}FRBRthis"):
             val = el.get("value", "")
-            m = re.search(r"/fin@(\d{4})(\d+)/", val)
+            m = re.search(r"/(?:fin|swe|sv)@(\d{4})(\d+)/", val)
             if m:
                 oracle_version_amendment_id = f"{m.group(1)}/{int(m.group(2))}"
                 break
-    cutoff_date = None
+    if not selected_version_tag:
+        identity = re.search(rb"/fin@(?P<version>\d{8})/", oracle_bytes)
+        if identity is None:
+            identity = re.search(rb"/(?:swe|sv)@(?P<version>\d{8})/", oracle_bytes)
+        selected_version_tag = identity.group("version").decode() if identity else ""
+    cutoff_date = selected_date_consolidated
     for el in tree.findall(".//{*}FRBRdate"):
         if el.get("name") == "dateConsolidated":
             cutoff_date = _parse_iso_date(el.get("date"))
@@ -416,6 +492,9 @@ def get_consolidated_oracle_context(
         locator=locator,
         cutoff_date=cutoff_date,
         oracle_version_amendment_id=oracle_version_amendment_id or "",
+        version_tag=selected_version_tag,
+        language=lang,
+        manifestation_digest=hashlib.sha256(oracle_bytes).hexdigest(),
     )
     corpus_cache[cache_key] = ctx
     return ctx
@@ -425,15 +504,25 @@ def get_consolidated_oracle_inspection(
     statute_id: str,
     corpus: Optional[CorpusStore] = None,
     selector: ConsolidatedArtifactSelector | None = None,
+    *,
+    lang: str = "fin",
 ) -> ConsolidatedOracleInspection:
-    """Return the selected consolidated-oracle context plus selector mode."""
+    """Return selected language-specific oracle context plus selector mode."""
     effective_selector = selector or ConsolidatedArtifactSelector.latest_cached_editorial()
-    ctx = get_consolidated_oracle_context(statute_id, corpus, effective_selector)
+    ctx = get_consolidated_oracle_context(
+        statute_id,
+        corpus,
+        effective_selector,
+        lang=lang,
+    )
     return ConsolidatedOracleInspection(
         locator=ctx.locator,
         cutoff_date=ctx.cutoff_date,
         oracle_version_amendment_id=ctx.oracle_version_amendment_id,
         selector_mode=effective_selector.mode.value,
+        version_tag=ctx.version_tag,
+        language=ctx.language,
+        manifestation_digest=ctx.manifestation_digest,
     )
 
 
@@ -441,6 +530,8 @@ def get_consolidated_meta(
     statute_id: str,
     corpus: Optional[CorpusStore] = None,
     selector: ConsolidatedArtifactSelector | None = None,
+    *,
+    lang: str = "fin",
 ) -> Tuple[Optional[dt.date], Optional[str]]:
     """Return (cutoff_date, oracle_version_amendment_id) for the consolidated oracle of *statute_id*.
 
@@ -448,7 +539,7 @@ def get_consolidated_meta(
     ``None`` if absent.  ``oracle_version_amendment_id`` is the fin@ amendment statute ID
     (e.g. ``'2021/680'``), or ``None`` if no versioned oracle is available.
     """
-    ctx = get_consolidated_oracle_context(statute_id, corpus, selector)
+    ctx = get_consolidated_oracle_context(statute_id, corpus, selector, lang=lang)
     return ctx.cutoff_date, ctx.oracle_version_amendment_id or None
 
 
@@ -457,14 +548,88 @@ def get_ground_truth_bytes(
     corpus: Optional[CorpusStore] = None,
     pit_version: str = "",
     selector: ConsolidatedArtifactSelector | None = None,
+    lang: str = "fin",
 ) -> Optional[bytes]:
-    """Return the selected consolidated oracle bytes for *statute_id*."""
+    """Return the selected consolidated oracle bytes for *statute_id*.
+
+    ``lang`` selects the expression lane: ``"fin"`` (default) preserves the
+    existing Finnish oracle path exactly; a non-Finland expression code (e.g.
+    ``"sv"``) reads the Swedish consolidated oracle through the expression-aware
+    store surface (``read_oracle_expression``) when the store provides it,
+    otherwise returns None (honest absence, never a silent Finnish fallback).
+    """
     if corpus is None:
         corpus = _get_corpus_store()
+    # Accept the frontend's canonical ``fi`` spelling as an alias for the
+    # legacy Finlex ``fin`` route; only a non-Finnish expression selects the
+    # language-aware oracle surface.
+    if lang not in {"fin", "fi"}:
+        return _read_oracle_bytes_for_language(
+            statute_id, corpus, pit_version=pit_version, selector=selector, lang=lang
+        )
     if pit_version:
         return _read_oracle_at_pit(statute_id, pit_version, corpus)
     oracle_path = get_oracle_path(statute_id, corpus=corpus, selector=selector)
     return corpus.read_locator(oracle_path) if oracle_path else None
+
+
+def _read_oracle_bytes_for_language(
+    statute_id: str,
+    corpus: CorpusStore,
+    *,
+    pit_version: str,
+    selector: ConsolidatedArtifactSelector | None,
+    lang: str,
+) -> Optional[bytes]:
+    """Read the consolidated oracle for a non-Finnish expression lane.
+
+    Uses the D1 expression-aware store surface (``read_oracle_expression``) when
+    the store provides it. When an exact ``pit_version`` tag is requested the
+    tag-specific locator is read directly; otherwise the payload-identity
+    selector (latest cached editorial by default) resolves the SV artifact.
+    """
+    from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
+    from lawvm.finland.language import (
+        expression_ref_to_finlex_locator_key,
+        finland_sid_to_work_ref,
+    )
+
+    ref = LegalExpressionRef(work=finland_sid_to_work_ref(statute_id), language=LanguageTag(value=lang))
+    if pit_version:
+        sid, finlex_lang = expression_ref_to_finlex_locator_key(ref)
+        locator = f"finlex://sd-cons/{sid}/{finlex_lang}@{pit_version}/main.xml"
+        return corpus.read_locator(locator)
+    if not isinstance(corpus, _ExpressionOracleReader):
+        return None
+    return corpus.read_oracle_expression(ref, selector)
+
+
+def _read_source_bytes_for_language(
+    statute_id: str,
+    corpus: CorpusStore,
+    *,
+    lang: str,
+) -> Optional[bytes]:
+    """Read an exact enacted source expression for a language-specific witness.
+
+    The Finnish ``read_source`` route is retained only for the Finnish lane.
+    A Swedish commensurability check must never inspect the Finnish amendment
+    bytes merely because the Swedish source is absent; absence is an explicit
+    source residual and the caller leaves the witness unclassified.
+    """
+
+    if lang in {"fin", "fi"}:
+        return corpus.read_source(statute_id)
+    if not isinstance(corpus, _ExpressionSourceReader):
+        return None
+    from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
+    from lawvm.finland.language import finland_sid_to_work_ref
+
+    ref = LegalExpressionRef(
+        work=finland_sid_to_work_ref(statute_id),
+        language=LanguageTag(value=lang),
+    )
+    return corpus.read_source_expression(ref)
 
 
 def get_consolidated_oracle_reflected_source_vts_children(
@@ -973,6 +1138,8 @@ def get_consolidated_oracle_suspect(
     statute_id: str,
     corpus: Optional[CorpusStore] = None,
     selector: ConsolidatedArtifactSelector | None = None,
+    *,
+    lang: str = "fin",
 ) -> Optional[str]:
     """Flag likely Finlex-oracle PIT inconsistencies.
 
@@ -994,13 +1161,18 @@ def get_consolidated_oracle_suspect(
         statute_id,
         corpus,
         selector or ConsolidatedArtifactSelector.latest_cached_editorial(),
+        lang=lang,
     )
     if cutoff_date is None:
         return None
     if not oracle_version_amendment_id:
         return None
     try:
-        xml_bytes = corpus.read_source(oracle_version_amendment_id)
+        xml_bytes = _read_source_bytes_for_language(
+            oracle_version_amendment_id,
+            corpus,
+            lang=lang,
+        )
         if xml_bytes is None:
             return None
         tree = parse_corpus_xml(xml_bytes)
@@ -1202,6 +1374,7 @@ def get_ground_truth(
     corpus: Optional[CorpusStore] = None,
     pit_version: str = "",
     selector: ConsolidatedArtifactSelector | None = None,
+    lang: str = "fin",
 ) -> str:
     """Return serialized body text of consolidated law, stripping voimaantulo footer.
 
@@ -1212,12 +1385,16 @@ def get_ground_truth(
     If *pit_version* is given (e.g. "20251018"), reads that exact PIT from the
     archive.  Otherwise uses the explicit consolidated selector (or the current
     default latest-cached/editorial selector when no selector is provided).
+
+    ``lang`` selects the expression lane (``"fin"`` default = existing
+    behaviour; non-Finland codes read the Swedish-expression oracle).
     """
     oracle_bytes = get_ground_truth_bytes(
         statute_id,
         corpus=corpus,
         pit_version=pit_version,
         selector=selector,
+        lang=lang,
     )
     if oracle_bytes is None:
         return ""
@@ -1276,6 +1453,7 @@ def get_ground_truth_tree(
     statute_id: str,
     corpus: Optional[CorpusStore] = None,
     selector: ConsolidatedArtifactSelector | None = None,
+    lang: str = "fin",
 ) -> Optional["etree._Element"]:
     """Return the oracle body element for *statute_id*, or None if absent.
 
@@ -1286,8 +1464,13 @@ def get_ground_truth_tree(
     <authorialNote> elements are stripped first so that downstream structural
     comparison, semantic projection, and section extraction never see authorial
     notes or other non-law markup as content.
+
+    ``lang`` selects the expression lane (``"fin"`` default = existing
+    behaviour; non-Finland codes read the Swedish-expression oracle).
     """
-    oracle_bytes = get_ground_truth_bytes(statute_id, corpus=corpus, selector=selector)
+    oracle_bytes = get_ground_truth_bytes(
+        statute_id, corpus=corpus, selector=selector, lang=lang
+    )
     if oracle_bytes is None:
         return None
     tree = parse_corpus_xml(oracle_bytes)

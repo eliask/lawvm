@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.provenance_graph import Producer
 from lawvm.core.source_document import (
     Adjudication,
@@ -79,6 +80,36 @@ def test_anchor_requires_non_empty_locator() -> None:
 def test_bbox_rejects_inverted_geometry() -> None:
     with pytest.raises(ValueError):
         BBox(x0=10.0, y0=0.0, x1=5.0, y1=20.0)
+
+
+def test_bbox_rejects_untyped_coordinates() -> None:
+    kwargs: Any = {"x0": "0", "y0": 0.0, "x1": 1.0, "y1": 1.0}
+    with pytest.raises(TypeError, match="must be a finite real number"):
+        BBox(**kwargs)
+
+
+def test_bbox_rejects_non_finite_coordinates() -> None:
+    kwargs: Any = {"x0": float("nan"), "y0": 0.0, "x1": 1.0, "y1": 1.0}
+    with pytest.raises(ValueError, match="must be finite"):
+        BBox(**kwargs)
+
+
+def test_anchor_rejects_untyped_optional_geometry_and_ranges() -> None:
+    bad_digest: Any = object()
+    with pytest.raises(TypeError, match="artifact_digest must be a string"):
+        SourceAnchor(artifact_digest=bad_digest, locator="page=1")
+    bad_locator: Any = object()
+    with pytest.raises(TypeError, match="locator must be a string"):
+        SourceAnchor(artifact_digest=_DIGEST, locator=bad_locator)
+    bad_page_num: Any = 1.5
+    with pytest.raises(TypeError, match="page_num must be an int"):
+        SourceAnchor(artifact_digest=_DIGEST, locator="page=1", page_num=bad_page_num)
+    bad_bbox: Any = object()
+    with pytest.raises(TypeError, match="bbox must be a BBox"):
+        SourceAnchor(artifact_digest=_DIGEST, locator="page=1", bbox=bad_bbox)
+    bad_range: Any = [0, 1]
+    with pytest.raises(TypeError, match="byte_range must be a 2-tuple"):
+        SourceAnchor(artifact_digest=_DIGEST, locator="page=1", byte_range=bad_range)
 
 
 def test_manifestation_requires_source_role() -> None:
@@ -237,6 +268,52 @@ def test_node_tree_carries_per_node_assurance_and_anchor() -> None:
     )
     assert root.children[0].assurance_tier.admits_clean_text_state
     assert not root.children[1].assurance_tier.admits_clean_text_state
+
+
+def test_source_document_node_attrs_are_frozen_and_closed() -> None:
+    attrs = {"source": "pdf"}
+    node = SourceDocumentNode(
+        kind=SourceDocumentNodeKind.PARAGRAPH,
+        assurance_tier=AssuranceTier.SINGLE_WITNESS,
+        anchor=SourceAnchor(artifact_digest=_DIGEST, locator="page=1", page_num=1),
+        attrs=attrs,
+    )
+
+    attrs["source"] = "mutated"
+
+    assert isinstance(node.attrs, FrozenDict)
+    assert node.attrs["source"] == "pdf"
+    with pytest.raises(TypeError, match="FrozenDict is immutable"):
+        node.attrs["source"] = "rewritten"
+    bad_attrs: Any = {"source": 1}
+    with pytest.raises(TypeError, match="keys and values must be strings"):
+        SourceDocumentNode(
+            kind=SourceDocumentNodeKind.PARAGRAPH,
+            assurance_tier=AssuranceTier.SINGLE_WITNESS,
+            anchor=SourceAnchor(artifact_digest=_DIGEST, locator="page=1", page_num=1),
+            attrs=bad_attrs,
+        )
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value", "message"),
+    (
+        ("label", 7, "label must be a string or None"),
+        ("text", object(), "text must be a string"),
+        ("children", (object(),), "children must contain SourceDocumentNode values"),
+    ),
+)
+def test_source_document_node_rejects_untyped_tree_fields(
+    field_name: str, value: object, message: str
+) -> None:
+    node_kwargs: Any = {field_name: value}
+    with pytest.raises(TypeError, match=message):
+        SourceDocumentNode(
+            kind=SourceDocumentNodeKind.PARAGRAPH,
+            assurance_tier=AssuranceTier.SINGLE_WITNESS,
+            anchor=SourceAnchor(artifact_digest=_DIGEST, locator="page=1", page_num=1),
+            **node_kwargs,
+        )
 
 
 def test_adjudication_node_tier_must_match_its_assurance() -> None:

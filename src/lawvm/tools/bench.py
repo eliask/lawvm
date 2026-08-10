@@ -24,6 +24,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 import csv
+from functools import lru_cache
 import hashlib
 import io
 import math
@@ -41,10 +42,12 @@ if TYPE_CHECKING:
     from lawvm.core.bench_contract import BenchStatus, BenchUnitResult
 
 from rapidfuzz.distance import Indel as _RapidFuzzIndel
+from lxml import etree
 
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.consolidated_store import pin_selection_as_of
 from lawvm.finland.corpus import get_ground_truth, get_ground_truth_bytes, get_ground_truth_tree
+from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_timeline_diagnostics import (
     fi_bench_timeline_invariants_enabled,
@@ -84,6 +87,14 @@ _REPEALED_THRESHOLD = 0.5  # fraction of <section> elements that are kumottu →
 _EMPTY_MAX_SECTIONS = 3  # ≤N sections AND 0 kumottu AND small body → EMPTY
 _EMPTY_MAX_BYTES = 2000  # body text (tag-stripped) shorter than this → EMPTY
 _ORACLE_STALE_DIAGNOSIS = "ORACLE_STALE"
+_SV_ORACLE_NONCOMMENSURABLE_STATUSES = frozenset(
+    {
+        "SV_ORACLE_OLDER",
+        "SV_ORACLE_NEWER",
+        "KEEPER_VERSION_SKEW",
+        "NO_COMMENSURATE_ORACLE",
+    }
+)
 _FI_BENCH_DEFAULT_MAX_WORKERS = 16
 # Keep rows with a recent/known replay estimate near the hard per-row budget in
 # a single-worker lane.  Four concurrent FI workers can make otherwise-safe
@@ -95,9 +106,74 @@ _FI_REPLAY_SERIALIZATION_THRESHOLD_SECONDS = 8.0
 # compare against (fully-superseded decree, missing source, oracle redirected to a
 # different successor statute). These are excluded from scoring but must NOT be
 # reported as "CRASHED" — only genuine exceptions (status == str(exception)) are.
-_NONSCORED_STATUSES = frozenset({"NO_TRUTH", "SOURCE_UNAVAILABLE", _ORACLE_STALE_DIAGNOSIS})
+_NONSCORED_STATUSES = frozenset(
+    {
+        "NO_TRUTH",
+        "NO_ORACLE_TREE",
+        "NO_ORACLE_SECS",
+        "SOURCE_UNAVAILABLE",
+        _ORACLE_STALE_DIAGNOSIS,
+    }
+    | _SV_ORACLE_NONCOMMENSURABLE_STATUSES
+)
 _LATEST_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.latest_cached_editorial()
 _BENCH_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.bench_comparable()
+
+
+def _expression_lane_source_unavailable(
+    error: Exception,
+) -> tuple[str, Counter[str]]:
+    """Classify an absent FI-SV expression as a typed source ceiling.
+
+    The FI-SV lane is deliberately exact: a missing Swedish expression cannot
+    be repaired by reusing Finnish body text.  It is therefore a legitimate
+    non-scored source-unavailable row, not an exception that should be reported
+    as a benchmark crash.  Keep the exact missing expression as a diagnostic
+    witness so the corpus closure gap remains auditable in the sidecar.
+    """
+
+    from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
+
+    if not isinstance(error, ExpressionLaneSourceMissing):
+        raise TypeError("expected ExpressionLaneSourceMissing")
+    key = (
+        "source_unavailable:expression_lane:"
+        f"{error.language.value}:{error.statute_id}"
+    )
+    return "SOURCE_UNAVAILABLE", Counter({key: 1})
+
+
+def _sv_oracle_commensurability(
+    master: Any,
+    diagnostics: Counter[str],
+) -> tuple[str | None, Counter[str]]:
+    """Return the non-scored SV status when replay and oracle are not commensurate.
+
+    The replay already carries the selected-artifact adjudication.  Reusing that
+    typed carrier keeps the FI→SV bench from independently re-reading metadata
+    (and from turning a cache miss into a crash).  Raw score computation remains
+    available through the existing oracle-aware diagnostic report; normal SV
+    headlines must not charge a known stale oracle to replay.
+    """
+
+    source_adjudication = getattr(master, "source_adjudication", None)
+    commensurability = getattr(source_adjudication, "commensurability", None)
+    if commensurability is not None:
+        language = str(getattr(commensurability, "language", "") or "").strip().lower()
+        raw_status = getattr(commensurability, "status", "")
+        status = str(getattr(raw_status, "value", raw_status) or "").strip()
+        if language == "sv" and status in _SV_ORACLE_NONCOMMENSURABLE_STATUSES:
+            merged = Counter(diagnostics)
+            merged[f"oracle_commensurability:{status}"] += 1
+            merged["oracle_suspect"] += 1
+            return status, merged
+    suspect = str(getattr(source_adjudication, "oracle_suspect", "") or "").strip()
+    if not suspect:
+        return None, diagnostics
+    merged = Counter(diagnostics)
+    merged["oracle_commensurability:ORACLE_STALE"] += 1
+    merged["oracle_suspect"] += 1
+    return _ORACLE_STALE_DIAGNOSIS, merged
 
 
 def _format_error_for_display(similarity: float, unit_status: str) -> str:
@@ -197,6 +273,7 @@ def _run_replay_with_bench_warning_capture(
     mode: Literal["official_consolidation", "legal_pit"],
     diagnostic_replay: bool,
     replay_kwargs: Dict[str, Any],
+    lang: str = "fi",
 ) -> Tuple[Any, Counter[str]]:
     unexpected_keys = set(replay_kwargs) - {
         "quiet",
@@ -207,6 +284,13 @@ def _run_replay_with_bench_warning_capture(
     if unexpected_keys:
         raise TypeError(f"unexpected bench replay kwargs: {sorted(unexpected_keys)}")
     quiet = bool(replay_kwargs.get("quiet", False))
+    expression_lane = None
+    if lang == "sv":
+        from lawvm.finland.expression_lane import FinlandExpressionLane
+
+        expression_lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    elif lang != "fi":
+        raise ValueError(f"unsupported Finland bench expression language {lang!r}")
     request = ReplayXmlRequest(
         parent_id=sid,
         mode=mode,
@@ -216,6 +300,7 @@ def _run_replay_with_bench_warning_capture(
             replay_kwargs.get("include_attachment_supplements", True)
         ),
         oracle_selector=replay_kwargs.get("oracle_selector"),
+        expression_lane=expression_lane,
     )
     timeline_env = "LAWVM_FI_ENABLE_TIMELINE_INVARIANTS"
     prev_timeline_env = os.environ.get(timeline_env)
@@ -300,6 +385,7 @@ def _apply_corpus_filters(
     filter_repealed: bool,
     filter_empty: bool = False,
     repealed_threshold: float = _REPEALED_THRESHOLD,
+    lang: str = "fi",
 ) -> List[Tuple[int, str]]:
     """Apply --filter-live, --filter-repealed, and/or --filter-empty in a single ZIP pass.
 
@@ -331,7 +417,11 @@ def _apply_corpus_filters(
 
     try:
         for i, (count, sid) in enumerate(corpus, 1):
-            data = get_ground_truth_bytes(sid, selector=_BENCH_CONSOLIDATED_SELECTOR)
+            data = get_ground_truth_bytes(
+                sid,
+                selector=_BENCH_CONSOLIDATED_SELECTOR,
+                lang=lang,
+            )
             if data is None:
                 if filter_live:
                     skipped_absent.append(sid)
@@ -397,6 +487,27 @@ def _runs_dir() -> Path:
 
 _RUNTIME_SECONDS_RE = re.compile(r"^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$")
 _DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS = 10.0
+# Historical bench directories contain thousands of multi-megabyte evidence
+# surfaces.  Scheduling must never parse the entire archive on every run: a
+# bounded newest-history window is sufficient evidence, and cold/absent rows
+# retain the deterministic amendment-count proxy.  The per-process cache below
+# also prevents the execution-order and heavy-lane passes from loading the same
+# JSON twice.
+_RUNTIME_ESTIMATE_SCAN_LIMIT = 64
+
+
+def _runtime_history_signature(runs_dir: Path) -> tuple[str, int, int]:
+    """Return a cheap invalidation key for the newest benchmark CSV."""
+
+    paths = sorted(path for path in runs_dir.glob("*.csv") if path.is_file())
+    if not paths:
+        return ("", 0, 0)
+    newest = paths[-1]
+    try:
+        stat = newest.stat()
+    except OSError:
+        return (newest.name, 0, 0)
+    return (newest.name, stat.st_size, stat.st_mtime_ns)
 
 
 @dataclass(frozen=True, slots=True)
@@ -408,9 +519,29 @@ class ReplayRuntimeViolation:
     limit_seconds: float
 
 
-def _load_runtime_estimates(
-    *, mode: Literal["official_consolidation", "legal_pit"]
-) -> Dict[str, float]:
+@dataclass(frozen=True, slots=True)
+class ReplayRuntimeBudgetDecision:
+    """Exact per-run disposition of every replay-runtime violation."""
+
+    violations: tuple[ReplayRuntimeViolation, ...]
+    overridden_violations: tuple[ReplayRuntimeViolation, ...]
+    blocking_violations: tuple[ReplayRuntimeViolation, ...]
+
+    @property
+    def gate_status(self) -> Literal["pass", "overridden", "failed"]:
+        if self.blocking_violations:
+            return "failed"
+        if self.overridden_violations:
+            return "overridden"
+        return "pass"
+
+
+@lru_cache(maxsize=8)
+def _load_runtime_estimates_cached(
+    mode: Literal["official_consolidation", "legal_pit"],
+    runs_dir_text: str,
+    _latest_signature: tuple[str, int, int],
+) -> tuple[tuple[str, float], ...]:
     """Load the newest compatible per-statute runtime projection.
 
     This is scheduling evidence only: it never affects scoring, replay, or the
@@ -419,10 +550,11 @@ def _load_runtime_estimates(
     amendment-count proxy when a statute has no history.
     """
 
+    runs_dir = Path(runs_dir_text)
     paths = sorted(
         (
             path
-            for path in _runs_dir().glob("*.csv")
+            for path in runs_dir.glob("*.csv")
             if path.is_file()
         ),
         # mtime is only a deterministic tie-break.  A copied/touched old run
@@ -431,7 +563,10 @@ def _load_runtime_estimates(
         key=lambda path: path.name,
     )
     candidates: List[Tuple[str, Path]] = []
-    for path in paths:
+    # Only the newest bounded window is admissible scheduling evidence.  The
+    # scorer remains independent of this optimization; missing history simply
+    # uses the amendment-count order proxy.
+    for path in paths[-_RUNTIME_ESTIMATE_SCAN_LIMIT:]:
         evidence_path = path.with_suffix(".evidence.json")
         if not evidence_path.exists():
             continue
@@ -488,7 +623,23 @@ def _load_runtime_estimates(
                     continue
                 if sid not in estimates:
                     estimates[sid] = parsed_elapsed
-    return estimates
+    return tuple(sorted(estimates.items()))
+
+
+def _load_runtime_estimates(
+    *, mode: Literal["official_consolidation", "legal_pit"]
+) -> Dict[str, float]:
+    """Load bounded, cached scheduling evidence for one benchmark mode."""
+
+    runs_dir = _runs_dir()
+    signature = _runtime_history_signature(runs_dir)
+    return dict(
+        _load_runtime_estimates_cached(
+            mode,
+            str(runs_dir),
+            signature,
+        )
+    )
 
 
 def _benchmark_execution_order(
@@ -597,21 +748,25 @@ def _replay_runtime_budget_violations(
 
 
 def _enforce_replay_runtime_budget(
-    results: List[Tuple[int, str, float, str, float]],
+    decision: ReplayRuntimeBudgetDecision,
     *,
-    replay_elapsed: Mapping[str, float],
-    allow_slow_replay: bool = False,
     slow_replay_justification: str = "",
 ) -> None:
-    violations = _replay_runtime_budget_violations(results, replay_elapsed=replay_elapsed)
-    if not violations:
+    if not decision.violations:
         return
-    if allow_slow_replay:
+    if not decision.blocking_violations:
         print(
-            "\nPERFORMANCE GATE OVERRIDDEN after explicit investigation: "
+            "\nPERFORMANCE GATE OVERRIDDEN for exact statute IDs after "
+            "explicit investigation: "
             f"{slow_replay_justification}",
             file=sys.stderr,
         )
+        for violation in decision.overridden_violations:
+            print(
+                f"  {violation.statute_id}: {violation.elapsed_seconds:.2f}s "
+                f"> {violation.limit_seconds:.2f}s",
+                file=sys.stderr,
+            )
         return
     print(
         "\nPERFORMANCE GATE FAILED: replay rows exceeded the default "
@@ -619,13 +774,47 @@ def _enforce_replay_runtime_budget(
         "Profile and fix each row before recording an exception.",
         file=sys.stderr,
     )
-    for violation in violations:
+    for violation in decision.blocking_violations:
         print(
             f"  {violation.statute_id}: {violation.elapsed_seconds:.2f}s "
             f"> {violation.limit_seconds:.2f}s",
             file=sys.stderr,
         )
     raise SystemExit(2)
+
+
+def _replay_runtime_budget_decision(
+    results: List[Tuple[int, str, float, str, float]],
+    *,
+    replay_elapsed: Mapping[str, float],
+    allowed_slow_statute_ids: tuple[str, ...] = (),
+) -> ReplayRuntimeBudgetDecision:
+    """Partition measured violations by the exact per-run investigated set."""
+
+    violations = tuple(
+        _replay_runtime_budget_violations(
+            results,
+            replay_elapsed=replay_elapsed,
+        )
+    )
+    allowed = frozenset(allowed_slow_statute_ids)
+    overridden = tuple(
+        violation
+        for violation in violations
+        if violation.statute_id in allowed
+        and math.isfinite(violation.elapsed_seconds)
+    )
+    blocking = tuple(
+        violation
+        for violation in violations
+        if violation.statute_id not in allowed
+        or not math.isfinite(violation.elapsed_seconds)
+    )
+    return ReplayRuntimeBudgetDecision(
+        violations=violations,
+        overridden_violations=overridden,
+        blocking_violations=blocking,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -641,6 +830,7 @@ def _normalize(t: str) -> str:
 
 
 _CLEAN_RE = re.compile(r"[^a-z0-9äöå]")
+_BENCH_ADDRESS_TOKEN_RE = re.compile(r"^(?P<kind>[A-Za-z]+):(?P<label>.*)$")
 
 
 def _clean(t: str) -> str:
@@ -652,9 +842,33 @@ def _clean_pre_normalized_oracle(t: str) -> str:
     return _CLEAN_RE.sub("", strip_editorial_annotations(t).lower())
 
 
-def _clean_oracle_section_text(t: str) -> str:
+def _clean_oracle_section_text(t: str, *, lang: str = "fi") -> str:
+    # ``lang`` selects the authentic expression, not a different jurisdiction
+    # frontend.  FI and SV therefore share Finland's canonical oracle cleanup;
+    # the language-specific source/oracle bytes are selected at the call site.
     norm = get_oracle_text_normalizer("fi")
     return _CLEAN_RE.sub("", strip_editorial_annotations(norm(t)).lower())
+
+
+def _bench_oracle_tree(
+    sid: str, *, lang: str
+) -> etree._Element | None:
+    """Read one language-specific oracle and project its structure for FI code."""
+
+    root = get_ground_truth_tree(
+        sid,
+        selector=_BENCH_CONSOLIDATED_SELECTOR,
+        lang=lang,
+    )
+    if root is None or lang != "sv":
+        return root
+    # Swedish chapter/part markers are source syntax, not a second address
+    # grammar.  Reuse the explicit expression lane's structural projection so
+    # section-key comparison remains on the ordinary Finland code path.
+    from lawvm.finland.expression_lane import FinlandExpressionLane
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    return lane.normalized_payload_tree(etree.tostring(root, encoding="utf-8"))
 
 
 def _comparison_ir(master: Any) -> Any:
@@ -689,7 +903,7 @@ def _levenshtein_ratio(left: str, right: str) -> float:
     return float(_RapidFuzzIndel.normalized_similarity(left, right))
 
 
-def _lev_sim_fast(sid: str, master: Any) -> float:
+def _lev_sim_fast(sid: str, master: Any, *, lang: str = "fi") -> float:
     """Full-text Levenshtein similarity — secondary metric alongside structural score.
 
     Reuses the already-replayed master to avoid a second replay call.
@@ -698,7 +912,11 @@ def _lev_sim_fast(sid: str, master: Any) -> float:
     try:
         c_res = _clean(_levenshtein_comparison_text(master))
         c_truth = _clean_pre_normalized_oracle(
-            get_ground_truth(sid, selector=_BENCH_CONSOLIDATED_SELECTOR)
+            get_ground_truth(
+                sid,
+                selector=_BENCH_CONSOLIDATED_SELECTOR,
+                lang=lang,
+            )
         )
         if not c_truth:
             return -1.0
@@ -811,6 +1029,7 @@ def _is_digit_renesting_mismatch(sd: dict[str, Any], events: list[dict[str, Any]
 
 
 _TEXT_ONLY_EVENT_KINDS = {"wording_text_changed", "heading_text_changed", "intro_text_changed"}
+_LINEBREAK_HYPHEN_RE = re.compile(r"(?<=[^\W\d_])-\s+(?=[^\W\d_])")
 
 
 def _is_wording_whitespace_only_diff(sd: dict[str, Any], events: list[dict[str, Any]]) -> bool:
@@ -853,6 +1072,38 @@ def _is_wording_whitespace_only_diff(sd: dict[str, Any], events: list[dict[str, 
     return True
 
 
+def _is_linebreak_hyphenation_only_diff(
+    sd: dict[str, Any], events: list[dict[str, Any]]
+) -> bool:
+    """Return True for typography-only word wrapping in otherwise equal text.
+
+    A hyphen is removed only when whitespace follows it and both neighbours are
+    letters, the shape emitted by a line-wrapped source. A legal hyphen with no
+    following whitespace, or any structural/label change, remains scored.
+    """
+    if sd.get("label", 0) or sd.get("structural", 0) or not events:
+        return False
+    if not all(e.get("kind") in _TEXT_ONLY_EVENT_KINDS for e in events):
+        return False
+    for event in events:
+        left = event.get("left_text") or ""
+        right = event.get("right_text") or ""
+        if event.get("kind") == "heading_text_changed":
+            left = left.rstrip(". ")
+            right = right.rstrip(". ")
+        if not left or not right:
+            return False
+        left = _LINEBREAK_HYPHEN_RE.sub("", left).replace(" ", "")
+        right = _LINEBREAK_HYPHEN_RE.sub("", right).replace(" ", "")
+        if left != right:
+            return False
+    return any(
+        _LINEBREAK_HYPHEN_RE.search(event.get("left_text") or "")
+        or _LINEBREAK_HYPHEN_RE.search(event.get("right_text") or "")
+        for event in events
+    )
+
+
 # Use the jurisdiction-registered presentation detector (registered by
 # the Finland module in its oracle_comparison.py). Bench itself does not
 # import any jurisdiction package.
@@ -875,7 +1126,9 @@ def _section_diff_is_bench_neutralized(
     diverging section.  A section is neutralized when its only diffs are:
     - oracle-side crossHeading deficiencies,
     - flat→merged digit renesting encoding differences,
-    - whitespace-only (OCR word-fusion) wording changes, or
+    - whitespace-only (OCR word-fusion) wording changes,
+    - line-break hyphenation in otherwise equal text,
+    - exact whole-section text relayout across sibling units, or
     - oracle presentation list/table layout differences.
 
     Editorial-only (kumottu tombstone) sections never reach this predicate —
@@ -884,9 +1137,11 @@ def _section_diff_is_bench_neutralized(
     a raw section must therefore treat ``editorial_only`` as neutralized too.
     """
     return (
-        _is_oracle_crossheading_only(sd, events)
+        bool(sd.get("exact_text_relayout"))
+        or _is_oracle_crossheading_only(sd, events)
         or _is_digit_renesting_mismatch(sd, events)
         or _is_wording_whitespace_only_diff(sd, events)
+        or _is_linebreak_hyphenation_only_diff(sd, events)
         or _is_oracle_presentation_list_or_table(sd, events)
     )
 
@@ -909,6 +1164,16 @@ class _BenchSemanticScore:
     structural_similarity: float
     adjusted_levenshtein_similarity: float
     event_counts: Counter[str]
+    # A comparison may be unavailable even when the oracle XML wrapper exists
+    # (for example, a statute whose only published section is an excluded
+    # repeal shell).  Keep that typed status beside the score so callers do
+    # not accidentally score every replay section as ``left_only``.
+    comparison_status: str = "OK"
+    # Swedish comparison-only attribution.  The counters are populated only
+    # for the SV expression lane; FI keeps its historical score surface.
+    sv_attribution_cause_counts: Counter[str] = field(default_factory=Counter)
+    sv_attribution_raw_edit_mass: Counter[str] = field(default_factory=Counter)
+    sv_attribution_cnf_edit_mass: Counter[str] = field(default_factory=Counter)
     # Events drawn only from PENALIZED sections (diverging and not neutralized).
     # ``event_counts`` counts every diverging section's events including
     # neutralized ones; the penalizing subset is what explains the structural
@@ -927,16 +1192,522 @@ class _BenchSemanticScore:
 def _empty_bench_semantic_score(
     structural_similarity: float,
     adjusted_levenshtein_similarity: float,
+    *,
+    comparison_status: str = "OK",
 ) -> _BenchSemanticScore:
     return _BenchSemanticScore(
         structural_similarity=structural_similarity,
         adjusted_levenshtein_similarity=adjusted_levenshtein_similarity,
         event_counts=Counter(),
+        comparison_status=comparison_status,
         penalized_event_counts=Counter(),
+        sv_attribution_cause_counts=Counter(),
+        sv_attribution_raw_edit_mass=Counter(),
+        sv_attribution_cnf_edit_mass=Counter(),
     )
 
 
-def _semantic_section_score(sid: str, master: Any, *, text_scores: bool) -> _BenchSemanticScore:
+def _merge_sv_attribution_diagnostics(
+    diagnostics: Counter[str], semantic_score: _BenchSemanticScore
+) -> Counter[str]:
+    """Attach comparison-only SV cause/mass counters to a bench row."""
+    merged = Counter(diagnostics)
+    for cause, count in semantic_score.sv_attribution_cause_counts.items():
+        merged[f"sv_attribution_cause:{cause}"] += count
+    for cause, mass in semantic_score.sv_attribution_raw_edit_mass.items():
+        merged[f"sv_attribution_raw_edit_mass:{cause}"] += mass
+    for cause, mass in semantic_score.sv_attribution_cnf_edit_mass.items():
+        merged[f"sv_attribution_cnf_edit_mass:{cause}"] += mass
+    return merged
+
+
+_BENCH_ADDRESS_PATH_KINDS = frozenset(
+    {"part", "chapter", "section", "subsection", "item", "subitem"}
+)
+
+
+def _terminal_target_path(address: object) -> tuple[tuple[str, str], ...]:
+    """Return the canonical section-descendant path owned by a terminal row.
+
+    Terminal-account rows carry typed ``LegalAddress`` objects.  The benchmark
+    uses only their section-and-descendant suffix for event attribution; part
+    and chapter are already resolved by the section join immediately above the
+    comparison loop.  Source-shaped labels therefore never become output
+    coordinates here.
+    """
+    raw_path = getattr(address, "path", ())
+    if not isinstance(raw_path, (tuple, list)):
+        return ()
+    started = False
+    result: list[tuple[str, str]] = []
+    for raw_step in raw_path:
+        if not isinstance(raw_step, (tuple, list)) or len(raw_step) != 2:
+            continue
+        kind = str(raw_step[0]).strip().lower()
+        label = str(raw_step[1]).strip()
+        if kind not in _BENCH_ADDRESS_PATH_KINDS:
+            continue
+        if kind == "section":
+            started = True
+        if not started:
+            continue
+        if kind in {"part", "chapter", "section"}:
+            label = canonical_structural_label(kind, label)
+        result.append((kind, label))
+    return tuple(result)
+
+
+def _terminal_section_key(address: object) -> str:
+    """Return the canonical part/chapter/section key owned by a terminal row."""
+
+    raw_path = getattr(address, "path", ())
+    if not isinstance(raw_path, (tuple, list)):
+        return ""
+    pieces: list[str] = []
+    saw_section = False
+    for raw_step in raw_path:
+        if not isinstance(raw_step, (tuple, list)) or len(raw_step) != 2:
+            continue
+        kind = str(raw_step[0]).strip().lower()
+        if kind not in {"part", "chapter", "section"}:
+            continue
+        label = str(raw_step[1]).strip()
+        if kind in {"part", "chapter"}:
+            label = canonical_structural_label(kind, label)
+        pieces.append(f"{kind}:{label}")
+        if kind == "section":
+            saw_section = True
+            break
+    return "/".join(pieces) if saw_section else ""
+
+
+def _event_target_path(event: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
+    """Read the already-typed semantic path carried by one diff event."""
+    raw_path: object = event.get("semantic_path")
+    if raw_path is None:
+        raw_path = event.get("semantic_path_parts")
+    to_tokens = getattr(raw_path, "to_tokens", None)
+    if callable(to_tokens):
+        raw_path = to_tokens()
+    if isinstance(raw_path, str):
+        raw_path = tuple(part for part in raw_path.split("/") if part)
+    if not isinstance(raw_path, (tuple, list)):
+        return ()
+    result: list[tuple[str, str]] = []
+    started = False
+    for raw_token in raw_path:
+        if isinstance(raw_token, Mapping):
+            token_mapping = cast(Mapping[str, object], raw_token)
+            kind = str(token_mapping.get("kind") or "").strip().lower()
+            label = str(token_mapping.get("label") or "").strip()
+        else:
+            match = _BENCH_ADDRESS_TOKEN_RE.match(str(raw_token).strip())
+            if match is None:
+                continue
+            kind = match.group("kind").lower()
+            label = match.group("label").strip()
+        if kind not in _BENCH_ADDRESS_PATH_KINDS:
+            continue
+        if kind == "section":
+            started = True
+        if not started:
+            continue
+        if kind in {"part", "chapter", "section"}:
+            label = canonical_structural_label(kind, label)
+        result.append((kind, label))
+    return tuple(result)
+
+
+def _terminal_rows_for_event(
+    section_rows: tuple[object, ...], event: Mapping[str, object]
+) -> tuple[object, ...]:
+    """Join only terminal rows whose target is an ancestor of this event.
+
+    The old section-wide join let one blocked historical operation explain
+    every wording event in a section.  Ancestor-prefix matching preserves
+    legitimate section/subsection effects while preventing an item-level
+    residual from contaminating its siblings.  Ambiguous or mixed statuses are
+    handled by the evidence selector below rather than by a guessed winner.
+    """
+    event_path = _event_target_path(event)
+    if not event_path:
+        return ()
+    return tuple(
+        row
+        for row in section_rows
+        if (
+            target_path := _terminal_target_path(getattr(row, "target_address", None))
+        )
+        and len(target_path) <= len(event_path)
+        and event_path[: len(target_path)] == target_path
+    )
+
+
+def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str]:
+    """Build comparison evidence only when the event join has one status."""
+    if not rows:
+        return {}
+    statuses = {
+        str(getattr(getattr(row, "status", None), "value", getattr(row, "status", "")))
+        for row in rows
+    }
+    statuses.discard("")
+    mixed_source_missing = (
+        len(statuses) > 1
+        and any("BLOCKED_SV_SOURCE_MISSING" in status for status in statuses)
+        and all(
+            status == "DECLARED_NOOP"
+            or status.startswith("APPLIED_")
+            or status == "BLOCKED_SV_SOURCE_MISSING"
+            for status in statuses
+        )
+    )
+    if len(statuses) != 1:
+        # A mixed applied/blocked history is normally real residual evidence,
+        # but no single row owns the event.  The one safe exception is a
+        # source-missing blocker mixed only with applied/no-op rows: the
+        # missing source is an explicit comparison cause, while the applied
+        # rows document the unaffected part of the same section.
+        if not mixed_source_missing:
+            return {}
+        status = "MIXED_BLOCKED_SV_SOURCE_MISSING"
+    else:
+        status = next(iter(statuses))
+    return {
+        "fi_effect_occurrence_id": "|".join(
+            sorted({str(getattr(row, "op_id", "")) for row in rows if str(getattr(row, "op_id", ""))})
+        ),
+        "sv_source_manifestation_id": "|".join(
+            sorted(
+                {
+                    str(getattr(row, "source_statute", ""))
+                    for row in rows
+                    if str(getattr(row, "source_statute", ""))
+                }
+            )
+        ),
+        "sv_target_binding_status": (
+            "blocked"
+            if any("TARGET_BINDING" in value for value in statuses)
+            else "proved"
+        ),
+        "sv_payload_binding_status": (
+            "blocked"
+            if any("PAYLOAD" in value and "BLOCKED" in value for value in statuses)
+            else "proved"
+        ),
+        "operation_terminal_status": status,
+    }
+
+
+def _comparison_path_from_raw(value: object) -> tuple[tuple[str, str], ...]:
+    """Read a typed structural path from a finding/address projection."""
+
+    if isinstance(value, Mapping):
+        value = cast(Mapping[str, object], value).get("path")
+    else:
+        value = getattr(value, "path", value)
+    if isinstance(value, str):
+        return _comparison_event_full_path(
+            {"semantic_path": tuple(part for part in value.split("/") if part)}
+        )
+    if not isinstance(value, (tuple, list)):
+        return ()
+    if value and all(isinstance(raw_step, str) for raw_step in value):
+        return _comparison_event_full_path({"semantic_path": value})
+    path: list[tuple[str, str]] = []
+    for raw_step in value:
+        if isinstance(raw_step, Mapping):
+            raw_mapping = cast(Mapping[str, object], raw_step)
+            kind = str(raw_mapping.get("kind") or "").strip().lower()
+            label = str(raw_mapping.get("label") or "").strip()
+        elif isinstance(raw_step, (tuple, list)) and len(raw_step) == 2:
+            kind = str(raw_step[0]).strip().lower()
+            label = str(raw_step[1]).strip()
+        else:
+            continue
+        if kind not in _BENCH_ADDRESS_PATH_KINDS:
+            continue
+        if kind in {"part", "chapter"}:
+            label = canonical_structural_label(kind, _norm_num_token(label))
+        elif kind == "section":
+            label = _norm_num_token(label)
+        else:
+            label = _norm_num_token(label)
+        if label:
+            path.append((kind, label))
+    return tuple(path)
+
+
+def _comparison_event_full_path(event: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
+    """Return the full typed comparison path, including chapter/part owners."""
+
+    raw_path: object = event.get("semantic_path_parts")
+    if raw_path is None:
+        raw_path = event.get("semantic_path")
+    if isinstance(raw_path, str):
+        raw_path = tuple(part for part in raw_path.split("/") if part)
+    if not isinstance(raw_path, (tuple, list)):
+        return ()
+    parsed: list[tuple[str, str]] = []
+    for raw_step in raw_path:
+        if isinstance(raw_step, Mapping):
+            raw_mapping = cast(Mapping[str, object], raw_step)
+            kind = str(raw_mapping.get("kind") or "").strip().lower()
+            label = str(raw_mapping.get("label") or "").strip()
+        else:
+            match = _BENCH_ADDRESS_TOKEN_RE.match(str(raw_step).strip())
+            if match is None:
+                continue
+            kind = match.group("kind").lower()
+            label = match.group("label").strip()
+        if kind not in _BENCH_ADDRESS_PATH_KINDS:
+            continue
+        if kind in {"part", "chapter"}:
+            label = canonical_structural_label(kind, label)
+        elif kind == "section":
+            label = _norm_num_token(label)
+        else:
+            label = _norm_num_token(label)
+        if label:
+            parsed.append((kind, label))
+    return tuple(parsed)
+
+
+def _comparison_section_path(section_key: str) -> tuple[tuple[str, str], ...]:
+    """Parse one canonical comparison section key into typed path steps."""
+
+    if not section_key:
+        return ()
+    return _comparison_event_full_path(
+        {"semantic_path": tuple(part for part in section_key.split("/") if part)}
+    )
+
+
+def _source_pathology_relative_target_path(
+    target_path: tuple[tuple[str, str], ...],
+    section_path: tuple[tuple[str, str], ...],
+) -> tuple[tuple[str, str], ...] | None:
+    """Project a typed finding path to the event's section-relative waist.
+
+    Semantic diff events are rooted at one section, while findings may retain
+    their canonical ``part/chapter/section`` owner prefix.  Strip only that
+    prefix after checking every owner token against the current section key;
+    a mismatching chapter/part remains unresolved rather than becoming a
+    label-only match.
+    """
+
+    if not target_path:
+        return None
+    if not section_path:
+        # Unit callers may provide a fully rooted event path.  Without the
+        # section context there is no safe owner projection to perform.
+        return target_path
+    target_section_index = next(
+        (index for index, (kind, _label) in enumerate(target_path) if kind == "section"),
+        None,
+    )
+    if target_section_index is None:
+        return target_path
+    target_section = target_path[target_section_index]
+    section_owner = {
+        kind: label
+        for kind, label in section_path
+        if kind in {"part", "chapter", "section"}
+    }
+    target_owner = {
+        kind: label
+        for kind, label in target_path[: target_section_index + 1]
+        if kind in {"part", "chapter", "section"}
+    }
+    if any(section_owner.get(kind) != label for kind, label in target_owner.items()):
+        return None
+    if section_owner.get("section") != target_section[1]:
+        return None
+    return target_path[target_section_index:]
+
+
+def _source_pathology_finding_projection(
+    finding: object,
+) -> tuple[str, tuple[tuple[str, str], ...], str, tuple[str, ...]]:
+    """Project one typed finding into ``(code, target_path, source, op_ids)``.
+
+    This is a comparison-only projection.  It admits only fields already
+    owned by the Finding carrier and never scans rendered messages or source
+    prose for a target.
+    """
+
+    kind = str(getattr(finding, "kind", "")).strip()
+    if not (
+        kind == "ELAB.SOURCE_PATHOLOGY"
+        or kind.startswith("APPLY.UNCOVERED_BODY")
+        or kind.startswith("BASE_")
+        or kind.startswith("SCAN.XML_INGEST")
+        or kind == "LABEL_EID_DIVERGENCE"
+        or kind == "SOURCE.ABRIDGED_BASE_CHAPTER_UNRECONSTRUCTABLE"
+        or kind
+        in {
+            "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+            "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
+        }
+    ):
+        return "", (), "", ()
+    source_statute = str(getattr(finding, "source_statute", "") or "").strip()
+    detail = getattr(finding, "detail", {})
+    mappings: list[Mapping[str, object]] = []
+    if isinstance(detail, Mapping):
+        mappings.append(cast(Mapping[str, object], detail))
+        nested = detail.get("detail")
+        if isinstance(nested, Mapping):
+            mappings.append(cast(Mapping[str, object], nested))
+
+    target_path: tuple[tuple[str, str], ...] = ()
+    for mapping in mappings:
+        for key in ("target_path", "target_address", "section_address", "path"):
+            candidate = _comparison_path_from_raw(mapping.get(key))
+            if candidate:
+                target_path = candidate
+                break
+        if target_path:
+            break
+    if not target_path:
+        for mapping in mappings:
+            steps: list[tuple[str, str]] = []
+            for key, kind_name in (
+                ("target_part", "part"),
+                ("target_chapter", "chapter"),
+                ("target_section", "section"),
+                ("target_subsection", "subsection"),
+                ("target_item", "item"),
+                ("chapter_label", "chapter"),
+            ):
+                raw = str(mapping.get(key) or "").strip()
+                if not raw:
+                    continue
+                if kind_name in {"part", "chapter"}:
+                    raw = canonical_structural_label(kind_name, _norm_num_token(raw))
+                else:
+                    raw = _norm_num_token(raw)
+                if raw:
+                    steps.append((kind_name, raw))
+            if not steps:
+                unit_kind = str(mapping.get("target_unit_kind") or "").strip().lower()
+                raw_label = str(mapping.get("target_label") or "").strip()
+                if unit_kind and raw_label and unit_kind in _BENCH_ADDRESS_PATH_KINDS:
+                    steps.append((unit_kind, _norm_num_token(raw_label)))
+            if steps:
+                target_path = tuple(steps)
+                break
+
+    code = ""
+    for mapping in mappings:
+        raw_code = str(mapping.get("code") or "").strip()
+        if raw_code:
+            code = raw_code
+            break
+    if not code:
+        code = kind
+    for mapping in mappings:
+        reason = str(mapping.get("reason") or mapping.get("reason_code") or "").strip()
+        if reason and kind.startswith("APPLY.UNCOVERED_BODY"):
+            code = f"{code}:{reason}"
+            break
+    op_ids: set[str] = set()
+    for mapping in mappings:
+        raw_op_id = str(mapping.get("op_id") or "").strip()
+        if raw_op_id:
+            op_ids.add(raw_op_id)
+    return code, target_path, source_statute, tuple(sorted(op_ids))
+
+
+def _source_pathology_codes_for_event(
+    event: Mapping[str, object],
+    findings: tuple[object, ...],
+    terminal_rows: tuple[object, ...],
+    *,
+    section_key: str = "",
+    work_id: str = "",
+) -> tuple[str, ...]:
+    """Join source pathology findings to one event by exact typed scope."""
+
+    event_path = _comparison_event_full_path(event)
+    if not event_path:
+        return ()
+    section_path = _comparison_section_path(section_key)
+    source_ids = {
+        str(getattr(row, "source_statute", "") or "").strip()
+        for row in terminal_rows
+        if str(getattr(row, "source_statute", "") or "").strip()
+    }
+    row_keys = {
+        (str(getattr(row, "op_id", "") or "").strip(), source_statute)
+        for row in terminal_rows
+        if (source_statute := str(getattr(row, "source_statute", "") or "").strip())
+        and str(getattr(row, "op_id", "") or "").strip()
+    }
+    codes: set[str] = set()
+    for finding in findings:
+        code, target_path, source_statute, op_ids = _source_pathology_finding_projection(
+            finding
+        )
+        if not code:
+            continue
+        source_owned_base_finding = code.startswith(
+            (
+                "BASE_",
+                "SCAN.XML_INGEST",
+                "LABEL_EID_DIVERGENCE",
+                "SOURCE.ABRIDGED_BASE",
+                "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
+            )
+        )
+        # A finding's source identity is load-bearing.  If this event has no
+        # terminal row for that exact source, leave the cause unresolved rather
+        # than allowing a path-only join to smear one act's pathology onto an
+        # unrelated event.
+        if source_statute and source_statute not in source_ids and not (
+            source_owned_base_finding and source_statute == work_id
+        ):
+            continue
+        relative_target_path = _source_pathology_relative_target_path(
+            target_path, section_path
+        )
+        if relative_target_path is not None and relative_target_path:
+            if len(relative_target_path) <= len(event_path):
+                # A finding may name a section without the chapter wrapper;
+                # permit the suffix only for that explicitly scoped typed
+                # section path.  Never compare bare rendered prose or ordinal
+                # positions.
+                prefix_match = event_path[: len(relative_target_path)] == relative_target_path
+                suffix_match = event_path[-len(relative_target_path) :] == relative_target_path
+                if prefix_match or suffix_match:
+                    codes.add(code)
+                    continue
+            if not any(kind == "section" for kind, _label in relative_target_path):
+                # Some semantic event paths intentionally omit the enclosing
+                # chapter/part while the section key still carries it.  A
+                # chapter-wide source-incomplete witness may join only when
+                # that typed owner is the exact prefix of the current section
+                # key and the event retains that section-relative suffix.
+                if section_path[: len(relative_target_path)] == relative_target_path:
+                    section_suffix = section_path[len(relative_target_path) :]
+                    if section_suffix and (
+                        event_path[: len(section_suffix)] == section_suffix
+                        or event_path[-len(section_suffix) :] == section_suffix
+                    ):
+                        codes.add(code)
+                        continue
+        # Some typed pathology findings carry only the exact operation owner.
+        # Admit those only when both source identity and op identity match a
+        # terminal row already joined to this event's ancestor target.
+        if op_ids and any((op_id, source_statute) in row_keys for op_id in op_ids):
+            codes.add(code)
+    return tuple(sorted(codes))
+
+
+def _semantic_section_score(
+    sid: str, master: Any, *, text_scores: bool, lang: str = "fi"
+) -> _BenchSemanticScore:
     """Compute structural score and neutralized-section text score.
 
     The structural score already neutralizes known oracle/projection artifacts
@@ -949,6 +1720,7 @@ def _semantic_section_score(sid: str, master: Any, *, text_scores: bool) -> _Ben
     projection only.
     """
     from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.core.ctsf import ctsf_telemetry
     from lawvm.semantic.contracts import build_semantic_diff_support
     from lawvm.semantic.structure import (
         semantic_structure_from_ir,
@@ -965,15 +1737,24 @@ def _semantic_section_score(sid: str, master: Any, *, text_scores: bool) -> _Ben
         is_segmentation_displacement_neutralized,
         segmentation_displacement_pairs,
     )
+    from lawvm.finland.sv_difference_attribution import (
+        SvDifferenceEvidence,
+        attribute_sv_difference_events,
+    )
+    from lawvm.replay_adjudication import OracleCommensurabilityStatus
     from lawvm.tools.structural_review import is_oracle_content_absent
     from lawvm.xml_ingest import xml_element_to_text
 
-    oracle_root = get_ground_truth_tree(
-        sid,
-        selector=_BENCH_CONSOLIDATED_SELECTOR,
-    )
+    def clean_oracle_text(text: str) -> str:
+        return _clean_oracle_section_text(text, lang=lang)
+
+    oracle_root = _bench_oracle_tree(sid, lang=lang)
     if is_oracle_content_absent(oracle_root):
-        return _empty_bench_semantic_score(-1.0, -1.0)
+        return _empty_bench_semantic_score(
+            -1.0,
+            -1.0,
+            comparison_status="NO_ORACLE_TREE",
+        )
 
     replay_ir = _comparison_ir(master)
     replay_sections = extract_ir_sections(replay_ir)
@@ -989,6 +1770,16 @@ def _semantic_section_score(sid: str, master: Any, *, text_scores: bool) -> _Ben
         oracle_sections,
     )
 
+    if not oracle_sections and replay_sections:
+        # An XML body containing only excluded editorial/tombstone sections is
+        # not a zero-length legal oracle.  Scoring replay-only sections here
+        # would turn an unavailable comparison into a fabricated structural
+        # mismatch and can dominate the corpus error (e.g. 1961/302).
+        return _empty_bench_semantic_score(
+            -1.0,
+            -1.0,
+            comparison_status="NO_ORACLE_SECS",
+        )
     if not oracle_sections and not replay_sections:
         return _empty_bench_semantic_score(1.0, 1.0 if text_scores else -1.0)
 
@@ -996,7 +1787,11 @@ def _semantic_section_score(sid: str, master: Any, *, text_scores: bool) -> _Ben
     if text_scores:
         raw_replay_text = _clean(_levenshtein_comparison_text(master))
         raw_oracle_text = _clean_pre_normalized_oracle(
-            get_ground_truth(sid, selector=_BENCH_CONSOLIDATED_SELECTOR)
+            get_ground_truth(
+                sid,
+                selector=_BENCH_CONSOLIDATED_SELECTOR,
+                lang=lang,
+            )
         )
         raw_lev = (
             -1.0
@@ -1007,20 +1802,91 @@ def _semantic_section_score(sid: str, master: Any, *, text_scores: bool) -> _Ben
             text_scores = False
     section_keys = list(oracle_sections)
     section_keys.extend(key for key in replay_sections if key not in oracle_sections)
+    # The late FI operation waist may intentionally omit an editorial ``part``
+    # wrapper that the comparison projection retains.  Join only when the typed
+    # target path has exactly one structural section-key suffix match; a bare
+    # label or an ambiguous suffix remains unjoined rather than widening scope.
+    terminal_section_key_by_target: dict[str, str] = {}
+    for row in getattr(getattr(master, "products", None), "fi_sv_effect_terminal_account", ()) or ():
+        rendered = _terminal_section_key(getattr(row, "target_address", None))
+        if not rendered:
+            continue
+        candidates = tuple(
+            key
+            for key in section_keys
+            if rendered == key
+            or rendered.endswith("/" + key)
+            or key.endswith("/" + rendered)
+        )
+        if len(candidates) == 1:
+            terminal_section_key_by_target.setdefault(rendered, candidates[0])
 
     non_editorial_count = 0
     penalized_count = 0
     event_counts: Counter[str] = Counter()
     penalized_event_counts: Counter[str] = Counter()
+    sv_attribution_cause_counts: Counter[str] = Counter()
+    sv_attribution_raw_edit_mass: Counter[str] = Counter()
+    sv_attribution_cnf_edit_mass: Counter[str] = Counter()
     amb_witnesses: list[str] = []
     replay_chunks: list[str] = []
     oracle_chunks: list[str] = []
+    source_pathology_findings: tuple[object, ...] = (
+        tuple(
+            finding
+            for finding in (getattr(master, "findings", ()) or ())
+            if (
+                str(getattr(finding, "kind", "")) == "ELAB.SOURCE_PATHOLOGY"
+                or str(getattr(finding, "kind", "")).startswith("APPLY.UNCOVERED_BODY")
+                or str(getattr(finding, "kind", "")).startswith("BASE_")
+                or str(getattr(finding, "kind", "")).startswith("SCAN.XML_INGEST")
+                or str(getattr(finding, "kind", "")) == "LABEL_EID_DIVERGENCE"
+                or str(getattr(finding, "kind", ""))
+                == "SOURCE.ABRIDGED_BASE_CHAPTER_UNRECONSTRUCTABLE"
+                or str(getattr(finding, "kind", ""))
+                in {
+                    "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+                    "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
+                }
+            )
+        )
+        if lang == "sv"
+        else ()
+    )
+
+    def terminal_rows_for_section(section_key: str) -> tuple[Any, ...]:
+        """Join typed terminal rows to a section without inventing a label.
+
+        ``FiSvEffectTerminal.target_address`` is the only admissible join key.
+        A bare ``target_norm`` such as ``"8"`` is intentionally not used: the
+        same section label can occur in several chapters/parts.
+        """
+
+        terminal_account = getattr(
+            getattr(master, "products", None),
+            "fi_sv_effect_terminal_account",
+            (),
+        )
+        matched: list[Any] = []
+        for row in terminal_account or ():
+            rendered = _terminal_section_key(getattr(row, "target_address", None))
+            if not rendered:
+                continue
+            joined_key = terminal_section_key_by_target.get(rendered, rendered)
+            if joined_key == section_key or joined_key.startswith(section_key + "/"):
+                matched.append(row)
+        return tuple(matched)
 
     for key in section_keys:
         replay_node = replay_sections.get(key)
         oracle_node = oracle_sections.get(key)
         replay_sem = semantic_structure_from_ir(replay_node) if replay_node is not None else None
         oracle_sem = semantic_structure_from_oracle(oracle_node) if oracle_node is not None else None
+        ctsf_report = (
+            ctsf_telemetry(replay_sem, oracle_sem)
+            if replay_sem is not None and oracle_sem is not None
+            else None
+        )
         support = build_semantic_diff_support(replay_sem, oracle_sem)
         sd = support.get("semantic_diff")
         if not isinstance(sd, dict):
@@ -1032,6 +1898,76 @@ def _semantic_section_score(sid: str, master: Any, *, text_scores: bool) -> _Ben
         events = sd.get("events", [])
         if not isinstance(events, list):
             events = []
+        if (
+            (sd.get("structural") or sd.get("label"))
+            and replay_node is not None
+            and oracle_node is not None
+        ):
+            replay_text = " ".join(irnode_to_text(replay_node).split())
+            oracle_text = " ".join(xml_element_to_text(oracle_node).split())
+            if replay_text and replay_text == oracle_text:
+                # Comparison evidence only: sibling segmentation/relayout is
+                # not a legal-state mutation and must never authorize replay.
+                sd["exact_text_relayout"] = True
+        if lang == "sv" and events:
+            source_adjudication = getattr(master, "source_adjudication", None)
+            if source_adjudication is None:
+                source_adjudication = getattr(
+                    getattr(master, "products", None), "source_adjudication", None
+                )
+            commensurability = getattr(source_adjudication, "commensurability", None)
+            raw_status = getattr(commensurability, "status", None)
+            if raw_status is not None:
+                raw_status = OracleCommensurabilityStatus(
+                    getattr(raw_status, "value", raw_status)
+                )
+            for event in events:
+                if not isinstance(event, Mapping):
+                    continue
+                event_terminal_rows = _terminal_rows_for_event(
+                    terminal_rows_for_section(key), event
+                )
+                terminal_evidence = _terminal_evidence_for_event_rows(
+                    event_terminal_rows
+                )
+                attribution_rows = attribute_sv_difference_events(
+                    evidence=SvDifferenceEvidence(
+                        work_id=sid,
+                        address=key,
+                        observed_sv_comparison_state=(
+                            getattr(commensurability, "observed_manifestation_id", "")
+                            if commensurability is not None
+                            else ""
+                        ),
+                        oracle_commensurability=raw_status,
+                        exact_text_relayout=bool(sd.get("exact_text_relayout")),
+                        source_pathology_codes=_source_pathology_codes_for_event(
+                            event,
+                            source_pathology_findings,
+                            event_terminal_rows,
+                            section_key=key,
+                            work_id=sid,
+                        ),
+                        ctsf_equal=(ctsf_report.ctsf_equal if ctsf_report is not None else None),
+                        ctsf_residuals=(
+                            (*ctsf_report.replay_residuals, *ctsf_report.oracle_residuals)
+                            if ctsf_report is not None
+                            else ()
+                        ),
+                        ctsf_elisions=(
+                            (*ctsf_report.replay_elisions, *ctsf_report.oracle_elisions)
+                            if ctsf_report is not None
+                            else ()
+                        ),
+                        **terminal_evidence,
+                    ),
+                    events=(event,),
+                )
+                for row in attribution_rows:
+                    cause = row.cause.value
+                    sv_attribution_cause_counts[cause] += 1
+                    sv_attribution_raw_edit_mass[cause] += row.raw_edit_mass
+                    sv_attribution_cnf_edit_mass[cause] += row.cnf_edit_mass
         has_diff = (
             bool(events)
             or bool(sd.get("structural", 0))
@@ -1047,7 +1983,7 @@ def _semantic_section_score(sid: str, master: Any, *, text_scores: bool) -> _Ben
                 key,
                 _clean(irnode_to_text(replay_node)),
                 oracle_alternates.get(key),
-                _clean_oracle_section_text,
+                clean_oracle_text,
             )
             if amb_witness is not None:
                 neutralized = True
@@ -1098,12 +2034,12 @@ def _semantic_section_score(sid: str, master: Any, *, text_scores: bool) -> _Ben
         replay_text = irnode_to_text(replay_node) if replay_node is not None else ""
         oracle_text = xml_element_to_text(oracle_node) if oracle_node is not None else ""
         if neutralized:
-            cleaned = _clean_oracle_section_text(oracle_text)
+            cleaned = clean_oracle_text(oracle_text)
             replay_chunks.append(cleaned)
             oracle_chunks.append(cleaned)
         else:
             replay_chunks.append(_clean(replay_text))
-            oracle_chunks.append(_clean_oracle_section_text(oracle_text))
+            oracle_chunks.append(clean_oracle_text(oracle_text))
 
     structural_similarity = (
         1.0
@@ -1127,6 +2063,9 @@ def _semantic_section_score(sid: str, master: Any, *, text_scores: bool) -> _Ben
         adjusted_levenshtein_similarity=adjusted_lev,
         event_counts=event_counts,
         penalized_event_counts=penalized_event_counts,
+        sv_attribution_cause_counts=sv_attribution_cause_counts,
+        sv_attribution_raw_edit_mass=sv_attribution_raw_edit_mass,
+        sv_attribution_cnf_edit_mass=sv_attribution_cnf_edit_mass,
         amb_alternate_witnesses=tuple(amb_witnesses),
     )
 
@@ -1327,6 +2266,11 @@ def _score_one(
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
     except Exception as e:
+        from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
+
+        if isinstance(e, ExpressionLaneSourceMissing):
+            status, _diagnostics = _expression_lane_source_unavailable(e)
+            return sid, -1.0, status
         return sid, -1.0, str(e)
 
 
@@ -1338,6 +2282,7 @@ def _score_one_with_warning_summary(
     fast: bool = False,
     text_scores: bool = True,
     replay_elapsed_out: Optional[List[float]] = None,
+    lang: str = "fi",
 ) -> Tuple[str, float, str, float, Counter[str]]:
     """Return (sid, struct_sim, status, lev_sim, warning_counts).
 
@@ -1360,29 +2305,54 @@ def _score_one_with_warning_summary(
                     "include_attachment_supplements": False,
                     "oracle_selector": _BENCH_CONSOLIDATED_SELECTOR,
                 },
+                lang=lang,
             )
         finally:
             if replay_elapsed_out is not None:
                 replay_elapsed_out.append(time.perf_counter() - replay_started)
+        if lang == "sv":
+            stale_status, warning_counts = _sv_oracle_commensurability(
+                master,
+                warning_counts,
+            )
+            if stale_status is not None:
+                return sid, -1.0, stale_status, -1.0, warning_counts
         if fast:
-            lev_sim = _lev_sim_fast(sid, master) if text_scores else -1.0
+            lev_sim = _lev_sim_fast(sid, master, lang=lang) if text_scores else -1.0
             # Use lev as primary metric too; skip structural diff
             if lev_sim < 0:
                 return sid, -1.0, "NO_TRUTH", lev_sim, warning_counts
             return sid, lev_sim, "OK", lev_sim, warning_counts
-        semantic_score = _semantic_section_score(sid, master, text_scores=text_scores)
+        semantic_score = _semantic_section_score(sid, master, text_scores=text_scores, lang=lang)
+        if semantic_score.comparison_status != "OK":
+            return (
+                sid,
+                -1.0,
+                semantic_score.comparison_status,
+                semantic_score.adjusted_levenshtein_similarity,
+                warning_counts,
+            )
         sim = semantic_score.structural_similarity
         lev_sim = semantic_score.adjusted_levenshtein_similarity
         warning_counts = _merge_bench_structural_diagnostics(
             warning_counts,
             semantic_score.event_counts,
         )
+        if lang == "sv":
+            warning_counts = _merge_sv_attribution_diagnostics(
+                warning_counts, semantic_score
+            )
         if sim < 0:
             return sid, -1.0, "NO_TRUTH", lev_sim, warning_counts
         return sid, sim, "OK", lev_sim, warning_counts
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
     except Exception as e:
+        from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
+
+        if isinstance(e, ExpressionLaneSourceMissing):
+            status, diagnostics = _expression_lane_source_unavailable(e)
+            return sid, -1.0, status, -1.0, diagnostics
         return sid, -1.0, str(e), -1.0, Counter()
 
 
@@ -1536,6 +2506,7 @@ def _section_score(
     *,
     diagnostic_replay: bool = False,
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
+    lang: str = "fi",
 ) -> Tuple[str, float, float, str]:
     """Return (sid, text_sim, section_sim, status).
 
@@ -1565,12 +2536,17 @@ def _section_score(
                 "include_attachment_supplements": False,
                 "oracle_selector": _BENCH_CONSOLIDATED_SELECTOR,
             },
+            lang=lang,
         )
 
         # Full-text similarity (existing metric)
         c_res = _clean(_levenshtein_comparison_text(master))
         c_truth = _clean_pre_normalized_oracle(
-            get_ground_truth(sid, selector=_BENCH_CONSOLIDATED_SELECTOR)
+            get_ground_truth(
+                sid,
+                selector=_BENCH_CONSOLIDATED_SELECTOR,
+                lang=lang,
+            )
         )
         if not c_truth:
             return sid, -1.0, -1.0, "NO_TRUTH"
@@ -1578,10 +2554,7 @@ def _section_score(
 
         # Section-level similarity. Keys are full provision paths where needed,
         # so duplicate section numbers across chapters compare correctly.
-        oracle_root = get_ground_truth_tree(
-            sid,
-            selector=_BENCH_CONSOLIDATED_SELECTOR,
-        )
+        oracle_root = _bench_oracle_tree(sid, lang=lang)
         if oracle_root is None:
             return sid, text_sim, -1.0, "NO_ORACLE_TREE"
 
@@ -1619,6 +2592,11 @@ def _section_score(
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
     except Exception as e:
+        from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
+
+        if isinstance(e, ExpressionLaneSourceMissing):
+            status, _diagnostics = _expression_lane_source_unavailable(e)
+            return sid, -1.0, -1.0, status
         return sid, -1.0, -1.0, str(e)
 
 
@@ -1628,6 +2606,7 @@ def _section_score_with_warning_summary(
     diagnostic_replay: bool = False,
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
     replay_elapsed_out: Optional[List[float]] = None,
+    lang: str = "fi",
 ) -> Tuple[str, float, float, str, Counter[str]]:
     if is_known_missing_source(sid):
         return sid, -1.0, -1.0, "SOURCE_UNAVAILABLE", Counter()
@@ -1650,23 +2629,29 @@ def _section_score_with_warning_summary(
                     "include_attachment_supplements": False,
                     "oracle_selector": _BENCH_CONSOLIDATED_SELECTOR,
                 },
+                lang=lang,
             )
         finally:
             if replay_elapsed_out is not None:
                 replay_elapsed_out.append(time.perf_counter() - replay_started)
 
+        if lang == "sv":
+            stale_status, warning_counts = _sv_oracle_commensurability(
+                master,
+                warning_counts,
+            )
+            if stale_status is not None:
+                return sid, -1.0, -1.0, stale_status, warning_counts
+
         c_res = _clean(_levenshtein_comparison_text(master))
         c_truth = _clean_pre_normalized_oracle(
-            get_ground_truth(sid, selector=_BENCH_CONSOLIDATED_SELECTOR)
+            get_ground_truth(sid, selector=_BENCH_CONSOLIDATED_SELECTOR, lang=lang)
         )
         if not c_truth:
             return sid, -1.0, -1.0, "NO_TRUTH", warning_counts
         text_sim = _levenshtein_ratio(c_res, c_truth)
 
-        oracle_root = get_ground_truth_tree(
-            sid,
-            selector=_BENCH_CONSOLIDATED_SELECTOR,
-        )
+        oracle_root = _bench_oracle_tree(sid, lang=lang)
         if oracle_root is None:
             return sid, text_sim, -1.0, "NO_ORACLE_TREE", warning_counts
 
@@ -1699,11 +2684,27 @@ def _section_score_with_warning_summary(
                 scores.append(_levenshtein_ratio(r_text, o_text))
 
         section_sim = sum(scores) / len(scores)
+        if lang == "sv":
+            # ``--section-score`` has its own lightweight text metric, but it
+            # must expose the same complete SV cause/mass account as the main
+            # structural bench. Reuse the already-built master; no second
+            # replay is performed.
+            semantic_score = _semantic_section_score(
+                sid, master, text_scores=False, lang=lang
+            )
+            warning_counts = _merge_sv_attribution_diagnostics(
+                warning_counts, semantic_score
+            )
         return sid, text_sim, section_sim, "OK", warning_counts
 
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
     except Exception as e:
+        from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
+
+        if isinstance(e, ExpressionLaneSourceMissing):
+            status, diagnostics = _expression_lane_source_unavailable(e)
+            return sid, -1.0, -1.0, status, diagnostics
         return sid, -1.0, -1.0, str(e), Counter()
 
 
@@ -1738,6 +2739,41 @@ def _default_corpus_path() -> str:
         return str(primary)
     # Fallback: .tmp/batch_test_list.csv (legacy)
     return str(lawvm_dir / ".tmp" / "batch_test_list.csv")
+
+
+def _default_sv_corpus_path() -> str:
+    """Default SV-lane corpus (compiled by scripts/curate_sv_bench_corpus.py).
+
+    CSV shape: n_fi_amendments,n_sv_amendments,sid. ``_load_corpus`` reads the
+    first column as the amendment count and the second as the sid — for the SV
+    corpus the sid is the THIRD column, so the loader is fed a normalised shape
+    by :func:`_load_sv_corpus`.
+    """
+    here = Path(__file__).resolve()
+    lawvm_dir = here.parent.parent.parent.parent
+    return str(lawvm_dir / "data" / "finland" / "bench_corpus_sv.csv")
+
+
+def _load_sv_corpus(corpus_path: str) -> List[Tuple[int, str]]:
+    """Load an SV-lane corpus as ``(amendment_count, sid)`` rows.
+
+    The curated file carries ``n_fi,n_sv,sid``; accepting the ordinary
+    two-column shape as well keeps an explicit ``--corpus`` override useful
+    without changing the default curated lane.
+    """
+    with open(corpus_path, newline="") as f:
+        rows = list(csv.reader(f))
+    result = []
+    for row in rows:
+        if len(row) < 2:
+            continue
+        try:
+            count = int(row[0])
+            sid = row[2].strip() if len(row) >= 3 else row[1].strip()
+        except (ValueError, IndexError):
+            continue
+        result.append((count, sid))
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -1870,13 +2906,13 @@ def _oracle_stale_adjusted_stats(
 
 
 def _score_one_with_meta(
-    args: Tuple[int, str, Any, Literal["official_consolidation", "legal_pit"], bool, bool],
+    args: Tuple[int, str, Any, Literal["official_consolidation", "legal_pit"], bool, bool, str],
 ) -> Tuple[int, str, float, str, float, str, float, Dict[str, int], Optional[float]]:
-    """Wrapper for parallel execution — takes (count, sid, diagnostic_replay, mode, fast).
+    """Wrapper for parallel execution — takes (count, sid, diagnostic_replay, mode, fast, text_scores, lang).
 
     Returns (count, sid, struct_sim, status, elapsed, warning_summary, lev_sim, warning_counts, replay_elapsed).
     """
-    count, sid, diagnostic_replay, mode, fast, text_scores = args
+    count, sid, diagnostic_replay, mode, fast, text_scores, lang = args
     t0 = time.time()
     replay_elapsed_out: List[float] = []
     sid, sim, status, lev_sim, warning_counts = _score_one_with_warning_summary(
@@ -1886,6 +2922,7 @@ def _score_one_with_meta(
         fast=fast,
         text_scores=text_scores,
         replay_elapsed_out=replay_elapsed_out,
+        lang=lang,
     )
     elapsed = time.time() - t0
     return (
@@ -1902,14 +2939,14 @@ def _score_one_with_meta(
 
 
 def _score_one_with_meta_section(
-    args: Tuple[int, str, bool, Literal["official_consolidation", "legal_pit"]],
+    args: Tuple[int, str, bool, Literal["official_consolidation", "legal_pit"], str],
 ) -> Tuple[int, str, float, float, str, float, str, Dict[str, int], Optional[float]]:
     """Wrapper for parallel execution with --section-score.
 
-    Takes (count, sid, diagnostic_replay, mode); returns
+    Takes (count, sid, diagnostic_replay, mode, lang); returns
     (count, sid, text_sim, section_sim, status, elapsed, warning_summary, warning_counts, replay_elapsed).
     """
-    count, sid, diagnostic_replay, mode = args
+    count, sid, diagnostic_replay, mode, lang = args
     t0 = time.time()
     replay_elapsed_out: List[float] = []
     sid, text_sim, section_sim, status, warning_counts = _section_score_with_warning_summary(
@@ -1917,6 +2954,7 @@ def _score_one_with_meta_section(
         diagnostic_replay=diagnostic_replay,
         mode=mode,
         replay_elapsed_out=replay_elapsed_out,
+        lang=lang,
     )
     elapsed = time.time() - t0
     return (
@@ -1968,6 +3006,7 @@ def _run_benchmark_section(
     diagnostic_summaries_out: Optional[Dict[str, str]] = None,
     diagnostic_counts_out: Optional[Dict[str, Dict[str, int]]] = None,
     replay_elapsed_out: Optional[Dict[str, float]] = None,
+    lang: str = "fi",
 ) -> List[Tuple[int, str, float, float, str, float]]:
     """Run benchmark with section-level scoring.
 
@@ -2006,6 +3045,7 @@ def _run_benchmark_section(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
+            lang=lang,
         )
         if not parallel_indexed:
             return serialized_results
@@ -2025,6 +3065,7 @@ def _run_benchmark_section(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
+            lang=lang,
         )
         rows_by_sid: Dict[str, List[Tuple[int, str, float, float, str, float]]] = {}
         for row in (*serialized_results, *parallel_results):
@@ -2046,7 +3087,7 @@ def _run_benchmark_section(
         pool_kwargs = _fi_bench_pool_kwargs(selection_as_of)
         with ProcessPoolExecutor(max_workers=workers, **pool_kwargs) as pool:
             future_to_idx = {
-                pool.submit(_score_one_with_meta_section, (count, sid, diagnostic_replay, mode)): orig_idx
+                pool.submit(_score_one_with_meta_section, (count, sid, diagnostic_replay, mode, lang)): orig_idx
                 for orig_idx, (count, sid) in corpus_indexed
             }
             done = 0
@@ -2080,6 +3121,7 @@ def _run_benchmark_section(
         score_kwargs: Dict[str, Any] = {
             "diagnostic_replay": diagnostic_replay,
             "mode": mode,
+            "lang": lang,
         }
         # Direct callers (including small extension seams) may use the scorer
         # without requesting timing evidence.  Production ``main`` supplies
@@ -2123,6 +3165,7 @@ def _run_benchmark(
     diagnostic_summaries_out: Optional[Dict[str, str]] = None,
     diagnostic_counts_out: Optional[Dict[str, Dict[str, int]]] = None,
     replay_elapsed_out: Optional[Dict[str, float]] = None,
+    lang: str = "fi",
 ) -> Tuple[List[Tuple[int, str, float, str, float]], Optional[Dict[str, float]]]:
     """Run benchmark, optionally parallel with ProcessPoolExecutor.
 
@@ -2167,6 +3210,7 @@ def _run_benchmark(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
+            lang=lang,
         )
         if not parallel_indexed:
             return serialized_results, serialized_lev_sims
@@ -2188,6 +3232,7 @@ def _run_benchmark(
             diagnostic_summaries_out=diagnostic_summaries_out,
             diagnostic_counts_out=diagnostic_counts_out,
             replay_elapsed_out=replay_elapsed_out,
+            lang=lang,
         )
         rows_by_sid: Dict[str, List[Tuple[int, str, float, str, float]]] = {}
         for row in (*serialized_results, *parallel_results):
@@ -2215,22 +3260,16 @@ def _run_benchmark(
     lev_sims: Optional[Dict[str, float]] = {} if collect_lev_sims else None
 
     if workers > 1:
-        # Pre-warm: populate caches in the main process so forked workers
-        # inherit them via copy-on-write.  This eliminates per-worker
-        # DB/ZIP setup overhead and SQLite contention.
-        # _latest_consolidated_path_by_statute() no longer has its own
-        # @lru_cache; it delegates to corpus_store.oracle_path_index() which
-        # caches on the CorpusStore instance.  Calling it here pre-warms that
-        # instance-level cache so workers inherit a ready index.
+        # Warm only the compact amendment relationship map.  Do NOT build the
+        # consolidated-oracle path index here: that operation reads and
+        # decompresses every XML artifact in the archive, and for a full
+        # archive its transient working set is multi-gigabyte.  Workers select
+        # the requested statute's oracle lazily through the normal store path.
         from lawvm.finland.amendment_selection import amendment_children_by_parent as _amendment_children_by_parent
-        from lawvm.finland.corpus import (
-            _get_corpus_store,
-            _latest_consolidated_path_by_statute,
-        )
+        from lawvm.finland.corpus import _get_corpus_store
 
         _get_corpus_store()  # singleton store
         _amendment_children_by_parent()  # amendment index
-        _latest_consolidated_path_by_statute()  # oracle path index (instance-cached)
 
         from concurrent.futures import ProcessPoolExecutor, as_completed
 
@@ -2238,7 +3277,7 @@ def _run_benchmark(
         pool_kwargs = _fi_bench_pool_kwargs(selection_as_of)
         with ProcessPoolExecutor(max_workers=workers, **pool_kwargs) as pool:
             future_to_idx = {
-                pool.submit(_score_one_with_meta, (count, sid, diagnostic_replay, mode, fast, text_scores)): orig_idx
+                pool.submit(_score_one_with_meta, (count, sid, diagnostic_replay, mode, fast, text_scores, lang)): orig_idx
                 for orig_idx, (count, sid) in corpus_indexed
             }
             done = 0
@@ -2273,6 +3312,7 @@ def _run_benchmark(
             "diagnostic_replay": diagnostic_replay,
             "fast": fast,
             "text_scores": text_scores,
+            "lang": lang,
         }
         if replay_elapsed_out is not None:
             score_kwargs["replay_elapsed_out"] = replay_elapsed_out_row
@@ -2430,6 +3470,7 @@ def _write_bench_evidence_surface(
     replay_elapsed: Optional[Mapping[str, float]] = None,
     performance_gate_status: str = "pass",
     performance_violations: Optional[List[ReplayRuntimeViolation]] = None,
+    performance_override_statute_ids: tuple[str, ...] = (),
     performance_override_justification: str = "",
 ) -> Path:
     diagnostic_summary_counts: Counter[str] = Counter(
@@ -2467,6 +3508,7 @@ def _write_bench_evidence_surface(
                     }
                     for violation in (performance_violations or [])
                 ],
+                "override_statute_ids": list(performance_override_statute_ids),
                 "override_justification": performance_override_justification,
             },
         }
@@ -2630,6 +3672,8 @@ def _fi_unit_results_from_rows(
 
     _status_map = {
         "NO_TRUTH": BenchStatus.NO_TRUTH,
+        "NO_ORACLE_TREE": BenchStatus.NO_TRUTH,
+        "NO_ORACLE_SECS": BenchStatus.NO_TRUTH,
         "SOURCE_UNAVAILABLE": BenchStatus.SOURCE_UNAVAILABLE,
         _ORACLE_STALE_DIAGNOSIS: BenchStatus.ORACLE_STALE,
     }
@@ -2707,9 +3751,15 @@ def _show_summary(
                 f"  Oracle-aware mean error : {(1 - float(oracle_stale_adjusted['mean'])) * 100:.2f}%"
                 f"  (excluded {len(oracle_stale_adjusted['excluded'])} ORACLE_STALE statutes)"
             )
-        print(f"  Raw mean error          : {(1 - stats['mean']) * 100:.2f}%")
+        if stats["n"] == 0:
+            print("  Raw mean error          : n/a")
+        else:
+            print(f"  Raw mean error          : {(1 - stats['mean']) * 100:.2f}%")
     else:
-        print(f"  Mean error : {(1 - stats['mean']) * 100:.2f}%")
+        if stats["n"] == 0:
+            print("  Mean error : n/a")
+        else:
+            print(f"  Mean error : {(1 - stats['mean']) * 100:.2f}%")
     print(
         f"  Perfect  : {stats['perfect']}  >=99%: {stats['above_99']}  "
         f">=95%: {stats['above_95']}  <90%: {stats['below_90']}"
@@ -3346,7 +4396,9 @@ def _diagnose_run(label: str, top: int, filter_decade: Optional[str]) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _html_label_summary(sids_and_scores: List[Tuple[str, float]]) -> None:
+def _html_label_summary(
+    sids_and_scores: List[Tuple[str, float]], *, lang: str = "fi"
+) -> None:
     """Report HTML oracle freshness impact on bench scores.
 
     Compares section counts between the corpus oracle and the live HTML oracle
@@ -3388,7 +4440,11 @@ def _html_label_summary(sids_and_scores: List[Tuple[str, float]]) -> None:
             continue
 
         # corpus oracle section count
-        oracle_data = get_ground_truth_bytes(sid, selector=_BENCH_CONSOLIDATED_SELECTOR)
+        oracle_data = get_ground_truth_bytes(
+            sid,
+            selector=_BENCH_CONSOLIDATED_SELECTOR,
+            lang=lang,
+        )
         if oracle_data is None:
             skipped += 1
             continue
@@ -3759,18 +4815,16 @@ def _run_all_pit(
         List[_AllPitStatuteResult], [None] * total
     )
     if workers > 1:
-        # Pre-warm caches in the parent so forked workers inherit them (COW).
+        # Warm only the compact amendment relationship map.  The consolidated
+        # oracle path index scans/decompresses the entire archive and must not
+        # be built in the parent (or inherited by every forked worker).
         from lawvm.finland.amendment_selection import (
             amendment_children_by_parent as _amendment_children_by_parent,
         )
-        from lawvm.finland.corpus import (
-            _get_corpus_store,
-            _latest_consolidated_path_by_statute,
-        )
+        from lawvm.finland.corpus import _get_corpus_store
 
         _get_corpus_store()
         _amendment_children_by_parent()
-        _latest_consolidated_path_by_statute()
 
         from concurrent.futures import ProcessPoolExecutor, as_completed
 
@@ -3990,17 +5044,56 @@ def main(args) -> None:
     show_label = getattr(args, "show", None)
     label = getattr(args, "label", None)
     corpus_path = getattr(args, "corpus", None)
+    lang = getattr(args, "lang", "fi") or "fi"
     top = getattr(args, "top", 20)
     by_decade = getattr(args, "by_decade", False)
     filter_decade = getattr(args, "filter_decade", None)
     diagnose = getattr(args, "diagnose", False)
     diagnostic_replay = getattr(args, "diagnostic_replay", False)
-    allow_slow_replay = bool(getattr(args, "allow_slow_replay", False))
+    bench_mode = getattr(args, "mode", "official_consolidation") or "official_consolidation"
+    raw_slow_replay_statute_ids = tuple(
+        str(statute_id)
+        for statute_id in (getattr(args, "allow_slow_replay", None) or ())
+    )
+    if any(not statute_id.strip() for statute_id in raw_slow_replay_statute_ids):
+        print(
+            "ERROR: --allow-slow-replay requires a non-empty exact STATUTE_ID",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+    allowed_slow_replay_statute_ids = tuple(
+        dict.fromkeys(
+            statute_id.strip()
+            for statute_id in raw_slow_replay_statute_ids
+        )
+    )
     slow_replay_justification = str(getattr(args, "slow_replay_justification", "") or "").strip()
-    if allow_slow_replay and not slow_replay_justification:
+    if allowed_slow_replay_statute_ids and not slow_replay_justification:
         print(
             "ERROR: --allow-slow-replay requires --slow-replay-justification "
             "after a documented investigation",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+    if slow_replay_justification and not allowed_slow_replay_statute_ids:
+        print(
+            "ERROR: --slow-replay-justification requires at least one exact "
+            "--allow-slow-replay STATUTE_ID",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+    non_gated_request = (
+        bool(show_label)
+        or history_only
+        or regressions_only
+        or bool(compare)
+        or bool(getattr(args, "corpus_stats", False))
+        or bench_mode == "all_pit"
+    )
+    if allowed_slow_replay_statute_ids and non_gated_request:
+        print(
+            "ERROR: --allow-slow-replay is supported only for a standard "
+            "Finland official_consolidation or legal_pit benchmark run",
             file=sys.stderr,
         )
         raise SystemExit(2)
@@ -4035,12 +5128,16 @@ def main(args) -> None:
 
     # Run benchmark
     if corpus_path is None:
-        corpus_path = _default_corpus_path()
+        corpus_path = (
+            _default_sv_corpus_path()
+            if lang == "sv"
+            else _default_corpus_path()
+        )
     if not os.path.exists(corpus_path):
         print(f"ERROR: corpus file not found: {corpus_path}", file=sys.stderr)
         sys.exit(1)
 
-    corpus = _load_corpus(corpus_path)
+    corpus = _load_sv_corpus(corpus_path) if lang == "sv" else _load_corpus(corpus_path)
     if not corpus:
         print(f"ERROR: corpus file empty or unparseable: {corpus_path}", file=sys.stderr)
         sys.exit(1)
@@ -4049,7 +5146,13 @@ def main(args) -> None:
     filter_repealed = getattr(args, "filter_repealed", False)
     filter_empty = getattr(args, "filter_empty", False)
     if filter_live or filter_repealed or filter_empty:
-        corpus = _apply_corpus_filters(corpus, filter_live, filter_repealed, filter_empty)
+        corpus = _apply_corpus_filters(
+            corpus,
+            filter_live,
+            filter_repealed,
+            filter_empty,
+            lang=lang,
+        )
         if not corpus:
             print("ERROR: no statutes remain after filtering.", file=sys.stderr)
             sys.exit(1)
@@ -4089,6 +5192,20 @@ def main(args) -> None:
         corpus = corpus[:limit_n]
 
     all_sids = [sid for _, sid in corpus]
+    all_sid_set = frozenset(all_sids)
+    unknown_slow_replay_allowances = tuple(
+        statute_id
+        for statute_id in allowed_slow_replay_statute_ids
+        if statute_id not in all_sid_set
+    )
+    if unknown_slow_replay_allowances:
+        print(
+            "ERROR: --allow-slow-replay statute IDs are not present in the "
+            "effective benchmark corpus: "
+            + ", ".join(unknown_slow_replay_allowances),
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
 
     # Source/oracle preflight is only needed when running against a live API
     # (TransparentCorpusStore with network). For local farchive benches,
@@ -4114,7 +5231,6 @@ def main(args) -> None:
     fast_mode = getattr(args, "fast", False)
     text_scores = not bool(getattr(args, "no_text_scores", False))
     no_save = bool(getattr(args, "no_save", False))
-    bench_mode = getattr(args, "mode", "official_consolidation") or "official_consolidation"
     oracle_stale_headline = getattr(args, "oracle_aware_headline", False)
     workers = _fi_bench_worker_count(args)
 
@@ -4172,6 +5288,7 @@ def main(args) -> None:
             diagnostic_summaries_out=diagnostic_summaries,
             diagnostic_counts_out=diagnostic_counts,
             replay_elapsed_out=replay_elapsed,
+            lang=lang,
         )
         # Extract standard (text) results from section_results for summary/history
         results = [
@@ -4191,12 +5308,16 @@ def main(args) -> None:
             diagnostic_summaries_out=diagnostic_summaries,
             diagnostic_counts_out=diagnostic_counts,
             replay_elapsed_out=replay_elapsed,
+            lang=lang,
         )
 
-    runtime_violations = _replay_runtime_budget_violations(results, replay_elapsed=replay_elapsed)
-    performance_gate_status = "pass" if not runtime_violations else (
-        "overridden" if allow_slow_replay else "failed"
+    runtime_decision = _replay_runtime_budget_decision(
+        results,
+        replay_elapsed=replay_elapsed,
+        allowed_slow_statute_ids=allowed_slow_replay_statute_ids,
     )
+    runtime_violations = list(runtime_decision.violations)
+    performance_gate_status = runtime_decision.gate_status
 
     if diagnostic_counts:
         print_bench_diagnostic_tier_rollup(merge_diagnostic_counter_dicts(list(diagnostic_counts.values())))
@@ -4268,7 +5389,7 @@ def main(args) -> None:
             diagnostic_summaries=diagnostic_summaries,
             replay_elapsed=replay_elapsed,
         )
-        if not runtime_violations or allow_slow_replay:
+        if runtime_decision.gate_status == "pass":
             _append_history(timestamp, label, stats)
         evidence_report_path = _write_bench_evidence_surface(
             run_path=run_path,
@@ -4289,6 +5410,10 @@ def main(args) -> None:
             replay_elapsed=replay_elapsed,
             performance_gate_status=performance_gate_status,
             performance_violations=runtime_violations,
+            performance_override_statute_ids=tuple(
+                violation.statute_id
+                for violation in runtime_decision.overridden_violations
+            ),
             performance_override_justification=slow_replay_justification,
         )
 
@@ -4313,16 +5438,14 @@ def main(args) -> None:
     # escape hatch is an explicitly investigated, per-run override, which is
     # not a persisted exception ledger or a source of replay authority.
     _enforce_replay_runtime_budget(
-        results,
-        replay_elapsed=replay_elapsed,
-        allow_slow_replay=allow_slow_replay,
+        runtime_decision,
         slow_replay_justification=slow_replay_justification,
     )
 
     # Optional HTML oracle freshness check
     if getattr(args, "html_summary", False):
         sids_and_scores = [(sid, sim) for _, sid, sim, _, _ in results]
-        _html_label_summary(sids_and_scores)
+        _html_label_summary(sids_and_scores, lang=lang)
 
 
 def register_cli(sub: Any, _j_parent: Any) -> None:
@@ -4618,11 +5741,14 @@ def register_cli(sub: Any, _j_parent: Any) -> None:
     )
     bench_p.add_argument(
         "--allow-slow-replay",
-        action="store_true",
+        action="append",
+        default=[],
         dest="allow_slow_replay",
+        metavar="STATUTE_ID",
         help=(
-            "explicitly override the hard 10s replay-row gate after a serious "
-            "investigation; requires --slow-replay-justification and is not persisted"
+            "allow one exact statute to exceed the hard 10s replay-row gate "
+            "after a serious investigation; repeat per statute, requires "
+            "--slow-replay-justification, and is not a persisted exception ledger"
         ),
     )
     bench_p.add_argument(

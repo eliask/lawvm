@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from typing import Callable, Iterable, Optional
+from typing import Callable, Iterable, Literal, Optional, Sequence
 
 
 #: Witness reason-code stamped on a member that is flipped accepted→rejected by
@@ -33,6 +33,63 @@ GROUP_ATOMIC_MEMBER_REJECTED_CODE: str = "core.group_atomic_member_rejected"
 #:   * ``external_event`` — deferred to an event never groundable in-corpus
 #:     (e.g. "when the Secretary determines").
 PENDING_CONDITIONS: frozenset[str] = frozenset({"later_instrument", "computed", "external_event"})
+
+FilterConservationStatus = Literal["proved", "violated"]
+
+
+@dataclass(frozen=True, slots=True)
+class FilterConservationReport:
+    """Exact-instance conservation report for one typed partition.
+
+    This report proves a local transport property only: every input Python
+    carrier appears in exactly one accepted/rejected/pending lane and no foreign
+    carrier appears.  Runtime object identity is used transiently by the checker
+    to distinguish duplicate/equal inputs; it is never serialized or presented
+    as legal/provision identity (AGENTS.md §2.8).  Semantic identity remains the
+    owning phase's separate obligation.
+    """
+
+    input_count: int
+    accepted_count: int
+    rejected_count: int
+    pending_count: int
+    missing_count: int
+    duplicated_or_foreign_count: int
+    conservation_status: FilterConservationStatus
+
+    def __post_init__(self) -> None:
+        counts = (
+            self.input_count,
+            self.accepted_count,
+            self.rejected_count,
+            self.pending_count,
+            self.missing_count,
+            self.duplicated_or_foreign_count,
+        )
+        if any(type(count) is not int or count < 0 for count in counts):
+            raise ValueError("FilterConservationReport counts must be non-negative ints")
+        output_count = self.accepted_count + self.rejected_count + self.pending_count
+        expected_output_count = (
+            self.input_count - self.missing_count + self.duplicated_or_foreign_count
+        )
+        if output_count != expected_output_count:
+            raise ValueError(
+                "FilterConservationReport lane counts contradict its "
+                "missing/duplicate accounting"
+            )
+        expected = (
+            "proved"
+            if self.missing_count == 0 and self.duplicated_or_foreign_count == 0
+            else "violated"
+        )
+        if self.conservation_status != expected:
+            raise ValueError(
+                "FilterConservationReport status contradicts missing/duplicate counts"
+            )
+
+    @property
+    def is_conserved(self) -> bool:
+        return self.conservation_status == "proved"
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +164,90 @@ class FilterResult[T]:
         return dict(Counter(pending.reason for pending in self.pending_items if pending.reason))
 
 
+class FilterConservationError(ValueError):
+    """A FilterResult dropped, duplicated, or introduced an input carrier."""
+
+
+def check_filter_result_conservation[T](
+    input_items: Sequence[T],
+    result: FilterResult[T],
+) -> FilterConservationReport:
+    """Check exact-instance totality/disjointness of a ``FilterResult``.
+
+    Equal-looking and duplicate inputs are counted independently.  This avoids
+    relying on ``op_id`` (which may itself be blank/duplicated) or equality
+    (which could collapse two distinct source units).  The ``id`` tokens exist
+    only inside this call and never cross the phase boundary.
+    """
+    input_counts = Counter(id(item) for item in input_items)
+    output_items = (
+        *result.accepted_items,
+        *result.rejected_payloads,
+        *result.pending_payloads,
+    )
+    output_counts = Counter(id(item) for item in output_items)
+    missing_count = sum((input_counts - output_counts).values())
+    duplicated_or_foreign_count = sum((output_counts - input_counts).values())
+    return FilterConservationReport(
+        input_count=len(input_items),
+        accepted_count=len(result.accepted_items),
+        rejected_count=len(result.rejected_items),
+        pending_count=len(result.pending_items),
+        missing_count=missing_count,
+        duplicated_or_foreign_count=duplicated_or_foreign_count,
+        conservation_status=(
+            "proved"
+            if missing_count == 0 and duplicated_or_foreign_count == 0
+            else "violated"
+        ),
+    )
+
+
+def assert_filter_result_conservation[T](
+    input_items: Sequence[T],
+    result: FilterResult[T],
+) -> FilterConservationReport:
+    """Return the conservation proof or fail loud with concrete counts."""
+    report = check_filter_result_conservation(input_items, result)
+    if not report.is_conserved:
+        raise FilterConservationError(
+            "FilterResult is not a total disjoint partition of its input: "
+            f"input={report.input_count}, accepted={report.accepted_count}, "
+            f"rejected={report.rejected_count}, pending={report.pending_count}, "
+            f"missing={report.missing_count}, "
+            f"duplicated_or_foreign={report.duplicated_or_foreign_count}"
+        )
+    return report
+
+
+def assert_filter_conservation_report_matches_result[T](
+    result: FilterResult[T],
+    report: FilterConservationReport,
+) -> None:
+    """Fail if a stored conservation proof does not describe ``result``.
+
+    The exact-instance check happens while the input sequence is still in
+    scope.  This boundary check prevents a carrier from later pairing that
+    proof with a different accepted/rejected/pending partition.
+    """
+    actual_counts = (
+        len(result.accepted_items),
+        len(result.rejected_items),
+        len(result.pending_items),
+    )
+    reported_counts = (
+        report.accepted_count,
+        report.rejected_count,
+        report.pending_count,
+    )
+    if not report.is_conserved or actual_counts != reported_counts:
+        raise FilterConservationError(
+            "FilterConservationReport does not prove the attached FilterResult: "
+            f"actual_lanes={actual_counts}, reported_lanes={reported_counts}, "
+            f"status={report.conservation_status}"
+        )
+
+
 def filter_result_from_parts[T](
     *,
     accepted_items: Iterable[T] = (),
@@ -120,6 +261,29 @@ def filter_result_from_parts[T](
         rejected_items=tuple(rejected_items),
         pending_items=tuple(pending_items),
     )
+
+
+def compose_filter_results[T](
+    input_items: Sequence[T],
+    upstream: FilterResult[T],
+    downstream: FilterResult[T],
+) -> FilterResult[T]:
+    """Compose two forward-only conserved partitions without losing a lane.
+
+    ``downstream`` must partition exactly the upstream accepted lane; it may not
+    revisit or re-admit an upstream rejection/pending item. The returned result
+    retains upstream residual lanes and appends downstream residuals, then proves
+    conservation again against the original input.
+    """
+    assert_filter_result_conservation(input_items, upstream)
+    assert_filter_result_conservation(upstream.accepted_items, downstream)
+    composed = FilterResult(
+        accepted_items=downstream.accepted_items,
+        rejected_items=(*upstream.rejected_items, *downstream.rejected_items),
+        pending_items=(*upstream.pending_items, *downstream.pending_items),
+    )
+    assert_filter_result_conservation(input_items, composed)
+    return composed
 
 
 def enforce_group_atomicity[T](

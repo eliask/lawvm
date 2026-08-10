@@ -11,6 +11,10 @@ import datetime as dt
 from lawvm.core.legal_surface_assembler import assemble_surface_graph
 from lawvm.core.legal_surface_graph import SourceUnitRef
 from lawvm.core.legal_surface_lens import SurfaceAnalysisContext
+from lawvm.core.statute_family import (
+    FamilyTransitionEffect,
+    FamilyTransitionEffectEvidence,
+)
 from lawvm.finland.legal_surface.bundle import build_surface_bundle
 from lawvm.finland.legal_surface.lenses.references import (
     LENS_ID,
@@ -47,6 +51,26 @@ _RADIATION_XML = (
     "</p></content></paragraph></section>"
     "</body></act></akomaNtoso>"
 ).encode("utf-8")
+
+
+def _reference_edge() -> StatuteSuccessorEdge:
+    return StatuteSuccessorEdge(
+        predecessor_work_id="1991/592",
+        successor_work_id="859/2018",
+        effective_from=dt.date(2018, 12, 15),
+        witness_id="finlex:1991/592:repealed-by:859/2018",
+        witness_text="Tämä laki on kumottu lailla 859/2018.",
+        effects=(FamilyTransitionEffect.REFERENCE_SUBSTITUTION,),
+        effect_evidence=(
+            FamilyTransitionEffectEvidence(
+                effect=FamilyTransitionEffect.REFERENCE_SUBSTITUTION,
+                witness_id="finlex:1991/592:reference-substitution",
+                witness_text="references are redirected",
+                rule_id="test.reference_substitution",
+                scope="references_to_predecessor",
+            ),
+        ),
+    )
 
 
 def _run_lens(*, options: dict[str, object] | None = None):
@@ -340,13 +364,7 @@ def test_build_surface_bundle_no_surface_time_stays_ambiguous() -> None:
 
 def test_successor_resolution_payload_preserves_literal_target_and_operational_endpoint() -> None:
     """The lens carries successor resolution without rewriting the literal citation."""
-    edge = StatuteSuccessorEdge(
-        predecessor_work_id="1991/592",
-        successor_work_id="859/2018",
-        effective_from=dt.date(2018, 12, 15),
-        witness_id="finlex:1991/592:repealed-by:859/2018",
-        witness_text="Tämä laki on kumottu lailla 859/2018.",
-    )
+    edge = _reference_edge()
     bundle = build_surface_bundle(
         _RADIATION_XML, "527/2014", surface_time="2026-01-01"
     )
@@ -397,13 +415,7 @@ def test_successor_resolution_payload_preserves_literal_target_and_operational_e
 
 def test_successor_resolution_payload_does_not_select_future_successor() -> None:
     """A successor edge dated after successor_as_of is rejected, not selected."""
-    edge = StatuteSuccessorEdge(
-        predecessor_work_id="1991/592",
-        successor_work_id="859/2018",
-        effective_from=dt.date(2018, 12, 15),
-        witness_id="finlex:1991/592:repealed-by:859/2018",
-        witness_text="Tämä laki on kumottu lailla 859/2018.",
-    )
+    edge = _reference_edge()
     bundle = build_surface_bundle(
         _RADIATION_XML, "527/2014", surface_time="2017-01-01"
     )

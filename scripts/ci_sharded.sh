@@ -202,7 +202,11 @@ echo "PASS: ruff"
 
 echo ""
 echo "=== [2/6] ty check ==="
-uv run ty check "${STATIC_CHECK_PATHS[@]}" 2>&1 || {
+# The PDF ingestion lane is an optional runtime extra, but its guarded imports
+# are still part of the statically checked source tree.  Resolve that declared
+# extra for the type pass so a fresh `uv sync` environment does not turn an
+# intentional optional dependency into 24 unresolved-import diagnostics.
+uv run --extra pdf ty check "${STATIC_CHECK_PATHS[@]}" 2>&1 || {
     echo "FAIL: ty found type errors."
     exit 1
 }

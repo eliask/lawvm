@@ -1,0 +1,188 @@
+"""Strict normalization for mapping-row projection inputs.
+
+Projection/report surfaces are accounting boundaries: malformed rows must
+remain visible as a named boundary failure instead of being filtered out and
+making an incomplete surface look complete.  This helper is deliberately
+limited to JSON/projection plumbing; it does not interpret row semantics or
+grant replay authority.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Mapping, TypeVar, cast
+
+
+_RowT = TypeVar("_RowT")
+
+
+def require_mapping_string(
+    value: object,
+    *,
+    owner: str,
+    field_name: str,
+    required: bool,
+) -> str:
+    """Validate a scalar string in a legacy projection mapping.
+
+    ``None`` is the explicit absent-value representation for optional fields.
+    Required fields retain their carrier-level empty-value diagnostic instead
+    of being stringified into a plausible value.
+    """
+
+    subject = f"{owner}.{field_name}"
+    if value is None:
+        if required:
+            raise ValueError(f"{subject} is required")
+        return ""
+    if not isinstance(value, str):
+        raise TypeError(f"{subject} must be a string")
+    text = value.strip() if required else value
+    if required and not text:
+        raise ValueError(f"{subject} is required")
+    return text
+
+
+def require_string_key_mapping(
+    value: object,
+    *,
+    owner: str,
+    field_name: str,
+    rule_id: str,
+) -> Mapping[str, Any]:
+    """Validate a mapping whose keys cross a typed projection boundary.
+
+    Mapping values remain opaque evidence; only the key type is owned here.
+    Callers must represent an omitted optional field as ``{}`` before calling
+    this helper.  An explicit ``None`` or another malformed value therefore
+    remains rejectable instead of being silently treated as absent.
+    """
+
+    subject = f"{owner}.{field_name}"
+    if not isinstance(value, Mapping):
+        raise TypeError(f"{subject} must be a mapping; rule_id={rule_id}")
+    non_string_keys = tuple(key for key in value if not isinstance(key, str))
+    if non_string_keys:
+        raise TypeError(f"{subject} keys must be strings; rule_id={rule_id}")
+    return cast(Mapping[str, Any], value)
+
+
+def require_mapping_rows(
+    value: object,
+    *,
+    owner: str,
+    field_name: str,
+    allow_single_mapping: bool,
+) -> tuple[Mapping[str, Any], ...]:
+    """Return validated mapping rows, rejecting malformed projection input."""
+
+    subject = f"{owner}.{field_name}"
+    if value is None:
+        return ()
+    if allow_single_mapping and isinstance(value, Mapping):
+        return (cast(Mapping[str, Any], value),)
+    if not isinstance(value, (list, tuple)):
+        if allow_single_mapping:
+            raise TypeError(f"{subject} must be a mapping or list/tuple of mappings")
+        raise TypeError(f"{subject} must be a list/tuple of mappings")
+    rows: list[Mapping[str, Any]] = []
+    for index, row in enumerate(value):
+        if not isinstance(row, Mapping):
+            raise TypeError(f"{subject}[{index}] must be a mapping")
+        rows.append(cast(Mapping[str, Any], row))
+    return tuple(rows)
+
+
+def require_typed_rows(
+    value: object,
+    *,
+    owner: str,
+    field_name: str,
+    row_types: tuple[type[_RowT], ...],
+    row_description: str,
+) -> tuple[_RowT | Mapping[str, Any], ...]:
+    """Validate a typed-carrier or mapping row collection.
+
+    Projection adapters may accept either a native carrier or a legacy mapping,
+    but a present collection must retain that row shape.  This helper keeps the
+    boundary check shared while leaving carrier interpretation to each adapter.
+    """
+
+    subject = f"{owner}.{field_name}"
+
+    def is_typed_row(row: object) -> bool:
+        return isinstance(row, row_types)
+
+    if is_typed_row(value) or isinstance(value, Mapping):
+        return (cast(_RowT | Mapping[str, Any], value),)
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        raise TypeError(
+            f"{subject} must be a {row_description}, mapping, "
+            f"or list/tuple of {row_description}s"
+        )
+    rows: list[_RowT | Mapping[str, Any]] = []
+    for index, row in enumerate(value):
+        if not is_typed_row(row) and not isinstance(row, Mapping):
+            raise TypeError(
+                f"{subject}[{index}] must be a {row_description} or mapping"
+            )
+        rows.append(cast(_RowT | Mapping[str, Any], row))
+    return tuple(rows)
+
+
+def require_typed_sequence(
+    value: object,
+    *,
+    owner: str,
+    field_name: str,
+    row_type: type[_RowT],
+    row_description: str,
+) -> tuple[_RowT, ...]:
+    """Validate a collection that admits only one native carrier type."""
+
+    subject = f"{owner}.{field_name}"
+    if isinstance(value, row_type):
+        return (value,)
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        raise TypeError(
+            f"{subject} must be a {row_description} or list/tuple of {row_description}s"
+        )
+    rows: list[_RowT] = []
+    for index, row in enumerate(value):
+        if not isinstance(row, row_type):
+            raise TypeError(f"{subject}[{index}] must be a {row_description}")
+        rows.append(row)
+    return tuple(rows)
+
+
+def require_string_sequence(
+    value: object,
+    *,
+    owner: str,
+    field_name: str,
+    allow_none: bool = True,
+) -> tuple[str, ...]:
+    """Return a validated string sequence from a projection/transport field.
+
+    ``None`` is the explicit absent-value representation used by optional
+    projection fields.  Set ``allow_none=False`` for native typed carriers
+    whose declared tuple field has no ``None`` representation. Once a field is
+    present, its container and every row must retain their typed shape;
+    stringification would turn malformed evidence into a plausible-looking tag
+    and silently erase the failure.
+    """
+
+    subject = f"{owner}.{field_name}"
+    if value is None:
+        if not allow_none:
+            raise TypeError(f"{subject} must be a list/tuple of strings")
+        return ()
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        raise TypeError(f"{subject} must be a list/tuple of strings")
+    normalized: list[str] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, str):
+            raise TypeError(f"{subject}[{index}] must be a string")
+        text = item.strip()
+        if text:
+            normalized.append(text)
+    return tuple(normalized)

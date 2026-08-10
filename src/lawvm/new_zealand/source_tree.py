@@ -271,7 +271,7 @@ def _parse_nz_source_document_uncached(
     metadata = _document_metadata(root)
     nodes: list[NZSourceNode] = []
     document_history: list[NZHistoryWitness] = []
-    attached_history_note_keys: set[str] = set()
+    attached_history_note_nodes: set[etree._Element] = set()
     legal_text_cache: dict[tuple[etree._Element, bool], str] = {}
     amend_instruction_text_nodes_by_candidate = (
         _amend_instruction_candidate_nodes(root)
@@ -284,13 +284,17 @@ def _parse_nz_source_document_uncached(
             child,
             path=(),
             nodes=nodes,
-            attached_history_note_keys=attached_history_note_keys,
+            attached_history_note_nodes=attached_history_note_nodes,
             legal_text_cache=legal_text_cache,
             amend_instruction_text_nodes_by_candidate=amend_instruction_text_nodes_by_candidate,
         )
 
-    for note in _iter_localname(root, "history-note"):
-        if _element_source_key(note) not in attached_history_note_keys:
+    # lxml's wildcard QName iterator performs the local-name match in C while
+    # retaining both namespaced and unnamespaced NZ source tags. This is the
+    # document-level counterpart to the typed attachment walk above; no history
+    # witness or ownership decision is changed.
+    for note in root.iter("{*}history-note"):
+        if note not in attached_history_note_nodes:
             document_history.append(_history_witness(note))
 
     return NZSourceDocument(
@@ -351,7 +355,7 @@ def _walk_source_nodes(
     *,
     path: tuple[str, ...],
     nodes: list[NZSourceNode],
-    attached_history_note_keys: set[str],
+    attached_history_note_nodes: set[etree._Element],
     legal_text_cache: dict[tuple[etree._Element, bool], str],
     amend_instruction_text_nodes_by_candidate: Mapping[etree._Element, tuple[etree._Element, ...]],
 ) -> None:
@@ -365,7 +369,7 @@ def _walk_source_nodes(
         node,
         path,
         nodes,
-        attached_history_note_keys,
+        attached_history_note_nodes,
         legal_text_cache,
         amend_instruction_text_nodes_by_candidate,
     )
@@ -375,7 +379,7 @@ def _walk_source_subtree(
     node: etree._Element,
     path: tuple[str, ...],
     nodes: list[NZSourceNode],
-    attached_history_note_keys: set[str],
+    attached_history_note_nodes: set[etree._Element],
     legal_text_cache: dict[tuple[etree._Element, bool], str],
     amend_instruction_text_nodes_by_candidate: Mapping[etree._Element, tuple[etree._Element, ...]],
 ) -> None:
@@ -405,7 +409,12 @@ def _walk_source_subtree(
         segment = _path_segment(kind, label, xml_id, len(nodes) + 1)
         current_path = (*path, segment)
         history_notes = tuple(_direct_history_notes(node))
-        attached_history_note_keys.update(_element_source_key(note) for note in history_notes)
+        history_witnesses = tuple(_history_witness(note) for note in history_notes)
+        # Keep the source element objects for attachment bookkeeping. The final
+        # document-level history scan can then test ownership directly instead of
+        # deriving every note's XPath a second time; the witness still carries
+        # its authoritative ``xml_path`` for evidence.
+        attached_history_note_nodes.update(history_notes)
         xml_path = _element_source_key(node)
         source_node = NZSourceNode(
             kind=kind,
@@ -417,7 +426,7 @@ def _walk_source_subtree(
             heading=_direct_child_text(node, "heading"),
             deletion_status=attrib.get("deletion-status", ""),
             text=_legal_text(node, cache=legal_text_cache),
-            history=tuple(_history_witness(note) for note in history_notes),
+            history=history_witnesses,
             amend_instructions=(
                 _amend_instructions_from_text_nodes(text_nodes)
                 if (text_nodes := amend_instruction_text_nodes_by_candidate.get(node))
@@ -426,21 +435,41 @@ def _walk_source_subtree(
         )
         nodes.append(source_node)
         for child in node:
+            child_tag = child.tag
+            if not isinstance(child_tag, str):
+                continue
+            child_kind = _localname_of_tag(child_tag)
+            # A non-structural leaf cannot contain a source node, history note,
+            # or amendment-instruction candidate.  The recursive call would
+            # only repeat its tag/exclusion checks and return; skip that frame
+            # while retaining structural leaves and every non-leaf wrapper.
+            if child_kind in _TEXT_EXCLUDE_TAGS or (
+                child_kind not in _STRUCTURAL_TAGS and len(child) == 0
+            ):
+                continue
             _walk_source_subtree(
                 child,
                 current_path,
                 nodes,
-                attached_history_note_keys,
+                attached_history_note_nodes,
                 legal_text_cache,
                 amend_instruction_text_nodes_by_candidate,
-            )
+        )
         return
     for child in node:
+        child_tag = child.tag
+        if not isinstance(child_tag, str):
+            continue
+        child_kind = _localname_of_tag(child_tag)
+        if child_kind in _TEXT_EXCLUDE_TAGS or (
+            child_kind not in _STRUCTURAL_TAGS and len(child) == 0
+        ):
+            continue
         _walk_source_subtree(
             child,
             path,
             nodes,
-            attached_history_note_keys,
+            attached_history_note_nodes,
             legal_text_cache,
             amend_instruction_text_nodes_by_candidate,
         )
@@ -971,7 +1000,7 @@ def _walk_payload_root_nodes(matched_element: etree._Element) -> list[NZSourceNo
         matched_element,
         path=("amend",),
         nodes=nodes,
-        attached_history_note_keys=set(),
+        attached_history_note_nodes=set(),
         legal_text_cache=legal_text_cache,
         amend_instruction_text_nodes_by_candidate=amend_instruction_text_nodes_by_candidate,
     )

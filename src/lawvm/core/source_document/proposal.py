@@ -18,12 +18,40 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Tuple
+from typing import Tuple, cast
 
 from typing_extensions import override
 
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.ir import AssuranceTier, SourceDocumentNode
+
+
+def _required_string(field_name: str, value: object) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    if not value:
+        raise ValueError(f"{field_name} must be non-empty")
+    return value
+
+
+def _optional_string(field_name: str, value: object) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    return value
+
+
+def _string_tuple(field_name: str, values: object) -> Tuple[str, ...]:
+    if isinstance(values, str) or not isinstance(values, tuple):
+        raise TypeError(f"{field_name} must be a tuple of strings")
+    if not all(isinstance(value, str) for value in values):
+        raise TypeError(f"{field_name} must contain strings")
+    return cast(Tuple[str, ...], values)
+
+
+def _exact_bool(field_name: str, value: object) -> bool:
+    if type(value) is not bool:
+        raise TypeError(f"{field_name} must be a bool")
+    return value
 
 
 class ProposalAuthorityStatus(Enum):
@@ -80,8 +108,11 @@ class CandidateOperation:
     """Exact codepoint projection of the enacting clause rooted by ``source_anchor``."""
 
     def __post_init__(self) -> None:
-        if not self.action:
-            raise ValueError("CandidateOperation.action must be non-empty")
+        _required_string("CandidateOperation.action", self.action)
+        _optional_string("CandidateOperation.target_statute_id", self.target_statute_id)
+        _optional_string("CandidateOperation.target_provision_ref", self.target_provision_ref)
+        _optional_string("CandidateOperation.payload_text", self.payload_text)
+        _optional_string("CandidateOperation.raw_johtolause", self.raw_johtolause)
         if not isinstance(self.source_anchor, SourceAnchor):
             raise TypeError("CandidateOperation.source_anchor must be a SourceAnchor")
         if not isinstance(self.assurance_tier, AssuranceTier):
@@ -107,10 +138,17 @@ class ConditionalBranch:
     commencement: str = ""
 
     def __post_init__(self) -> None:
-        if not self.branch_id:
-            raise ValueError("ConditionalBranch.branch_id must be non-empty")
-        if not self.condition:
-            raise ValueError("ConditionalBranch.condition must be non-empty")
+        _required_string("ConditionalBranch.branch_id", self.branch_id)
+        _required_string("ConditionalBranch.condition", self.condition)
+        _optional_string("ConditionalBranch.commencement", self.commencement)
+        if not isinstance(self.authority_status, ProposalAuthorityStatus):
+            raise TypeError(
+                "ConditionalBranch.authority_status must be a ProposalAuthorityStatus"
+            )
+        _exact_bool(
+            "ConditionalBranch.effect_execution_authorization",
+            self.effect_execution_authorization,
+        )
         if self.effect_execution_authorization:
             raise ValueError(
                 "ConditionalBranch.effect_execution_authorization must be False — a proposal may "
@@ -119,6 +157,10 @@ class ConditionalBranch:
             )
         if not isinstance(self.candidate_ops, tuple):
             raise TypeError("ConditionalBranch.candidate_ops must be a tuple")
+        if not all(isinstance(op, CandidateOperation) for op in self.candidate_ops):
+            raise TypeError(
+                "ConditionalBranch.candidate_ops must be a tuple of CandidateOperation"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,8 +188,20 @@ class ProposalPackage:
     findings: Tuple[str, ...] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
-        if not self.proposal_id:
-            raise ValueError("ProposalPackage.proposal_id must be non-empty")
+        _required_string("ProposalPackage.proposal_id", self.proposal_id)
+        _string_tuple(
+            "ProposalPackage.source_manifestation_digests",
+            self.source_manifestation_digests,
+        )
+        _string_tuple("ProposalPackage.findings", self.findings)
+        if not isinstance(self.authority_status, ProposalAuthorityStatus):
+            raise TypeError(
+                "ProposalPackage.authority_status must be a ProposalAuthorityStatus"
+            )
+        _exact_bool(
+            "ProposalPackage.effect_execution_authorization",
+            self.effect_execution_authorization,
+        )
         if self.effect_execution_authorization:
             raise ValueError(
                 "ProposalPackage.effect_execution_authorization must be False until the proposal "

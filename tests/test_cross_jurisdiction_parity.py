@@ -57,9 +57,15 @@ def test_matrix_is_total_over_known_frontends() -> None:
 def test_matrix_reference_is_fi_upper_bound() -> None:
     matrix = build_parity_matrix()
     assert matrix.reference == "fi"
-    # FI is the upper bound: blocks on all four per-unit gates.
+    # FI is the upper bound for its four bespoke legacy gates.  PL-01 is the
+    # newer core exact-request seam; FI is deliberately marked off until its
+    # bespoke battery is migrated to that typed validator rather than being
+    # misreported as equivalent.
     for inv in PER_UNIT_INVARIANTS:
+        if inv == "PL-01":
+            continue
         assert matrix.rows["fi"].modes[inv] == "block"
+    assert matrix.rows["fi"].modes["PL-01"] == "off"
 
 
 def _read_apply_profile_keywords(source: Path, kw_name: str) -> str | None:
@@ -212,7 +218,7 @@ def test_divergences_cover_all_per_unit_invariants_and_carrier_gaps() -> None:
     invariants_seen = {d.invariant for d in divergences}
 
     # Every per-unit gate diverges from the FI upper bound (FI blocks; siblings
-    # observe/off), so all four appear.
+    # observe/off), so every currently modelled gate appears.
     for inv in PER_UNIT_INVARIANTS:
         assert inv in invariants_seen, f"{inv} divergence missing"
 

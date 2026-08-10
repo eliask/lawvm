@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import cast
+
 from lawvm.finland.uncovered_recovery_state import (
     FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
     UncoveredCandidateAudit,
@@ -7,6 +9,10 @@ from lawvm.finland.uncovered_recovery_state import (
 from lawvm.finland.apply_resolved_op import (
     FI_APPLY_RESOLVED_OP_RULE_ID,
     ApplyResolvedOpAudit,
+)
+from lawvm.finland.effect_terminal_account import (
+    FiSvEffectTerminalStatus,
+    FiSvEffectTerminal,
 )
 from lawvm.finland.replay_evidence_projection import (
     ReplayEvidenceProjectionRequest,
@@ -117,3 +123,43 @@ def test_apply_resolved_op_audit_projects_to_replay_meta() -> None:
             "disposition": "APPLIED",
         }
     ]
+
+
+def test_sv_effect_terminal_observation_remains_in_elaboration_account() -> None:
+    observation = FiSvEffectTerminal(
+        source_statute="12/2015",
+        op_id="repeal_1",
+        action_type="repeal",
+        target_norm="1",
+        disposition="APPLIED",
+        status=FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE,
+        payload_mode="payload_free",
+        reason="typed payload-free repeal",
+    ).to_observation()
+    replay_meta: dict[str, object] = {}
+
+    project_replay_evidence(
+        ReplayEvidenceProjectionRequest(
+            parent_id="100/2010",
+            replay_findings=[],
+            source_pathologies=[],
+            elaboration_observations=[observation],
+            sparse_slot_bindings=[],
+            sparse_leftovers=[],
+            regex_recognition_coverages=[],
+            commencement_expiry_overrides=[],
+            write_audits=[],
+            mutation_events=[],
+            restructure_plans=[],
+            source_pathologies_out=[],
+            replay_meta_out=replay_meta,
+            strict_profile=None,
+            replay_print=lambda _message: None,
+        )
+    )
+
+    rows = replay_meta["elaboration_observations"]
+    assert isinstance(rows, list)
+    assert isinstance(rows[0], dict)
+    row = cast(dict[str, object], rows[0])
+    assert row["kind"] == "APPLY.SV_EFFECT_TERMINAL"

@@ -3,8 +3,9 @@ provision-state seam (corpus-backed, local — no network)."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -15,6 +16,7 @@ from lawvm.api.service import (
     TransitionGraphCatalogError,
     WorkNotFoundError,
 )
+from lawvm.core.ir import IRStatute
 from lawvm.api.domain import (
     BatchItem,
     CompareQuery,
@@ -81,7 +83,7 @@ def test_resolve_invalid_reference() -> None:
 def test_work_and_change_dates_from_transition_db(tmp_path: Path) -> None:
     directory = make_transition_dir(tmp_path)
     service = LocalService(LocalServiceConfig(transition_dir=directory))
-    summary = service.work("9/2023")
+    summary = service.work("9/2023", "fi")
     assert summary is not None
     assert summary.title == "Luonnonsuojelulaki"
     assert summary.change_dates == ("2023-06-01", "2024-01-01")
@@ -95,7 +97,7 @@ def test_transition_catalog_uses_metadata_not_filename(tmp_path: Path) -> None:
     make_synthetic_transition_db(database)
 
     service = LocalService(LocalServiceConfig(transition_dir=directory))
-    summary = service.work("2023/9")
+    summary = service.work("2023/9", "fi")
 
     assert summary is not None
     assert summary.statute_id == "9/2023"
@@ -136,7 +138,7 @@ def test_transition_catalog_rejects_duplicate_statute_metadata(tmp_path: Path) -
 
 def test_work_not_found_without_db(tmp_path: Path) -> None:
     service = LocalService(LocalServiceConfig(transition_dir=tmp_path))
-    assert service.work("9/2023") is None
+    assert service.work("9/2023", "fi") is None
     with pytest.raises(WorkNotFoundError):
         service.timeline(TimelineQuery(statute_id="9/2023", provision="section:1"))
 
@@ -162,7 +164,8 @@ def test_capabilities_and_release() -> None:
     service = LocalService()
     caps = service.capabilities()
     assert caps.api_version == "v1"
-    assert caps.jurisdiction == "fi"
+    assert caps.jurisdictions == ("fi",)
+    assert "fi" in caps.languages
     assert {op for op, _ in caps.operations} >= {"resolve", "state"}
     release = service.current_release()
     assert release.release_id == "dev"
@@ -469,3 +472,327 @@ def test_exports_catalog_and_export_file(tmp_path: Path) -> None:
     assert path.is_file()
     with pytest.raises(WorkNotFoundError):
         service.export_file("tg-9999-9999")
+
+
+# ---------------------------------------------------------------------------
+# Jurisdiction-neutral multilingual document surface
+# ---------------------------------------------------------------------------
+
+
+def _synthetic_akn(lang: str, chapter_num: str) -> bytes:
+    body = (
+        f"<chapter eId='chp_1'><num>{chapter_num}</num><heading>Yleiset säännökset</heading>"
+        "<section eId='sec_1'><num>1 §</num><heading>Soveltamisala</heading>"
+        "<subsection eId='sec_1__subsec_1'><num>1</num>"
+        "<content><p>Esimerkkiteksti</p></content></subsection>"
+        "</section></chapter>"
+    )
+    return (
+        '<?xml version="1.0"?>'
+        '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0" '
+        'xmlns:finlex="http://data.finlex.fi/schema/finlex">'
+        "<act>"
+        "<meta><identification><FRBRWork>"
+        '<FRBRdate date="2023-01-05" name="dateIssued"/>'
+        '<FRBRdate date="2023-01-12" name="datePublished"/>'
+        "</FRBRWork></identification></meta>"
+        f"<body>{body}</body>"
+        "</act></akomaNtoso>"
+    ).encode("utf-8")
+
+
+def _bilingual_service(tmp_path: Path) -> LocalService:
+    from lawvm.api.profiles import adapter_for
+    from lawvm.api.service import SourceDocumentReader
+
+    fin_swe = _synthetic_akn("fi", "1 luku")
+    swe = _synthetic_akn("sv", "1 kap.")
+
+    def locator_reader(locator: str) -> bytes | None:
+        if locator.endswith("/fin/main.xml"):
+            return fin_swe
+        if locator.endswith("/swe/main.xml"):
+            return swe
+        return None
+
+    reader = SourceDocumentReader(adapter_for("fi"), locator_reader=locator_reader, archive_locators=lambda _p: [])
+    return LocalService(
+        LocalServiceConfig(transition_dir=make_transition_dir(tmp_path)),
+        source_reader=reader,
+    )
+
+
+def test_document_tree_bilingual_alignment(tmp_path: Path) -> None:
+    service = _bilingual_service(tmp_path)
+    fi = service.document("9/2023", jurisdiction="fi", language="fi")
+    assert fi.jurisdiction == "fi"
+    assert fi.language == "fi"
+    assert "section" in fi.node_kinds
+    # fi labels are canonical (luku stripped); sv mirrors fi (kap stripped)
+    sv = service.document("9/2023", jurisdiction="fi", language="sv")
+    assert sv.language == "sv"
+    # the language-neutral eId is present in both
+    fi_eids = _collect_eids(fi.tree)
+    sv_eids = _collect_eids(sv.tree)
+    assert fi_eids == sv_eids
+    assert "sec_1" in fi_eids
+    assert "sec_1__subsec_1" in fi_eids
+    # canonical addresses align across languages (sv mirrors fi)
+    fi_addrs = _collect_addrs(fi.tree)
+    sv_addrs = _collect_addrs(sv.tree)
+    assert fi_addrs == sv_addrs
+    assert "chapter:1/section:1" in fi_addrs
+
+
+def _collect_addrs(node: Mapping[Any, Any], acc: set[str] | None = None) -> set[str]:
+    acc = set() if acc is None else acc
+    address = node.get("address")
+    if isinstance(address, str) and address:
+        acc.add(address)
+    children = node.get("children")
+    if isinstance(children, list):
+        for child in children:
+            if isinstance(child, Mapping):
+                _collect_addrs(child, acc)
+    return acc
+
+
+def _collect_eids(node: Mapping[Any, Any], acc: set[str] | None = None) -> set[str]:
+    acc = set() if acc is None else acc
+    eid = node.get("eId")
+    if isinstance(eid, str) and eid:
+        acc.add(eid)
+    children = node.get("children")
+    if isinstance(children, list):
+        for child in children:
+            if isinstance(child, Mapping):
+                _collect_eids(child, acc)
+    return acc
+
+
+def test_provision_text_by_address_and_eid(tmp_path: Path) -> None:
+    service = _bilingual_service(tmp_path)
+    by_address = service.provision_text("9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1/subsection:1")
+    assert by_address.available is True
+    assert "Esimerkkiteksti" in by_address.text
+    by_eid = service.provision_text("9/2023", jurisdiction="fi", language="sv", address="sec_1__subsec_1")
+    assert by_eid.available is True
+    missing = service.provision_text("9/2023", jurisdiction="fi", language="fi", address="section:999")
+    assert missing.available is False
+
+
+def test_work_versions_dates(tmp_path: Path) -> None:
+    service = _bilingual_service(tmp_path)
+    result = service.work_versions("9/2023", jurisdiction="fi")
+    assert result.enactment_date == "2023-01-05"
+    assert result.published == "2023-01-12"
+    assert result.commencement == "2023-06-01"  # first change date from the transition db
+    assert result.languages == ("fi", "sv")
+    kinds = [v.kind for v in result.versions]
+    assert kinds[0] == "original"
+    assert "amendment" in kinds
+    # one VersionInfo per distinct amendment, not one per transition row
+    assert len([v for v in result.versions if v.source_id == "100/2024"]) == 1
+    assert all(v.effective == "2024-01-01" for v in result.versions if v.source_id == "100/2024")
+
+
+def test_timeline_section_level_falls_back_to_subtree(tmp_path: Path) -> None:
+    from lawvm.api.domain import TimelineQuery
+
+    service = _service(tmp_path)
+    # active_at is subsection-granular in this fixture; a section query must
+    # fall back to the subtree trail rather than return an empty timeline.
+    result = service.timeline(TimelineQuery(statute_id="9/2023", provision="section:1"))
+    assert len(result.versions) >= 1
+    assert result.versions[0].effective == "2023-06-01"
+
+
+def test_unsupported_jurisdiction(tmp_path: Path) -> None:
+    from lawvm.api.profiles import UnsupportedJurisdictionError
+
+    service = _bilingual_service(tmp_path)
+    with pytest.raises(UnsupportedJurisdictionError):
+        service.document("9/2023", jurisdiction="xx", language="fi")
+    with pytest.raises(QueryValidationError):
+        service.document("9/2023", jurisdiction="fi", language="en")  # language not in the fi adapter's codes
+
+
+def _find_node_by_address(node: Mapping[Any, Any], target: str) -> Mapping[Any, Any] | None:
+    if node.get("address") == target:
+        return node
+    children = node.get("children")
+    if isinstance(children, list):
+        for child in children:
+            if isinstance(child, Mapping):
+                found = _find_node_by_address(child, target)
+                if found is not None:
+                    return found
+    return None
+
+
+def _node_kinds(node: Mapping[Any, Any], acc: set[str] | None = None) -> set[str]:
+    acc = set() if acc is None else acc
+    kind = node.get("kind")
+    if isinstance(kind, str):
+        acc.add(kind)
+    children = node.get("children")
+    if isinstance(children, list):
+        for child in children:
+            if isinstance(child, Mapping):
+                _node_kinds(child, acc)
+    return acc
+
+
+def test_document_tree_clean_node_shape(tmp_path: Path) -> None:
+    """Plan §2.1: num/heading are scalar fields; no wrapper kinds remain."""
+    service = _bilingual_service(tmp_path)
+    fi = service.document("9/2023", jurisdiction="fi", language="fi")
+    section = _find_node_by_address(fi.tree, "chapter:1/section:1")
+    assert section is not None
+    assert section["num"] == "1 §"
+    assert section["heading"] == "Soveltamisala"
+    assert "num" not in _node_kinds(fi.tree)
+    assert "heading" not in _node_kinds(fi.tree)
+
+
+def test_document_node_subtree_found_and_missing(tmp_path: Path) -> None:
+    service = _bilingual_service(tmp_path)
+    found = service.document_node("9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1")
+    assert found.found is True
+    assert found.node is not None
+    assert found.node["kind"] == "section"
+    assert found.node["address"] == "chapter:1/section:1"
+    missing = service.document_node("9/2023", jurisdiction="fi", language="fi", address="section:999")
+    assert missing.found is False
+    assert missing.node is None
+    # the language-neutral eId selects the same subtree across languages
+    by_eid = service.document_node("9/2023", jurisdiction="fi", language="sv", address="sec_1__subsec_1")
+    assert by_eid.found is True
+    assert by_eid.node is not None
+    assert by_eid.node["eId"] == "sec_1__subsec_1"
+
+
+def test_flat_document_rows_in_document_order(tmp_path: Path) -> None:
+    service = _bilingual_service(tmp_path)
+    flat = service.flat_document("9/2023", jurisdiction="fi", language="fi")
+    addrs = [row.address for row in flat.body]
+    assert addrs == ["chapter:1", "chapter:1/section:1", "chapter:1/section:1/subsection:1"]
+    by_address = {row.address: row for row in flat.body}
+    subsection = by_address["chapter:1/section:1/subsection:1"]
+    assert subsection.content == "Esimerkkiteksti"
+    assert subsection.eId == "sec_1__subsec_1"
+    section = by_address["chapter:1/section:1"]
+    assert section.num == "1 §"
+    # a node's own prose excludes its addressed children (separate rows)
+    assert "Esimerkkiteksti" not in section.content
+    # sv flat mirrors fi addresses
+    sv = service.flat_document("9/2023", jurisdiction="fi", language="sv")
+    assert [row.address for row in sv.body] == addrs
+
+
+def test_pit_selector_is_shared_by_tree_flat_node_and_text_and_replayed_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Every document affordance must expose the same PIT selector account."""
+    service = _bilingual_service(tmp_path)
+    base_tree = service._source_default.tree("2023/9", "fi")  # type: ignore[attr-defined]
+    assert base_tree is not None
+    class Runtime:
+        timelines: dict[Any, Any]
+        migration_events: tuple[Any, ...]
+        base: IRStatute
+
+    runtime = Runtime()
+    runtime.timelines = {}
+    runtime.migration_events = ()
+    runtime.base = IRStatute(statute_id="2023/9", title="Test law", body=base_tree)
+    monkeypatch.setattr(service, "_runtime_for", lambda _engine: runtime)
+
+    selector = {"as_of": "2024-01-01", "query_type": "in_force", "territory": "FI"}
+    tree = service.document("9/2023", jurisdiction="fi", language="fi", **selector)
+    flat = service.flat_document("9/2023", jurisdiction="fi", language="fi", **selector)
+    node = service.document_node(
+        "9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1", **selector
+    )
+    text = service.provision_text(
+        "9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1", **selector
+    )
+    for result in (tree, flat, node, text):
+        assert result.as_of == "2024-01-01"
+        assert result.query_type == "in_force"
+        assert result.territory == "FI"
+        assert result.source.startswith("lawvm://replay/")
+    assert node.found is True
+    assert text.available is True
+    pit_stats = cast(dict[str, int], service.stats()["pit_cache"])
+    assert pit_stats["materializations"] == 1
+
+
+def test_source_document_rejects_pit_only_selector(tmp_path: Path) -> None:
+    service = _bilingual_service(tmp_path)
+    with pytest.raises(QueryValidationError, match="require a PIT"):
+        service.document("9/2023", jurisdiction="fi", language="fi", query_type="in_force")
+    with pytest.raises(QueryValidationError, match="require a PIT"):
+        service.document_node("9/2023", jurisdiction="fi", language="fi", address="section:1", territory="FI")
+
+
+def test_provision_history_fi_leaf_and_sv_unavailable(tmp_path: Path) -> None:
+    service = _bilingual_service(tmp_path)
+    result = service.provision_history("9/2023", jurisdiction="fi", language="fi", address="section:1")
+    assert result.available is True
+    assert len(result.versions) == 2
+    v1, v2 = result.versions
+    assert (v1.effective, v1.expires) == ("2023-06-01", "2024-01-01")
+    assert v1.content_available is False  # the fixture has no blob for HASH1
+    assert v1.content == ""
+    assert v2.effective == "2024-01-01"
+    assert v2.expires is None
+    assert v2.content_available is True
+    assert "metsätuhojen" in v2.content
+    assert v2.source_id == "100/2024"
+    assert v2.source_ref == "HE 42/2023 vp"
+    assert v2.source_title == "Laki luonnonsuojelulain muuttamisesta"
+    # sv has no PIT trail: typed unavailable, never a fake empty history
+    sv = service.provision_history("9/2023", jurisdiction="fi", language="sv", address="section:1")
+    assert sv.available is False
+    assert sv.versions == ()
+    assert sv.note
+    # an unknown address in the default language is also typed unavailable
+    missing = service.provision_history("9/2023", jurisdiction="fi", language="fi", address="section:999")
+    assert missing.available is False
+    assert missing.versions == ()
+
+
+def test_provision_history_real_subtree_and_leaf(tmp_path: Path) -> None:
+    real_dir = Path(__file__).resolve().parent.parent / "viewer" / "data"
+    if not (real_dir / "1087-2013.db").exists():
+        pytest.skip("real transition-graph exports for 1087/2013 are not available")
+    service = LocalService(LocalServiceConfig(transition_dir=real_dir))
+    section = service.provision_history("1087/2013", jurisdiction="fi", language="fi", address="section:12")
+    leaf = service.provision_history("1087/2013", jurisdiction="fi", language="fi", address="section:12/subsection:1")
+    assert section.available is True
+    assert len(section.versions) >= 2
+    assert section.versions[0].effective == "2014-01-01"
+    assert all(v.content_available for v in section.versions)
+    assert leaf.available is True
+    assert len(leaf.versions) >= 2
+    assert (leaf.versions[0].effective, leaf.versions[1].effective) == ("2014-01-01", "2015-01-01")
+    assert leaf.versions[1].content_available is True
+    assert leaf.versions[1].content.strip()
+
+
+def test_document_pit_as_of_real(tmp_path: Path) -> None:
+    service = LocalService()
+    try:
+        result = service.document("1087/2013", jurisdiction="fi", language="fi", as_of="2026-01-01")
+    except WorkNotFoundError:
+        pytest.skip("corpus lacks 1087/2013")
+    assert result.source.startswith("lawvm://replay/")
+    addrs = _collect_addrs(result.tree)
+    assert "section:12" in addrs
+    flat = service.flat_document("1087/2013", jurisdiction="fi", language="fi", as_of="2026-01-01")
+    assert flat.as_of == "2026-01-01"
+    row = next(r for r in flat.body if r.address == "section:12/subsection:1")
+    assert row.content
+    with pytest.raises(QueryValidationError):
+        service.document("1087/2013", jurisdiction="fi", language="sv", as_of="2026-01-01")

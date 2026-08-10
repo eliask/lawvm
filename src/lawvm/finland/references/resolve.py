@@ -15,7 +15,7 @@ This module is the downstream PROJECTION that resolves those placeholders agains
 the registries that already exist (``registries/statute_name.py``,
 ``registries/eu_nickname.py``). It is the point where the two-stage
 ``ReferenceExpr -> ResolvedReference`` model
-(``notes_internal/FI_PARSE_OVERLAY_IR_MODEL.md``) materializes: the placeholder
+ materializes: the placeholder
 mention is the ``ReferenceExpr`` (what the text SAYS), and a
 :class:`ResolvedReference` is what it POINTS TO (status + work_id|None +
 candidates + rejected_candidates + finding).
@@ -54,6 +54,10 @@ from lawvm.core.reference_mention import (
     AmbiguousReferenceFinding,
     CiteConfidence,
     ReferenceMention,
+)
+from lawvm.core.statute_family import (
+    FamilyTransitionEffect,
+    FamilyTransitionEffectEvidence,
 )
 from lawvm.finland.references.defined_terms import (
     STATUS_OK,
@@ -222,6 +226,39 @@ class StatuteSuccessorEdge:
     witness_id: str
     witness_text: str
     rule_id: str = "fi.reference_successor.witnessed_edge"
+    effects: tuple[FamilyTransitionEffect, ...] = ()
+    effect_evidence: tuple[FamilyTransitionEffectEvidence, ...] = ()
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "predecessor_work_id", "successor_work_id", "witness_id",
+            "witness_text", "rule_id",
+        ):
+            value = getattr(self, field_name)
+            if not isinstance(value, str) or not value.strip():
+                raise TypeError(f"StatuteSuccessorEdge.{field_name} must be non-empty text")
+        if self.predecessor_work_id == self.successor_work_id:
+            raise TypeError("StatuteSuccessorEdge cannot point a work to itself")
+        if not isinstance(self.effective_from, dt.date):
+            raise TypeError("StatuteSuccessorEdge.effective_from must be a date")
+        if not isinstance(self.effects, tuple):
+            raise TypeError("StatuteSuccessorEdge.effects must be a tuple")
+        if any(not isinstance(effect, FamilyTransitionEffect) for effect in self.effects):
+            raise TypeError("StatuteSuccessorEdge.effects must use FamilyTransitionEffect values")
+        if not isinstance(self.effect_evidence, tuple):
+            raise TypeError("StatuteSuccessorEdge.effect_evidence must be a tuple")
+        if any(not isinstance(row, FamilyTransitionEffectEvidence) for row in self.effect_evidence):
+            raise TypeError("StatuteSuccessorEdge.effect_evidence has an invalid row")
+        if any(row.effect not in self.effects for row in self.effect_evidence):
+            raise TypeError("StatuteSuccessorEdge effect evidence must be declared in effects")
+        witnessed_effects = {row.effect for row in self.effect_evidence}
+        missing_effects = set(self.effects) - witnessed_effects
+        if missing_effects:
+            missing = ", ".join(sorted(effect.value for effect in missing_effects))
+            raise TypeError(
+                "StatuteSuccessorEdge every declared effect needs effect-specific evidence: "
+                f"missing {missing}"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,6 +306,24 @@ def _successor_edges_by_predecessor(
         pred: tuple(sorted(edges, key=lambda e: (e.effective_from, e.successor_work_id)))
         for pred, edges in by_pred.items()
     }
+
+
+def _has_reference_substitution_evidence(edge: StatuteSuccessorEdge) -> bool:
+    """Return whether ``edge`` is authoritative for dated reference routing.
+
+    A commencement or lifecycle edge can connect works in a regime without
+    saying that a literal reference to the predecessor should be read as a
+    reference to the successor.  Only an explicitly declared and scoped
+    ``reference_substitution`` effect may enter this projection.
+    """
+
+    if FamilyTransitionEffect.REFERENCE_SUBSTITUTION not in edge.effects:
+        return False
+    return any(
+        evidence.effect is FamilyTransitionEffect.REFERENCE_SUBSTITUTION
+        and evidence.scope.strip()
+        for evidence in edge.effect_evidence
+    )
 
 
 def resolve_successor_reference(
@@ -322,11 +377,13 @@ def resolve_successor_reference(
             edge
             for edge in by_pred.get(current, ())
             if edge.effective_from <= as_of
+            and _has_reference_substitution_evidence(edge)
         )
         future = tuple(
             edge
             for edge in by_pred.get(current, ())
             if edge.effective_from > as_of
+            and _has_reference_substitution_evidence(edge)
         )
         rejected.extend(edge.successor_work_id for edge in future)
 

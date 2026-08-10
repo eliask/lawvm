@@ -283,6 +283,17 @@ def test_ci_static_checks_cover_uk_acquisition_scripts() -> None:
         assert _covered(script), f"{script} is not statically checked"
 
 
+def test_ci_typecheck_resolves_declared_pdf_extra() -> None:
+    script = (Path(__file__).resolve().parents[1] / "scripts" / "ci_sharded.sh").read_text(
+        encoding="utf-8"
+    )
+
+    # Guarded PDF imports remain in the statically checked tree.  Keep the
+    # canonical gate tied to the declared extra rather than relying on a
+    # developer's accidentally pre-populated virtualenv.
+    assert 'uv run --extra pdf ty check "${STATIC_CHECK_PATHS[@]}"' in script
+
+
 def test_test_shard_new_zealand_group_expands_to_subshards() -> None:
     module = _load_test_shard_module()
 
@@ -443,6 +454,7 @@ def test_test_shard_uses_explicit_worker_budget_for_heavy_finland_source_shard(
 
     monkeypatch.delenv("LAWVM_PYTEST_WORKERS", raising=False)
     assert module._pytest_workers_for_shard("finland_sources") == "8"
+    assert module._pytest_workers_for_shard("tools_cli_debug") == "8"
     assert module._pytest_workers_for_shard("finland_replay_rules") == "4"
 
 
@@ -780,6 +792,9 @@ def test_test_shard_maps_changed_tests_to_explicit_shards() -> None:
 def test_test_shard_maps_source_modules_to_frontend_shards() -> None:
     module = _load_test_shard_module()
 
+    assert module.affected_shards(["src/lawvm/replay_adjudication.py"]) == sorted(
+        module.expand_shard_names(["frontends", "modules"])
+    )
     assert module.affected_shards(
         [
             "src/lawvm/finland/frontend_compile.py",
@@ -922,6 +937,7 @@ def test_test_shard_maps_repo_hygiene_and_ratchet_baselines_narrowly() -> None:
     assert module.affected_shards([
         "tests/data/classifier_wrap_ratchet_baseline.json",
         "tests/data/module_roles_baseline.json",
+        "tests/data/naming_hygiene_ratchet_baseline.json",
         "tests/data/regex_ratchet_baseline.json",
     ]) == ["core_ir_contracts"]
     assert module.affected_shards([
@@ -1440,6 +1456,22 @@ def test_test_shard_affected_cli_rejects_unmapped_tooling_paths() -> None:
         assert result.returncode == 2
         assert path in result.stderr
         assert "no explicit affected-shard mapping" in result.stderr
+
+
+def test_document_projection_paths_have_bounded_affected_owners() -> None:
+    """New document/projection surfaces cannot bypass the affected gate."""
+
+    module = _load_test_shard_module()
+    assert module.affected_shards(
+        [
+            "scripts/audit_fi_document_invariants.py",
+            "src/lawvm/tools/fi_document_invariant_audit.py",
+        ]
+    ) == ["core_compile_projection"]
+    assert module.affected_shards(["viewer/statute-timeline-manifest.json"]) == [
+        "api",
+        "core_compile_projection",
+    ]
 
 
 def test_test_shard_tool_source_paths_are_exact_not_prefix_wildcards() -> None:

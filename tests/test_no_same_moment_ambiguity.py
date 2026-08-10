@@ -4,9 +4,9 @@ Two affecting acts effecting the same target on the same effective date with
 incompatible whole-target payloads were, before B1, resolved silently by
 group/sequence order in :func:`apply_no_ops` with ZERO same-moment coverage.
 The pre-pass wired into :func:`apply_no_ops` (mirroring the EE/UK precedent and
-reusing the shared core detector verbatim) emits a BLOCKING finding so the
-silent pick is visible and strict-rejectable. Apply order is unchanged — the
-finding is additive.
+reusing the shared core detector verbatim) emits a BLOCKING finding and
+withholds every conflicting operation until a validated precedence claim proves
+the winner.
 
 Guard-liveness (AGENTS.md §2.9): drives synthesized conflicting ops through the
 FULL ``apply_no_ops`` production lane, not just the detector unit.
@@ -27,7 +27,7 @@ from lawvm.core.ir import (
     StructuralAction,
 )
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.norway.grafter import apply_no_ops
+from lawvm.norway.grafter import apply_no_ops, apply_no_ops_conserved
 from lawvm.replay_adjudication import CompileAdjudication
 
 NO_SAME_MOMENT_AMBIGUITY_RULE_ID = (
@@ -114,7 +114,15 @@ def test_two_distinct_acts_replace_same_target_same_effective_date_emits_ambigui
         ),
     ]
     adjudications: list[CompileAdjudication] = []
-    apply_no_ops(statute, ops, adjudications_out=adjudications)
+    result = apply_no_ops_conserved(statute, ops, adjudications_out=adjudications)
+
+    assert result.statute.body == statute.body
+    assert result.applied_ops == ()
+    assert {item.item.op_id for item in result.skipped_items} == {
+        "no-replace-A",
+        "no-replace-B",
+    }
+    assert all(item.blocking for item in result.skipped_items)
 
     moments = _same_moment_findings(adjudications)
     assert len(moments) == 1, f"expected 1 same-moment finding; got {moments!r}"

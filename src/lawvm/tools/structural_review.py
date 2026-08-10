@@ -28,8 +28,11 @@ from __future__ import annotations
 import json
 import warnings
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
+
+from lawvm.semantic.model import SemanticDiffEvent, SemanticStructureNode
 
 
 # Suppress projection warnings during bulk review
@@ -39,6 +42,30 @@ warnings.filterwarnings("ignore", message=".*duplicate.*label.*")
 
 _REVIEW_FILE = Path(".tmp/structural_review_classifications.jsonl")
 _SCAN_RESULT = Path(".tmp/structural_corpus_scan.json")
+
+
+@dataclass(frozen=True, slots=True)
+class StructuralSectionComparison:
+    """Typed live comparison for one canonical section key.
+
+    ``support`` remains the compatibility projection consumed by the viewer and
+    review UI.  The semantic nodes and events are carried separately so an
+    evidence exporter does not have to reconstruct legal structure from that
+    lossier JSON projection.  This object is observational only: it contains no
+    execution-authorized operation or replay capability.
+    """
+
+    key: str
+    replay: SemanticStructureNode | None
+    oracle: SemanticStructureNode | None
+    events: tuple[SemanticDiffEvent, ...]
+    diff_kind: str
+    diff_summary: str
+    support: dict[str, Any]
+    exact_text_relayout: bool = False
+    amb_alternate_match: bool = False
+    amb_witness: str | None = None
+    seg_displacement_match: bool = False
 
 
 def _selector_from_mode(selector_mode: str):
@@ -822,7 +849,7 @@ def is_oracle_content_absent(oracle_root: Any) -> bool:
     return False
 
 
-def compute_statute_section_diffs(
+def compute_statute_section_comparisons(
     statute_id: str,
     *,
     corpus: Any = None,
@@ -832,15 +859,17 @@ def compute_statute_section_diffs(
     as_of: str | None = None,
     replay_master: Any = None,
     support_mode: Literal["full", "diff_only"] = "full",
-) -> tuple[dict[str, dict[str, Any]], bool]:
-    """Compute per-section semantic diffs for one statute.
+    lang: str = "fin",
+) -> tuple[dict[str, StructuralSectionComparison], bool]:
+    """Compute typed per-section semantic comparisons for one statute.
 
     Performs replay + oracle parse, extracts and reconciles section maps, and
     calls ``build_semantic_support()`` for each section.  Does NOT read from
     the publication DB.
 
     Returns ``(sections, oracle_content_absent)`` where:
-    - ``sections`` is a ``dict[section_key, support_dict]`` (may be empty).
+    - ``sections`` is a ``dict[section_key, StructuralSectionComparison]`` (may
+      be empty).
     - ``oracle_content_absent`` is True when the oracle XML carries the
       ``contentAbsent`` marker, meaning LawVM cannot replay the statute.
 
@@ -863,6 +892,7 @@ def compute_statute_section_diffs(
     existing behaviour.
     """
     from lawvm.finland.corpus import get_corpus, get_ground_truth_tree
+    from lawvm.finland.expression_lane import FinlandExpressionLane
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.semantic.contracts import (
         build_semantic_diff_support,
@@ -892,6 +922,13 @@ def compute_statute_section_diffs(
         else _selector_from_mode(oracle_selector_mode)
     )
 
+    if lang == "sv":
+        expression_lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    elif lang in {"fi", "fin"}:
+        expression_lane = None
+    else:
+        raise ValueError(f"unsupported Finland structural-review language {lang!r}")
+
     if replay_master is None:
         replay_master = call_replay_xml(
             replay_xml,
@@ -902,12 +939,14 @@ def compute_statute_section_diffs(
                 quiet=True,
                 corpus=corpus,
                 oracle_selector=resolved_selector,
+                expression_lane=expression_lane,
             ),
         )
     oracle_root = get_ground_truth_tree(
         statute_id,
         corpus=corpus,
         selector=resolved_selector,
+        lang=lang,
     )
 
     if is_oracle_content_absent(oracle_root):
@@ -932,7 +971,7 @@ def compute_statute_section_diffs(
     from lawvm.core.ir_helpers import irnode_to_text
     from lawvm.tools.bench import _clean, _clean_oracle_section_text
 
-    sections: dict[str, dict[str, Any]] = {}
+    sections: dict[str, StructuralSectionComparison] = {}
     for key in sorted(set(replay_sections) | set(oracle_sections)):
         replay_node = replay_sections.get(key)
         oracle_node = oracle_sections.get(key)
@@ -945,6 +984,27 @@ def compute_statute_section_diffs(
         else:
             raise ValueError(f"unsupported structural diff support mode: {support_mode}")
         if item:
+            # A bilingual source payload can be text-identical while the
+            # keeper's consolidation repartitions it across sibling
+            # subsections/items (for example, a sentence moved from item 5 to
+            # the next subsection).  Preserve this as comparison evidence so
+            # the benchmark does not charge a legal-state defect for a pure
+            # segmentation/relayout difference.  The check is deliberately
+            # whole-section and text-only; it never authorizes a replay write.
+            sd_for_relayout = item.get("semantic_diff")
+            if (
+                isinstance(sd_for_relayout, dict)
+                and (sd_for_relayout.get("structural") or sd_for_relayout.get("label"))
+                and replay_node is not None
+                and oracle_node is not None
+            ):
+                from lawvm.core.ir_helpers import irnode_to_text
+                from lawvm.xml_ingest import xml_element_to_text
+
+                replay_text = " ".join(irnode_to_text(replay_node).split())
+                oracle_text = " ".join(xml_element_to_text(oracle_node).split())
+                if replay_text and replay_text == oracle_text:
+                    sd_for_relayout["exact_text_relayout"] = True
             # amb verdict: replay matched a genuine-but-not-chosen oracle version
             # of this exact slot -> stash so _structural_sim /
             # bench_penalized_section_keys forgive it IDENTICALLY to
@@ -978,9 +1038,60 @@ def compute_statute_section_diffs(
                         sd_payload, sd_events
                     ):
                         item["seg_displacement_match"] = True
-            sections[key] = item
+            from lawvm.semantic.diff import semantic_diff, semantic_diff_events
+
+            diff_result = semantic_diff(replay_sem, oracle_sem)
+            sections[key] = StructuralSectionComparison(
+                key=key,
+                replay=replay_sem,
+                oracle=oracle_sem,
+                events=semantic_diff_events(replay_sem, oracle_sem),
+                diff_kind=diff_result.kind,
+                diff_summary=diff_result.summary,
+                support=item,
+                exact_text_relayout=bool(item.get("semantic_diff", {}).get("exact_text_relayout"))
+                if isinstance(item.get("semantic_diff"), dict)
+                else False,
+                amb_alternate_match=bool(item.get("amb_alternate_match")),
+                amb_witness=item.get("amb_witness")
+                if isinstance(item.get("amb_witness"), str)
+                else None,
+                seg_displacement_match=bool(item.get("seg_displacement_match")),
+            )
 
     return sections, False
+
+
+def compute_statute_section_diffs(
+    statute_id: str,
+    *,
+    corpus: Any = None,
+    mode: str = "official_consolidation",
+    oracle_selector_mode: str = "bench_comparable",
+    oracle_selector: Any = None,
+    as_of: str | None = None,
+    replay_master: Any = None,
+    support_mode: Literal["full", "diff_only"] = "full",
+    lang: str = "fin",
+) -> tuple[dict[str, dict[str, Any]], bool]:
+    """Compatibility projection of :func:`compute_statute_section_comparisons`.
+
+    Existing viewers and benchmark callers consume the historical JSON-shaped
+    support mapping.  Keep that surface byte-compatible while new evidence
+    consumers use the typed comparison objects above.
+    """
+    comparisons, oracle_content_absent = compute_statute_section_comparisons(
+        statute_id,
+        corpus=corpus,
+        mode=mode,
+        oracle_selector_mode=oracle_selector_mode,
+        oracle_selector=oracle_selector,
+        as_of=as_of,
+        replay_master=replay_master,
+        support_mode=support_mode,
+        lang=lang,
+    )
+    return {key: comparison.support for key, comparison in comparisons.items()}, oracle_content_absent
 
 
 def _compute_live(statute_id: str, *, oracle_selector_mode: str = "bench_comparable") -> dict[str, Any] | None:

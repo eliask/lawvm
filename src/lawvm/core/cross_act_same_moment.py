@@ -19,7 +19,7 @@ it and extend to the remaining frontends.
 **Anti-pattern (AGENTS.md §1.7):** same effective date + same target + incompatible
 payload is ambiguity until a precedence rule proves otherwise. The detector does
 NOT pick a winner — it emits a BLOCKING finding (so the conflict is visible per
-§1.8 and strict-rejectable per §1.7/§14) OR, when a validated
+§1.8 and strict-rejectable per §1.7) OR, when a validated
 ``SameMomentPrecedenceClaim`` binds the conflict, records the validated winner
 without ``blocking`` and emits ``resolution: "resolved_by_claim"``.
 
@@ -107,26 +107,27 @@ at-``op_id=""``) so the per-op conserved-wrapper partition (which keys per-op
 skips by ``op_id``) is unaffected — the finding is a cross-act evidence row,
 not a per-op skip.
 
-**Detection is ADDITIVE (mirrors EE/UK):**
+**Detection is evidence-only; admission is enforcing:**
 
-  * It does NOT change apply order — the existing sequence-based ordering
-    stays, so non-ambiguous cases are byte-identical to the pre-detection path.
-    For ambiguous cases the last-sequenced-wins pick stays; the finding makes
-    the silent pick visible so strict mode can reject.
-  * No op is rejected by the detector itself; both conflicting ops land in the
-    apply fold as before.
+  * This detector does not change apply order or reject an op. It emits the
+    typed conflict evidence and validates claims against that exact evidence.
+  * A replay admission caller must consume the phase-local resolution: withhold
+    all unresolved participants into a conserved rejection lane, or order the
+    validated winner from the typed proof. The canonical op-plane consumer is
+    :func:`lawvm.core.op_ordering.order_ops`; a finding alone is not enforcement.
 
-When a frontend grows a validated precedence-rule registry, the carrier and
-validator in this module are the binding surface (mirrors UK's
-``same_moment_precedence_claim`` module).
+When a frontend grows a validated precedence-rule registry, the carrier,
+validator, and explicit admission consumer are the proof boundary (mirrors
+UK's ``same_moment_precedence_claim`` module).
 """
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence as AbcSequence
 from dataclasses import dataclass, field
-from typing import Any, Callable, NamedTuple, Optional, Sequence, TypeVar
+from typing import Any, Callable, Mapping, NamedTuple, Optional, Sequence, TypeVar
 
 from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import LegalOperation
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import StructuralAction, legacy_text_action_value
@@ -152,11 +153,13 @@ __all__ = [
     "SameMomentPrecedenceClaim",
     "SameMomentPrecedenceClaimValidation",
     "DetectedSameMomentConflict",
+    "ValidatedSameMomentPrecedenceResolution",
     "SameMomentPrecedenceClaimRecord",
     "DetectedSameMomentConflictRecord",
     "SameMomentPrecedenceClaimValidationRecord",
     "detect_same_moment_conflict_groups_generic",
     "detected_same_moment_conflicts_from_ops",
+    "validated_same_moment_precedence_resolutions",
     "validate_same_moment_precedence_claim_record",
     "validate_same_moment_precedence_claim",
     "detect_cross_act_same_moment_conflicts",
@@ -251,7 +254,31 @@ class DetectedSameMomentConflict:
     affected_target: str
     conflicting_affecting_acts: tuple[str, ...]
     conflicting_op_ids: tuple[str, ...]
-    op_ids_by_act: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    op_ids_by_act: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # Exact phase-local carriers participating in the conflict.  Runtime object
+    # identity is used only while composing the ordering partition; it is never
+    # serialized or treated as legal identity.  Keeping the carriers here avoids
+    # re-identifying operations through possibly blank/duplicate ``op_id`` values.
+    conflicting_ops: tuple[LegalOperation, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "op_ids_by_act", freeze_mapping(self.op_ids_by_act))
+
+
+@dataclass(frozen=True, slots=True)
+class ValidatedSameMomentPrecedenceResolution:
+    """One unambiguous, validator-authorized resolution for a real conflict.
+
+    The carrier is phase-local: it binds a detected conflict to the winner named
+    by one or more agreeing validated claims.  If validated claims disagree on
+    either the winning act or the optional winning op, no carrier is emitted;
+    claim-list order is never legal precedence.
+    """
+
+    effective_date: str
+    affected_target: str
+    winner_affecting_act_id: str
+    winner_op_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -336,7 +363,10 @@ class DetectedSameMomentConflictRecord:
     affected_target: str
     conflicting_affecting_acts: tuple[str, ...]
     conflicting_record_ids: tuple[str, ...]
-    record_ids_by_act: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    record_ids_by_act: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "record_ids_by_act", freeze_mapping(self.record_ids_by_act))
 
 
 @dataclass(frozen=True, slots=True)
@@ -616,6 +646,7 @@ def detected_same_moment_conflicts_from_ops(
     *,
     incompatible_payload_predicate: Optional[Callable[[LegalOperation, LegalOperation], bool]] = None,
     fragment_action_allowlist: Optional[frozenset[StructuralAction]] = None,
+    effective_date_of: Optional[Callable[[LegalOperation], str]] = None,
 ) -> list[DetectedSameMomentConflict]:
     """Return ``DetectedSameMomentConflict`` carriers for a set of ops.
 
@@ -641,18 +672,21 @@ def detected_same_moment_conflicts_from_ops(
         )
 
     conflict_groups = _detect_same_moment_conflict_groups(
-        ops, incompatible_payload_predicate=_predicate
+        ops,
+        incompatible_payload_predicate=_predicate,
+        effective_date_of=effective_date_of,
     )
     detected: list[DetectedSameMomentConflict] = []
     for key, conflicting_pairs in conflict_groups.items():
         # De-duplicate the conflict participation set by op_id. An op may pair
         # against multiple ops from the other act, but it must appear once.
         conflicting_ops: list[LegalOperation] = []
-        seen_op_ids: set[str] = set()
+        seen_instances: set[int] = set()
         for pair in conflicting_pairs:
             for op in pair:
-                if op.op_id not in seen_op_ids:
-                    seen_op_ids.add(op.op_id)
+                instance_id = id(op)
+                if instance_id not in seen_instances:
+                    seen_instances.add(instance_id)
                     conflicting_ops.append(op)
 
         op_ids_by_act: dict[str, list[str]] = {}
@@ -670,9 +704,58 @@ def detected_same_moment_conflicts_from_ops(
                 op_ids_by_act={
                     act: tuple(ids) for act, ids in op_ids_by_act.items()
                 },
+                conflicting_ops=tuple(conflicting_ops),
             )
         )
     return detected
+
+
+def validated_same_moment_precedence_resolutions(
+    detected_conflicts: Sequence[DetectedSameMomentConflict],
+    precedence_claims: Sequence[SameMomentPrecedenceClaim],
+    *,
+    finder_kind_prefix: str,
+) -> tuple[ValidatedSameMomentPrecedenceResolution, ...]:
+    """Return only conflict resolutions on which all validated claims agree.
+
+    Validation remains the authorization boundary.  This function merely
+    composes its results per real conflict.  Duplicate agreeing claims collapse
+    to one resolution; disagreeing validated claims preserve ambiguity and emit
+    no resolution, so Python/list order can never choose the winner.
+    """
+    _validate_finder_kind_prefix(finder_kind_prefix)
+    resolutions: list[ValidatedSameMomentPrecedenceResolution] = []
+    for conflict in detected_conflicts:
+        candidates: set[tuple[str, str]] = set()
+        for claim in precedence_claims:
+            validation = validate_same_moment_precedence_claim(
+                claim,
+                detected_conflicts=detected_conflicts,
+                finder_kind_prefix=finder_kind_prefix,
+            )
+            if not validation.validated:
+                continue
+            if claim.effective_date != conflict.effective_date:
+                continue
+            if claim.affected_target.strip() != conflict.affected_target.strip():
+                continue
+            if set(claim.conflicting_affecting_acts) != set(
+                conflict.conflicting_affecting_acts
+            ):
+                continue
+            candidates.add((claim.winner_affecting_act_id, claim.winner_op_id))
+        if len(candidates) != 1:
+            continue
+        winner_affecting_act_id, winner_op_id = next(iter(candidates))
+        resolutions.append(
+            ValidatedSameMomentPrecedenceResolution(
+                effective_date=conflict.effective_date,
+                affected_target=conflict.affected_target,
+                winner_affecting_act_id=winner_affecting_act_id,
+                winner_op_id=winner_op_id,
+            )
+        )
+    return tuple(resolutions)
 
 
 #─ Claim validation────────────────────────────────────────────────────────
@@ -789,7 +872,10 @@ def validate_same_moment_precedence_claim_record(
             **base,
         )
     if claim.winner_record_id:
-        if claim.winner_record_id not in matched.conflicting_record_ids:
+        winner_record_count = matched.conflicting_record_ids.count(
+            claim.winner_record_id
+        )
+        if winner_record_count == 0:
             return SameMomentPrecedenceClaimValidationRecord(
                 validated=False,
                 rule_id=claim_rejected_conflict_binding_rule_id,
@@ -798,6 +884,20 @@ def validate_same_moment_precedence_claim_record(
                     f"conflict's conflicting {record_plural_label}"
                 ),
                 detail={record_id_field: claim.winner_record_id},
+                **base,
+            )
+        if winner_record_count != 1:
+            return SameMomentPrecedenceClaimValidationRecord(
+                validated=False,
+                rule_id=claim_rejected_conflict_binding_rule_id,
+                reason=(
+                    f"claim {record_id_field} is not unique within the detected "
+                    "conflict; a duplicated identity cannot authorize precedence"
+                ),
+                detail={
+                    record_id_field: claim.winner_record_id,
+                    "matching_record_count": winner_record_count,
+                },
                 **base,
             )
         winner_act_records = matched.record_ids_by_act.get(
@@ -937,6 +1037,7 @@ def _validated_same_moment_precedence_winners(
     precedence_claims: Sequence[SameMomentPrecedenceClaim],
     incompatible_payload_predicate: Optional[Callable[[LegalOperation, LegalOperation], bool]],
     fragment_action_allowlist: Optional[frozenset[StructuralAction]],
+    effective_date_of: Optional[Callable[[LegalOperation], str]] = None,
 ) -> dict[_SameMomentTargetKey, str]:
     """Index validated precedence claims by conflict key → winning affecting act.
 
@@ -952,22 +1053,19 @@ def _validated_same_moment_precedence_winners(
         ops,
         incompatible_payload_predicate=incompatible_payload_predicate,
         fragment_action_allowlist=fragment_action_allowlist,
+        effective_date_of=effective_date_of,
     )
-    winners: dict[_SameMomentTargetKey, str] = {}
-    for claim in precedence_claims:
-        validation = validate_same_moment_precedence_claim(
-            claim,
-            detected_conflicts=detected,
+    return {
+        _SameMomentTargetKey(
+            effective_date=resolution.effective_date,
+            affected_target=resolution.affected_target,
+        ): resolution.winner_affecting_act_id
+        for resolution in validated_same_moment_precedence_resolutions(
+            detected,
+            precedence_claims,
             finder_kind_prefix=finder_kind_prefix,
         )
-        if not validation.validated:
-            continue
-        key = _SameMomentTargetKey(
-            effective_date=claim.effective_date,
-            affected_target=str(claim.affected_target or "").strip(),
-        )
-        winners[key] = claim.winner_affecting_act_id
-    return winners
+    }
 
 
 #─ Main detector───────────────────────────────────────────────────────────
@@ -987,17 +1085,16 @@ def detect_cross_act_same_moment_conflicts(
 ) -> list[dict[str, Any]]:
     """Emit blocking §1.7 ambiguity findings for same-moment cross-act conflicts.
 
-    Pre-pass form (runs BEFORE the apply fold, per the UK/EE precedent).
-    Detection is ADDITIVE (mirrors EE ``detect_ee_same_moment_cross_act_conflicts``):
+    Evidence pre-pass form (runs BEFORE the apply fold). Detection itself is
+    additive and never grants replay admission:
 
-      * It does NOT change apply order — the existing sequence-based ordering
-        stays, so non-ambiguous cases are byte-identical to the pre-detection
-        path. For ambiguous cases the last-sequenced-wins pick stays; the
-        finding makes the silent pick visible so strict mode can reject.
-      * No op is rejected by the detector itself; both conflicting ops land in
-        the apply fold as before. The finding is a cross-act evidence row, not
-        a per-op skip — it carries an empty ``op_id`` so the conserved-wrapper
-        partition (which keys per-op skips by ``op_id``) is unaffected.
+      * It does NOT change apply order or reject an op. The finding is a
+        cross-act evidence row with an empty ``op_id``.
+      * An admission caller must separately consume
+        :func:`validated_same_moment_precedence_resolutions`: withhold every
+        unresolved participant in a conserved rejection lane, or impose the
+        validated winner order. :func:`lawvm.core.op_ordering.order_ops` is the
+        canonical operation-plane consumer.
 
     Returns the list of finding detail dicts. Also appends to
     ``adjudications_out`` (as a blocking ``CompileAdjudication``) and to
@@ -1048,6 +1145,7 @@ def detect_cross_act_same_moment_conflicts(
         precedence_claims=precedence_claims,
         incompatible_payload_predicate=incompatible_payload_predicate,
         fragment_action_allowlist=fragment_action_allowlist,
+        effective_date_of=effective_date_of,
     )
 
     conflict_groups = _detect_same_moment_conflict_groups(
@@ -1061,11 +1159,12 @@ def detect_cross_act_same_moment_conflicts(
         # De-duplicate the conflict participation set by op_id. An op may pair
         # against multiple ops from the other act, but it must appear once.
         conflicting_ops_unique: list[LegalOperation] = []
-        seen_op_ids: set[str] = set()
+        seen_instances: set[int] = set()
         for pair in conflicting_pairs:
             for op in pair:
-                if op.op_id not in seen_op_ids:
-                    seen_op_ids.add(op.op_id)
+                instance_id = id(op)
+                if instance_id not in seen_instances:
+                    seen_instances.add(instance_id)
                     conflicting_ops_unique.append(op)
 
         conflicting_acts = sorted(
@@ -1077,17 +1176,15 @@ def detect_cross_act_same_moment_conflicts(
             blocking = False
             unproven_reason_suffix = (
                 "A validated same-moment precedence claim proves which act "
-                "prevails; the materialized winner follows the claim."
+                "prevails; an admission consumer must impose that proof."
             )
         else:
             resolution = unproven_resolution_label
             blocking = True
             unproven_reason_suffix = (
-                "The materialized winner is currently chosen by op.sequence "
-                "with no precedence rule; this is a §1.7 ambiguity until a "
-                "precedence claim proves which act prevails. Apply order is "
-                "unchanged; the finding makes the silent pick visible and "
-                "strict-rejectable."
+                "No materialized winner is authorized; this is a §1.7 ambiguity "
+                "until a precedence claim proves which act prevails. An admission "
+                "consumer must withhold every participant."
             )
 
         reason = (

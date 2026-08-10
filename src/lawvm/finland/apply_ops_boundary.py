@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from lawvm.core.promotion_chain_carriers.commitments import (
         TransitionContextDescriptorV2,
     )
+    from lawvm.core.stage_result import StageResult
     from lawvm.finland.apply_group_replay import SameEffectiveTargetPartition
     from lawvm.finland.pilot_authorization_assessment import (
         FiPilotAuthorizationAssessmentResult,
@@ -109,6 +110,13 @@ class ApplyOpsSinks:
     write_audits_out: List[ObservedWriteAudit] = field(default_factory=list)
     compiled_ops_out: Optional[List[Dict[str, object]]] = None
     lo_ops_out: Optional[List[LegalOperation]] = None
+    # Supplemental recovery mints typed ResolvedOps after the ordinary
+    # canonical-op compile stage.  Carry them into that same evidence stream;
+    # otherwise their apply audits become orphaned and the terminal account
+    # cannot prove payload/target ownership.
+    canonical_op_stages_out: Optional[
+        List["StageResult[list[ResolvedOp]]"]
+    ] = None
     failed_ops_out: Optional[List[FailedOp]] = None
     source_pathologies_out: Optional[List[SourcePathology]] = None
     mutation_events_out: Optional[List[ApplyMutationEvent]] = None

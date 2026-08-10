@@ -24,6 +24,10 @@ class ExpiryOverride:
     section_labels: FrozenSet[str] = field(default_factory=frozenset)
 
     def __post_init__(self) -> None:
+        if isinstance(self.section_labels, str):
+            raise TypeError(
+                "ExpiryOverride.section_labels must be an iterable of strings, not a string"
+            )
         labels = frozenset(self.section_labels)
         if not all(isinstance(label, str) for label in labels):
             raise ValueError("ExpiryOverride.section_labels must contain strings")
@@ -58,14 +62,30 @@ class SourceAnchor:
     quote_hash: str  # "sha256:" + hexdigest of raw_bytes[byte_offset:byte_offset+byte_len]
 
     def __post_init__(self) -> None:
-        if not self.source_artifact_id:
+        if not isinstance(self.source_artifact_id, str):
+            raise TypeError("SourceAnchor.source_artifact_id must be a string")
+        if not self.source_artifact_id.strip():
             raise ValueError("SourceAnchor.source_artifact_id must be non-empty")
+        if type(self.byte_offset) is not int:
+            raise TypeError("SourceAnchor.byte_offset must be an int")
         if self.byte_offset < 0:
             raise ValueError("SourceAnchor.byte_offset must be >= 0")
+        if type(self.byte_len) is not int:
+            raise TypeError("SourceAnchor.byte_len must be an int")
         if self.byte_len <= 0:
             raise ValueError("SourceAnchor.byte_len must be > 0")
-        if not self.quote_hash.startswith("sha256:"):
-            raise ValueError("SourceAnchor.quote_hash must be a 'sha256:'-prefixed digest")
+        if not isinstance(self.quote_hash, str):
+            raise TypeError("SourceAnchor.quote_hash must be a string")
+        hash_prefix = "sha256:"
+        digest = self.quote_hash[len(hash_prefix) :]
+        if (
+            len(digest) != 64
+            or not self.quote_hash.startswith(hash_prefix)
+            or any(char not in "0123456789abcdef" for char in digest)
+        ):
+            raise ValueError(
+                "SourceAnchor.quote_hash must be a 'sha256:'-prefixed lowercase 64-hex digest"
+            )
 
     def as_jsonable(self) -> dict[str, object]:
         """Stable JSON projection for certificate transition rows (§5.1)."""
@@ -249,7 +269,13 @@ def unique_byte_run_text_positions(
             first_pos = -1
             if positions:
                 for pos in positions:
-                    if raw_bytes[pos : pos + length] == needle:
+                    # ``bytes.startswith`` performs the same bounded byte
+                    # comparison without allocating a slice for every prefix
+                    # candidate.  The surrounding prefix index still proves
+                    # that every possible occurrence is visited, so this is a
+                    # representation-only change: uniqueness and the first
+                    # certified offset remain identical.
+                    if raw_bytes.startswith(needle, pos):
                         count += 1
                         if first_pos < 0:
                             first_pos = pos

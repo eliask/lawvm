@@ -30,16 +30,16 @@ sweep does NOT fabricate one.
 
 What IS checkable (and is implemented here)
 ===========================================
-The precedence rail itself is real and enforced. Production selection
-(``timeline_selection.pick_latest`` + ``equal_rank_same_source_conflicts``)
-resolves co-effective candidates by ``(effective, enacted, source_statute)`` lex
-posterior; a residual collision with the SAME rank key AND distinct legal content
-is an *equal-rank tie* whose winner depends on list order, not a proved legal
-precedence. That is exactly the SCOPE-01 violation shape restricted to the only
-discriminator the corpus actually has:
+The precedence boundary itself is real and enforced. Production selection keeps
+the latest ``(effective, enacted)`` frontier and the maximum source-local
+``operation_sequence`` per source. It withholds both a same-source equal-rank
+disagreement and a cross-source same-moment competition; source-statute lexical
+order is NOT legal precedence. This sweep mirrors the distinct-content part of
+that boundary:
 
-    two co-effective rows that the precedence rail does NOT separate
-    (same effective/enacted/source, distinct content) AND that carry NO
+    two co-effective frontier rows that the precedence rail does NOT separate
+    (same effective/enacted, no owned cross-source rule or same-source sequence,
+    distinct content) AND that carry NO
     scope distinguisher (disjoint applicability) to admit the overlap
     -> SCOPE.OVERLAP_WITHOUT_DISJOINT_SCOPE.
 
@@ -55,12 +55,10 @@ finding code rather than silently order-resolved.
 
 Standing-guard status
 =====================
-Over the bench corpus the sweep is at **0** findings: every address is either
-single-versioned, sequentially superseded (the precedence rail resolves it), or
-deduped to identical content. The sweep PINS that no two co-effective
-distinct-content rows are admitted at the same address without precedence
-resolution or a scope distinguisher. The synthetic unit-level bite is the
-guard-liveness fire-drill.
+The sweep pins that no two co-effective distinct-content frontier rows are
+silently treated as source-lexically ordered. Any corpus findings are evidence
+that the upstream frontend must carry a source-local order or an owned
+cross-source precedence claim; the sweep does not invent either.
 
 Disposition (tag-don't-guess)
 =============================
@@ -76,7 +74,7 @@ records. It sits off the replay/apply path and mutates nothing.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Mapping, Optional
+from typing import TYPE_CHECKING, Literal, Mapping, Optional
 
 from lawvm.core.ir import LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.ir_helpers import irnode_content_hash
@@ -89,6 +87,10 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 SCOPE_OVERLAP_WITHOUT_DISJOINT_SCOPE = "SCOPE.OVERLAP_WITHOUT_DISJOINT_SCOPE"
+ScopeOverlapConflictKind = Literal[
+    "same_source_equal_rank",
+    "cross_source_same_moment",
+]
 
 
 # ---------------------------------------------------------------------------
@@ -101,9 +103,8 @@ class ScopeOverlapFinding:
     """One SCOPE fact: a co-effective collision the precedence rail cannot resolve.
 
     A pair of versions at the SAME address that overlap in time, carry DISTINCT
-    legal content, share the SAME precedence-rail rank key
-    (``(effective, enacted, source_statute)`` — so lex-posterior ordering does
-    NOT separate them), and are NOT admitted by disjoint scope predicates. The
+    legal content, remain on the SAME selection frontier after source-local
+    sequence ordering, and are NOT admitted by disjoint scope predicates. The
     winner of such a pair would depend on list order, not a proved legal
     precedence or a scope distinction — the SCOPE-01 violation shape.
 
@@ -112,11 +113,14 @@ class ScopeOverlapFinding:
         address:        The provision address whose timeline carries the pair
                         (string form for self-evidencing).
         effective:      The shared effective date of the co-effective pair.
+        conflict_kind:  Whether the collision is within one source-local rank or
+                        across source statutes at the same legal moment.
         enacted:        The shared enacted date (rank-key component).
-        source_statute: The shared source statute id (rank-key component).
+        source_statutes: The competing source statute ids.
+        operation_sequences: The source-local operation ranks on the frontier.
         variant_kind:   The shared variant kind (overlay/background rail).
         candidate_count:
-                        How many distinct-content rows share this rank key
+                        How many rows share this unresolved frontier
                         (>= 2).
         left_content_hash:  Content hash of the first colliding row.
         right_content_hash: Content hash of a second, DISTINCT-content colliding
@@ -125,16 +129,18 @@ class ScopeOverlapFinding:
         scope_disjoint: Whether disjoint scope predicates admit the overlap
                         (always ``False`` for an emitted finding; a disjoint pair
                         is silent). Carried for symmetry/audit.
-        detail:         SELF-EVIDENCING message naming the address, rank key, and
+        detail:         SELF-EVIDENCING message naming the address, frontier, and
                         the two distinct content hashes, so the finding is
                         auditable from the record alone.
     """
 
     code: str
     address: str
+    conflict_kind: ScopeOverlapConflictKind
     effective: str
     enacted: str
-    source_statute: str
+    source_statutes: tuple[str, ...]
+    operation_sequences: tuple[int, ...]
     variant_kind: str
     candidate_count: int
     left_content_hash: str
@@ -142,23 +148,53 @@ class ScopeOverlapFinding:
     scope_disjoint: bool
     detail: str
 
+    def __post_init__(self) -> None:
+        if self.conflict_kind not in {
+            "same_source_equal_rank",
+            "cross_source_same_moment",
+        }:
+            raise ValueError("ScopeOverlapFinding.conflict_kind is not supported")
+        if self.candidate_count < 2:
+            raise ValueError("ScopeOverlapFinding.candidate_count must be at least two")
+        source_count = len(self.source_statutes)
+        if self.conflict_kind == "same_source_equal_rank" and source_count != 1:
+            raise ValueError(
+                "same_source_equal_rank finding requires exactly one source statute"
+            )
+        if self.conflict_kind == "cross_source_same_moment" and source_count < 2:
+            raise ValueError(
+                "cross_source_same_moment finding requires at least two source statutes"
+            )
+
 
 # ---------------------------------------------------------------------------
-# Internal: precedence-rail rank key + scope-disjointness predicate
+# Internal: selection frontier + scope-disjointness predicate
 # ---------------------------------------------------------------------------
 
 
-def _rank_key(version: ProvisionVersion) -> tuple[str, str, str, str]:
-    """The precedence-rail rank key for one version.
+def _moment_key(version: ProvisionVersion) -> tuple[str, str, str]:
+    """The temporal/rail dimensions shared by one selection frontier."""
+    return (version.variant_kind, version.effective, version.enacted)
 
-    Mirrors the production selection rank discriminator
-    (``timeline_selection._VersionSelectionConflictKey``): two versions whose
-    keys DIFFER are separated by lex-posterior ordering (``pick_latest`` chooses
-    a deterministic winner); two versions whose keys are EQUAL are an equal-rank
-    tie the rail does not resolve. Read-only: derives the key, never mutates.
-    """
-    source_statute = version.source.statute_id if version.source is not None else ""
-    return (version.variant_kind, version.effective, version.enacted, source_statute)
+
+def _source_statute(version: ProvisionVersion) -> str:
+    return version.source.statute_id if version.source is not None else ""
+
+
+def _moment_frontier(versions: list[ProvisionVersion]) -> list[ProvisionVersion]:
+    """Keep each source's maximum source-local operation sequence."""
+    max_sequence_by_source: dict[str, int] = {}
+    for version in versions:
+        source_statute = _source_statute(version)
+        max_sequence_by_source[source_statute] = max(
+            max_sequence_by_source.get(source_statute, -1),
+            version.operation_sequence,
+        )
+    return [
+        version
+        for version in versions
+        if version.operation_sequence == max_sequence_by_source[_source_statute(version)]
+    ]
 
 
 def _content_hash(version: ProvisionVersion) -> str:
@@ -235,11 +271,10 @@ def sweep_scope_lattice(
 ) -> tuple[ScopeOverlapFinding, ...]:
     """Assert co-effective-collision precedence totality over one replay output.
 
-    For each address in ``products.timelines``, group the versions by the
-    precedence-rail rank key (``(variant_kind, effective, enacted,
-    source_statute)``). A rank-key group holding two or more rows with DISTINCT
-    legal content is an equal-rank collision the precedence rail does NOT resolve
-    (SCOPE-01: the overlap is not chosen by lex posterior). If no disjoint scope
+    For each address in ``products.timelines``, group versions by rail and legal
+    moment, then keep the maximum source-local operation sequence per source. A
+    frontier holding two or more rows with DISTINCT legal content is a conflict
+    the precedence boundary does NOT resolve. If no disjoint scope
     predicate admits that overlap (SCOPE-02: there is no scope distinguisher to
     force ``ambiguous_missing_scope`` cleanly), the collision is
     ``SCOPE.OVERLAP_WITHOUT_DISJOINT_SCOPE`` (self-evidencing).
@@ -250,9 +285,9 @@ def sweep_scope_lattice(
 
     Returns:
         A tuple of :class:`ScopeOverlapFinding`, sorted by
-        ``(address, effective, enacted, source_statute, variant_kind)``. Empty
-        when every co-effective collision is resolved by the precedence rail
-        (distinct rank keys) or admitted by a disjoint scope predicate — the
+        ``(address, effective, enacted, source_statutes, variant_kind)``. Empty
+        when every co-effective collision is resolved by source-local sequence
+        or admitted by a disjoint scope predicate — the
         standing guard's clean state, which the FI corpus is in.
 
     Discipline (tag-don't-guess): the sweep NEVER mutates a timeline, fabricates a
@@ -266,12 +301,10 @@ def sweep_scope_lattice(
         versions = list(timeline.versions)
         if len(versions) < 2:
             continue
-        # Group by precedence-rail rank key; only EQUAL keys are unresolved by
-        # lex-posterior ordering.
-        groups: dict[tuple[str, str, str, str], list[ProvisionVersion]] = {}
-        order: list[tuple[str, str, str, str]] = []
+        groups: dict[tuple[str, str, str], list[ProvisionVersion]] = {}
+        order: list[tuple[str, str, str]] = []
         for version in versions:
-            key = _rank_key(version)
+            key = _moment_key(version)
             bucket = groups.get(key)
             if bucket is None:
                 groups[key] = [version]
@@ -280,7 +313,7 @@ def sweep_scope_lattice(
                 bucket.append(version)
 
         for key in order:
-            bucket = groups[key]
+            bucket = _moment_frontier(groups[key])
             if len(bucket) < 2:
                 continue
             collision = _distinct_content_collision(bucket)
@@ -293,16 +326,27 @@ def sweep_scope_lattice(
                 # SCOPE-01 satisfied the disjoint way: distinct scope predicates
                 # admit the overlap; the query's scope chooses, not list order.
                 continue
-            variant_kind, effective, enacted, source_statute = key
+            variant_kind, effective, enacted = key
+            source_statutes = tuple(sorted({_source_statute(version) for version in bucket}))
+            operation_sequences = tuple(
+                sorted({version.operation_sequence for version in bucket})
+            )
+            conflict_kind = (
+                "cross_source_same_moment"
+                if len(source_statutes) > 1
+                else "same_source_equal_rank"
+            )
             left_hash = _content_hash(left)
             right_hash = _content_hash(right)
             findings.append(
                 ScopeOverlapFinding(
                     code=SCOPE_OVERLAP_WITHOUT_DISJOINT_SCOPE,
                     address=str(address),
+                    conflict_kind=conflict_kind,
                     effective=effective,
                     enacted=enacted,
-                    source_statute=source_statute,
+                    source_statutes=source_statutes,
+                    operation_sequences=operation_sequences,
                     variant_kind=variant_kind,
                     candidate_count=len(bucket),
                     left_content_hash=left_hash,
@@ -310,10 +354,11 @@ def sweep_scope_lattice(
                     scope_disjoint=False,
                     detail=(
                         f"co-effective collision at {str(address)!r}: "
-                        f"{len(bucket)} versions share precedence-rail rank key "
+                        f"{len(bucket)} versions share an unresolved selection frontier "
                         f"(variant={variant_kind}, effective={effective}, "
                         f"enacted={enacted or '<none>'}, "
-                        f"source={source_statute or '<none>'}) with distinct content "
+                        f"sources={source_statutes!r}, sequences={operation_sequences!r}) "
+                        f"with distinct content "
                         f"({left_hash[:12]} != {right_hash[:12]}) and NO disjoint "
                         f"scope predicate admits the overlap: the winner would depend "
                         f"on list order, not a proved legal precedence or a scope "
@@ -326,7 +371,7 @@ def sweep_scope_lattice(
             f.address,
             f.effective,
             f.enacted,
-            f.source_statute,
+            f.source_statutes,
             f.variant_kind,
         )
     )
@@ -340,19 +385,21 @@ def _distinct_content_collision(
 
     A real co-effective ambiguity needs at least two rows whose legal content
     differs; rows that share a content hash are duplicates the timeline dedupe
-    collapses and carry no disambiguation burden. Returns the first such distinct
-    pair (deterministic: list order), used as the finding's evidence.
+    collapses and carry no disambiguation burden. The returned evidence pair is
+    content-hash ordered so the observation is independent of input list order.
     """
-    first = versions[0]
-    first_hash = _content_hash(first)
-    for other in versions[1:]:
-        if _content_hash(other) != first_hash:
-            return (first, other)
-    return None
+    by_hash: dict[str, ProvisionVersion] = {}
+    for version in versions:
+        by_hash.setdefault(_content_hash(version), version)
+    distinct_hashes = sorted(by_hash)
+    if len(distinct_hashes) < 2:
+        return None
+    return (by_hash[distinct_hashes[0]], by_hash[distinct_hashes[1]])
 
 
 __all__ = [
     "SCOPE_OVERLAP_WITHOUT_DISJOINT_SCOPE",
+    "ScopeOverlapConflictKind",
     "ScopeOverlapFinding",
     "sweep_scope_lattice",
 ]

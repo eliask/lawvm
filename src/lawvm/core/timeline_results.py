@@ -34,6 +34,25 @@ _UNLABELED_IR_NODE_KIND_VALUES = frozenset(
         IRNodeKind.NUM.value,
     }
 )
+_TOMBSTONE_VARIANT_KINDS = frozenset({"permanent", "temporary"})
+_TOMBSTONE_DISPOSITIONS = frozenset({"repeal", "temporary_expiry"})
+
+
+def _require_text(value: object, name: str, *, allow_empty: bool = False) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{name} must be a string")
+    if not allow_empty and not value.strip():
+        raise ValueError(f"{name} must be non-empty")
+    if allow_empty and value and not value.strip():
+        raise ValueError(f"{name} must be empty or non-blank")
+    return value
+
+
+def _require_choice(value: object, allowed: frozenset[str], name: str) -> str:
+    typed_value = _require_text(value, name)
+    if typed_value not in allowed:
+        raise ValueError(f"unsupported {name}: {typed_value!r}")
+    return typed_value
 
 
 def _normalize_timelines(timelines: Mapping[LegalAddress, ProvisionTimeline]) -> Mapping[LegalAddress, ProvisionTimeline]:
@@ -215,6 +234,8 @@ TimelineIssueKind = Literal[
     "excluded_authority_context",
     "ambiguous_missing_scope",
     "equal_rank_same_source_selection_conflict",
+    "cross_source_same_moment_selection_conflict",
+    "ambiguous_projection_collision",
     "empty_same_day_interval",
     "missing_operation_date",
     "missing_renumber_destination",
@@ -237,6 +258,7 @@ TimelineIssueKind = Literal[
     "missing_replace_target",
     "same_wave_migration_destination_bound",
     "same_wave_renumber_transit_lineage_selected",
+    "same_wave_renumber_vacated_destination_selected",
     "unsupported_facet_target",
     "unsupported_text_action",
     "duplicate_normalized_sibling_override",
@@ -311,6 +333,11 @@ class MaterializationCoverage:
             raise ValueError("MaterializationCoverage.selected_address_count must be non-negative")
         if self.ambiguous_address_count < 0:
             raise ValueError("MaterializationCoverage.ambiguous_address_count must be non-negative")
+        if isinstance(self.required_dimensions, str):
+            raise TypeError(
+                "MaterializationCoverage.required_dimensions must be an iterable of strings, "
+                "not a string"
+            )
         object.__setattr__(self, "required_dimensions", tuple(self.required_dimensions))
         if any(not isinstance(dimension, str) or not dimension for dimension in self.required_dimensions):
             raise ValueError("MaterializationCoverage.required_dimensions must contain strings")
@@ -394,6 +421,7 @@ class TimelineIssue:
             "same_moment_target_version_dependency_new_insert_independent",
             "same_wave_migration_destination_bound",
             "same_wave_renumber_transit_lineage_selected",
+            "same_wave_renumber_vacated_destination_selected",
         }:
             return False
         return True
@@ -440,6 +468,9 @@ def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
         role = OBSERVATION_ROLE
     elif issue.kind == "same_wave_renumber_transit_lineage_selected":
         kind = "TIME.SAME_WAVE_RENUMBER_TRANSIT_LINEAGE_SELECTED"
+        role = OBSERVATION_ROLE
+    elif issue.kind == "same_wave_renumber_vacated_destination_selected":
+        kind = "TIME.SAME_WAVE_RENUMBER_VACATED_DESTINATION_SELECTED"
         role = OBSERVATION_ROLE
     elif issue.kind == "renumber_source_bound_from_active_ancestor":
         kind = "TIME.RENUMBER_SOURCE_BOUND_FROM_ACTIVE_ANCESTOR"
@@ -520,25 +551,34 @@ class TombstoneRecord:
     disposition: Literal["repeal", "temporary_expiry"] = "repeal"
 
     def __post_init__(self) -> None:
+        if not isinstance(self.address, LegalAddress):
+            raise TypeError("TombstoneRecord.address must be a LegalAddress")
         if not self.address.path:
             raise ValueError("TombstoneRecord.address must have a non-empty path")
-        if not self.kind:
-            raise ValueError("TombstoneRecord.kind must be non-empty")
+        _require_text(self.kind, "TombstoneRecord.kind")
+        _require_text(self.label, "TombstoneRecord.label", allow_empty=True)
         if not self.label and self.kind not in _UNLABELED_IR_NODE_KIND_VALUES:
             raise ValueError(
                 "TombstoneRecord.label may be empty only for an intrinsically "
                 "unlabeled IR node kind"
             )
-        if not self.source_statute:
-            raise ValueError("TombstoneRecord.source_statute must be non-empty")
-        if self.variant_kind not in {"permanent", "temporary"}:
-            raise ValueError(
-                "TombstoneRecord.variant_kind must be 'permanent' or 'temporary'"
-            )
-        if self.disposition not in {"repeal", "temporary_expiry"}:
-            raise ValueError(
-                "TombstoneRecord.disposition must be 'repeal' or 'temporary_expiry'"
-            )
+        _require_text(self.source_statute, "TombstoneRecord.source_statute")
+        for field_name, value in (
+            ("effective", self.effective),
+            ("enacted", self.enacted),
+            ("op_id", self.op_id),
+        ):
+            _require_text(value, f"TombstoneRecord.{field_name}", allow_empty=True)
+        _require_choice(
+            self.variant_kind,
+            _TOMBSTONE_VARIANT_KINDS,
+            "TombstoneRecord.variant_kind",
+        )
+        _require_choice(
+            self.disposition,
+            _TOMBSTONE_DISPOSITIONS,
+            "TombstoneRecord.disposition",
+        )
 
 
 @dataclass(frozen=True)
@@ -564,6 +604,11 @@ class MaterializationResult:
             raise ValueError("MaterializationResult.materialization_status is not supported")
         if not isinstance(self.statute, IRStatute):
             raise TypeError("MaterializationResult.statute must be IRStatute")
+        if isinstance(self.required_dimensions, str):
+            raise TypeError(
+                "MaterializationResult.required_dimensions must be an iterable of strings, "
+                "not a string"
+            )
         object.__setattr__(self, "required_dimensions", tuple(self.required_dimensions))
         if any(not isinstance(dimension, str) or not dimension for dimension in self.required_dimensions):
             raise ValueError("MaterializationResult.required_dimensions must contain strings")

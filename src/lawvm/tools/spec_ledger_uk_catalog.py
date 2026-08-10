@@ -75,6 +75,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "When the named section is nested under transparent UK p1group/crossheading wrappers, structural cross-heading insertion climbs only to the nearest legal ancestor and inserts before that wrapper, preserving the target identity and recording the placement witness.",
     "uk_effect_child_qualified_final_word_omission_target_refined":
         "A child-qualified final-word omission narrows the mutation target to the explicitly named child occurrence rather than allowing a parent-level omission to consume adjacent children.",
+    "uk_effect_source_parent_definition_child_at_end_text_insertion_patch":
+        "When a source row explicitly inserts words at the end of a named definition child, lowering scopes the append to that definition term and child label and refines replay to the containing section.",
     "uk_effect_prospective_affecting_provision_start_date_missing":
         "When an affecting provision is prospective but its source chain supplies no authoritative commencement date, the compiler records a typed missing-date residual and does not invent a timeline boundary.",
     "uk_effect_prospective_affecting_provision_inherited_start_date_observed":
@@ -442,6 +444,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A parent-scoped instruction whose payload is a whole schedule is inferred as a whole-schedule insert.",
     "uk_effect_non_schedule_list_entry_insert":
         "A non-schedule list entry instruction inserts the entry into the addressed body list.",
+    "uk_effect_non_schedule_table_payload_deferred_to_table_row_lowering":
+        "A non-schedule list-shaped instruction carrying an owned table payload is deferred to the canonical table-row lowerer instead of being replayed as a list entry.",
 
     # -- Schedule list-entry insert/repeal/replace ------------------------------
     "uk_effect_schedule_list_entry_insert":
@@ -594,6 +598,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A mixed body+heading all-occurrences substitution rewrites every occurrence in body and heading.",
     "uk_effect_mixed_body_heading_substitution_split_text_patch":
         "A mixed body+heading substitution is split into separate body and heading text patches.",
+    "uk_effect_mixed_body_heading_insert_split_text_patch":
+        "A mixed body+heading insertion is split into separate body and heading text patches.",
     "uk_effect_mixed_structural_text_rewrite_text_half_repeal":
         "A mixed structural+text instruction lowers its text half to a repeal alongside the structural op.",
 
@@ -1201,6 +1207,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A typed target that names an entry group permits relating-row resolution only after one descendant table and one matching row are proved.",
     "uk_effect_table_typed_target_table_carrier":
         "A typed table target carries table authority only when its named provision has one unique descendant table.",
+    "uk_effect_table_direct_payload_carrier":
+        "A direct source-owned tabular payload proves the containing provision's table carrier before broad source-parent wording can alter column geometry.",
 
     # -- Source-pinned manual-claim validation and replay ---------------------
     "uk_historical_source_chain_commencement_tax_year_start":
@@ -1368,6 +1376,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
 # that the corresponding rule emits.
 _UK_RULE_SPECS.update(
     {
+        "uk_effect_source_parent_each_provision_after_anchor_insert_text_patch":
+            "A child provision row under an 'In each of the following provisions, after X insert Y' parent lowers to the parent's exact quoted anchor and replacement, bounded by the nearest source instruction.",
         # -- Table source selectors / geometry ---------------------------------
         "uk_appropriate_place_claim_rejected_numeric_witness":
             "An appropriate-place claim carrying only a numeric position witness is rejected because a number does not identify an owned sibling or source-defined insertion slot.",

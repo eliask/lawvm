@@ -3,16 +3,46 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 from dataclasses import dataclass
-from typing import Optional
+from typing import Literal, Optional
 
-from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    ProvisionTimeline,
+    ProvisionVersion,
+    ScopePredicate,
+)
 from lawvm.core.ir_helpers import irnode_content_hash
+from lawvm.core.provenance import OperationSource
 
-_VERSION_SELECTION_STATUSES = frozenset({"selected", "absent", "ambiguous_missing_scope"})
+VersionSelectionStatus = Literal[
+    "selected", "absent", "ambiguous_missing_scope", "ambiguous_equal_rank"
+]
+VersionSelectionRail = Literal[
+    "overlay",
+    "background",
+    "absent",
+    "ambiguous_missing_scope",
+    "ambiguous_equal_rank",
+]
+VersionSelectionConflictKind = Literal[
+    "same_source_equal_rank",
+    "cross_source_same_moment",
+]
+_VERSION_SELECTION_STATUSES = frozenset(
+    {"selected", "absent", "ambiguous_missing_scope", "ambiguous_equal_rank"}
+)
 _VERSION_SELECTION_RAILS = frozenset(
-    {"overlay", "background", "absent", "ambiguous_missing_scope"}
+    {
+        "overlay",
+        "background",
+        "absent",
+        "ambiguous_missing_scope",
+        "ambiguous_equal_rank",
+    }
 )
 _QUERY_TYPES = frozenset({"governing", "in_force"})
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -58,7 +88,7 @@ class VersionSelectionCoverage:
     as_of: str
     query_type: str
     territory: Optional[str] = None
-    selected_rail: str = "absent"
+    selected_rail: VersionSelectionRail = "absent"
     candidate_count: int = 0
     selected_effective: str = ""
     selected_enacted: str = ""
@@ -86,6 +116,11 @@ class VersionSelectionCoverage:
             raise TypeError("VersionSelectionCoverage.selected_effective must be a string")
         if not isinstance(self.selected_enacted, str):
             raise TypeError("VersionSelectionCoverage.selected_enacted must be a string")
+        if isinstance(self.required_dimensions, str):
+            raise TypeError(
+                "VersionSelectionCoverage.required_dimensions must be an iterable of strings, "
+                "not a string"
+            )
         object.__setattr__(self, "required_dimensions", tuple(self.required_dimensions))
         if any(not isinstance(dimension, str) or not dimension for dimension in self.required_dimensions):
             raise ValueError(
@@ -99,11 +134,12 @@ class VersionSelectionCoverage:
 
 @dataclass(frozen=True, slots=True)
 class VersionSelectionResult:
-    """Explicit selection result that can represent missing required scope."""
+    """Explicit selection result that preserves every known ambiguity."""
 
-    selection_status: str
+    selection_status: VersionSelectionStatus
     version: Optional[ProvisionVersion] = None
     required_dimensions: tuple[str, ...] = ()
+    precedence_conflicts: tuple[VersionSelectionConflict, ...] = ()
     certificate: Optional[VersionSelectionCoverage] = None
 
     def __post_init__(self) -> None:
@@ -114,7 +150,13 @@ class VersionSelectionResult:
             )
         if self.version is not None and not isinstance(self.version, ProvisionVersion):
             raise TypeError("VersionSelectionResult.version must be ProvisionVersion or None")
+        if isinstance(self.required_dimensions, str):
+            raise TypeError(
+                "VersionSelectionResult.required_dimensions must be an iterable of strings, "
+                "not a string"
+            )
         object.__setattr__(self, "required_dimensions", tuple(self.required_dimensions))
+        object.__setattr__(self, "precedence_conflicts", tuple(self.precedence_conflicts))
         if any(not isinstance(dimension, str) or not dimension for dimension in self.required_dimensions):
             raise ValueError(
                 "VersionSelectionResult.required_dimensions must contain non-empty strings"
@@ -124,6 +166,18 @@ class VersionSelectionResult:
         ):
             raise TypeError(
                 "VersionSelectionResult.certificate must be VersionSelectionCoverage or None"
+            )
+        if any(
+            not isinstance(conflict, VersionSelectionConflict)
+            for conflict in self.precedence_conflicts
+        ):
+            raise TypeError(
+                "VersionSelectionResult.precedence_conflicts must contain "
+                "VersionSelectionConflict"
+            )
+        if self.selection_status != "ambiguous_equal_rank" and self.precedence_conflicts:
+            raise ValueError(
+                "VersionSelectionResult precedence_conflicts require ambiguous_equal_rank"
             )
         if self.selection_status == "selected":
             if self.version is None:
@@ -150,34 +204,150 @@ class VersionSelectionResult:
             raise ValueError(
                 "VersionSelectionResult ambiguous_missing_scope requires required_dimensions"
             )
+        if self.selection_status == "ambiguous_equal_rank" and not self.precedence_conflicts:
+            raise ValueError(
+                "VersionSelectionResult ambiguous_equal_rank requires precedence_conflicts"
+            )
         if self.certificate is not None and self.certificate.selected_rail != self.selection_status:
             raise ValueError(
                 "VersionSelectionResult non-selected certificate rail must match result status"
             )
 
+    @property
+    def is_ambiguous(self) -> bool:
+        """Whether selection deliberately withheld a candidate."""
+        return self.selection_status in {
+            "ambiguous_missing_scope",
+            "ambiguous_equal_rank",
+        }
+
 
 @dataclass(frozen=True, slots=True)
-class VersionSelectionTie:
-    """Equal-rank active candidates where current selection would need list order."""
+class VersionSelectionCandidateState:
+    """Legal-state and provenance dimensions one selection candidate carries."""
+
+    source: Optional[OperationSource]
+    operation_sequence: int
+    content_hash: str
+    expires: str
+    applicability: tuple[ScopePredicate, ...]
+
+    def __post_init__(self) -> None:
+        if self.source is not None and not isinstance(self.source, OperationSource):
+            raise TypeError(
+                "VersionSelectionCandidateState.source must be OperationSource or None"
+            )
+        if not isinstance(self.operation_sequence, int) or isinstance(
+            self.operation_sequence, bool
+        ):
+            raise TypeError(
+                "VersionSelectionCandidateState.operation_sequence must be an integer"
+            )
+        if self.operation_sequence < 0:
+            raise ValueError(
+                "VersionSelectionCandidateState.operation_sequence must be non-negative"
+            )
+        if not isinstance(self.content_hash, str) or not self.content_hash:
+            raise ValueError("VersionSelectionCandidateState.content_hash must be non-empty")
+        if not isinstance(self.expires, str):
+            raise TypeError("VersionSelectionCandidateState.expires must be a string")
+        object.__setattr__(self, "applicability", tuple(self.applicability))
+        if any(
+            not isinstance(predicate, ScopePredicate)
+            for predicate in self.applicability
+        ):
+            raise TypeError(
+                "VersionSelectionCandidateState.applicability must contain ScopePredicate"
+            )
+
+    @property
+    def source_statute(self) -> str:
+        """Return the source work identity used by source-local precedence."""
+        return self.source.statute_id if self.source is not None else ""
+
+
+@dataclass(frozen=True, slots=True)
+class VersionSelectionConflict:
+    """Selection candidates whose winner lacks an owned precedence proof."""
 
     address: LegalAddress
+    conflict_kind: VersionSelectionConflictKind
     effective: str
     enacted: str
-    operation_sequence: int
-    source_statute: str
     variant_kind: str
-    candidate_count: int
+    candidate_states: tuple[VersionSelectionCandidateState, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.address, LegalAddress):
+            raise TypeError("VersionSelectionConflict.address must be LegalAddress")
+        if self.conflict_kind not in {
+            "same_source_equal_rank",
+            "cross_source_same_moment",
+        }:
+            raise ValueError("VersionSelectionConflict.conflict_kind is not supported")
+        if not isinstance(self.effective, str) or not self.effective:
+            raise ValueError("VersionSelectionConflict.effective must be non-empty")
+        if not isinstance(self.enacted, str):
+            raise TypeError("VersionSelectionConflict.enacted must be a string")
+        if not isinstance(self.variant_kind, str) or not self.variant_kind:
+            raise ValueError("VersionSelectionConflict.variant_kind must be non-empty")
+        object.__setattr__(self, "candidate_states", tuple(self.candidate_states))
+        if len(self.candidate_states) < 2:
+            raise ValueError("VersionSelectionConflict requires at least two candidate states")
+        if any(
+            not isinstance(candidate, VersionSelectionCandidateState)
+            for candidate in self.candidate_states
+        ):
+            raise TypeError(
+                "VersionSelectionConflict.candidate_states must contain "
+                "VersionSelectionCandidateState"
+            )
+        if len(set(self.candidate_states)) < 2:
+            raise ValueError(
+                "VersionSelectionConflict requires at least two distinct candidate states"
+            )
+        source_count = len(self.source_statutes)
+        if self.conflict_kind == "same_source_equal_rank" and source_count != 1:
+            raise ValueError(
+                "same_source_equal_rank conflict requires exactly one source statute"
+            )
+        if self.conflict_kind == "cross_source_same_moment" and source_count < 2:
+            raise ValueError(
+                "cross_source_same_moment conflict requires at least two source statutes"
+            )
+
+    @property
+    def candidate_count(self) -> int:
+        return len(self.candidate_states)
+
+    @property
+    def source_statutes(self) -> tuple[str, ...]:
+        return tuple(sorted({candidate.source_statute for candidate in self.candidate_states}))
+
+    @property
+    def operation_sequences(self) -> tuple[int, ...]:
+        return tuple(
+            sorted({candidate.operation_sequence for candidate in self.candidate_states})
+        )
+
+    @property
+    def content_hashes(self) -> tuple[str, ...]:
+        return tuple(sorted({candidate.content_hash for candidate in self.candidate_states}))
 
 
-@dataclass(frozen=True, slots=True)
-class _VersionSelectionConflictKey:
-    """Equal-rank dimensions for same-source version-selection conflict checks."""
+class VersionSelectionAmbiguityError(ValueError):
+    """Raised when a compatibility selector cannot return typed ambiguity."""
 
-    variant_kind: str
-    effective: str
-    enacted: str
-    operation_sequence: int
-    source_statute: str
+    conflicts: tuple[VersionSelectionConflict, ...]
+
+    def __init__(self, conflicts: tuple[VersionSelectionConflict, ...]) -> None:
+        if not conflicts:
+            raise ValueError("VersionSelectionAmbiguityError requires conflicts")
+        self.conflicts = tuple(conflicts)
+        super().__init__(
+            "version selection cannot choose a candidate without a precedence proof; "
+            f"conflicts={tuple(conflict.conflict_kind for conflict in conflicts)!r}"
+        )
 
 
 def _day_before_iso(iso_date: str) -> str:
@@ -223,12 +393,12 @@ def eligible(
     )
 
 
-def pick_latest(versions: list[ProvisionVersion]) -> Optional[ProvisionVersion]:
-    """Pick latest by dates, source-local operation order, then tie policy."""
+def _latest_candidates(versions: list[ProvisionVersion]) -> list[ProvisionVersion]:
+    """Return exactly the candidates at the production selection frontier."""
     if not versions:
-        return None
+        return []
     if len(versions) == 1:
-        return versions[0]
+        return list(versions)
 
     latest_date = max((version.effective, version.enacted) for version in versions)
     latest_date_versions = [
@@ -243,7 +413,7 @@ def pick_latest(versions: list[ProvisionVersion]) -> Optional[ProvisionVersion]:
             max_sequence_by_source.get(source_statute, -1),
             version.operation_sequence,
         )
-    ordered_candidates = [
+    return [
         version
         for version in latest_date_versions
         if version.operation_sequence
@@ -252,42 +422,183 @@ def pick_latest(versions: list[ProvisionVersion]) -> Optional[ProvisionVersion]:
         ]
     ]
 
-    same_source_late_placeholder_ties: set[tuple[str, str, str]] = set()
-    indexed: list[tuple[int, ProvisionVersion, bool, tuple[str, str, str]]] = []
-    max_placeholder_index_by_key: dict[tuple[str, str, str], int] = {}
-    min_substantive_index_by_key: dict[tuple[str, str, str], int] = {}
-    for idx, version in enumerate(ordered_candidates):
-        source_statute = version.source.statute_id if version.source is not None else ""
-        key = (version.effective, version.enacted, source_statute)
-        is_placeholder = content_is_repeal_placeholder(version.content)
-        indexed.append((idx, version, is_placeholder, key))
-        if is_placeholder:
-            current = max_placeholder_index_by_key.get(key)
-            if current is None or idx > current:
-                max_placeholder_index_by_key[key] = idx
-        else:
-            current = min_substantive_index_by_key.get(key)
-            if current is None or idx < current:
-                min_substantive_index_by_key[key] = idx
-    for key, max_placeholder_index in max_placeholder_index_by_key.items():
-        min_substantive_index = min_substantive_index_by_key.get(key)
-        if min_substantive_index is not None and max_placeholder_index > min_substantive_index:
-            same_source_late_placeholder_ties.add(key)
 
-    return max(
-        indexed,
-        key=lambda item: (
-            item[1].effective,
-            item[1].enacted,
-            2
-            if (
-                item[2]
-                and item[3] in same_source_late_placeholder_ties
-            )
-            else (0 if item[2] else 1),
-            item[0],
+def _content_hash(version: ProvisionVersion) -> str:
+    if version.content is None:
+        return "<absent>"
+    return irnode_content_hash(version.content)
+
+
+def _operation_source_sort_key(source: Optional[OperationSource]) -> str:
+    """Return a deterministic total-order key for a complete source witness."""
+    if source is None:
+        return "null"
+    # Local JSON projection only: the typed OperationSource remains the carrier.
+    payload: dict[str, object] = {
+        "statute_id": source.statute_id,
+        "title": source.title,
+        "enacted": source.enacted,
+        "effective": source.effective,
+        "expires": source.expires,
+        "expires_original": source.expires_original,
+        "expiry_chain": [
+            {
+                "source_statute_id": override.source_statute_id,
+                "source_title": override.source_title,
+                "enacted": override.enacted,
+                "effective": override.effective,
+                "new_expires": override.new_expires,
+                "section_labels": sorted(override.section_labels),
+            }
+            for override in source.expiry_chain
+        ],
+        "raw_text": source.raw_text,
+        "source_anchor": (
+            None
+            if source.source_anchor is None
+            else {
+                "source_artifact_id": source.source_anchor.source_artifact_id,
+                "byte_offset": source.source_anchor.byte_offset,
+                "byte_len": source.source_anchor.byte_len,
+                "quote_hash": source.source_anchor.quote_hash,
+            }
         ),
-    )[1]
+        "corrected_by": source.corrected_by,
+        "commencement_source": source.commencement_source,
+        "commencement_title": source.commencement_title,
+        "authority_layer": source.authority_layer,
+        "legal_status": source.legal_status,
+        "branch_id": source.branch_id,
+        "scenario_id": source.scenario_id,
+        "expected_apply_count": source.expected_apply_count,
+    }
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _candidate_state(version: ProvisionVersion) -> VersionSelectionCandidateState:
+    return VersionSelectionCandidateState(
+        source=version.source,
+        operation_sequence=version.operation_sequence,
+        content_hash=_content_hash(version),
+        expires=version.expires,
+        applicability=tuple(
+            sorted(
+                version.applicability,
+                key=lambda predicate: (
+                    predicate.dimension,
+                    tuple(sorted(predicate.includes)),
+                ),
+            )
+        ),
+    )
+
+
+def _candidate_state_sort_key(
+    state: VersionSelectionCandidateState,
+) -> tuple[
+    str,
+    int,
+    str,
+    str,
+    tuple[tuple[str, tuple[str, ...]], ...],
+    str,
+]:
+    return (
+        state.source_statute,
+        state.operation_sequence,
+        state.content_hash,
+        state.expires,
+        tuple(
+            (predicate.dimension, tuple(sorted(predicate.includes)))
+            for predicate in state.applicability
+        ),
+        _operation_source_sort_key(state.source),
+    )
+
+
+def _selection_conflicts(
+    address: LegalAddress,
+    candidates: list[ProvisionVersion],
+) -> tuple[VersionSelectionConflict, ...]:
+    """Prove that a candidate frontier has at most one semantic owner."""
+    if len(candidates) < 2:
+        return ()
+
+    groups_by_source: dict[str, list[ProvisionVersion]] = {}
+    source_order: list[str] = []
+    for version in candidates:
+        source_statute = _source_statute_id(version)
+        if source_statute not in groups_by_source:
+            groups_by_source[source_statute] = []
+            source_order.append(source_statute)
+        groups_by_source[source_statute].append(version)
+
+    conflicts: list[VersionSelectionConflict] = []
+    for source_statute in source_order:
+        source_candidates = groups_by_source[source_statute]
+        candidate_states = tuple(
+            sorted(
+                (_candidate_state(version) for version in source_candidates),
+                key=_candidate_state_sort_key,
+            )
+        )
+        if len(set(candidate_states)) < 2:
+            continue
+        first = source_candidates[0]
+        conflicts.append(
+            VersionSelectionConflict(
+                address=address,
+                conflict_kind="same_source_equal_rank",
+                effective=first.effective,
+                enacted=first.enacted,
+                variant_kind=first.variant_kind,
+                candidate_states=candidate_states,
+            )
+        )
+
+    if len(groups_by_source) > 1:
+        first = candidates[0]
+        conflicts.append(
+            VersionSelectionConflict(
+                address=address,
+                conflict_kind="cross_source_same_moment",
+                effective=first.effective,
+                enacted=first.enacted,
+                variant_kind=first.variant_kind,
+                candidate_states=tuple(
+                    sorted(
+                        (_candidate_state(version) for version in candidates),
+                        key=_candidate_state_sort_key,
+                    )
+                ),
+            )
+        )
+    return tuple(conflicts)
+
+
+def _pick_proven_candidate(candidates: list[ProvisionVersion]) -> Optional[ProvisionVersion]:
+    """Return a candidate only after the caller proved the frontier unambiguous."""
+    if not candidates:
+        return None
+    return candidates[0]
+
+
+def resolve_latest_candidates_ex(
+    address: LegalAddress,
+    versions: list[ProvisionVersion],
+) -> VersionSelectionResult:
+    """Resolve one unscoped candidate set without ever using collection order."""
+    candidates = _latest_candidates(versions)
+    conflicts = _selection_conflicts(address, candidates)
+    if conflicts:
+        return VersionSelectionResult(
+            selection_status="ambiguous_equal_rank",
+            precedence_conflicts=conflicts,
+        )
+    version = _pick_proven_candidate(candidates)
+    if version is None:
+        return VersionSelectionResult(selection_status="absent")
+    return VersionSelectionResult(selection_status="selected", version=version)
 
 
 def equal_rank_same_source_conflicts(
@@ -297,12 +608,11 @@ def equal_rank_same_source_conflicts(
     query_type: str = "governing",
     territory: Optional[str] = None,
     expires_as_of: str = "",
-) -> tuple[VersionSelectionTie, ...]:
-    """Return active same-source selection ties with distinct legal content.
+) -> tuple[VersionSelectionConflict, ...]:
+    """Return active same-source ties with distinct legal-state/provenance state.
 
-    ``pick_latest`` intentionally preserves historical behavior by choosing a
-    deterministic winner. This helper exposes cases where that winner still
-    depends on equal-rank candidates rather than a proved legal precedence rule.
+    This helper exposes cases where choosing a winner would depend on list order
+    rather than a proved legal precedence rule.
     """
     _validate_selection_query(
         as_of=as_of,
@@ -325,11 +635,8 @@ def equal_rank_same_source_conflicts_prevalidated(
     query_type: str = "governing",
     territory: Optional[str] = None,
     expires_as_of: str = "",
-) -> tuple[VersionSelectionTie, ...]:
+) -> tuple[VersionSelectionConflict, ...]:
     """Return active same-source ties after caller has validated the query."""
-    if len(timeline.versions) < 2:
-        return ()
-
     eligible_versions = [
         version
         for version in timeline.versions
@@ -344,57 +651,14 @@ def equal_rank_same_source_conflicts_prevalidated(
     selection_rail = temporary_versions or [
         version for version in eligible_versions if version.variant_kind == "permanent"
     ]
-    if len(selection_rail) < 2:
-        return ()
-
-    first_by_key: dict[_VersionSelectionConflictKey, ProvisionVersion] = {}
-    key_order: list[_VersionSelectionConflictKey] = []
-    duplicate_groups: dict[_VersionSelectionConflictKey, list[ProvisionVersion]] = {}
-    for version in selection_rail:
-        source_statute = version.source.statute_id if version.source is not None else ""
-        key = _VersionSelectionConflictKey(
-            variant_kind=version.variant_kind,
-            effective=version.effective,
-            enacted=version.enacted,
-            operation_sequence=version.operation_sequence,
-            source_statute=source_statute,
+    return tuple(
+        conflict
+        for conflict in _selection_conflicts(
+            timeline.address,
+            _latest_candidates(selection_rail),
         )
-        duplicate_group = duplicate_groups.get(key)
-        if duplicate_group is not None:
-            duplicate_group.append(version)
-            continue
-        first_seen = first_by_key.get(key)
-        if first_seen is not None:
-            duplicate_groups[key] = [first_seen, version]
-            continue
-        first_by_key[key] = version
-        key_order.append(key)
-    if not duplicate_groups:
-        return ()
-
-    conflicts: list[VersionSelectionTie] = []
-    for key in key_order:
-        versions = duplicate_groups.get(key)
-        if versions is None:
-            continue
-        content_hashes = {
-            irnode_content_hash(version.content) if version.content is not None else "<absent>"
-            for version in versions
-        }
-        if len(content_hashes) < 2:
-            continue
-        conflicts.append(
-            VersionSelectionTie(
-                address=timeline.address,
-                effective=key.effective,
-                enacted=key.enacted,
-                operation_sequence=key.operation_sequence,
-                source_statute=key.source_statute,
-                variant_kind=key.variant_kind,
-                candidate_count=len(versions),
-            )
-        )
-    return tuple(conflicts)
+        if conflict.conflict_kind == "same_source_equal_rank"
+    )
 
 
 def applicability_matches(
@@ -445,13 +709,13 @@ def _required_scope_dimensions_from_eligible(
     return tuple(sorted(dims))
 
 
-def _select_background_version_from_eligible(
+def _background_candidates_from_eligible(
     versions: list[ProvisionVersion],
     *,
     as_of: str,
     territory: Optional[str],
     expires_as_of: str = "",
-) -> Optional[ProvisionVersion]:
+) -> list[ProvisionVersion]:
     expiry_horizon = expires_as_of or as_of
     if any(
         (
@@ -462,8 +726,8 @@ def _select_background_version_from_eligible(
         )
         for v in versions
     ):
-        return None
-    return pick_latest(
+        return []
+    return _latest_candidates(
         [
             v
             for v in versions
@@ -482,12 +746,12 @@ def _select_background_version_from_eligible(
     )
 
 
-def _select_temporary_version_from_eligible(
+def _temporary_candidates_from_eligible(
     versions: list[ProvisionVersion],
     *,
     territory: Optional[str],
-) -> Optional[ProvisionVersion]:
-    return pick_latest(
+) -> list[ProvisionVersion]:
+    return _latest_candidates(
         [
             v
             for v in versions
@@ -523,6 +787,43 @@ def _independent_later_background_supersedes_overlay(
     if not overlay_source or not background_source:
         return False
     return overlay_source != background_source
+
+
+def _background_supersedes_overlay(
+    *,
+    overlay: ProvisionVersion,
+    background: ProvisionVersion,
+) -> bool:
+    return _independent_later_background_supersedes_overlay(
+        overlay=overlay,
+        background=background,
+    ) or (
+        bool(overlay.expires)
+        and background.effective > overlay.effective
+        and background.effective >= _day_before_iso(overlay.expires)
+    )
+
+
+def _ambiguous_precedence_result(
+    *,
+    timeline: ProvisionTimeline,
+    conflicts: tuple[VersionSelectionConflict, ...],
+    as_of: str,
+    query_type: str,
+    territory: Optional[str],
+) -> VersionSelectionResult:
+    return VersionSelectionResult(
+        selection_status="ambiguous_equal_rank",
+        precedence_conflicts=conflicts,
+        certificate=VersionSelectionCoverage(
+            address=timeline.address,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+            selected_rail="ambiguous_equal_rank",
+            candidate_count=max(conflict.candidate_count for conflict in conflicts),
+        ),
+    )
 
 
 def _select_single_active_version(
@@ -646,12 +947,16 @@ def select_background_version(
         for version in timeline.versions
         if eligible(version, as_of, query_type, expires_as_of=expires_as_of)
     ]
-    return _select_background_version_from_eligible(
+    candidates = _background_candidates_from_eligible(
         eligible_versions,
         as_of=as_of,
         territory=territory,
         expires_as_of=expires_as_of,
     )
+    conflicts = _selection_conflicts(timeline.address, candidates)
+    if conflicts:
+        raise VersionSelectionAmbiguityError(conflicts)
+    return _pick_proven_candidate(candidates)
 
 
 def select_temporary_version(
@@ -672,10 +977,14 @@ def select_temporary_version(
         for version in timeline.versions
         if eligible(version, as_of, query_type, expires_as_of=expires_as_of)
     ]
-    return _select_temporary_version_from_eligible(
+    candidates = _temporary_candidates_from_eligible(
         eligible_versions,
         territory=territory,
     )
+    conflicts = _selection_conflicts(timeline.address, candidates)
+    if conflicts:
+        raise VersionSelectionAmbiguityError(conflicts)
+    return _pick_proven_candidate(candidates)
 
 
 def select_active_version_ex(
@@ -742,30 +1051,47 @@ def select_active_version_ex_prevalidated(
             ),
         )
 
-    overlay = _select_temporary_version_from_eligible(
+    overlay_candidates = _temporary_candidates_from_eligible(
         eligible_versions,
         territory=territory,
     )
-    background = _select_background_version_from_eligible(
+    overlay_conflicts = _selection_conflicts(timeline.address, overlay_candidates)
+    if overlay_conflicts:
+        return _ambiguous_precedence_result(
+            timeline=timeline,
+            conflicts=overlay_conflicts,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+        )
+    overlay = _pick_proven_candidate(overlay_candidates)
+
+    background_candidates = _background_candidates_from_eligible(
         eligible_versions,
         as_of=as_of,
         territory=territory,
         expires_as_of=expires_as_of,
     )
+    background_conflicts = _selection_conflicts(timeline.address, background_candidates)
+    if background_conflicts and (
+        overlay is None
+        or any(
+            _background_supersedes_overlay(overlay=overlay, background=candidate)
+            for candidate in background_candidates
+        )
+    ):
+        return _ambiguous_precedence_result(
+            timeline=timeline,
+            conflicts=background_conflicts,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+        )
+    background = _pick_proven_candidate(background_candidates)
     if (
         overlay is not None
         and background is not None
-        and (
-            _independent_later_background_supersedes_overlay(
-                overlay=overlay,
-                background=background,
-            )
-            or (
-                overlay.expires
-                and background.effective > overlay.effective
-                and background.effective >= _day_before_iso(overlay.expires)
-            )
-        )
+        and _background_supersedes_overlay(overlay=overlay, background=background)
     ):
         # Regime-handoff day: a newer permanent version whose effective date
         # falls ON the overlay's LAST in-force day supersedes the overlay for
@@ -845,6 +1171,8 @@ def select_active_version(
             f"need {selection.required_dimensions!r}; use select_active_version_ex() "
             "for an explicit ambiguity result."
         )
+    if selection.selection_status == "ambiguous_equal_rank":
+        raise VersionSelectionAmbiguityError(selection.precedence_conflicts)
     version = selection.version
     if version is not None and version.effective > as_of:
         raise AssertionError("returned version (if any) must have effective <= as_of")

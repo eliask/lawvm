@@ -60,7 +60,10 @@ from lawvm.finland.replay_pipeline import (
     prepare_replay_plan,
 )
 from lawvm.finland.metadata import with_separate_commencement_witness_batch_scope
+from lawvm.finland.metadata import clear_replay_source_caches
 from lawvm.finland.frontend_compile import with_cited_scope_topology_cache
+from lawvm.finland.scope import clear_scope_caches
+from lawvm.finland.transparent_store import TransparentCorpusStore
 from lawvm.finland.replay_product_assembly import (
     ReplayProductAssemblyRequest,
     assemble_replay_products,
@@ -130,6 +133,7 @@ def replay_xml(
     as_of = replay_call.as_of
     strict_johto_temporal = replay_call.strict_johto_temporal
     oracle_selector = replay_call.oracle_selector
+    expression_lane = replay_call.expression_lane
     source_pathologies_out = replay_call.source_pathologies_out
     canonical_op_stages_out = replay_call.canonical_op_stages_out
     source_group_binding_results_out = (
@@ -168,14 +172,16 @@ def replay_xml(
                 )
             ),
             get_consolidated_oracle_suspect=(
-                lambda resolved_parent_id, corpus=None: get_consolidated_oracle_suspect(
+                lambda resolved_parent_id, corpus=None, *, lang="fi": get_consolidated_oracle_suspect(
                     resolved_parent_id,
                     corpus=corpus,
                     selector=oracle_selector,
+                    lang=lang,
                 )
             ),
             extract_inline_corrections=_extract_inline_corr,
             include_attachment_supplements=include_attachment_supplements,
+            expression_lane=expression_lane,
         )
         # ``prepare_replay_plan`` is the single FI work-id normalization
         # boundary. Every semantic/evidence consumer after that waist uses its
@@ -454,6 +460,15 @@ def replay_xml(
             )
         return result
     finally:
+        # Scope indexes and metadata helpers are replay-local optimizations.
+        # Their values can retain an entire immutable IR/source root, so the
+        # one-statute replay boundary must release them before a long-running
+        # bench worker accepts its next row.  The transparent oracle store has
+        # the same lifecycle for its selected PIT locators.
+        clear_scope_caches()
+        clear_replay_source_caches()
+        if isinstance(corpus, TransparentCorpusStore):
+            corpus.clear_replay_caches()
         _reset_replay_verbose(verbose_token)
 
 

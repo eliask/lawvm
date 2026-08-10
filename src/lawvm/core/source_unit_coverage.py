@@ -7,6 +7,12 @@ from typing import Any, Literal, Mapping, cast
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import (
+    require_mapping_string,
+    require_string_key_mapping,
+    require_string_sequence,
+    require_typed_rows,
+)
 
 
 SourceUnitCoverageStatus = Literal[
@@ -37,6 +43,7 @@ _SOURCE_UNIT_COVERAGE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "source_unit_coverage_as_complete_source_enumeration",
     "lineage_witness_as_source_unit_exhaustiveness_proof",
 )
+SOURCE_UNIT_DETAIL_RULE_ID = "source_unit_coverage.typed_detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,16 +85,27 @@ class SourceUnitCoverage:
                 "SourceUnitCoverage.coverage_status must be one of "
                 f"{sorted(_VALID_STATUSES)}"
             )
-        object.__setattr__(self, "source_role", str(self.source_role or ""))
-        object.__setattr__(self, "source_lane", str(self.source_lane or ""))
+        object.__setattr__(
+            self,
+            "source_role",
+            _optional_string("source_role", self.source_role),
+        )
+        object.__setattr__(
+            self,
+            "source_lane",
+            _optional_string("source_lane", self.source_lane),
+        )
         object.__setattr__(self, "refs", _string_tuple("refs", self.refs))
         object.__setattr__(
             self,
             "required_proofs",
             _string_tuple("required_proofs", self.required_proofs),
         )
-        if not self.safe_default:
-            raise ValueError("SourceUnitCoverage.safe_default is required")
+        object.__setattr__(
+            self,
+            "safe_default",
+            _required_string("safe_default", self.safe_default),
+        )
         object.__setattr__(
             self,
             "forbidden_shortcuts",
@@ -95,9 +113,18 @@ class SourceUnitCoverage:
         )
         if not self.forbidden_shortcuts:
             raise ValueError("SourceUnitCoverage.forbidden_shortcuts is required")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("SourceUnitCoverage.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        object.__setattr__(
+            self,
+            "detail",
+            freeze_mapping(
+                require_string_key_mapping(
+                    self.detail,
+                    owner="SourceUnitCoverage",
+                    field_name="detail",
+                    rule_id=SOURCE_UNIT_DETAIL_RULE_ID,
+                )
+            ),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -183,9 +210,13 @@ def _coverage_sequence(
         | tuple[SourceUnitCoverage | Mapping[str, Any], ...]
     ),
 ) -> tuple[SourceUnitCoverage | Mapping[str, Any], ...]:
-    if isinstance(value, SourceUnitCoverage) or isinstance(value, Mapping):
-        return (cast(SourceUnitCoverage | Mapping[str, Any], value),)
-    return tuple(value)
+    return require_typed_rows(
+        value,
+        owner="SourceUnitCoverage",
+        field_name="coverage_rows",
+        row_types=(SourceUnitCoverage,),
+        row_description="coverage row",
+    )
 
 
 def _source_unit_coverage_mapping(
@@ -194,23 +225,66 @@ def _source_unit_coverage_mapping(
     if isinstance(value, SourceUnitCoverage):
         return value.to_dict()
     return SourceUnitCoverage(
-        coverage_id=str(value.get("coverage_id") or ""),
-        jurisdiction=str(value.get("jurisdiction") or ""),
-        source_artifact_id=str(value.get("source_artifact_id") or ""),
-        source_unit_id=str(value.get("source_unit_id") or ""),
-        owner_phase=str(value.get("owner_phase") or ""),
-        coverage_status=cast(SourceUnitCoverageStatus, str(value.get("coverage_status") or "")),
-        unit_family=str(value.get("unit_family") or ""),
-        source_role=str(value.get("source_role") or ""),
-        source_lane=str(value.get("source_lane") or ""),
-        refs=_string_tuple("refs", value.get("refs", ())),
-        required_proofs=_string_tuple("required_proofs", value.get("required_proofs", ())),
-        safe_default=str(value.get("safe_default") or ""),
-        forbidden_shortcuts=_string_tuple(
-            "forbidden_shortcuts",
-            value.get("forbidden_shortcuts", _SOURCE_UNIT_COVERAGE_FORBIDDEN_SHORTCUTS),
+        coverage_id=require_mapping_string(
+            value.get("coverage_id"), owner="SourceUnitCoverage", field_name="coverage_id", required=True
         ),
-        detail=_mapping_or_empty(value.get("detail")),
+        jurisdiction=require_mapping_string(
+            value.get("jurisdiction"), owner="SourceUnitCoverage", field_name="jurisdiction", required=True
+        ),
+        source_artifact_id=require_mapping_string(
+            value.get("source_artifact_id"),
+            owner="SourceUnitCoverage",
+            field_name="source_artifact_id",
+            required=True,
+        ),
+        source_unit_id=require_mapping_string(
+            value.get("source_unit_id"), owner="SourceUnitCoverage", field_name="source_unit_id", required=True
+        ),
+        owner_phase=require_mapping_string(
+            value.get("owner_phase"), owner="SourceUnitCoverage", field_name="owner_phase", required=True
+        ),
+        coverage_status=cast(
+            SourceUnitCoverageStatus,
+            require_mapping_string(
+                value.get("coverage_status"),
+                owner="SourceUnitCoverage",
+                field_name="coverage_status",
+                required=True,
+            ),
+        ),
+        unit_family=require_mapping_string(
+            value.get("unit_family"), owner="SourceUnitCoverage", field_name="unit_family", required=True
+        ),
+        source_role=require_mapping_string(
+            value.get("source_role"), owner="SourceUnitCoverage", field_name="source_role", required=False
+        ),
+        source_lane=require_mapping_string(
+            value.get("source_lane"), owner="SourceUnitCoverage", field_name="source_lane", required=False
+        ),
+        refs=require_string_sequence(
+            value.get("refs", ()),
+            owner="SourceUnitCoverage",
+            field_name="refs",
+        ),
+        required_proofs=require_string_sequence(
+            value.get("required_proofs", ()),
+            owner="SourceUnitCoverage",
+            field_name="required_proofs",
+        ),
+        safe_default=require_mapping_string(
+            value.get("safe_default"), owner="SourceUnitCoverage", field_name="safe_default", required=True
+        ),
+        forbidden_shortcuts=require_string_sequence(
+            value.get("forbidden_shortcuts", _SOURCE_UNIT_COVERAGE_FORBIDDEN_SHORTCUTS),
+            owner="SourceUnitCoverage",
+            field_name="forbidden_shortcuts",
+        ),
+        detail=require_string_key_mapping(
+            value["detail"] if "detail" in value else {},
+            owner="SourceUnitCoverage",
+            field_name="detail",
+            rule_id=SOURCE_UNIT_DETAIL_RULE_ID,
+        ),
     ).to_dict()
 
 
@@ -227,28 +301,25 @@ def _source_unit_coverage_report_row(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "").strip()
+    if not isinstance(value, str):
+        raise TypeError(f"SourceUnitCoverage.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"SourceUnitCoverage.{field_name} is required")
     return text
 
 
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"SourceUnitCoverage.{field_name} must be a string")
+    return value
+
+
 def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
-    if value is None:
-        return ()
-    if isinstance(value, str):
-        return (value,) if value else ()
-    try:
-        return tuple(str(item) for item in value if str(item))
-    except TypeError as exc:
-        raise ValueError(f"SourceUnitCoverage.{field_name} must be iterable") from exc
-
-
-def _mapping_or_empty(value: Any) -> Mapping[str, Any]:
-    if value is None:
-        return {}
-    if not isinstance(value, Mapping):
-        raise ValueError("SourceUnitCoverage.detail must be a mapping")
+    if isinstance(value, str) or not isinstance(value, tuple):
+        raise TypeError(f"SourceUnitCoverage.{field_name} must be a tuple of strings")
+    if not all(isinstance(item, str) for item in value):
+        raise TypeError(f"SourceUnitCoverage.{field_name} must contain strings")
     return value
 
 

@@ -28,6 +28,14 @@ from lawvm.semantic.model import (
 
 _KUMOTTU_EDITORIAL_TEXT_RE = re.compile(r"\bon\s+kumottu\b", re.IGNORECASE)
 _KUMOTTU_EDITORIAL_LAW_REF_RE = re.compile(r"\b[LAP]:ll[äa]\b", re.IGNORECASE)
+_SWEDISH_REPEAL_NOTICE_RE = re.compile(
+    r"^\s*"
+    r"(?:\d+(?:\s*[a-zåäö])?\s*§|"
+    r"\d+\s+(?:mom\.?|moment(?:et|en)?|punkt(?:en)?))"
+    r"\s+har\s+upphävts\b"
+    r"(?=.*\b(?:\d{1,2}\.\d{1,2}\.\d{4}/\d+|\d{4}:\d+)\b)",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -197,7 +205,7 @@ def _is_kumottu_editorial_node(text: str, kind: str) -> bool:
     return bool(
         _KUMOTTU_EDITORIAL_TEXT_RE.search(stripped)
         and _KUMOTTU_EDITORIAL_LAW_REF_RE.search(stripped)
-    )
+    ) or bool(_SWEDISH_REPEAL_NOTICE_RE.match(stripped))
 
 
 def _oracle_child_tag(node: Any) -> str:

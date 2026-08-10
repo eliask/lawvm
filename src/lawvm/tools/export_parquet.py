@@ -35,6 +35,56 @@ warnings.filterwarnings("ignore", message=".*duplicate.*label.*")
 
 
 SECTION_DIFF_FAILED_RULE_ID = "tool_export_projection_section_diff_failed"
+PROJECTION_WORKER_FAILED_RULE_ID = "tool_export_projection_worker_failed"
+PROJECTION_FINDING_EMISSION_FAILED_RULE_ID = (
+    "tool_export_projection_finding_emission_failed"
+)
+
+
+def _projection_failure_result(
+    statute_id: str,
+    amendment_count: int,
+    exc: Exception,
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Retain a failed statute as a typed projection result.
+
+    A projection worker is a reporting lane, not a license to drop its input.
+    The statute row keeps the corpus denominator honest and the finding row
+    carries the failure into the diagnostic plane.  The bounded detail is
+    deliberate: it is enough to triage the failure without turning an
+    exception string into an unbounded persisted payload.
+    """
+    detail = str(exc)[:400]
+    finding = {
+        "statute_id": statute_id,
+        "claim_kind": PROJECTION_WORKER_FAILED_RULE_ID,
+        "claim_rule": "EXPORT.PROJECTION_WORKER_FAILED",
+        "section_key": "",
+        "severity": "warning",
+        "detail": detail,
+        "rule_id": PROJECTION_WORKER_FAILED_RULE_ID,
+        "phase": "projection",
+        "blocking": False,
+        "strict_disposition": "record",
+        "quirks_disposition": QuirksDisposition.RECORD,
+        "error_type": type(exc).__name__,
+    }
+    return {
+        "statute": [
+            {
+                "statute_id": statute_id,
+                "title": "",
+                "amendment_count": amendment_count,
+                "oracle_version": "",
+                "score": -1.0,
+                "run_status": detail,
+                "diff_kind_summary": "",
+            }
+        ],
+        "sections": [],
+        "findings": [finding],
+        "ops": [],
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -107,6 +157,51 @@ def _section_diff_failed_finding(statute_id: str, exc: Exception) -> Dict[str, A
     }
 
 
+def _projection_finding_emission_failed_finding(
+    statute_id: str,
+    exc: Exception,
+) -> Dict[str, Any]:
+    """Keep a section-finding emission failure visible in the evidence lane."""
+    return {
+        "statute_id": statute_id,
+        "claim_kind": PROJECTION_FINDING_EMISSION_FAILED_RULE_ID,
+        "claim_rule": "EXPORT.FINDING_EMISSION_FAILED",
+        "section_key": "",
+        "severity": "warning",
+        "detail": str(exc)[:400],
+        "rule_id": PROJECTION_FINDING_EMISSION_FAILED_RULE_ID,
+        "phase": "projection",
+        "blocking": False,
+        "strict_disposition": "record",
+        "quirks_disposition": QuirksDisposition.RECORD,
+        "error_type": type(exc).__name__,
+    }
+
+
+def _emit_section_diff_findings(
+    statute_id: str,
+    section_rows: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Derive lightweight section findings from already-projected rows."""
+    findings: List[Dict[str, Any]] = []
+    for sec_row in section_rows:
+        diff_kind = sec_row.get("diff_kind", "")
+        if diff_kind in ("identical", "missing", "unknown"):
+            continue
+        # Each non-identical section is a finding.
+        findings.append(
+            {
+                "statute_id": statute_id,
+                "claim_kind": f"section_diff.{diff_kind}",
+                "claim_rule": "EXPORT.SECTION_DIFF",
+                "section_key": sec_row.get("section_key", ""),
+                "severity": "info" if diff_kind == "editorial_only" else "warning",
+                "detail": f"similarity={sec_row.get('similarity', -1)}",
+            }
+        )
+    return findings
+
+
 # ---------------------------------------------------------------------------
 # Per-statute projection worker
 # ---------------------------------------------------------------------------
@@ -154,16 +249,9 @@ def _project_one_statute(
     except (NameError, TypeError, AttributeError):
         raise
     except Exception as exc:
-        # Statute failed to compile — emit minimal statute row
-        result["statute"].append({
-            "statute_id": statute_id,
-            "title": "",
-            "amendment_count": amendment_count,
-            "oracle_version": "",
-            "score": -1.0,
-            "run_status": str(exc),
-            "diff_kind_summary": "",
-        })
+        # Statute failed to compile — retain both its minimal row and a typed
+        # diagnostic instead of making a coverage shortfall the only witness.
+        result = _projection_failure_result(statute_id, amendment_count, exc)
         return result
 
     # --- Score: text similarity ---
@@ -302,23 +390,15 @@ def _project_one_statute(
     # Full evidence bundles are expensive; extract section-level findings
     # from the semantic support structures we already computed above.
     try:
-        for sec_row in result["sections"]:
-            diff_kind = sec_row.get("diff_kind", "")
-            if diff_kind in ("identical", "missing", "unknown"):
-                continue
-            # Each non-identical section is a finding
-            result["findings"].append({
-                "statute_id": statute_id,
-                "claim_kind": f"section_diff.{diff_kind}",
-                "claim_rule": "EXPORT.SECTION_DIFF",
-                "section_key": sec_row.get("section_key", ""),
-                "severity": "info" if diff_kind == "editorial_only" else "warning",
-                "detail": f"similarity={sec_row.get('similarity', -1)}",
-            })
+        result["findings"].extend(
+            _emit_section_diff_findings(statute_id, result["sections"])
+        )
     except (NameError, TypeError, AttributeError):
         raise
-    except Exception:
-        pass
+    except Exception as exc:
+        result["findings"].append(
+            _projection_finding_emission_failed_finding(statute_id, exc)
+        )
 
     # --- Statute row ---
     result["statute"].append({
@@ -340,23 +420,12 @@ def _project_worker(args: Tuple[int, str, str]) -> Tuple[str, Dict[str, Any], fl
     t0 = time.time()
     try:
         result = _project_one_statute(statute_id, amendment_count, mode)
-    except (NameError, TypeError, AttributeError):
-        raise
     except Exception as exc:
-        result = {
-            "statute": [{
-                "statute_id": statute_id,
-                "title": "",
-                "amendment_count": amendment_count,
-                "oracle_version": "",
-                "score": -1.0,
-                "run_status": str(exc),
-                "diff_kind_summary": "",
-            }],
-            "sections": [],
-            "findings": [],
-            "ops": [],
-        }
+        # The worker boundary is the last chance to conserve the statute when
+        # an invariant/programming failure escapes the per-statute projector.
+        # Keep it visible as a typed finding; do not let the parallel lane turn
+        # it into an omitted row.
+        result = _projection_failure_result(statute_id, amendment_count, exc)
     elapsed = time.time() - t0
     return statute_id, result, elapsed
 
@@ -689,20 +758,22 @@ def export_projections(
         work = [(count, sid, mode) for count, sid in corpus]
 
         with managed_executor(workers) as pool:
-            futures = {
-                pool.submit(_project_worker, item): item[1]
-                for item in work
-            }
+            futures = {pool.submit(_project_worker, item): item for item in work}
             done = 0
             for future in as_completed(futures):
-                sid = futures[future]
+                amendment_count, sid, _ = futures[future]
                 try:
                     _, result, elapsed = future.result()
-                except (NameError, TypeError, AttributeError):
-                    raise
                 except Exception as exc:
-                    print(f"  FAIL {sid}: {exc}", file=sys.stderr)
-                    continue
+                    # A future/process failure must still own its corpus input.
+                    # Emit the same typed failure result as the worker boundary
+                    # rather than silently shrinking the statutes denominator.
+                    result = _projection_failure_result(sid, amendment_count, exc)
+                    elapsed = 0.0
+                    print(
+                        f"  FAIL {sid}: {type(exc).__name__}: {str(exc)[:400]}",
+                        file=sys.stderr,
+                    )
 
                 all_statutes.extend(result["statute"])
                 all_sections.extend(result["sections"])
@@ -714,7 +785,18 @@ def export_projections(
                     print(f"  [{done}/{total}] last: {sid} ({elapsed:.1f}s)")
     else:
         for i, (count, sid) in enumerate(corpus, 1):
-            _, result, elapsed = _project_worker((count, sid, mode))
+            try:
+                _, result, elapsed = _project_worker((count, sid, mode))
+            except Exception as exc:
+                # Keep serial and parallel execution on the same conservation
+                # contract: a worker failure owns its statute via a typed row
+                # and finding rather than aborting with an unaccounted input.
+                result = _projection_failure_result(sid, count, exc)
+                elapsed = 0.0
+                print(
+                    f"  FAIL {sid}: {type(exc).__name__}: {str(exc)[:400]}",
+                    file=sys.stderr,
+                )
             all_statutes.extend(result["statute"])
             all_sections.extend(result["sections"])
             all_findings.extend(result["findings"])

@@ -192,8 +192,15 @@ def test_same_enacted_date_incompatible_replace_emits_blocking_finding():
         _replace("b", 1, "100", "PL 118-20", "2024-01-15", text="beta"),
     ]
     result = order_us_ops(ops)
-    assert len(result.findings) == 1
-    finding = result.findings[0]
+    assert result.ops == ()
+    assert result.dispositions.rejected_payloads == tuple(ops)
+    group_findings = [finding for finding in result.findings if not finding.op_id]
+    assert len(group_findings) == 1
+    assert {finding.op_id for finding in result.findings if finding.op_id} == {
+        "a",
+        "b",
+    }
+    finding = group_findings[0]
     assert finding.kind == US_SAME_MOMENT_CONFLICT_KIND
     assert finding.blocking is True
     assert finding.op_id == ""  # cross-act evidence row, not a per-op skip
@@ -243,8 +250,10 @@ def test_repeal_vs_replace_same_enacted_date_emits_finding():
         _replace("b", 1, "100", "PL 118-20", "2024-01-15", text="beta"),
     ]
     result = order_us_ops(ops)
-    assert len(result.findings) == 1
-    assert result.findings[0].kind == US_SAME_MOMENT_CONFLICT_KIND
+    group_findings = [finding for finding in result.findings if not finding.op_id]
+    assert len(group_findings) == 1
+    assert group_findings[0].kind == US_SAME_MOMENT_CONFLICT_KIND
+    assert result.ops == ()
 
 
 def test_explicit_same_effective_date_emits_finding():
@@ -254,8 +263,10 @@ def test_explicit_same_effective_date_emits_finding():
         _replace("b", 1, "100", "PL 118-20", "2024-06-01", effective="2025-01-01"),
     ]
     result = order_us_ops(ops)
-    assert len(result.findings) == 1
-    assert result.findings[0].detail["effective_date"] == "2025-01-01"
+    group_findings = [finding for finding in result.findings if not finding.op_id]
+    assert len(group_findings) == 1
+    assert group_findings[0].detail["effective_date"] == "2025-01-01"
+    assert result.ops == ()
 
 
 def test_two_repeals_same_moment_not_flagged():

@@ -9,6 +9,10 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import (
+    require_mapping_string,
+    require_string_key_mapping,
+)
 
 
 _SOURCE_WITNESS_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
@@ -16,6 +20,7 @@ _SOURCE_WITNESS_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "digest_match_as_legal_meaning_proof",
     "preview_digest_as_full_artifact_digest",
 )
+SOURCE_WITNESS_METADATA_RULE_ID = "source_witness.typed_metadata_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,8 +31,10 @@ class DigestWitness:
     digest: str
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "digest_algorithm", str(self.digest_algorithm or ""))
-        object.__setattr__(self, "digest", str(self.digest or ""))
+        if not isinstance(self.digest_algorithm, str):
+            raise TypeError("DigestWitness.digest_algorithm must be a string")
+        if not isinstance(self.digest, str):
+            raise TypeError("DigestWitness.digest must be a string")
         if not self.digest_algorithm:
             raise ValueError("DigestWitness.digest_algorithm is required")
         if not self.digest:
@@ -57,14 +64,18 @@ class SourceWitness:
     metadata: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "source_role", str(self.source_role or ""))
-        object.__setattr__(self, "artifact_id", str(self.artifact_id or ""))
-        object.__setattr__(self, "source_unit_id", str(self.source_unit_id or ""))
-        object.__setattr__(self, "locator", str(self.locator or ""))
-        object.__setattr__(self, "version_id", str(self.version_id or ""))
-        object.__setattr__(self, "source_path", str(self.source_path or ""))
-        object.__setattr__(self, "bounded_preview", str(self.bounded_preview or ""))
-        object.__setattr__(self, "source_lane", str(self.source_lane or ""))
+        for field_name, value in (
+            ("source_role", self.source_role),
+            ("artifact_id", self.artifact_id),
+            ("source_unit_id", self.source_unit_id),
+            ("locator", self.locator),
+            ("version_id", self.version_id),
+            ("source_path", self.source_path),
+            ("bounded_preview", self.bounded_preview),
+            ("source_lane", self.source_lane),
+        ):
+            if not isinstance(value, str):
+                raise TypeError(f"SourceWitness.{field_name} must be a string")
         if not self.source_role:
             raise ValueError("SourceWitness.source_role is required")
         if self.digest is not None and not isinstance(self.digest, DigestWitness):
@@ -73,9 +84,18 @@ class SourceWitness:
             self.preview_digest, DigestWitness
         ):
             raise ValueError("SourceWitness.preview_digest must be a DigestWitness")
-        if not isinstance(self.metadata, Mapping):
-            raise ValueError("SourceWitness.metadata must be a mapping")
-        object.__setattr__(self, "metadata", freeze_mapping(self.metadata))
+        object.__setattr__(
+            self,
+            "metadata",
+            freeze_mapping(
+                require_string_key_mapping(
+                    self.metadata,
+                    owner="SourceWitness",
+                    field_name="metadata",
+                    rule_id=SOURCE_WITNESS_METADATA_RULE_ID,
+                )
+            ),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         payload = _plain_jsonable(self.metadata)
@@ -112,27 +132,54 @@ def source_witness_from_mapping(
     """Normalize a legacy source-witness mapping without discarding wire fields."""
 
     digest = _digest_witness(row)
-    preview = str(row.get("text_preview") or row.get("bounded_preview") or "")
+    preview = _first_mapping_string(
+        row,
+        ("text_preview", "bounded_preview"),
+        field_name="bounded_preview",
+    )
     preview_digest = _preview_digest_witness(row, preview=preview)
     return SourceWitness(
-        source_role=str(row.get("source_role") or default_role),
-        artifact_id=str(
-            row.get("artifact_id")
-            or row.get("affecting_act_id")
-            or default_artifact_id
+        source_role=_first_mapping_string(
+            row,
+            ("source_role",),
+            field_name="source_role",
+        )
+        or default_role,
+        artifact_id=_first_mapping_string(
+            row,
+            ("artifact_id", "affecting_act_id"),
+            field_name="artifact_id",
+        )
+        or default_artifact_id,
+        source_unit_id=_first_mapping_string(
+            row,
+            ("source_unit_id", "affecting_provisions"),
+            field_name="source_unit_id",
+        )
+        or default_source_unit_id,
+        locator=_first_mapping_string(
+            row,
+            ("locator", "source_url"),
+            field_name="locator",
         ),
-        source_unit_id=str(
-            row.get("source_unit_id")
-            or row.get("affecting_provisions")
-            or default_source_unit_id
+        version_id=_first_mapping_string(
+            row,
+            ("version_id",),
+            field_name="version_id",
         ),
-        locator=str(row.get("locator") or row.get("source_url") or ""),
-        version_id=str(row.get("version_id") or ""),
-        source_path=str(row.get("source_path") or ""),
+        source_path=_first_mapping_string(
+            row,
+            ("source_path",),
+            field_name="source_path",
+        ),
         digest=digest,
         bounded_preview=preview,
         preview_digest=preview_digest,
-        source_lane=str(row.get("source_lane") or row.get("source_status") or ""),
+        source_lane=_first_mapping_string(
+            row,
+            ("source_lane", "source_status"),
+            field_name="source_lane",
+        ),
         metadata=row,
     )
 
@@ -142,7 +189,15 @@ def source_witness_role_key(row: Mapping[str, Any]) -> str:
 
     if not row:
         return "__missing__"
-    return str(row.get("source_role") or "unknown")
+    return (
+        require_mapping_string(
+            row.get("source_role"),
+            owner="SourceWitness",
+            field_name="source_role",
+            required=False,
+        )
+        or "unknown"
+    )
 
 
 def source_witness_digest_coverage(row: Mapping[str, Any]) -> str:
@@ -330,10 +385,21 @@ def _source_witness_fallback_identity(row: Mapping[str, Any]) -> str:
 
 
 def _digest_witness(row: Mapping[str, Any]) -> DigestWitness | None:
-    digest = str(row.get("digest") or row.get("source_sha256") or "")
+    digest = _first_mapping_string(
+        row,
+        ("digest", "source_sha256"),
+        field_name="digest",
+    )
     if not digest:
         return None
-    algorithm = str(row.get("digest_algorithm") or "sha256")
+    algorithm = (
+        _first_mapping_string(
+            row,
+            ("digest_algorithm",),
+            field_name="digest_algorithm",
+        )
+        or "sha256"
+    )
     return DigestWitness(digest_algorithm=algorithm, digest=digest)
 
 
@@ -342,12 +408,23 @@ def _preview_digest_witness(
     *,
     preview: str,
 ) -> DigestWitness | None:
-    digest = str(row.get("preview_digest") or row.get("text_preview_sha256") or "")
+    digest = _first_mapping_string(
+        row,
+        ("preview_digest", "text_preview_sha256"),
+        field_name="preview_digest",
+    )
     if not digest and preview:
         digest = hashlib.sha256(preview.encode("utf-8")).hexdigest()
     if not digest:
         return None
-    algorithm = str(row.get("preview_digest_algorithm") or "sha256")
+    algorithm = (
+        _first_mapping_string(
+            row,
+            ("preview_digest_algorithm",),
+            field_name="preview_digest_algorithm",
+        )
+        or "sha256"
+    )
     return DigestWitness(digest_algorithm=algorithm, digest=digest)
 
 
@@ -356,13 +433,42 @@ def _mapping_digest(
     flat_fields: tuple[str, ...],
     witness_field: str,
 ) -> str:
+    field_name = "preview_digest" if witness_field == "preview_digest_witness" else "digest"
     for flat_field in flat_fields:
-        digest = str(row.get(flat_field) or "")
+        digest = require_mapping_string(
+            row.get(flat_field),
+            owner="SourceWitness",
+            field_name=field_name,
+            required=False,
+        )
         if digest:
             return digest
     witness = row.get(witness_field)
     if isinstance(witness, Mapping):
-        return str(witness.get("digest") or "")
+        return require_mapping_string(
+            witness.get("digest"),
+            owner="SourceWitness",
+            field_name=field_name,
+            required=False,
+        )
+    return ""
+
+
+def _first_mapping_string(
+    row: Mapping[str, Any],
+    fields: tuple[str, ...],
+    *,
+    field_name: str,
+) -> str:
+    for mapping_field in fields:
+        value = require_mapping_string(
+            row.get(mapping_field),
+            owner="SourceWitness",
+            field_name=field_name,
+            required=False,
+        )
+        if value:
+            return value
     return ""
 
 

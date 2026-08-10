@@ -55,6 +55,22 @@ Meaning:
 
 This is the minimum execution contract that makes replay auditable.
 
+The canonical core apply seam now derives ``candidate_write`` from the
+independent state metric.  A materializer that claims ``applied=False`` while
+returning a changed candidate emits the registered
+``REPLAY_FAILED_OP_MUTATED_TREE`` violation and is rolled back before the
+candidate can leave the seam; the contradiction remains in the typed
+``ApplyInvariantAccount``.  A positive claim with an identity-pruned empty
+diff remains an explicit, harmless no-op contradiction rather than a legal
+state write.
+
+The same accounting applies when the materializer signals a typed failure and
+the recovery policy chooses ``skip``: the seam measures the discarded
+candidate before restoring the exact input state, emits the same hard finding,
+and records ``failed_candidate_write`` separately from ``candidate_write`` so a
+failed attempt cannot be mistaken for either a landed write or an untouched
+skip.
+
 ### 2.3 `REPLAY_PLACEHOLDER_STATE_CONTRADICTION`
 
 Meaning:

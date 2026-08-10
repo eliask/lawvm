@@ -3205,6 +3205,157 @@ def test_normalize_group_payload_rewrites_named_row_replace_with_live_anchor_mat
     assert [paragraph.label for paragraph in paragraphs] == ["10"]
 
 
+def test_named_row_repeal_bridges_paired_expression_compound_payload() -> None:
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="10",
+                        attrs={"row_anchor": "kemi"},
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="Kemi"),),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="11",
+                        attrs={"row_anchor": "torneå"},
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="Torneå"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        attrs={"row_anchor": "kemi-torneå"},
+                        children=(
+                            IRNode(kind=IRNodeKind.CONTENT, text="Kemi–Torneå"),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    ctx = _mock_ctx("section", "1", live_node=live_sec)
+    ops = [
+        AmendmentOp(
+            op_type=OpType.REPEAL,
+            target_kind=TargetKind.SECTION,
+            target_section="1",
+            source_statute="2001/1172",
+            named_row_targets=("tornion",),
+        ),
+        AmendmentOp(
+            op_type=OpType.REPLACE,
+            target_kind=TargetKind.SECTION,
+            target_section="1",
+            source_statute="2001/1172",
+            named_row_targets=("kemin",),
+        ),
+    ]
+
+    got = elaborate_payload_against_live(ctx, ops, muutos_ir, set())
+
+    assert got.rejected_ops == ()
+    assert [op.op_type for op in got.group_ops] == [OpType.REPEAL, OpType.REPLACE]
+    assert [op.target_cols.target_item for op in got.group_ops] == ["11", "10"]
+    bridge = next(
+        observation
+        for observation in _observations(got)
+        if observation.kind == "ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE"
+    )
+    assert bridge.detail is not None
+    assert bridge.detail["rule_id"] == "fi.named_table_row_compound_expression_bridge.v1"
+    assert bridge.detail["bridges"][0]["live_row_anchor"] == "torneå"
+
+
+def test_named_row_compound_bridge_rejects_unresolved_extra_tail() -> None:
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="10",
+                        attrs={"row_anchor": "kemi"},
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="11",
+                        attrs={"row_anchor": "torneå"},
+                    ),
+                ),
+            ),
+        ),
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        attrs={"row_anchor": "kemi-torneå-haparanda"},
+                    ),
+                ),
+            ),
+        ),
+    )
+    ctx = _mock_ctx("section", "1", live_node=live_sec)
+    ops = [
+        AmendmentOp(
+            op_type=OpType.REPEAL,
+            target_kind=TargetKind.SECTION,
+            target_section="1",
+            source_statute="test/ambiguous-compound-row",
+            named_row_targets=("tornion",),
+        ),
+        AmendmentOp(
+            op_type=OpType.REPLACE,
+            target_kind=TargetKind.SECTION,
+            target_section="1",
+            source_statute="test/ambiguous-compound-row",
+            named_row_targets=("kemin",),
+        ),
+    ]
+
+    got = elaborate_payload_against_live(ctx, ops, muutos_ir, set())
+
+    assert [op.op_type for op in got.group_ops] == [OpType.REPLACE]
+    assert len(got.rejected_ops) == 1
+    assert got.rejected_ops[0].reason_code == "UNRESOLVED_NAMED_ROW_REPEAL"
+    assert not any(
+        observation.kind == "ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE"
+        for observation in _observations(got)
+    )
+
+
 def test_normalize_group_payload_rewrites_named_row_replace_from_content_only_section() -> None:
     live_sec = IRNode(
         kind=IRNodeKind.SECTION,

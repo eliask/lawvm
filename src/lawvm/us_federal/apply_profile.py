@@ -51,12 +51,12 @@ from lawvm.core.apply_seam import (
     AppliedOp,
     MaterializeResult,
     apply_op,
+    default_phase_local_admission,
 )
 from lawvm.core.char_span_metric import (
     CHAR_SPAN_METRIC,
     CharSpanBoundaryVerdict,
     CharSpanState,
-    char_span_boundary_holds,
 )
 from lawvm.core.coverage import CoverageClaim
 from lawvm.core.execution_authorization import ExecutionAuthorization
@@ -242,19 +242,18 @@ def _mint_us_execution_authorization(
     Public Law (or older Statutes-at-Large act) whose amendatory instruction
     directed this change is what authorizes the apply. When the op carries a real
     ``op.source.statute_id`` (the originating PL key, ``"{congress}-{number}"``),
-    that is a GENUINELY KNOWN authority, so we mint a replay-authorized proof whose
+    that is a known source-authority witness, so we mint a positive assessment whose
     ``authorization_rule_id`` names the concrete instrument
     (``us_public_law:<statute_id>``) and whose ``detail`` records the enacted date
     + target-resolution provenance tag (read-as-witness only — §2.10). When the op
     carries no amending-instrument identity (no ``source`` / blank ``statute_id``),
-    the authority is UNKNOWN: we return ``None`` and never fabricate a proof, so the
-    EV-05 gate honestly witnesses that op as unauthorized.
+    the source-authority witness is UNKNOWN: we return ``None`` and never fabricate
+    an assessment, so the EV-05 telemetry honestly witnesses that gap.
 
-    The proof is replay-authorized (``executable``/``effect_execution_authorization`` both
-    ``True``) because the amending Public Law IS the apply authority for US's
-    replay lane — US's apply is the instrument executing its own directed changes.
-    This is the honest US footing, not a blanket pass: the gate still fires on
-    every op whose authorizing instrument is not identified.
+    The two positive booleans describe the assessment only.  They do not grant
+    portable replay authority or substitute for the exact-state phase-local
+    admission required by AGENTS.md §2.10; the canonical invariant account keeps
+    that admission explicitly ``not_evaluated``.
     """
     source = op.source
     statute_id = (source.statute_id if source is not None else "") or ""
@@ -316,9 +315,9 @@ def us_apply_profile(
 
     Plugs the US text materializer + ``CHAR_SPAN_METRIC``. ``boundary_mode``
     selects the char-span boundary-audit disposition (``"observe"`` non-blocking,
-    ``"block"`` barrier, ``"off"`` silent) — the audit itself runs in
-    :func:`apply_us_op`, NOT in the seam's IR boundary gate (which the seam skips
-    for a non-IR metric, ``apply_seam._is_tree_metric``).
+    ``"block"`` barrier, ``"off"`` silent). The canonical seam computes and
+    retains the char-span verdict exactly once; :func:`apply_us_op` only projects
+    that verdict into the US observation vocabulary.
 
     Receipts are DISABLED on this profile (``emit_receipts=False``): the US
     section-text receipt has its own dedicated, already-shipped emitter
@@ -332,7 +331,7 @@ def us_apply_profile(
         jurisdiction="us",
         materializer=_us_materializer_factory(before_section),
         region_metric=CHAR_SPAN_METRIC,
-        boundary_mode="off",  # the IR gate never runs; the char audit is explicit
+        boundary_mode="off",  # US projects disposition from the retained verdict
         emit_receipts=False,
         emit_coverage=False,
         # ── US EV-05 authorization resolver (this task). ────────────────────
@@ -352,6 +351,8 @@ def us_apply_profile(
         # vocabulary, not a derivation-confidence binary), so a provenance
         # resolver would fabricate a verdict — left at the default no-op.
         authorization_resolver=_us_execution_authorization,
+        phase_local_admission_validator=default_phase_local_admission,
+        phase_local_admission_mode="observe",
     )
 
 
@@ -448,13 +449,13 @@ def apply_us_op(
     boundary: Optional[CharSpanBoundaryVerdict] = None
     observations: tuple[Observation, ...] = ()
     if applied.applied:
-        after_text = applied.new_state.section_text
-        boundary = char_span_boundary_holds(
-            section_text,
-            after_text,
-            state,
-            op_id=op.op_id or "",
-        )
+        proof = applied.invariant_account.mutation_boundary_proof
+        if not isinstance(proof, CharSpanBoundaryVerdict):
+            raise TypeError(
+                "US char-span apply must carry CharSpanBoundaryVerdict in the "
+                "canonical ApplyInvariantAccount"
+            )
+        boundary = proof
         if not boundary.within_boundary and boundary_mode != "off":
             observations = (
                 _boundary_observation(

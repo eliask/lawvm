@@ -19,11 +19,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
+import pytest
+
 from lawvm.core.filter_result import (
     GROUP_ATOMIC_MEMBER_REJECTED_CODE,
+    FilterConservationError,
     FilterResult,
     PendingItem,
     RejectedItem,
+    assert_filter_result_conservation,
+    check_filter_result_conservation,
     enforce_group_atomicity,
 )
 
@@ -69,6 +74,58 @@ def _assert_conserved(before: FilterResult[_Op], after: FilterResult[_Op]) -> No
     assert sorted(before_ids) == sorted(after_ids)
     # Disjoint: no item appears in two cells (or twice in one).
     assert len(after_ids) == len(set(after_ids))
+
+
+def test_exact_instance_conservation_handles_duplicate_equal_inputs() -> None:
+    first = _Op("same")
+    second = _Op("same")
+    result = FilterResult(
+        accepted_items=(second,),
+        rejected_items=(RejectedItem(item=first, reason="owned rejection"),),
+    )
+
+    report = assert_filter_result_conservation((first, second), result)
+
+    assert report.is_conserved
+    assert report.input_count == 2
+    assert report.accepted_count == 1
+    assert report.rejected_count == 1
+
+
+def test_exact_instance_conservation_exposes_clone_substitution_and_drop() -> None:
+    original = _Op("same")
+    clone = _Op("same")
+
+    report = check_filter_result_conservation(
+        (original,), FilterResult(accepted_items=(clone,))
+    )
+
+    assert not report.is_conserved
+    assert report.missing_count == 1
+    assert report.duplicated_or_foreign_count == 1
+    with pytest.raises(FilterConservationError, match="missing=1"):
+        assert_filter_result_conservation(
+            (original,), FilterResult(accepted_items=(clone,))
+        )
+
+
+def test_exact_instance_conservation_exposes_cross_lane_duplication() -> None:
+    operation = _Op("dup")
+    result = FilterResult(
+        accepted_items=(operation,),
+        pending_items=(
+            PendingItem(
+                item=operation,
+                reason="also pending",
+                condition="external_event",
+            ),
+        ),
+    )
+
+    report = check_filter_result_conservation((operation,), result)
+
+    assert report.missing_count == 0
+    assert report.duplicated_or_foreign_count == 1
 
 
 def test_rejected_member_rejects_whole_group() -> None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -238,6 +239,24 @@ def test_target_resolution_candidate_from_mapping_preserves_local_payload() -> N
     }
 
 
+@pytest.mark.parametrize(
+    ("field_name", "field_value"),
+    (("target", 5), ("reason", object())),
+)
+def test_target_resolution_candidate_mapping_rejects_untyped_strings(
+    field_name: str,
+    field_value: Any,
+) -> None:
+    row: dict[str, Any] = {"target": "section:5", "reason": "exact"}
+    row[field_name] = field_value
+
+    with pytest.raises(
+        TypeError,
+        match=rf"TargetResolutionCandidate\.{field_name} must be a string",
+    ):
+        target_resolution_candidate_from_mapping(row)
+
+
 def test_target_resolution_coverage_normalizes_candidates_and_detail() -> None:
     candidate_detail = {"nested": {"labels": ["5"]}}
     candidate = TargetResolutionCandidate(
@@ -284,3 +303,37 @@ def test_target_resolution_coverage_rejects_malformed_detail_lanes() -> None:
 
     with pytest.raises(ValueError, match="detail must be a mapping"):
         TargetResolutionCandidate(target="section:5", detail=cast(Any, []))
+
+
+def test_target_resolution_carriers_reject_untyped_direct_metadata() -> None:
+    candidate = TargetResolutionCandidate(
+        target="section:5",
+        reason="exact",
+    )
+    with pytest.raises(TypeError, match="target.*string"):
+        replace(candidate, target=cast(Any, 5))
+    with pytest.raises(TypeError, match="reason.*string"):
+        replace(candidate, reason=cast(Any, 5))
+
+    coverage = TargetResolutionCoverage(
+        rule_id="test_target_exact",
+        phase="elaboration",
+        reason="explicit source target matched exactly one live node",
+        resolution_status=TARGET_RESOLVED,
+        source_target="section:5",
+        selected_target="section:5",
+        candidate_count=1,
+        candidates=(candidate,),
+    )
+    with pytest.raises(TypeError, match="rule_id.*string"):
+        replace(coverage, rule_id=cast(Any, 5))
+    with pytest.raises(TypeError, match="resolution_status.*string"):
+        replace(coverage, resolution_status=cast(Any, 5))
+    with pytest.raises(TypeError, match="selected_target.*string"):
+        replace(coverage, selected_target=cast(Any, 5))
+    with pytest.raises(TypeError, match="candidate_count.*integer"):
+        replace(coverage, candidate_count=cast(Any, True))
+    with pytest.raises(TypeError, match="blocking.*boolean"):
+        replace(coverage, blocking=cast(Any, 1))
+    with pytest.raises(TypeError, match="quirks_disposition.*QuirksDisposition"):
+        replace(coverage, quirks_disposition=cast(Any, "record"))

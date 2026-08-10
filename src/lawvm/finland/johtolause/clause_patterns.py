@@ -97,11 +97,31 @@ _MIXED_ROW_PATTERNS = [
 # .*? before the section label and .+? for the court name segment are both
 # bounded at 200 chars — amply covers any realistic Finnish johtolause clause.
 _SINGLE_ROW_REPLACE_RE = re.compile(
-    r"muut[a-zäöå]*\s+[^§]{0,200}?(\d+\s*[a-zäöå]?)\s*§:n\s+([^§]{1,200}?)\s+käräjäoikeutta\s+koskev[a-zäöå]*\s+kohd[a-zäöå]*",
+    r"muut[a-zäöå]*\s+[^§]{0,200}?(\d+\s*[a-zäöå]?)\s*§:n\s+([^§]{1,200}?)\s+käräjäoikeutta\s+koskev[a-zäöå]*\s+(?:koht|kohd)[a-zäöå]*",
     flags=re.I,
 )
 _SINGLE_ROW_REPEAL_RE = re.compile(
-    r"kumot[a-zäöå]*\s+[^§]{0,200}?(\d+\s*[a-zäöå]?)\s*§:n\s+([^§]{1,200}?)\s+käräjäoikeutta\s+koskev[a-zäöå]*\s+kohd[a-zäöå]*",
+    r"kumot[a-zäöå]*\s+[^§]{0,200}?(\d+\s*[a-zäöå]?)\s*§:n\s+([^§]{1,200}?)\s+käräjäoikeutta\s+koskev[a-zäöå]*\s+(?:koht|kohd)[a-zäöå]*",
+    flags=re.I,
+)
+_SINGLE_ROW_COORDINATED_REPLACE_RE = re.compile(
+    r"muut[a-zäöå]*\s+[^§]{0,200}?"
+    r"(?P<section>\d+\s*[a-zäöå]?)\s*§:n\s+"
+    r"(?P<first>[^§]{1,120}?)\s+käräjäoikeutta\s+"
+    r"koskev[a-zäöå]*\s+(?:koht|kohd)[a-zäöå]*\s+"
+    r"[^§]{0,240}?\s+(?:sekä|ja)\s+"
+    r"(?P<second>[^§]{1,120}?)\s+käräjäoikeutta\s+"
+    r"koskev[a-zäöå]*\s+(?:koht|kohd)[a-zäöå]*",
+    flags=re.I,
+)
+_SINGLE_ROW_COORDINATED_REPEAL_RE = re.compile(
+    r"kumot[a-zäöå]*\s+[^§]{0,200}?"
+    r"(?P<section>\d+\s*[a-zäöå]?)\s*§:n\s+"
+    r"(?P<first>[^§]{1,120}?)\s+käräjäoikeutta\s+"
+    r"koskev[a-zäöå]*\s+(?:koht|kohd)[a-zäöå]*\s+"
+    r"[^§]{0,240}?\s+(?:sekä|ja)\s+"
+    r"(?P<second>[^§]{1,120}?)\s+käräjäoikeutta\s+"
+    r"koskev[a-zäöå]*\s+(?:koht|kohd)[a-zäöå]*",
     flags=re.I,
 )
 _REGIONAL_ROW_RE = re.compile(
@@ -407,19 +427,44 @@ def parse_named_table_row_single_clauses_with_coverage(
         return NamedTableRowSingleClauseParseResult()
 
     patterns = [
-        ("replace", _SINGLE_ROW_REPLACE_RE),
-        ("repeal", _SINGLE_ROW_REPEAL_RE),
+        ("replace", _SINGLE_ROW_COORDINATED_REPLACE_RE, True),
+        ("repeal", _SINGLE_ROW_COORDINATED_REPEAL_RE, True),
+        ("replace", _SINGLE_ROW_REPLACE_RE, False),
+        ("repeal", _SINGLE_ROW_REPEAL_RE, False),
     ]
+
+    coordinated_spans = {
+        action: tuple(
+            (match.start(), match.end())
+            for match in pattern.finditer(text)
+        )
+        for action, pattern, coordinated in patterns
+        if coordinated
+    }
 
     clauses: List[NamedTableRowSingleClause] = []
     coverage_rows: list[RegexRecognitionCoverage] = []
     source_hash = regex_source_text_hash(text)
-    for action, pattern in patterns:
+    for action, pattern, coordinated in patterns:
         for match in pattern.finditer(text):
+            if not coordinated and any(
+                start <= match.start() < end
+                for start, end in coordinated_spans.get(action, ())
+            ):
+                # The coordinated recognizer owns the complete target list;
+                # do not emit a duplicate first-row claim from the ordinary
+                # single-row pattern.
+                continue
             raw_text = match.group(0)
             if re.search(r"\b(?:sekä|ja)\s+muut[a-zäöå]*\b", raw_text, flags=re.I):
                 continue
-            sec, row_clause = match.groups()
+            if coordinated:
+                sec = match.group("section")
+                row_clause = (
+                    f"{match.group('first')} ja {match.group('second')}"
+                )
+            else:
+                sec, row_clause = match.groups()
             rows = _parse_named_target_list(row_clause)
             if not rows.targets:
                 continue

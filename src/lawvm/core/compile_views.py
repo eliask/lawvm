@@ -8,7 +8,7 @@ owns the semantic center (bundle, verdicts, strictness derivation).
 from __future__ import annotations
 
 from math import inf
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import (
@@ -17,6 +17,7 @@ from lawvm.core.phase_result import (
     OBLIGATION_ROLE,
     VIOLATION_ROLE,
 )
+from lawvm.core.projection_rows import require_mapping_string
 
 _QUIRKS_OBS_KINDS: frozenset[str] = frozenset({
     "APPLY.LEGACY_DISPATCH_FALLBACK",
@@ -69,28 +70,66 @@ def source_pathology_rows_from_findings(
 
     def _projected_kind(finding: Finding) -> str:
         if finding.kind == "RUNTIME.VIOLATION":
-            barrier_code = str(finding.detail.get("barrier_code") or "").strip()
+            barrier_code = require_mapping_string(
+                finding.detail.get("barrier_code"),
+                owner="CompileViews",
+                field_name="barrier_code",
+                required=False,
+            ).strip()
             if barrier_code:
                 return barrier_code
-        return str(finding.kind or "").strip()
+        return finding.kind.strip()
 
     for finding in findings:
         kind = str(finding.kind or "").strip()
         projected_kind = _projected_kind(finding)
         detail = dict(finding.detail)
         nested_detail = detail.get("detail")
-        pathology_detail = dict(nested_detail) if isinstance(nested_detail, dict) else {}
-        code = str(detail.get("code") or pathology_detail.get("code") or "").strip()
+        pathology_detail = _detail_mapping(nested_detail)
+        code = require_mapping_string(
+            detail.get("code"),
+            owner="CompileViews",
+            field_name="code",
+            required=False,
+        ).strip()
+        if not code:
+            code = require_mapping_string(
+                pathology_detail.get("code"),
+                owner="CompileViews",
+                field_name="code",
+                required=False,
+            ).strip()
         if not code and kind not in {
             "ELAB.SOURCE_PATHOLOGY",
             "ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY",
             "APPLY.SOURCE_PATHOLOGY_DETECTED",
         }:
             continue
-        source_statute = str(finding.source_statute or detail.get("source_statute") or "").strip()
-        message = str(detail.get("message") or "").strip()
-        target_unit_kind = str(detail.get("target_unit_kind") or "").strip()
-        target_label = str(detail.get("target_label") or "").strip()
+        source_statute_detail = require_mapping_string(
+            detail.get("source_statute"),
+            owner="CompileViews",
+            field_name="source_statute",
+            required=False,
+        ).strip()
+        source_statute = (finding.source_statute or source_statute_detail).strip()
+        message = require_mapping_string(
+            detail.get("message"),
+            owner="CompileViews",
+            field_name="message",
+            required=False,
+        ).strip()
+        target_unit_kind = require_mapping_string(
+            detail.get("target_unit_kind"),
+            owner="CompileViews",
+            field_name="target_unit_kind",
+            required=False,
+        ).strip()
+        target_label = require_mapping_string(
+            detail.get("target_label"),
+            owner="CompileViews",
+            field_name="target_label",
+            required=False,
+        ).strip()
         key = (
             code,
             source_statute,
@@ -129,7 +168,12 @@ def projection_rows_from_findings(findings: Iterable[Finding]) -> tuple[dict[str
 
     def _projected_kind(finding: Finding) -> str:
         if finding.kind == "RUNTIME.VIOLATION":
-            barrier_code = str(finding.detail.get("barrier_code") or "").strip()
+            barrier_code = require_mapping_string(
+                finding.detail.get("barrier_code"),
+                owner="CompileViews",
+                field_name="barrier_code",
+                required=False,
+            ).strip()
             spec = get_finding_spec(barrier_code)
             if barrier_code and spec is not None and spec.role in ("barrier", "violation", "obligation"):
                 return barrier_code
@@ -138,12 +182,24 @@ def projection_rows_from_findings(findings: Iterable[Finding]) -> tuple[dict[str
     rows: list[dict[str, Any]] = []
     for finding in findings:
         detail = dict(finding.detail)
-        source = str(detail.get("source_statute") or finding.source_statute or "")
+        source_detail = require_mapping_string(
+            detail.get("source_statute"),
+            owner="CompileViews",
+            field_name="source_statute",
+            required=False,
+        ).strip()
+        source = source_detail or finding.source_statute
+        message = require_mapping_string(
+            detail.get("message"),
+            owner="CompileViews",
+            field_name="message",
+            required=False,
+        ).strip()
         rows.append(
             {
                 "role": finding.role,
                 "kind": _projected_kind(finding),
-                "message": str(detail.get("message") or ""),
+                "message": message,
                 "source": source,
                 "detail": detail,
                 "blocking": bool(finding.blocking),
@@ -178,7 +234,12 @@ def source_completeness_issues_from_findings(findings: Iterable[Finding]) -> tup
     def _wrapped_kind(finding: Finding) -> str:
         if str(finding.kind or "") != "RUNTIME.VIOLATION":
             return ""
-        barrier_code = str(finding.detail.get("barrier_code") or "").strip()
+        barrier_code = require_mapping_string(
+            finding.detail.get("barrier_code"),
+            owner="CompileViews",
+            field_name="barrier_code",
+            required=False,
+        ).strip()
         spec = get_finding_spec(barrier_code)
         if barrier_code and spec is not None and spec.role in ("barrier", "violation", "obligation"):
             return barrier_code
@@ -191,3 +252,13 @@ def source_completeness_issues_from_findings(findings: Iterable[Finding]) -> tup
         or finding.kind in _SOURCE_COMPLETENESS_OBL_KINDS
         or _wrapped_kind(finding) in _SOURCE_COMPLETENESS_OBL_KINDS
     )
+
+
+def _detail_mapping(value: Any) -> dict[str, Any]:
+    """Require nested pathology detail to retain its mapping shape."""
+
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        raise TypeError("CompileViews.detail must be a mapping")
+    return dict(value)

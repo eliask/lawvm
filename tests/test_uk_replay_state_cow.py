@@ -36,8 +36,18 @@ from typing import Any
 
 import pytest
 
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+    TextPatchKindEnum,
+    TextPatchSpec,
+    TextSelector,
+)
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+import lawvm.uk_legislation.replay_invariant_diagnostics as replay_invariant_diagnostics
 from lawvm.uk_legislation.replay_state import NodeIndexEntry, UKCoWAncestorChainLocateFailed
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayExecutor, replay_uk_ops
 
@@ -459,6 +469,36 @@ class TestWaveN3dCoWChainPreservesWarmEIDIndex:
             ("paragraph", "2"),
         )
 
+    def test_indexed_integer_path_preserves_duplicate_label_identity(self) -> None:
+        """The semantic path guide must not collapse duplicate labels.
+
+        UK recovery trees can carry repeated labels under one container.  The
+        indexed fast path is only a guide in that shape; it must branch over
+        matching children and return the exact node identity that the original
+        exhaustive walk would have found.
+        """
+        first = IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="first duplicate",
+        )
+        second = IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text="second duplicate",
+        )
+        statute = IRStatute(
+            statute_id="ukpga/2000/1",
+            title="Duplicate labels",
+            body=IRNode(kind=IRNodeKind.BODY, children=(first, second)),
+            supplements=(),
+        )
+        executor = UKReplayExecutor(statute)
+        executor._ensure_node_tree_path_index()
+
+        assert executor._find_path_to_node(executor.statute.body, first) == (0,)
+        assert executor._find_path_to_node(executor.statute.body, second) == (1,)
+
     def test_post_insert_lookups_stay_warm_without_full_rebuild(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -486,6 +526,107 @@ class TestWaveN3dCoWChainPreservesWarmEIDIndex:
         assert node_6_after is executor.statute.body.children[5]
         assert parent_6_after is executor.statute.body
         assert idx_6_after == 5
+
+    def test_insert_rekeys_exact_and_suffix_entries_for_all_survivor_children(self) -> None:
+        """INSERT CoW must re-key every surviving child entry to the new parent.
+
+        The insert path deliberately scans the old owner once: the rebuilt
+        parent preserves those child objects by identity and the new child is
+        indexed afterwards by ``_record_child_inserted``.  Keep both exact and
+        suffix lookup witnesses here so that this optimization cannot leave a
+        stale parent pointer in either warm index.
+        """
+        children = tuple(
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label=str(index),
+                attrs={"eId": f"section-1-paragraph-{index}"},
+            )
+            for index in range(1, 65)
+        )
+        section = IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            attrs={"eId": "section-1"},
+            children=children,
+        )
+        executor = UKReplayExecutor(
+            IRStatute(
+                statute_id="ukpga/2000/1",
+                title="Warm insert index",
+                body=IRNode(kind=IRNodeKind.BODY, children=(section,)),
+                supplements=(),
+            )
+        )
+        index_before = executor._ensure_eid_lookup_index()
+        executor._ensure_node_tree_path_index()
+
+        inserted = IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="0",
+            attrs={"eId": "section-1-paragraph-0"},
+        )
+        assert executor._cow_insert_child_at_index_and_record(section, 0, inserted)
+        assert executor._eid_lookup_index is index_before
+
+        live_parent = executor.statute.body.children[0]
+        assert live_parent is not section
+        for child in live_parent.children[1:]:
+            eid = str(child.attrs["eId"])
+            exact = executor._cached_exact_eid_lookup(eid)
+            assert exact.node is child
+            assert exact.parent is live_parent
+            suffix = eid.removeprefix("section-1-")
+            by_suffix = executor._cached_suffix_eid_lookup(suffix)
+            assert by_suffix.node is child
+            assert by_suffix.parent is live_parent
+
+        inserted_exact = executor._cached_exact_eid_lookup("section-1-paragraph-0")
+        assert inserted_exact.node is inserted
+        assert inserted_exact.parent is live_parent
+        inserted_suffix = executor._cached_suffix_eid_lookup("paragraph-0")
+        assert inserted_suffix.node is inserted
+        assert inserted_suffix.parent is live_parent
+
+    def test_text_patch_does_not_rescan_structural_invariants(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The text-only action must retain findings without a tree walk."""
+        executor = UKReplayExecutor(
+            IRStatute(
+                statute_id="ukpga/2000/1",
+                title="Text patch invariant gate",
+                body=IRNode(
+                    kind=IRNodeKind.BODY,
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+                ),
+                supplements=(),
+            )
+        )
+
+        def fail_scan(*_args: object, **_kwargs: object) -> list[object]:
+            raise AssertionError("TEXT_PATCH must not rescan structural invariants")
+
+        monkeypatch.setattr(
+            replay_invariant_diagnostics,
+            "_collect_duplicate_order_invariant_records",
+            fail_scan,
+        )
+        op = LegalOperation(
+            op_id="uk-text-patch-invariant-gate",
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "1"),)),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="old"),
+                replacement="new",
+            ),
+            source=_source(),
+            sequence=1,
+        )
+        executor.apply_op(op)
+        assert executor.statute.body.children[0].text == "new"
 
 
 # ---------------------------------------------------------------------------

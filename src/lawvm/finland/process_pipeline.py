@@ -106,6 +106,7 @@ from lawvm.finland.process_runtime import build_process_runtime
 from lawvm.finland.process_structural_prepare import ProcessStructuralPrepareContext
 from lawvm.finland.process_temporal_authority import ProcessTemporalAuthorityContext
 from lawvm.finland.process_temporal_postprocessing import ProcessTemporalPostprocessContext
+from lawvm.finland.pilot_validation_traversal import validation_traversal_boundary
 from lawvm.finland.payload_realization_audit import payload_realization_findings
 from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
@@ -359,6 +360,11 @@ def process_muutoslaki(
     )
 
 
+# Pilot proof carriers are immutable and may be visited repeatedly by the
+# process-local admission graph.  Scope traversal-local validation reuse to one
+# amendment call; no validation result survives into the next amendment or
+# becomes replay authority.
+@validation_traversal_boundary
 def process_muutoslaki_resolved(
     process_call: ResolvedProcessAmendmentCall,
 ) -> PhaseResult[ReplayState]:
@@ -1191,6 +1197,7 @@ def process_muutoslaki_resolved(
                 tree_title=_tree_title,
                 amendment_lacks_operative_structure=_amendment_lacks_operative_structure,
                 selection_metadata=process_call.selection_metadata,
+                expression_source_pair=process_call.expression_source_pair,
                 source_read_witness=source_read_witness,
                 source_admission=source_admission,
             ).acquire(),
@@ -1531,6 +1538,7 @@ def process_muutoslaki_resolved(
                 target_statute=ctx.id,
                 canonical_op_stage_out=canonical_stage_sink,
                 upstream_findings=frontend_normalization_findings,
+                parse_result=canonical_parse_result,
             )
         resolved = compile_result.output
         if source_group_binding_requested:
@@ -1785,6 +1793,7 @@ def process_muutoslaki_resolved(
             ApplyOpsSinks(
                 compiled_ops_out=compiled_ops_out,
                 lo_ops_out=amendment_timeline_candidates,
+                canonical_op_stages_out=canonical_op_stages_out,
                 failed_ops_out=compat_failed_ops,
                 source_pathologies_out=compat_source_pathologies,
                 mutation_events_out=apply_mutation_events,

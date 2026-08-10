@@ -1751,7 +1751,22 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     bench_p.add_argument(
         "--corpus",
         metavar="CSV_PATH",
-        help="path to corpus CSV (default: data/finland/bench_corpus.csv; fallback: .tmp/batch_test_list.csv)",
+        help=(
+            "path to corpus CSV (default: data/finland/bench_corpus.csv; with "
+            "--lang sv: data/finland/bench_corpus_sv.csv; fallback: "
+            ".tmp/batch_test_list.csv)"
+        ),
+    )
+    bench_p.add_argument(
+        "--lang",
+        default="fi",
+        choices=["fi", "sv"],
+        help=(
+            "expression lane: fi (default) runs the usual Finnish bench; sv runs the "
+            "FI-operation/SV-body lane — Finnish johtolause-derived operations with "
+            "Swedish base and amendment body payloads, compared against the latest SV "
+            "PIT oracle (default corpus: data/finland/bench_corpus_sv.csv)"
+        ),
     )
     bench_p.add_argument(
         "--top",
@@ -1988,6 +2003,24 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         action="store_true",
         dest="no_save",
         help="print a bench report without writing run CSV/history artifacts",
+    )
+    bench_p.add_argument(
+        "--allow-slow-replay",
+        action="append",
+        default=[],
+        dest="allow_slow_replay",
+        metavar="STATUTE_ID",
+        help=(
+            "allow one exact statute to exceed the hard 10s replay-row gate "
+            "after a serious investigation; repeat per statute, requires "
+            "--slow-replay-justification, and is not a persisted exception ledger"
+        ),
+    )
+    bench_p.add_argument(
+        "--slow-replay-justification",
+        default="",
+        metavar="TEXT",
+        help="reason recorded in the passive evidence report when overriding the 10s replay gate",
     )
     bench_p.add_argument(
         "--summary-only",
@@ -9824,6 +9857,23 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--json", action="store_true", help="emit the aggregate census as JSON instead of the headline"
     )
 
+    # --- fi-pilot-scope-manifest ---
+    fi_pilot_scope_p = sub.add_parser(
+        "fi-pilot-scope-manifest",
+        help="print the FI pilot DRAFT source-instruction scope manifest (evidence-only)",
+        description=(
+            "Build and print the DRAFT pilot scope manifest for amending act 1021/2000 "
+            "targeting 283/1995 section 2 (lawvm.finland.fi_pilot_scope_manifest). Prints the "
+            "source-owned SourceInstructionOccurrence identities, the omission-honest "
+            "declared-universe/row-map reconciliation, and the per-axis scoped tally. READ-ONLY: "
+            "mints no authority, freezes no schema; the counts are scoped accounting relative to a "
+            "DRAFT curated slice, NEVER coverage or '% of law'."
+        ),
+    )
+    fi_pilot_scope_p.add_argument(
+        "--json", action="store_true", help="emit the manifest as JSON instead of the headline"
+    )
+
     # --- fi-he-rx-audit-packet ---
     he_rxpkt_p = sub.add_parser(
         "fi-he-rx-audit-packet",
@@ -10080,6 +10130,205 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         help="cap the number of works (smoke / dev)",
     )
     fi_parallel_collision_classify_p.add_argument(
+        "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
+    )
+
+    # --- fi-parallel-snapshot-events ---
+    fi_parallel_snapshot_events_p = sub.add_parser(
+        "fi-parallel-snapshot-events",
+        help="FI↔SV snapshot-to-event binding resolver (QA3 Tranche 4, offline)",
+        description=(
+            "Differential resolver built BEFORE P4-0 selection: for each consecutive Swedish "
+            "PIT snapshot pair it computes the canonical semantic-state delta and binds it to "
+            "legislative-event candidates. Statuses are the QA3 §9 A1 closed enum "
+            "(exact_single_event / no_semantic_change_republication / multi_event_snapshot / "
+            "same_state_as_previous / unresolved / contradicted). Keeper version tags are treated "
+            "as OPAQUE values — tag/amendment-id pairing is a candidate signal, never event proof — "
+            "so every row carries a binding_basis (delta_only / candidate_pairing / "
+            "compiled_event_proof). --compile-events upgrades one focused work to the compiled "
+            "replay tier (affected-address sets, effect dates, Swedish payload hashes). "
+            "Offline, read-only, deterministic; no replay authority "
+            "(pro_on_fin_swe_dual_support_2026-08-07_qa3.md §10 Tranche 4)."
+        ),
+    )
+    fi_parallel_snapshot_events_p.add_argument(
+        "--archive", default=None,
+        help="finlex farchive name/path (default: data/finlex.farchive)",
+    )
+    fi_parallel_snapshot_events_p.add_argument(
+        "--out-dir", default=None,
+        help="evidence output directory (default: data/fi/evidence)",
+    )
+    fi_parallel_snapshot_events_p.add_argument(
+        "--limit", type=int, default=None,
+        help="cap the number of works (smoke / dev)",
+    )
+    fi_parallel_snapshot_events_p.add_argument(
+        "--works", nargs="*", default=None,
+        help="restrict to the given archive SIDs (e.g. 2012/688)",
+    )
+    fi_parallel_snapshot_events_p.add_argument(
+        "--compile-events", action="store_true",
+        help="upgrade to the compiled-replay event tier (per-work; slow — use with --works/--limit)",
+    )
+    fi_parallel_snapshot_events_p.add_argument(
+        "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
+    )
+
+    # --- fi-parallel-p4-select ---
+    fi_parallel_p4_select_p = sub.add_parser(
+        "fi-parallel-p4-select",
+        help="P4-0 fixture selection against the QA3 Gold/Silver/Rejected grade ladder (offline)",
+        description=(
+            "Selects the P4-0 single-whole-section-REPLACE fixture (QA3 §9 A2 / Tranche 5). "
+            "Using the compiled replay event account + observed SV snapshots it determines the "
+            "grade: Gold (consecutive SV snapshots bracket the event), Silver (original SV "
+            "pre-state + earliest observed SV snapshot post-state with a CLOSED proof that no "
+            "intervening event touched the target subtree), or Rejected. For Silver it records "
+            "the strongest payload-binding evidence — the amender's Swedish section text equals "
+            "the observed post-state section text (a binding proof, never replay authority). "
+            "Updates the tracked fixture manifest when --write-manifest. "
+            "Offline, read-only, deterministic (pro_on_fin_swe_dual_support_2026-08-07_qa3.md §10 Tranche 5)."
+        ),
+    )
+    fi_parallel_p4_select_p.add_argument(
+        "--archive", default=None,
+        help="finlex farchive name/path (default: data/finlex.farchive)",
+    )
+    fi_parallel_p4_select_p.add_argument(
+        "--out-dir", default=None,
+        help="evidence output directory (default: data/fi/evidence)",
+    )
+    fi_parallel_p4_select_p.add_argument(
+        "--work", default="2012/688",
+        help="affected work archive SID (default: 2012/688)",
+    )
+    fi_parallel_p4_select_p.add_argument(
+        "--event", default="2013/1179",
+        help="affecting amendment archive SID (default: 2013/1179)",
+    )
+    fi_parallel_p4_select_p.add_argument(
+        "--target", default="chapter:5/section:38",
+        help="target address (default: chapter:5/section:38)",
+    )
+    fi_parallel_p4_select_p.add_argument(
+        "--write-manifest", action="store_true",
+        help="update the tracked fixture manifest data/fi/fixtures/fi_sv_p4_0_v0.json",
+    )
+    fi_parallel_p4_select_p.add_argument(
+        "--json", action="store_true", help="emit the selection record as JSON instead of the headline"
+    )
+
+    # --- fi-parallel-p4-replay ---
+    fi_parallel_p4_replay_p = sub.add_parser(
+        "fi-parallel-p4-replay",
+        help="P4-0 single-REPLACE replay vertical (QA3 Tranche 6, offline)",
+        description=(
+            "The P4-0 vertical: one target, one exact whole-section replacement, one exact "
+            "Swedish payload, one isolated state transition, one typed comparison result. "
+            "Replays the Tranche-5 Silver fixture (2013/1179 -> 2012/688 §38) by applying the "
+            "amender's Swedish payload through the CORE tree-op seam "
+            "(replace_at_required over a neutral IR parse) and comparing the result against the "
+            "observed SV PIT post-state with the QA3 §9 A3 P4_SINGLE_REPLACE_V0 vector "
+            "(target_address / occupancy / subtree structure / subtree text / child order / "
+            "applicability / actual_changed_paths / canonical_normative_form / whole_work). "
+            "Closed relations per A3 (semantic: exact/divergent/blocked/uncheckable; "
+            "cnf: exact/divergent/not_computed/blocked). Typed output only — never mutates "
+            "legal state (pro_on_fin_swe_dual_support_2026-08-07_qa3.md §10 Tranche 6)."
+        ),
+    )
+    fi_parallel_p4_replay_p.add_argument(
+        "--archive", default=None,
+        help="finlex farchive name/path (default: data/finlex.farchive)",
+    )
+    fi_parallel_p4_replay_p.add_argument(
+        "--out-dir", default=None,
+        help="evidence output directory (default: data/fi/evidence)",
+    )
+    fi_parallel_p4_replay_p.add_argument(
+        "--work", default="2012/688",
+        help="affected work archive SID (default: 2012/688)",
+    )
+    fi_parallel_p4_replay_p.add_argument(
+        "--event", default="2013/1179",
+        help="affecting amendment archive SID (default: 2013/1179)",
+    )
+    fi_parallel_p4_replay_p.add_argument(
+        "--target", default="chapter:5/section:38",
+        help="target address (default: chapter:5/section:38)",
+    )
+    fi_parallel_p4_replay_p.add_argument(
+        "--post-version", default="",
+        help="observed SV post-state version tag (default: earliest cached SV PIT)",
+    )
+    fi_parallel_p4_replay_p.add_argument(
+        "--json", action="store_true", help="emit the comparison vector as JSON instead of the headline"
+    )
+
+    # --- fi-parallel-fi-only ---
+    fi_parallel_fi_only_p = sub.add_parser(
+        "fi-parallel-fi-only",
+        help="QA3 A6 (repaired) census: FI-only tags + FI-only amenders (offline)",
+        description=(
+            "Records SEPARATE axes per FI-only version tag (packet ruling §1): A. Finnish "
+            "same-expression temporal delta vs the preceding FINNISH snapshot "
+            "(changed_tracked_state / unchanged_tracked_state / source_unavailable); B. keeper "
+            "same-tag SV pairing as a fact; C. PROVISIONAL numeric-window event candidates "
+            "(never an observed binding); D. Swedish-expression expectation (not_computed); "
+            "E. SV realization/source status; F. cross-expression relation (not_computed). NO "
+            "cross-language state-root equality is used (the v0 equivalence test was unsound: "
+            "structural_subtree_hash hashes text, so FI and SV roots of corresponding states "
+            "differ by language). The 599 amenders are labeled title-detected amendment-act "
+            "candidates. Offline, archive-only, deterministic; no replay authority "
+            "(pro_on_fin_swe_packets_2026-08-08.md §1)."
+        ),
+    )
+    fi_parallel_fi_only_p.add_argument(
+        "--archive", default=None,
+        help="finlex farchive name/path (default: data/finlex.farchive)",
+    )
+    fi_parallel_fi_only_p.add_argument(
+        "--out-dir", default=None,
+        help="evidence output directory (default: data/fi/evidence)",
+    )
+    fi_parallel_fi_only_p.add_argument(
+        "--limit", type=int, default=None,
+        help="cap the number of tag rows (smoke / dev)",
+    )
+    fi_parallel_fi_only_p.add_argument(
+        "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
+    )
+
+    # --- fi-parallel-sv-generation ---
+    fi_parallel_sv_generation_p = sub.add_parser(
+        "fi-parallel-sv-generation",
+        help="SV consolidated-generation target census (consult packet, offline)",
+        description=(
+            "Quantifies the SV consolidated-generation targets for the consult thesis: LawVM has "
+            "full Swedish SOURCE coverage + a proved SV payload REPLACE vertical (P4), so it can "
+            "GENERATE Swedish consolidated text for works where Finlex publishes a Finnish "
+            "consolidation but no Swedish one. Classifies the corpus into an 8-way bucket and "
+            "emits per-work generation-target rows (primary = SV source + FI PIT + no SV PIT; "
+            "secondary = FI PIT + no SV PIT + no SV source). Per primary target: the FI "
+            "consolidation states to mirror (count + span), the amendment chain, and per-amender "
+            "SV payload availability. Generated text is a derived comparison oracle, never an "
+            "official Finlex publication. Offline, archive-only, deterministic; no replay "
+            "authority, no legal-state change."
+        ),
+    )
+    fi_parallel_sv_generation_p.add_argument(
+        "--archive", default=None,
+        help="finlex farchive name/path (default: data/finlex.farchive)",
+    )
+    fi_parallel_sv_generation_p.add_argument(
+        "--out-dir", default=None,
+        help="evidence output directory (default: data/fi/evidence)",
+    )
+    fi_parallel_sv_generation_p.add_argument(
+        "--limit", type=int, default=None,
+        help="cap the number of target rows (smoke / dev)",
+    )
+    fi_parallel_sv_generation_p.add_argument(
         "--json", action="store_true", help="emit the aggregate summary as JSON instead of the headline"
     )
 
@@ -13782,6 +14031,85 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         ),
     )
 
+    # --- export-statute-family ---
+    export_family_p = sub.add_parser(
+        "export-statute-family",
+        help="join explicitly witnessed successor segments into a viewer projection",
+        description=(
+            "Build statute-family.v1 from independently exported transition graphs and "
+            "a reviewed successor-edge JSONL. Amendment-parent indexes and repeal "
+            "candidates are not family authority."
+        ),
+    )
+    export_family_p.add_argument("--family-id", required=True, metavar="ID")
+    export_family_p.add_argument(
+        "--segment",
+        action="append",
+        required=True,
+        metavar="WORK_ID=PATH",
+        help="transition-graph.v1 segment; repeat once per segment",
+    )
+    export_family_p.add_argument(
+        "--successor-edges",
+        required=True,
+        metavar="JSONL",
+        help="explicit witnessed successor-edge JSONL",
+    )
+    export_family_p.add_argument("--out", required=True, metavar="PATH")
+
+    # --- export-statute-family-db ---
+    export_family_db_p = sub.add_parser(
+        "export-statute-family-db",
+        help="export one namespaced SQLite graph for an explicitly witnessed successor chain",
+        description=(
+            "Build statute-family-graph.v1 from independently certified transition graphs. "
+            "Segment rows remain namespaced and certified; the family timeline is one navigation axis."
+        ),
+    )
+    export_family_db_p.add_argument("--family-id", required=True, metavar="ID")
+    export_family_db_p.add_argument(
+        "--segment",
+        action="append",
+        required=True,
+        metavar="WORK_ID=PATH",
+        help="transition-graph.v1 segment; repeat once per chain segment",
+    )
+    export_family_db_p.add_argument(
+        "--successor-edges",
+        required=True,
+        metavar="JSONL",
+        help="explicit witnessed successor-edge JSONL",
+    )
+    export_family_db_p.add_argument("--out", required=True, metavar="PATH")
+
+    # --- export-regime-history ---
+    export_regime_p = sub.add_parser(
+        "export-regime-history",
+        help="export a branch/merge-capable witnessed regime-history descriptor",
+        description=(
+            "Compose independently certified transition-graph artifacts and an explicit "
+            "successor-effect dossier into lawvm.regime_transition_graph.v1. This is a "
+            "projection only; it never concatenates replay state."
+        ),
+    )
+    from lawvm.tools.export_regime_history import add_arguments as _add_regime_arguments
+
+    _add_regime_arguments(export_regime_p)
+
+    # --- export-fi-viewer-corpus ---
+    export_fi_viewer_p = sub.add_parser(
+        "export-fi-viewer-corpus",
+        help="export FI/FI-SV transition graphs and a complete searchable viewer manifest",
+        description=(
+            "Enumerate the Finnish corpus (or an explicit work list), export the requested "
+            "FI and FI→SV certified transition graphs, and write one manifest. Every failed "
+            "work/language job remains in failures[] instead of disappearing."
+        ),
+    )
+    from lawvm.tools.export_fi_viewer_corpus import add_arguments as _add_fi_viewer_arguments
+
+    _add_fi_viewer_arguments(export_fi_viewer_p)
+
     # --- export-markdown-git ---
     export_md_git_p = sub.add_parser(
         "export-markdown-git",
@@ -14479,6 +14807,10 @@ def _main_impl() -> None:
     # reject them.
     if args.command not in (
         "export-transition-graph",
+        "export-statute-family",
+        "export-statute-family-db",
+        "export-regime-history",
+        "export-fi-viewer-corpus",
         "export-markdown-git",
         "certificate-bundle",
         "pack-work",
@@ -14625,6 +14957,16 @@ def _main_impl() -> None:
     elif args.command == "bench":
         j = getattr(args, "jurisdiction", "fi")
         _reject_uk_replay_regime_flags_for_non_uk(args, command="bench")
+        if j != "fi" and (
+            bool(getattr(args, "allow_slow_replay", None))
+            or bool(str(getattr(args, "slow_replay_justification", "") or "").strip())
+        ):
+            print(
+                "ERROR: Finland replay-runtime override flags on 'bench' are "
+                "only supported with -j fi",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
         if j == "ee":
             from lawvm.tools.ee_bench import main as ee_bench_main
 
@@ -15602,6 +15944,11 @@ def _main_impl() -> None:
 
         fi_he_op_census_main(args)
 
+    elif args.command == "fi-pilot-scope-manifest":
+        from lawvm.tools.fi_pilot_scope_manifest import main as fi_pilot_scope_manifest_main
+
+        fi_pilot_scope_manifest_main(args)
+
     elif args.command == "fi-he-rx-audit-packet":
         from lawvm.tools.fi_he_rx_audit_packet import main as fi_he_rx_audit_packet_main
 
@@ -15642,6 +15989,30 @@ def _main_impl() -> None:
 
         fi_parallel_collision_classify_main(args)
 
+    elif args.command == "fi-parallel-snapshot-events":
+        from lawvm.tools.fi_parallel_snapshot_events import main as fi_parallel_snapshot_events_main
+
+        fi_parallel_snapshot_events_main(args)
+
+    elif args.command == "fi-parallel-p4-select":
+        from lawvm.tools.fi_parallel_p4_select import main as fi_parallel_p4_select_main
+
+        fi_parallel_p4_select_main(args)
+
+    elif args.command == "fi-parallel-p4-replay":
+        from lawvm.tools.fi_parallel_p4_replay import main as fi_parallel_p4_replay_main
+
+        fi_parallel_p4_replay_main(args)
+
+    elif args.command == "fi-parallel-fi-only":
+        from lawvm.tools.fi_parallel_fi_only import main as fi_parallel_fi_only_main
+
+        fi_parallel_fi_only_main(args)
+
+    elif args.command == "fi-parallel-sv-generation":
+        from lawvm.tools.fi_parallel_sv_generation import main as fi_parallel_sv_generation_main
+
+        fi_parallel_sv_generation_main(args)
 
     elif args.command == "fi-statute-pdf-acquire":
         from lawvm.tools.fi_statute_pdf_acquire import main as fi_statute_pdf_acquire_main
@@ -16117,6 +16488,46 @@ def _main_impl() -> None:
         from lawvm.tools.export_transition_graph import main as export_transition_graph_main
 
         export_transition_graph_main(args)
+
+    elif args.command == "export-statute-family":
+        from lawvm.tools.export_statute_family import export_statute_family, parse_segment_spec
+
+        export_statute_family(
+            family_id=args.family_id,
+            segment_specs=tuple(parse_segment_spec(value) for value in args.segment),
+            edge_path=args.successor_edges,
+            out_path=args.out,
+        )
+
+    elif args.command == "export-statute-family-db":
+        from lawvm.tools.export_statute_family import export_statute_family_db, parse_segment_spec
+        import dataclasses
+        import json as _json
+
+        stats = export_statute_family_db(
+            family_id=args.family_id,
+            segment_specs=tuple(parse_segment_spec(value) for value in args.segment),
+            edge_path=args.successor_edges,
+            out_path=args.out,
+        )
+        print(_json.dumps(dataclasses.asdict(stats), ensure_ascii=False, sort_keys=True))
+
+    elif args.command == "export-regime-history":
+        from lawvm.tools.export_regime_history import export_regime_history
+        from lawvm.tools.export_statute_family import parse_segment_spec
+
+        export_regime_history(
+            regime_id=args.regime_id,
+            title=args.title,
+            segment_specs=tuple(parse_segment_spec(value) for value in args.segment),
+            edge_path=args.edge_path,
+            out_path=args.out,
+        )
+
+    elif args.command == "export-fi-viewer-corpus":
+        from lawvm.tools.export_fi_viewer_corpus import main as export_fi_viewer_corpus_main
+
+        export_fi_viewer_corpus_main(args)
 
     elif args.command == "export-markdown-git":
         from lawvm.tools.export_markdown_git import main as export_markdown_git_main

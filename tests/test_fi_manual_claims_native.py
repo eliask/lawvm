@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -363,6 +364,18 @@ def test_manual_claim_authorization_report_is_not_replay_authority(tmp_path):
     assert proof_surface["surface_kind"] == "manual_claim_authorization"
     assert proof_surface["rows"][0]["row_kind"] == "execution_authorization"
     assert proof_surface["rows"][0]["authorization_ref"] == "test.manual_claim.policy"
+
+
+def test_manual_claim_authorization_report_rejects_malformed_result_collections() -> None:
+    with pytest.raises(TypeError) as exc_info:
+        manual_claim_authorization_evidence_report(
+            cast(Any, [object()]),
+            jurisdiction="fi",
+        )
+    assert (
+        "manual_claim_authorization_evidence_report.results[0] must be a valid authorization result"
+        in str(exc_info.value)
+    )
 
 
 def test_manual_claim_frontier_closure_report_matches_authorized_claim_without_replay(

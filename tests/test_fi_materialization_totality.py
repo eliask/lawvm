@@ -16,7 +16,7 @@ score did not move. These tests prove the per-unit lens
 
 from __future__ import annotations
 
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -25,6 +25,7 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.materialization_totality import (
     MaterializationTotalityCode,
     MaterializationTotalityError,
+    MaterializationTotalityResult,
     MaterializationTotalityVerdict,
     TypedAbsenceReason,
     UniverseSpec,
@@ -101,6 +102,46 @@ def test_universe_root_is_deterministic_and_commits_membership() -> None:
     assert uni_dropped.universe_root != uni_a.universe_root
 
 
+def test_universe_membership_evidence_is_frozen() -> None:
+    expected_units = {"sec_110": "110 §"}
+    uni = UniverseSpec(
+        work_id="1929/234",
+        pit_date="2026-06-23",
+        expected_units=cast(Any, expected_units),
+    )
+
+    expected_units["sec_110"] = "rewritten"
+    expected_units["sec_111"] = "111 §"
+
+    assert uni.expected_units == {"sec_110": "110 §"}
+    with pytest.raises(TypeError, match="immutable"):
+        cast(Any, uni.expected_units)["sec_110"] = "rewritten again"
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value", "message"),
+    (
+        ("work_id", cast(Any, 7), "UniverseSpec.work_id must be a non-empty string"),
+        ("work_id", "   ", "UniverseSpec.work_id must be a non-empty string"),
+        ("pit_date", cast(Any, 7), "UniverseSpec.pit_date must be a non-empty string"),
+        ("pit_date", "   ", "UniverseSpec.pit_date must be a non-empty string"),
+    ),
+)
+def test_universe_spec_rejects_unowned_identity_fields(
+    field_name: str,
+    value: object,
+    message: str,
+) -> None:
+    kwargs: dict[str, object] = {
+        "work_id": "1929/234",
+        "pit_date": "2026-06-23",
+        "expected_units": {},
+    }
+    kwargs[field_name] = value
+    with pytest.raises(MaterializationTotalityError, match=message):
+        UniverseSpec(**cast(Any, kwargs))
+
+
 def test_universe_from_tree_excludes_already_tombstoned_base_sections() -> None:
     base = _root(_chapter("1", _section("1"), _section("2", tombstone=True)))
     uni = universe_from_tree(base, work_id="w", pit_date="t")
@@ -155,6 +196,35 @@ def test_silent_on_corrected_materialization() -> None:
     assert res.shortfalls == ()
     assert res.violation_count == 0
     assert res.present_count == 6
+
+
+def test_materialization_disposition_evidence_is_frozen() -> None:
+    base = _base_tree_with_part5()
+    uni = universe_from_tree(base, work_id="1929/234", pit_date="2026-06-23")
+    res = check_materialization_totality(uni, base)
+    original = res.dispositions["sec_110"]
+
+    with pytest.raises(TypeError, match="immutable"):
+        cast(Any, res.dispositions)["sec_110"] = UnitDisposition.VIOLATION.value
+
+    assert res.dispositions["sec_110"] == original == UnitDisposition.PRESENT.value
+
+
+def test_materialization_result_rejects_unknown_disposition() -> None:
+    with pytest.raises(MaterializationTotalityError, match="unknown disposition"):
+        MaterializationTotalityResult(
+            verdict=MaterializationTotalityVerdict.TOTAL,
+            universe_root="root",
+            dispositions={"sec_110": "NOT_A_DISPOSITION"},
+        )
+
+
+def test_materialization_result_rejects_untyped_verdict() -> None:
+    with pytest.raises(MaterializationTotalityError, match="verdict must be"):
+        MaterializationTotalityResult(
+            verdict=cast(Any, "TOTAL"),
+            universe_root="root",
+        )
 
 
 # --------------------------------------------------------------------------- #

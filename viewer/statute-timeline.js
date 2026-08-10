@@ -167,6 +167,12 @@ function opKindLabel(k) {
 let db = null;              // sql.js Database
 let blobCache = {};         // content_hash -> parsed IRNode (decoded JSON)
 let transitions = [];       // all transitions, sequence-ordered
+// Original, unamended replay baseline. This is intentionally separate from the
+// displayed date axis: it is a baseline/history witness, not an invented
+// pre-commencement in-force date. Older transition DBs may not have the table;
+// those retain the legacy empty-seed behavior until re-exported.
+let initialLive = new Map();
+let initialStateAvailable = false;
 let checkpointByDate = {};  // date -> {tree_hash, active_node_count}
 let changeDates = [];       // sorted ISO date strings
 let sourceById = {};        // source_id -> source_artifacts row
@@ -190,11 +196,14 @@ let evidenceBySource = new Map();
 let evidenceByDate = new Map();
 let evidenceWithAddress = [];
 let metaInfo = {};          // decoded meta table
+// Acquisition provenance for the currently open transition graph. This is a
+// projection fact only and never participates in the replay fold.
+let dataOriginInfo = { kind: 'manifest' };
 let selectedAddress = null; // address with an open inline history panel
 // Internal-reference jump trail: return to the provision where the link was clicked.
 let internalJumpStack = [];
 let _hcSourceAddr = null; // #doc host of the anchor that opened the hovercard
-let mode = 'law';    // 'law' | 'amendments' | 'search' | 'compare'
+let mode = 'law';    // 'law' | 'amendments' | 'search' | 'compare' | family evidence modes
 let selectedSourceId = null;
 let currentStatuteId = null;
 let suppressHashUpdate = false;
@@ -217,6 +226,27 @@ let pendingSearchQuery = null;
 let searchHighlight = null;
 const SEARCH_HL_NAME = 'lawvm-search';
 let compareSel = { d1: null, d2: null };
+// Optional cross-statute family projection supplied by the manifest. A family
+// never participates in folding: every segment keeps its own database,
+// checkpoints and legal identity. Only explicitly accepted, witnessed
+// successor boundaries become legislative-transition markers.
+let statuteFamilies = [];
+let currentFamily = null;
+// A statute-family-graph.v1 artifact keeps multiple independently certified
+// transition graphs in one SQLite container.  The active segment is explicit;
+// it is never inferred from a date or an amendment relationship.
+let activeFamilyGraph = null;
+let activeFamilySegmentId = null;
+let familyGraphTimelinePoints = [];
+let currentArtifactKey = null;
+let familyOriginPoint = null;
+let activeFamilyPointId = null;
+// A legislative transition is a selectable dossier state, not a legal
+// version.  The next keyboard/click action explicitly opens the successor's
+// independently verified origin.
+let selectedFamilyTransitionId = null;
+let loadRequestGeneration = 0;
+let activeLoadController = null;
 const textDecoder = new TextDecoder('utf-8');
 
 // =====================================================================
@@ -237,6 +267,21 @@ function q(sql, params) {
   }
 }
 function q1(sql, params) { return q(sql, params)[0] || null; }
+function qStrict(sql, params, diagnostic) {
+  if (!db) throw new Error(`${diagnostic}:database_not_open`);
+  let stmt = null;
+  try {
+    stmt = db.prepare(sql);
+    if (params) stmt.bind(params);
+    const rows = [];
+    while (stmt.step()) rows.push(stmt.getAsObject());
+    return rows;
+  } catch (e) {
+    throw new Error(`${diagnostic}:${e.message}`);
+  } finally {
+    if (stmt) stmt.free();
+  }
+}
 function tableExists(name) {
   return !!q1("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [name]);
 }
@@ -418,7 +463,8 @@ function semanticRefStatus(row) {
 // in the current manifest (then we cannot deep-link in-viewer).
 function semanticTargetStatuteId(row) {
   const localId = String((row && row.target_local_id) || '').trim();
-  if (localId && manifest.some(s => s.statute_id === localId)) return localId;
+  const canonical = canonicalManifestStatuteId(localId);
+  if (canonical) return canonical;
   return null;
 }
 
@@ -925,10 +971,27 @@ document.addEventListener('keydown', (e) => {
   if (timelineArrowShortcutAllowed(e)) {
     const delta = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
     if (delta) {
-      const nextIdx = Math.max(0, Math.min(changeDates.length - 1, curDateIdx + delta));
-      if (nextIdx !== curDateIdx) {
-        e.preventDefault();
-        selectDate(nextIdx);
+      if (activeFamilyGraph) {
+        const points = selectableFamilyGraphPoints();
+        if (!points.length) return;
+        const currentIndex = points.findIndex(p => p.point_id === activeFamilyPointId);
+        const current = currentIndex < 0 ? (delta > 0 ? -1 : points.length) : currentIndex;
+        const next = Math.max(0, Math.min(points.length - 1, current + delta));
+        if (next !== currentIndex) {
+          e.preventDefault();
+          const nextPoint = points[next];
+          activateFamilyGraphPoint(
+            nextPoint,
+            selectedFamilyTransitionId && nextPoint.boundary_id === selectedFamilyTransitionId
+              ? { skipTransition: true } : undefined,
+          );
+        }
+      } else {
+        const nextIdx = Math.max(0, Math.min(changeDates.length - 1, curDateIdx + delta));
+        if (nextIdx !== curDateIdx) {
+          e.preventDefault();
+          selectDate(nextIdx);
+        }
       }
     }
   }
@@ -941,6 +1004,10 @@ function timelineArrowShortcutAllowed(e) {
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return false;
   const target = e.target;
   if (!target || !target.closest) return true;
+  // Axis ticks and legislative-transition markers are real keyboard controls. Keep
+  // arrow navigation active while one of them has focus; ordinary buttons
+  // retain their native behaviour.
+  if (target.closest('.timeaxis, .family-axis')) return true;
   return !target.closest(
     'input, textarea, select, button, a, summary, [contenteditable="true"], [contenteditable=""]'
   );
@@ -1213,8 +1280,9 @@ function semanticCandidateSet(row) {
 function memberInternalAddr(member) {
   const workId = String(member.target_work_id || '');
   const localId = workId.split(':').pop();
+  const targetId = canonicalManifestStatuteId(workId) || canonicalManifestStatuteId(localId);
   const isThisAct = (!workId && member.target_locator)
-    || (localId && localId === currentStatuteId);
+    || (targetId && targetId === currentStatuteId);
   if (!isThisAct) return null;
   const loc = String(member.target_locator || '').trim();
   if (!loc) return null;
@@ -1590,10 +1658,17 @@ function displayNodeFor(addr, date) {
   return displayNodeByDateAddress.get(`${date}\n${addr}`) || null;
 }
 
+function selectedDisplayDate() {
+  if (activeFamilyGraph && familyOriginPoint) {
+    return familyOriginPoint.date || familyOriginPoint.local_checkpoint_date || '';
+  }
+  return changeDates[curDateIdx] || '';
+}
+
 function displayLabelHeading(addr, node) {
   if (node) return { label: kindLabel(node, 0), heading: nodeHeading(node) };
   const [k, n] = addr.split('/').pop().split(':');
-  const display = displayNodeFor(addr, changeDates[curDateIdx]);
+  const display = displayNodeFor(addr, selectedDisplayDate());
   if (!display) return { label: J.addrSeg(k, n), heading: '' };
   return {
     label: J.kindLabel(display.kind || k, display.num || '', display.label || n, parseInt(n || '0', 10) || 0),
@@ -1617,18 +1692,34 @@ function goToAmendment(sourceId) {
 }
 
 // ---- content blob decoding (BLOB → Uint8Array → JSON) ----
-function getBlob(contentHash) {
+function getBlobForSegment(contentHash, segmentId) {
   if (!contentHash) return null;
-  if (contentHash in blobCache) return blobCache[contentHash];
-  const row = q1('SELECT content_json FROM content_blobs WHERE content_hash = ?', [contentHash]);
+  // Family artifacts preserve segment-local bytes for colliding hashes.  The
+  // segment is therefore part of the presentation cache key; otherwise a
+  // switch from one successor act to another could render the first segment's
+  // JSON under the second segment's address.
+  const segment = activeFamilyGraph ? (segmentId || activeFamilySegmentId) : null;
+  const cacheKey = activeFamilyGraph
+    ? `${segment}\u0000${contentHash}` : contentHash;
+  if (cacheKey in blobCache) return blobCache[cacheKey];
+  const row = activeFamilyGraph
+    ? qStrict(
+      'SELECT content_json FROM segment_content_blobs WHERE segment_id=? AND content_hash=?',
+      [segment, contentHash], 'family_graph_segment_content_blob_read'
+    )[0] || null
+    : q1('SELECT content_json FROM content_blobs WHERE content_hash = ?', [contentHash]);
   let node = null;
   if (row && row.content_json != null) {
     let txt = row.content_json;
     if (txt instanceof Uint8Array) txt = textDecoder.decode(txt);
     try { node = JSON.parse(txt); } catch (e) { console.warn('blob parse fail', contentHash, e.message); }
   }
-  blobCache[contentHash] = node;
+  blobCache[cacheKey] = node;
   return node;
+}
+
+function getBlob(contentHash) {
+  return getBlobForSegment(contentHash, activeFamilySegmentId);
 }
 
 // =====================================================================
@@ -1638,6 +1729,11 @@ function getBlob(contentHash) {
 // engine-authored transitions, not as expires_date rows. A silent expires_date
 // delete here would render WRONG LAW, so we FAIL LOUDLY if one is encountered.
 function foldAt(date) {
+  // transition-graph.v1 transitions are certified against an empty seed: the
+  // first checkpoint's covering units are established by their set_subtree
+  // rows. ``initialLive`` is a separate baseline/history lane and must not be
+  // mixed into this certified fold (doing so would make legacy pre_hash rows
+  // fail verification).
   const live = new Map();
   const tombstoned = new Map();
   const failures = [];
@@ -1696,7 +1792,17 @@ async function reproducibleTreeHash(live) {
 // Statute selection / loading
 // =====================================================================
 const statuteSel = document.getElementById('statute-select');
+const statuteSearch = document.createElement('input');
+statuteSearch.type = 'search';
+statuteSearch.id = 'statute-search';
+statuteSearch.autocomplete = 'off';
+statuteSearch.setAttribute('aria-controls', 'statute-select');
+const statutePicker = document.createElement('div');
+statutePicker.className = 'statute-picker';
+statuteSel.parentNode.insertBefore(statutePicker, statuteSel);
+statutePicker.append(statuteSearch, statuteSel);
 let manifest = [];
+let manifestIdIndex = new Map();
 
 applyLocale('en', 'generic'); // boot locale before DB/manifest jurisdiction metadata loads
 
@@ -1711,8 +1817,160 @@ const MANIFEST_URL = (() => {
   return 'statute-timeline-manifest.json';
 })();
 
-fetch(MANIFEST_URL).then(r => r.json()).then(m => {
-  manifest = m;
+function normalizeApiBase(raw) {
+  const url = new URL(String(raw || ''), location.href);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(tr('apiUrlInvalid'));
+  }
+  url.search = '';
+  url.hash = '';
+  url.pathname = url.pathname.replace(/\/+$/, '');
+  return url.href.replace(/\/$/, '');
+}
+
+function apiEndpoint(apiBase, path) {
+  return new URL(String(path || '').replace(/^\/+/, ''), `${apiBase}/`).href;
+}
+
+async function fetchJsonChecked(url, headers) {
+  const response = await fetch(url, { headers: headers || {} });
+  if (!response.ok) throw new Error(`HTTP ${response.status} (${url})`);
+  return { response, body: await response.json() };
+}
+
+function apiArtifactEntry(artifact, apiBase, releaseId, defaults) {
+  const isTransition = artifact && artifact.kind === 'transition_graph'
+    && artifact.schema === 'transition-graph.v1';
+  const isFamily = artifact && artifact.kind === 'statute_family_graph'
+    && artifact.schema === 'statute-family-graph.v1';
+  if ((!isTransition && !isFamily)
+      || typeof artifact.work_id !== 'string'
+      || typeof artifact.download_path !== 'string') return null;
+  const expectedHash = String(artifact.sha256 || '').toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(expectedHash)) return null;
+  const size = Number(artifact.size_bytes);
+  const entry = {
+    statute_id: artifact.work_id,
+    title: artifact.title || artifact.work_id,
+    db: new URL(artifact.download_path, `${apiBase}/`).href,
+    change_count: null,
+    lang: (defaults && defaults.lang) || 'fi',
+    jurisdiction: (defaults && defaults.jurisdiction) || 'fi',
+    api_base: apiBase,
+    api_release_id: releaseId || null,
+    export_id: artifact.export_id || null,
+    artifact_sha256: expectedHash,
+    artifact_size_bytes: Number.isFinite(size) && size >= 0 ? size : null,
+  };
+  if (isFamily) {
+    entry.schema = artifact.schema;
+    entry.family_db = entry.db;
+    entry.family_artifact_key = artifact.work_id;
+    entry.family_api_export = true;
+  }
+  return entry;
+}
+
+async function manifestFromApi(rawApiBase, defaults) {
+  const apiBase = normalizeApiBase(rawApiBase);
+  const { response, body } = await fetchJsonChecked(apiEndpoint(apiBase, '/v1/exports'));
+  if (!body || body.schema !== 'lawvm.exports.v1' || !body.data
+      || !Array.isArray(body.data.artifacts)) {
+    throw new Error(tr('apiCatalogInvalid'));
+  }
+  const releaseId = (body.release && body.release.release_id)
+    || response.headers.get('X-LawVM-Release-Id') || null;
+  const artifacts = body.data.artifacts;
+  const entries = artifacts
+    .map(a => apiArtifactEntry(a, apiBase, releaseId, defaults || {}))
+    .filter(Boolean);
+  if (!entries.length) throw new Error(tr('apiCatalogEmpty'));
+  const familyEntries = entries.filter(entry => entry.schema === 'statute-family-graph.v1');
+  if (familyEntries.length) {
+    // The export catalog intentionally stays compact.  Fetch the typed regime
+    // summaries once to obtain the physical segment IDs needed to validate a
+    // family DB before opening it; no work identity is inferred from a title.
+    const regimeResponse = await fetchJsonChecked(apiEndpoint(apiBase, '/v1/regimes'));
+    const regimeBody = regimeResponse.body;
+    if (!regimeBody || regimeBody.schema !== 'lawvm.regimes.v1'
+        || !regimeBody.data || !Array.isArray(regimeBody.data.regimes)) {
+      throw new Error(tr('apiCatalogInvalid'));
+    }
+    const byExport = new Map(
+      regimeBody.data.regimes.map(item => [String(item.export_id || ''), item]),
+    );
+    for (const entry of familyEntries) {
+      const summary = byExport.get(String(entry.export_id || ''));
+      if (!summary || !Array.isArray(summary.works) || !summary.works.length) {
+        throw new Error(`api_family_summary_missing:${entry.export_id || entry.statute_id}`);
+      }
+      entry.title = summary.title || entry.title;
+      entry.family_artifact_key = summary.regime_id || entry.family_artifact_key;
+      entry.segments = summary.works.map(work => ({
+        segment_id: String(work.segment_id || `segment:${work.work_id}`),
+        work_id: String(work.work_id || ''),
+        title: String(work.title || ''),
+        aliases: [],
+      }));
+      entry.default_segment_id = entry.segments[0].segment_id;
+    }
+  }
+  return entries;
+}
+
+async function resolveManifestApiEntry(entry) {
+  if (!entry.api_url || !entry.export_id) return entry;
+  const apiBase = normalizeApiBase(entry.api_url);
+  const descriptorUrl = apiEndpoint(
+    apiBase, `/v1/exports/${encodeURIComponent(entry.export_id)}`
+  );
+  const { response, body } = await fetchJsonChecked(descriptorUrl);
+  if (!body || body.schema !== 'lawvm.export.v1' || !body.data) {
+    throw new Error(tr('apiCatalogInvalid'));
+  }
+  const releaseId = (body.release && body.release.release_id)
+    || response.headers.get('X-LawVM-Release-Id') || null;
+  const resolved = apiArtifactEntry(body.data, apiBase, releaseId, entry);
+  if (!resolved) throw new Error(tr('apiCatalogInvalid'));
+  // Presentation overrides are allowed; artifact identity and bytes remain
+  // owned by the API descriptor.
+  return {
+    ...resolved,
+    title: entry.title || resolved.title,
+    lang: entry.lang || resolved.lang,
+    jurisdiction: entry.jurisdiction || resolved.jurisdiction,
+    aliases: entry.aliases,
+  };
+}
+
+async function loadViewerManifest() {
+  let apiQuery = null;
+  try { apiQuery = new URLSearchParams(location.search).get('api'); }
+  catch (e) { /* malformed query falls through to the static manifest */ }
+  if (apiQuery) {
+    return { statutes: await manifestFromApi(apiQuery, {}), families: [] };
+  }
+
+  const { body } = await fetchJsonChecked(MANIFEST_URL);
+  if (body && !Array.isArray(body) && body.api_url && !body.statutes) {
+    return {
+      statutes: await manifestFromApi(body.api_url, body),
+      families: await resolveFamilyDescriptors(
+        Array.isArray(body.families) ? body.families : []
+      ),
+    };
+  }
+  const parsed = normalizeManifestPayload(body);
+  parsed.statutes = await Promise.all(parsed.statutes.map(resolveManifestApiEntry));
+  parsed.families = await resolveFamilyDescriptors(parsed.families);
+  return parsed;
+}
+
+loadViewerManifest().then(parsed => {
+  const normalized = normalizeManifestEntries(parsed.statutes);
+  manifest = normalized.entries;
+  manifestIdIndex = normalized.idIndex;
+  statuteFamilies = parsed.families;
   // Default the UI language to the manifest's own language (first entry's lang)
   // so each sample boots in its own language — FI manifest → fi, UK manifest →
   // en — before/while the first statute's DB loads. A manual toggle still wins
@@ -1721,14 +1979,37 @@ fetch(MANIFEST_URL).then(r => r.json()).then(m => {
   applyLocale(def.lang || 'en', def.jurisdiction || 'generic');
   rebuildStatuteOptions();
   const initial = parseHash();
-  const wanted = initial && manifest.find(s => s.statute_id === initial.statute) ? initial.statute
+  const initialEntry = initial ? manifestEntryForId(initial.statute) : null;
+  const wanted = initialEntry ? initialEntry.statute_id
     : (manifest.length ? manifest[0].statute_id : null);
-  if (wanted) { statuteSel.value = wanted; loadStatute(wanted, initial); }
+  if (wanted) {
+    statuteSel.value = wanted;
+    loadStatute(wanted, initial ? { ...initial, statute: wanted } : null);
+  }
 }).catch(e => {
   document.getElementById('app').innerHTML = `<p class="error-box">${escHtml(tr('manifestFail'))}: ${escHtml(e.message)}</p>`;
 });
 
-statuteSel.addEventListener('change', () => { if (statuteSel.value) loadStatute(statuteSel.value); });
+statuteSel.addEventListener('change', () => {
+  if (!statuteSel.value) return;
+  statuteSearch.value = '';
+  rebuildStatuteOptions();
+  statuteSel.value = canonicalManifestStatuteId(statuteSel.value) || statuteSel.value;
+  loadStatute(statuteSel.value);
+});
+statuteSearch.addEventListener('input', () => rebuildStatuteOptions(statuteSearch.value));
+statuteSearch.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const exact = manifestEntryForId(statuteSearch.value);
+  const matches = filteredManifestEntries(statuteSearch.value);
+  const entry = exact || (matches.length === 1 ? matches[0] : null);
+  if (!entry) return;
+  e.preventDefault();
+  statuteSearch.value = '';
+  rebuildStatuteOptions();
+  statuteSel.value = entry.statute_id;
+  loadStatute(entry.statute_id);
+});
 document.querySelectorAll('#lang-toggle button').forEach(b => {
   b.addEventListener('click', () => setUiLang(b.dataset.lang));
 });
@@ -1750,6 +2031,7 @@ function applyLocale(statuteLang, juris) {
   if (ft) ft.textContent = tr('footer');
   const sl = document.getElementById('statute-label');
   if (sl) sl.textContent = tr('statuteLabel');
+  if (statuteSearch) statuteSearch.placeholder = tr('statuteSearchPlaceholder');
   const ll = document.getElementById('lang-label');
   if (ll) ll.textContent = tr('langLabel');
   document.querySelectorAll('#lang-toggle button').forEach(b => {
@@ -1769,17 +2051,567 @@ function setUiLang(lang) {
   rerenderAll();
 }
 
-function rebuildStatuteOptions() {
+function filteredManifestEntries(query) {
+  const needle = String(query || '').trim().toLocaleLowerCase();
+  if (!needle) return manifest;
+  return manifest.filter(entry => [
+    entry.statute_id,
+    entry.work_id,
+    entry.title,
+    entry.lang,
+    entry.jurisdiction,
+    ...(entry.aliases || []),
+  ]
+    .some(value => String(value || '').toLocaleLowerCase().includes(needle)));
+}
+
+function rebuildStatuteOptions(query) {
   if (!statuteSel) return;
   const cur = statuteSel.value;
   statuteSel.innerHTML = `<option value="">${escHtml(tr('chooseStatute'))}</option>`;
-  for (const s of manifest) {
+  const matches = filteredManifestEntries(query);
+  if (String(query || '').trim() && !matches.length) {
+    const empty = document.createElement('option');
+    empty.disabled = true;
+    empty.textContent = tr('statuteSearchNoResults');
+    statuteSel.appendChild(empty);
+  }
+  for (const s of matches) {
     const opt = document.createElement('option');
     opt.value = s.statute_id;
-    opt.textContent = `${s.statute_id} — ${s.title} (${tr('changeDays', s.change_count)})`;
+    const count = Number.isInteger(s.change_count) ? ` (${tr('changeDays', s.change_count)})` : '';
+    opt.textContent = `${s.statute_id} — ${s.title}${count}`;
     statuteSel.appendChild(opt);
   }
   statuteSel.value = cur;
+}
+
+// Manifest v1 is the historical top-level statute array. The optional family
+// form is {statutes: [...], families: [...]}; accepting both keeps existing
+// static deployments byte-for-byte compatible.
+function normalizeManifestPayload(raw) {
+  if (Array.isArray(raw)) return { statutes: raw, families: [] };
+  if (!raw || !Array.isArray(raw.statutes)) {
+    throw new Error('manifest_shape_invalid: expected an array or {statutes, families}');
+  }
+  // Family entries may be inline statute-family.v1 objects or paths to such
+  // sidecars. Resolution is asynchronous and happens after this shape check.
+  const families = Array.isArray(raw.families) ? raw.families : [];
+  return { statutes: raw.statutes, families };
+}
+
+function manifestDiagnostic(code, ...parts) {
+  return new Error([code, ...parts.map(p => String(p))].join(':'));
+}
+
+function normalizedAliases(raw, owner) {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) throw manifestDiagnostic('manifest_aliases_invalid', owner, 'expected_array');
+  const aliases = [];
+  const seen = new Set();
+  for (const value of raw) {
+    if (typeof value !== 'string' || !value.trim()) {
+      throw manifestDiagnostic('manifest_alias_invalid', owner, 'expected_nonempty_string');
+    }
+    const alias = value.trim();
+    if (!seen.has(alias)) { seen.add(alias); aliases.push(alias); }
+  }
+  return aliases;
+}
+
+// Normalize manifest identities before any navigation.  Family artifacts are
+// projected as one virtual selector entry per explicitly declared segment;
+// they share an artifact key and family_db, but retain distinct work IDs.
+function normalizeManifestEntries(rawEntries) {
+  const entries = [];
+  for (const raw of rawEntries || []) {
+    if (!raw || typeof raw !== 'object') throw manifestDiagnostic('manifest_entry_invalid');
+    const entryId = String(raw.statute_id || '').trim();
+    if (!entryId) throw manifestDiagnostic('manifest_statute_id_missing');
+    if (raw.schema !== 'statute-family-graph.v1') {
+      entries.push({ ...raw, statute_id: entryId, aliases: normalizedAliases(raw.aliases, entryId) });
+      continue;
+    }
+    const familyDb = String(raw.family_db || '').trim();
+    if (!familyDb) throw manifestDiagnostic('family_graph_manifest_db_missing', entryId);
+    if (!Array.isArray(raw.segments) || !raw.segments.length) {
+      throw manifestDiagnostic('family_graph_manifest_segments_missing', entryId);
+    }
+    const normalizedSegments = raw.segments.map((item, ordinal) => {
+      const segment = typeof item === 'string' ? { work_id: item } : item;
+      const segmentId = String(segment && segment.segment_id || '').trim();
+      const workId = String(segment && (segment.work_id || segment.statute_id) || '').trim();
+      if (!segmentId || !workId) {
+        throw manifestDiagnostic('family_graph_manifest_segment_invalid', entryId, ordinal);
+      }
+      return {
+        segment_id: segmentId,
+        work_id: workId,
+        title: String(segment.title || ''),
+        aliases: normalizedAliases(segment.aliases, workId),
+        change_count: Number.isInteger(segment.change_count) ? segment.change_count : null,
+      };
+    });
+    const defaultId = String(raw.default_segment_id || '').trim();
+    let aliasOwner = normalizedSegments.find(s => s.work_id === entryId) || null;
+    if (!aliasOwner && defaultId) aliasOwner = normalizedSegments.find(s => s.segment_id === defaultId) || null;
+    const entryAliases = normalizedAliases(raw.aliases, entryId);
+    if (entryAliases.length && !aliasOwner) {
+      throw manifestDiagnostic('family_graph_manifest_alias_owner_missing', entryId);
+    }
+    for (const segment of normalizedSegments) {
+      entries.push({
+        ...raw,
+        statute_id: segment.work_id,
+        title: segment.title || raw.title || segment.work_id,
+        db: familyDb,
+        family_db: familyDb,
+        aliases: [
+          ...segment.aliases,
+          ...(segment === aliasOwner && entryId !== segment.work_id ? [entryId] : []),
+          ...(segment === aliasOwner ? entryAliases : []),
+        ],
+        change_count: segment.change_count == null ? raw.change_count : segment.change_count,
+        family_artifact_key: entryId,
+        family_segment_id: segment.segment_id,
+        family_manifest_segments: normalizedSegments,
+      });
+    }
+  }
+
+  // Register canonicals first so alias-vs-canonical conflicts are independent
+  // of manifest order.  No "last one wins" identity behavior is permitted.
+  const idIndex = new Map();
+  for (const entry of entries) {
+    if (idIndex.has(entry.statute_id)) {
+      throw manifestDiagnostic('manifest_statute_id_conflict', entry.statute_id);
+    }
+    idIndex.set(entry.statute_id, entry);
+  }
+  for (const entry of entries) {
+    for (const alias of entry.aliases || []) {
+      const owner = idIndex.get(alias);
+      if (owner && owner.statute_id !== entry.statute_id) {
+        throw manifestDiagnostic('manifest_alias_conflict', alias, owner.statute_id, entry.statute_id);
+      }
+      idIndex.set(alias, entry);
+    }
+  }
+  return { entries, idIndex };
+}
+
+function manifestEntryForId(statuteId) {
+  return manifestIdIndex.get(String(statuteId || '').trim()) || null;
+}
+
+function canonicalManifestStatuteId(statuteId) {
+  const entry = manifestEntryForId(statuteId);
+  return entry ? entry.statute_id : null;
+}
+
+async function resolveFamilyDescriptors(entries) {
+  const base = new URL(MANIFEST_URL, location.href);
+  return Promise.all(entries.map(async entry => {
+    if (typeof entry !== 'string') return normalizeFamilyDescriptor(entry);
+    const url = new URL(entry, base);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new Error(`family_artifact_url_invalid:${entry}`);
+    }
+    const { body } = await fetchJsonChecked(url.href);
+    return normalizeFamilyDescriptor(body);
+  }));
+}
+
+function normalizeFamilyDescriptor(raw) {
+  const diagnostics = [];
+  const isExport = raw && raw.schema === 'statute-family.v1';
+  if (raw && raw.schema && !isExport) diagnostics.push(`family_schema_unsupported:${raw.schema}`);
+  const familyId = String(raw && raw.family_id || '').trim();
+  if (!familyId) diagnostics.push('family_id_missing');
+  const seenSegments = new Set();
+  const segments = [];
+  for (const item of (raw && Array.isArray(raw.segments) ? raw.segments : [])) {
+    const statuteId = String(item && (item.statute_id || item.work_id) || '').trim();
+    if (!statuteId) { diagnostics.push('family_segment_statute_id_missing'); continue; }
+    if (seenSegments.has(statuteId)) {
+      diagnostics.push(`family_segment_duplicate:${statuteId}`);
+      continue;
+    }
+    seenSegments.add(statuteId);
+    segments.push({
+      statute_id: statuteId,
+      title: String(item.title || ''),
+      effective_from: String(item.effective_from || ''),
+      change_dates: Array.isArray(item.change_dates)
+        ? item.change_dates.map(String).filter(d => Number.isFinite(Date.parse(d))) : [],
+    });
+  }
+  const comparisons = new Map();
+  for (const item of (raw && Array.isArray(raw.comparisons) ? raw.comparisons : [])) {
+    const predecessorId = String(item && (item.predecessor_id || item.predecessor_work_id) || '').trim();
+    const successorId = String(item && (item.successor_id || item.successor_work_id) || '').trim();
+    if (predecessorId && successorId) comparisons.set(`${predecessorId}\u0000${successorId}`, item);
+  }
+  const boundaries = [];
+  for (const item of (raw && Array.isArray(raw.boundaries) ? raw.boundaries : [])) {
+    const predecessorId = String(item && (item.predecessor_id || item.predecessor_work_id) || '').trim();
+    const successorId = String(item && (item.successor_id || item.successor_work_id) || '').trim();
+    const comparison = item && item.comparison && typeof item.comparison === 'object'
+      ? item.comparison
+      : comparisons.get(`${predecessorId}\u0000${successorId}`) || null;
+    const declaredAccepted = item && item.relation_status === 'accepted';
+    const exportedAccepted = isExport && item && item.major_version === true
+      && item.relation === 'successor_of';
+    const boundary = {
+      predecessor_id: predecessorId,
+      successor_id: successorId,
+      effective_from: String(item && item.effective_from || '').trim(),
+      relation_status: declaredAccepted || exportedAccepted
+        ? 'accepted' : String(item && item.relation_status || 'candidate').trim(),
+      rule_id: String(item && item.rule_id || '').trim(),
+      witness_id: String(item && item.witness_id || '').trim(),
+      witness_text: String(item && item.witness_text || '').trim(),
+      effects: Array.isArray(item && item.effects) ? item.effects.map(String) : [],
+      effect_evidence: Array.isArray(item && item.effect_evidence)
+        ? item.effect_evidence : [],
+      ends_predecessor_work: Array.isArray(item && item.effects)
+        && item.effects.some(effect => String(effect) === 'work_repeal'),
+      comparison: comparison && Array.isArray(comparison.matches)
+        ? {
+          rows: comparison.matches,
+          correspondence: Array.isArray(comparison.correspondence_candidates)
+            ? comparison.correspondence_candidates : [],
+        }
+        : comparison,
+      diagnostics: [],
+    };
+    if (!seenSegments.has(boundary.predecessor_id)) boundary.diagnostics.push('predecessor_not_in_segments');
+    if (!seenSegments.has(boundary.successor_id)) boundary.diagnostics.push('successor_not_in_segments');
+    if (!boundary.effective_from) boundary.diagnostics.push('boundary_effective_from_missing');
+    if (boundary.relation_status === 'accepted'
+        && (!boundary.rule_id || !boundary.witness_id || !boundary.witness_text)) {
+      // Preserve the claim, but do not let an unwitnessed row draw a legal
+      // continuity marker. This is a presentation residual, not a fallback.
+      boundary.diagnostics.push('accepted_boundary_witness_incomplete');
+      boundary.relation_status = 'invalid';
+    }
+    boundaries.push(boundary);
+  }
+  return {
+    family_id: familyId,
+    title: String(raw && raw.title || familyId),
+    segments,
+    boundaries,
+    diagnostics,
+  };
+}
+
+function familyForStatute(statuteId) {
+  const canonical = canonicalManifestStatuteId(statuteId) || statuteId;
+  return statuteFamilies.find(f => f.segments.some(s =>
+    (canonicalManifestStatuteId(s.statute_id) || s.statute_id) === canonical)) || null;
+}
+
+function parseFamilyJson(raw, diagnostic, fallback) {
+  if (raw == null || raw === '') return fallback;
+  try { return JSON.parse(String(raw)); }
+  catch (e) { throw manifestDiagnostic(diagnostic, e.message); }
+}
+
+// Keep boundary-effect parsing in one small, explicitly scoped helper.  This
+// is deliberately separate from the boundary row mapper: older generated
+// family databases did not have effects_json, and a missing/invalid value is
+// a presentation diagnostic rather than an unbound variable at render time.
+function familyBoundaryEffects(row, diagnostics) {
+  const parsed = parseFamilyJson(
+    row && row.effects_json,
+    'family_graph_boundary_effects_invalid',
+    [],
+  );
+  if (!Array.isArray(parsed) || parsed.some(effect => typeof effect !== 'string')) {
+    diagnostics.push('effects_invalid');
+    return [];
+  }
+  return parsed.slice();
+}
+
+function loadFamilyGraphDescriptor(entry) {
+  const required = [
+    'meta', 'family_segments', 'family_boundaries', 'family_timeline_points',
+    'family_matches', 'segment_content_blobs', 'segment_meta', 'segment_transitions',
+    'segment_initial_state', 'segment_checkpoints', 'segment_source_artifacts',
+    'segment_display_nodes', 'segment_evidence_events',
+  ];
+  for (const table of required) {
+    if (!tableExists(table)) throw manifestDiagnostic('family_graph_table_missing', table);
+  }
+  const schemaRow = qStrict("SELECT value FROM meta WHERE key='schema'", [], 'family_graph_meta_read')[0];
+  const dbSchema = schemaRow ? parseFamilyJson(schemaRow.value, 'family_graph_schema_invalid', schemaRow.value) : null;
+  if (dbSchema !== 'statute-family-graph.v1') {
+    throw manifestDiagnostic('family_graph_schema_mismatch', dbSchema || 'missing');
+  }
+  const familyIdRow = qStrict("SELECT value FROM meta WHERE key='family_id'", [], 'family_graph_meta_read')[0];
+  const dbFamilyId = familyIdRow
+    ? parseFamilyJson(familyIdRow.value, 'family_graph_family_id_invalid', familyIdRow.value)
+    : null;
+  const declaredFamilyId = String(entry.family_artifact_key || entry.statute_id || '').trim();
+  if (typeof dbFamilyId !== 'string' || !dbFamilyId.trim()) {
+    throw manifestDiagnostic('family_graph_family_id_missing');
+  }
+  if (declaredFamilyId && dbFamilyId !== declaredFamilyId) {
+    throw manifestDiagnostic('family_graph_family_id_mismatch', declaredFamilyId, dbFamilyId);
+  }
+
+  const segmentRows = qStrict(
+    'SELECT * FROM family_segments ORDER BY ordinal, segment_id', [], 'family_graph_segments_read'
+  );
+  if (!segmentRows.length) throw manifestDiagnostic('family_graph_segments_empty');
+  const bySegmentId = new Map();
+  const byWorkId = new Map();
+  for (const row of segmentRows) {
+    const segmentId = String(row.segment_id || '').trim();
+    const workId = String(row.work_id || '').trim();
+    if (!segmentId || !workId) throw manifestDiagnostic('family_graph_segment_identity_missing');
+    if (bySegmentId.has(segmentId)) throw manifestDiagnostic('family_graph_segment_id_conflict', segmentId);
+    if (byWorkId.has(workId)) throw manifestDiagnostic('family_graph_work_id_conflict', workId);
+    const segment = {
+      segment_id: segmentId,
+      statute_id: workId,
+      title: String(row.title || ''),
+      effective_from: String(row.effective_from || ''),
+      effective_to: String(row.effective_to || ''),
+      baseline_tree_hash: String(row.baseline_tree_hash || ''),
+      baseline_count: row.baseline_count == null ? NaN : Number(row.baseline_count),
+      change_dates: parseFamilyJson(row.change_dates, 'family_graph_change_dates_invalid', []),
+    };
+    if (!Array.isArray(segment.change_dates)) {
+      throw manifestDiagnostic('family_graph_change_dates_invalid', segmentId, 'expected_array');
+    }
+    bySegmentId.set(segmentId, segment);
+    byWorkId.set(workId, segment);
+  }
+
+  for (const declared of entry.family_manifest_segments || []) {
+    const stored = bySegmentId.get(declared.segment_id);
+    if (!stored || stored.statute_id !== declared.work_id) {
+      throw manifestDiagnostic(
+        'family_graph_manifest_db_segment_mismatch', declared.segment_id, declared.work_id
+      );
+    }
+  }
+  const declaredSegments = entry.family_manifest_segments || [];
+  const declaredIds = new Set(declaredSegments.map(item => String(item.segment_id || '')));
+  const storedIds = new Set(bySegmentId.keys());
+  const missingDeclared = [...declaredIds].filter(id => !storedIds.has(id));
+  const extraStored = [...storedIds].filter(id => !declaredIds.has(id));
+  if (missingDeclared.length || extraStored.length
+      || declaredSegments.length !== bySegmentId.size) {
+    throw manifestDiagnostic(
+      'family_graph_manifest_db_segment_set_mismatch',
+      `missing=${missingDeclared.join(',') || '—'} extra=${extraStored.join(',') || '—'}`
+    );
+  }
+
+  const diagnostics = [];
+  // Findings are part of the projection's total accounting.  They do not
+  // authorize replay, but dropping them here would make a collision or
+  // unresolved boundary look like a clean artifact to the viewer.
+  if (tableExists('family_findings')) {
+    for (const row of qStrict(
+      'SELECT finding_id, kind, severity, rule_id FROM family_findings ORDER BY finding_id',
+      [], 'family_graph_findings_read'
+    )) {
+      const findingId = String(row.finding_id || '').trim();
+      const kind = String(row.kind || '').trim();
+      const severity = String(row.severity || '').trim();
+      const ruleId = String(row.rule_id || '').trim();
+      if (!findingId || !kind || !severity || !ruleId) {
+        throw manifestDiagnostic('family_graph_finding_invalid', findingId || 'missing');
+      }
+      diagnostics.push(`${kind} [${severity}] (${ruleId})`);
+    }
+  }
+  const boundaryRows = qStrict(
+    'SELECT * FROM family_boundaries ORDER BY effective_from, boundary_id',
+    [], 'family_graph_boundaries_read'
+  );
+  const effectEvidenceByBoundary = new Map();
+  if (tableExists('family_boundary_effects')) {
+    for (const row of qStrict(
+      'SELECT * FROM family_boundary_effects ORDER BY boundary_id, effect_ordinal',
+      [], 'family_graph_boundary_effects_read'
+    )) {
+      const boundaryId = String(row.boundary_id || '');
+      const effect = String(row.effect || '');
+      const evidence = {
+        effect,
+        witness_id: String(row.witness_id || ''),
+        witness_text: String(row.witness_text || ''),
+        rule_id: String(row.rule_id || ''),
+        source_locator: String(row.source_locator || ''),
+        scope: String(row.scope || ''),
+        effective_until: row.effective_until == null ? null : String(row.effective_until),
+      };
+      if (!effect || !evidence.witness_id || !evidence.witness_text || !evidence.rule_id) {
+        throw manifestDiagnostic('family_graph_boundary_effects_invalid', boundaryId);
+      }
+      if (!effectEvidenceByBoundary.has(boundaryId)) effectEvidenceByBoundary.set(boundaryId, []);
+      effectEvidenceByBoundary.get(boundaryId).push(evidence);
+    }
+  }
+  const matchesByBoundary = new Map();
+  for (const row of qStrict(
+    'SELECT * FROM family_matches ORDER BY boundary_id, row_ordinal',
+    [], 'family_graph_matches_read'
+  )) {
+    const boundaryId = String(row.boundary_id || '');
+    const match = {
+      predecessor_address: row.predecessor_address || null,
+      successor_address: row.successor_address || null,
+      status: String(row.status || 'candidate'),
+      raw_status: String(row.raw_status || ''),
+      rule_id: String(row.rule_id || ''),
+      evidence: parseFamilyJson(row.evidence_json, 'family_graph_match_evidence_invalid', null),
+      candidate_addresses: parseFamilyJson(row.candidates_json, 'family_graph_match_candidates_invalid', []),
+      predecessor_text: row.predecessor_text == null ? null : String(row.predecessor_text),
+      successor_text: row.successor_text == null ? null : String(row.successor_text),
+    };
+    if (!Array.isArray(match.candidate_addresses)) {
+      throw manifestDiagnostic('family_graph_match_candidates_invalid', boundaryId, row.row_ordinal);
+    }
+    if (!matchesByBoundary.has(boundaryId)) matchesByBoundary.set(boundaryId, []);
+    matchesByBoundary.get(boundaryId).push(match);
+  }
+  const correspondenceByBoundary = new Map();
+  if (tableExists('family_correspondence_candidates')) {
+    for (const row of qStrict(
+      'SELECT * FROM family_correspondence_candidates ORDER BY boundary_id, row_ordinal',
+      [], 'family_graph_correspondence_read'
+    )) {
+      const boundaryId = String(row.boundary_id || '');
+      const evidence = parseFamilyJson(
+        row.evidence_json, 'family_graph_correspondence_evidence_invalid', {}
+      );
+      if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)) {
+        throw manifestDiagnostic('family_graph_correspondence_evidence_invalid', boundaryId);
+      }
+      const candidate = {
+        predecessor_address: String(row.predecessor_address || ''),
+        successor_address: String(row.successor_address || ''),
+        rank: Number(row.rank) || 0,
+        score: Number(row.score) || 0,
+        text_similarity: Number(row.text_similarity) || 0,
+        token_overlap: Number(row.token_overlap) || 0,
+        rule_id: String(row.rule_id || ''),
+        evidence,
+        predecessor_text: row.predecessor_text == null ? '' : String(row.predecessor_text),
+        successor_text: row.successor_text == null ? '' : String(row.successor_text),
+      };
+      if (!candidate.predecessor_address || !candidate.successor_address
+          || candidate.rank < 1 || candidate.score < 0 || candidate.score > 1) {
+        throw manifestDiagnostic('family_graph_correspondence_row_invalid', boundaryId);
+      }
+      if (!correspondenceByBoundary.has(boundaryId)) correspondenceByBoundary.set(boundaryId, []);
+      correspondenceByBoundary.get(boundaryId).push(candidate);
+    }
+  }
+  const boundaries = boundaryRows.map(row => {
+    const predecessor = bySegmentId.get(String(row.predecessor_segment_id || ''));
+    const successor = bySegmentId.get(String(row.successor_segment_id || ''));
+    const boundaryDiagnostics = [];
+    if (!predecessor) boundaryDiagnostics.push('predecessor_segment_missing');
+    if (!successor) boundaryDiagnostics.push('successor_segment_missing');
+    let relationStatus = String(row.relation_status || 'candidate');
+    if (relationStatus === 'accepted'
+        && (!row.witness_id || !row.witness_text || !row.rule_id)) {
+      relationStatus = 'invalid';
+      boundaryDiagnostics.push('accepted_boundary_witness_incomplete');
+    }
+    const safeEffects = familyBoundaryEffects(row, boundaryDiagnostics);
+    const effectEvidence = effectEvidenceByBoundary.get(String(row.boundary_id || '')) || [];
+    return {
+      boundary_id: String(row.boundary_id || ''),
+      predecessor_id: predecessor ? predecessor.statute_id : String(row.predecessor_segment_id || ''),
+      successor_id: successor ? successor.statute_id : String(row.successor_segment_id || ''),
+      effective_from: String(row.effective_from || ''),
+      relation_status: relationStatus,
+      witness_id: String(row.witness_id || ''),
+      witness_text: String(row.witness_text || ''),
+      rule_id: String(row.rule_id || ''),
+      effects: safeEffects,
+      effect_evidence: effectEvidence,
+      ends_predecessor_work: safeEffects.some(effect => effect === 'work_repeal'),
+      comparison: {
+        rows: matchesByBoundary.get(String(row.boundary_id || '')) || [],
+        correspondence: correspondenceByBoundary.get(String(row.boundary_id || '')) || [],
+      },
+      diagnostics: boundaryDiagnostics,
+    };
+  });
+
+  const volumeBySegmentDate = new Map();
+  for (const row of qStrict(
+    'SELECT segment_id, effective_date, COUNT(*) AS transition_count, '
+      + 'COUNT(DISTINCT target_address) AS affected_units '
+      + 'FROM segment_transitions GROUP BY segment_id, effective_date',
+    [], 'family_graph_transition_volume_read'
+  )) {
+    volumeBySegmentDate.set(
+      `${String(row.segment_id || '')}\u0000${String(row.effective_date || '')}`,
+      {
+        transitions: Number(row.transition_count) || 0,
+        units: Number(row.affected_units) || 0,
+      },
+    );
+  }
+  const timelinePoints = qStrict(
+    'SELECT * FROM family_timeline_points ORDER BY axis_ordinal, point_id',
+    [], 'family_graph_timeline_read'
+  ).map(row => {
+    const segment = bySegmentId.get(String(row.segment_id || ''));
+    if (!segment) throw manifestDiagnostic('family_graph_point_segment_missing', row.point_id);
+    const localDate = row.local_checkpoint_date == null
+      ? null : String(row.local_checkpoint_date);
+    const volume = localDate
+      ? volumeBySegmentDate.get(`${segment.segment_id}\u0000${localDate}`)
+      : null;
+    return {
+      point_id: String(row.point_id || ''),
+      axis_ordinal: Number(row.axis_ordinal),
+      date: String(row.axis_date || ''),
+      statute_id: segment.statute_id,
+      segment_id: segment.segment_id,
+      kind: String(row.point_kind || 'checkpoint'),
+      local_checkpoint_date: localDate,
+      verification_kind: String(row.verification_kind || ''),
+      tree_hash: String(row.tree_hash || ''),
+      active_node_count: row.active_node_count == null ? NaN : Number(row.active_node_count),
+      boundary_id: row.boundary_id == null ? null : String(row.boundary_id),
+      volume: volume || { transitions: 0, units: 0 },
+    };
+  });
+  return {
+    family_id: String(entry.family_artifact_key || entry.statute_id),
+    title: String(entry.family_title || entry.title || ''),
+    segments: segmentRows.map(row => bySegmentId.get(String(row.segment_id))),
+    boundaries,
+    diagnostics,
+    bySegmentId,
+    byWorkId,
+    timelinePoints,
+  };
+}
+
+function activeTableRows(name, orderBy) {
+  if (!activeFamilyGraph) return q(`SELECT * FROM ${name}${orderBy ? ` ORDER BY ${orderBy}` : ''}`);
+  return qStrict(
+    `SELECT * FROM segment_${name} WHERE segment_id=?${orderBy ? ` ORDER BY ${orderBy}` : ''}`,
+    [activeFamilySegmentId], `family_graph_segment_${name}_read`
+  );
+}
+
+function activeTableExists(name) {
+  return activeFamilyGraph ? tableExists(`segment_${name}`) : tableExists(name);
 }
 
 function localTodayIso() {
@@ -1809,7 +2641,9 @@ async function rerenderAll() {
     if (m === 'law') await selectDate(curDateIdx >= 0 ? curDateIdx : defaultChangeDateIndex());
     else if (m === 'amendments') renderAmendments();
     else if (m === 'search') renderSearch();
-    else renderCompare();
+    else if (m === 'compare') renderCompare();
+    else if (m === 'transition') renderFamilyTransitionMode();
+    else renderFamilyCorrespondenceMode();
   } finally {
     suppressHashUpdate = false;
     updateHash();
@@ -1817,7 +2651,12 @@ async function rerenderAll() {
 }
 
 function metaValue(key) {
-  const row = q1('SELECT value FROM meta WHERE key=?', [key]);
+  const row = activeFamilyGraph
+    ? qStrict(
+      'SELECT value FROM segment_meta WHERE segment_id=? AND key=?',
+      [activeFamilySegmentId, key], 'family_graph_segment_meta_read'
+    )[0] || null
+    : q1('SELECT value FROM meta WHERE key=?', [key]);
   if (!row) return null;
   try { return JSON.parse(row.value); } catch (e) { return row.value; }
 }
@@ -1853,10 +2692,11 @@ function formatLoadBytes(bytes) {
   return `${n} B`;
 }
 
-async function fetchArrayBufferWithProgress(url, onProgress) {
-  const resp = await fetch(url);
+async function fetchArrayBufferWithProgress(url, onProgress, options) {
+  const opts = options || {};
+  const resp = await fetch(url, { headers: opts.headers || {}, signal: opts.signal });
   if (!resp.ok) throw new Error(`HTTP ${resp.status} (${url})`);
-  const total = Number(resp.headers.get('content-length')) || 0;
+  const total = Number(resp.headers.get('content-length')) || Number(opts.expectedSize) || 0;
   if (!resp.body || typeof resp.body.getReader !== 'function') {
     const buf = await resp.arrayBuffer();
     onProgress(buf.byteLength, total || buf.byteLength);
@@ -1883,94 +2723,211 @@ async function fetchArrayBufferWithProgress(url, onProgress) {
   return bytes.buffer;
 }
 
+async function sha256ArrayBuffer(buffer) {
+  const digest = await crypto.subtle.digest('SHA-256', buffer);
+  return [...new Uint8Array(digest)]
+    .map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function isCurrentLoadRequest(generation) {
+  return generation == null || generation === loadRequestGeneration;
+}
+
+async function hydrateLoadedStatute(entry, permalink, generation) {
+  if (!isCurrentLoadRequest(generation)) return;
+  blobCache = {}; selectedAddress = null; selectedSourceId = null;
+  clearInternalJumpStack();
+  allFoldsMemo = null; changeIdxCache = null; blobTextByHash = {};
+  prevMapCache.clear();
+  ghostsByParent = null; ghostsDateIdx = -1;
+  entirelyAbsentCache = null; entirelyAbsentDateIdx = -1;
+  interlinks = []; interlinksByRenderedAddress = new Map(); interlinkTargetsByKey = new Map();
+  surfaceOverlays = []; overlaysByRenderedAddress = new Map(); overlaysById = new Map();
+  displayNodeByDateAddress = new Map();
+  evidenceEvents = []; evidenceBySource = new Map(); evidenceByDate = new Map(); evidenceWithAddress = [];
+  compareSel = { d1: null, d2: null };
+  familyOriginPoint = null;
+  searchHighlight = null;
+  if (window.CSS && CSS.highlights) CSS.highlights.delete(SEARCH_HL_NAME);
+
+  transitions = activeTableRows('transitions', 'sequence ASC');
+  initialLive = new Map();
+  initialStateAvailable = activeTableExists('initial_state');
+  if (initialStateAvailable) {
+    for (const row of activeTableRows('initial_state', 'document_order, address')) {
+      if (row.address && row.content_hash) initialLive.set(row.address, row.content_hash);
+    }
+  }
+  checkpointByDate = {};
+  for (const c of activeTableRows('checkpoints')) checkpointByDate[c.date] = c;
+  sourceById = {};
+  for (const s of activeTableRows('source_artifacts')) sourceById[s.source_id] = s;
+  indexDisplayNodes(activeTableRows('display_nodes', 'date, address'));
+  if (activeTableExists('interlinks')) {
+    interlinks = activeTableRows('interlinks', 'interlink_id');
+    indexInterlinks();
+  } else if (activeTableExists('lawvm_interlinks')) {
+    interlinks = activeTableRows('lawvm_interlinks', 'interlink_id');
+    indexInterlinks();
+  }
+  if (activeTableExists('lawvm_interlink_targets')) {
+    indexInterlinkTargets(activeTableRows('lawvm_interlink_targets', 'target_key'));
+  } else {
+    indexInterlinkTargets([]);
+  }
+  if (activeTableExists('lawvm_surface_overlays')) {
+    surfaceOverlays = activeTableRows('lawvm_surface_overlays', 'overlay_id');
+    indexSurfaceOverlays();
+  }
+  evidenceEvents = activeTableRows('evidence_events', 'event_id');
+  indexEvidenceEvents();
+
+  metaInfo = {
+    title: metaValue('title') || entry.title || '',
+    lang: metaValue('lang') || entry.lang || 'en',
+    jurisdiction: metaValue('jurisdiction') || entry.jurisdiction || 'generic',
+    certGranularity: metaValue('certification_granularity') || metaValue('granularity') || 'chapter',
+  };
+  applyLocale(metaInfo.lang, metaInfo.jurisdiction);
+  const cd = metaValue('change_dates');
+  changeDates = cd || Object.keys(checkpointByDate).sort();
+  if (!Array.isArray(changeDates) || !changeDates.length) {
+    throw manifestDiagnostic('segment_change_dates_missing', currentStatuteId);
+  }
+
+  if (!isCurrentLoadRequest(generation)) return;
+  renderShell();
+  const canonicalPermalink = permalink && canonicalManifestStatuteId(permalink.statute) === currentStatuteId
+    ? { ...permalink, statute: currentStatuteId } : null;
+  if (canonicalPermalink) {
+    if (canonicalPermalink.mode !== 'law') {
+      await selectDate(defaultChangeDateIndex(), { skipRender: true, loadGeneration: generation });
+    }
+    if (!isCurrentLoadRequest(generation)) return;
+    await applyPermalink(canonicalPermalink, generation);
+  } else {
+    await selectDate(defaultChangeDateIndex(), { loadGeneration: generation });
+  }
+}
+
 async function loadStatute(statuteId, permalink) {
+  const generation = ++loadRequestGeneration;
+  if (activeLoadController) activeLoadController.abort();
+  activeLoadController = null;
   const app = document.getElementById('app');
   app.innerHTML = loadProgressHtml(tr('loadingStatute'), 2, '', true);
-  const entry = manifest.find(s => s.statute_id === statuteId);
+  const requestedStatuteId = String(statuteId || '').trim();
+  const entry = manifestEntryForId(requestedStatuteId);
   if (!entry) { app.innerHTML = `<p class="error-box">${escHtml(tr('notInManifest'))}</p>`; return; }
-  currentStatuteId = statuteId;
+  const canonicalId = entry.statute_id;
+  currentStatuteId = canonicalId;
+  statuteSel.value = canonicalId;
+  currentFamily = familyForStatute(canonicalId);
+  dataOriginInfo = entry.api_base ? {
+    kind: 'api',
+    apiBase: entry.api_base,
+    releaseId: entry.api_release_id || null,
+    exportId: entry.export_id || null,
+    artifactSha256: entry.artifact_sha256 || null,
+  } : { kind: 'manifest', manifestUrl: MANIFEST_URL };
 
   try {
+    const artifactKey = entry.family_artifact_key || `statute:${canonicalId}`;
+    if (entry.schema === 'statute-family-graph.v1'
+        && db && activeFamilyGraph && currentArtifactKey === artifactKey) {
+      const segment = activeFamilyGraph.bySegmentId.get(entry.family_segment_id);
+      if (!segment || segment.statute_id !== canonicalId) {
+        throw manifestDiagnostic('family_graph_segment_activation_invalid', entry.family_segment_id, canonicalId);
+      }
+      activeFamilySegmentId = segment.segment_id;
+      currentFamily = activeFamilyGraph;
+      familyGraphTimelinePoints = activeFamilyGraph.timelinePoints;
+      setLoadProgress(88, tr('indexingDb'), '', false);
+      await hydrateLoadedStatute(entry, permalink, generation);
+      return;
+    }
     setLoadProgress(8, tr('loadingSql'), '', true);
     const SQL = await initSqlJs({ locateFile: f => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.13.0/${f}` });
     setLoadProgress(18, tr('loadingDb'), entry.db, true);
+    const requestHeaders = {};
+    if (entry.api_release_id) requestHeaders['X-LawVM-Release-Id'] = entry.api_release_id;
+    const controller = new AbortController();
+    activeLoadController = controller;
     const buf = await fetchArrayBufferWithProgress(entry.db, (loaded, total) => {
+      if (!isCurrentLoadRequest(generation)) return;
       if (total) {
         const pct = 18 + (loaded / total) * 58;
         setLoadProgress(pct, tr('loadingDb'), `${formatLoadBytes(loaded)} / ${formatLoadBytes(total)}`, false);
       } else {
         setLoadProgress(18, tr('loadingDb'), formatLoadBytes(loaded), true);
       }
-    });
+    }, { headers: requestHeaders, expectedSize: entry.artifact_size_bytes, signal: controller.signal });
+    if (!isCurrentLoadRequest(generation)) return;
+    if (entry.artifact_sha256) {
+      setLoadProgress(76, tr('checkingDbHash'), entry.artifact_sha256.slice(0, 12) + '…', true);
+      const downloadedHash = await sha256ArrayBuffer(buf);
+      if (!isCurrentLoadRequest(generation)) return;
+      if (downloadedHash !== entry.artifact_sha256) {
+        throw new Error(tr(
+          'dbHashMismatch', entry.artifact_sha256.slice(0, 12), downloadedHash.slice(0, 12)
+        ));
+      }
+    }
     setLoadProgress(78, tr('openingDb'), formatLoadBytes(buf.byteLength), false);
-    db = new SQL.Database(new Uint8Array(buf));
+    const nextDb = new SQL.Database(new Uint8Array(buf));
+    if (!isCurrentLoadRequest(generation)) { nextDb.close(); return; }
+    const previousDb = db;
+    db = nextDb;
     setLoadProgress(88, tr('indexingDb'), '', false);
-    blobCache = {}; selectedAddress = null; selectedSourceId = null;
-    clearInternalJumpStack();
-    allFoldsMemo = null; changeIdxCache = null; blobTextByHash = {};
-    interlinks = []; interlinksByRenderedAddress = new Map(); interlinkTargetsByKey = new Map();
-    surfaceOverlays = []; overlaysByRenderedAddress = new Map(); overlaysById = new Map();
-    displayNodeByDateAddress = new Map();
-    evidenceEvents = []; evidenceBySource = new Map(); evidenceByDate = new Map(); evidenceWithAddress = [];
-    compareSel = { d1: null, d2: null };
-    // A search highlight + its `q` permalink param belong to the previous
-    // statute; drop both so they never leak across a statute switch.
-    searchHighlight = null;
-    if (window.CSS && CSS.highlights) CSS.highlights.delete(SEARCH_HL_NAME);
-
-    transitions = q('SELECT * FROM transitions ORDER BY sequence ASC');
-    checkpointByDate = {};
-    for (const c of q('SELECT date, tree_hash, active_node_count FROM checkpoints')) {
-      checkpointByDate[c.date] = c;
-    }
-    sourceById = {};
-    for (const s of q('SELECT * FROM source_artifacts')) sourceById[s.source_id] = s;
-    indexDisplayNodes(q('SELECT * FROM display_nodes ORDER BY date, address'));
-    if (tableExists('interlinks')) {
-      interlinks = q('SELECT * FROM interlinks ORDER BY interlink_id');
-      indexInterlinks();
-    } else if (tableExists('lawvm_interlinks')) {
-      interlinks = q('SELECT * FROM lawvm_interlinks ORDER BY interlink_id');
-      indexInterlinks();
-    }
-    if (tableExists('lawvm_interlink_targets')) {
-      indexInterlinkTargets(q('SELECT * FROM lawvm_interlink_targets ORDER BY target_key'));
+    currentArtifactKey = artifactKey;
+    if (entry.schema === 'statute-family-graph.v1') {
+      activeFamilyGraph = loadFamilyGraphDescriptor(entry);
+      const segment = activeFamilyGraph.bySegmentId.get(entry.family_segment_id);
+      if (!segment || segment.statute_id !== canonicalId) {
+        throw manifestDiagnostic('family_graph_segment_activation_invalid', entry.family_segment_id, canonicalId);
+      }
+      activeFamilySegmentId = segment.segment_id;
+      currentFamily = activeFamilyGraph;
+      familyGraphTimelinePoints = activeFamilyGraph.timelinePoints;
     } else {
-      indexInterlinkTargets([]);
+      activeFamilyGraph = null;
+      activeFamilySegmentId = null;
+      familyGraphTimelinePoints = [];
     }
-    // Optional rich semantic overlay layers. Absent table → no extra overlays
-    // (graceful degradation; no error).
-    if (tableExists('lawvm_surface_overlays')) {
-      surfaceOverlays = q('SELECT * FROM lawvm_surface_overlays ORDER BY overlay_id');
-      indexSurfaceOverlays();
+    let hydrateEntry = entry;
+    let hydratePermalink = permalink;
+    // A direct segment selection (including one reached through an alias) is
+    // an explicit identity choice.  Only the family-root selector may opt
+    // into the latest-point convenience projection; otherwise silently
+    // jumping to a successor would make the selected statute disagree with
+    // the caller's requested identity.
+    const requestedFamilyRoot = requestedStatuteId === entry.family_artifact_key;
+    if (activeFamilyGraph && !permalink && requestedFamilyRoot) {
+      const today = localTodayIso();
+      const points = selectableFamilyGraphPoints();
+      const desired = [...points].reverse().find(p => !p.date || p.date <= today) || points[0] || null;
+      if (desired) {
+        const targetEntry = manifestEntryForId(desired.statute_id);
+        if (!targetEntry) throw manifestDiagnostic('family_graph_point_manifest_segment_missing', desired.point_id);
+        hydrateEntry = targetEntry;
+        currentStatuteId = targetEntry.statute_id;
+        statuteSel.value = currentStatuteId;
+        activeFamilySegmentId = desired.segment_id;
+        hydratePermalink = {
+          statute: currentStatuteId, mode: 'law', familyPoint: desired.point_id,
+          date: desired.local_checkpoint_date || null, address: null, query: null,
+          src: null, hashPrefix: null, d1: null, d2: null,
+        };
+      }
     }
-    evidenceEvents = q('SELECT * FROM evidence_events ORDER BY event_id');
-    indexEvidenceEvents();
-
-    metaInfo = {
-      title: metaValue('title') || entry.title || '',
-      lang: metaValue('lang') || entry.lang || 'en',
-      jurisdiction: metaValue('jurisdiction') || entry.jurisdiction || 'generic',
-      certGranularity: metaValue('certification_granularity') || metaValue('granularity') || 'chapter',
-    };
-    applyLocale(metaInfo.lang, metaInfo.jurisdiction);
-
-    const cd = metaValue('change_dates');
-    changeDates = cd || Object.keys(checkpointByDate).sort();
-
-    renderShell();
-
-    if (permalink && permalink.statute === statuteId) {
-      // A permalink landing in a mode that doesn't pick a date (amendments/search)
-      // still needs a baseline fold so a later switch to the law view has one.
-      if (permalink.mode !== 'law') await selectDate(defaultChangeDateIndex(), { skipRender: true });
-      applyPermalink(permalink);
-    } else {
-      await selectDate(defaultChangeDateIndex());
-    }
+    if (previousDb && previousDb !== db) previousDb.close();
+    await hydrateLoadedStatute(hydrateEntry, hydratePermalink, generation);
   } catch (e) {
+    if (!isCurrentLoadRequest(generation) || (e && e.name === 'AbortError')) return;
     app.innerHTML = `<p class="error-box">${escHtml(tr('loadFail'))}: ${escHtml(e.message)}</p>`;
     console.error(e);
+  } finally {
+    if (isCurrentLoadRequest(generation)) activeLoadController = null;
   }
 }
 
@@ -1979,6 +2936,10 @@ async function loadStatute(statuteId, permalink) {
 // =====================================================================
 function renderShell() {
   const app = document.getElementById('app');
+  const dateOptions = activeFamilyGraph
+    ? selectableFamilyGraphPoints().map(p => `<option value="${escAttr(p.point_id)}">`
+      + `${escHtml(`${familyPointLabel(p)} · ${p.statute_id}`)}</option>`).join('')
+    : changeDates.map((d, i) => `<option value="${i}">${escHtml(d)}</option>`).join('');
   app.innerHTML = `
     <div class="topbar" id="topbar">
       <div class="topbar-row">
@@ -1987,10 +2948,13 @@ function renderShell() {
           <button class="mode-btn" data-mode="amendments">${escHtml(tr('modeAmendments'))}</button>
           <button class="mode-btn" data-mode="search">${escHtml(tr('modeSearch'))}</button>
           <button class="mode-btn" data-mode="compare">${escHtml(tr('modeCompare'))}</button>
+          ${familyModeButtonsHtml()}
         </div>
         <input type="search" id="sec-jump" class="sec-jump" placeholder="${escAttr(tr('secJumpPlaceholder'))}" autocomplete="off" title="${escAttr(tr('secJumpPlaceholder'))}">
+        ${dataOriginHtml()}
         <div id="verify-slot"><span class="verify-badge verify-pending">${escHtml(tr('verifyPending'))}</span></div>
       </div>
+      ${familyRailHtml()}
       <div class="scrubber" id="scrubber">
         <div class="scrubber-row">
           <div class="law"><span class="date" id="sel-date">—</span>
@@ -1998,12 +2962,13 @@ function renderShell() {
           <div class="date-nav">
             <button id="prev-date">${escHtml(tr('prevDate'))}</button>
             <button id="next-date">${escHtml(tr('nextDate'))}</button>
-            <select id="date-jump">${changeDates.map((d, i) => `<option value="${i}">${escHtml(d)}</option>`).join('')}</select>
+            <select id="date-jump">${dateOptions}</select>
           </div>
           <span class="date-meta" id="date-meta"></span>
           <button id="focus-changes-toggle" class="focus-toggle" type="button" aria-pressed="${focusChangesOnly ? 'true' : 'false'}">${escHtml(tr('focusChanged'))}</button>
         </div>
-        <div class="timeaxis" id="timeaxis" title="">${timeAxisInnerHtml()}</div>
+        <div class="timeaxis" id="timeaxis" title=""
+          style="position:relative;height:2.35rem;min-height:2.35rem;overflow:hidden;contain:layout;isolation:isolate">${timeAxisInnerHtml()}</div>
       </div>
       ${overlayLayerBarHtml()}
     </div>
@@ -2021,16 +2986,439 @@ function renderShell() {
   for (const b of app.querySelectorAll('.mode-btn')) {
     b.addEventListener('click', () => setMode(b.dataset.mode));
   }
-  document.getElementById('prev-date').addEventListener('click', () => selectDate(Math.max(0, curDateIdx - 1)));
-  document.getElementById('next-date').addEventListener('click', () => selectDate(Math.min(changeDates.length - 1, curDateIdx + 1)));
-  document.getElementById('date-jump').addEventListener('change', (e) => selectDate(parseInt(e.target.value, 10)));
+  const stepDate = delta => {
+    if (!activeFamilyGraph) {
+      selectDate(Math.max(0, Math.min(changeDates.length - 1, curDateIdx + delta)));
+      return;
+    }
+    const points = selectableFamilyGraphPoints();
+    if (!points.length) return;
+    const currentIndex = points.findIndex(p => p.point_id === activeFamilyPointId);
+    const current = currentIndex < 0 ? (delta > 0 ? -1 : points.length) : currentIndex;
+    const nextPoint = points[Math.max(0, Math.min(points.length - 1, current + delta))];
+    activateFamilyGraphPoint(nextPoint,
+      nextPoint && nextPoint.boundary_id === selectedFamilyTransitionId
+        ? { skipTransition: true } : undefined);
+  };
+  document.getElementById('prev-date').addEventListener('click', () => stepDate(-1));
+  document.getElementById('next-date').addEventListener('click', () => stepDate(1));
+  document.getElementById('date-jump').addEventListener('change', (e) => {
+    if (!activeFamilyGraph) { selectDate(parseInt(e.target.value, 10)); return; }
+    const point = selectableFamilyGraphPoints().find(p => p.point_id === e.target.value);
+    // The explicit point selector is already a state choice; transition-band
+    // clicks are the affordance that opens the dossier first.
+    activateFamilyGraphPoint(point, { skipTransition: true });
+  });
   document.getElementById('focus-changes-toggle').addEventListener('click', toggleFocusChangesOnly);
   wireOverlayLayerBar();
+  wireFamilyRail();
   wireTimeAxis();
   wireSecJump();
   wireInternalBackBar();
 
   setMode('law', /*skipRender*/ true);
+}
+
+function dataOriginHtml() {
+  if (dataOriginInfo.kind !== 'api') return '';
+  const release = dataOriginInfo.releaseId || tr('apiReleaseUnknown');
+  const hash = dataOriginInfo.artifactSha256 || '';
+  const tip = tr('apiArtifactTip', release, dataOriginInfo.exportId || '—', hash || '—');
+  return `<span class="data-origin data-origin-api" title="${escAttr(tip)}">`
+    + `${escHtml(tr('apiArtifact', release))}</span>`;
+}
+
+function acceptedFamilyBoundaries(family) {
+  return family ? family.boundaries.filter(b => b.relation_status === 'accepted') : [];
+}
+
+function familyModeButtonsHtml() {
+  if (!currentFamily) return '';
+  const boundaries = acceptedFamilyBoundaries(currentFamily);
+  if (!boundaries.length) return '';
+  const hasComparison = boundaries.some(boundary => {
+    const comparison = boundary.comparison || {};
+    return (Array.isArray(comparison.rows) && comparison.rows.length)
+      || (Array.isArray(comparison.correspondence) && comparison.correspondence.length);
+  });
+  return `<button class="mode-btn family-mode-btn" data-mode="transition">${escHtml(tr('modeTransition'))}</button>`
+    + (hasComparison
+      ? `<button class="mode-btn family-mode-btn" data-mode="correspondence">${escHtml(tr('modeCorrespondence'))}</button>`
+      : '');
+}
+
+function familyRailHtml() {
+  if (activeFamilyGraph) return familyRegimeLanesHtml();
+  if (!currentFamily || currentFamily.segments.length < 2) return '';
+  const accepted = acceptedFamilyBoundaries(currentFamily);
+  let html = `<div class="family-rail" id="family-rail">`
+    + `<span class="family-rail-label">${escHtml(tr('familyMajorVersions'))}</span>`
+    + `<div class="family-segments" role="list">`;
+  currentFamily.segments.forEach((segment, i) => {
+    const segmentId = canonicalManifestStatuteId(segment.statute_id) || segment.statute_id;
+    const current = segmentId === currentStatuteId;
+    const incoming = accepted.find(b =>
+      (canonicalManifestStatuteId(b.successor_id) || b.successor_id) === segmentId);
+    if (i > 0) {
+      const acceptedMarker = Boolean(incoming);
+      const markerTitle = acceptedMarker
+        ? tr('familyMajorBoundaryTip', incoming.effective_from, incoming.witness_id)
+        : tr('familyRelationshipUnproven');
+      html += `<span class="family-boundary${acceptedMarker ? ' accepted' : ' unproven'}"`
+        + ` title="${escAttr(markerTitle)}" aria-label="${escAttr(markerTitle)}">`
+        + `${acceptedMarker ? '◆' : '◇'}</span>`;
+    }
+    const entry = manifestEntryForId(segment.statute_id);
+    const title = segment.title || (entry && entry.title) || segment.statute_id;
+    html += `<button type="button" class="family-segment${current ? ' current' : ''}"`
+      + ` data-family-statute="${escAttr(segment.statute_id)}" role="listitem"`
+      + ` aria-current="${current ? 'true' : 'false'}"`
+      + `${entry ? '' : ' disabled'}`
+      + ` title="${escAttr(title)}">`
+      + `<span>${escHtml(segment.statute_id)}</span>`
+      + `${segment.effective_from ? `<small>${escHtml(segment.effective_from)}</small>` : ''}`
+      + `</button>`;
+  });
+  html += `</div>${familyCombinedAxisHtml()}</div>`;
+  if (currentFamily.diagnostics.length) {
+    html += `<div class="family-residual">${escHtml(tr('familyDescriptorResidual'))}: `
+      + `${escHtml(currentFamily.diagnostics.join(', '))}</div>`;
+  }
+  return html;
+}
+
+// The compact axis remains useful for scrubbing, but a successor graph needs
+// a visual ontology that does not make one Act look like an amendment of
+// another.  Render one lane per independently verified work and a fixed-width
+// transition band between them.  This is navigation/projection only; each
+// lane still hydrates and verifies its own namespaced state.
+function familyRegimeLanesHtml() {
+  const points = familyGraphTimelinePoints.slice().sort((a, b) => a.axis_ordinal - b.axis_ordinal);
+  if (!points.length || !currentFamily) return '';
+  const positions = familyPointAxisPercentages(points);
+  const x = point => Math.max(0, Math.min(100, Number(positions.get(point.point_id) || 0)));
+  let html = `<section class="regime-history" id="family-rail" aria-label="${escAttr(tr('familyContinuousAxis'))}">`
+    + `<header class="regime-history-head"><strong>${escHtml(tr('familyContinuousAxis'))}</strong>`
+    + `<span>${escHtml(tr('familyComparisonNote'))}</span></header><div class="regime-lanes">`;
+  for (const segment of currentFamily.segments) {
+    const segmentPoints = points.filter(point => point.segment_id === segment.segment_id);
+    if (!segmentPoints.length) continue;
+    const first = segmentPoints[0], last = segmentPoints[segmentPoints.length - 1];
+    const entry = manifestEntryForId(segment.statute_id);
+    const firstSelectable = segmentPoints.find(point => !['major', 'boundary'].includes(point.kind)) || first;
+    const current = segment.statute_id === currentStatuteId;
+    const title = segment.title || (entry && entry.title) || segment.statute_id;
+    html += `<div class="regime-lane${current ? ' current' : ''}">`
+      + `<button type="button" class="regime-lane-label" data-family-statute="${escAttr(segment.statute_id)}"`
+      + ` data-family-point="${escAttr(firstSelectable.point_id || '')}" title="${escAttr(title)}">`
+      + `<span>${escHtml(segment.statute_id)}</span><small>${escHtml(title)}</small></button>`
+      + `<div class="regime-lane-track"><span class="regime-lane-bar" style="left:${x(first)}%;right:${Math.max(0, 100 - x(last))}%"></span>`;
+    for (const point of segmentPoints) {
+      if (point.boundary_id) continue;
+      const volume = Number(point.volume && (point.volume.units || point.volume.transitions)) || 0;
+      html += `<button type="button" class="regime-lane-tick" data-family-statute="${escAttr(segment.statute_id)}"`
+        + ` data-family-point="${escAttr(point.point_id)}" style="left:${x(point)}%"`
+        + ` title="${escAttr(`${segment.statute_id} — ${familyPointLabel(point)} (${volume})`)}"></button>`;
+    }
+    html += `</div></div>`;
+  }
+  html += `</div><div class="regime-transition-bands">`;
+  for (const boundary of acceptedFamilyBoundaries(currentFamily)) {
+    const point = points.find(candidate => candidate.boundary_id === boundary.boundary_id);
+    if (!point) continue;
+    const tip = tr('familyMajorBoundaryTip', boundary.effective_from, boundary.witness_id);
+    html += `<button type="button" class="regime-transition-band" data-family-statute="${escAttr(point.statute_id)}"`
+      + ` data-family-point="${escAttr(point.point_id)}" style="left:${x(point)}%"`
+      + ` title="${escAttr(tip)}" aria-label="${escAttr(tip)}"><span></span></button>`;
+  }
+  html += `</div></section>`;
+  return html;
+}
+
+function familyTimelinePoints() {
+  if (!currentFamily) return [];
+  if (activeFamilyGraph && currentFamily === activeFamilyGraph) {
+    return familyGraphTimelinePoints.slice().sort((a, b) => a.axis_ordinal - b.axis_ordinal);
+  }
+  const points = [];
+  for (const segment of currentFamily.segments) {
+    for (const date of segment.change_dates || []) {
+      points.push({ date, statute_id: segment.statute_id, kind: 'change' });
+    }
+  }
+  for (const boundary of acceptedFamilyBoundaries(currentFamily)) {
+    points.push({ date: boundary.effective_from, statute_id: boundary.successor_id, kind: 'major' });
+  }
+  return points.filter(p => Number.isFinite(Date.parse(p.date)));
+}
+
+function selectableFamilyGraphPoints() {
+  return activeFamilyGraph
+    ? familyGraphTimelinePoints.filter(p => !['major', 'boundary'].includes(p.kind))
+    : [];
+}
+
+// An undated baseline is a real, selectable state but it is not safe to
+// invent an enactment date for it. Give it an explicit relative label using
+// the first certified dated checkpoint in the same segment.
+function familyPointLabel(point) {
+  if (!point) return tr('originalAct');
+  const date = point.date || point.local_checkpoint_date;
+  if (date) return date;
+  if (!activeFamilyGraph || !point.segment_id) return tr('originalAct');
+  const firstDated = familyGraphTimelinePoints
+    .filter(candidate => candidate.segment_id === point.segment_id
+      && (candidate.date || candidate.local_checkpoint_date))
+    .sort((a, b) => a.axis_ordinal - b.axis_ordinal)[0];
+  const firstDate = firstDated && (firstDated.date || firstDated.local_checkpoint_date);
+  return firstDate
+    ? `${tr('originalAct')} · ${tr('familyOriginBefore', firstDate)}`
+    : tr('originalAct');
+}
+
+function familyPointAxisPercentages(points) {
+  const ordered = points.slice().sort((a, b) => a.axis_ordinal - b.axis_ordinal);
+  const valid = ordered.map(point => Date.parse(point.date)).filter(Number.isFinite);
+  if (!valid.length) {
+    return new Map(ordered.map((point, idx) => [
+      point.point_id, 4 + (idx / Math.max(1, ordered.length - 1)) * 92,
+    ]));
+  }
+  const t0 = Math.min(...valid), t1 = Math.max(...valid);
+  const span = t1 > t0 ? t1 - t0 : 0;
+  const left = 4, right = 96;
+  const byStamp = new Map();
+  const undated = [];
+  for (const point of ordered) {
+    const stamp = Date.parse(point.date);
+    if (Number.isFinite(stamp)) {
+      const key = String(stamp);
+      if (!byStamp.has(key)) byStamp.set(key, []);
+      byStamp.get(key).push(point);
+    } else {
+      undated.push(point);
+    }
+  }
+  const result = new Map();
+  for (const [key, group] of byStamp) {
+    const stamp = Number(key);
+    const base = span ? left + ((stamp - t0) / span) * (right - left) : 50;
+    // Same-day origin/checkpoint states are distinct only when their certified
+    // hashes differ. Keep their explicit axis order visible without allowing a
+    // dense cluster to cover the labels or cursor.
+    const spread = group.length > 1 ? Math.min(1.8, 8 / Math.max(1, group.length - 1)) : 0;
+    group.forEach((point, idx) => {
+      const offset = spread * (idx - (group.length - 1) / 2);
+      result.set(point.point_id, Math.max(0, Math.min(100, base + offset)));
+    });
+  }
+  // An undated first origin is a real semantic point, but it has no source
+  // calendar coordinate. Reserve a small left gutter rather than stacking it
+  // on the earliest dated checkpoint at 0%.
+  undated.forEach((point, idx) => {
+    const offset = undated.length > 1 ? (idx / (undated.length - 1)) * 1.5 : 0;
+    result.set(point.point_id, 1 + offset);
+  });
+  return result;
+}
+
+function familyTransitionDossierHtml(boundary) {
+  const effects = Array.isArray(boundary.effects) ? boundary.effects : [];
+  const evidence = Array.isArray(boundary.effect_evidence) ? boundary.effect_evidence : [];
+  const rows = boundary.comparison && Array.isArray(boundary.comparison.rows)
+    ? boundary.comparison.rows : [];
+  const candidates = boundary.comparison && Array.isArray(boundary.comparison.correspondence)
+    ? boundary.comparison.correspondence : [];
+  const count = status => rows.filter(row => familyComparisonStatus(row, boundary) === status).length;
+  const account = ['mapped_equal', 'mapped_equal_text', 'mapped_different', 'same_content',
+    'same_text', 'same_address_different', 'candidate', 'ambiguous',
+    'unmapped_predecessor', 'unmapped_successor']
+    .map(status => [status, count(status)]).filter(item => item[1]);
+  let html = `<section class="family-transition-dossier" aria-labelledby="family-transition-title">`
+    + `<header><span class="family-transition-kicker">${escHtml(tr('familyTransitionKicker'))}</span>`
+    + `<h2 id="family-transition-title">${escHtml(tr('familyTransitionTitle', boundary.effective_from))}</h2>`
+    + `<p>${escHtml(boundary.predecessor_id)} <b aria-hidden="true">→</b> ${escHtml(boundary.successor_id)}</p></header>`
+    + `<p class="family-transition-note">${escHtml(tr('familyTransitionNote'))}</p>`;
+  if (boundary.witness_text) {
+    html += `<div class="family-transition-witness"><strong>${escHtml(tr('familyWitness'))}</strong>`
+      + `<p>${escHtml(boundary.witness_text)}</p>`
+      + `<small>${escHtml(boundary.rule_id || '')} · ${escHtml(boundary.witness_id || '')}</small></div>`;
+  }
+  if (effects.length) {
+    html += `<section class="family-transition-effects"><h3>${escHtml(tr('familyBoundaryEffects'))}</h3><ul>`
+      + effects.map(effect => `<li>${escHtml(tr('familyEffect_' + effect) || effect)}`
+        + `</li>`).join('') + `</ul>`;
+    if (evidence.length) {
+      html += `<details><summary>${escHtml(tr('familyTransitionEvidence', evidence.length))}</summary><ul>`
+        + evidence.map(item => `<li><strong>${escHtml(item.effect || '')}</strong> · `
+          + `${escHtml(item.witness_id || '')} · ${escHtml(item.scope || '')}</li>`).join('')
+        + `</ul></details>`;
+    }
+    html += `</section>`;
+  }
+  if (account.length || candidates.length) {
+    html += `<section class="family-transition-account"><h3>${escHtml(tr('familyBoundarySummary'))}</h3>`
+      + `<div class="family-comparison-summary">`
+      + account.map(([status, amount]) => `<span><b>${amount}</b> ${escHtml(familyRowLabel(status))}</span>`).join('')
+      + (candidates.length ? `<span><b>${candidates.length}</b> ${escHtml(tr('familyBestCorrespondence'))}</span>` : '')
+      + `</div></section>`;
+  }
+  html += `<button type="button" class="family-transition-open" id="family-transition-open">`
+    + `${escHtml(tr('familyOpenSuccessor'))}</button></section>`;
+  return html;
+}
+
+function showFamilyTransition(boundaryId, point) {
+  if (!activeFamilyGraph || !currentFamily || !boundaryId) return;
+  const boundary = currentFamily.boundaries.find(item => item.boundary_id === boundaryId);
+  if (!boundary) throw manifestDiagnostic('family_graph_transition_missing', boundaryId);
+  selectedFamilyTransitionId = boundaryId;
+  familyOriginPoint = null;
+  setMode('transition');
+}
+
+function familyBoundaryForMode() {
+  if (!currentFamily) return null;
+  if (selectedFamilyTransitionId) {
+    const selected = currentFamily.boundaries.find(
+      boundary => boundary.boundary_id === selectedFamilyTransitionId
+    );
+    if (selected) return selected;
+  }
+  const originBoundary = selectedFamilyBoundary();
+  if (originBoundary) return originBoundary;
+  return acceptedFamilyBoundaries(currentFamily).find(boundary => {
+    const predecessor = canonicalManifestStatuteId(boundary.predecessor_id) || boundary.predecessor_id;
+    const successor = canonicalManifestStatuteId(boundary.successor_id) || boundary.successor_id;
+    return predecessor === currentStatuteId || successor === currentStatuteId;
+  }) || null;
+}
+
+function renderFamilyTransitionMode() {
+  const boundary = familyBoundaryForMode();
+  const view = document.getElementById('view');
+  if (!view) return;
+  if (!boundary) {
+    view.innerHTML = `<p class="muted-empty">${escHtml(tr('familyRelationshipUnproven'))}</p>`;
+    return;
+  }
+  selectedFamilyTransitionId = boundary.boundary_id;
+  view.innerHTML = familyTransitionDossierHtml(boundary);
+  const open = document.getElementById('family-transition-open');
+  if (open) open.addEventListener('click', async () => {
+    const point = activeFamilyGraph
+      ? familyGraphTimelinePoints.find(candidate => candidate.boundary_id === boundary.boundary_id)
+      : null;
+    if (point) {
+      await activateFamilyGraphPoint(point, { skipTransition: true });
+      return;
+    }
+    const successor = canonicalManifestStatuteId(boundary.successor_id) || boundary.successor_id;
+    if (manifestEntryForId(successor)) await loadStatute(successor);
+  });
+  updateAxisCursor();
+}
+
+function renderFamilyCorrespondenceMode() {
+  const view = document.getElementById('view');
+  if (!view) return;
+  view.innerHTML = `<div class="family-mode-wrap panel">${familyBoundaryComparisonsHtml()}</div>`;
+  wireFamilyComparisonLinks(view);
+}
+
+async function activateFamilyGraphPoint(point, options) {
+  if (!activeFamilyGraph || !point) return;
+  const targetId = canonicalManifestStatuteId(point.statute_id) || point.statute_id;
+  if (point.boundary_id && !(options && options.skipTransition)) {
+    showFamilyTransition(point.boundary_id, point);
+    return;
+  }
+  selectedFamilyTransitionId = null;
+  const permalink = {
+    statute: targetId, mode: 'law', familyPoint: point.point_id,
+    date: point.local_checkpoint_date || null, address: null, query: null,
+    src: null, hashPrefix: null, d1: null, d2: null,
+  };
+  if (targetId !== currentStatuteId) {
+    statuteSel.value = targetId;
+    await loadStatute(targetId, permalink);
+    return;
+  }
+  if (['origin', 'initial_state'].includes(point.kind)) {
+    await selectFamilyOrigin(point);
+    return;
+  }
+  const idx = changeDates.indexOf(point.local_checkpoint_date || point.date);
+  if (idx < 0) throw manifestDiagnostic('family_graph_point_checkpoint_missing', point.point_id);
+  await selectDate(idx);
+}
+
+function familyCombinedAxisHtml() {
+  const points = familyTimelinePoints();
+  if (!points.length) return '';
+  const stamps = points.map(point => Date.parse(point.date)).filter(Number.isFinite);
+  const t0 = stamps.length ? Math.min(...stamps) : 0;
+  const rawT1 = stamps.length ? Math.max(...stamps) : 1;
+  const t1 = rawT1 > t0 ? rawT1 : t0 + 1;
+  const positions = familyPointAxisPercentages(points.map((point, idx) => ({
+    ...point, point_id: point.point_id || `legacy-${idx}`, axis_ordinal: point.axis_ordinal ?? idx,
+  })));
+  const left = (point, idx) => positions.get(point.point_id || `legacy-${idx}`) || 0;
+  let html = `<div class="family-axis" data-family-t0="${t0}" data-family-t1="${t1}"`
+    + ` aria-label="${escAttr(tr('familyContinuousAxis'))}"><div class="family-axis-line"></div>`;
+  for (const [idx, point] of points.entries()) {
+    const isMajor = Boolean(point.boundary_id) || ['major', 'boundary'].includes(point.kind);
+    const available = Boolean(manifestEntryForId(point.statute_id));
+    const localDate = point.local_checkpoint_date || point.date;
+    if (isMajor) {
+      html += `<button type="button" class="family-axis-major family-axis-major-button" style="left:${left(point, idx)}%"`
+        + ` data-family-statute="${escAttr(point.statute_id)}" data-family-point="${escAttr(point.point_id || '')}"`
+        + ` title="${escAttr(tr('familyMajorBoundaryTip', point.date, point.statute_id))}"><i>◆</i></button>`;
+      continue;
+    }
+    html += `<button type="button" class="family-axis-tick" style="left:${left(point, idx)}%"`
+      + ` data-family-statute="${escAttr(point.statute_id)}"`
+      + `${localDate ? ` data-family-date="${escAttr(localDate)}"` : ''}`
+      + `${point.point_id ? ` data-family-point="${escAttr(point.point_id)}"` : ''}`
+      + ` data-family-kind="${escAttr(point.kind)}"`
+      + `${available ? '' : ' disabled'}`
+      + ` title="${escAttr(`${point.statute_id} — ${point.date}`)}"></button>`;
+  }
+  html += `<span class="family-axis-cursor" id="family-axis-cursor"></span></div>`;
+  return html;
+}
+
+function wireFamilyRail() {
+  const rail = document.getElementById('family-rail');
+  if (!rail) return;
+  for (const btn of rail.querySelectorAll('[data-family-statute]')) {
+    btn.addEventListener('click', async () => {
+      const statuteId = btn.dataset.familyStatute;
+      if (!statuteId) return;
+      const canonicalId = canonicalManifestStatuteId(statuteId) || statuteId;
+      if (canonicalId !== currentStatuteId) {
+        statuteSel.value = canonicalId;
+        await loadStatute(canonicalId);
+      }
+      const pointId = btn.dataset.familyPoint;
+      const point = pointId && activeFamilyGraph
+        ? familyGraphTimelinePoints.find(p => p.point_id === pointId) : null;
+      if (point) {
+        // A lane label is an explicit state choice.  A transition-band point
+        // is not: it must stop on the witnessed dossier before the successor
+        // origin can be opened, just like the main time axis and arrow keys.
+        const explicitState = btn.classList.contains('regime-lane-label');
+        const alreadySelectedTransition = point.boundary_id
+          && point.boundary_id === selectedFamilyTransitionId;
+        await activateFamilyGraphPoint(point, (explicitState || alreadySelectedTransition)
+          ? { skipTransition: true } : undefined);
+        return;
+      }
+      const date = btn.dataset.familyDate;
+      const idx = date ? changeDates.indexOf(date) : -1;
+      if (idx >= 0) await selectDate(idx);
+    });
+  }
 }
 
 // ---- overlay layer toggle bar (pills) ----
@@ -2089,11 +3477,94 @@ function axisRange() {
   return { t0, t1: t1 > t0 ? t1 : t0 + 1 };
 }
 
+function transitionVolumeByDate() {
+  const result = new Map();
+  const textLength = node => {
+    if (!node) return 0;
+    let total = String(node.text || '').length;
+    for (const child of (node.children || [])) total += textLength(child);
+    return total;
+  };
+  for (const transition of transitions) {
+    const date = String(transition.effective_date || '');
+    if (!date) continue;
+    let row = result.get(date);
+    if (!row) {
+      row = { transitions: 0, addresses: new Set() };
+      result.set(date, row);
+    }
+    row.transitions += 1;
+    if (transition.target_address) row.addresses.add(String(transition.target_address));
+    const before = transition.pre_hash ? textLength(getBlob(transition.pre_hash)) : 0;
+    const after = transition.post_hash ? textLength(getBlob(transition.post_hash)) : 0;
+    row.chars = (row.chars || 0) + Math.abs(after - before);
+  }
+  return result;
+}
+
+function volumeGeometry(volume, maximum) {
+  const count = Number(volume && (volume.units || volume.transitions)) || 0;
+  // Amendment counts are heavy-tailed: a linear scale makes one large date
+  // swallow the axis and a square-root scale still crowds the labels.  A
+  // bounded log scale keeps bursts legible without letting ticks overrun the
+  // surrounding scrubber controls.
+  const ratio = maximum > 0
+    ? Math.min(1, Math.log1p(count) / Math.log1p(maximum)) : 0;
+  // The scrubber is deliberately a fixed 2.35rem high.  Use pixel geometry,
+  // not percentage heights: percentage sizing of native button controls can
+  // resolve against the sticky topbar in some browsers and makes one tick
+  // cover the cursor/labels.  Bars rise from one shared baseline and remain
+  // inside the reserved 5–30px band.
+  const baseline = 30;
+  const height = 4 + Math.round(18 * ratio);
+  return { height, top: baseline - height };
+}
+
 function timeAxisInnerHtml() {
+  if (activeFamilyGraph) {
+    const points = familyGraphTimelinePoints.slice().sort((a, b) => a.axis_ordinal - b.axis_ordinal);
+    if (!points.length) return '';
+    const positions = familyPointAxisPercentages(points);
+    const frac = point => positions.get(point.point_id) || 0;
+    let html = `<div class="ta-line" style="position:absolute;left:0;right:0;top:50%;height:2px"></div>`;
+    const volumes = points.map(point => Number(point.volume && (point.volume.units || point.volume.transitions)) || 0);
+    const maximum = Math.max(0, ...volumes);
+    for (const point of points) {
+      const isMajor = Boolean(point.boundary_id) || ['major', 'boundary'].includes(point.kind);
+      const geometry = volumeGeometry(point.volume, maximum);
+      const dateLabel = familyPointLabel(point);
+      const volumeTip = point.volume && point.volume.transitions
+        ? ` — ${tr('changeVolumeTip', dateLabel, point.volume.transitions, point.volume.units, point.volume.chars)}`
+        : '';
+      if (isMajor) {
+        const boundary = currentFamily.boundaries.find(b => b.boundary_id === point.boundary_id);
+        const tip = boundary
+          ? tr('familyMajorBoundaryTip', point.date, boundary.witness_id)
+          : tr('familyMajorVersion');
+        html += `<button type="button" class="ta-major family-graph-boundary" data-family-point="${escAttr(point.point_id)}"`
+          + ` style="position:absolute;left:${frac(point)}%" title="${escAttr(tip)}"`
+          + ` aria-label="${escAttr(tip)}">`
+          + `<i aria-hidden="true">◆</i><span>${escHtml(tr('familyMajorVersion'))}</span></button>`;
+      } else {
+        html += `<button type="button" class="ta-tick family-graph-tick"`
+          + ` data-family-point="${escAttr(point.point_id)}" data-volume="${escAttr(String(point.volume && point.volume.transitions || 0))}"`
+          + ` style="position:absolute;left:${frac(point)}%;top:${geometry.top}px;height:${geometry.height}px"`
+          + ` title="${escAttr(`${point.statute_id} — ${dateLabel}${volumeTip}`)}"`
+          + ` aria-label="${escAttr(`${point.statute_id} — ${dateLabel}${volumeTip}`)}"></button>`;
+      }
+    }
+    html += `<div class="ta-cursor" id="ta-cursor" style="position:absolute;left:0%"></div>`;
+    return html;
+  }
   if (!changeDates.length) return '';
   const { t0, t1 } = axisRange();
   const frac = (d) => ((Date.parse(d) - t0) / (t1 - t0)) * 100;
-  let html = '<div class="ta-line"></div>';
+  const volumeByDate = transitionVolumeByDate();
+  const maximumVolume = Math.max(
+    0,
+    ...changeDates.map(date => Number(volumeByDate.get(date)?.transitions || 0)),
+  );
+  let html = '<div class="ta-line" style="position:absolute;left:0;right:0;top:50%;height:2px"></div>';
   // year gridlines/labels every ~5 years
   const y0 = new Date(t0).getUTCFullYear(), y1 = new Date(t1).getUTCFullYear();
   const span = Math.max(1, y1 - y0);
@@ -2104,22 +3575,87 @@ function timeAxisInnerHtml() {
     html += `<div class="ta-year" style="left:${f}%"><span>${y}</span></div>`;
   }
   for (let i = 0; i < changeDates.length; i++) {
-    html += `<div class="ta-tick" data-idx="${i}" style="left:${frac(changeDates[i])}%" title="${escAttr(changeDates[i])}"></div>`;
+    const date = changeDates[i];
+    const volume = volumeByDate.get(date);
+    const geometry = volumeGeometry(volume, maximumVolume);
+    const transitionsOnDate = Number(volume?.transitions || 0);
+    const unitsOnDate = volume ? volume.addresses.size : 0;
+    const title = tr('changeVolumeTip', date, transitionsOnDate, unitsOnDate, volume?.chars || 0);
+    html += `<div class="ta-tick" data-idx="${i}" data-volume="${transitionsOnDate}"`
+      + ` style="position:absolute;left:${frac(date)}%;top:${geometry.top}px;height:${geometry.height}px" title="${escAttr(title)}"`
+      + ` aria-label="${escAttr(title)}"></div>`;
   }
-  html += `<div class="ta-cursor" id="ta-cursor" style="left:0%"></div>`;
+  // A legislative transition is distinct from an amendment tick. It is drawn only
+  // when an explicit, witnessed successor edge says this statute begins a new
+  // segment; candidate/ambiguous relationships stay in the comparison panel.
+  for (const boundary of acceptedFamilyBoundaries(currentFamily)) {
+    if ((canonicalManifestStatuteId(boundary.successor_id) || boundary.successor_id) !== currentStatuteId) continue;
+    const ts = Date.parse(boundary.effective_from);
+    if (!Number.isFinite(ts)) continue;
+    // The successor baseline often predates its first amendment checkpoint.
+    // Pin that incoming transition to the local axis edge; the full family
+    // axis above retains its actual temporal position.
+    const left = Math.max(0, Math.min(100, ((ts - t0) / (t1 - t0)) * 100));
+    const tip = tr('familyMajorBoundaryTip', boundary.effective_from, boundary.witness_id);
+    html += `<div class="ta-major" style="left:${left}%" title="${escAttr(tip)}">`
+      + `<span>${escHtml(tr('familyMajorVersion'))}</span></div>`;
+  }
+  html += `<div class="ta-cursor" id="ta-cursor" style="position:absolute;left:0%"></div>`;
   return html;
 }
 
 function updateAxisCursor() {
   const cur = document.getElementById('ta-cursor');
-  if (!cur || curDateIdx < 0) return;
+  if (!cur) return;
+  if (activeFamilyGraph) {
+    const points = familyGraphTimelinePoints.slice().sort((a, b) => a.axis_ordinal - b.axis_ordinal);
+    const positions = familyPointAxisPercentages(points);
+    const point = selectedFamilyTransitionId
+      ? points.find(candidate => candidate.boundary_id === selectedFamilyTransitionId)
+      : points.find(candidate => candidate.point_id === activeFamilyPointId);
+    cur.classList.toggle('at-family-boundary', Boolean(point && point.boundary_id));
+    if (point && positions.has(point.point_id)) cur.style.left = `${positions.get(point.point_id)}%`;
+    return;
+  }
+  cur.classList.remove('at-family-boundary');
+  if (curDateIdx < 0) return;
   const { t0, t1 } = axisRange();
   cur.style.left = `${((Date.parse(changeDates[curDateIdx]) - t0) / (t1 - t0)) * 100}%`;
+  const familyCursor = document.getElementById('family-axis-cursor');
+  const familyAxis = familyCursor && familyCursor.closest('.family-axis');
+  if (familyCursor && familyAxis) {
+    const ft0 = Number(familyAxis.dataset.familyT0), ft1 = Number(familyAxis.dataset.familyT1);
+    const stamp = Date.parse(changeDates[curDateIdx]);
+    if (Number.isFinite(ft0) && Number.isFinite(ft1) && ft1 > ft0 && Number.isFinite(stamp)) {
+      familyCursor.style.left = `${Math.max(0, Math.min(100, ((stamp - ft0) / (ft1 - ft0)) * 100))}%`;
+    }
+  }
 }
 
 function wireTimeAxis() {
   const axis = document.getElementById('timeaxis');
   if (!axis) return;
+  if (activeFamilyGraph) {
+    axis.addEventListener('click', e => {
+      const tick = e.target.closest('[data-family-point]');
+      if (tick) {
+        const point = familyGraphTimelinePoints.find(p => p.point_id === tick.dataset.familyPoint);
+        activateFamilyGraphPoint(point, point && point.boundary_id === selectedFamilyTransitionId
+          ? { skipTransition: true } : undefined);
+        return;
+      }
+      const r = axis.getBoundingClientRect();
+      const f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      const points = selectableFamilyGraphPoints();
+      if (!points.length) return;
+      const all = familyGraphTimelinePoints.slice().sort((a, b) => a.axis_ordinal - b.axis_ordinal);
+      const positions = familyPointAxisPercentages(all);
+      points.sort((a, b) => Math.abs((positions.get(a.point_id) || 0) / 100 - f)
+        - Math.abs((positions.get(b.point_id) || 0) / 100 - f));
+      activateFamilyGraphPoint(points[0]);
+    });
+    return;
+  }
   let seekPending = false;
   const seek = (e) => {
     const r = axis.getBoundingClientRect();
@@ -2184,6 +3720,8 @@ function wireSecJump() {
 }
 
 function setMode(m, skipRender) {
+  const familyModes = ['transition', 'correspondence'];
+  if (familyModes.includes(m) && !currentFamily) m = 'law';
   mode = m;
   for (const b of document.querySelectorAll('.mode-btn')) {
     b.classList.toggle('active', b.dataset.mode === m);
@@ -2191,13 +3729,18 @@ function setMode(m, skipRender) {
   const scrubber = document.getElementById('scrubber');
   const hint = document.getElementById('mode-hint');
   scrubber.style.display = (m === 'law') ? '' : 'none';
-  const hints = { law: 'hintLaw', amendments: 'hintAmendments', search: 'hintSearch', compare: 'hintCompare' };
+  const hints = {
+    law: 'hintLaw', amendments: 'hintAmendments', search: 'hintSearch', compare: 'hintCompare',
+    transition: 'hintTransition', correspondence: 'hintCorrespondence',
+  };
   hint.textContent = tr(hints[m] || 'hintLaw');
   if (!skipRender) {
     if (m === 'law') renderLaw();
     else if (m === 'amendments') renderAmendments();
     else if (m === 'search') renderSearch();
-    else renderCompare();
+    else if (m === 'compare') renderCompare();
+    else if (m === 'transition') renderFamilyTransitionMode();
+    else renderFamilyCorrespondenceMode();
   }
   updateInternalBackBar();
   if (!suppressHashUpdate) updateHash();
@@ -2209,17 +3752,78 @@ function setMode(m, skipRender) {
 function validityInterval(idx) {
   const start = changeDates[idx];
   const next = changeDates[idx + 1];
-  return { start, end: next || null };
+  if (activeFamilyGraph) {
+    const point = familyGraphTimelinePoints.find(p =>
+      p.segment_id === activeFamilySegmentId
+      && p.local_checkpoint_date === start
+      && p.point_id === activeFamilyPointId
+    ) || familyGraphTimelinePoints.find(p =>
+      p.segment_id === activeFamilySegmentId
+      && p.local_checkpoint_date === start
+    );
+    if (point) return familyPointValidityInterval(point);
+  }
+  return { start, end: next ? previousIsoDate(next) : null };
+}
+
+function familyPointValidityInterval(point) {
+  if (!activeFamilyGraph || !point || !point.date) return { start: null, end: null };
+  const sameDayNext = familyGraphTimelinePoints
+    .filter(candidate => candidate.segment_id === point.segment_id
+      && candidate.axis_ordinal > point.axis_ordinal
+      && candidate.date === point.date)
+    .sort((a, b) => a.axis_ordinal - b.axis_ordinal)[0] || null;
+  if (sameDayNext && ['origin', 'initial_state'].includes(point.kind)) {
+    // Origin and a distinct commencement-day checkpoint are ordered in the
+    // axis, but the source gives no intra-day interval. Do not let the origin
+    // claim governance through the next calendar date.
+    return { start: point.date, end: point.date };
+  }
+  const laterLocal = familyGraphTimelinePoints
+    .filter(candidate => candidate.segment_id === point.segment_id
+      && candidate.date && candidate.axis_ordinal > point.axis_ordinal
+      && candidate.date > point.date)
+    .sort((a, b) => a.axis_ordinal - b.axis_ordinal)[0] || null;
+  const closingBoundary = (activeFamilyGraph.boundaries || [])
+    .filter(boundary => boundary.predecessor_id === point.statute_id
+      && boundary.ends_predecessor_work
+      && boundary.effective_from > point.date)
+    .sort((a, b) => a.effective_from.localeCompare(b.effective_from))[0] || null;
+  const exclusiveEnd = [laterLocal && laterLocal.date, closingBoundary && closingBoundary.effective_from]
+    .filter(Boolean).sort()[0] || null;
+  // ``exclusiveEnd`` is the next state/boundary.  The user-facing interval is
+  // calendar-inclusive, so a predecessor ending on a successor's
+  // commencement date is shown through the preceding day.
+  return { start: point.date, end: exclusiveEnd ? previousIsoDate(exclusiveEnd) : null };
+}
+
+function previousIsoDate(value) {
+  const parsed = new Date(`${String(value)}T00:00:00Z`);
+  if (!Number.isFinite(parsed.getTime())) return value;
+  parsed.setUTCDate(parsed.getUTCDate() - 1);
+  return parsed.toISOString().slice(0, 10);
 }
 
 async function selectDate(idx, opts) {
+  if (opts && !isCurrentLoadRequest(opts.loadGeneration)) return;
   clearInternalJumpStack();
+  familyOriginPoint = null;
+  selectedFamilyTransitionId = null;
   curDateIdx = idx;
   const date = changeDates[idx];
+  if (activeFamilyGraph) {
+    const point = familyGraphTimelinePoints.find(p =>
+      p.segment_id === activeFamilySegmentId
+      && p.local_checkpoint_date === date
+      && !['major', 'boundary'].includes(p.kind));
+    activeFamilyPointId = point ? point.point_id : null;
+  } else {
+    activeFamilyPointId = null;
+  }
   const selDateEl = document.getElementById('sel-date');
   if (selDateEl) selDateEl.textContent = date;
   const jump = document.getElementById('date-jump');
-  if (jump) jump.value = idx;
+  if (jump) jump.value = activeFamilyGraph ? (activeFamilyPointId || '') : idx;
   updateAxisCursor();
 
   const vi = validityInterval(idx);
@@ -2239,7 +3843,9 @@ async function selectDate(idx, opts) {
   }
   curLive = live;
   curTombstoned = tombstoned;
-  prevLive = idx > 0 ? foldAt(changeDates[idx - 1]).live : new Map();
+  prevLive = idx > 0
+    ? foldAt(changeDates[idx - 1]).live
+    : (initialStateAvailable ? new Map(initialLive) : new Map());
   changedAddrs = new Set();
   for (const [addr, h] of live) {
     if (prevLive.get(addr) !== h) changedAddrs.add(addr);
@@ -2250,6 +3856,7 @@ async function selectDate(idx, opts) {
 
   const cp = checkpointByDate[date];
   const got = await reproducibleTreeHash(live);
+  if (opts && !isCurrentLoadRequest(opts.loadGeneration)) return;
   curTreeHash = got;
   const slot = document.getElementById('verify-slot');
   const expected = cp ? cp.tree_hash : null;
@@ -2267,7 +3874,8 @@ async function selectDate(idx, opts) {
   const meta = document.getElementById('date-meta');
   const changedCount = changedAddrs.size;
   if (meta) {
-    const changeText = idx === 0
+    const firstDateIsOnlyBaseline = idx === 0 && (!initialStateAvailable || changedCount === 0);
+    const changeText = firstDateIsOnlyBaseline
       ? tr('originalAct')
       : changedCount > 0
         ? tr('changedToday', changedCount)
@@ -2279,6 +3887,69 @@ async function selectDate(idx, opts) {
   updateFocusChangesToggle();
 
   if (mode === 'law' && !(opts && opts.skipRender)) renderLaw({ preserveScroll: true });
+  if (!suppressHashUpdate) updateHash();
+}
+
+async function selectFamilyOrigin(point, opts) {
+  if (opts && !isCurrentLoadRequest(opts.loadGeneration)) return;
+  if (!activeFamilyGraph || !point || !['origin', 'initial_state'].includes(point.kind)) {
+    throw manifestDiagnostic('family_graph_origin_point_invalid');
+  }
+  if (point.segment_id !== activeFamilySegmentId) {
+    throw manifestDiagnostic('family_graph_origin_segment_mismatch', point.segment_id, activeFamilySegmentId);
+  }
+  if (!initialStateAvailable) throw manifestDiagnostic('family_graph_origin_state_missing', point.point_id);
+  clearInternalJumpStack();
+  selectedFamilyTransitionId = null;
+  familyOriginPoint = point;
+  activeFamilyPointId = point.point_id;
+  curDateIdx = -1;
+  curLive = new Map(initialLive);
+  curTombstoned = new Map();
+  prevLive = new Map();
+  changedAddrs = new Set(curLive.keys());
+  const got = await reproducibleTreeHash(curLive);
+  if (opts && !isCurrentLoadRequest(opts.loadGeneration)) return;
+  curTreeHash = got;
+  const expected = point.tree_hash || '';
+  const countMatches = !Number.isFinite(point.active_node_count)
+    || point.active_node_count === curLive.size;
+  const slot = document.getElementById('verify-slot');
+  if (slot) {
+    if (expected && got === expected && countMatches) {
+      slot.innerHTML = `<span class="verify-badge verify-ok" title="${escAttr(tr('familyOriginVerifyTip'))}">`
+        + `${escHtml(tr('familyOriginVerifyOk'))}</span>`
+        + `<span class="verify-hash">tree ${escHtml(got.slice(0, 12))}…</span>`;
+    } else {
+      const reason = !countMatches ? tr('familyOriginCountMismatch') : tr('verifyFailHash');
+      slot.innerHTML = `<span class="verify-badge verify-fail">${escHtml(tr('verifyFail'))} — ${escHtml(reason)}</span>`;
+    }
+  }
+  const label = familyPointLabel(point);
+  const selDateEl = document.getElementById('sel-date');
+  if (selDateEl) selDateEl.textContent = label;
+  const jump = document.getElementById('date-jump');
+  if (jump) jump.value = point.point_id;
+  updateAxisCursor();
+  const validity = document.getElementById('validity');
+  const interval = familyPointValidityInterval(point);
+  // An undated first baseline has no defensible enactment date.  Reuse the
+  // compact point label (which names the first certified checkpoint) instead
+  // of presenting a long pseudo-validity interval or inventing a start date.
+  if (validity) validity.textContent = interval.start
+    ? `${tr('inForce')} ${interval.start}–${interval.end || '—'}`
+    : familyPointLabel(point);
+  const meta = document.getElementById('date-meta');
+  if (meta) meta.textContent = `${tr('topUnits', curLive.size)} · ${tr('familyOriginAllAdded', changedAddrs.size)}`;
+  const familyCursor = document.getElementById('family-axis-cursor');
+  const familyAxis = familyCursor && familyCursor.closest('.family-axis');
+  if (familyCursor && familyAxis && point.date) {
+    const familyPoints = familyTimelinePoints();
+    const positions = familyPointAxisPercentages(familyPoints);
+    if (positions.has(point.point_id)) familyCursor.style.left = `${positions.get(point.point_id)}%`;
+  }
+  updateFocusChangesToggle();
+  if (mode === 'law') renderLaw({ preserveScroll: true });
   if (!suppressHashUpdate) updateHash();
 }
 
@@ -2400,7 +4071,7 @@ function addrCompare(a, b) {
 //    inside the blob via label-derived child addresses;
 //  * covering keys are DESCENDANTS of addr (fine certification) → synthesize
 //    the missing address-tree ancestors under the prefix, in address order.
-function syntheticNodeForAddress(addr, date) {
+function syntheticNodeForAddress(addr, date, segmentId) {
   const [kind, label = ''] = (addr.split('/').pop() || '').split(':');
   const display = displayNodeFor(addr, date);
   const node = {
@@ -2413,13 +4084,13 @@ function syntheticNodeForAddress(addr, date) {
   return node;
 }
 
-function nodeAtAddress(live, addr, date) {
-  if (live.has(addr)) return getBlob(live.get(addr));
+function nodeAtAddress(live, addr, date, segmentId) {
+  if (live.has(addr)) return getBlobForSegment(live.get(addr), segmentId);
   const segs = addr.split('/');
   for (let i = segs.length - 1; i >= 1; i--) {
     const anc = segs.slice(0, i).join('/');
     if (!live.has(anc)) continue;
-    let node = getBlob(live.get(anc));
+    let node = getBlobForSegment(live.get(anc), segmentId);
     for (let j = i; j < segs.length && node; j++) {
       const base = segs.slice(0, j).join('/');
       const want = segs.slice(0, j + 1).join('/');
@@ -2430,7 +4101,7 @@ function nodeAtAddress(live, addr, date) {
   }
   const subKeys = [...live.keys()].filter(k => k.startsWith(addr + '/')).sort(addrCompare);
   if (subKeys.length) {
-    const root = syntheticNodeForAddress(addr, date);
+    const root = syntheticNodeForAddress(addr, date, segmentId);
     const syntheticByAddr = new Map([[addr, root]]);
     for (const key of subKeys) {
       const parts = key.split('/');
@@ -2438,9 +4109,11 @@ function nodeAtAddress(live, addr, date) {
       for (let i = segs.length; i < parts.length; i++) {
         const childAddr = parts.slice(0, i + 1).join('/');
         const isLeaf = i === parts.length - 1;
-        let child = isLeaf ? getBlob(live.get(key)) : syntheticByAddr.get(childAddr);
+        let child = isLeaf
+          ? getBlobForSegment(live.get(key), segmentId)
+          : syntheticByAddr.get(childAddr);
         if (!child) {
-          child = syntheticNodeForAddress(childAddr, date);
+          child = syntheticNodeForAddress(childAddr, date, segmentId);
           syntheticByAddr.set(childAddr, child);
         }
         if (!parent.children.includes(child)) parent.children.push(child);
@@ -2455,11 +4128,61 @@ function nodeAtAddress(live, addr, date) {
 // =====================================================================
 // Oikeustila: reading document + TOC + inline history
 // =====================================================================
+function selectedFamilyBoundary() {
+  if (!currentFamily || !familyOriginPoint || !familyOriginPoint.boundary_id) return null;
+  return currentFamily.boundaries.find(
+    boundary => boundary.boundary_id === familyOriginPoint.boundary_id
+  ) || null;
+}
+
+function familyBoundaryEffectsHtml(boundary) {
+  const effects = boundary && Array.isArray(boundary.effects) ? boundary.effects : [];
+  const evidence = boundary && Array.isArray(boundary.effect_evidence)
+    ? boundary.effect_evidence : [];
+  if (!effects.length && !(boundary && boundary.ends_predecessor_work)) return '';
+  const labels = effects.map(effect => {
+    const key = `familyEffect_${String(effect).trim()}`;
+    return tr(key) || String(effect);
+  });
+  if (boundary.ends_predecessor_work && !effects.includes('work_repeal')) {
+    labels.unshift(tr('familyEffect_work_repeal'));
+  }
+  return `<div class="family-boundary-effects">`
+    + `<span class="family-boundary-effects-label">${escHtml(tr('familyBoundaryEffects'))}</span>`
+    + `<ul>${labels.map(label => `<li>${escHtml(label)}</li>`).join('')}</ul>`
+    + (evidence.length
+      ? `<div class="family-boundary-effect-evidence">${evidence.map(item =>
+        `<details><summary>${escHtml(tr(`familyEffect_${String(item.effect || '')}`) || String(item.effect || ''))}`
+        + `${item.scope ? ` · ${escHtml(String(item.scope))}` : ''}</summary>`
+        + `<p>${escHtml(String(item.witness_text || ''))}</p>`
+        + `<small>${escHtml(String(item.witness_id || ''))}`
+        + `${item.source_locator ? ` · ${escHtml(String(item.source_locator))}` : ''}`
+        + `${item.effective_until ? ` · ${escHtml(String(item.effective_until))}` : ''}`
+        + `</small></details>`
+      ).join('')}</div>` : '')
+    + `</div>`;
+}
+
+function familyHandoverHtml() {
+  const boundary = selectedFamilyBoundary();
+  if (!boundary) return '';
+  const rows = boundary.comparison && Array.isArray(boundary.comparison.rows)
+    ? boundary.comparison.rows : [];
+  return `<aside class="family-handover" aria-label="${escAttr(tr('familyHandoverTitle'))}">`
+    + `<div><strong>${escHtml(tr('familyHandoverTitle'))}</strong>`
+    + `<span>${escHtml(boundary.predecessor_id)} <b aria-hidden="true">⇢</b> ${escHtml(boundary.successor_id)}</span></div>`
+    + `<p>${escHtml(tr('familyHandoverNote'))}</p>`
+    + familyBoundaryEffectsHtml(boundary)
+    + familyComparisonSummaryHtml(rows, boundary)
+    + `<button type="button" id="family-handover-compare">${escHtml(tr('familyInspectBoundary'))}</button>`
+    + `</aside>`;
+}
+
 function renderLaw(opts) {
   const view = document.getElementById('view');
   if (!view) return;
   const anchor = (opts && opts.preserveScroll) ? captureScrollAnchor() : null;
-  view.innerHTML = `
+  view.innerHTML = `${familyHandoverHtml()}
     <div class="layout2">
       <aside class="col-toc panel" id="toc-panel">
         <h2 class="panel-title">${escHtml(tr('toc'))}</h2>
@@ -2486,6 +4209,8 @@ function renderLaw(opts) {
   document.getElementById('expand-all').addEventListener('click', () => setAllCollapsed(false));
   document.getElementById('collapse-all').addEventListener('click', () => setAllCollapsed(true));
   document.getElementById('focus-changes-context').addEventListener('click', focusChangedContext);
+  const handoverCompare = document.getElementById('family-handover-compare');
+  if (handoverCompare) handoverCompare.addEventListener('click', () => setMode('correspondence'));
   const tf = document.getElementById('toc-filter');
   tf.addEventListener('input', () => filterToc(tf.value));
   tf.addEventListener('keydown', (e) => { if (e.key === 'Enter') jumpFirstTocMatch(); });
@@ -2547,7 +4272,7 @@ function renderTreeEntry(entry, depth, focusAddrs) {
   }
   // Scaffold ancestor (no blob at this address — finer-grained export).
   const [k, n] = entry.addr.split('/').pop().split(':');
-  const display = displayNodeFor(entry.addr, changeDates[curDateIdx]);
+  const display = displayNodeFor(entry.addr, selectedDisplayDate());
   const displayKind = display && display.kind ? display.kind : k;
   const label = display
     ? J.kindLabel(displayKind, display.num || '', display.label || n, parseInt(n || '0', 10) || 0)
@@ -2648,7 +4373,10 @@ function rowHtml(addr, label, heading, changed, collapsible, collapsed, changeKi
 function historyBtnHtml(addr, showCount) {
   if (showCount) {
     const events = changeIndex().get(addr) || [];
-    const n = events.filter(e => e.idx > 0).length;
+    // With an explicit original seed, an idx-0 event is a real amendment at
+    // the first displayed date. Without it, idx 0 is only legacy baseline
+    // presence and must stay out of the change count.
+    const n = events.filter(e => initialStateAvailable || e.idx > 0).length;
     if (n > 0) {
       return `<button class="hist-btn has-hist" data-addr="${escAttr(addr)}" title="${escAttr(tr('historyBtnTipN', n))}">⌚ ${n}</button>`;
     }
@@ -2665,8 +4393,8 @@ function renderNode(node, addr, depth, prevMap, focusAddrs) {
   const inline = inlineContent(node);
 
   const prevNode = prevMap.get(addr);
-  let changed = false;
-  if (curDateIdx > 0) {
+  let changed = Boolean(familyOriginPoint);
+  if (curDateIdx > 0 || (curDateIdx === 0 && initialStateAvailable)) {
     changed = !prevNode ? true : subtreeFingerprint(node) !== subtreeFingerprint(prevNode);
   }
 
@@ -3017,7 +4745,8 @@ function setAllCollapsed(collapsed) {
 }
 
 function addressesChangedAtSelectedDate() {
-  if (curDateIdx <= 0) return new Set();
+  if (familyOriginPoint) return new Set(changedAddrs);
+  if (curDateIdx < 0 || (curDateIdx === 0 && !initialStateAvailable)) return new Set();
   const changed = new Set();
   for (const [addr, events] of changeIndex()) {
     if (events.some(e => e.idx === curDateIdx)) changed.add(addr);
@@ -3035,7 +4764,8 @@ function addressVisibleInFocus(addr, focusAddrs) {
 }
 
 function changeKindAtSelectedDate(addr) {
-  if (curDateIdx <= 0) return '';
+  if (familyOriginPoint) return 'added';
+  if (curDateIdx < 0 || (curDateIdx === 0 && !initialStateAvailable)) return '';
   const events = changeIndex().get(addr) || [];
   const today = events.filter(e => e.idx === curDateIdx);
   if (today.some(e => e.kind === 'removed')) {
@@ -3433,13 +5163,37 @@ function jumpFirstTocMatch() {
 function versionTrail(addr) {
   const folds = allFolds();
   const versions = [];
+  // The original body is a replay baseline, not a dated checkpoint. Keep it as
+  // an explicit history entry even when it is byte-identical to the first
+  // displayed fold: the history view is also the place where a reader can see
+  // the original act as a complete "everything added" version. This is a
+  // presentation-only origin entry; it never becomes an in-force date and is
+  // deliberately excluded from amendment counts/lifecycle ticks below.
+  if (initialStateAvailable && changeDates.length) {
+    // Use the first date's exported scaffold metadata when the baseline is
+    // subsection-granular and this history address is an ancestor. The date is
+    // presentation metadata only; the baseline content still comes solely
+    // from ``initial_state`` blobs.
+    const baseNode = nodeAtAddress(initialLive, addr, changeDates[0]);
+    const baseFp = baseNode ? subtreeFingerprint(baseNode) : '';
+    if (baseNode) {
+      versions.push({
+        baseline: true,
+        startIdx: -1,
+        endIdx: -1,
+        node: baseNode,
+        fp: baseFp,
+        present: true,
+      });
+    }
+  }
   let prevFp = null;
   for (let i = 0; i < changeDates.length; i++) {
     const d = changeDates[i];
     const node = nodeAtAddress(folds[d].live, addr, d);
     const fp = node ? subtreeFingerprint(node) : '';
     if (i === 0 || fp !== prevFp) {
-      versions.push({ startIdx: i, endIdx: i, node, fp, present: !!node });
+      versions.push({ baseline: false, startIdx: i, endIdx: i, node, fp, present: !!node });
     } else {
       versions[versions.length - 1].endIdx = i;
     }
@@ -3454,7 +5208,7 @@ function versionTrail(addr) {
 // addr -> ordered events [{idx, kind}] (kind: added | changed | removed) over
 // the change dates. Computed by walking consecutive certified folds and
 // recursively comparing the addressable nodes of each changed covering unit
-// (plus the initial covering set at the base date). Powers the change badges,
+// (and, for new exports, the explicit original replay baseline). Powers the change badges,
 // the per-provision lifecycle strips, and the derived ghost tombstones.
 function changeIndex() {
   if (changeIdxCache) return changeIdxCache;
@@ -3498,12 +5252,27 @@ function changeIndex() {
       compare(ca, kidsA.get(ca) || null, kidsB.get(ca) || null, idx);
     }
   };
-  // Initial presence at the base date (events at idx 0 are excluded from
-  // change counts — the original act is a baseline, not an amendment).
+  // Compare the first dated fold with the explicit original replay baseline when
+  // one is available. Only the changed subtrees receive idx-0 events; unchanged
+  // original provisions remain genuinely baseline. Legacy DBs without the
+  // baseline retain their old "first checkpoint is baseline" interpretation.
   const live0 = folds[changeDates[0]].live;
-  for (const [key, h] of live0) {
-    const n = getBlob(h);
-    if (n) markAllAddressable(n, key, 0, 'added');
+  if (initialStateAvailable) {
+    const base = initialLive;
+    for (const key of new Set([...base.keys(), ...live0.keys()])) {
+      if (base.get(key) === live0.get(key)) continue;
+      compare(
+        key,
+        base.has(key) ? getBlob(base.get(key)) : null,
+        live0.has(key) ? getBlob(live0.get(key)) : null,
+        0,
+      );
+    }
+  } else {
+    for (const [key, h] of live0) {
+      const n = getBlob(h);
+      if (n) markAllAddressable(n, key, 0, 'added');
+    }
   }
   for (let i = 1; i < changeDates.length; i++) {
     const a = folds[changeDates[i - 1]].live;
@@ -3548,7 +5317,10 @@ function tombstoneDisposition(addr, info) {
 // Clicking opens the version history.
 function changeBadgeHtml(addr) {
   const events = changeIndex().get(addr) || [];
-  const countable = events.filter(e => e.idx > 0);
+  // An idx-0 event is a real first-date amendment when the export carries an
+  // explicit original baseline. Without that table idx 0 is only legacy
+  // first-checkpoint presence and stays out of the lifecycle count.
+  const countable = events.filter(e => initialStateAvailable || e.idx > 0);
   if (!countable.length) return '';
   const total = countable.length;
   const upto = countable.filter(e => e.idx <= curDateIdx).length;
@@ -3778,15 +5550,45 @@ function historyHtml(addr) {
     return html;
   }
 
+  // With an explicit baseline, an address that is absent from that baseline
+  // was inserted by the first dated amendment; it must not inherit the
+  // "original act" label merely because its first visible version is at idx 0.
+  // Legacy exports have no baseline witness, so retain their historical label.
+  const baselineNode = initialStateAvailable && changeDates.length
+    ? nodeAtAddress(initialLive, addr, changeDates[0]) : null;
+  const firstVersionCanBeOriginal = !initialStateAvailable || Boolean(baselineNode);
   let prevPresentNode = null;
   let verIdx = 0;
   const nPresent = presentVersions.length;
   for (const v of trail) {
-    const startDate = changeDates[v.startIdx];
+    const isBaseline = Boolean(v.baseline);
+    const startDate = isBaseline ? null : changeDates[v.startIdx];
     const endIdx = v.endIdx;
-    const endDate = endIdx + 1 < changeDates.length ? changeDates[endIdx + 1] : null;
-    const isCurrent = curDateIdx >= v.startIdx && curDateIdx <= v.endIdx;
-    const isFuture = v.startIdx > curDateIdx;
+    const endDate = isBaseline
+      ? (changeDates[0] || null)
+      : (endIdx + 1 < changeDates.length ? changeDates[endIdx + 1] : null);
+    const isCurrent = !isBaseline && curDateIdx >= v.startIdx && curDateIdx <= v.endIdx;
+    const isFuture = !isBaseline && v.startIdx > curDateIdx;
+
+    if (isBaseline) {
+      verIdx += 1;
+      html += `<div class="change baseline">`
+        + `<div class="change-date"><span class="baseline-label">${escHtml(tr('baselineVersion'))}</span>`
+        + ` <span class="ver-tag">${escHtml(tr('versionN', verIdx, nPresent))}</span>`
+        + ` <span class="ver-tag">${escHtml(tr('originalAct'))}</span>`
+        + ` <span class="validity-inline">${escHtml(tr('baselineOnly'))}</span>`
+        + `</div>`;
+      // The origin is rendered as a complete insertion for this history
+      // projection. It is not an amendment operation and carries no dated
+      // replay authority; the explicit origin class keeps that distinction
+      // visible while making the reader's requested "everything added"
+      // interpretation unambiguous.
+      html += `<div class="change-op origin-op"><span class="op-kind op-origin">${escHtml(tr('originAdded'))}</span></div>`;
+      html += diffNodeDetailsHtml(addr, null, v.node, /*open*/ false);
+      prevPresentNode = v.node;
+      html += `</div>`;
+      continue;
+    }
 
     if (!v.present) {
       html += `<div class="change tomb-window${isCurrent ? ' applies' : ''}">`
@@ -3805,13 +5607,16 @@ function historyHtml(addr) {
     }
 
     verIdx += 1;
-    const ts = transitionsFor(addr, startDate);
+    const changeAtDate = (changeIndex().get(addr) || [])
+      .some(e => e.idx === v.startIdx);
+    const ts = (changeAtDate || v.startIdx > 0) ? transitionsFor(addr, startDate) : [];
     const cls = isCurrent ? 'applies' : (isFuture ? 'future' : '');
     html += `<div class="change ${cls}">`;
     html += `<div class="change-date">${escHtml(tr('effectiveOn'))} ${escHtml(startDate)}`
       + ` <span class="validity-inline">${escHtml(tr('inForce'))} ${escHtml(startDate)}–${escHtml(endDate || '—')}</span>`
       + ` <span class="ver-tag">${escHtml(tr('versionN', verIdx, nPresent))}</span>`
-      + (v.startIdx === 0 ? ` <span class="ver-tag">${escHtml(tr('originalAct'))}</span>` : '')
+      + (v.startIdx === 0 && firstVersionCanBeOriginal && !trail.some(x => x.baseline)
+        ? ` <span class="ver-tag">${escHtml(tr('originalAct'))}</span>` : '')
       + (isCurrent ? ` <span class="cur-tag">${escHtml(tr('currentVersion'))}</span>` : '')
       + (isFuture ? ` <span class="future-tag">${escHtml(tr('futureTag'))}</span>` : '')
       + `</div>`;
@@ -3820,7 +5625,7 @@ function historyHtml(addr) {
     // single momentti must not announce its chapter's unrelated ops. The raw
     // machine summary (addresses, brackets) is deliberately not rendered; the
     // localized diff below shows what actually changed.
-    if (v.startIdx > 0) {
+    if (v.startIdx > 0 || changeAtDate) {
       const kind = prevPresentNode ? 'replace' : 'insert';
       html += `<div class="change-op"><span class="op-kind">${escHtml(opKindLabel(kind))}</span></div>`;
     }
@@ -4126,7 +5931,21 @@ function renderAmendDetail(sourceId) {
 // the certified pre/post subtrees into the changed addressable nodes (derived
 // localization) and diff each separately — never one flat wall of text.
 function localizedOpChangesHtml(t) {
-  const preNode = t.pre_hash ? getBlob(t.pre_hash) : null;
+  // v1 certified rows at the first displayed date are empty-seeded. For the
+  // human amendment projection, substitute the explicit original baseline
+  // only for that before-side diff; the certified fold itself still checks the
+  // row's literal empty pre_hash.
+  let preNode = t.pre_hash ? getBlob(t.pre_hash) : null;
+  if (!t.pre_hash && initialStateAvailable && changeDates[0] === t.effective_date) {
+    // A fine-grained baseline may not have an exact blob for a coarser
+    // transition target. Reconstruct that target from the baseline covering
+    // units (using first-date display metadata only for synthetic ancestors),
+    // rather than silently falling back to an all-inserted diff.
+    const baselineHash = initialLive.get(t.target_address);
+    preNode = baselineHash
+      ? getBlob(baselineHash)
+      : nodeAtAddress(initialLive, t.target_address, t.effective_date);
+  }
   const postNode = (t.post_hash || t.payload_hash) ? getBlob(t.post_hash || t.payload_hash) : null;
   const changes = [];
   descendCompare(t.target_address, preNode, postNode, changes);
@@ -4427,6 +6246,278 @@ function renderCompare() {
   runCompare();
 }
 
+function familyEqualObservationEvidence(row) {
+  const evidence = row && row.evidence && typeof row.evidence === 'object' ? row.evidence : {};
+  if (!evidence.rule_id || !row.predecessor_address || !row.successor_address) return false;
+  if (evidence.basis === 'canonical_content_hash_equal') {
+    return Boolean(evidence.predecessor_hash)
+      && evidence.predecessor_hash === evidence.successor_hash;
+  }
+  if (evidence.basis === 'exact_text_hash_equal') {
+    return Boolean(evidence.predecessor_text_hash)
+      && evidence.predecessor_text_hash === evidence.successor_text_hash;
+  }
+  return false;
+}
+
+function familyAcceptedCorrespondenceEvidence(row, boundary) {
+  const evidence = row && row.evidence && typeof row.evidence === 'object' ? row.evidence : {};
+  if (!row || !row.predecessor_address || !row.successor_address) return false;
+  // A tracked cross-work diff is reserved for a reviewed boundary and an
+  // explicit, witnessed correspondence rule. Equal coordinates and textual
+  // similarity remain observations and never reach this rendering lane.
+  if (!boundary || boundary.relation_status !== 'accepted') return false;
+  return Boolean(evidence.mapping_rule_id && evidence.witness_id);
+}
+
+function familyComparisonStatus(row, boundary) {
+  const claimed = String(row && row.status || 'candidate');
+  const raw = String(row && row.raw_status || claimed);
+  const sameAddress = Boolean(row && row.predecessor_address && row.successor_address
+    && row.predecessor_address === row.successor_address);
+  if (claimed === 'same_coordinate_equal_content' || claimed === 'unchanged') {
+    if (!familyEqualObservationEvidence(row)) return 'candidate';
+    if (familyAcceptedCorrespondenceEvidence(row, boundary)) return 'mapped_equal';
+    if (!sameAddress) return 'candidate';
+    return 'same_content';
+  }
+  if (claimed === 'same_coordinate_equal_text' || claimed === 'unchanged_text') {
+    if (!familyEqualObservationEvidence(row)) return 'candidate';
+    if (familyAcceptedCorrespondenceEvidence(row, boundary)) return 'mapped_equal_text';
+    if (!sameAddress) return 'candidate';
+    return 'same_text';
+  }
+  if (claimed === 'same_coordinate_different_content' || claimed === 'changed') {
+    if (familyAcceptedCorrespondenceEvidence(row, boundary)) return 'mapped_different';
+    return sameAddress ? 'same_address_different' : 'candidate';
+  }
+  if (claimed === 'unique_equal_content_cross_coordinate_candidate'
+      || claimed === 'unique_equal_text_cross_coordinate_candidate') {
+    return 'candidate';
+  }
+  if (claimed === 'equal_content_candidate_ambiguous'
+      || claimed === 'equal_text_candidate_ambiguous') {
+    return 'ambiguous';
+  }
+  if (claimed === 'conflicting_hash_observation') {
+    return sameAddress ? 'same_address_different' : 'ambiguous';
+  }
+  if (claimed === 'no_successor_correspondence_established') {
+    return 'unmapped_predecessor';
+  }
+  if (claimed === 'no_predecessor_correspondence_established') {
+    return 'unmapped_successor';
+  }
+  if (claimed === 'candidate' && (raw === 'same_address_candidate'
+      || raw === 'same_coordinate_different_content' || (raw === 'changed' && sameAddress))) {
+    return 'same_address_different';
+  }
+  if (['ambiguous_content', 'ambiguous_text', 'conflicting_evidence'].includes(claimed)
+      || ['ambiguous_content', 'ambiguous_text', 'conflicting_evidence'].includes(raw)) {
+    return 'ambiguous';
+  }
+  if (['same_content_candidate', 'same_text_candidate'].includes(claimed)
+      || ['same_content_candidate', 'same_text_candidate'].includes(raw)) {
+    return 'candidate';
+  }
+  if (claimed === 'removed' || claimed === 'unmapped_predecessor') return 'unmapped_predecessor';
+  if (claimed === 'inserted' || claimed === 'unmapped_successor') return 'unmapped_successor';
+  return ['candidate', 'ambiguous'].includes(claimed) ? claimed : 'candidate';
+}
+
+function familyRowLabel(status) {
+  return tr({
+    same_content: 'familySameContent', same_text: 'familySameText',
+    same_address_different: 'familySameAddressDifferent',
+    mapped_equal: 'familyMappedEqual', mapped_equal_text: 'familyMappedEqualText',
+    mapped_different: 'familyMappedDifferent',
+    unmapped_predecessor: 'familyUnmappedPredecessor',
+    unmapped_successor: 'familyUnmappedSuccessor',
+    candidate: 'familyCandidate', ambiguous: 'familyAmbiguous',
+  }[status] || 'familyCandidate');
+}
+
+function familyComparisonSummaryHtml(rows, boundary) {
+  if (!rows.length) return '';
+  const counts = new Map();
+  for (const row of rows) {
+    const status = familyComparisonStatus(row, boundary);
+    counts.set(status, (counts.get(status) || 0) + 1);
+  }
+  const order = [
+    'mapped_equal', 'mapped_equal_text', 'mapped_different',
+    'same_content', 'same_text', 'same_address_different',
+    'candidate', 'ambiguous', 'unmapped_predecessor', 'unmapped_successor',
+  ];
+  return `<div class="family-comparison-summary" aria-label="${escAttr(tr('familyBoundarySummary'))}">`
+    + order.filter(status => counts.has(status)).map(status =>
+      `<span class="family-summary-${escAttr(status)}"><b>${counts.get(status)}</b> ${escHtml(familyRowLabel(status))}</span>`
+    ).join('')
+    + `</div>`;
+}
+
+function familyTextPairHtml(row) {
+  if (row.predecessor_text == null && row.successor_text == null) return '';
+  const side = (label, text) => `<div><strong>${escHtml(label)}</strong>`
+    + (text == null ? `<p class="muted-empty">—</p>` : `<pre>${escHtml(text)}</pre>`)
+    + `</div>`;
+  return `<div class="family-row-texts">`
+    + side(tr('familyPredecessorText'), row.predecessor_text)
+    + side(tr('familySuccessorText'), row.successor_text)
+    + `</div>`;
+}
+
+function familyCorrespondenceHtml(candidates, predecessorId, successorId) {
+  if (!Array.isArray(candidates) || !candidates.length) return '';
+  let html = `<section class="family-correspondence"><h4>${escHtml(tr('familyBestCorrespondence'))}</h4>`
+    + `<p class="family-correspondence-note">${escHtml(tr('familyBestCorrespondenceNote'))}</p>`;
+  for (const candidate of candidates) {
+    const score = Number(candidate.score);
+    const scoreLabel = Number.isFinite(score) ? `${Math.round(score * 100)}%` : '—';
+    html += `<article class="family-correspondence-row">`
+      + `<header><span class="family-correspondence-rank">#${escHtml(String(candidate.rank || '—'))}</span>`
+      + `<strong>${familyAddressHtml(predecessorId, candidate.predecessor_address)}</strong>`
+      + `<span aria-hidden="true">↔</span><strong>${familyAddressHtml(successorId, candidate.successor_address)}</strong>`
+      + `<span class="family-correspondence-score">${escHtml(scoreLabel)}</span></header>`
+      + familyTextPairHtml(candidate)
+      + `<details class="family-correspondence-diff"><summary>${escHtml(tr('familyBestCorrespondenceDiff'))}</summary>`
+      + `${familyNeutralDiffHtml(candidate.predecessor_text || '', candidate.successor_text || '')}</details>`
+      + `<p class="family-row-evidence">${escHtml(candidate.evidence?.summary || tr('familyBestCorrespondenceCandidate'))}`
+      + ` · ${escHtml(candidate.rule_id || '')}</p></article>`;
+  }
+  return html + `</section>`;
+}
+
+// A cross-work candidate is an observation, not an amendment operation.  It
+// may still be useful to inspect the textual overlap, but ordinary <ins>/<del>
+// markup would visually assert legal insertion/removal.  Keep this renderer
+// deliberately neutral and separate from the same-work tracked diff.
+function familyNeutralDiffHtml(preTxt, postTxt) {
+  if (!preTxt && !postTxt) return `<p class="diff-empty">${escHtml(tr('nothingToDiff'))}</p>`;
+  if (!preTxt || !postTxt) return familyTextPairHtml({
+    predecessor_text: preTxt || null, successor_text: postTxt || null,
+  });
+  const ops = computeWordOps(preTxt, postTxt);
+  if (!ops) return familyTextPairHtml({ predecessor_text: preTxt, successor_text: postTxt });
+  const render = op => {
+    const text = escHtml(op[1]);
+    if (op[0] === -1) return `<span class="family-diff-neutral family-diff-before">${text}</span>`;
+    if (op[0] === 1) return `<span class="family-diff-neutral family-diff-after">${text}</span>`;
+    return text;
+  };
+  return `<div class="family-neutral-diff" role="img" aria-label="${escAttr(tr('familyNeutralDiffAria'))}">`
+    + ops.map(render).join('') + `</div>`;
+}
+
+function familyAddressHtml(statuteId, addr) {
+  if (!addr) return '—';
+  const available = Boolean(manifestEntryForId(statuteId));
+  if (!available) return escHtml(prettyAddr(addr));
+  return `<button type="button" class="family-address-link"`
+    + ` data-family-statute="${escAttr(statuteId)}" data-family-address="${escAttr(addr)}">`
+    + `${escHtml(prettyAddr(addr))}</button>`;
+}
+
+function familyBoundaryComparisonsHtml() {
+  if (!currentFamily) return '';
+  const relevant = currentFamily.boundaries.filter(b =>
+    (canonicalManifestStatuteId(b.predecessor_id) || b.predecessor_id) === currentStatuteId
+    || (canonicalManifestStatuteId(b.successor_id) || b.successor_id) === currentStatuteId);
+  if (!relevant.length) return '';
+  let html = `<section class="family-comparisons"><h3>${escHtml(tr('familyComparisons'))}</h3>`
+    + `<p class="family-comparison-note">${escHtml(tr('familyComparisonNote'))}</p>`;
+  for (const boundary of relevant) {
+    const relationLabel = tr('familyRelation_' + boundary.relation_status) || boundary.relation_status;
+    html += `<article class="family-comparison family-relation-${escAttr(boundary.relation_status)}">`
+      + `<header><span class="family-relation-status">${escHtml(relationLabel)}</span>`
+      + `<strong>${escHtml(boundary.predecessor_id)} → ${escHtml(boundary.successor_id)}</strong>`
+      + `${boundary.effective_from ? `<time>${escHtml(boundary.effective_from)}</time>` : ''}</header>`;
+    if (boundary.witness_text) {
+      html += `<p class="family-witness"><span>${escHtml(tr('familyWitness'))}:</span> `
+        + `${escHtml(boundary.witness_text)}</p>`;
+    }
+    html += familyBoundaryEffectsHtml(boundary);
+    const rows = boundary.comparison && Array.isArray(boundary.comparison.rows)
+      ? boundary.comparison.rows : [];
+    const correspondence = boundary.comparison && Array.isArray(boundary.comparison.correspondence)
+      ? boundary.comparison.correspondence : [];
+    if (!rows.length && !correspondence.length) {
+      html += `<p class="muted-empty">${escHtml(tr('familyNoComparison'))}</p>`;
+    } else {
+      html += familyComparisonSummaryHtml(rows, boundary);
+      html += `<div class="family-comparison-rows">`;
+      for (const row of rows) {
+        const status = familyComparisonStatus(row, boundary);
+        const claimed = String(row.status || 'candidate');
+        const downgraded = status === 'candidate'
+          && (claimed === 'unchanged' || claimed === 'unchanged_text'
+            || claimed === 'same_coordinate_equal_content'
+            || claimed === 'same_coordinate_equal_text'
+            || claimed === 'changed');
+        html += `<div class="family-comparison-row family-status-${escAttr(status)}">`
+          + `<div class="family-comparison-head"><span class="family-row-status">${escHtml(familyRowLabel(status))}</span>`
+          + `<span class="family-address-pair">`
+          + familyAddressHtml(boundary.predecessor_id, row.predecessor_address)
+          + ` <span class="family-address-divider" aria-hidden="true">/</span> `
+          + familyAddressHtml(boundary.successor_id, row.successor_address)
+          + `</span></div>`;
+        if (downgraded) {
+          html += `<p class="family-row-residual">${escHtml(tr('familyEvidenceIncomplete', claimed))}</p>`;
+        }
+        if (status === 'mapped_different'
+            && (typeof row.predecessor_text === 'string' || row.predecessor_text == null)
+            && (typeof row.successor_text === 'string' || row.successor_text == null)
+            && (row.predecessor_text != null || row.successor_text != null)) {
+          html += `<div class="family-row-diff">${diffBlockHtml(row.predecessor_text || '', row.successor_text || '')}</div>`;
+        } else if (['same_address_different', 'candidate', 'ambiguous',
+          'unmapped_predecessor', 'unmapped_successor'].includes(status)) {
+          html += familyTextPairHtml(row);
+        }
+        const evidence = row.evidence && typeof row.evidence === 'object' ? row.evidence : null;
+        if (evidence) {
+          const bits = [evidence.basis, evidence.rule_id, evidence.mapping_rule_id, evidence.witness_id]
+            .filter(Boolean).map(escHtml);
+          if (bits.length) html += `<p class="family-row-evidence">${escHtml(tr('familyEvidence'))}: ${bits.join(' · ')}</p>`;
+        }
+        if (row.evidence_summary) {
+          html += `<p class="family-row-evidence">${escHtml(row.evidence_summary)}</p>`;
+        }
+        if (Array.isArray(row.candidate_addresses) && row.candidate_addresses.length) {
+          html += `<p class="family-row-candidates">${escHtml(tr('familyCandidates'))}: `
+            + `${row.candidate_addresses.map(escHtml).join(', ')}</p>`;
+        }
+        html += `</div>`;
+      }
+      html += `</div>`;
+      html += familyCorrespondenceHtml(correspondence, boundary.predecessor_id, boundary.successor_id);
+    }
+    if (boundary.diagnostics.length) {
+      html += `<p class="family-row-residual">${escHtml(tr('familyDescriptorResidual'))}: `
+        + `${escHtml(boundary.diagnostics.join(', '))}</p>`;
+    }
+    html += `</article>`;
+  }
+  return html + `</section>`;
+}
+
+function wireFamilyComparisonLinks(root) {
+  if (!root) return;
+  for (const btn of root.querySelectorAll('.family-address-link')) {
+    btn.addEventListener('click', async () => {
+      const statuteId = btn.dataset.familyStatute;
+      const addr = btn.dataset.familyAddress;
+      if (!statuteId || !addr) return;
+      const canonicalId = canonicalManifestStatuteId(statuteId) || statuteId;
+      if (canonicalId !== currentStatuteId) {
+        statuteSel.value = canonicalId;
+        await loadStatute(canonicalId);
+      }
+      setMode('law');
+      goToAddrAtDate(addr, changeDates[curDateIdx]);
+    });
+  }
+}
+
 // Deepest changed addressable nodes between two folds: recursive fingerprint
 // compare from the covering roots downward. DERIVED localization (labelled).
 function changedNodesBetween(liveA, liveB) {
@@ -4693,12 +6784,13 @@ function diffBlockHtml(preTxt, postTxt) {
 // Hash-anchored permalinks
 // =====================================================================
 function updateHash() {
-  if (!currentStatuteId || curDateIdx < 0) return;
+  if (!currentStatuteId || (curDateIdx < 0 && !activeFamilyPointId)) return;
   const params = new URLSearchParams();
   params.set('s', currentStatuteId);
   params.set('m', mode);
   if (mode === 'law') {
-    params.set('d', changeDates[curDateIdx] || '');
+    if (activeFamilyGraph && activeFamilyPointId) params.set('fp', activeFamilyPointId);
+    else params.set('d', changeDates[curDateIdx] || '');
     if (selectedAddress) params.set('a', selectedAddress);
     if (searchHighlight && searchHighlight.phrase) params.set('q', searchHighlight.phrase);
     if (curTreeHash) params.set('h', curTreeHash.slice(0, 16));
@@ -4707,6 +6799,8 @@ function updateHash() {
   } else if (mode === 'compare') {
     if (compareSel.d1 != null) params.set('d1', changeDates[compareSel.d1] || '');
     if (compareSel.d2 != null) params.set('d2', changeDates[compareSel.d2] || '');
+  } else if (mode === 'transition' && selectedFamilyTransitionId) {
+    params.set('b', selectedFamilyTransitionId);
   }
   const next = '#' + params.toString();
   if (location.hash !== next) {
@@ -4720,7 +6814,8 @@ function permalinkUrl(address) {
   const params = new URLSearchParams();
   params.set('s', currentStatuteId);
   params.set('m', 'law');
-  params.set('d', changeDates[curDateIdx] || '');
+  if (activeFamilyGraph && activeFamilyPointId) params.set('fp', activeFamilyPointId);
+  else params.set('d', changeDates[curDateIdx] || '');
   if (address) params.set('a', address);
   if (curTreeHash) params.set('h', curTreeHash.slice(0, 16));
   return location.origin + location.pathname + '#' + params.toString();
@@ -4740,10 +6835,13 @@ function parseHash() {
     hashPrefix: params.get('h') || null,
     d1: params.get('d1') || null,
     d2: params.get('d2') || null,
+    familyPoint: params.get('fp') || null,
+    boundary: params.get('b') || null,
   };
 }
 
-async function applyPermalink(pl) {
+async function applyPermalink(pl, generation) {
+  if (!isCurrentLoadRequest(generation)) return;
   suppressHashUpdate = true;
   try {
     if (pl.mode === 'amendments') {
@@ -4764,12 +6862,37 @@ async function applyPermalink(pl) {
       setMode('compare');
       return;
     }
+    if (pl.mode === 'transition') {
+      selectedFamilyTransitionId = pl.boundary || null;
+      setMode('transition');
+      return;
+    }
+    if (pl.mode === 'correspondence') { setMode('correspondence'); return; }
     setMode('law', /*skipRender*/ true);
-    let idx = pl.date ? changeDates.indexOf(pl.date) : -1;
+    let familyPermalinkPoint = null;
+    if (pl.familyPoint && activeFamilyGraph) {
+      const point = familyGraphTimelinePoints.find(p => p.point_id === pl.familyPoint);
+      if (!point || point.segment_id !== activeFamilySegmentId) {
+        throw manifestDiagnostic('family_graph_permalink_point_invalid', pl.familyPoint);
+      }
+      if (['origin', 'initial_state'].includes(point.kind)) {
+        selectedAddress = pl.address || null;
+        await selectFamilyOrigin(point, { loadGeneration: generation });
+        if (!isCurrentLoadRequest(generation)) return;
+        if (pl.hashPrefix) showPermalinkProof(pl.hashPrefix);
+        if (pl.address) setTimeout(() => openInlineHistory(pl.address, true), 60);
+        return;
+      }
+      familyPermalinkPoint = point;
+    }
+    const requestedDate = pl.date
+      || (familyPermalinkPoint && familyPermalinkPoint.local_checkpoint_date) || null;
+    let idx = requestedDate ? changeDates.indexOf(requestedDate) : -1;
     if (idx < 0) idx = defaultChangeDateIndex();
     selectedAddress = pl.address || null;
     searchHighlight = (pl.query && pl.address) ? { addr: pl.address, phrase: pl.query } : null;
-    await selectDate(idx, { skipRender: true });
+    await selectDate(idx, { skipRender: true, loadGeneration: generation });
+    if (!isCurrentLoadRequest(generation)) return;
     renderLaw();
     if (pl.hashPrefix) showPermalinkProof(pl.hashPrefix);
     if (pl.address) setTimeout(() => { openInlineHistory(pl.address, true); reapplySearchHighlight(); }, 60);
@@ -4793,6 +6916,13 @@ window.addEventListener('hashchange', () => {
   if (suppressHashUpdate) return;
   const pl = parseHash();
   if (!pl) return;
-  if (pl.statute !== currentStatuteId) { statuteSel.value = pl.statute; loadStatute(pl.statute, pl); return; }
-  applyPermalink(pl);
+  const canonicalId = canonicalManifestStatuteId(pl.statute);
+  if (!canonicalId) { loadStatute(pl.statute, pl); return; }
+  const canonicalPermalink = { ...pl, statute: canonicalId };
+  if (canonicalId !== currentStatuteId) {
+    statuteSel.value = canonicalId;
+    loadStatute(canonicalId, canonicalPermalink);
+    return;
+  }
+  applyPermalink(canonicalPermalink);
 });

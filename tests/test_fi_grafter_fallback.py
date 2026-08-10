@@ -236,11 +236,15 @@ from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.tools.section_keys import extract_ir_sections
 from lawvm.finland.frontend_compile import (
+    FI_ADDITIVE_FALLBACK_CANONICAL_TARGET_OWNED_REASON,
+    FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID,
+    _admit_additive_fallback_candidates,
     _attach_target_version_selectors,
     _ambiguous_unscoped_additive_fallback_insert_observation,
     _reject_overbroad_section_repeals_for_deep_targets,
     _restore_heading_facet_for_mixed_scope_section_replaces,
     _enrich_ops_from_amendment_tree,
+    _lift_explicit_scopes_from_cited_version_ops,
     _retime_ops_from_cited_version_effective_dates,
     _retarget_stale_body_scope_for_section_op,
     _extract_enacting_formula_body_replace_ops_fallback,
@@ -2149,6 +2153,7 @@ def test_replay_xml_projects_apply_mutation_boundary_violations(monkeypatch) -> 
         cutoff_date=None,
         oracle_version_amendment_id="",
         oracle_suspect="",
+        expression_lane=None,
         amendment_selection_residuals=(),
     )
 
@@ -2247,6 +2252,7 @@ def test_replay_xml_projects_legacy_apply_mutation_boundary_findings_without_met
         cutoff_date=None,
         oracle_version_amendment_id="",
         oracle_suspect="",
+        expression_lane=None,
         amendment_selection_residuals=(),
     )
 
@@ -2350,6 +2356,7 @@ def test_replay_xml_projects_base_tail_prose_absorb_fact() -> None:
         cutoff_date=None,
         oracle_version_amendment_id="",
         oracle_suspect="",
+        expression_lane=None,
         amendment_selection_residuals=(),
     )
 
@@ -2418,6 +2425,7 @@ def test_replay_xml_projects_base_num_in_intro_normalization_facts() -> None:
         cutoff_date=None,
         oracle_version_amendment_id="",
         oracle_suspect="",
+        expression_lane=None,
         amendment_selection_residuals=(),
     )
 
@@ -2508,6 +2516,7 @@ def test_replay_xml_projects_shape_rewrite_normalization_facts() -> None:
         cutoff_date=None,
         oracle_version_amendment_id="",
         oracle_suspect="",
+        expression_lane=None,
         amendment_selection_residuals=(),
     )
 
@@ -2593,6 +2602,7 @@ def test_replay_xml_projects_editorial_and_numbering_family_facts() -> None:
         cutoff_date=None,
         oracle_version_amendment_id="",
         oracle_suspect="",
+        expression_lane=None,
         amendment_selection_residuals=(),
     )
 
@@ -2927,6 +2937,13 @@ def test_compile_group_emits_carry_forward_live_section_retarget_witness() -> No
     muutos_tree = etree.fromstring(
         """
         <body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <part>
+            <num>II osa</num>
+            <chapter>
+              <num>7 luku</num>
+              <section><num>11 §</num><content><p>other target</p></content></section>
+            </chapter>
+          </part>
           <part>
             <num>III osa</num>
             <chapter>
@@ -5218,6 +5235,103 @@ def test_retarget_stale_body_scope_skips_whole_section_insert_when_body_matches_
     )
 
     assert got is None
+
+
+def test_retarget_stale_body_scope_uses_unique_live_chapter_when_label_is_duplicate() -> None:
+    """A stale part wrapper may rehome only an exact unique chapter/section pair."""
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="6",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="16",
+                            children=(IRNode(kind=IRNodeKind.SECTION, label="1"),),
+                        ),
+                    ),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="7",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="1"),),
+                ),
+            ),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <part>
+            <num>III osa</num>
+            <chapter>
+              <num>16 luku</num>
+              <section><num>1 §</num><content><p>payload</p></content></section>
+            </chapter>
+          </part>
+        </body>
+        """
+    )
+    confidence = ScopeConfidence(
+        tag="chapter_scope_stripped_unique_section",
+        source=ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
+        confidence=ScopeResolutionConfidence.REWRITTEN,
+        resolved_chapter="16",
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="1",
+        target_chapter="16",
+        target_part="3",
+        scope_confidence=confidence,
+        lo=LegalOperation(
+            op_id="replace_16_1",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(
+                    ("part", "3"),
+                    ("chapter", "16"),
+                    ("section", "1"),
+                )
+            ),
+            scope_confidence=confidence,
+            provenance_tags=("body_part_retargeted_from:3",),
+        ),
+    )
+
+    got = _retarget_stale_body_scope_for_section_op(
+        op=op,
+        muutos_tree=muutos_tree,
+        master=master,
+    )
+
+    assert got == ("6", "16")
+
+    scope_result = resolve_compile_group_scope_recovery(
+        CompileGroupScopeRecoveryRequest(
+            master=master,
+            target_unit_kind="section",
+            target_norm="1",
+            target_chapter="16",
+            target_part="6",
+            group_ops=[op],
+            inserted_chapter_labels=set(),
+            source_model=AmendmentSourceModel.from_tree(muutos_tree),
+            strict_profile=None,
+        )
+    )
+    assert scope_result.output.surface_target_part == "3"
+    assert any(
+        finding.kind == "LOWER.CARRY_FORWARD_LIVE_SECTION_RETARGET"
+        and finding.detail.get("rule_id")
+        == "LOWER.RETARGETED_BODY_PAYLOAD_SURFACE_SCOPE"
+        for finding in scope_result.findings()
+    )
 
 
 def test_compile_group_keeps_explicit_chunk_insert_under_matching_body_chapter() -> None:
@@ -9951,6 +10065,72 @@ def test_replay_xml_2002_1330_prefers_live_substantive_section_8_over_repeal_pla
     )
 
 
+def test_cited_version_scope_replaces_only_inferred_chapter_binding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cited body-container scope outranks live inference, not explicit scope."""
+
+    class _Master:
+        def find_section_path(
+            self,
+            section: str,
+            chapter: str | None,
+            part: str | None,
+        ) -> tuple[tuple[str, str], ...] | None:
+            if section == "8" and chapter == "2a" and part is None:
+                return (("chapter", "2a"), ("section", "8"))
+            return None
+
+    monkeypatch.setattr(
+        "lawvm.finland.frontend_compile._compiled_cited_section_scopes",
+        lambda **_: {"8": (None, "2a")},
+    )
+
+    inferred = AmendmentOp(
+        op_id="inferred",
+        op_type=OpType.REPLACE,
+        target_section="8",
+        target_unit_kind="section",
+        target_chapter="2",
+        target_version_statute_id="2017/1156",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_base_unique_section",
+            source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+            confidence=ScopeResolutionConfidence.INFERRED,
+            resolved_chapter="2",
+        ),
+    )
+    explicit = AmendmentOp(
+        op_id="explicit",
+        op_type=OpType.REPLACE,
+        target_section="8",
+        target_unit_kind="section",
+        target_chapter="2",
+        target_version_statute_id="2017/1156",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_explicit_chunk",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter="2",
+        ),
+    )
+
+    patched = _lift_explicit_scopes_from_cited_version_ops(
+        [inferred, explicit],
+        master=cast(Any, _Master()),
+        amendment_id="2018/1313",
+        parent_id="2002/1330",
+    )
+
+    assert patched[0].target_cols.target_chapter == "2a"
+    assert patched[0].scope_confidence is not None
+    assert patched[0].scope_confidence.source is ScopeResolutionSource.EXPLICIT_CHUNK
+    assert patched[0].scope_confidence.confidence is ScopeResolutionConfidence.EXPLICIT
+    assert patched[1].target_cols.target_chapter == "2"
+    assert patched[1].scope_confidence is not None
+    assert patched[1].scope_confidence.source is ScopeResolutionSource.EXPLICIT_CHUNK
+
+
 @pytest.mark.slow
 def test_replay_xml_2013_588_retargets_explicit_chunk_sections_from_2023_497_to_live_part_chapter(
     replay_2013_588_finlex_oracle: Any,
@@ -11275,21 +11455,126 @@ def test_process_muutoslaki_2017_320_2019_371_recodification_regressions() -> No
 
 
 @pytest.mark.slow
+def test_process_muutoslaki_2017_320_2018_579_rejects_duplicate_part_fallback() -> None:
+    """2018/579 keeps one II A part and accounts for the subordinate proposal."""
+    from lawvm.core import tree_ops as _tops
+
+    corpus = get_corpus()
+    orig = corpus.read_source("2017/320")
+    if orig is None:
+        pytest.skip("corpus archive not available")
+
+    ctx = StatuteContext.from_xml(orig, _fi_label_postprocessor)
+    before = pinned_replay(
+        "2017/320",
+        mode="legal_pit",
+        stop_before="2018/579",
+        quiet=True,
+        build_full_products=False,
+    )
+
+    with redirect_stdout(StringIO()):
+        phase = process_muutoslaki(
+            "2018/579",
+            before.replay_fold_state,
+            ctx,
+            replay_mode="legal_pit",
+            parent_id="2017/320",
+            corpus=corpus,
+        )
+
+    pending = [phase.output.ir]
+    matching_parts: list[IRNode] = []
+    while pending:
+        node = pending.pop()
+        if node.kind == IRNodeKind.PART and (node.label or "").lower() == "iia":
+            matching_parts.append(node)
+        pending.extend(node.children)
+
+    assert len(matching_parts) == 1
+    assert not _tops.has_dedup_label_duplicates(phase.output.ir)
+    rejection_findings = [
+        finding
+        for finding in phase.findings()
+        if finding.kind == "ELAB.REJECTED_OPERATION"
+        and finding.detail.get("reason_code")
+        == FI_ADDITIVE_FALLBACK_CANONICAL_TARGET_OWNED_REASON
+    ]
+    assert len(rejection_findings) == 1
+    assert rejection_findings[0].detail["retained_op_id"] == "op_1"
+    assert rejection_findings[0].detail["candidate_op_id"].startswith("fi:2018/579:")
+    assert "uusi II A osa" in str(rejection_findings[0].detail["source_clause"])
+    assert not [
+        finding
+        for finding in phase.findings()
+        if finding.kind == "APPLY.TREE_INVARIANT_VIOLATION"
+        and finding.detail.get("phase") == "process_muutoslaki.post_apply"
+    ]
+
+
+@pytest.mark.slow
+def test_process_muutoslaki_2017_320_2018_984_intersects_chapter_with_body_scope() -> None:
+    """2018/984's typed chapter disambiguates the body-backed part scope."""
+    from lawvm.core import tree_ops as _tops
+
+    corpus = get_corpus()
+    orig = corpus.read_source("2017/320")
+    if orig is None:
+        pytest.skip("corpus archive not available")
+
+    ctx = StatuteContext.from_xml(orig, _fi_label_postprocessor)
+    before = pinned_replay(
+        "2017/320",
+        mode="legal_pit",
+        stop_before="2018/984",
+        quiet=True,
+        build_full_products=False,
+    )
+    compiled_ops: list[dict[str, object]] = []
+
+    with redirect_stdout(StringIO()):
+        phase = process_muutoslaki(
+            "2018/984",
+            before.replay_fold_state,
+            ctx,
+            replay_mode="legal_pit",
+            parent_id="2017/320",
+            corpus=corpus,
+            compiled_ops_out=compiled_ops,
+        )
+
+    target_ops = [
+        op
+        for op in compiled_ops
+        if op.get("op_id") == "mixed_bare_section_replace_18_11"
+    ]
+    assert len(target_ops) == 1
+    assert target_ops[0]["target_part"] == "3"
+    assert target_ops[0]["target_chapter"] == "3"
+    assert target_ops[0]["target_norm"] == "11"
+    assert target_ops[0]["witness_rule_id"] == FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID
+    assert not _tops.has_dedup_label_duplicates(phase.output.ir)
+    assert not [
+        finding
+        for finding in phase.findings()
+        if finding.kind == "APPLY.TREE_INVARIANT_VIOLATION"
+        and finding.detail.get("phase") == "process_muutoslaki.post_apply"
+    ]
+
+
+@pytest.mark.slow
 def test_process_muutoslaki_2017_320_2019_371_apply_is_duplicate_free_and_dedup_backstop_is_noop() -> None:
     """The 423-section 2019/371 restructure applies cleanly onto 2017/320.
 
     The apply lane now produces a tree with zero same-kind+label duplicates for
-    this large chapter-restructure wave, so the post-apply GLOBAL_LABEL_DEDUP
-    backstop (``normalize_process_apply_fold``) is a no-op and emits no finding.
+    this large chapter-restructure wave, so the post-apply duplicate-label
+    invariant guard (``normalize_process_apply_fold``) is a no-op.
 
     An earlier revision of this test asserted the backstop *fired* here, on the
     premise that this restructure left a transient duplicate label for the
     backstop to clear. Subsequent FI apply-lane fixes eliminated that transient
-    duplicate at the source, which is the correct, superior behavior: a clean
-    apply that needs no dedup backstop. The backstop's positive-fire behavior
-    remains covered by the synthetic
-    ``test_emit_structural_dedup_warning_records_warning_and_finding`` and the
-    ``dedup_children_by_label`` / ``has_dedup_label_duplicates`` unit tests.
+    duplicate at the source. The guard's positive-fire behavior is covered by
+    ``test_process_apply_fold_preserves_duplicate_siblings_and_blocks``.
     """
     from lawvm.core import tree_ops as _tops
     from lawvm.core.invariant_profiles import (
@@ -11330,15 +11615,16 @@ def test_process_muutoslaki_2017_320_2019_371_apply_is_duplicate_free_and_dedup_
     ]
     assert duplicate_violations == []
 
-    # The tree handed to the dedup backstop is already duplicate-free, so the
-    # backstop finds nothing to do and emits no observation.
+    # The tree handed to the invariant guard is already duplicate-free, so it
+    # emits no post-apply duplicate-label violation.
     assert not _tops.has_dedup_label_duplicates(phase.output.ir)
-    dedup_findings = [
+    duplicate_findings = [
         finding
         for finding in phase.findings()
-        if finding.kind == "APPLY.GLOBAL_LABEL_DEDUP_APPLIED"
+        if finding.kind == "APPLY.TREE_INVARIANT_VIOLATION"
+        and finding.detail.get("phase") == "process_muutoslaki.post_apply"
     ]
-    assert dedup_findings == []
+    assert duplicate_findings == []
 
 
 @pytest.mark.slow
@@ -12440,6 +12726,109 @@ def test_enrich_ops_prefers_live_body_chapter_before_letter_suffix_stem_host_for
     assert got[0].scope_confidence is not None
     assert got[0].scope_confidence.source == "carry_forward"
     assert got[0].scope_confidence.resolved_chapter == "6"
+
+
+def test_enrich_ops_completes_missing_part_from_unique_matching_body_wrapper() -> None:
+    """An explicit chapter plus unique body wrapper proves the missing part."""
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="2",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="3",
+                            children=(IRNode(kind=IRNodeKind.SECTION, label="11"),),
+                        ),
+                    ),
+                ),
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="3",
+                    children=(IRNode(kind=IRNodeKind.CHAPTER, label="3"),),
+                ),
+            ),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <part>
+            <num>III osa</num>
+            <chapter>
+              <num>3 luku</num>
+              <section><num>11 §</num><content><p>new target</p></content></section>
+            </chapter>
+          </part>
+        </body>
+        """
+    )
+    op = AmendmentOp(
+        op_id="replace-3-11",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="11",
+        target_chapter="3",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_explicit_chunk",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter="3",
+        ),
+        scope_provenance_tags=("chapter_scope_from_explicit_chunk",),
+    )
+
+    got = _enrich_ops_from_amendment_tree(
+        [op],
+        "2018/984",
+        muutos_tree,
+        master=master,
+    )
+
+    assert len(got) == 1
+    assert got[0].target_cols.target_part == "3"
+    assert got[0].target_cols.target_chapter == "3"
+    assert got[0].witness_rule_id == FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID
+    assert got[0].scope_confidence is not None
+    assert got[0].scope_confidence.rung_id == "explicit_source_with_context"
+
+
+def test_enrich_ops_does_not_complete_part_from_ambiguous_body_wrappers() -> None:
+    """Two source-body homes for one section leave its missing part unresolved."""
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.CHAPTER, label="3"),),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <part><num>II osa</num><chapter><num>3 luku</num>
+            <section><num>11 §</num></section>
+          </chapter></part>
+          <part><num>III osa</num><chapter><num>3 luku</num>
+            <section><num>11 §</num></section>
+          </chapter></part>
+        </body>
+        """
+    )
+    op = AmendmentOp(
+        op_id="ambiguous-3-11",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="11",
+        target_chapter="3",
+    )
+
+    got = _enrich_ops_from_amendment_tree([op], "test/ambiguous", muutos_tree, master=master)
+
+    assert len(got) == 1
+    assert got[0].target_cols.target_part is None
+    assert got[0].witness_rule_id != FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID
 
 
 def test_enrich_ops_prefers_letter_suffix_stem_host_before_unborn_body_wrapper_for_unscoped_insert() -> None:
@@ -14511,17 +14900,74 @@ def test_replay_xml_materializes_1962_420_section_22_once_as_commencement_sectio
         return found
 
     section_paths = _walk_sections(result.state.ir)
-    assert section_paths == [(("hcontainer", ""), ("section", "22"))]
+    # The source-proved 2024/247 move owns section 22 under chapter 4.  The
+    # former root hcontainer placement was a pre-migration representation and
+    # must not survive as a second occupied section.
+    assert section_paths == [(("chapter", "4"), ("section", "22"))]
 
     section_22 = next(
         child
-        for container in result.state.ir.children
-        if container.kind is IRNodeKind.HCONTAINER
-        for child in container.children
+        for chapter in result.state.ir.children
+        if chapter.kind is IRNodeKind.CHAPTER and chapter.label == "4"
+        for child in chapter.children
         if child.kind is IRNodeKind.SECTION and child.label == "22"
     )
     text = irnode_to_text(section_22)
     assert "Tämä laki tulee voimaan" in text
+
+
+def test_replay_xml_1962_420_projects_idempotent_heading_and_subsection_children() -> None:
+    """A parent replacement must not erase its explicit same-wave child facets."""
+    lo_ops: list[LegalOperation] = []
+    result = pinned_replay(
+        "1962/420",
+        mode="legal_pit",
+        quiet=True,
+        lo_ops_out=lo_ops,
+    )
+
+    projected = [
+        op
+        for op in lo_ops
+        if op.witness_rule_id
+        == "fi.timeline.mixed_scope_idempotent_child_projection.v1"
+    ]
+    projected_targets = {str(op.target) for op in projected}
+    assert {
+        "chapter:1/section:1",
+        "chapter:1/section:1/subsection:3",
+        "chapter:4/section:17",
+    } <= projected_targets
+    assert all(op.execution_authorization is None for op in projected)
+    assert not any(op.op_id.endswith("op_49") for op in projected)
+
+    root_reparented = [
+        op
+        for op in lo_ops
+        if op.witness_rule_id == "fi.timeline.root_reparent_heading_projection.v1"
+    ]
+    assert any(
+        str(op.target) == "chapter:4/section:22"
+        and op.execution_authorization is None
+        for op in root_reparented
+    )
+
+    section_one = result.materialized_state.find_section("1", "1")
+    section_seventeen = result.materialized_state.find_section("17", "4")
+    section_twenty = result.materialized_state.find_section("20", "4")
+    section_twenty_two = result.materialized_state.find_section("22", "4")
+    assert section_one is not None and any(
+        child.kind is IRNodeKind.HEADING for child in section_one.children
+    )
+    assert section_seventeen is not None and any(
+        child.kind is IRNodeKind.HEADING for child in section_seventeen.children
+    )
+    assert section_twenty is not None and any(
+        child.kind is IRNodeKind.HEADING for child in section_twenty.children
+    )
+    assert section_twenty_two is not None and any(
+        child.kind is IRNodeKind.HEADING for child in section_twenty_two.children
+    )
 
 
 def test_tag_explicit_item_shift_after_repeal_hints_marks_matching_repeal_op() -> None:
@@ -16449,10 +16895,13 @@ def test_subsection_replace_uses_label_not_position_current_apply_path() -> None
     assert any(c.text == "Second moment REPLACED" for c in sub_2.children)
 
 
-def test_dedup_children_by_label_removes_duplicate_sections() -> None:
-    """dedup_children_by_label removes earlier duplicate sections at body/chapter scope."""
+def test_dedup_children_by_label_rejects_unproved_sibling_deletion() -> None:
+    """A duplicate label cannot authorize last-by-list-order deletion."""
     from lawvm.core.ir import IRNode
-    from lawvm.core.tree_ops import dedup_children_by_label
+    from lawvm.core.tree_ops import (
+        UnprovedDuplicateLabelDedupError,
+        dedup_children_by_label,
+    )
 
     def _sec(label: str, text: str) -> IRNode:
         return IRNode(
@@ -16471,90 +16920,28 @@ def test_dedup_children_by_label_removes_duplicate_sections() -> None:
             ),
         )
 
-    # Body with '14a' appearing 3 times (stale, stale, authoritative).
+    # Neither occurrence is authoritative merely because it appears last.
     body = IRNode(
         kind=IRNodeKind.BODY,
         label=None,
         text="",
         attrs={},
         children=(
-            _sec("14", "original 14"),
-            _sec("14a", "stale first"),
-            _sec("14a", "stale second"),
-            _sec("14a", "authoritative last"),
-            _sec("15", "original 15"),
+            _sec("14a", "first source claim"),
+            _sec("14a", "second source claim"),
         ),
     )
 
-    result = dedup_children_by_label(body)
+    with pytest.raises(
+        UnprovedDuplicateLabelDedupError,
+        match="GLOBAL_LABEL_DEDUP_AUTHORIZATION_REQUIRED",
+    ):
+        dedup_children_by_label(body)
 
-    section_labels = [c.label for c in result.children if c.kind is IRNodeKind.SECTION]
-    assert section_labels == ["14", "14a", "15"], (
-        f"Expected deduplicated labels ['14', '14a', '15'], got {section_labels}"
+    assert tuple(child.children[0].text for child in body.children) == (
+        "first source claim",
+        "second source claim",
     )
-    # The surviving '14a' must be the last (authoritative) occurrence.
-    surviving_14a = next(c for c in result.children if c.kind is IRNodeKind.SECTION and c.label == "14a")
-    assert surviving_14a.children[0].text == "authoritative last", (
-        f"Expected authoritative last but got {surviving_14a.children[0].text!r}"
-    )
-
-
-def test_dedup_children_by_label_removes_duplicate_sections_in_chapter() -> None:
-    """dedup_children_by_label deduplicates inside a chapter container."""
-    from lawvm.core.ir import IRNode
-    from lawvm.core.tree_ops import dedup_children_by_label
-
-    def _sec(label: str, text: str) -> IRNode:
-        return IRNode(
-            kind=IRNodeKind.SECTION,
-            label=label,
-            text="",
-            attrs={},
-            children=(
-                IRNode(
-                    kind=IRNodeKind.CONTENT,
-                    label=None,
-                    text=text,
-                    attrs={},
-                    children=(),
-                ),
-            ),
-        )
-
-    chapter = IRNode(
-        kind=IRNodeKind.CHAPTER,
-        label="3",
-        text="",
-        attrs={},
-        children=(
-            IRNode(
-                kind=IRNodeKind.HEADING,
-                label=None,
-                text="Chapter 3",
-                attrs={},
-                children=(),
-            ),
-            _sec("20", "original 20"),
-            _sec("20a", "stale 20a"),
-            _sec("20a", "replaced 20a"),
-        ),
-    )
-    body = IRNode(
-        kind=IRNodeKind.BODY,
-        label=None,
-        text="",
-        attrs={},
-        children=(chapter,),
-    )
-
-    result = dedup_children_by_label(body)
-    result_chapter = next(c for c in result.children if c.kind is IRNodeKind.CHAPTER)
-    sec_labels = [c.label for c in result_chapter.children if c.kind is IRNodeKind.SECTION]
-    assert sec_labels == ["20", "20a"], (
-        f"Expected ['20', '20a'], got {sec_labels}"
-    )
-    surviving = next(c for c in result_chapter.children if c.kind is IRNodeKind.SECTION and c.label == "20a")
-    assert surviving.children[0].text == "replaced 20a"
 
 
 def test_dedup_children_by_label_noop_when_no_duplicates() -> None:
@@ -16578,7 +16965,7 @@ def test_dedup_children_by_label_noop_when_no_duplicates() -> None:
     assert not has_dedup_label_duplicates(body)
 
 
-def test_has_dedup_label_duplicates_matches_owned_dedup_scope() -> None:
+def test_has_dedup_label_duplicates_matches_governed_structural_scope() -> None:
     from lawvm.core.ir import IRNode
     from lawvm.core.tree_ops import has_dedup_label_duplicates
 
@@ -16609,21 +16996,15 @@ def test_has_dedup_label_duplicates_matches_owned_dedup_scope() -> None:
     assert not has_dedup_label_duplicates(duplicate_heading_label)
 
 
-def test_has_dedup_label_duplicates_no_drift_from_owned_dedup() -> None:
-    """The cheap predicate never disagrees with dedup_children_by_label.
+def test_has_dedup_label_duplicates_detects_nested_subsections() -> None:
+    """The cheap guard covers nested target kinds without enum drift.
 
     Regression guard for the prior hand-rolled enum if/elif dispatch, which
     only recognised SECTION/CHAPTER/PART/SUBSECTION and silently dropped any
-    other dedup-target kind via ``else: continue``.  subsection is in
-    _DEDUP_TARGET_KINDS and has an IRNodeKind enum form, so a drift here would
-    surface as the predicate reporting "no duplicates" while the owned dedup
-    still removes them.
+    other duplicate-target kind via ``else: continue``.
     """
     from lawvm.core.ir import IRNode
-    from lawvm.core.tree_ops import (
-        dedup_children_by_label,
-        has_dedup_label_duplicates,
-    )
+    from lawvm.core.tree_ops import has_dedup_label_duplicates
 
     # subsection (enum form) duplicate inside a section container.
     dup_subsection = IRNode(
@@ -16635,136 +17016,42 @@ def test_has_dedup_label_duplicates_no_drift_from_owned_dedup() -> None:
         ),
     )
     assert has_dedup_label_duplicates(dup_subsection)
-    # The owned dedup actually removes one -> predicate must agree it had work.
-    deduped = dedup_children_by_label(dup_subsection)
-    assert deduped is not dup_subsection
-    assert not has_dedup_label_duplicates(deduped)
 
 
-def test_dedup_children_by_label_removes_duplicate_subsections_in_section() -> None:
-    """dedup_children_by_label deduplicates subsection siblings inside a section."""
+def test_process_apply_fold_preserves_duplicate_siblings_and_blocks() -> None:
     from lawvm.core.ir import IRNode
-    from lawvm.core.tree_ops import dedup_children_by_label
-
-    def _sub(label: str, text: str) -> IRNode:
-        return IRNode(
-            kind=IRNodeKind.SUBSECTION,
-            label=label,
-            text="",
-            attrs={},
-            children=(
-                IRNode(
-                    kind=IRNodeKind.CONTENT,
-                    label=None,
-                    text=text,
-                    attrs={},
-                    children=(),
-                ),
-            ),
-        )
-
-    section = IRNode(
-        kind=IRNodeKind.SECTION,
-        label="13",
-        text="",
-        attrs={},
-        children=(
-            _sub("1", "stale first"),
-            _sub("2", "keep two"),
-            _sub("1", "authoritative last"),
-        ),
-    )
-    body = IRNode(
-        kind=IRNodeKind.BODY,
-        label=None,
-        text="",
-        attrs={},
-        children=(section,),
+    from lawvm.finland.process_apply_fold import (
+        FI_PROCESS_POST_APPLY_DUPLICATE_PRESERVATION_RULE_ID,
+        normalize_process_apply_fold,
     )
 
-    result = dedup_children_by_label(body)
-    result_section = next(c for c in result.children if c.kind is IRNodeKind.SECTION)
-    sub_labels = [c.label for c in result_section.children if c.kind is IRNodeKind.SUBSECTION]
-    assert sub_labels == ["2", "1"], f"Expected ['2', '1'], got {sub_labels}"
-    surviving = next(c for c in result_section.children if c.kind is IRNodeKind.SUBSECTION and c.label == "1")
-    assert surviving.children[0].text == "authoritative last"
+    first = IRNode(kind=IRNodeKind.SECTION, label="1", text="first")
+    second = IRNode(kind=IRNodeKind.SECTION, label="1", text="second")
+    body = IRNode(kind=IRNodeKind.BODY, children=(first, second))
+    state = _replay_state(body)
+    findings = []
 
-
-def test_emit_structural_dedup_warning_records_warning_and_finding() -> None:
-    from lawvm.core.ir import IRNode
-    from lawvm.finland.replay_findings import _emit_structural_dedup_warning
-
-    before_ir = IRNode(
-        kind=IRNodeKind.BODY,
-        label=None,
-        text="",
-        attrs={},
-        children=(
-            IRNode(kind=IRNodeKind.SECTION, label="1", text="", attrs={}, children=()),
-            IRNode(kind=IRNodeKind.SECTION, label="1", text="", attrs={}, children=()),
-        ),
-    )
-    after_ir = IRNode(kind=IRNodeKind.BODY, label=None, text="", attrs={}, children=())
-    replay_findings = []
-    replay_meta: dict[str, object] = {}
-
-    result = _emit_structural_dedup_warning(
-        phase="replay_fold",
-        before_ir=before_ir,
-        after_ir=after_ir,
-        source_statute="1976/673",
-        replay_findings=replay_findings,
-        replay_meta_out=replay_meta,
+    result = normalize_process_apply_fold(
+        state,
+        amendment_id="1976/673",
+        process_findings=findings,
     )
 
-    assert result is after_ir
-    assert replay_meta["structural_dedup_warnings"] == [
-        {
-            "phase": "replay_fold",
-            "message": "Global same-kind+label dedup backstop modified the replay tree.",
-            "duplicates": [
-                {
-                    "path": "body",
-                    "kind": "section",
-                    "label": "1",
-                }
-            ],
-        }
-    ]
-    assert len(replay_findings) == 1
-    finding = replay_findings[0]
-    assert finding.kind == "APPLY.GLOBAL_LABEL_DEDUP_APPLIED"
-    assert finding.detail["phase"] == "replay_fold"
-    assert finding.detail["duplicates"] == (
-        {
-            "path": "body",
-            "kind": "section",
-            "label": "1",
-        },
-    )
+    assert result is state
+    assert result.ir.children == (first, second)
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding.kind == "APPLY.TREE_INVARIANT_VIOLATION"
+    assert finding.role == "violation"
+    assert finding.blocking is True
     assert finding.source_statute == "1976/673"
-
-
-def test_emit_structural_dedup_warning_noop_when_tree_unchanged() -> None:
-    from lawvm.core.ir import IRNode
-    from lawvm.finland.replay_findings import _emit_structural_dedup_warning
-
-    tree = IRNode(kind=IRNodeKind.BODY, label=None, text="", attrs={}, children=())
-    replay_findings = []
-    replay_meta: dict[str, object] = {}
-
-    result = _emit_structural_dedup_warning(
-        phase="materialized",
-        before_ir=tree,
-        after_ir=tree,
-        source_statute="1976/673",
-        replay_findings=replay_findings,
-        replay_meta_out=replay_meta,
+    assert finding.detail["phase"] == "process_muutoslaki.post_apply"
+    assert finding.detail["barrier_code"] == "APPLY.TREE_INVARIANT_VIOLATION"
+    assert (
+        finding.detail["rule_id"]
+        == FI_PROCESS_POST_APPLY_DUPLICATE_PRESERVATION_RULE_ID
     )
-
-    assert result is tree
-    assert replay_findings == []
-    assert replay_meta == {}
+    assert "duplicate section:1 (2 times)" in str(finding.detail["violation"])
 
 
 def test_resort_children_sorts_out_of_order_sections() -> None:
@@ -20073,6 +20360,155 @@ def test_ambiguous_unscoped_additive_fallback_insert_observation_keeps_unique_sc
     assert finding is None
 
 
+def test_additive_fallback_admission_rejects_canonical_part_alias_with_receipt() -> None:
+    """A typed part owner excludes its canonically identical fallback proposal."""
+    typed = AmendmentOp(
+        op_id="typed-part-iia",
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.PART,
+        target_section="IIa",
+        target_part="IIa",
+    )
+    fallback = AmendmentOp(
+        op_id="fallback-part-2a",
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.PART,
+        target_section="2a",
+        extraction_provenance_tags=("extraction_fallback_heuristic",),
+    )
+
+    admission = _admit_additive_fallback_candidates(
+        [typed],
+        [fallback],
+        amendment_id="2018/579",
+        johto="lisätään lakiin uusi II a osa",
+        muutos_tree=etree.Element("akomaNtoso"),
+    )
+
+    assert admission.partition.accepted_items == ()
+    assert len(admission.partition.rejected_items) == 1
+    rejection = admission.partition.rejected_items[0]
+    assert rejection.item is fallback
+    assert rejection.reason_code == FI_ADDITIVE_FALLBACK_CANONICAL_TARGET_OWNED_REASON
+    assert not rejection.blocking
+    assert len(admission.findings) == 1
+    finding = admission.findings[0]
+    assert finding.kind == "ELAB.REJECTED_OPERATION"
+    assert finding.source_statute == "2018/579"
+    assert finding.detail["candidate_op_id"] == "fallback-part-2a"
+    assert finding.detail["retained_op_id"] == "typed-part-iia"
+    assert finding.detail["canonical_target_path"] == (("part", "2a"),)
+    assert finding.detail["source_clause"] == "lisätään lakiin uusi II a osa"
+
+
+def test_additive_fallback_admission_preserves_distinct_part_target() -> None:
+    """Canonical admission must not widen one part owner onto another part."""
+    typed = AmendmentOp(
+        op_id="typed-part-iii",
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.PART,
+        target_section="III",
+        target_part="III",
+    )
+    fallback = AmendmentOp(
+        op_id="fallback-part-2a",
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.PART,
+        target_section="2a",
+        extraction_provenance_tags=("extraction_fallback_heuristic",),
+    )
+
+    admission = _admit_additive_fallback_candidates(
+        [typed],
+        [fallback],
+        amendment_id="test/negative",
+        johto="lisätään erillinen osa",
+        muutos_tree=etree.Element("akomaNtoso"),
+    )
+
+    assert admission.partition.accepted_items == (fallback,)
+    assert admission.partition.rejected_items == ()
+    assert admission.findings == ()
+
+
+def test_additive_fallback_admission_reports_all_canonical_owners_without_winner() -> None:
+    """Multiple existing owners remain visible; input order selects none of them."""
+    owners = [
+        AmendmentOp(
+            op_id=op_id,
+            op_type=OpType.INSERT,
+            target_kind=TargetKind.PART,
+            target_section=label,
+            target_part=label,
+        )
+        for op_id, label in (
+            ("typed-part-iia", "IIa"),
+            ("typed-part-2a", "2a"),
+        )
+    ]
+    fallback = AmendmentOp(
+        op_id="fallback-part-2a",
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.PART,
+        target_section="2a",
+        extraction_provenance_tags=("extraction_fallback_heuristic",),
+    )
+
+    admission = _admit_additive_fallback_candidates(
+        owners,
+        [fallback],
+        amendment_id="test/multiple-owners",
+        johto="lisätään uusi II a osa",
+        muutos_tree=etree.Element("akomaNtoso"),
+    )
+
+    assert admission.partition.accepted_items == ()
+    assert admission.findings[0].detail["retained_op_id"] == ""
+    assert admission.findings[0].detail["owner_op_ids"] == (
+        "typed-part-iia",
+        "typed-part-2a",
+    )
+
+
+def test_additive_fallback_admission_rejects_weaker_unscoped_duplicate_claim() -> None:
+    """An unscoped fallback cannot duplicate an already scoped leaf claim."""
+    typed = AmendmentOp(
+        op_id="typed-scoped-subsection",
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.SECTION,
+        target_section="60",
+        target_part="3",
+        target_chapter="9",
+        target_paragraph=3,
+    )
+    fallback = AmendmentOp(
+        op_id="fallback-unscoped-subsection",
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.SECTION,
+        target_section="60",
+        target_paragraph=3,
+        extraction_provenance_tags=("extraction_fallback_heuristic",),
+    )
+
+    admission = _admit_additive_fallback_candidates(
+        [typed],
+        [fallback],
+        amendment_id="2020/1207",
+        johto="lisätään 9 luvun 60 §:ään uusi 3 momentti",
+        muutos_tree=etree.Element("akomaNtoso"),
+    )
+
+    assert admission.partition.accepted_items == ()
+    assert len(admission.partition.rejected_items) == 1
+    assert (
+        admission.partition.rejected_items[0].reason_code
+        == "ELAB.ADDITIVE_FALLBACK_WEAKER_SCOPE_ALREADY_OWNED"
+    )
+    assert admission.findings[0].detail["owner_op_ids"] == (
+        "typed-scoped-subsection",
+    )
+
+
 def test_attach_target_version_selectors_binds_matching_section_ops_only() -> None:
     parse_result = SimpleNamespace(
         target_version_bindings=(
@@ -20405,17 +20841,17 @@ def test_attach_target_version_selectors_chooses_exact_source_language() -> None
         admission.detail["rule_id"]
         == FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID
     )
-    assert admission.detail["source_language_witness"]["language"] == "fin"
+    assert admission.detail["source_language_witness"]["language"] == "fi"
     assert admission.detail["candidate_bindings"] == (
         {
             "cited_statute_id": "2012/372",
-            "language": "swe",
+            "language": "sv",
             "rule_id": "fi.target_version_binding",
             "source_span": (8, 15),
         },
         {
             "cited_statute_id": "2015/1688",
-            "language": "fin",
+            "language": "fi",
             "rule_id": "fi.target_version_binding",
             "source_span": (16, 20),
         },
@@ -20511,6 +20947,206 @@ def test_attach_language_does_not_authorize_same_label_insert() -> None:
         and finding.blocking
         for finding in findings
     )
+
+
+def test_attach_language_preserves_mixed_selector_for_exact_descendant() -> None:
+    """A mixed FI/SV sidecar must not discard a parser-owned child op."""
+
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("13",),
+                cited_statute_id="2024/247",
+                language=TargetVersionLanguage.FINNISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(8, 15),
+                ),
+            ),
+            SurfaceTargetVersionBinding(
+                target_labels=("13",),
+                cited_statute_id="2024/247",
+                language=TargetVersionLanguage.SWEDISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(16, 23),
+                ),
+            ),
+        )
+    )
+    target = LegalAddress(
+        path=(
+            ("chapter", "3"),
+            ("section", "13"),
+            ("subsection", "4"),
+        )
+    )
+    op = AmendmentOp(
+        op_id="insert-13-4",
+        op_type=OpType.INSERT,
+        target_section="13",
+        target_unit_kind="section",
+        target_paragraph=4,
+        lo=LegalOperation(
+            op_id="insert-13-4",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=target,
+        ),
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="2024/816",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert patched == [op]
+    assert patched[0].target_version_statute_id is None
+    assert patched[0].lo is not None
+    assert patched[0].lo.target_version_dependency is None
+    admissions = [
+        finding
+        for finding in findings
+        if finding.kind
+        == "ELAB.TARGET_VERSION_SELECTOR_DESCENDANT_PROVENANCE_ONLY"
+    ]
+    assert len(admissions) == 1
+    assert admissions[0].detail["rule_id"] == (
+        "fi.target_version_selector.descendant_provenance_only.v1"
+    )
+    assert admissions[0].detail["candidate_languages"] == ("fi", "sv")
+    assert admissions[0].detail["replay_authorized"] is False
+    assert not admissions[0].blocking
+
+
+def test_attach_language_rejects_descendant_with_two_finnish_candidates() -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("13",),
+                cited_statute_id="2009/354",
+                language=TargetVersionLanguage.FINNISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(8, 15),
+                ),
+            ),
+            SurfaceTargetVersionBinding(
+                target_labels=("13",),
+                cited_statute_id="2024/247",
+                language=TargetVersionLanguage.FINNISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(16, 23),
+                ),
+            ),
+        )
+    )
+    op = AmendmentOp(
+        op_id="insert-13-4",
+        op_type=OpType.INSERT,
+        target_section="13",
+        target_unit_kind="section",
+        target_paragraph=4,
+        lo=LegalOperation(
+            op_id="insert-13-4",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(
+                path=(
+                    ("chapter", "3"),
+                    ("section", "13"),
+                    ("subsection", "4"),
+                )
+            ),
+        ),
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="2024/816",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert patched == []
+    assert any(
+        finding.detail.get("reason_code")
+        == "ELAB.AMBIGUOUS_TARGET_VERSION_SELECTOR"
+        and finding.blocking
+        for finding in findings
+    )
+
+
+def test_attach_language_preserves_heading_with_unqualified_source_candidate() -> None:
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("20",),
+                cited_statute_id="2009/354",
+                language=TargetVersionLanguage.SWEDISH,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(8, 15),
+                ),
+            ),
+            SurfaceTargetVersionBinding(
+                target_labels=("20",),
+                cited_statute_id="2009/354",
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(16, 23),
+                ),
+            ),
+        )
+    )
+    target = LegalAddress(
+        path=(("chapter", "4"), ("section", "20")),
+        special=FacetKind.HEADING,
+    )
+    op = AmendmentOp(
+        op_id="insert-20-heading",
+        op_type=OpType.INSERT,
+        target_section="20",
+        target_unit_kind="section",
+        target_special="otsikko",
+        lo=LegalOperation(
+            op_id="insert-20-heading",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=target,
+        ),
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="2024/247",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert patched == [op]
+    assert patched[0].target_version_statute_id is None
+    assert patched[0].lo is not None
+    assert patched[0].lo.target_version_dependency is None
+    admission = next(
+        finding
+        for finding in findings
+        if finding.kind == "ELAB.TARGET_VERSION_SELECTOR_HEADING_PROVENANCE_ONLY"
+    )
+    assert admission.detail["rule_id"] == (
+        "fi.target_version_selector.heading_provenance_only.v1"
+    )
+    assert admission.detail["replay_authorized"] is False
+    assert not admission.blocking
 
 
 def test_attach_language_does_not_choose_between_duplicate_replaces() -> None:

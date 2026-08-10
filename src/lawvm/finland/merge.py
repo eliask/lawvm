@@ -1334,12 +1334,6 @@ def _merge_section_with_omission_ir(
     ]
     master_subsec_is_replaced: List[bool] = [False] * len(master_subsecs)
 
-    amend_texts = [
-        " ".join(irnode_to_text(sub).split())
-        for sub in amend_subsecs
-        if " ".join(irnode_to_text(sub).split())
-    ]
-
     for slot_idx, amend_sub in enumerate(amend_subsecs):
         master_slot_idx = leading_omissions + slot_idx
         if master_slot_idx < M:
@@ -1351,32 +1345,6 @@ def _merge_section_with_omission_ir(
         else:
             master_subsecs.append(amend_sub)
             master_subsec_is_replaced.append(True)
-
-    if leading_omissions > 0 and amend_texts:
-        for idx in range(min(leading_omissions, len(master_subsecs))):
-            sub = master_subsecs[idx]
-            if not sub.children:
-                continue
-            first_child = sub.children[0]
-            if first_child.kind not in {IRNodeKind.CONTENT, IRNodeKind.INTRO} or not first_child.text:
-                continue
-            for amend_text in amend_texts:
-                trimmed = _strip_leading_text_prefix(first_child.text, amend_text)
-                if trimmed is None:
-                    continue
-                trimmed_children = list(sub.children)
-                if trimmed:
-                    trimmed_children[0] = IRNode(
-                        kind=first_child.kind,
-                        label=first_child.label,
-                        text=trimmed,
-                        attrs=dict(first_child.attrs),
-                        children=tuple(first_child.children),
-                    )
-                else:
-                    trimmed_children.pop(0)
-                master_subsecs[idx] = _tops._with_children(sub, trimmed_children)
-                break
 
     chosen_positions: Dict[str, int] = {}
     for idx, child in enumerate(master_subsecs):

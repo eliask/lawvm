@@ -5548,8 +5548,29 @@ def test_replay_xml_1951_83_accounts_1982_601_heterogeneous_move_witness() -> No
             for op in stage.value
         )
     ]
-    assert len(source_stages) == 1
-    source_stage = source_stages[0]
+    # The ordinary three-member source group and the typed uncovered-body
+    # recovery are separate producer stages.  Recovery used to be exposed only
+    # through serialized apply summaries, which made its typed operation
+    # invisible to the canonical inventory and terminal account.  Keep the
+    # source group assertions on its own stage and pin the recovery stage as a
+    # second, explicitly owned operation population.
+    assert len(source_stages) == 2
+    source_stage = next(
+        stage
+        for stage in source_stages
+        if len(stage.value) == 3
+        and {op.resolved_action_type.value for op in stage.value}
+        == {"REPLACE", "INSERT", "RENUMBER"}
+    )
+    recovery_stages = [stage for stage in source_stages if stage is not source_stage]
+    assert len(recovery_stages) == 1
+    recovery_stage = recovery_stages[0]
+    assert tuple(op.op_id for op in recovery_stage.value) == (
+        "uncov_chapter_adopt_19a",
+    )
+    assert recovery_stage.coverage.total == 1
+    assert recovery_stage.coverage.owned == 1
+    assert recovery_stage.residuals == ()
     assert source_stage.coverage.total == 3
     assert source_stage.coverage.owned == 3
     assert source_stage.coverage.is_partition()
@@ -8501,9 +8522,12 @@ def test_lineage_plan_round_trips_core_materialize_for_destination_occupancy_col
         lineage_plan=lineage_decision.lineage_plan,
     )
 
-    assert result.materialization_status == "degraded_missing_scope"
+    assert result.materialization_status == "degraded_timeline_issues"
     assert result.certificate is not None
     assert result.certificate.ambiguous_address_count == 1
+    assert [issue.kind for issue in result.issues] == [
+        "ambiguous_projection_collision"
+    ]
 
 
 def test_build_replay_products_requires_caller_to_lower_temporal_events() -> None:

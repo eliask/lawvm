@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Dict, Optional
 
-from lawvm.core import tree_ops as _tops
 from lawvm.core.invariant_profiles import structural_product_hierarchical_profile
 from lawvm.core.invariant_surface_matrix import (
     FI_MATERIALIZED_PRODUCT_SURFACE,
@@ -17,7 +16,6 @@ from lawvm.core.phase_result import Finding
 
 from lawvm.finland.definition_introducer import fi_definition_list_introducer_predicate
 from lawvm.finland.replay_findings import (
-    _emit_structural_dedup_warning,
     _replay_product_invariant_finding,
     cited_version_snapshot_drop_finding,
     editorial_repeal_notice_substring_finding,
@@ -195,20 +193,10 @@ def project_replay_products(request: ReplayProductProjectionRequest) -> ReplayPr
         for violation in product_violations:
             request.debug_log("  PRODUCT INVARIANT: %s", violation)
 
-    deduped_materialized_ir = _tops.dedup_children_by_label(products.materialized_state.ir)
-    deduped_materialized_ir = _emit_structural_dedup_warning(
-        phase="materialized",
-        before_ir=products.materialized_state.ir,
-        after_ir=deduped_materialized_ir,
-        source_statute=request.parent_id,
-        replay_findings=request.replay_findings,
-        replay_meta_out=request.replay_meta_out,
-    )
-    products.materialized_state = products.materialized_state.with_ir(deduped_materialized_ir)
     if request.replay_meta_out is not None:
         record_replay_profile(request.replay_meta_out, FI_MATERIALIZED_PRODUCT_SURFACE)
     project_replay_warning_findings(
-        tree=deduped_materialized_ir,
+        tree=products.materialized_state.ir,
         phase="materialized",
         source_statute=request.parent_id,
         warnings=FI_MATERIALIZED_PRODUCT_SURFACE.replay_profile.warnings,

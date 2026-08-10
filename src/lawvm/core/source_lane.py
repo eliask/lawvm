@@ -23,10 +23,16 @@ class SourceLaneAttempt:
     detail: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if not str(self.lane or "").strip():
-            raise ValueError("SourceLaneAttempt.lane must be non-empty")
-        if not str(self.lane_attempt_status or "").strip():
-            raise ValueError("SourceLaneAttempt.lane_attempt_status must be non-empty")
+        _require_non_empty_string("SourceLaneAttempt.lane", self.lane)
+        object.__setattr__(
+            self,
+            "locator",
+            _optional_string("SourceLaneAttempt.locator", self.locator),
+        )
+        _require_non_empty_string(
+            "SourceLaneAttempt.lane_attempt_status",
+            self.lane_attempt_status,
+        )
         object.__setattr__(self, "detail", _frozen_source_lane_detail("SourceLaneAttempt.detail", self.detail))
         _reject_source_lane_overrides("SourceLaneAttempt.detail", self.detail, {"lane", "locator", "lane_attempt_status"})
 
@@ -55,14 +61,35 @@ class SourceLaneSelectionEvidence:
     detail: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if not str(self.rule_id or "").strip():
-            raise ValueError("SourceLaneSelectionEvidence.rule_id must be non-empty")
-        if not str(self.phase or "").strip():
-            raise ValueError("SourceLaneSelectionEvidence.phase must be non-empty")
-        if not str(self.reason or "").strip():
-            raise ValueError("SourceLaneSelectionEvidence.reason must be non-empty")
-        if not str(self.selected_lane or "").strip():
-            raise ValueError("SourceLaneSelectionEvidence.selected_lane must be non-empty")
+        for field_name, value in (
+            ("rule_id", self.rule_id),
+            ("phase", self.phase),
+            ("reason", self.reason),
+            ("selected_lane", self.selected_lane),
+        ):
+            _require_non_empty_string(f"SourceLaneSelectionEvidence.{field_name}", value)
+        object.__setattr__(
+            self,
+            "selected_locator",
+            _optional_string(
+                "SourceLaneSelectionEvidence.selected_locator",
+                self.selected_locator,
+            ),
+        )
+        _require_bool("SourceLaneSelectionEvidence.blocking", self.blocking)
+        object.__setattr__(
+            self,
+            "strict_disposition",
+            _optional_string(
+                "SourceLaneSelectionEvidence.strict_disposition",
+                self.strict_disposition,
+            ),
+        )
+        if not isinstance(self.quirks_disposition, QuirksDisposition):
+            raise TypeError(
+                "SourceLaneSelectionEvidence.quirks_disposition must be a "
+                "QuirksDisposition"
+            )
         attempts = tuple(self.attempts)
         if not attempts:
             raise ValueError("SourceLaneSelectionEvidence.attempts must be non-empty")
@@ -74,6 +101,7 @@ class SourceLaneSelectionEvidence:
             "detail",
             _frozen_source_lane_detail("SourceLaneSelectionEvidence.detail", self.detail),
         )
+        _validate_source_lane_route_detail(self.detail)
         attempt_lanes = {attempt.lane for attempt in self.attempts}
         selected_attempt_lanes = frozenset(
             attempt.lane
@@ -116,11 +144,21 @@ class SourceLaneSelectionEvidence:
 
 
 def source_lane_attempt_from_mapping(row: Mapping[str, Any]) -> SourceLaneAttempt:
+    if not isinstance(row, Mapping):
+        raise TypeError("source_lane_attempt row must be a mapping")
     detail = {key: value for key, value in row.items() if key not in {"lane", "url", "locator", "lane_attempt_status"}}
     return SourceLaneAttempt(
-        lane=str(row.get("lane") or ""),
-        locator=str(row.get("locator") or row.get("url") or ""),
-        lane_attempt_status=str(row.get("lane_attempt_status") or ""),
+        lane=_mapping_required_string(row, "lane", "SourceLaneAttempt.lane"),
+        locator=_mapping_optional_alias_string(
+            row,
+            ("locator", "url"),
+            "SourceLaneAttempt.locator",
+        ),
+        lane_attempt_status=_mapping_required_string(
+            row,
+            "lane_attempt_status",
+            "SourceLaneAttempt.lane_attempt_status",
+        ),
         detail=detail,
     )
 
@@ -136,3 +174,52 @@ def _frozen_source_lane_detail(source: str, values: Mapping[str, Any]) -> Frozen
     if not isinstance(values, Mapping):
         raise ValueError(f"{source} must be a mapping")
     return freeze_mapping(values)
+
+
+def _require_non_empty_string(field_name: str, value: Any) -> None:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    if not value.strip():
+        raise ValueError(f"{field_name} must be non-empty")
+
+
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    return value
+
+
+def _require_bool(field_name: str, value: Any) -> None:
+    if not isinstance(value, bool):
+        raise TypeError(f"{field_name} must be a boolean")
+
+
+def _mapping_required_string(row: Mapping[str, Any], key: str, field_name: str) -> str:
+    value = row.get(key)
+    if value is None:
+        value = ""
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    return value
+
+
+def _mapping_optional_alias_string(
+    row: Mapping[str, Any],
+    keys: tuple[str, ...],
+    field_name: str,
+) -> str:
+    for key in keys:
+        value = row.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            raise TypeError(f"{field_name} must be a string")
+        if value:
+            return value
+    return ""
+
+
+def _validate_source_lane_route_detail(values: Mapping[str, Any]) -> None:
+    for key in ("selected_lane_route_from", "selected_lane_routing_rule"):
+        if key in values and not isinstance(values[key], str):
+            raise TypeError(f"SourceLaneSelectionEvidence.detail[{key!r}] must be a string")

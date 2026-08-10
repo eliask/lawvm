@@ -30,10 +30,17 @@ the deleted in-fold probes projected — because both call the one core producer
 """
 from __future__ import annotations
 
+import lawvm.core.apply_seam as apply_seam_module
+from typing import Any, cast
+
+import pytest
 from lawvm.core import tree_ops
 from lawvm.core.apply_seam import (
+    ApplyFailure,
     ApplyProfile,
+    ApplySeamRecoveryContractViolation,
     MaterializeResult,
+    RecoveryDecision,
     apply_op,
 )
 from lawvm.core.ir import (
@@ -47,6 +54,7 @@ from lawvm.core.mutation_boundary_proof import (
     MUTATION_BOUNDARY_FINDING_AT_OP_CODE,
     audit_op_mutation_boundary,
 )
+from lawvm.core.mutation_events import DeclaredMutationAllowance
 from lawvm.core.semantic_types import IRNodeKind
 
 
@@ -102,6 +110,151 @@ def _profile(materializer) -> ApplyProfile[IRNode]:
     )
 
 
+def test_recovery_decision_rejects_unknown_or_incomplete_dispositions() -> None:
+    with pytest.raises(ValueError, match="action"):
+        RecoveryDecision(action=cast(Any, "python_order_won"))
+    with pytest.raises(ValueError, match="requires rewritten_op"):
+        RecoveryDecision(action="rewrite")
+
+
+def test_apply_seam_does_not_silently_skip_malformed_recovery_decision() -> None:
+    body = _body(_section("1", "orig"))
+    op = _text_replace("1", op_id="recovery-contract")
+
+    def _signals_failure(
+        before: IRNode, operation: LegalOperation
+    ) -> MaterializeResult[IRNode]:
+        return MaterializeResult(
+            new_state=before,
+            failure=ApplyFailure(
+                op=operation,
+                reason_code="target_missing",
+                message="synthetic failure",
+                state=before,
+            ),
+        )
+
+    def _malformed_recover(_failure: ApplyFailure) -> RecoveryDecision[IRNode]:
+        return RecoveryDecision(action=cast(Any, "python_order_won"))
+
+    profile = ApplyProfile(
+        jurisdiction="x",
+        materializer=_signals_failure,
+        recover=_malformed_recover,
+        boundary_mode="off",
+        emit_receipts=False,
+        emit_coverage=False,
+    )
+    with pytest.raises(ValueError, match="RecoveryDecision.action"):
+        apply_op(
+            body,
+            op,
+            provenance=op.source,
+            profile=profile,
+            source_statute="x/recovery-contract",
+        )
+
+
+def test_apply_failure_rejects_unowned_metadata() -> None:
+    with pytest.raises(TypeError, match="ApplyFailure.op"):
+        ApplyFailure(
+            op=cast(Any, object()),
+            reason_code="target_missing",
+            message="synthetic failure",
+            state=None,
+        )
+    op = _text_replace("1", op_id="failure-contract")
+    with pytest.raises(ValueError, match="reason_code"):
+        ApplyFailure(op=op, reason_code=" ", message="synthetic failure", state=None)
+    with pytest.raises(ValueError, match="message"):
+        ApplyFailure(op=op, reason_code="target_missing", message=" ", state=None)
+
+
+def test_apply_seam_accounts_failed_materialization_that_changed_state() -> None:
+    body = _body(_section("1", "orig"))
+    op = _text_replace("1", op_id="partial-failure")
+
+    def _partial_failure(
+        before: IRNode, operation: LegalOperation
+    ) -> MaterializeResult[IRNode]:
+        changed = tree_ops.replace_at(
+            before,
+            (("section", "1"),),
+            IRNode(kind=IRNodeKind.SECTION, label="1", text="MUTATED"),
+        )
+        return MaterializeResult(
+            new_state=changed,
+            failure=ApplyFailure(
+                op=operation,
+                reason_code="target_missing",
+                message="synthetic partial write",
+                state=before,
+            ),
+        )
+
+    applied = apply_op(
+        body,
+        op,
+        provenance=op.source,
+        profile=_profile(_partial_failure),
+        source_statute="x/recovery-contract",
+    )
+    assert not applied.applied
+    assert applied.new_state is body
+    assert any(
+        getattr(finding, "kind", None) == "REPLAY_FAILED_OP_MUTATED_TREE"
+        and getattr(finding, "blocking", False)
+        for finding in applied.findings
+    )
+    assert applied.invariant_account.failed_candidate_write
+    assert applied.invariant_account.recovery_disposition == "skipped"
+    assert applied.invariant_account.recovery_reason_code == "target_missing"
+
+
+def test_apply_seam_rejects_second_failure_after_rewrite() -> None:
+    body = _body(_section("1", "orig"))
+    op = _text_replace("1", op_id="first-failure")
+    rewritten = _text_replace("1", op_id="rewritten-failure")
+
+    def _fails(
+        before: IRNode, operation: LegalOperation
+    ) -> MaterializeResult[IRNode]:
+        return MaterializeResult(
+            new_state=before,
+            failure=ApplyFailure(
+                op=operation,
+                reason_code="target_missing",
+                message="synthetic repeated failure",
+                state=before,
+            ),
+        )
+
+    def _rewrite(_failure: ApplyFailure) -> RecoveryDecision[IRNode]:
+        return RecoveryDecision(action="rewrite", rewritten_op=rewritten)
+
+    profile = ApplyProfile(
+        jurisdiction="x",
+        materializer=_fails,
+        recover=_rewrite,
+        boundary_mode="off",
+        emit_receipts=False,
+        emit_coverage=False,
+    )
+    with pytest.raises(
+        ApplySeamRecoveryContractViolation,
+        match="second failure",
+    ) as caught:
+        apply_op(
+            body,
+            op,
+            provenance=op.source,
+            profile=profile,
+            source_statute="x/recovery-contract",
+        )
+    assert caught.value.action == "rewrite"
+    assert caught.value.failure.op is rewritten
+
+
 # ── (1) the always-on observer FIRES on every landed write ────────────────────
 
 
@@ -123,6 +276,51 @@ def test_seam_emits_boundary_observation_on_clean_landed_write() -> None:
     assert boundary_obs == []
     # Section 2 untouched (the materializer is within-boundary by construction).
     assert applied.new_state.children[1].text == "keep"
+
+
+def test_landed_tree_diff_is_shared_by_candidate_boundary_and_receipt(
+    monkeypatch,
+) -> None:
+    """The exact identity-pruned witness is computed once per landed write.
+
+    Candidate detection, boundary verification, and receipt synthesis must all
+    consume that same tuple.  This is a performance assertion over the
+    production seam, not a replacement for the existing boundary/receipt
+    semantic assertions below.
+    """
+    original = apply_seam_module.diff_ir_paths_identity_pruned
+    calls = 0
+
+    def _counted(before, after):
+        nonlocal calls
+        calls += 1
+        return original(before, after)
+
+    monkeypatch.setattr(
+        apply_seam_module,
+        "diff_ir_paths_identity_pruned",
+        _counted,
+    )
+    body = _body(_section("1", "orig"), _section("2", "keep"))
+    op = _text_replace("1", op_id="shared-diff")
+    applied = apply_op(
+        body,
+        op,
+        provenance=op.source,
+        profile=ApplyProfile(
+            jurisdiction="x",
+            materializer=_clean_replace_materializer,
+            boundary_mode="off",
+            emit_receipts=True,
+            emit_coverage=False,
+        ),
+        source_statute="x/boundary/test",
+    )
+
+    assert applied.applied
+    assert applied.write_receipt is not None
+    assert applied.invariant_account.mutation_boundary_status == "proved"
+    assert calls == 1
 
 
 def test_seam_emits_boundary_observation_on_sibling_escape() -> None:
@@ -201,13 +399,29 @@ def test_seam_declared_recovery_suppresses_boundary_observation() -> None:
         )
         # Declare ONLY the section-3 recovery as the authorized retarget.
         return MaterializeResult(
-            new_state=out, declared_recovery_prefixes=((("section", "3"),),)
+            new_state=out,
+            declared_recovery_allowances=(
+                DeclaredMutationAllowance(
+                    kind="recovery_path",
+                    paths=((('section', '3'),),),
+                    rule_id="test_recovery_section_3",
+                ),
+            ),
         )
 
     op = _text_replace("1")
     applied = apply_op(
         before, op, provenance=op.source,
-        profile=_profile(_recovery_materializer), source_statute="x/boundary/test",
+        profile=ApplyProfile(
+            jurisdiction="test",
+            materializer=_recovery_materializer,
+            boundary_mode="off",
+            recovery_allowance_validator=(
+                lambda _op, allowance, _before, _candidate:
+                allowance.rule_id == "test_recovery_section_3"
+            ),
+        ),
+        source_statute="x/boundary/test",
     )
     assert applied.applied
     # Section 1 (target) and section 3 (declared recovery) both landed; section 2

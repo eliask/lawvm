@@ -88,6 +88,7 @@ from lawvm.core.timeline_lineage import (
     prove_exact_expired_temporary_destination_handoff,
     rekey_timelines_with_migration_events,
     same_wave_renumber_transit_selections,
+    same_wave_renumber_vacated_destination_selections,
 )
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.timeline_results import MaterializationLineagePlan
@@ -209,6 +210,100 @@ def test_materialize_pit_keeps_body_level_tombstone_when_same_label_chapter_sect
     assert (("section", "64"),) not in section_paths
     assert section_paths[(("chapter", "7"), ("section", "64"))] == "64 § new chapter section"
     assert section_paths[(("chapter", "8"), ("section", "70"))] == "70 § renumbered commencement"
+
+
+def test_repeal_tombstone_does_not_resurrect_after_temporary_source_expiry() -> None:
+    """A temporary act's expiry must not make its REPEAL tombstone temporary.
+
+    The source act may carry a sunset and therefore produce a matched temporal
+    expiry override. That expiry is provenance for the act, not a lifetime for
+    the repeal: at the boundary the old permanent paragraph must stay absent.
+    """
+
+    target = LegalAddress(
+        path=(
+            ("section", "1"),
+            ("subsection", "1"),
+            ("paragraph", "1"),
+        )
+    )
+    base = IRStatute(
+        statute_id="test/repeal-expiry",
+        title="Repeal expiry test",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.PARAGRAPH,
+                                    label="1",
+                                    text="old text must stay repealed",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    source = OperationSource(
+        statute_id="2003/1112",
+        enacted="2003-12-17",
+        effective="2004-01-01",
+        expires="2006-01-01",
+    )
+    op = LegalOperation(
+        op_id="repeal-temporary-source",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=target,
+        source=source,
+        group_id="g:repeal-temporary-source",
+    )
+    scope = TemporalScope(target_statute=base.statute_id)
+    events = (
+        TemporalEvent(
+            event_id="g:repeal-temporary-source:commence",
+            group_id=op.group_id,
+            kind="commence",
+            effective="2004-01-01",
+            activation_rule=ActivationRule(
+                kind="fixed_date", effective_date="2004-01-01"
+            ),
+            scope=scope,
+        ),
+        TemporalEvent(
+            event_id="g:repeal-temporary-source:expire",
+            group_id=op.group_id,
+            kind="expire",
+            expires="2006-01-01",
+            scope=scope,
+        ),
+    )
+
+    timelines = compile_timelines(base, [op], temporal_events=events)
+    repeal_version = timelines[target].versions[-1]
+    assert repeal_version.content is None
+    assert repeal_version.expires == ""
+    assert repeal_version.variant_kind == "permanent"
+
+    result = materialize_pit_ex(timelines, "2006-01-01", base=base)
+    assert target not in {
+        address
+        for address, _node in _iter_nodes_with_address(result.statute.body)
+    }
+    repeal_tombstone = next(
+        tomb for tomb in result.tombstones if tomb.address == target
+    )
+    assert repeal_tombstone.disposition == "repeal"
+    assert repeal_tombstone.variant_kind == "permanent"
 
 
 # ---------------------------------------------------------------------------
@@ -1255,16 +1350,14 @@ def test_same_day_timeline_ties_use_later_apply_order() -> None:
         base_date="2000-01-01",
     )
 
-    active = select_active_version(timelines[addr], "2019-01-01")
-    assert active is not None
-    assert active.source is not None
-    assert active.source.statute_id == "2018/602"
-    assert active.content is not None
-    assert irnode_to_text(active.content) == "7 b § Oikeuspaikka."
+    selection = select_active_version_ex(timelines[addr], "2019-01-01")
+    assert selection.selection_status == "ambiguous_equal_rank"
+    assert selection.version is None
+    assert selection.precedence_conflicts[0].conflict_kind == "cross_source_same_moment"
 
 
-def test_same_day_timeline_ties_prefer_substantive_over_later_placeholder() -> None:
-    """A same-day repeal placeholder must not override substantive content."""
+def test_same_day_cross_source_placeholder_conflict_is_withheld() -> None:
+    """Content shape cannot decide precedence between same-moment source acts."""
     base = IRStatute(
         statute_id="test/2",
         title="Placeholder precedence statute",
@@ -1312,12 +1405,13 @@ def test_same_day_timeline_ties_prefer_substantive_over_later_placeholder() -> N
         base_date="2000-01-01",
     )
 
-    active = select_active_version(timelines[addr], "2025-01-01")
-    assert active is not None
-    assert active.source is not None
-    assert active.source.statute_id == "2024/1118"
-    assert active.content is not None
-    assert irnode_to_text(active.content) == "2 § Määritelmät."
+    selection = select_active_version_ex(timelines[addr], "2025-01-01")
+    assert selection.selection_status == "ambiguous_equal_rank"
+    assert selection.version is None
+    assert selection.precedence_conflicts[0].source_statutes == (
+        "2024/1118",
+        "2024/1119",
+    )
 
 
 def test_materialize_pit_records_same_source_equal_rank_selection_conflict() -> None:
@@ -1358,8 +1452,9 @@ def test_materialize_pit_records_same_source_equal_rank_selection_conflict() -> 
     result = materialize_pit_ex(timelines, "2021-01-01", base=base)
 
     assert result.materialization_status == "degraded_timeline_issues"
-    assert result.statute.body.children[0].text == "Second text"
+    assert not result.statute.body.children
     assert result.statute.metadata["materialization_status"] == "degraded_timeline_issues"
+    assert result.ambiguous_addresses == (addr,)
     issues = [issue for issue in result.issues if issue.kind == "equal_rank_same_source_selection_conflict"]
     assert len(issues) == 1
     assert issues[0].address == addr
@@ -1368,6 +1463,54 @@ def test_materialize_pit_records_same_source_equal_rank_selection_conflict() -> 
     assert issues[0].strict_disposition == "block"
     assert issues[0].quirks_disposition == "record"
     assert issues[0].rule_id == "timeline.equal_rank_same_source_selection_conflict"
+
+
+def test_materialize_pit_withholds_cross_source_same_moment_selection_conflict() -> None:
+    base = IRStatute(
+        statute_id="test/cross-source-selection-conflict",
+        title="Cross-source selection conflict",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="Base text"),),
+        ),
+    )
+    addr = LegalAddress(path=(("section", "1"),))
+    timelines = {
+        addr: ProvisionTimeline(
+            address=addr,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    content=IRNode(kind=IRNodeKind.SECTION, label="1", text="First act"),
+                    source=OperationSource(statute_id="2020/10"),
+                    operation_sequence=3,
+                ),
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Second act"),
+                    source=OperationSource(statute_id="2020/11"),
+                    operation_sequence=1,
+                ),
+            ),
+        )
+    }
+
+    result = materialize_pit_ex(timelines, "2021-01-01", base=base)
+
+    assert result.materialization_status == "degraded_timeline_issues"
+    assert result.statute.body.children == ()
+    assert result.ambiguous_addresses == (addr,)
+    issues = [
+        issue
+        for issue in result.issues
+        if issue.kind == "cross_source_same_moment_selection_conflict"
+    ]
+    assert len(issues) == 1
+    assert issues[0].blocking
+    assert issues[0].witness_source_statutes == ("2020/10", "2020/11")
+    assert issues[0].rule_id == "timeline.cross_source_same_moment_selection_conflict"
 
 
 def test_materialize_pit_does_not_report_ordered_same_source_candidates_as_equal_rank() -> None:
@@ -3547,7 +3690,179 @@ def test_current_address_with_prefix_migrations_uses_pre_act_wave_frame() -> Non
     assert migrated == LegalAddress(path=(("section", "10"),))
 
 
-def test_materialize_rekeyed_same_wave_renumber_chain_selects_incoming_lineages() -> None:
+def test_materialize_rekeyed_same_wave_renumber_selects_incoming_after_exact_vacancy() -> None:
+    """An exact migration fills the slot its operation group just vacated."""
+    effective = "2001-01-01"
+    source = OperationSource(
+        statute_id="2001/1",
+        enacted="2000-12-15",
+        effective=effective,
+    )
+    source_address = LegalAddress(path=(("section", "1"),))
+    destination_address = LegalAddress(path=(("section", "2"),))
+    source_tombstone = ProvisionVersion(
+        effective=effective,
+        enacted=source.enacted,
+        content=None,
+        source=source,
+        operation_sequence=3,
+    )
+    vacating_tombstone = ProvisionVersion(
+        effective=effective,
+        enacted=source.enacted,
+        content=None,
+        source=source,
+        operation_sequence=3,
+    )
+    incoming_snapshot = ProvisionVersion(
+        effective=effective,
+        enacted=source.enacted,
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="2",
+            text="incoming section 1",
+            attrs={STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1"},
+        ),
+        source=source,
+        operation_sequence=3,
+    )
+    timelines = {
+        source_address: ProvisionTimeline(
+            address=source_address,
+            versions=(source_tombstone,),
+        ),
+        destination_address: ProvisionTimeline(
+            address=destination_address,
+            versions=(vacating_tombstone, incoming_snapshot),
+        ),
+    }
+    event = MigrationEvent(
+        event_id="mig:test:1->2:after-repeal",
+        kind="renumber",
+        from_address=source_address,
+        to_address=destination_address,
+        effective=effective,
+        source_statute=source.statute_id,
+    )
+    base = IRStatute(
+        statute_id="test/same-wave-vacated-destination",
+        title="Same-wave vacated destination",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="old section 1"),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="old section 2"),
+            ),
+        ),
+    )
+
+    result = materialize_pit_ex(
+        timelines,
+        "2002-01-01",
+        base=base,
+        lineage_plan=MaterializationLineagePlan(
+            mode="rekeyed_only",
+            migration_events=(event,),
+        ),
+    )
+
+    selected = _find_node_by_label(result.statute.body, IRNodeKind.SECTION, "2")
+    assert selected is not None and selected.text == "incoming section 1"
+    assert not any(
+        issue.kind == "equal_rank_same_source_selection_conflict"
+        for issue in result.issues
+    )
+    handoff_issue = next(
+        issue
+        for issue in result.issues
+        if issue.kind == "same_wave_renumber_vacated_destination_selected"
+    )
+    assert handoff_issue.blocking is False
+    assert handoff_issue.witness_event_ids == (event.event_id,)
+
+
+def test_same_wave_renumber_vacated_destination_refuses_extra_same_wave_row() -> None:
+    """The vacancy proof cannot select through an unowned third write."""
+    effective = "2001-01-01"
+    source = OperationSource(
+        statute_id="2001/1",
+        enacted="2000-12-15",
+        effective=effective,
+    )
+    source_address = LegalAddress(path=(("section", "1"),))
+    destination_address = LegalAddress(path=(("section", "2"),))
+    source_tombstone = ProvisionVersion(
+        effective=effective,
+        enacted=source.enacted,
+        content=None,
+        source=source,
+        operation_sequence=3,
+    )
+    destination_snapshot = ProvisionVersion(
+        effective=effective,
+        enacted=source.enacted,
+        content=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="2",
+            text="incoming",
+            attrs={STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1"},
+        ),
+        source=source,
+        operation_sequence=3,
+    )
+    timelines = {
+        source_address: ProvisionTimeline(
+            address=source_address,
+            versions=(source_tombstone,),
+        ),
+        destination_address: ProvisionTimeline(
+            address=destination_address,
+            versions=(
+                ProvisionVersion(
+                    effective=effective,
+                    enacted=source.enacted,
+                    content=None,
+                    source=source,
+                    operation_sequence=3,
+                ),
+                destination_snapshot,
+                ProvisionVersion(
+                    effective=effective,
+                    enacted=source.enacted,
+                    content=IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="2",
+                        text="unowned third write",
+                    ),
+                    source=source,
+                    operation_sequence=3,
+                ),
+            ),
+        ),
+    }
+    event = MigrationEvent(
+        event_id="mig:test:1->2:ambiguous",
+        kind="renumber",
+        from_address=source_address,
+        to_address=destination_address,
+        effective=effective,
+        source_statute=source.statute_id,
+    )
+
+    assert (
+        same_wave_renumber_vacated_destination_selections(
+            timelines,
+            (event,),
+            as_of_date="2002-01-01",
+        )
+        == {}
+    )
+
+
+@pytest.mark.parametrize("operation_sequences", [(0, 1, 2), (3, 3, 3)])
+def test_materialize_rekeyed_same_wave_renumber_chain_selects_incoming_lineages(
+    operation_sequences: tuple[int, int, int],
+) -> None:
     """A transit tombstone closes the old occupant, not the incoming provision."""
     effective = "2001-01-01"
     source = OperationSource(
@@ -3601,27 +3916,29 @@ def test_materialize_rekeyed_same_wave_renumber_chain_selects_incoming_lineages(
     raw_timelines = {
         addresses["9"]: ProvisionTimeline(
             address=addresses["9"],
-            versions=(_base_version("9"), _tombstone(0)),
+            versions=(_base_version("9"), _tombstone(operation_sequences[0])),
         ),
         addresses["10"]: ProvisionTimeline(
             address=addresses["10"],
             versions=(
                 _base_version("10"),
-                _snapshot("10", "old section 9", 0),
-                _tombstone(1),
+                _snapshot("10", "old section 9", operation_sequences[0]),
+                _tombstone(operation_sequences[1]),
             ),
         ),
         addresses["11"]: ProvisionTimeline(
             address=addresses["11"],
             versions=(
                 _base_version("11"),
-                _snapshot("11", "old section 10", 1),
-                _tombstone(2),
+                _snapshot("11", "old section 10", operation_sequences[1]),
+                _tombstone(operation_sequences[2]),
             ),
         ),
         addresses["12"]: ProvisionTimeline(
             address=addresses["12"],
-            versions=(_snapshot("12", "old section 11", 2),),
+            versions=(
+                _snapshot("12", "old section 11", operation_sequences[2]),
+            ),
         ),
     }
     migration_events = (
@@ -4980,7 +5297,13 @@ def test_materialize_pit_ex_marks_occupied_destination_move_collision_ambiguous(
     assert result.certificate is not None
     assert result.certificate.selected_address_count == 0
     assert result.certificate.ambiguous_address_count == 1
-    assert result.statute.metadata["materialization_status"] == "degraded_missing_scope"
+    assert result.statute.metadata["materialization_status"] == "degraded_timeline_issues"
+    projection_issues = [
+        issue for issue in result.issues if issue.kind == "ambiguous_projection_collision"
+    ]
+    assert len(projection_issues) == 1
+    assert projection_issues[0].address == destination_addr
+    assert projection_issues[0].blocking
 
 
 def test_materialize_pit_ex_marks_equal_rank_projected_collision_ambiguous() -> None:
@@ -5048,7 +5371,13 @@ def test_materialize_pit_ex_marks_equal_rank_projected_collision_ambiguous() -> 
     assert result.certificate is not None
     assert result.certificate.selected_address_count == 0
     assert result.certificate.ambiguous_address_count == 1
-    assert result.statute.metadata["materialization_status"] == "degraded_missing_scope"
+    assert result.statute.metadata["materialization_status"] == "degraded_timeline_issues"
+    projection_issues = [
+        issue for issue in result.issues if issue.kind == "ambiguous_projection_collision"
+    ]
+    assert len(projection_issues) == 1
+    assert projection_issues[0].address == destination_addr
+    assert projection_issues[0].blocking
 
 
 def test_materialize_pit_suppresses_migrated_inactive_source_slot() -> None:
@@ -13026,6 +13355,7 @@ def test_temporary_version_replacement_inherits_expiry(
     """
     expiry = start_date + timedelta(days=lifespan_days)
     assume(expiry <= date(2030, 12, 31))
+    assume(replacement_offset > 0)
     assume(replacement_offset < lifespan_days - 1)
 
     replacement_effective = start_date + timedelta(days=replacement_offset)

@@ -13,6 +13,7 @@ from typing import Any, Literal, Mapping
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import FrozenDict, freeze_mapping
+from lawvm.core.projection_rows import require_string_key_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 
@@ -35,6 +36,7 @@ TEMPORAL_CERTIFIED_UNTRIGGERED: TemporalResolutionStatus = "certified_untriggere
 TEMPORAL_UNRESOLVED_CONTINGENT: TemporalResolutionStatus = "unresolved_contingent"
 TEMPORAL_UNKNOWN_EFFECTIVE_DATE: TemporalResolutionStatus = "unknown_effective_date"
 TEMPORAL_FUTURE_EFFECTIVE_DATE: TemporalResolutionStatus = "future_effective_date"
+TEMPORAL_RESOLUTION_DETAIL_RULE_ID = "temporal_resolution.detail_mapping"
 
 _VALID_TEMPORAL_RESOLUTION_STATUSES = frozenset(
     {
@@ -83,14 +85,45 @@ class TemporalResolutionEvidence:
     detail: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if not str(self.rule_id or "").strip():
-            raise ValueError("TemporalResolutionEvidence.rule_id must be non-empty")
-        if not str(self.phase or "").strip():
-            raise ValueError("TemporalResolutionEvidence.phase must be non-empty")
-        if not str(self.reason or "").strip():
-            raise ValueError("TemporalResolutionEvidence.reason must be non-empty")
-        if not str(self.temporal_evidence_status or "").strip():
-            raise ValueError("TemporalResolutionEvidence.status must be non-empty")
+        for field_name, value in (
+            ("rule_id", self.rule_id),
+            ("phase", self.phase),
+            ("reason", self.reason),
+            ("temporal_evidence_status", self.temporal_evidence_status),
+        ):
+            _require_non_empty_string(
+                f"TemporalResolutionEvidence.{field_name}",
+                value,
+            )
+        object.__setattr__(
+            self,
+            "family",
+            _required_string(
+                "TemporalResolutionEvidence.family",
+                self.family,
+            ),
+        )
+        for field_name in (
+            "effective_date",
+            "as_of",
+            "source_locator",
+            "authority_layer",
+            "strict_disposition",
+        ):
+            object.__setattr__(
+                self,
+                field_name,
+                _optional_string(
+                    f"TemporalResolutionEvidence.{field_name}",
+                    getattr(self, field_name),
+                ),
+            )
+        _require_bool("TemporalResolutionEvidence.blocking", self.blocking)
+        if not isinstance(self.quirks_disposition, QuirksDisposition):
+            raise TypeError(
+                "TemporalResolutionEvidence.quirks_disposition must be a "
+                "QuirksDisposition"
+            )
         if self.temporal_evidence_status not in _VALID_TEMPORAL_RESOLUTION_STATUSES:
             raise ValueError(
                 f"TemporalResolutionEvidence.status must be one of "
@@ -104,7 +137,7 @@ class TemporalResolutionEvidence:
         object.__setattr__(
             self,
             "detail",
-            _frozen_temporal_resolution_detail("TemporalResolutionEvidence.detail", self.detail),
+            _frozen_temporal_resolution_detail(self.detail),
         )
         if self.temporal_evidence_status in {
             TEMPORAL_FIXED_DATE,
@@ -156,7 +189,34 @@ def _reject_temporal_overrides(values: Mapping[str, Any]) -> None:
         raise ValueError(f"TemporalResolutionEvidence.detail must not override temporal keys: {joined}")
 
 
-def _frozen_temporal_resolution_detail(source: str, values: Mapping[str, Any]) -> FrozenDict:
-    if not isinstance(values, Mapping):
-        raise ValueError(f"{source} must be a mapping")
-    return freeze_mapping(values)
+def _frozen_temporal_resolution_detail(values: object) -> FrozenDict:
+    detail = require_string_key_mapping(
+        values,
+        owner="TemporalResolutionEvidence",
+        field_name="detail",
+        rule_id=TEMPORAL_RESOLUTION_DETAIL_RULE_ID,
+    )
+    return freeze_mapping(detail)
+
+
+def _require_non_empty_string(field_name: str, value: Any) -> None:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    if not value.strip():
+        raise ValueError(f"{field_name} must be non-empty")
+
+
+def _required_string(field_name: str, value: Any) -> str:
+    _require_non_empty_string(field_name, value)
+    return value
+
+
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{field_name} must be a string")
+    return value
+
+
+def _require_bool(field_name: str, value: Any) -> None:
+    if not isinstance(value, bool):
+        raise TypeError(f"{field_name} must be a boolean")

@@ -156,6 +156,10 @@ class UnitRegistry:
             normalized_specs[unit_kind] = spec
         object.__setattr__(self, "unit_specs", FrozenDict(normalized_specs))
 
+        if isinstance(self.valid_facets, str):
+            raise TypeError(
+                "UnitRegistry.valid_facets must be an iterable of strings, not a string"
+            )
         normalized_facets = frozenset(self.valid_facets)
         if any(not isinstance(facet, str) or not facet for facet in normalized_facets):
             raise ValueError("UnitRegistry.valid_facets must contain non-empty strings")

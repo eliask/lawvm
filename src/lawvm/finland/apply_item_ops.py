@@ -84,6 +84,44 @@ _INTRO_REPLACEMENT_NODE_KINDS: frozenset[IRNodeKind] = frozenset(
 _PRESERVED_INTRO_TAIL_NODE_KINDS: frozenset[IRNodeKind] = frozenset(
     {IRNodeKind.BLOCK, IRNodeKind.HCONTAINER, IRNodeKind.TABLE}
 )
+_EQUIVALENT_OCCUPIED_ITEM_INSERT_NOOP_RULE_ID = (
+    "fi.item_insert.occupied_equivalent_payload_noop.v1"
+)
+
+
+def _occupied_item_target_address_path(
+    section_path: Sequence[tuple[str, str]],
+    subsection: IRNode,
+    paragraph: IRNode,
+    *,
+    fallback_subsection: int | None,
+    fallback_item: str,
+) -> tuple[tuple[str, str], ...]:
+    """Return the exact structural target proven by the live apply lookup.
+
+    ``section_path`` is an IR lookup path and can include body/container
+    wrappers.  The pathology is an evidence-plane carrier, so retain only the
+    canonical legal structural levels and append the concrete live subsection
+    and paragraph labels selected by the executor.  The part level is omitted
+    here to match the public FI target-address convention used by replay
+    consumers; it remains present in the apply receipt/full-tree witness.
+    """
+
+    structural = tuple(
+        (kind, label)
+        for kind, label in section_path
+        if kind in {"chapter", "section"}
+    )
+    subsection_label = subsection.label or (
+        str(fallback_subsection) if fallback_subsection is not None else ""
+    )
+    item_label = paragraph.label or fallback_item
+    if not structural or not subsection_label or not item_label:
+        return ()
+    return structural + (
+        ("subsection", subsection_label),
+        ("item", item_label),
+    )
 
 
 def _intro_replacement_with_preserved_structural_tail(
@@ -511,6 +549,26 @@ def _subsection_exposes_targetable_item_structure(sub: Optional[IRNode], item_no
                 return True
         return False
     return any(para.label and normalized_label_key(para.label) == item_norm for para in paras)
+
+
+def _equivalent_occupied_item_insert_payload(
+    live_para: IRNode,
+    amend_para: IRNode,
+    item_norm: str,
+) -> bool:
+    """Recognize an already-materialized, exact insert payload.
+
+    Some amendment streams repeat an item insertion after an earlier temporary
+    act already inserted the same labelled text.  This is a governed no-write,
+    not a request to merge or overwrite the occupied slot.  Relabelling through
+    the canonical IR helper keeps the comparison independent of display-label
+    formatting while retaining a strict structural/text equality check.
+    """
+    return live_para == _relabel_paragraph_ir(
+        amend_para,
+        item_norm,
+        preserve_implicit_numbering=True,
+    )
 
 
 def _prune_duplicate_tail_subsection_after_sparse_item_merge(
@@ -1731,6 +1789,53 @@ def _apply_item_insert(
                 new_sec = _tops.replace_nth(sec, "subsection", sub_i, new_sub)
                 logger.debug("  %s → kohta insert-over-repeal-placeholder (sub %s)", ctx_label, sub_i + 1)
                 return _with_preserved_provision_index(state, _tops.replace_at(state.ir, sec_path, new_sec))
+            if (
+                sub_i == n
+                and existing_idx is not None
+                and _equivalent_occupied_item_insert_payload(
+                    paras[existing_idx], amend_para, item_norm
+                )
+            ):
+                # The source instruction is an idempotent repeat of an item
+                # already present in its explicitly targeted subsection.  Keep
+                # the occupied-slot pathology as proof; permissive replay may
+                # account for the operation as a typed no-write, while strict
+                # mode still rejects the source pathology.
+                if source_pathologies_out is not None:
+                    occupied_target_address_path = _occupied_item_target_address_path(
+                        sec_path,
+                        sub,
+                        paras[existing_idx],
+                        fallback_subsection=view.target_paragraph,
+                        fallback_item=view.target_item,
+                    )
+                    source_pathologies_out.append(
+                        build_item_target_slot_occupied_pathology(
+                            source_statute=view.source_statute,
+                            target_section=view.target_section,
+                            target_paragraph=str(view.target_paragraph or ""),
+                            target_item=str(view.target_item or ""),
+                            occupied_item_label=paras[existing_idx].label or item_norm,
+                            live_has_paragraphs=any(
+                                any(child.kind == IRNodeKind.PARAGRAPH for child in candidate.children)
+                                for candidate in subsecs
+                            ),
+                            amend_has_paragraphs=bool(
+                                amend_sub is not None
+                                and any(child.kind == IRNodeKind.PARAGRAPH for child in amend_sub.children)
+                            ),
+                            resolution_rule_id=_EQUIVALENT_OCCUPIED_ITEM_INSERT_NOOP_RULE_ID,
+                            occupied_target_address_path=occupied_target_address_path,
+                        )
+                    )
+                if strict_profile is not None:
+                    return None
+                logger.debug(
+                    "  %s → equivalent occupied item insert no-op (sub %s)",
+                    ctx_label,
+                    sub_i + 1,
+                )
+                return state
             if existing_idx is not None and amend_sub is not None:
                 merged_para = _merge_sparse_alakohta_insert_ir(paras[existing_idx], amend_sub, item_norm)
                 if merged_para is not None:
@@ -1771,6 +1876,13 @@ def _apply_item_insert(
             if existing_idx is not None and re.fullmatch(r"\d+[a-z]", item_norm):
                 compound_slot_collision_label = paras[existing_idx].label or item_norm
                 if source_pathologies_out is not None and not compound_slot_collision_reported:
+                    occupied_target_address_path = _occupied_item_target_address_path(
+                        sec_path,
+                        sub,
+                        paras[existing_idx],
+                        fallback_subsection=view.target_paragraph,
+                        fallback_item=view.target_item,
+                    )
                     source_pathologies_out.append(
                         build_item_target_slot_occupied_pathology(
                             source_statute=view.source_statute,
@@ -1786,6 +1898,7 @@ def _apply_item_insert(
                                 amend_sub is not None
                                 and any(child.kind == IRNodeKind.PARAGRAPH for child in amend_sub.children)
                             ),
+                            occupied_target_address_path=occupied_target_address_path,
                         )
                     )
                     compound_slot_collision_reported = True

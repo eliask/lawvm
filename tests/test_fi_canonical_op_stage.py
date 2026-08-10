@@ -112,6 +112,25 @@ def test_canonical_op_stage_value_identity_clean() -> None:
     assert returned == tuple(findings)
 
 
+def test_canonical_op_stage_keeps_nonblocking_obligation_out_of_decline_partition() -> None:
+    nonblocking = Finding(
+        kind="ELAB.SPARSE_PAYLOAD_LEFTOVER",
+        role="obligation",
+        stage="_elaborate_group",
+        detail={"target_norm": "7"},
+        source_statute="1/2024",
+        blocking=False,
+    )
+
+    stage, carriers = build_canonical_op_stage(_resolved(1), [nonblocking])
+
+    assert carriers == ()
+    assert stage.residuals == ()
+    assert stage.coverage.total == 1
+    assert stage.coverage.owned == 1
+    assert stage.findings == (nonblocking,)
+
+
 # ---------------------------------------------------------------------------
 # (b) coverage is a partition with the ESCALATE-3D denominator
 # ---------------------------------------------------------------------------

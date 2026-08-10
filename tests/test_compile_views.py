@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from lawvm.core.compile_views import (
     projection_rows_from_findings,
     quirks_used_from_findings,
@@ -108,6 +110,56 @@ def test_source_pathology_rows_from_findings_prefers_native_apply_row_over_elab_
     assert len(rows) == 1
     assert rows[0]["code"] == "PARTIAL_WHOLE_SECTION_PAYLOAD"
     assert rows[0]["message"] == "native apply message"
+
+
+def test_source_pathology_projection_rejects_untyped_selected_detail() -> None:
+    finding = Finding(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        role=OBSERVATION_ROLE,
+        stage="elab",
+        detail={
+            "code": 1,
+            "message": "malformed code witness",
+            "target_unit_kind": "section",
+            "target_label": "3",
+        },
+    )
+
+    with pytest.raises(TypeError, match=r"CompileViews\.code must be a string"):
+        source_pathology_rows_from_findings((finding,))
+
+
+def test_compile_views_rejects_untyped_nested_detail_and_projection_fields() -> None:
+    nested_detail = Finding(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        role=OBSERVATION_ROLE,
+        stage="elab",
+        detail={
+            "code": "PATHOLOGY",
+            "detail": ["not", "a", "mapping"],
+        },
+    )
+    with pytest.raises(TypeError, match=r"CompileViews\.detail must be a mapping"):
+        source_pathology_rows_from_findings((nested_detail,))
+
+    malformed_projection = Finding(
+        kind="ELAB.MISSING_PAYLOAD_SURFACE",
+        role=OBSERVATION_ROLE,
+        stage="elab",
+        detail={"message": 1},
+    )
+    with pytest.raises(TypeError, match=r"CompileViews\.message must be a string"):
+        projection_rows_from_findings((malformed_projection,))
+
+    malformed_barrier = Finding(
+        kind="RUNTIME.VIOLATION",
+        role="violation",
+        stage="replay",
+        detail={"barrier_code": 7},
+        blocking=True,
+    )
+    with pytest.raises(TypeError, match=r"CompileViews\.barrier_code must be a string"):
+        source_completeness_issues_from_findings((malformed_barrier,))
 
 
 def test_quirks_used_from_findings_filters_to_governed_quirks_only() -> None:

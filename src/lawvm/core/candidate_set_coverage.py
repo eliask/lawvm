@@ -7,6 +7,7 @@ from typing import Any, Literal, Mapping, cast
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_string_sequence, require_typed_rows
 
 
 CandidateSetCompletenessStatus = Literal[
@@ -55,6 +56,7 @@ _RESERVED_DETAIL_KEYS = frozenset(
         "next_promotion_requires",
     }
 )
+CANDIDATE_SET_DETAIL_RULE_ID = "candidate_set_coverage.typed_detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,7 +111,7 @@ class CandidateSetCoverage:
         next_requires = _string_tuple("next_promotion_requires", self.next_promotion_requires)
         if self.candidate_count < len(candidate_ids):
             raise ValueError("CandidateSetCoverage.candidate_count must cover candidate_ids")
-        if candidate_ids and not set(selected_ids).issubset(set(candidate_ids)):
+        if not set(selected_ids).issubset(set(candidate_ids)):
             raise ValueError(
                 "CandidateSetCoverage.selected_candidate_ids must be a subset of candidate_ids"
             )
@@ -226,9 +228,13 @@ def _candidate_set_sequence(
         | tuple[CandidateSetCoverage | Mapping[str, Any], ...]
     ),
 ) -> tuple[CandidateSetCoverage | Mapping[str, Any], ...]:
-    if isinstance(value, CandidateSetCoverage) or isinstance(value, Mapping):
-        return (cast(CandidateSetCoverage | Mapping[str, Any], value),)
-    return tuple(value)
+    return require_typed_rows(
+        value,
+        owner="CandidateSetCoverage",
+        field_name="certificates",
+        row_types=(CandidateSetCoverage,),
+        row_description="certificate",
+    )
 
 
 def _candidate_set_mapping(value: CandidateSetCoverage | Mapping[str, Any]) -> Mapping[str, Any]:
@@ -236,26 +242,43 @@ def _candidate_set_mapping(value: CandidateSetCoverage | Mapping[str, Any]) -> M
         return value.to_dict()
     # Rehydrate through the dataclass so mapping rows get the same validation.
     return CandidateSetCoverage(
-        scope_id=str(value.get("scope_id") or ""),
-        candidate_set_kind=str(value.get("candidate_set_kind") or ""),
-        phase=str(value.get("phase") or ""),
-        rule_id=str(value.get("rule_id") or ""),
-        reason=str(value.get("reason") or ""),
+        scope_id=_required_string("scope_id", value.get("scope_id")),
+        candidate_set_kind=_required_string(
+            "candidate_set_kind", value.get("candidate_set_kind")
+        ),
+        phase=_required_string("phase", value.get("phase")),
+        rule_id=_required_string("rule_id", value.get("rule_id")),
+        reason=_required_string("reason", value.get("reason")),
         completeness_status=cast(CandidateSetCompletenessStatus, value.get("completeness_status")),
         candidate_count=_required_nonnegative_int_value("candidate_count", value.get("candidate_count")),
-        candidate_ids=tuple(str(item) for item in _sequence(value.get("candidate_ids"))),
+        candidate_ids=require_string_sequence(
+            value.get("candidate_ids"),
+            owner="CandidateSetCoverage",
+            field_name="candidate_ids",
+        ),
         missing_candidate_count=_required_nonnegative_int_value(
             "missing_candidate_count",
             value.get("missing_candidate_count", 0),
         ),
-        selected_candidate_ids=tuple(
-            str(item) for item in _sequence(value.get("selected_candidate_ids"))
+        selected_candidate_ids=require_string_sequence(
+            value.get("selected_candidate_ids"),
+            owner="CandidateSetCoverage",
+            field_name="selected_candidate_ids",
         ),
         blocker_counts=_mapping_str_int(value.get("blocker_counts")),
-        blocker_families=tuple(str(item) for item in _sequence(value.get("blocker_families"))),
-        next_promotion_allowed=bool(value.get("next_promotion_allowed")),
-        next_promotion_requires=tuple(
-            str(item) for item in _sequence(value.get("next_promotion_requires"))
+        blocker_families=require_string_sequence(
+            value.get("blocker_families"),
+            owner="CandidateSetCoverage",
+            field_name="blocker_families",
+        ),
+        next_promotion_allowed=_mapping_bool(
+            "next_promotion_allowed",
+            value.get("next_promotion_allowed"),
+        ),
+        next_promotion_requires=require_string_sequence(
+            value.get("next_promotion_requires"),
+            owner="CandidateSetCoverage",
+            field_name="next_promotion_requires",
         ),
         detail=_mapping_detail_without_certificate_keys(value),
     ).to_dict()
@@ -274,7 +297,9 @@ def _candidate_set_report_row(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "").strip()
+    if not isinstance(value, str):
+        raise TypeError(f"CandidateSetCoverage.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"CandidateSetCoverage.{field_name} is required")
     return text
@@ -289,8 +314,10 @@ def _require_nonnegative_int(field_name: str, value: Any) -> None:
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     if isinstance(values, str) or not isinstance(values, tuple):
-        raise ValueError(f"CandidateSetCoverage.{field_name} must be a tuple")
-    return tuple(str(value) for value in values if str(value))
+        raise TypeError(f"CandidateSetCoverage.{field_name} must be a tuple of strings")
+    if not all(isinstance(value, str) for value in values):
+        raise TypeError(f"CandidateSetCoverage.{field_name} must contain strings")
+    return values
 
 
 def _int_mapping(field_name: str, value: Any) -> Mapping[str, int]:
@@ -298,28 +325,36 @@ def _int_mapping(field_name: str, value: Any) -> Mapping[str, int]:
         raise ValueError(f"CandidateSetCoverage.{field_name} must be a mapping")
     normalized: dict[str, int] = {}
     for key, count in value.items():
+        if not isinstance(key, str):
+            raise TypeError(f"CandidateSetCoverage.{field_name} keys must be strings")
         if not isinstance(count, int) or isinstance(count, bool):
             raise ValueError(f"CandidateSetCoverage.{field_name} values must be integers")
         if count < 0:
             raise ValueError(f"CandidateSetCoverage.{field_name} values must be non-negative")
-        normalized[str(key)] = count
+        normalized[key] = count
     return freeze_mapping(normalized)
 
 
 def _mapping_str_int(value: Any) -> Mapping[str, int]:
-    if not isinstance(value, Mapping):
+    if value is None:
         return {}
-    return {
-        str(key): _required_nonnegative_int_value(f"blocker_counts.{key}", count)
-        for key, count in value.items()
-    }
+    return _int_mapping("blocker_counts", value)
+
+
+def _mapping_bool(field_name: str, value: Any) -> bool:
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise ValueError(f"CandidateSetCoverage.{field_name} must be boolean")
+    return value
 
 
 def _mapping_detail_without_certificate_keys(value: Mapping[str, Any]) -> Mapping[str, Any]:
+    _reject_detail_key_types(value)
     return {
-        str(key): item
+        key: item
         for key, item in value.items()
-        if str(key) not in _RESERVED_DETAIL_KEYS
+        if key not in _RESERVED_DETAIL_KEYS
     }
 
 
@@ -350,10 +385,22 @@ def _counts(values: Any) -> dict[str, int]:
 def _reject_reserved_detail_keys(values: Mapping[str, Any]) -> None:
     if not isinstance(values, Mapping):
         raise ValueError("CandidateSetCoverage.detail must be a mapping")
+    _reject_detail_key_types(values)
     overlaps = sorted(_RESERVED_DETAIL_KEYS.intersection(values.keys()))
     if overlaps:
         joined = ", ".join(overlaps)
         raise ValueError(f"candidate set detail must not override certificate keys: {joined}")
+
+
+def _reject_detail_key_types(values: Mapping[str, Any]) -> None:
+    if not isinstance(values, Mapping):
+        raise ValueError("CandidateSetCoverage.detail must be a mapping")
+    non_string_keys = tuple(key for key in values if not isinstance(key, str))
+    if non_string_keys:
+        raise TypeError(
+            "CandidateSetCoverage.detail keys must be strings; "
+            f"rule_id={CANDIDATE_SET_DETAIL_RULE_ID}"
+        )
 
 
 def _plain_jsonable(value: Any) -> Any:

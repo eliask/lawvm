@@ -1,7 +1,9 @@
 """Tests for FI abstraction iteration modules."""
 from __future__ import annotations
 
-from typing import cast
+from typing import Any, cast
+
+import pytest
 
 from lawvm.core.invariant_surface_matrix import (
     FI_MATERIALIZED_PRODUCT_SURFACE,
@@ -29,7 +31,7 @@ from lawvm.finland.pathology_failed_op_projector import (
     source_pathology_execution_authorization,
     source_pathology_proof_surface_rows,
 )
-from lawvm.finland.proof_surface_row_helpers import kind_slug
+from lawvm.finland.proof_surface_row_helpers import kind_slug, mapping_sequence
 from lawvm.finland.recovery_temporal_proof_projector import (
     recovery_execution_authorization_rows_from_projection_rows,
 )
@@ -159,6 +161,36 @@ def test_source_pathology_proof_registry_covers_recodification_codes() -> None:
 
 def test_proof_surface_row_helpers_kind_slug() -> None:
     assert kind_slug("APPLY.LEGACY_DISPATCH") == "apply_legacy_dispatch"
+
+
+def test_proof_surface_row_helpers_reject_malformed_row_collections() -> None:
+    assert mapping_sequence(None) == ()
+    assert mapping_sequence(({"row_id": "row-1"},)) == ({"row_id": "row-1"},)
+
+    with pytest.raises(
+        TypeError,
+        match=r"FinlandProofSurface\.rows\[1\].*mapping",
+    ):
+        mapping_sequence(cast(Any, [{"row_id": "row-1"}, object()]))
+
+    with pytest.raises(
+        TypeError,
+        match="FinlandProofSurface.rows.*list/tuple",
+    ):
+        mapping_sequence(cast(Any, object()))
+
+
+def test_strict_report_projector_rejects_malformed_rows() -> None:
+    with pytest.raises(
+        TypeError,
+        match=r"FinlandProofSurface\.rows\[1\].*mapping",
+    ):
+        finland_strict_report_evidence_surface(
+            {
+                "statute_id": "1991/3",
+                "failed_ops": [{"source_statute": "2020/1"}, object()],
+            }
+        )
 
 
 def test_finland_periodic_table_cells_resolve_promoted_modules() -> None:

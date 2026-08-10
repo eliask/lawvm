@@ -5,7 +5,7 @@ import datetime as dt
 import pytest
 from lxml import etree
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.semantic_types import IRNodeKind
@@ -82,12 +82,13 @@ def test_source_expression_language_reads_unique_direct_act_metadata(
     assert witness is not None
     assert witness.language is expected
     assert witness.rule_id == FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID
+    assert witness.attribute_value == language
     assert (
         witness.source_path
         == "act/meta/identification/FRBRExpression/FRBRlanguage"
     )
     assert witness.attribute_name == "language"
-    assert witness.attribute_value == language
+    assert witness.to_dict()["language"] == expected.value
 
 
 @pytest.mark.parametrize(
@@ -272,6 +273,9 @@ def test_source_model_body_lookup_returns_typed_verdicts() -> None:
     assert ambiguous.lookup_status == "ambiguous"
     assert ambiguous.unique_unit is None
     assert tuple(unit.chapter_label for unit in ambiguous.candidates) == ("1", "2")
+    assert model.body_section_wrapper_scope("5") is None
+    assert model.body_section_wrapper_scope("5", target_chapter="2") == (None, "2")
+    assert model.body_section_wrapper_scope("5", target_chapter="3") is None
     assert model.first_body_section_chapter("5") == "1"
 
     unique = model.body_section_lookup("5", target_chapter="2")
@@ -825,6 +829,55 @@ def test_source_model_payload_lookup_matches_direct_xml_lookup() -> None:
     assert inventory_payload_lookup.payload_basis == "body_inventory"
     assert inventory_payload_lookup.payload_ir == direct_ir
     assert inventory_payload_lookup.cross_heading_ir == direct_cross_ir
+
+
+def test_source_model_payload_lookup_canonicalizes_swedish_chapter_marker() -> None:
+    tree = etree.fromstring(
+        b"""
+        <akomaNtoso>
+          <act>
+            <body>
+              <chapter>
+                <num>7 kap.</num>
+                <section>
+                  <num>4 \xc2\xa7</num>
+                  <content><p>Svensk text.</p></content>
+                </section>
+              </chapter>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+
+    model = AmendmentSourceModel.from_tree(tree, source_ref="2000/7")
+    lookup = model.lookup_payload_ir("section", "4", target_chapter="7kap")
+
+    assert lookup.lookup_status == "unique"
+    assert lookup.query.chapter == "7"
+    assert lookup.body_candidates[0].chapter_label == "7"
+
+
+def test_source_model_chapter_effect_target_has_one_canonical_segment() -> None:
+    target = AmendmentSourceModel._lookup_effect_target(
+        "chapter",
+        "2a",
+        "2a",
+        "5",
+    )
+
+    assert type(target) is LegalAddress
+    assert target.path == (("part", "5"), ("chapter", "2a"))
+
+
+def test_source_model_chapter_effect_target_rejects_conflicting_enclosing_chapter() -> None:
+    with pytest.raises(ValueError, match="conflicting enclosing chapter"):
+        AmendmentSourceModel._lookup_effect_target("chapter", "2a", "3", None)
+
+
+def test_source_model_effect_target_rejects_unknown_unit_kind() -> None:
+    with pytest.raises(ValueError, match="supported target unit kind"):
+        AmendmentSourceModel._lookup_effect_target("node", "8", None, None)
 
 
 def test_source_model_payload_lookup_keeps_chapter_scope_after_plain_cross_heading() -> None:

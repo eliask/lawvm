@@ -6,6 +6,7 @@ import pytest
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.uk_legislation.uk_amendment_replay import replay_uk_ops
 from lawvm.uk_legislation.replay_executor import UKReplayExecutor
 
 
@@ -119,3 +120,54 @@ def test_body_top_scope_ignores_colliding_supplement_eid(
     )
 
     assert scanned_roots == [("body", None)]
+
+
+def test_explicit_replay_roots_bind_duplicate_paths_to_their_compartment() -> None:
+    """Global EID collisions must not override an explicit body/schedule root."""
+
+    def section(text: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            text=text,
+            attrs={"eId": "shared-section-1"},
+        )
+
+    statute = IRStatute(
+        statute_id="ukpga/2026/5",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, children=(section("body old"),)),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                children=(section("schedule old"),),
+            ),
+        ),
+    )
+    ops = (
+        LegalOperation(
+            op_id="uk_test_explicit_body_root",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "1"),), root="body"),
+            payload=section("body new"),
+            source=OperationSource(statute_id="ukpga/2026/6"),
+        ),
+        LegalOperation(
+            op_id="uk_test_explicit_schedule_root",
+            sequence=2,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(("schedule", "1"), ("section", "1")),
+                root="supplements",
+            ),
+            payload=section("schedule new"),
+            source=OperationSource(statute_id="ukpga/2026/7"),
+        ),
+    )
+
+    result = replay_uk_ops(statute, ops)
+
+    assert result.body.children[0].text == "body new"
+    assert result.supplements[0].children[0].text == "schedule new"

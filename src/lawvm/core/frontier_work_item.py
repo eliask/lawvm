@@ -3,11 +3,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
-from typing import TYPE_CHECKING, Any, Mapping, cast
+from typing import TYPE_CHECKING, Any, Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
+from lawvm.core.projection_rows import (
+    require_mapping_string,
+    require_string_sequence,
+    require_typed_rows,
+)
+from lawvm.core.typed_carrier_protocols import (
+    coerce_assertion,
+    coerce_authorization_result,
+)
 
 if TYPE_CHECKING:
     from lawvm.core.typed_carrier_protocols import (
@@ -67,50 +76,67 @@ class FrontierWorkItem:
     detail: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "work_item_id", str(self.work_item_id or ""))
-        object.__setattr__(self, "jurisdiction", str(self.jurisdiction or ""))
-        object.__setattr__(self, "source_artifact_id", str(self.source_artifact_id or ""))
-        object.__setattr__(self, "source_unit_id", str(self.source_unit_id or ""))
-        object.__setattr__(self, "owner_phase", str(self.owner_phase or ""))
-        object.__setattr__(self, "frontier_family", str(self.frontier_family or ""))
-        object.__setattr__(self, "frontier_status", str(self.frontier_status or ""))
-        object.__setattr__(self, "required_claim_kind", str(self.required_claim_kind or ""))
-        object.__setattr__(self, "safe_default", str(self.safe_default or ""))
+        for field_name, value in (
+            ("work_item_id", self.work_item_id),
+            ("jurisdiction", self.jurisdiction),
+            ("source_artifact_id", self.source_artifact_id),
+            ("source_unit_id", self.source_unit_id),
+            ("owner_phase", self.owner_phase),
+            ("frontier_family", self.frontier_family),
+            ("frontier_status", self.frontier_status),
+            ("required_claim_kind", self.required_claim_kind),
+            ("safe_default", self.safe_default),
+        ):
+            object.__setattr__(
+                self,
+                field_name,
+                _required_string(field_name, value),
+            )
         object.__setattr__(
             self,
             "candidate_operation_family",
-            str(self.candidate_operation_family or ""),
+            _optional_string("candidate_operation_family", self.candidate_operation_family),
         )
-        object.__setattr__(self, "authorization_status", str(self.authorization_status or ""))
+        object.__setattr__(
+            self,
+            "authorization_status",
+            _optional_string("authorization_status", self.authorization_status),
+        )
         object.__setattr__(
             self,
             "suggested_claim_template_status",
-            str(self.suggested_claim_template_status or ""),
+            _optional_string(
+                "suggested_claim_template_status",
+                self.suggested_claim_template_status,
+            ),
         )
         object.__setattr__(
             self,
             "candidate_targets",
-            tuple(str(item) for item in self.candidate_targets if str(item)),
+            _string_tuple("candidate_targets", self.candidate_targets),
         )
         object.__setattr__(
             self,
             "guidance_refs",
-            tuple(str(item) for item in self.guidance_refs if str(item)),
+            _string_tuple("guidance_refs", self.guidance_refs),
         )
         object.__setattr__(
             self,
             "required_validator_checks",
-            tuple(str(item) for item in self.required_validator_checks if str(item)),
+            _string_tuple(
+                "required_validator_checks",
+                self.required_validator_checks,
+            ),
         )
         object.__setattr__(
             self,
             "required_proofs",
-            tuple(str(item) for item in self.required_proofs if str(item)),
+            _string_tuple("required_proofs", self.required_proofs),
         )
         object.__setattr__(
             self,
             "forbidden_shortcuts",
-            tuple(str(item) for item in self.forbidden_shortcuts if str(item)),
+            _string_tuple("forbidden_shortcuts", self.forbidden_shortcuts),
         )
         if not isinstance(self.source_witness, Mapping):
             raise ValueError("FrontierWorkItem.source_witness must be a mapping")
@@ -183,7 +209,9 @@ def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
         "safe_default",
     ):
         value = row.get(key)
-        if not isinstance(value, str) or not value:
+        if not isinstance(value, str):
+            issues.append(f"{key} must be a string")
+        elif not value:
             issues.append(f"{key} is required")
     if row.get("executable") is not False:
         issues.append("frontier work items must be non-executable")
@@ -194,6 +222,14 @@ def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
             issues.append(f"{key} must be a mapping")
     if not isinstance(row.get("suggested_claim_template", {}), Mapping):
         issues.append("suggested_claim_template must be a mapping")
+    for key in (
+        "candidate_operation_family",
+        "authorization_status",
+        "suggested_claim_template_status",
+    ):
+        value = row.get(key)
+        if value is not None and not isinstance(value, str):
+            issues.append(f"{key} must be a string")
     template_status = str(row.get("suggested_claim_template_status") or "")
     template = row.get("suggested_claim_template") or {}
     if template_status == "available" and not template:
@@ -210,8 +246,11 @@ def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
         "required_proofs",
         "forbidden_shortcuts",
     ):
-        if not isinstance(row.get(key, ()), (list, tuple)):
+        values = row.get(key, ())
+        if not isinstance(values, (list, tuple)):
             issues.append(f"{key} must be a sequence")
+        elif not all(isinstance(item, str) for item in values):
+            issues.append(f"{key} must contain strings")
     if not row.get("authorization_status"):
         issues.append("authorization_status is required")
     if not row.get("required_proofs"):
@@ -337,6 +376,17 @@ def frontier_work_item_with_claim_template(
     status = frontier_work_item_claim_template_status(template)
     row["suggested_claim_template_status"] = status
     row["suggested_claim_template"] = template
+    for field_name in (
+        "candidate_targets",
+        "guidance_refs",
+        "required_validator_checks",
+        "required_proofs",
+        "forbidden_shortcuts",
+    ):
+        row[field_name] = _mapping_string_tuple(
+            field_name,
+            row.get(field_name, ()),
+        )
     field_names = {item.name for item in fields(FrontierWorkItem)}
     return FrontierWorkItem(
         **{key: value for key, value in row.items() if key in field_names}
@@ -643,9 +693,13 @@ def _frontier_sequence(
         | tuple[FrontierWorkItem | Mapping[str, Any], ...]
     ),
 ) -> tuple[FrontierWorkItem | Mapping[str, Any], ...]:
-    if isinstance(value, FrontierWorkItem) or isinstance(value, Mapping):
-        return (cast(FrontierWorkItem | Mapping[str, Any], value),)
-    return tuple(value)
+    return require_typed_rows(
+        value,
+        owner="FrontierWorkItem",
+        field_name="work_items",
+        row_types=(FrontierWorkItem,),
+        row_description="frontier work item",
+    )
 
 
 def _frontier_mapping(value: FrontierWorkItem | Mapping[str, Any]) -> Mapping[str, Any]:
@@ -759,36 +813,94 @@ def _mapping(value: Any) -> Mapping[str, Any]:
 def _claim_assertion_mapping(assertion: Any) -> Mapping[str, Any]:
     from lawvm.core.provenance_graph import ProvenanceAssertion
 
-    if isinstance(assertion, ProvenanceAssertion):
+    typed_assertion = coerce_assertion(assertion)
+    if isinstance(typed_assertion, ProvenanceAssertion):
         return {
-            "assertion_id": assertion.assertion_id,
-            "jurisdiction": assertion.jurisdiction,
-            "kind": assertion.kind,
-            "scope": assertion.scope,
-            "target": assertion.target,
-            "value": assertion.value,
+            "assertion_id": typed_assertion.assertion_id,
+            "jurisdiction": typed_assertion.jurisdiction,
+            "kind": typed_assertion.kind,
+            "scope": typed_assertion.scope,
+            "target": typed_assertion.target,
+            "value": typed_assertion.value,
         }
-    if isinstance(assertion, Mapping):
-        return assertion
+    if isinstance(typed_assertion, Mapping):
+        row = dict(typed_assertion)
+        row["assertion_id"] = require_mapping_string(
+            row.get("assertion_id"),
+            owner="ClaimAssertion",
+            field_name="assertion_id",
+            required=True,
+        )
+        row["kind"] = require_mapping_string(
+            row.get("kind"),
+            owner="ClaimAssertion",
+            field_name="kind",
+            required=True,
+        )
+        if "jurisdiction" in row:
+            row["jurisdiction"] = require_mapping_string(
+                row.get("jurisdiction"),
+                owner="ClaimAssertion",
+                field_name="jurisdiction",
+                required=False,
+            )
+        for field_name in ("scope", "target", "value"):
+            nested = row.get(field_name)
+            if nested is not None and not isinstance(nested, Mapping):
+                raise TypeError(f"ClaimAssertion.{field_name} must be a mapping")
+        return row
     raise TypeError("assertion must be a ProvenanceAssertion or mapping")
 
 
 def _authorization_result_mapping(result: Any) -> Mapping[str, Any]:
     from lawvm.core.evidence_kernel import AuthorizationResult
 
-    if isinstance(result, AuthorizationResult):
+    typed_result = coerce_authorization_result(result)
+    if isinstance(typed_result, AuthorizationResult):
         return {
-            "subject_id": result.subject.artifact_id,
-            "policy_id": result.policy_id,
-            "profile_name": result.profile_name,
-            "authorized": result.authorized,
-            "satisfied_clauses": result.satisfied_clauses,
-            "unsatisfied_clauses": result.unsatisfied_clauses,
-            "forbidden_present": result.forbidden_present,
-            "evidence_bundle_hash": result.evidence_bundle_hash,
+            "subject_id": typed_result.subject.artifact_id,
+            "policy_id": typed_result.policy_id,
+            "profile_name": typed_result.profile_name,
+            "authorized": typed_result.authorized,
+            "satisfied_clauses": typed_result.satisfied_clauses,
+            "unsatisfied_clauses": typed_result.unsatisfied_clauses,
+            "forbidden_present": typed_result.forbidden_present,
+            "evidence_bundle_hash": typed_result.evidence_bundle_hash,
         }
-    if isinstance(result, Mapping):
-        return result
+    if isinstance(typed_result, Mapping):
+        row = dict(typed_result)
+        if "subject_id" in row:
+            row["subject_id"] = require_mapping_string(
+                row.get("subject_id"),
+                owner="AuthorizationResult",
+                field_name="subject_id",
+                required=False,
+            )
+        if "authorized" not in row:
+            raise ValueError("AuthorizationResult.authorized is required")
+        if not isinstance(row["authorized"], bool):
+            raise TypeError("AuthorizationResult.authorized must be a boolean")
+        for field_name in ("policy_id", "profile_name", "evidence_bundle_hash"):
+            if field_name in row:
+                row[field_name] = require_mapping_string(
+                    row.get(field_name),
+                    owner="AuthorizationResult",
+                    field_name=field_name,
+                    required=False,
+                )
+        for field_name in (
+            "satisfied_clauses",
+            "unsatisfied_clauses",
+            "forbidden_present",
+        ):
+            if field_name in row:
+                row[field_name] = require_string_sequence(
+                    row.get(field_name),
+                    owner="AuthorizationResult",
+                    field_name=field_name,
+                    allow_none=False,
+                )
+        return row
     raise TypeError("authorization_result must be an AuthorizationResult or mapping")
 
 
@@ -796,7 +908,12 @@ def _claim_frontier_ref(claim: Mapping[str, Any]) -> str:
     for field_name in ("target", "scope", "value"):
         value = claim.get(field_name)
         if isinstance(value, Mapping):
-            frontier_ref = str(value.get("frontier_ref") or "")
+            frontier_ref = require_mapping_string(
+                value.get("frontier_ref"),
+                owner="ClaimAssertion",
+                field_name=f"{field_name}.frontier_ref",
+                required=False,
+            )
             if frontier_ref:
                 return frontier_ref
     return ""
@@ -808,6 +925,38 @@ def _sequence(value: Any) -> tuple[Any, ...]:
     if isinstance(value, list | tuple):
         return tuple(value)
     return ()
+
+
+def _required_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"FrontierWorkItem.{field_name} must be a string")
+    text = value.strip()
+    if not text:
+        raise ValueError(f"FrontierWorkItem.{field_name} is required")
+    return text
+
+
+def _optional_string(field_name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"FrontierWorkItem.{field_name} must be a string")
+    return value
+
+
+def _string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+    if isinstance(value, str) or not isinstance(value, tuple):
+        raise TypeError(f"FrontierWorkItem.{field_name} must be a tuple of strings")
+    if not all(isinstance(item, str) for item in value):
+        raise TypeError(f"FrontierWorkItem.{field_name} must contain strings")
+    return value
+
+
+def _mapping_string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
+    """Normalize mapping rows before they cross the typed frontier carrier."""
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        raise ValueError(f"FrontierWorkItem.{field_name} must be a sequence")
+    if not all(isinstance(item, str) for item in value):
+        raise TypeError(f"FrontierWorkItem.{field_name} must contain strings")
+    return tuple(value)
 
 
 def _registered_claim_kind_spec(claim_kind: str) -> Any:

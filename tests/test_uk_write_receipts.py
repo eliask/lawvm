@@ -333,6 +333,7 @@ def test_uk_schedule_replace_repeal_and_insert_receipts_are_rooted() -> None:
         assert result is not schedule_statute
         assert len(receipts) == 1
         receipt = receipts[0]
+        assert receipt.bound_target_path is not None
         assert receipt.bound_target_path[0] == ("lawvm_root", "supplements")
         assert receipt.declared_footprint
         assert receipt.pre_hashes or receipt.post_hashes

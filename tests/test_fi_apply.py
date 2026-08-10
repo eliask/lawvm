@@ -266,7 +266,20 @@ def test_build_standalone_section_targets_does_not_let_unscoped_replace_shadow_n
     )
 
 
-def test_replay_state_section_path_cache_is_state_local() -> None:
+def test_replay_state_section_path_and_resolve_caches_are_state_local(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.core import tree_ops as core_tree_ops
+
+    resolve_calls = 0
+    original_resolve = core_tree_ops.resolve
+
+    def counted_resolve(tree: IRNode, path: object) -> IRNode | None:
+        nonlocal resolve_calls
+        resolve_calls += 1
+        return original_resolve(tree, cast(Any, path))
+
+    monkeypatch.setattr(core_tree_ops, "resolve", counted_resolve)
     state = ReplayState(
         ir=_body(
             IRNode(
@@ -277,11 +290,17 @@ def test_replay_state_section_path_cache_is_state_local() -> None:
         )
     )
 
-    assert state.find_section_path("5", "1") == (("chapter", "1"), ("section", "5"))
+    path = (("chapter", "1"), ("section", "5"))
+    assert state.find_section_path("5", "1") == path
     assert state._section_path_cache == {
-        ("5", "1", None): (("chapter", "1"), ("section", "5"))
+        ("5", "1", None): path
     }
-    assert state.find_section_path("5", "1") == (("chapter", "1"), ("section", "5"))
+    first = state.resolve(path)
+    assert first is not None and first.text == ""
+    calls_after_first_resolution = resolve_calls
+    assert state.resolve(path) is first
+    assert state.find_section_path("5", "1") == path
+    assert resolve_calls == calls_after_first_resolution
 
     next_state = state.with_ir(
         _body(
@@ -293,8 +312,12 @@ def test_replay_state_section_path_cache_is_state_local() -> None:
         )
     )
     assert next_state._section_path_cache is None
+    assert next_state._resolve_cache is None
     assert next_state.find_section_path("5", "1") is None
     assert next_state.find_section_path("5", "2") == (("chapter", "2"), ("section", "5"))
+    next_node = next_state.resolve((("chapter", "2"), ("section", "5")))
+    assert next_node is not None
+    assert next_node is not first
 
 
 def _ctx(base_ir: IRNode | None = None) -> StatuteContext:
@@ -1900,6 +1923,28 @@ def test_resolvedop_from_lo_canonicalizes_roman_part_scope_on_replay_address() -
     assert rop.resolved_target_address is not None
     assert rop.resolved_target_address.path == (("part", "3"), ("chapter", "1"), ("section", "4"))
     assert rop.resolved_target_scope_part_label == "3"
+
+
+def test_resolvedop_from_lo_rejects_source_shaped_chapter_marker_in_address() -> None:
+    lo = LegalOperation(
+        op_id="marker_chapter_insert",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("chapter", "7kap"), ("section", "4"))),
+    )
+    op = AmendmentOp.from_lo(lo, 0)[0]
+
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="4",
+        target_chapter="7kap",
+    )
+
+    assert rop.resolved_target_address is not None
+    assert rop.resolved_target_address.path == (("chapter", "7"), ("section", "4"))
 
 
 def test_build_subsection_slot_assignment_wrapper_exposes_typed_result() -> None:
@@ -9143,6 +9188,41 @@ class TestApplySubsectionReplace:
         sub1 = [c for c in new_sec.children if c.kind == IRNodeKind.SUBSECTION][0]
         text = " ".join(c.text or "" for c in sub1.children)
         assert "replacement text" in text
+
+    def test_replace_subsection_preserves_coincident_earlier_sibling_text(self) -> None:
+        """A target write cannot delete an earlier sibling on text equality."""
+
+        sec = _sec(
+            "1",
+            _sub("1", _content("Repeated sentence. Preserved remainder.")),
+            _sub("2", _content("old target")),
+        )
+        state = _make_state(_body(sec))
+        result = _apply_subsection_replace(
+            state,
+            _op(op_type=OpType.REPLACE, target_section="1", target_paragraph=2),
+            [("section", "1")],
+            sec,
+            [child for child in sec.children if child.kind is IRNodeKind.SUBSECTION],
+            _sub("2", _content("Repeated sentence.")),
+            None,
+            _FINLEX_ORACLE,
+            "1 § 2 mom",
+        )
+
+        result = _modified(state, result)
+        new_section = next(
+            child for child in result.ir.children if child.kind is IRNodeKind.SECTION
+        )
+        new_subsections = [
+            child
+            for child in new_section.children
+            if child.kind is IRNodeKind.SUBSECTION
+        ]
+        assert irnode_to_text(new_subsections[0]) == (
+            "Repeated sentence. Preserved remainder."
+        )
+        assert irnode_to_text(new_subsections[1]) == "Repeated sentence."
 
     def test_replace_subsection_does_not_collapse_intro_list_payload_without_live_intro_list_shape(self):
         """Intro-list collapse is only valid when the live section already has that shape.
@@ -18113,6 +18193,88 @@ def test_typed_insert_subsection_uses_unique_live_section_path_in_nested_tree() 
     )
 
 
+def test_typed_whole_section_replace_uses_same_wave_migration_destination() -> None:
+    """A migrated whole section is replaced in place, never bootstrapped beside itself."""
+    migrated_path = (
+        ("part", "2"),
+        ("chapter", "8"),
+        ("section", "18"),
+    )
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="8",
+                        children=(_sec("18", _content("old migrated text")),),
+                    ),
+                ),
+            )
+        )
+    )
+    payload = _sec("18", _content("replacement text"))
+    op = _op(
+        op_type=OpType.REPLACE,
+        target_part="2",
+        target_chapter="7",
+        target_section="18",
+    )
+    rop = _make_rop(op, _make_replace_intent("18", payload), muutos_ir=payload)
+    ledger = MigrationLedger()
+    ledger.record_renumber(
+        LegalAddress(path=(("part", "2"), ("chapter", "7"))),
+        LegalAddress(path=(("part", "2"), ("chapter", "8"))),
+        source_statute="2020/1256",
+    )
+    mutation_events: List[ApplyMutationEvent] = []
+    pathologies: List[SourcePathology] = []
+
+    result = _apply_intent_section_level(
+        state,
+        rop,
+        "replace migrated section",
+        _ctx(_body()),
+        _LEGAL_PIT,
+        "replace migrated section",
+        payload,
+        section_attempt=_section_attempt(
+            state,
+            rop,
+            payload,
+            "replace migrated section",
+        ),
+        source_pathologies_out=pathologies,
+        mutation_events_out=mutation_events,
+        migration_ledger=ledger,
+    )
+
+    result = _modified(state, result)
+    migrated_chapter = result.resolve(migrated_path[:-1])
+    assert migrated_chapter is not None
+    sections = [
+        child
+        for child in migrated_chapter.children
+        if child.kind is IRNodeKind.SECTION and child.label == "18"
+    ]
+    assert len(sections) == 1
+    assert irnode_to_text(sections[0]) == "replacement text"
+    assert not [
+        pathology
+        for pathology in pathologies
+        if pathology.detail.get("recovery_kind")
+        == "section_replace_bootstrap_gap_establish"
+    ]
+    assert len(mutation_events) == 1
+    event = mutation_events[0]
+    assert event.outcome == "applied"
+    assert event.resolved_target_path == migrated_path
+    assert event.replaced_paths == (migrated_path,)
+    assert event.created_paths == ()
+
+
 def test_resolved_op_preserves_subsection_scope_when_lo_target_names_only_section() -> None:
     lo = LegalOperation(
         op_id="lo_145f",
@@ -21936,6 +22098,55 @@ def test_item_insert_does_not_upsert_occupied_letter_suffix_slot() -> None:
     assert result is None
     assert [p.code for p in pathologies] == ["ITEM_TARGET_SLOT_OCCUPIED", "ITEM_TARGET_STRUCTURE_ABSENT"]
     assert pathologies[0].detail["occupied_item_label"] == "1a"
+
+
+def test_item_insert_accepts_exact_equivalent_occupied_slot_as_typed_noop() -> None:
+    sec = _sec("5", _sub("1", _para("4a", "Already inserted payload.")))
+    body = _body(sec)
+    state = _make_state(body)
+    sec_path = [("section", "5")]
+    subsecs = [c for c in sec.children if c.kind == IRNodeKind.SUBSECTION]
+    amend_para = _para("4a", "Already inserted payload.")
+    amend_sub = _sub("1", amend_para)
+    muutos_ir = _sec("5", amend_sub)
+    op = _op(op_type=OpType.INSERT, target_section="5", target_paragraph=1, target_item="4a")
+    pathologies: list[SourcePathology] = []
+
+    result = _apply_item_insert(
+        state,
+        op,
+        sec_path,
+        sec,
+        subsecs,
+        amend_sub,
+        muutos_ir,
+        "5 § 1 mom 4a k insert",
+        source_pathologies_out=pathologies,
+    )
+
+    assert result is state
+    assert irnode_to_text(result.ir) == irnode_to_text(state.ir)
+    assert [pathology.code for pathology in pathologies] == ["ITEM_TARGET_SLOT_OCCUPIED"]
+    assert pathologies[0].detail["resolution_rule_id"] == (
+        "fi.item_insert.occupied_equivalent_payload_noop.v1"
+    )
+    strict_pathologies: list[SourcePathology] = []
+    strict_result = _apply_item_insert(
+        state,
+        op,
+        sec_path,
+        sec,
+        subsecs,
+        amend_sub,
+        muutos_ir,
+        "5 § 1 mom 4a k insert",
+        source_pathologies_out=strict_pathologies,
+        strict_profile=default_finland_strict_profile(),
+    )
+    assert strict_result is None
+    assert strict_pathologies[0].detail["resolution_rule_id"] == (
+        "fi.item_insert.occupied_equivalent_payload_noop.v1"
+    )
 
 
 def test_item_insert_compound_insert_emits_pathology() -> None:

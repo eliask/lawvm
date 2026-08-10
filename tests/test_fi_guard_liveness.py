@@ -4253,13 +4253,16 @@ def drill_timeline_execution_issue_replay_products_stage() -> None:
         legal_operations=[],
         failed_ops=[],
     )
+    class _WeakrefableCorpus:
+        pass
+
     request = ReplayProductAssemblyRequest(
         parent_id=ctx.id,
         mode="legal_pit",
         as_of="2021-01-01",
         profile=SimpleNamespace(synthesize_repeal_placeholders=False),
         plan=plan,
-        corpus=object(),
+        corpus=_WeakrefableCorpus(),
         oracle_selector=None,
         replay_fold_state=plan.initial_state,
         capture_sinks=capture_sinks,
@@ -4707,6 +4710,122 @@ def drill_timeline_candidate_identity_unresolved() -> None:
     )
 
 
+def drill_receipt_totality_required_apply_lane() -> None:
+    """The canonical seam rolls back a write whose required receipt vanished."""
+    from unittest.mock import patch
+
+    import lawvm.core.apply_seam as apply_seam_module
+    from lawvm.core.apply_seam import ApplyProfile, MaterializeResult, apply_op
+
+    before = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(kind=IRNodeKind.SECTION, label="1", text="before"),
+        ),
+    )
+    after = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(kind=IRNodeKind.SECTION, label="1", text="after"),
+        ),
+    )
+    op = LegalOperation(
+        op_id="guard-liveness/missing-receipt",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=after.children[0],
+        source=OperationSource(statute_id="2099/60"),
+    )
+    profile = ApplyProfile[IRNode](
+        jurisdiction="guard_liveness",
+        materializer=lambda _state, _op: MaterializeResult(new_state=after),
+        boundary_mode="off",
+        emit_receipts=True,
+        emit_coverage=False,
+    )
+
+    with patch.object(
+        apply_seam_module,
+        "_synthesize_receipt",
+        lambda *_args, **_kwargs: None,
+    ):
+        applied = apply_op(
+            before,
+            op,
+            provenance=op.source,
+            profile=profile,
+            source_statute="2099/60",
+        )
+
+    emitted = [
+        finding
+        for finding in applied.findings
+        if isinstance(finding, Finding)
+        and finding.kind == "APPLY.RECEIPT_TOTALITY_REQUIRED"
+    ]
+    assert applied.new_state is before
+    assert applied.applied is False
+    assert emitted and emitted[0].blocking
+    assert (
+        "APPLY.RECEIPT_TOTALITY_REQUIRED"
+        in _verdict_barrier_codes_from_findings(findings=emitted)
+    )
+
+
+def drill_phase_local_admission_required_apply_lane() -> None:
+    """The canonical seam rejects a write without exact-state admission."""
+    from lawvm.core.apply_seam import (
+        ApplyProfile,
+        MaterializeResult,
+        apply_op,
+    )
+
+    before = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="before"),),
+    )
+    after = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="after"),),
+    )
+    op = LegalOperation(
+        op_id="guard-liveness/missing-admission",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=after.children[0],
+        source=OperationSource(statute_id="2099/61"),
+    )
+    profile = ApplyProfile[IRNode](
+        jurisdiction="guard_liveness",
+        materializer=lambda _state, _op: MaterializeResult(new_state=after),
+        boundary_mode="off",
+        emit_receipts=False,
+        emit_coverage=False,
+        phase_local_admission_mode="block",
+    )
+    applied = apply_op(
+        before,
+        op,
+        provenance=op.source,
+        profile=profile,
+        source_statute="2099/61",
+    )
+    emitted = [
+        finding
+        for finding in applied.findings
+        if isinstance(finding, Finding)
+        and finding.kind == "APPLY.PHASE_LOCAL_ADMISSION_REQUIRED"
+    ]
+    assert applied.new_state is before
+    assert applied.applied is False
+    assert emitted and emitted[0].blocking
+    assert "APPLY.PHASE_LOCAL_ADMISSION_REQUIRED" in _verdict_barrier_codes_from_findings(
+        findings=emitted
+    )
+
+
 # ---------------------------------------------------------------------------
 # Declarative fire-drill registry
 # ---------------------------------------------------------------------------
@@ -4747,6 +4866,8 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET": drill_replay_apply_boundary_touch_outside_target_apply_lane,
     "APPLY.MUTATION_BOUNDARY_VIOLATION_AT_OP": drill_mutation_boundary_violation_at_op_apply_lane,
     "APPLY.OCCUPANCY_TRANSITION_BLOCKED": drill_occupancy_transition_blocked_apply_lane,
+    "APPLY.RECEIPT_TOTALITY_REQUIRED": drill_receipt_totality_required_apply_lane,
+    "APPLY.PHASE_LOCAL_ADMISSION_REQUIRED": drill_phase_local_admission_required_apply_lane,
     "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED": drill_occupancy_policy_unresolved_apply_lane,
     "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED": drill_replay_authorization_proof_required_apply_lane,
     # AM-01: typed-acceptance gate rejects a Recovered op under a strict profile.
@@ -4937,6 +5058,42 @@ def _is_blocking_code(spec: FindingSpec) -> bool:
 # a new entry you must first lower the ceiling somewhere else (drill an existing
 # entry); the allowlist can never silently grow.
 NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
+    "ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.payload_normalize",
+        reason="paired-expression named-row bridge is production-wired; needs a contradiction-aware replay fire-drill",
+        deletion_condition="a production fire-drill drives ELAB.NAMED_ROW_COMPOUND_EXPRESSION_BRIDGE from its live emit site "
+        "(lawvm.finland.payload_normalize) into its guarded state and asserts it reaches the "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-08-09",
+    ),
+    "ELAB.NAMED_ROW_EXPRESSION_PAIR_BRIDGE": GuardLivenessDebtEntry(
+        owner="lawvm.finland.compile_group_elaboration",
+        reason="paired-expression structural row bridge is production-wired; needs a replay fire-drill",
+        deletion_condition="a production fire-drill drives ELAB.NAMED_ROW_EXPRESSION_PAIR_BRIDGE from its live emit site "
+        "(lawvm.finland.compile_group_elaboration) into its guarded state and asserts it reaches the "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-08-09",
+    ),
+    "SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION": GuardLivenessDebtEntry(
+        owner="lawvm.finland.replay_pipeline",
+        reason="base paired-expression contradiction is production-wired; needs a strict replay fire-drill",
+        deletion_condition="a production fire-drill drives SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION from its live emit site "
+        "(lawvm.finland.replay_pipeline) into its guarded state and asserts it reaches the "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-08-09",
+    ),
+    "SOURCE.EXPRESSION_PAIR_CONTRADICTION": GuardLivenessDebtEntry(
+        owner="lawvm.finland.process_acquisition",
+        reason="paired source-expression contradiction is production-wired; needs a strict acquisition fire-drill",
+        deletion_condition="a production fire-drill drives SOURCE.EXPRESSION_PAIR_CONTRADICTION from its live emit site "
+        "(lawvm.finland.process_acquisition) into its guarded state and asserts it reaches the "
+        "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-08-09",
+    ),
     "TEMPORAL.FIXED_TERM_EXPIRY_AMBIGUOUS": GuardLivenessDebtEntry(
         owner="lawvm.finland.fixed_term_expiry",
         reason="fixed-term seam; flag-gated, drill when default-on",
@@ -5062,16 +5219,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "consumer surface (PhaseResult finding ledger / verdict barrier code), then move it from "
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-20",
-    ),
-    "APPLY.RECEIPT_TOTALITY_REQUIRED": GuardLivenessDebtEntry(
-        owner="lawvm.core.receipt_totality",
-        reason="receipt-totality audit registered but staged off profiles; route profile to "
-        "receipt_totality before building FI replay-lane fire-drill",
-        deletion_condition="a production fire-drill drives APPLY.RECEIPT_TOTALITY_REQUIRED from its live emit site "
-        "(lawvm.core.receipt_totality) into its guarded state and asserts it reaches its consumer "
-        "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-07-01",
     ),
     "APPLY.SOURCE_CORRECTED_BY_PATCH": GuardLivenessDebtEntry(
         owner="lawvm.finland.process_acquisition",

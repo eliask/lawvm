@@ -8,6 +8,7 @@ requires identical wire data.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -20,6 +21,7 @@ from lawvm.api.domain import (
     CapabilitiesResult,
     CompareResult,
     Document,
+    DocumentResult,
     DocumentsResult,
     Effect,
     EffectSetQuery,
@@ -29,13 +31,22 @@ from lawvm.api.domain import (
     EventsResult,
     ExportsResult,
     ProvisionLinksResult,
+    ProvisionTextResult,
     Readiness,
+    RegimeAtDateResult,
+    RegimeComponentLineageResult,
+    RegimeCorrespondenceResult,
+    RegimeEffectsResult,
+    RegimeSummary,
+    RegimeTransitionsResult,
+    RegimesResult,
     ReleaseIdentity,
     ResolveQuery,
     ResolveResult,
     ResolvedRef,
     SearchQuery,
     SearchResult,
+    SnapshotInfo,
     StateQuery,
     StateResult,
     StructureNode,
@@ -44,13 +55,15 @@ from lawvm.api.domain import (
     TimelineQuery,
     TimelineResult,
     UpcomingEffectsResult,
+    VersionInfo,
     WorkSummary,
+    WorkVersionsResult,
     to_jsonable,
 )
 from lawvm.api.service import LocalService, LocalServiceConfig
 from lawvm.api.sdk import RemoteService, RemoteServiceError
 
-from tests.api_support import make_transition_dir, serve_app
+from tests.api_support import make_synthetic_family_db, make_transition_dir, serve_app
 
 TEST_RELEASE = ReleaseIdentity(
     release_id="dev",
@@ -83,8 +96,8 @@ class _FakeService:
     def capabilities(self) -> CapabilitiesResult:
         return CapabilitiesResult(
             api_version="v1",
-            jurisdiction="fi",
-            languages=("fi",),
+            jurisdictions=("fi",),
+            languages=("fi", "sv"),
             selection_profiles=("lawvm.selection.governing_text.v1",),
             operations=(("state", domain.MATURITY_STABLE),),
         )
@@ -128,8 +141,45 @@ class _FakeService:
             versions=(),
         )
 
-    def work(self, statute_id: str, jurisdiction: str = "fi") -> WorkSummary | None:
+    def work(self, statute_id: str, jurisdiction: str) -> WorkSummary | None:
         return self.work_result
+
+    # The canned fake implements the complete service protocol.  These
+    # projection methods are intentionally inert: the generic HTTP fixture
+    # does not exercise regime routes, while keeping the fake protocol-shaped
+    # prevents a new read-only surface from weakening type checking for all
+    # callers.
+    def regimes(self) -> RegimesResult:
+        return RegimesResult(regimes=())
+
+    def regime(self, regime_id: str) -> RegimeSummary:
+        raise AssertionError(f"regime route is not exercised by fake: {regime_id}")
+
+    def regime_transitions(self, regime_id: str) -> RegimeTransitionsResult:
+        raise AssertionError(f"regime transitions route is not exercised by fake: {regime_id}")
+
+    def regime_effects(self, regime_id: str) -> RegimeEffectsResult:
+        raise AssertionError(f"regime effects route is not exercised by fake: {regime_id}")
+
+    def regime_correspondence(
+        self, regime_id: str, *, boundary_id: str | None, limit: int
+    ) -> RegimeCorrespondenceResult:
+        raise AssertionError(f"regime correspondence route is not exercised by fake: {regime_id}")
+
+    def regime_at_date(self, regime_id: str, as_of: str) -> RegimeAtDateResult:
+        raise AssertionError(f"regime date route is not exercised by fake: {regime_id}/{as_of}")
+
+    def regime_component_lineage(
+        self,
+        regime_id: str,
+        *,
+        work_id: str | None,
+        address: str | None,
+        limit: int,
+    ) -> RegimeComponentLineageResult:
+        raise AssertionError(
+            f"regime component lineage route is not exercised by fake: {regime_id}/{work_id}/{address}/{limit}"
+        )
 
     def batch(self, items: tuple[BatchItem, ...]) -> BatchResult:
         return BatchResult(
@@ -142,6 +192,8 @@ class _FakeService:
             statute_id=query.statute_id,
             as_of=query.as_of,
             nodes=(StructureNode(address="section:1", kind="section", label="1", num="1 §", heading="Soveltamisala"),),
+            query_type=query.query_type,
+            territory=query.territory,
         )
 
     def compare(self, query) -> CompareResult:
@@ -212,6 +264,207 @@ class _FakeService:
 
     def stats(self) -> dict[str, object]:
         return {"runtime_cache": {"hits": 0, "misses": 0, "compiles": 0, "size": 0, "capacity": 50}, "release": "dev"}
+
+    def document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> DocumentResult:
+        from lawvm.api.profiles import adapter_for
+
+        adapter_for(jurisdiction)
+        return DocumentResult(
+            work_id=work_id,
+            jurisdiction=jurisdiction,
+            language=language,
+            title="Luonnonsuojelulaki",
+            node_kinds=("chapter", "section", "subsection"),
+            tree={
+                "kind": "body",
+                "children": [{"kind": "section", "label": "1", "eId": "sec_1", "num": "1 §"}],
+            },
+            source="lawvm://replay/9/2023" if as_of else "official_source",
+            as_of=as_of,
+            query_type=domain.normalize_query_type(query_type),
+            territory=territory,
+        )
+
+    def document_node(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        address: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> domain.DocumentNodeResult:
+        from lawvm.api.profiles import adapter_for
+
+        adapter_for(jurisdiction)
+        found = address in ("section:1", "chapter:1/section:1")
+        return domain.DocumentNodeResult(
+            work_id=work_id,
+            jurisdiction=jurisdiction,
+            language=language,
+            address=address,
+            found=found,
+            node={"kind": "section", "label": "1", "eId": "sec_1", "address": address} if found else None,
+            source="lawvm://replay/9/2023" if as_of else "official_source",
+            as_of=as_of,
+            query_type=domain.normalize_query_type(query_type),
+            territory=territory,
+        )
+
+    def flat_document(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> domain.FlatDocumentResult:
+        from lawvm.api.profiles import adapter_for
+
+        adapter_for(jurisdiction)
+        return domain.FlatDocumentResult(
+            work_id=work_id,
+            jurisdiction=jurisdiction,
+            language=language,
+            title="Luonnonsuojelulaki",
+            body=(
+                domain.FlatDocumentRow(
+                    address="chapter:1", kind="chapter", label="1", num="1 luku", heading="Yleiset säännökset"
+                ),
+                domain.FlatDocumentRow(
+                    address="chapter:1/section:1",
+                    kind="section",
+                    label="1",
+                    num="1 §",
+                    heading="Soveltamisala",
+                    eId="sec_1",
+                    content="Esimerkkiteksti",
+                ),
+            ),
+            as_of=as_of,
+            source="lawvm://replay/9/2023" if as_of else "official_source",
+            query_type=domain.normalize_query_type(query_type),
+            territory=territory,
+        )
+
+    def provision_history(
+        self, work_id: str, *, jurisdiction: str, language: str, address: str
+    ) -> domain.ProvisionHistoryResult:
+        from lawvm.api.profiles import adapter_for
+
+        adapter_for(jurisdiction)
+        if language != "fi":
+            return domain.ProvisionHistoryResult(
+                work_id=work_id,
+                jurisdiction=jurisdiction,
+                language=language,
+                address=address,
+                available=False,
+                note="point-in-time history is only available in the default language",
+            )
+        return domain.ProvisionHistoryResult(
+            work_id=work_id,
+            jurisdiction=jurisdiction,
+            language=language,
+            address=address,
+            available=True,
+            versions=(
+                domain.ProvisionHistoryVersion(
+                    effective="2023-06-01",
+                    expires="2024-01-01",
+                    content="",
+                    content_available=False,
+                    content_hash="HASH1",
+                ),
+                domain.ProvisionHistoryVersion(
+                    effective="2024-01-01",
+                    expires=None,
+                    content="Tämän lain tarkoituksena on metsätuhojen torjuminen.",
+                    content_available=True,
+                    content_hash="HASH2",
+                    source_id="100/2024",
+                    source_ref="HE 42/2023 vp",
+                ),
+            ),
+        )
+
+    def provision_text(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+        address: str,
+        as_of: str | None = None,
+        query_type: str = "governing",
+        territory: str | None = None,
+    ) -> ProvisionTextResult:
+        from lawvm.api.profiles import adapter_for
+
+        adapter_for(jurisdiction)
+        available = address in ("section:1", "chapter:1/section:1")
+        return ProvisionTextResult(
+            work_id=work_id,
+            jurisdiction=jurisdiction,
+            language=language,
+            address=address,
+            available=available,
+            text="Esimerkkiteksti" if available else "",
+            source="lawvm://replay/9/2023" if as_of else "official_source",
+            as_of=as_of,
+            query_type=domain.normalize_query_type(query_type),
+            territory=territory,
+        )
+
+    def work_versions(self, work_id: str, *, jurisdiction: str) -> WorkVersionsResult:
+        from lawvm.api.profiles import adapter_for
+
+        adapter_for(jurisdiction)
+        return WorkVersionsResult(
+            work_id=work_id,
+            jurisdiction=jurisdiction,
+            title="Luonnonsuojelulaki",
+            enactment_date="2023-01-05",
+            published="2023-01-12",
+            commencement="2023-06-01",
+            languages=("fi", "sv"),
+            versions=(VersionInfo(effective="2023-06-01", kind="original"),),
+            snapshots=(SnapshotInfo(id="fi@20230701", language="fi", date="2023-07-01"),),
+        )
+
+    def akn_document(self, *args: Any, **kwargs: Any) -> Any:
+        # Canned fake: the AKN projection path is exercised by the dedicated
+        # AKN projection tests, not by the canned HTTP routes here.
+        raise AssertionError("akn_document is not exercised by the canned HTTP fake")
+
+    def source_akn(self, *args: Any, **kwargs: Any) -> Any:
+        # Canned fake: source AKN is exercised by the LocalService/API
+        # projection tests, not by these generic HTTP route fixtures.
+        raise AssertionError("source_akn is not exercised by the canned HTTP fake")
+
+    def source_xml(
+        self,
+        work_id: str,
+        *,
+        jurisdiction: str,
+        language: str,
+    ) -> bytes:
+        # Canned fake: exact source XML is exercised by the LocalService/API
+        # projection tests, not by these generic HTTP route fixtures.
+        raise AssertionError("source_xml is not exercised by the canned HTTP fake")
 
 
 @pytest.fixture()
@@ -319,16 +572,16 @@ def test_work_not_found_404() -> None:
     fake.work_result = None
     app = create_app(fake)
     with TestClient(app) as c:
-        resp = c.get("/v1/works/9-2023")
+        resp = c.get("/v1/works/9-2023", params={"jurisdiction": "fi"})
     assert resp.status_code == 404
     assert resp.json()["code"] == "LAWVM_WORK_NOT_FOUND"
 
 
 def test_work_ok_and_change_dates(client) -> None:
-    resp = client.get("/v1/works/9-2023")
+    resp = client.get("/v1/works/9-2023", params={"jurisdiction": "fi"})
     assert resp.status_code == 200
     assert resp.json()["data"]["title"] == "Luonnonsuojelulaki"
-    resp = client.get("/v1/works/9-2023/change-dates")
+    resp = client.get("/v1/works/9-2023/change-dates", params={"jurisdiction": "fi"})
     assert resp.status_code == 200
     assert resp.json()["data"]["change_dates"] == ["2023-06-01", "2024-01-01"]
 
@@ -393,6 +646,21 @@ def test_structure_route(client) -> None:
     assert body["data"]["nodes"][0]["address"] == "section:1"
 
 
+def test_structure_route_carries_pit_selector(client) -> None:
+    resp = client.post(
+        "/v1/structure/query",
+        json={
+            "statute_id": "9/2023",
+            "as_of": "2024-01-01",
+            "query_type": "in_force",
+            "territory": "FI",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["data"]["query_type"] == "in_force"
+    assert resp.json()["data"]["territory"] == "FI"
+
+
 def test_compare_route(client) -> None:
     resp = client.post(
         "/v1/compare",
@@ -450,6 +718,41 @@ def test_exports_routes(client) -> None:
     resp = client.get("/v1/exports/tg-9-2023")
     assert resp.status_code == 404
     assert resp.json()["code"] == "LAWVM_WORK_NOT_FOUND"
+
+
+def test_mixed_transition_and_family_catalog_exposes_regime_queries(tmp_path: Path) -> None:
+    directory = make_transition_dir(tmp_path)
+    make_synthetic_family_db(directory / "family.db")
+    service = LocalService(LocalServiceConfig(transition_dir=directory))
+    exports = service.exports().artifacts
+    family_export = next(item for item in exports if item.kind == "statute_family_graph")
+    assert family_export.schema == "statute-family-graph.v1"
+    regimes = service.regimes().regimes
+    assert regimes[0].regime_id == "fi:test-family"
+    regime_id = family_export.export_id
+    summary = service.regime(regime_id)
+    assert summary.schema == "statute-family-graph.v1"
+    effects = service.regime_effects(regime_id)
+    assert effects.effects[0].effect == "work_repeal"
+    dated = service.regime_at_date(regime_id, "2020-01-01")
+    assert dated.primary_work_ids == ("2/2020",)
+    correspondence = service.regime_correspondence(regime_id, boundary_id=None, limit=1)
+    assert correspondence.rows[0].status == "unmapped_predecessor"
+
+
+def test_export_catalog_cors_is_explicit_and_read_only() -> None:
+    from fastapi.middleware.cors import CORSMiddleware
+
+    origin = "http://127.0.0.1:8000"
+    app = create_app(_FakeService(), cors_origins=(origin,))
+    middleware = next(item for item in app.user_middleware if item.cls is CORSMiddleware)
+    assert middleware.kwargs["allow_origins"] == [origin]
+    assert middleware.kwargs["allow_methods"] == ["GET", "OPTIONS"]
+    assert middleware.kwargs["allow_headers"] == ["X-LawVM-Release-Id"]
+    assert middleware.kwargs["expose_headers"] == ["ETag", "X-LawVM-Release-Id"]
+
+    default_app = create_app(_FakeService())
+    assert all(item.cls is not CORSMiddleware for item in default_app.user_middleware)
 
 
 # ---------------------------------------------------------------------------
@@ -514,6 +817,185 @@ def test_stats_route(client) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Jurisdiction-neutral multilingual document surface
+# ---------------------------------------------------------------------------
+
+
+def test_document_route_requires_jurisdiction(client) -> None:
+    resp = client.get("/v1/works/9-2023/document", params={"language": "fi"})
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "LAWVM_INVALID_QUERY"
+
+
+def test_document_and_text_routes(client) -> None:
+    resp = client.get("/v1/works/9-2023/document", params={"jurisdiction": "fi", "language": "fi"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["schema"] == "lawvm.document.v1"
+    assert body["data"]["jurisdiction"] == "fi"
+    assert body["data"]["language"] == "fi"
+    assert "section" in body["data"]["node_kinds"]
+    resp = client.post(
+        "/v1/works/9-2023/provisions/text",
+        json={"jurisdiction": "fi", "language": "fi", "address": "chapter:1/section:1"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["schema"] == "lawvm.provision_text.v1"
+    assert body["data"]["available"] is True
+
+
+def test_work_versions_route(client) -> None:
+    resp = client.get("/v1/works/9-2023/versions", params={"jurisdiction": "fi"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["schema"] == "lawvm.work_versions.v1"
+    assert body["data"]["enactment_date"] == "2023-01-05"
+    assert body["data"]["commencement"] == "2023-06-01"
+    assert body["data"]["languages"] == ["fi", "sv"]
+
+
+def test_unsupported_jurisdiction_route(client) -> None:
+    resp = client.get("/v1/works/9-2023/versions", params={"jurisdiction": "xx"})
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "LAWVM_UNSUPPORTED_JURISDICTION"
+
+
+def test_capabilities_lists_jurisdictions_without_default(client) -> None:
+    resp = client.get("/v1/capabilities")
+    body = resp.json()
+    assert "jurisdiction" not in body["data"]  # no default jurisdiction baked in
+    assert body["data"]["jurisdictions"] == ["fi"]
+    assert "fi" in body["data"]["languages"]
+
+
+def test_document_node_route(client) -> None:
+    resp = client.get(
+        "/v1/works/9-2023/document",
+        params={"jurisdiction": "fi", "language": "fi", "address": "chapter:1/section:1"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["schema"] == "lawvm.document_node.v1"
+    assert body["data"]["found"] is True
+    assert body["data"]["node"]["kind"] == "section"
+    # unknown address is a typed 200 outcome, never a 404
+    resp = client.get(
+        "/v1/works/9-2023/document",
+        params={"jurisdiction": "fi", "language": "fi", "address": "section:999"},
+    )
+    body = resp.json()
+    assert body["data"]["found"] is False
+    assert body["data"]["node"] is None
+    # empty address is invalid
+    resp = client.get(
+        "/v1/works/9-2023/document",
+        params={"jurisdiction": "fi", "language": "fi", "address": "  "},
+    )
+    assert resp.status_code == 422
+
+
+def test_document_flat_route(client) -> None:
+    resp = client.get(
+        "/v1/works/9-2023/document",
+        params={"jurisdiction": "fi", "language": "fi", "format": "flat"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["schema"] == "lawvm.document.flat.v1"
+    rows = body["data"]["body"]
+    assert rows[0]["address"] == "chapter:1"
+    assert rows[1]["num"] == "1 §"
+    assert rows[1]["eId"] == "sec_1"
+    # flat is an explicit JSON representation, not an AKN negotiation
+    assert body["data"]["best_effort"] is True
+
+
+def test_document_pit_json_route(client) -> None:
+    # projection=pit with the JSON family now materializes into the document tree
+    resp = client.get(
+        "/v1/works/9-2023/document",
+        params={"jurisdiction": "fi", "language": "fi", "projection": "pit", "as_of": "2024-01-01", "format": "json"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["schema"] == "lawvm.document.v1"
+    assert body["data"]["tree"]["children"][0]["num"] == "1 §"
+
+
+def test_document_pit_selector_applies_to_all_json_views(client) -> None:
+    params = {
+        "jurisdiction": "fi",
+        "language": "fi",
+        "projection": "pit",
+        "as_of": "2024-01-01",
+        "query_type": "in_force",
+        "territory": "FI",
+    }
+    tree = client.get("/v1/works/9-2023/document", params={**params, "format": "tree"})
+    assert tree.status_code == 200
+    assert tree.json()["data"]["query_type"] == "in_force"
+    assert tree.json()["data"]["territory"] == "FI"
+    flat = client.get("/v1/works/9-2023/document", params={**params, "format": "flat"})
+    assert flat.status_code == 200
+    assert flat.json()["data"]["as_of"] == "2024-01-01"
+    node = client.get("/v1/works/9-2023/document", params={**params, "address": "section:1"})
+    assert node.status_code == 200
+    assert node.json()["data"]["source"].startswith("lawvm://replay/")
+    text = client.post(
+        "/v1/works/9-2023/provisions/text",
+        json={"jurisdiction": "fi", "language": "fi", "address": "section:1", **params},
+    )
+    assert text.status_code == 200
+    assert text.json()["data"]["query_type"] == "in_force"
+
+
+def test_diagnostic_mode_cannot_be_silently_dropped_from_json(client) -> None:
+    response = client.get(
+        "/v1/works/9-2023/document",
+        params={"jurisdiction": "fi", "language": "fi", "format": "json", "diagnostics": "all"},
+    )
+    assert response.status_code == 422
+    assert response.json()["code"] == "LAWVM_INVALID_QUERY"
+
+
+def test_document_flat_with_address_is_a_document_node(client) -> None:
+    # explicit address selection wins over the format negotiation
+    resp = client.get(
+        "/v1/works/9-2023/document",
+        params={"jurisdiction": "fi", "language": "fi", "format": "flat", "address": "section:1"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["schema"] == "lawvm.document_node.v1"
+
+
+def test_provision_history_route(client) -> None:
+    resp = client.post(
+        "/v1/works/9-2023/provisions/history",
+        json={"jurisdiction": "fi", "language": "fi", "address": "section:1"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["schema"] == "lawvm.provision_history.v1"
+    assert body["data"]["available"] is True
+    versions = body["data"]["versions"]
+    assert len(versions) == 2
+    assert (versions[0]["effective"], versions[0]["expires"]) == ("2023-06-01", "2024-01-01")
+    assert versions[0]["content_available"] is False
+    assert versions[1]["source_id"] == "100/2024"
+    assert "metsätuhojen" in versions[1]["content"]
+    # sv is typed unavailable, not an empty fake history
+    resp = client.post(
+        "/v1/works/9-2023/provisions/history",
+        json={"jurisdiction": "fi", "language": "sv", "address": "section:1"},
+    )
+    body = resp.json()
+    assert body["data"]["available"] is False
+    assert body["data"]["versions"] == []
+    assert body["data"]["note"]
+
+
+# ---------------------------------------------------------------------------
 # Local-vs-HTTP parity (the same service behind both transports)
 # ---------------------------------------------------------------------------
 
@@ -565,8 +1047,8 @@ def test_local_http_parity(tmp_path: Path) -> None:
         assert remote_timeline == local_timeline
 
         # work: wire data == to_jsonable(local result)
-        remote_work = client.get("/v1/works/9-2023").json()["data"]
-        local_work = to_jsonable(service.work("9/2023"))
+        remote_work = client.get("/v1/works/9-2023", params={"jurisdiction": "fi"}).json()["data"]
+        local_work = to_jsonable(service.work("9/2023", "fi"))
         assert remote_work == local_work
 
         # batch: same wire data both ways
@@ -623,7 +1105,7 @@ def test_remote_sdk_parity(tmp_path: Path) -> None:
         assert to_jsonable(remote.resolve(ResolveQuery(reference="9/2023"))) == to_jsonable(
             service.resolve(ResolveQuery(reference="9/2023"))
         )
-        summary = remote.work("9/2023")
+        summary = remote.work("9/2023", "fi")
         assert summary is not None
         assert summary.title == "Luonnonsuojelulaki"
 
@@ -634,7 +1116,26 @@ def test_remote_sdk_404_and_410(tmp_path: Path) -> None:
     app = create_app(service)
     with serve_app(app) as base_url:
         remote = RemoteService(base_url)
-        assert remote.work("does-not-exist/9999") is None
+        assert remote.work("does-not-exist/9999", "fi") is None
         with pytest.raises(RemoteServiceError) as excinfo:
             remote._get("/v1/releases/current", headers={"x-lawvm-release-id": "stale"})
         assert excinfo.value.status_code == 410
+
+
+def test_remote_sdk_document_surface_parity(tmp_path: Path) -> None:
+    """The universal document surface returns the same wire data locally and over HTTP."""
+    from tests.test_api_service import _bilingual_service
+
+    service = _bilingual_service(tmp_path)
+    app = create_app(service)
+    with serve_app(app) as base_url:
+        remote = RemoteService(base_url)
+        assert remote.flat_document("9/2023", jurisdiction="fi", language="fi") == to_jsonable(
+            service.flat_document("9/2023", jurisdiction="fi", language="fi")
+        )
+        assert remote.provision_history(
+            "9/2023", jurisdiction="fi", language="fi", address="section:1"
+        ) == to_jsonable(service.provision_history("9/2023", jurisdiction="fi", language="fi", address="section:1"))
+        node = remote.document_node("9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1")
+        assert node["found"] is True
+        assert node["node"]["kind"] == "section"

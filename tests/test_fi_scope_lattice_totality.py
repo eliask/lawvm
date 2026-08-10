@@ -1,10 +1,10 @@
 """Tests for the SCOPE-01/02 scope-lattice totality sweep.
 
 The sweep (``scope_lattice_totality.sweep_scope_lattice``) is a READ-ONLY audit
-over the finished replay output. For each address it groups versions by the
-production precedence-rail rank key ``(variant_kind, effective, enacted,
-source_statute)``; a rank-key group holding two or more rows with DISTINCT legal
-content is a co-effective collision the precedence rail does NOT resolve
+over the finished replay output. For each address it groups versions by rail and
+legal moment, then keeps the maximum source-local operation sequence per source;
+a frontier holding two or more rows with DISTINCT legal content is a conflict
+the precedence boundary does NOT resolve
 (SCOPE-01) — and if no disjoint scope predicate admits the overlap (SCOPE-02),
 the collision is ``SCOPE.OVERLAP_WITHOUT_DISJOINT_SCOPE``. It mutates nothing.
 
@@ -15,6 +15,7 @@ precedence-rail residual checked here is the implementable arm.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Literal
 
 from lawvm.core.ir import (
@@ -116,6 +117,22 @@ def test_equal_rank_distinct_content_collision_fires() -> None:
     assert finding.right_content_hash[:12] in finding.detail
 
 
+def test_equal_rank_observation_evidence_is_independent_of_input_order() -> None:
+    versions = (_version(text="variant A"), _version(text="variant B distinct"))
+    forward = sweep_scope_lattice(
+        _products(timelines={_ADDR: ProvisionTimeline(address=_ADDR, versions=versions)})
+    )
+    reverse = sweep_scope_lattice(
+        _products(
+            timelines={
+                _ADDR: ProvisionTimeline(address=_ADDR, versions=tuple(reversed(versions)))
+            }
+        )
+    )
+
+    assert forward == reverse
+
+
 def test_same_rank_same_content_is_silent() -> None:
     # Duplicate content under the same rank key -> dedupe collapses it; no
     # co-effective ambiguity to surface.
@@ -138,9 +155,8 @@ def test_distinct_rank_keys_are_resolved_by_precedence_rail() -> None:
     assert sweep_scope_lattice(_products(timelines={_ADDR: timeline})) == ()
 
 
-def test_distinct_source_statute_is_resolved_by_precedence_rail() -> None:
-    # Same effective/enacted but distinct source statutes -> distinct rank keys
-    # (lex posterior by source) -> precedence rail resolves -> silent.
+def test_distinct_source_statute_same_moment_fires() -> None:
+    # Source-statute lexical order is not a legal precedence rule.
     other_source = OperationSource(statute_id="0002/2024", effective="2024-01-01")
     timeline = ProvisionTimeline(
         address=_ADDR,
@@ -149,6 +165,21 @@ def test_distinct_source_statute_is_resolved_by_precedence_rail() -> None:
             _version(text="variant B distinct", source=other_source),
         ],
     )
+    findings = sweep_scope_lattice(_products(timelines={_ADDR: timeline}))
+    assert len(findings) == 1
+    assert findings[0].conflict_kind == "cross_source_same_moment"
+    assert findings[0].source_statutes == ("0001/2024", "0002/2024")
+
+
+def test_later_source_local_operation_sequence_resolves_same_moment() -> None:
+    source = OperationSource(statute_id="0001/2024", effective="2024-01-01")
+    earlier = replace(_version(text="variant A", source=source), operation_sequence=1)
+    later = replace(
+        _version(text="variant B distinct", source=source),
+        operation_sequence=2,
+    )
+    timeline = ProvisionTimeline(address=_ADDR, versions=[later, earlier])
+
     assert sweep_scope_lattice(_products(timelines={_ADDR: timeline})) == ()
 
 

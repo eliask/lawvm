@@ -1558,6 +1558,7 @@ _SEAM_TO_CERTIFICATION = {
     "ambiguous_address": "blocked",
     "invalid_address": "blocked",
     "ambiguous_missing_scope": "blocked",
+    "ambiguous_equal_rank": "blocked",
     "unsupported_jurisdiction": "not_applicable",
 }
 

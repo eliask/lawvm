@@ -338,6 +338,63 @@ def _overlay_provider_for_rows(
     )
 
 
+def _make_same_day_bundle() -> etg.ReplayBundle:
+    """A commencement/first-amendment collision used by the viewer regression.
+
+    The original body exists at the engine seed sentinel; the first displayed
+    date already contains the amendment. A valid graph must therefore carry
+    the baseline separately from the empty-seeded v1 transition stream.
+    """
+
+    class _Addr:
+        def __init__(self, value: str) -> None:
+            self.value = value
+
+        @override
+        def __str__(self) -> str:
+            return self.value
+
+    base = _body([_section("1", "original"), _section("2", "unchanged")])
+    amended = _body([_section("1", "amended"), _section("2", "unchanged")])
+    dates = ["2020-01-01", "2021-01-01"]
+    source = SimpleNamespace(
+        statute_id="840/2020",
+        title="Same-day amendment",
+        enacted="2020-01-01",
+        effective="2020-01-01",
+        expires="",
+    )
+    op = SimpleNamespace(
+        op_id="op_same_day",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=_Addr("section:1"),
+        anchor=None,
+        destination=None,
+        source=source,
+        payload=None,
+        text_patch=None,
+        group_id="",
+    )
+    ctx = SimpleNamespace(id="100/2020", title="Same-day law", base_ir=base)
+    products = SimpleNamespace(
+        replay_fold_state=None,
+        materialized_state=None,
+        temporal_events=(),
+        migration_events=(),
+    )
+    result = SimpleNamespace(ctx=ctx, products=products, title="Same-day law")
+    return etg.ReplayBundle(
+        statute_id="100/2020",
+        engine_id="2020/100",
+        title="Same-day law",
+        result=result,
+        lo_ops=[op],
+        timelines={},
+        change_dates=dates,
+    )
+
+
 @pytest.fixture()
 def patched_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     bundle = _make_bundle()
@@ -351,6 +408,42 @@ def patched_engine(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def fake_materialize(_bundle: etg.ReplayBundle, as_of: str) -> IRNode:
         return _TREES_BY_DATE[as_of]
+
+    class _FakeCorpus:
+        def read_amendment(self, _engine_id: str) -> bytes:
+            return b""
+
+        def read_oracle(self, _engine_id: str) -> bytes | None:
+            return None
+
+        def read_source(self, _engine_id: str) -> bytes | None:
+            return None
+
+    monkeypatch.setattr(etg, "run_engine_replay", fake_run_engine_replay)
+    monkeypatch.setattr(etg, "materialize_oracle_tree", fake_materialize)
+    monkeypatch.setattr(
+        "lawvm.finland.corpus._get_corpus_store", lambda: _FakeCorpus()
+    )
+
+
+@pytest.fixture()
+def patched_same_day_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    bundle = _make_same_day_bundle()
+    amended = _body([_section("1", "amended"), _section("2", "unchanged")])
+    trees = {
+        "2020-01-01": amended,
+        "2021-01-01": amended,
+    }
+
+    def fake_run_engine_replay(
+        _statute_id: str,
+        *,
+        profile: etg.TransitionGraphExportProfile | None = None,
+    ) -> etg.ReplayBundle:
+        return bundle
+
+    def fake_materialize(_bundle: etg.ReplayBundle, as_of: str) -> IRNode:
+        return trees[as_of]
 
     class _FakeCorpus:
         def read_amendment(self, _engine_id: str) -> bytes:
@@ -469,6 +562,9 @@ def _fold_certifies_checkpoints(db_path: Path) -> None:
     finally:
         conn.close()
 
+    # transition-graph.v1 certified rows are folded from an empty covering
+    # state. The explicit ``initial_state`` table is a history/localization
+    # baseline and is intentionally not mixed into this certificate fold.
     live: Dict[str, str] = {}
     ti = 0
     for date, expected_hash in checkpoints:
@@ -505,6 +601,10 @@ def test_export_produces_required_tables(patched_engine: None, tmp_path: Path) -
         assert json.loads(meta["statute_id"]) == "100/2010"
         assert json.loads(meta["schema_version"]) == etg.SCHEMA_VERSION
         assert json.loads(meta["change_dates"]) == _CHANGE_DATES
+        assert json.loads(meta["address_namespace_rule_id"]) == etg.ADDRESS_NAMESPACE_RULE_ID
+        assert json.loads(meta["initial_state_kind"]) == "original_unamended_baseline"
+        assert json.loads(meta["initial_state_effective"]) == "0000-00-00"
+        assert json.loads(meta["initial_state_source_id"]) == "100/2010"
 
         # --- at least one checkpoint, one per change-date ---
         cp = conn.execute("SELECT date, tree_hash, active_node_count FROM checkpoints").fetchall()
@@ -516,6 +616,21 @@ def test_export_produces_required_tables(patched_engine: None, tmp_path: Path) -
         assert n_blobs >= 1
         assert stats.n_content_blobs < stats.n_content_blob_inserts_attempted
         assert stats.dedup_ratio > 0.0
+
+        initial = conn.execute(
+            "SELECT address, content_hash, source_id, effective_date, document_order "
+            "FROM initial_state ORDER BY document_order"
+        ).fetchall()
+        assert initial
+        assert stats.n_initial_state_rows == len(initial)
+        assert json.loads(meta["initial_state_count"]) == len(initial)
+        assert all(row[1] for row in initial)
+        assert {row[2] for row in initial} == {"100/2010"}
+        assert {row[3] for row in initial} == {"0000-00-00"}
+        assert all(
+            row[1] in {h for (h,) in conn.execute("SELECT content_hash FROM content_blobs")}
+            for row in initial
+        )
 
         # --- transitions exist with non-null pre/post hashes ---
         trans = conn.execute(
@@ -591,6 +706,116 @@ def test_export_produces_required_tables(patched_engine: None, tmp_path: Path) -
         assert json.loads(by_surface["failed_op"][9])["reason"] == "synthetic failure"
     finally:
         conn.close()
+
+
+def test_export_seeds_same_day_first_amendment_from_original_state(
+    patched_same_day_engine: None, tmp_path: Path
+) -> None:
+    """The first dated amendment must diff against the explicit base seed.
+
+    This is the regression for 9/2023 + 840/2023: commencement and the first
+    amending act share 2023-06-01, so the graph cannot manufacture an earlier
+    calendar date or label the post-amendment tree as the original act.
+    """
+
+    out = tmp_path / "same-day.db"
+    stats = etg.export_transition_graph("100/2020", out, quiet=True)
+    conn = sqlite3.connect(str(out))
+    try:
+        initial_hash = conn.execute(
+            "SELECT content_hash FROM initial_state WHERE address='section:1'"
+        ).fetchone()[0]
+        amended_hash = conn.execute(
+            "SELECT content_hash FROM active_at "
+            "WHERE date='2020-01-01' AND address='section:1'"
+        ).fetchone()[0]
+        first = conn.execute(
+            "SELECT pre_hash, post_hash, source_id, action FROM transitions "
+            "WHERE effective_date='2020-01-01' AND target_address='section:1'"
+        ).fetchone()
+        # The certified v1 transition remains empty-seeded; the viewer uses
+        # ``initial_state`` for the before-side history/diff lane.
+        assert first == ("", amended_hash, "840/2020", "set_subtree")
+        assert initial_hash != amended_hash
+        # v1 still establishes the first covering checkpoint from an empty
+        # certified fold, including the unchanged sibling. Its baseline hash
+        # is nevertheless identical, so the viewer's baseline comparison does
+        # not report it as an amendment.
+        sibling_base = conn.execute(
+            "SELECT content_hash FROM initial_state WHERE address='section:2'"
+        ).fetchone()[0]
+        sibling_first = conn.execute(
+            "SELECT content_hash FROM active_at "
+            "WHERE date='2020-01-01' AND address='section:2'"
+        ).fetchone()[0]
+        assert sibling_base == sibling_first
+        assert stats.n_initial_state_rows == 2
+    finally:
+        conn.close()
+    _fold_certifies_checkpoints(out)
+
+
+def test_export_preserves_duplicate_labels_across_unlabeled_wrappers(
+    patched_engine: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Transparent wrappers must not reset the sibling address namespace.
+
+    A duplicate printed label is source pathology, not permission to overwrite
+    one node with another.  The production exporter must therefore retain both
+    covering units with deterministic addresses so the certified fold remains
+    lossless.
+    """
+    duplicate_tree = _body(
+        [
+            _section("1", "first"),
+            IRNode(
+                kind=IRNodeKind.CONTENT,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="1",
+                        attrs={"id": "repeated-source-id"},
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="second"),),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.CONTENT,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="1",
+                        attrs={"id": "repeated-source-id"},
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="third"),),
+                    ),
+                ),
+            ),
+        ]
+    )
+    monkeypatch.setattr(
+        etg,
+        "materialize_oracle_tree",
+        lambda _bundle, _as_of: duplicate_tree,
+    )
+
+    out = tmp_path / "duplicate-labels.db"
+    stats = etg.export_transition_graph("100/2010", out, quiet=True)
+
+    conn = sqlite3.connect(str(out))
+    try:
+        rows = conn.execute(
+            "SELECT date, address FROM active_at ORDER BY date, rowid"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    assert stats.n_active_at_rows == len(_CHANGE_DATES) * 3
+    assert [address for _date, address in rows[:3]] == [
+        "section:1",
+        "section:1#repeated-source-id",
+        "section:1#repeated-source-id#3",
+    ]
+    assert len({(date, address) for date, address in rows}) == len(rows)
 
 
 def test_export_always_persists_lawvm_interlinks(
@@ -1621,6 +1846,38 @@ def test_corpus_backed_export_small_statute(tmp_path: Path) -> None:
             "SELECT COUNT(*) FROM transitions WHERE pre_hash IS NULL OR post_hash IS NULL"
         ).fetchone()[0]
         assert bad == 0
+    finally:
+        conn.close()
+
+
+@pytest.mark.skipif(not _corpus_available(), reason="populated finlex farchive not available")
+def test_corpus_9_2023_baseline_is_separate_from_840_2023(tmp_path: Path) -> None:
+    """Real witness: 840/2023 commences on 9/2023's first display date."""
+
+    out = tmp_path / "9-2023.db"
+    etg.export_transition_graph("9/2023", out, quiet=True)
+    conn = sqlite3.connect(str(out))
+    try:
+        address = "chapter:16/section:137/subsection:1"
+        base_hash = conn.execute(
+            "SELECT content_hash FROM initial_state WHERE address=?", (address,)
+        ).fetchone()[0]
+        first_hash = conn.execute(
+            "SELECT content_hash FROM active_at WHERE date='2023-06-01' AND address=?",
+            (address,),
+        ).fetchone()[0]
+        assert base_hash != first_hash
+        transition = conn.execute(
+            "SELECT pre_hash, post_hash, source_id FROM transitions "
+            "WHERE effective_date='2023-06-01' AND target_address=?",
+            (address,),
+        ).fetchone()
+        # v1's certified transition is still empty-seeded; the original hash
+        # is now explicit in initial_state for viewer history/localization.
+        assert transition == ("", first_hash, "840/2023")
+        assert json.loads(
+            conn.execute("SELECT value FROM meta WHERE key='initial_state_kind'").fetchone()[0]
+        ) == "original_unamended_baseline"
     finally:
         conn.close()
 

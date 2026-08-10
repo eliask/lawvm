@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace as dc_replace
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -46,7 +47,10 @@ from lawvm.core.timeline_results import (
     MaterializationResult,
     materialization_result_to_stage_account,
 )
-from lawvm.core.timeline_materialization import collect_tombstones
+from lawvm.core.timeline_materialization import (
+    MaterializationSelectionState,
+    collect_tombstones,
+)
 from lawvm.tools.certificate_bundle import (
     STAGE_TIMELINE_MATERIALIZATION,
     BundleSelfCheckError,
@@ -86,6 +90,38 @@ def _small_statute() -> IRStatute:
         ),
     )
     return IRStatute(statute_id="test/1", title="Testilaki", body=body)
+
+
+def test_materialization_selection_state_rejects_unowned_combinations() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    with pytest.raises(ValueError, match="materialization_status"):
+        MaterializationSelectionState(
+            address=address,
+            materialization_status=cast(Any, "python_order_won"),
+        )
+    with pytest.raises(ValueError, match="requires a version"):
+        MaterializationSelectionState(
+            address=address,
+            materialization_status="selected",
+        )
+    version = ProvisionVersion(
+        effective="2024-01-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="selected"),
+    )
+    with pytest.raises(ValueError, match="cannot carry a version"):
+        MaterializationSelectionState(
+            address=address,
+            materialization_status="inactive",
+            version=version,
+        )
+    # Equal-rank precedence is an explicit ambiguity, not a Python-order
+    # winner.  The production PIT materializer emits this state and it must be
+    # admitted by the carrier with no version selected.
+    equal_rank = MaterializationSelectionState(
+        address=address,
+        materialization_status="ambiguous_equal_rank",
+    )
+    assert equal_rank.version is None
 
 
 def test_selected_typed_repeal_placeholder_emits_sourced_tombstone() -> None:

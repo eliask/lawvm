@@ -22,7 +22,11 @@ from __future__ import annotations
 import os
 import pytest
 
-from lawvm.finland.citation_routing import route_amendment
+from lawvm.finland.citation_routing import (
+    ExpressionCitationWitness,
+    SourceCitationToken,
+    route_amendment,
+)
 from lawvm.finland.metadata import _normalize_johtolause_verbs
 from lawvm.finland.citation_routing import (
     OP_KEYWORDS,
@@ -835,6 +839,49 @@ class TestRouteAmendmentTitleMismatch:
         assert should_apply is True
         assert reason == "references_parent"
 
+    def test_paired_expression_citation_proves_single_source_typo(self) -> None:
+        johto = (
+            "kumotaan käräjäoikeuksien kanslioiden ja istuntopaikkojen "
+            "sijainnista 16 päivänä syyskuuta 1993 annetun "
+            "oikeusministeriön päätöksen (821/1933) 1 §:n kohdat"
+        )
+        witness = ExpressionCitationWitness(
+            operation_citations=(SourceCitationToken(number="821", year="1933"),),
+            payload_citations=(SourceCitationToken(number="821", year="1993"),),
+        )
+
+        should_apply, reason = route_amendment(
+            johto,
+            "",
+            johto,
+            "1993/821",
+            "2005/633",
+            parent_title="Oikeusministeriön päätös käräjäoikeuksien kanslioiden ja istuntopaikkojen sijainnista",
+            expression_citation_witness=witness,
+        )
+
+        assert should_apply is True
+        assert reason == "citation_typo_rewrite_expression_pair_validated"
+
+    def test_paired_expression_citation_does_not_admit_mixed_citations(self) -> None:
+        johto = "muutetaan (821/1933) ja (999/2000) 1 §"
+        witness = ExpressionCitationWitness(
+            operation_citations=(SourceCitationToken(number="821", year="1933"),),
+            payload_citations=(SourceCitationToken(number="821", year="1993"),),
+        )
+
+        should_apply, reason = route_amendment(
+            johto,
+            "",
+            johto,
+            "1993/821",
+            "2005/633",
+            expression_citation_witness=witness,
+        )
+
+        assert should_apply is False
+        assert reason == "citation_mismatch_skip"
+
 
 class TestRouteAmendmentReturnType:
     """Return type is always (bool, str) with a known reason string."""
@@ -842,6 +889,7 @@ class TestRouteAmendmentReturnType:
     _KNOWN_REASONS = frozenset({
         "references_parent",
         "citation_typo_rewrite_parent_validated",
+        "citation_typo_rewrite_expression_pair_validated",
         "leading_meta_repeal_then_parent_ops",
         "delegated_authority_nojalla_skip",
         "pending_amendment_of_parent_skip",

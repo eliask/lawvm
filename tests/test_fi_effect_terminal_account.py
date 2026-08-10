@@ -1,0 +1,569 @@
+from typing import cast
+
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
+from lawvm.core.provenance import OperationSource
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.finland.effect_terminal_account import (
+    FiSvEffectTerminalStatus,
+    build_fi_sv_effect_terminal_account,
+)
+from lawvm.finland.helpers import canonical_structural_address
+from lawvm.finland.ops import OpType
+
+
+def _operation(
+    op_id: str,
+    action: StructuralAction,
+    *,
+    payload: bool,
+    source_statute: str = "2020/1",
+    target_label: str = "1",
+) -> LegalOperation:
+    return LegalOperation(
+        op_id=op_id,
+        sequence=0,
+        action=action,
+        target=LegalAddress(path=(("section", target_label),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label=target_label) if payload else None,
+        source=OperationSource(statute_id=source_statute),
+    )
+
+
+def _audit(op_id: str, action: str, disposition: str) -> dict[str, object]:
+    return {
+        "kind": "APPLY.RESOLVED_OP_AUDIT",
+        "source_statute": "2020/1",
+        "detail": {
+            "op_id": op_id,
+            "action_type": action,
+            "target_norm": "1",
+            "disposition": disposition,
+        },
+    }
+
+
+def test_fi_sv_effect_terminal_account_distinguishes_payload_free_repeal() -> None:
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(
+            _operation("replace-1", StructuralAction.REPLACE, payload=True),
+            _operation("repeal-1", StructuralAction.REPEAL, payload=False),
+        ),
+        observations=(
+            _audit("replace-1", "replace", "APPLIED"),
+            _audit("repeal-1", "repeal", "APPLIED"),
+        ),
+        findings=(),
+    )
+
+    assert [row.status for row in rows] == [
+        FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD,
+        FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE,
+    ]
+
+
+def test_fi_sv_effect_terminal_account_owns_missing_apply_audit() -> None:
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(_operation("replace-1", StructuralAction.REPLACE, payload=True),),
+        observations=(),
+        findings=(),
+    )
+
+    assert len(rows) == 1
+    assert rows[0].status is FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_MISSING
+    assert rows[0].disposition == "MISSING_AUDIT"
+
+
+def test_fi_sv_effect_terminal_account_keeps_payload_ambiguity_typed() -> None:
+    finding = Finding(
+        kind="ELAB.AMBIGUOUS_BINDING",
+        role=OBSERVATION_ROLE,
+        stage="test",
+        source_statute="2020/1",
+        blocking=False,
+        detail={"op_id": "replace-1", "reason": "payload ambiguous"},
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(_operation("replace-1", StructuralAction.REPLACE, payload=True),),
+        observations=(_audit("replace-1", "replace", "APPLY_FAILED"),),
+        findings=(finding,),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS
+
+
+def test_fi_sv_effect_terminal_account_preserves_temporal_and_source_residuals() -> None:
+    temporal = Finding(
+        kind="ELAB.AMBIGUOUS_BINDING",
+        role=OBSERVATION_ROLE,
+        stage="test",
+        source_statute="2020/1",
+        blocking=False,
+        detail={"op_id": "replace-1", "reason": "TEMPORAL binding unresolved"},
+    )
+    source = Finding(
+        kind="ELAB.AMBIGUOUS_BINDING",
+        role=OBSERVATION_ROLE,
+        stage="test",
+        source_statute="2020/1",
+        blocking=False,
+        detail={"op_id": "repeal-1", "reason": "SV source missing"},
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(
+            _operation("replace-1", StructuralAction.REPLACE, payload=True),
+            _operation("repeal-1", StructuralAction.REPEAL, payload=False),
+        ),
+        observations=(
+            _audit("replace-1", "replace", "APPLY_FAILED"),
+            _audit("repeal-1", "repeal", "APPLY_FAILED"),
+        ),
+        findings=(temporal, source),
+    )
+
+    assert [row.status for row in rows] == [
+        FiSvEffectTerminalStatus.TEMPORAL_BINDING_UNRESOLVED,
+        FiSvEffectTerminalStatus.BLOCKED_SV_SOURCE_MISSING,
+    ]
+
+
+def test_scope_missing_witness_does_not_masquerade_as_missing_sv_source() -> None:
+    finding = Finding(
+        kind="APPLY.SCOPE_CONFIDENCE_TOTALITY_GAP_AT_OP",
+        role=OBSERVATION_ROLE,
+        stage="apply",
+        source_statute="2020/1",
+        blocking=False,
+        detail={
+            "op_id": "replace-1",
+            "scope_residual": {
+                "reason_code": "canonical_legal_operation_missing",
+                "source_statute": "2020/1",
+            },
+        },
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(_operation("replace-1", StructuralAction.REPLACE, payload=True),),
+        observations=(_audit("replace-1", "replace", "APPLIED"),),
+        findings=(finding,),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+
+
+def test_fi_sv_effect_terminal_account_does_not_collapse_duplicate_occurrences() -> None:
+    operation = _operation("replace-1", StructuralAction.REPLACE, payload=True)
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(operation, operation),
+        observations=(_audit("replace-1", "replace", "APPLIED"),),
+        findings=(),
+    )
+
+    assert len(rows) == 2
+    assert all(
+        row.status is FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_AMBIGUOUS
+        for row in rows
+    )
+
+
+def test_fi_sv_effect_terminal_account_joins_multi_target_same_op_by_typed_path() -> None:
+    operation_source = OperationSource(statute_id="2020/1")
+    operations = (
+        LegalOperation(
+            op_id="replace-rows",
+            sequence=0,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(("section", "1"), ("subsection", "1"), ("item", "9"))
+            ),
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1"),
+            source=operation_source,
+        ),
+        LegalOperation(
+            op_id="replace-rows",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(("section", "1"), ("subsection", "1"), ("item", "17"))
+            ),
+            payload=IRNode(kind=IRNodeKind.SECTION, label="1"),
+            source=operation_source,
+        ),
+    )
+    observations = (
+        {
+            "kind": "APPLY.RESOLVED_OP_AUDIT",
+            "source_statute": "2020/1",
+            "detail": {
+                "op_id": "replace-rows",
+                "target_unit_kind": "section",
+                "target_norm": "1",
+                "target_paragraph": "1",
+                "target_item": "9",
+                "disposition": "APPLIED",
+            },
+        },
+        {
+            "kind": "APPLY.RESOLVED_OP_AUDIT",
+            "source_statute": "2020/1",
+            "detail": {
+                "op_id": "replace-rows",
+                "target_unit_kind": "section",
+                "target_norm": "1",
+                "target_paragraph": "1",
+                "target_item": "17",
+                "disposition": "APPLIED",
+            },
+        },
+    )
+
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=operations,
+        observations=observations,
+        findings=(),
+    )
+
+    assert [row.status for row in rows] == [
+        FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD,
+        FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD,
+    ]
+    assert [str(row.target_address) for row in rows] == [
+        "section:1/subsection:1/item:9",
+        "section:1/subsection:1/item:17",
+    ]
+
+
+def test_fi_sv_effect_terminal_account_keeps_canonical_declines_visible() -> None:
+    from lawvm.core.stage_result import Residual
+
+    finding = Finding(
+        kind="ELAB.STRICT_REJECTED_OPERATION",
+        role="obligation",
+        stage="frontend_compile",
+        detail={
+            "amendment_id": "2020/2",
+            "description": "REPLACE 2 luku 8 §",
+            "reason_code": "ELAB.REJECTED_NO_SOURCE_PAYLOAD",
+            "reason": "no source payload node",
+            "target_unit_kind": "section",
+            "target_section": "8",
+            "target_chapter": "2 luku",
+        },
+        blocking=True,
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        canonical_op_residuals=(
+            Residual(
+                kind="unowned_violation",
+                reason="operation rejected before apply",
+                scope="ELAB.STRICT_REJECTED_OPERATION",
+                source_unit_id="2020/2",
+                text="8",
+                blocking=True,
+            ),
+        ),
+        observations=(),
+        findings=(finding,),
+    )
+
+    assert len(rows) == 1
+    assert rows[0].status is FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_MISSING
+    assert rows[0].target_address is None
+    detail = cast(dict[str, object], rows[0].to_observation()["detail"])
+    assert detail["target_address"] == ""
+    assert rows[0].target_norm == "8"
+
+
+def test_fi_sv_effect_terminal_account_keeps_unpartitioned_strict_decline_visible() -> None:
+    """A strict finding without a StageResult residual still gets a terminal row."""
+    finding = Finding(
+        kind="ELAB.STRICT_REJECTED_OPERATION",
+        role="obligation",
+        stage="frontend_compile",
+        source_statute="2011/250",
+        detail={
+            "action": "replace",
+            "target_path": (("appendix", ""),),
+            "reason_code": "ELAB.UNSUPPORTED_TOP_LEVEL_TARGET",
+            "reason": "unsupported Finland top-level appendix target",
+        },
+        blocking=True,
+    )
+
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        canonical_op_residuals=(),
+        observations=(),
+        findings=(finding,),
+    )
+
+    assert len(rows) == 1
+    assert rows[0].source_statute == "2011/250"
+    assert rows[0].action_type == "replace"
+    assert rows[0].target_norm == "appendix"
+    assert rows[0].status is FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION
+    assert "unsupported Finland top-level appendix target" in rows[0].reason
+
+
+def test_fi_sv_effect_terminal_account_uses_typed_lo_payload_for_recovery() -> None:
+    """A recovery ROP may carry its payload only on the neutral LO shell."""
+
+    from dataclasses import replace
+
+    from lawvm.finland.uncovered_recovery_support import (
+        UncoveredRopDraft,
+        build_uncovered_rop,
+    )
+
+    payload = IRNode(kind=IRNodeKind.SECTION, label="7")
+    rop = build_uncovered_rop(
+        UncoveredRopDraft(
+            op_type=OpType.REPLACE,
+            target_label="7",
+            target_chapter="3",
+            target_part=None,
+            muutos_ir=payload,
+            op_id="uncovered_replace_7",
+        ),
+        amendment_id="2020/3",
+        op_source=OperationSource(statute_id="2020/3"),
+    )
+    # Model the representation split that prompted this seam: the typed LO
+    # still owns the source subtree even when the late IR slots are empty.
+    rop = replace(rop, muutos_ir=None, cross_ir=None, amend_sub_ir=None)
+
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        resolved_operations=(rop,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "2020/3",
+                "detail": {
+                    "op_id": "uncovered_replace_7",
+                    "action_type": "replace",
+                    "target_norm": "7",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+
+
+def test_fi_sv_effect_terminal_account_requires_proved_payload_binding_when_present() -> None:
+    binding = Finding(
+        kind="SOURCE.EXPRESSION_PAYLOAD_BINDING",
+        role=OBSERVATION_ROLE,
+        stage="process_muutoslaki",
+        source_statute="2020/3",
+        blocking=False,
+        detail={
+            "legal_target_path": (("section", "7"),),
+            "binding_status": "AMBIGUOUS",
+            "relation": "AMBIGUOUS",
+            "payload_source_address_path": (("section", "8"),),
+            "binding_ref": "binding-1",
+        },
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(
+            _operation(
+                "replace-7",
+                StructuralAction.REPLACE,
+                payload=True,
+                source_statute="2020/3",
+                target_label="7",
+            ),
+        ),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "2020/3",
+                "detail": {
+                    "op_id": "replace-7",
+                    "action_type": "replace",
+                    "target_norm": "7",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(binding,),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS
+    assert rows[0].payload_binding_status is not None
+    assert rows[0].payload_binding_status.value == "AMBIGUOUS"
+    assert rows[0].payload_binding_ref == "binding-1"
+
+
+def test_fi_sv_effect_terminal_account_rejects_source_shaped_chapter() -> None:
+    row = build_fi_sv_effect_terminal_account(
+        legal_operations=(
+            LegalOperation(
+                op_id="replace-7",
+                sequence=0,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(
+                    path=(("chapter", "7kap"), ("section", "4"))
+                ),
+                payload=IRNode(kind=IRNodeKind.SECTION, label="4"),
+                source=OperationSource(statute_id="2020/4"),
+            ),
+        ),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "2020/4",
+                "detail": {
+                    "op_id": "replace-7",
+                    "action_type": "replace",
+                    "target_norm": "4",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(),
+    )
+
+    assert row[0].target_address is None
+    assert "7kap" not in str(row[0].to_observation())
+
+
+def test_fi_sv_effect_terminal_account_consumes_typed_relabel_skip_as_noop() -> None:
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(
+            _operation(
+                "renumber-2a",
+                StructuralAction.RENUMBER,
+                payload=False,
+                source_statute="2000/649",
+                target_label="2a",
+            ),
+        ),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "2000/649",
+                "detail": {
+                    "op_id": "renumber-2a",
+                    "action_type": "renumber",
+                    "target_norm": "2a",
+                    "disposition": "APPLY_FAILED",
+                },
+            },
+        ),
+        findings=(
+            Finding(
+                kind="APPLY.RELABEL_SKIPPED",
+                role="obligation",
+                stage="apply",
+                detail={
+                    "op_id": "renumber-2a",
+                    "reason_code": "destination_exists",
+                },
+                source_statute="2000/649",
+                blocking=True,
+            ),
+        ),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.DECLARED_NOOP
+
+
+def test_sv_replay_repeated_equivalent_item_insert_is_audited_noop() -> None:
+    """Real FI/SV witness: 1989/661 repeats item 4a from 1988/1248."""
+    from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+    from lawvm.finland.expression_lane import FinlandExpressionLane
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+
+    failed_ops = []
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="1968/360",
+            mode="official_consolidation",
+            quiet=True,
+            build_full_products=True,
+            include_attachment_supplements=False,
+            oracle_selector=ConsolidatedArtifactSelector.exact_embedded_version("20260023"),
+            expression_lane=FinlandExpressionLane.fi_johtolause_sv_body(),
+        ),
+        sinks=ReplayXmlSinks(failed_ops_out=failed_ops),
+    )
+
+    row = next(
+        row
+        for row in replay.products.fi_sv_effect_terminal_account
+        if row.source_statute == "1989/661" and row.op_id == "op_20"
+    )
+    assert row.status is FiSvEffectTerminalStatus.DECLARED_NOOP
+    assert str(row.target_address) == "chapter:2/section:8/subsection:1/item:4a"
+    assert not [op for op in failed_ops if getattr(op, "amendment_id", "") == "1989/661"]
+    assert any(
+        finding.source_statute == "1989/661"
+        and finding.detail.get("code") == "ITEM_TARGET_SLOT_OCCUPIED"
+        and finding.detail.get("resolution_rule_id")
+        == "fi.item_insert.occupied_equivalent_payload_noop.v1"
+        for finding in replay.findings
+    )
+
+
+def test_sv_replay_accounts_unsupported_top_level_operation_candidates() -> None:
+    """2009/1182 keeps appendix/nimike declines in the terminal account."""
+    from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+    from lawvm.finland.expression_lane import FinlandExpressionLane
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest
+
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2009/1182",
+            mode="official_consolidation",
+            quiet=True,
+            build_full_products=True,
+            include_attachment_supplements=False,
+            oracle_selector=ConsolidatedArtifactSelector.bench_comparable(),
+            expression_lane=FinlandExpressionLane.fi_johtolause_sv_body(),
+        )
+    )
+
+    strict_declines = tuple(
+        finding
+        for finding in replay.findings
+        if finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+        and finding.detail.get("reason_code") == "ELAB.UNSUPPORTED_TOP_LEVEL_TARGET"
+    )
+    assert strict_declines
+    terminal_reasons = tuple(
+        row.reason for row in replay.products.fi_sv_effect_terminal_account
+    )
+    assert len(strict_declines) <= sum(
+        "unsupported Finland top-level" in reason for reason in terminal_reasons
+    )
+
+
+def test_canonical_structural_address_preserves_typed_address_metadata() -> None:
+    address = LegalAddress(
+        path=(
+            ("part", "II avdelningen"),
+            ("chapter", "7 kap."),
+            ("section", "4"),
+        ),
+        ordinals=((1, 2),),
+        root="supplements",
+    )
+
+    canonical = canonical_structural_address(address)
+
+    assert canonical is not None
+    assert canonical.path == (
+        ("part", "2"),
+        ("chapter", "7"),
+        ("section", "4"),
+    )
+    assert canonical.ordinals == ((1, 2),)
+    assert canonical.root == "supplements"

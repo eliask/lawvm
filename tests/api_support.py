@@ -220,6 +220,88 @@ def make_synthetic_transition_db(
     con.close()
 
 
+def make_synthetic_family_db(path: Path, *, family_id: str = "fi:test-family") -> None:
+    """Build a minimal namespaced family graph for read-only API tests."""
+    con = sqlite3.connect(path)
+    con.executescript(
+        """
+        CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE family_segments (
+            segment_id TEXT PRIMARY KEY, ordinal INTEGER UNIQUE, work_id TEXT,
+            title TEXT, lang TEXT, jurisdiction TEXT, effective_from TEXT,
+            effective_to TEXT, artifact TEXT, source_schema TEXT,
+            baseline_tree_hash TEXT, baseline_count INTEGER, change_dates TEXT
+        );
+        CREATE TABLE family_boundaries (
+            boundary_id TEXT PRIMARY KEY, predecessor_segment_id TEXT,
+            successor_segment_id TEXT, effective_from TEXT, witness_id TEXT,
+            witness_text TEXT, rule_id TEXT, relation_status TEXT, effects_json TEXT
+        );
+        CREATE TABLE family_boundary_effects (
+            boundary_id TEXT, effect_ordinal INTEGER, effect TEXT,
+            witness_id TEXT, witness_text TEXT, rule_id TEXT,
+            source_locator TEXT, scope TEXT, effective_until TEXT,
+            PRIMARY KEY (boundary_id, effect_ordinal)
+        );
+        CREATE TABLE family_matches (
+            boundary_id TEXT, row_ordinal INTEGER, predecessor_address TEXT,
+            successor_address TEXT, status TEXT, raw_status TEXT, rule_id TEXT,
+            evidence_json TEXT, candidates_json TEXT, predecessor_text TEXT,
+            successor_text TEXT, PRIMARY KEY (boundary_id, row_ordinal)
+        );
+        CREATE TABLE family_timeline_points (
+            point_id TEXT PRIMARY KEY, axis_ordinal INTEGER UNIQUE, axis_date TEXT,
+            segment_id TEXT, point_kind TEXT, local_checkpoint_date TEXT,
+            verification_kind TEXT, tree_hash TEXT, active_node_count INTEGER,
+            boundary_id TEXT
+        );
+        """
+    )
+    metadata = {
+        "schema": "statute-family-graph.v1",
+        "schema_version": "statute-family-graph.v1",
+        "family_id": family_id,
+        "statute_id": family_id,
+        "title": "Synthetic regime",
+        "jurisdiction": "fi",
+        "lang": "fi",
+        "family_aliases": ["1/2000", "2/2020"],
+        "family_segments": ["segment:1/2000", "segment:2/2020"],
+    }
+    con.executemany(
+        "INSERT INTO meta VALUES (?, ?)",
+        [(key, json.dumps(value)) for key, value in metadata.items()],
+    )
+    con.executemany(
+        "INSERT INTO family_segments VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        [
+            ("segment:1/2000", 0, "1/2000", "Old", "fi", "fi", None, "2020-01-01", "old.db", "transition-graph.v1", "h1", 1, "[]"),
+            ("segment:2/2020", 1, "2/2020", "New", "fi", "fi", "2020-01-01", None, "new.db", "transition-graph.v1", "h2", 1, "[]"),
+        ],
+    )
+    con.execute(
+        "INSERT INTO family_boundaries VALUES (?,?,?,?,?,?,?,?,?)",
+        ("boundary:1", "segment:1/2000", "segment:2/2020", "2020-01-01", "witness:1", "old ends", "test.edge", "accepted", '["work_repeal"]'),
+    )
+    con.execute(
+        "INSERT INTO family_boundary_effects VALUES (?,?,?,?,?,?,?,?,?)",
+        ("boundary:1", 0, "work_repeal", "witness:repeal", "old ends", "test.repeal", "section:200", "predecessor_work", None),
+    )
+    con.execute(
+        "INSERT INTO family_matches VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        ("boundary:1", 0, "section:1", None, "unmapped_predecessor", "unmapped_predecessor", "test.match", "{}", "[]", "old", None),
+    )
+    con.executemany(
+        "INSERT INTO family_timeline_points VALUES (?,?,?,?,?,?,?,?,?,?)",
+        [
+            ("point:old", 0, None, "segment:1/2000", "origin", None, "baseline_hash", "h1", 1, None),
+            ("point:new", 1, "2020-01-01", "segment:2/2020", "origin", None, "baseline_hash", "h2", 1, "boundary:1"),
+        ],
+    )
+    con.commit()
+    con.close()
+
+
 def make_transition_dir(tmp_path: Path) -> Path:
     """Write a synthetic transition db using the viewer naming convention."""
     directory = tmp_path / "viewer-data"

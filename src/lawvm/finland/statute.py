@@ -406,6 +406,10 @@ class ReplayState:
     _section_path_cache: Optional[
         dict[tuple[str, Optional[str], Optional[str]], Optional[Path]]
     ] = field(default=None, repr=False)
+    _resolve_cache: Optional[dict[Path, Optional[IRNode]]] = field(
+        default=None,
+        repr=False,
+    )
 
     def with_ir(
         self,
@@ -552,8 +556,14 @@ class ReplayState:
         return path
 
     def resolve(self, path: Path) -> Optional[IRNode]:
-        """Resolve a path to an IRNode, or None if not found."""
-        return _tops.resolve(self.ir, path)
+        """Resolve a path once per immutable replay-state snapshot."""
+        if self._resolve_cache is None:
+            self._resolve_cache = {}
+        elif path in self._resolve_cache:
+            return self._resolve_cache[path]
+        resolved = _tops.resolve(self.ir, path)
+        self._resolve_cache[path] = resolved
+        return resolved
 
     def find_node(
         self,

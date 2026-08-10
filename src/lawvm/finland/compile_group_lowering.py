@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace as dc_replace
-from typing import Any, Optional, cast
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 from lawvm.core.elaboration_context import ReplayLookups, TargetContext, snapshot_target_context
 from lawvm.core.ir import IRNode, LegalAddress
@@ -20,6 +20,9 @@ from lawvm.finland.group_ops import (
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 from lawvm.finland.statute import ReplayState
+
+if TYPE_CHECKING:
+    from lawvm.finland.scope import SourceDescendantScopeParse
 
 _COMPLETE_PAYLOAD_AFTER_VACATING_RELABEL_RULE_ID = (
     "fi.elaboration.complete_payload_after_vacating_relabel.v1"
@@ -83,6 +86,7 @@ class LowerGroupRequest:
     elaborated: ElaboratedGroup
     master: Optional[ReplayState] = None
     lookups: Optional[ReplayLookups] = None
+    source_descendant_scope_parse: "SourceDescendantScopeParse | None" = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,6 +325,7 @@ def lower_group(
             payload_completeness=elaborated.payload_completeness,
             target_address=target_address,
             destination_address=destination_address,
+            source_descendant_scope_parse=request.source_descendant_scope_parse,
         )
         if DEBUG and rop.intent is not None:
             assert_intent_agrees_with_legacy(rop)

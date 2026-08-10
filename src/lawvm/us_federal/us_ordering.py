@@ -151,7 +151,14 @@ def admit_us_same_moment_conflicts(
         participants = _finding_participants(finding)
         blocked_ids.update(participants.op_ids)
 
+    # ``order_ops`` is now the canonical admission owner.  Its accepted stream
+    # therefore omits unresolved participants, while its conserved dispositions
+    # already carry their rejection receipts.  Treat those receipts as known so
+    # this compatibility helper is idempotent for callers that still invoke the
+    # older US-local seam after the shared kernel.
     known_ids = {operation.op_id for operation in ordered_result.ops}
+    pre_rejected = tuple(ordered_result.dispositions.rejected_items)
+    known_ids.update(rejected.item.op_id for rejected in pre_rejected)
     unknown_ids = blocked_ids - known_ids
     if unknown_ids:
         raise ValueError(
@@ -164,7 +171,7 @@ def admit_us_same_moment_conflicts(
         "from distinct affecting acts; replay is withheld until a validated "
         "precedence claim proves the prevailing act"
     )
-    rejected = tuple(
+    newly_rejected = tuple(
         RejectedItem(
             item=operation,
             reason=reason,
@@ -174,12 +181,17 @@ def admit_us_same_moment_conflicts(
         for operation in ordered_result.ops
         if operation.op_id in blocked_ids
     )
+    rejected = (*pre_rejected, *newly_rejected)
     accepted = tuple(
         operation
         for operation in ordered_result.ops
         if operation.op_id not in blocked_ids
     )
-    return FilterResult(accepted_items=accepted, rejected_items=rejected)
+    return FilterResult(
+        accepted_items=accepted,
+        rejected_items=rejected,
+        pending_items=ordered_result.dispositions.pending_items,
+    )
 
 
 def us_temporal_key(op: LegalOperation) -> tuple[str, str, int]:

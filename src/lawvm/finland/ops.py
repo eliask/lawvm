@@ -44,7 +44,12 @@ from lawvm.core.target_selector import (
     TargetScope,
     TargetSelector,
 )
-from lawvm.finland.helpers import _expand_section_range, _norm_num_token
+from lawvm.finland.helpers import (
+    _expand_section_range,
+    _norm_num_token,
+    canonical_structural_address,
+    canonical_structural_label,
+)
 from lawvm.finland.op_provenance import (
     OpProvenance,
     ProvenanceBag,
@@ -65,7 +70,10 @@ if TYPE_CHECKING:
     from lawvm.core.canonical_intent import CanonicalIntent
     from lawvm.core.temporal import ActivationRule
     from lawvm.finland.payload_normalize import PayloadCompletenessWitness, SubsectionSlotAssignmentResult
-    from lawvm.finland.scope import SourceDescendantScopeResult
+    from lawvm.finland.scope import (
+        SourceDescendantScopeParse,
+        SourceDescendantScopeResult,
+    )
 
 # ---------------------------------------------------------------------------
 # Type aliases
@@ -173,6 +181,8 @@ _SCOPE_PROVENANCE_TAGS = frozenset(
         "chapter_scope_from_same_amendment_stem",
         "chapter_scope_carry_forward",
         "chapter_scope_from_unique_live_section",
+        "chapter_scope_from_base_unique_section",
+        "chapter_scope_from_base_unique_descendant",
     }
 )
 
@@ -275,6 +285,7 @@ class ScopeResolutionSource(StrEnum):
     EXPLICIT_SCOPE_REWRITE = "explicit_scope_rewrite"
     LIVE_STEM_HOST = "live_stem_host"
     LIVE_UNIQUE_SECTION = "live_unique_section"
+    IMMUTABLE_BASE_IDENTITY = "immutable_base_identity"
 
 
 class SectionPathResolutionReason(StrEnum):
@@ -331,6 +342,8 @@ class ScopeConfidence(_CoreScopeConfidenceProtocol):
             return "inferred_from_payload"
         if self.source is ScopeResolutionSource.LIVE_UNIQUE_SECTION:
             return "inferred_from_live_unique"
+        if self.source is ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY:
+            return "explicit_source_with_context"
         if self.source is ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE:
             if self.confidence is ScopeResolutionConfidence.REWRITTEN:
                 return "inferred_from_payload"
@@ -463,6 +476,21 @@ def scope_confidence_from_tags(
             confidence=ScopeResolutionConfidence.INFERRED,
             resolved_chapter=resolved_chapter,
             fallback_reason=SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK,
+        )
+    if (
+        "chapter_scope_from_base_unique_section" in normalized
+        or "chapter_scope_from_base_unique_descendant" in normalized
+    ):
+        tag = (
+            "chapter_scope_from_base_unique_descendant"
+            if "chapter_scope_from_base_unique_descendant" in normalized
+            else "chapter_scope_from_base_unique_section"
+        )
+        return ScopeConfidence(
+            tag=tag,
+            source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+            confidence=ScopeResolutionConfidence.INFERRED,
+            resolved_chapter=resolved_chapter,
         )
     return None
 
@@ -1945,6 +1973,7 @@ class ResolvedOp:
         op_source: Optional[OperationSource] = None,
         target_address: Optional[LegalAddress] = None,
         destination_address: Optional[LegalAddress] = None,
+        source_descendant_scope_parse: "SourceDescendantScopeParse | None" = None,
     ) -> "ResolvedOp":
         """Build the late-waist Finland op from one compatibility-shell op."""
         # The lowering factory is the sole binding site for this grammar-owned
@@ -2005,6 +2034,7 @@ class ResolvedOp:
             source_names_descendant_scope_below_section(
                 bound_source,
                 resolved_target_address,
+                parsed_scope=source_descendant_scope_parse,
             )
             if normalize_section_host_address(resolved_target_address) is not None
             else source_descendant_scope_not_applicable(
@@ -2612,7 +2642,12 @@ def _synthesize_target_address(
     def _canonical_part(label: str | None) -> str | None:
         if not label:
             return None
-        return _norm_num_token(str(label))
+        return canonical_structural_label("part", _norm_num_token(str(label)))
+
+    def _canonical_chapter(label: str | None) -> str | None:
+        if not label:
+            return None
+        return canonical_structural_label("chapter", _norm_num_token(str(label)))
 
     if target_unit_kind == "chapter":
         canonical_part = _canonical_part(target_part)
@@ -2620,7 +2655,7 @@ def _synthesize_target_address(
             path_parts.append(("part", canonical_part))
         if not target_norm:
             return None
-        path_parts.append(("chapter", str(target_norm)))
+        path_parts.append(("chapter", _canonical_chapter(target_norm) or str(target_norm)))
     elif target_unit_kind == "part":
         part_label = _canonical_part(target_part or target_norm)
         if not part_label:
@@ -2631,7 +2666,9 @@ def _synthesize_target_address(
         if canonical_part:
             path_parts.append(("part", canonical_part))
         if target_chapter:
-            path_parts.append(("chapter", str(target_chapter)))
+            path_parts.append(
+                ("chapter", _canonical_chapter(target_chapter) or str(target_chapter))
+            )
         if not target_norm:
             return None
         path_parts.append(("section", str(target_norm)))
@@ -2674,21 +2711,7 @@ def _canonicalize_replay_address(address: LegalAddress | None) -> LegalAddress |
     surfaces may still expose source-shaped labels, but the late execution waist
     must canonicalize them before grouping or path resolution.
     """
-    if address is None or not address.path:
-        return address
-    changed = False
-    canonical_path: list[tuple[str, str]] = []
-    for kind, label in address.path:
-        if kind == "part":
-            canonical_label = _norm_num_token(label)
-            if canonical_label != label:
-                changed = True
-            canonical_path.append((kind, canonical_label))
-            continue
-        canonical_path.append((kind, label))
-    if not changed:
-        return address
-    return LegalAddress(path=tuple(canonical_path), special=address.special)
+    return canonical_structural_address(address)
 
 
 def _augment_replay_address_with_op_descendant_scope(

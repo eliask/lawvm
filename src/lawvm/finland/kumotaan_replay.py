@@ -28,6 +28,26 @@ if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayState
 
 
+def _next_source_local_recovery_sequence(
+    operations: list[_LegalOperation],
+    *,
+    amendment_id: str,
+) -> int:
+    """Allocate explicit post-elaboration order for a witnessed recovery op."""
+    return (
+        max(
+            (
+                operation.sequence
+                for operation in operations
+                if operation.source is not None
+                and operation.source.statute_id == amendment_id
+            ),
+            default=-1,
+        )
+        + 1
+    )
+
+
 FI_RECOVERY_PURE_KUMOTAAN_REPEAL_RULE_ID = "fi.recovery.pure_kumotaan_repeal"
 FI_RECOVERY_PURE_KUMOTAAN_SUBSECTION_REPEAL_RULE_ID = (
     "fi.recovery.pure_kumotaan_subsection_repeal"
@@ -123,6 +143,10 @@ def _inject_authorized_pure_kumotaan_repeal_ops(
         and lo.action is StructuralAction.REPEAL
     }
     injected: list[PureKumotaanInjectedRepeal] = []
+    next_sequence = _next_source_local_recovery_sequence(
+        lo_ops_out,
+        amendment_id=amendment_id,
+    )
     for target in targets:
         target_path = tuple(target.address.path)
         if target_path in covered:
@@ -148,7 +172,7 @@ def _inject_authorized_pure_kumotaan_repeal_ops(
         lo_ops_out.append(
             _LegalOperation(
                 op_id=op_id,
-                sequence=0,
+                sequence=next_sequence,
                 action=StructuralAction.REPEAL,
                 target=target.address,
                 source=source,
@@ -156,6 +180,7 @@ def _inject_authorized_pure_kumotaan_repeal_ops(
                 witness_rule_id=FI_RECOVERY_PURE_KUMOTAAN_REPEAL_RULE_ID,
             )
         )
+        next_sequence += 1
         chapter = next(
             (
                 label
@@ -553,6 +578,10 @@ def _inject_pure_kumotaan_repeal_ops(
 
     injected: list[PureKumotaanInjectedRepeal] = []
     skipped: list[PureKumotaanSectionSkippedTarget] = []
+    next_sequence = _next_source_local_recovery_sequence(
+        lo_ops_out,
+        amendment_id=amendment_id,
+    )
     for label in kumotaan_labels:
         label_lower = label.lower()
 
@@ -693,7 +722,7 @@ def _inject_pure_kumotaan_repeal_ops(
             lo_ops_out.append(
                 _LegalOperation(
                     op_id=op_id,
-                    sequence=0,
+                    sequence=next_sequence,
                     action=StructuralAction.REPEAL,
                     target=target_address,
                     source=repeal_src,
@@ -701,6 +730,7 @@ def _inject_pure_kumotaan_repeal_ops(
                     witness_rule_id=FI_RECOVERY_PURE_KUMOTAAN_REPEAL_RULE_ID,
                 )
             )
+            next_sequence += 1
             injected.append(
                 PureKumotaanInjectedRepeal(
                     rule_id=FI_RECOVERY_PURE_KUMOTAAN_REPEAL_RULE_ID,
@@ -844,9 +874,9 @@ def _inject_pure_kumotaan_subsection_repeal_ops(
     # Snapshot REPEAL ops are deliberately excluded: if a snapshot created a
     # REPEAL for the same subsection, we still want to inject a REPLACE+placeholder
     # so that the subsection appears as a repeal marker rather than being absent
-    # entirely. The REPLACE+placeholder will have a higher list index than the
-    # snapshot REPEAL and will win via pick_latest's same_source_late_placeholder
-    # tie-break (placeholder with higher index wins over non-placeholder).
+    # entirely. The witnessed recovery receives an explicit source-local
+    # operation sequence after the snapshot; collection position is never
+    # treated as legal precedence.
     covered: set[tuple[tuple[str, str], ...]] = set()
     for lo in lo_ops_out:
         src = lo.source
@@ -910,6 +940,10 @@ def _inject_pure_kumotaan_subsection_repeal_ops(
     injected = 0
     injected_records: list[PureKumotaanInjectedRepeal] = []
     skipped: list[PureKumotaanSubsectionSkippedTarget] = []
+    next_sequence = _next_source_local_recovery_sequence(
+        lo_ops_out,
+        amendment_id=amendment_id,
+    )
     for target in kumotaan_subsection_targets:
         sec_label = target.section_label
         sub_labels = target.subsection_labels
@@ -980,7 +1014,7 @@ def _inject_pure_kumotaan_subsection_repeal_ops(
             lo_ops_out.append(
                 _LegalOperation(
                     op_id=op_id,
-                    sequence=0,
+                    sequence=next_sequence,
                     action=StructuralAction.REPLACE,
                     target=LegalAddress(path=target_path),
                     payload=sub_placeholder,
@@ -989,6 +1023,7 @@ def _inject_pure_kumotaan_subsection_repeal_ops(
                     witness_rule_id=FI_RECOVERY_PURE_KUMOTAAN_SUBSECTION_REPEAL_RULE_ID,
                 )
             )
+            next_sequence += 1
             injected += 1
             chapter_label = next(
                 (label for kind, label in reversed(resolved.section_path) if kind == "chapter"),
@@ -1229,6 +1264,10 @@ def _inject_pure_kumotaan_item_repeal_ops(
     injected = 0
     injected_records: list[PureKumotaanInjectedRepeal] = []
     skipped: list[PureKumotaanItemSkippedTarget] = []
+    next_sequence = _next_source_local_recovery_sequence(
+        lo_ops_out,
+        amendment_id=amendment_id,
+    )
     for target in kumotaan_item_targets:
         resolved, skip = _resolve_pure_kumotaan_item_target(
             lo_ops_out=lo_ops_out,
@@ -1260,7 +1299,7 @@ def _inject_pure_kumotaan_item_repeal_ops(
         lo_ops_out.append(
             _LegalOperation(
                 op_id=op_id,
-                sequence=0,
+                sequence=next_sequence,
                 action=StructuralAction.REPLACE,
                 target=LegalAddress(path=resolved.item_path),
                 payload=item_placeholder,
@@ -1269,6 +1308,7 @@ def _inject_pure_kumotaan_item_repeal_ops(
                 witness_rule_id=FI_RECOVERY_PURE_KUMOTAAN_ITEM_REPEAL_RULE_ID,
             )
         )
+        next_sequence += 1
         covered.add(resolved.item_path)
         injected += 1
         chapter_label = next(

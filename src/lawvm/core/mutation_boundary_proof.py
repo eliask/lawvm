@@ -20,7 +20,12 @@ from lawvm.core.mutation_accounting import (
     MUTATION_ACCOUNTING_HARD_CODES,
     MutationInvariantReport,
 )
-from lawvm.core.parse_witness import ParseWitness, parse_witness_to_dict
+from lawvm.core.parse_witness import (
+    ParseWitness,
+    ParseWitnessProjection,
+    parse_witness_from_dict,
+    parse_witness_to_dict,
+)
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.mutation_boundary import (
     TreePath,
@@ -32,6 +37,12 @@ from lawvm.core.mutation_boundary import (
     project_tree_paths_through_prefix,
     tree_path_to_diagnostic_string,
     validate_tree_path,
+)
+from lawvm.core.projection_rows import (
+    require_mapping_string,
+    require_string_sequence,
+    require_string_key_mapping,
+    require_typed_rows,
 )
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import StructuralAction
@@ -54,6 +65,7 @@ TRANSITION_BOUNDARY_PROOF_ID_DOMAIN = (
 TRANSITION_BOUNDARY_MATERIALIZATION_SURFACE = "lawvm.core.ir.IRNode"
 TRANSITION_BOUNDARY_OWNER_PHASE = "transition_account_preflight"
 TRANSITION_BOUNDARY_SAFE_DEFAULT = "block"
+MUTATION_BOUNDARY_DETAIL_RULE_ID = "mutation_boundary_proof.typed_detail_mapping"
 
 _VALID_STATUSES = frozenset(MutationBoundaryProofStatus.__args__)
 _UNRESOLVED_RESULT_CODES = frozenset(
@@ -176,9 +188,13 @@ class MutationBoundaryProof:
         object.__setattr__(self, "safe_default", _required_string("safe_default", self.safe_default))
         if not self.forbidden_shortcuts:
             raise ValueError("MutationBoundaryProof.forbidden_shortcuts is required")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("MutationBoundaryProof.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="MutationBoundaryProof",
+            field_name="detail",
+            rule_id=MUTATION_BOUNDARY_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     @classmethod
     def from_mutation_invariant_report(
@@ -835,40 +851,87 @@ def _proof_sequence(
         | tuple[MutationBoundaryProof | Mapping[str, Any], ...]
     ),
 ) -> tuple[MutationBoundaryProof | Mapping[str, Any], ...]:
-    if isinstance(value, MutationBoundaryProof) or isinstance(value, Mapping):
-        return (cast(MutationBoundaryProof | Mapping[str, Any], value),)
-    return tuple(value)
+    return require_typed_rows(
+        value,
+        owner="MutationBoundaryProof",
+        field_name="proofs",
+        row_types=(MutationBoundaryProof,),
+        row_description="proof",
+    )
 
 
 def _mutation_boundary_proof(value: MutationBoundaryProof | Mapping[str, Any]) -> MutationBoundaryProof:
     if isinstance(value, MutationBoundaryProof):
         return value
+    operation_parse_witness = _operation_parse_witness(value.get("operation_parse_witness"))
     return MutationBoundaryProof(
-        proof_id=str(value.get("proof_id") or ""),
-        jurisdiction=str(value.get("jurisdiction") or ""),
-        materialization_surface=str(value.get("materialization_surface") or ""),
-        operation_id=str(value.get("operation_id") or ""),
-        owner_phase=str(value.get("owner_phase") or ""),
-        rule_id=str(value.get("rule_id") or ""),
-        boundary_proof_status=cast(MutationBoundaryProofStatus, str(value.get("boundary_proof_status") or "")),
-        helper=str(value.get("helper") or ""),
-        outcome=str(value.get("outcome") or ""),
-        selected_target_paths=_tree_paths_from_diagnostics(value.get("selected_target_paths")),
-        allowed_mutation_regions=_tree_paths_from_diagnostics(value.get("allowed_mutation_regions")),
-        changed_paths=_tree_paths_from_diagnostics(value.get("changed_paths")),
-        covered_changed_paths=_tree_paths_from_diagnostics(value.get("covered_changed_paths")),
-        unexplained_changed_paths=_tree_paths_from_diagnostics(value.get("unexplained_changed_paths")),
-        declared_allowance_paths=_tree_paths_from_diagnostics(value.get("declared_allowance_paths")),
-        declared_recovery_paths=_tree_paths_from_diagnostics(value.get("declared_recovery_paths")),
-        declared_recovery_rule_ids=tuple(str(item) for item in _sequence(value.get("declared_recovery_rule_ids"))),
-        declared_migration_paths=_tree_paths_from_diagnostics(value.get("declared_migration_paths")),
-        declared_migration_rule_ids=tuple(str(item) for item in _sequence(value.get("declared_migration_rule_ids"))),
-        matched_allowance_rule_ids=tuple(str(item) for item in _sequence(value.get("matched_allowance_rule_ids"))),
-        result_codes=tuple(str(item) for item in _sequence(value.get("result_codes"))),
-        path_set_invariant_holds=bool(value.get("path_set_invariant_holds", True)),
-        safe_default=str(value.get("safe_default") or ""),
-        forbidden_shortcuts=tuple(str(item) for item in _sequence(value.get("forbidden_shortcuts"))),
-        detail=_mapping_or_empty(value.get("detail")),
+        proof_id=_mapping_required_string(value, "proof_id"),
+        jurisdiction=_mapping_required_string(value, "jurisdiction"),
+        materialization_surface=_mapping_required_string(value, "materialization_surface"),
+        operation_id=_mapping_required_string(value, "operation_id"),
+        owner_phase=_mapping_required_string(value, "owner_phase"),
+        rule_id=_mapping_required_string(value, "rule_id"),
+        boundary_proof_status=cast(
+            MutationBoundaryProofStatus,
+            _mapping_required_string(value, "boundary_proof_status"),
+        ),
+        source_artifact_id=_mapping_optional_string(value, "source_artifact_id"),
+        action=_mapping_optional_string(value, "action"),
+        intrinsic_operation_id=_mapping_optional_string(value, "intrinsic_operation_id"),
+        operation_parse_witness=operation_parse_witness,
+        helper=_mapping_optional_string(value, "helper"),
+        outcome=_mapping_optional_string(value, "outcome"),
+        selected_target_paths=_tree_paths_from_diagnostics(
+            value.get("selected_target_paths"),
+            field_name="selected_target_paths",
+        ),
+        allowed_mutation_regions=_tree_paths_from_diagnostics(
+            value.get("allowed_mutation_regions"),
+            field_name="allowed_mutation_regions",
+        ),
+        changed_paths=_tree_paths_from_diagnostics(
+            value.get("changed_paths"),
+            field_name="changed_paths",
+        ),
+        covered_changed_paths=_tree_paths_from_diagnostics(
+            value.get("covered_changed_paths"),
+            field_name="covered_changed_paths",
+        ),
+        unexplained_changed_paths=_tree_paths_from_diagnostics(
+            value.get("unexplained_changed_paths"),
+            field_name="unexplained_changed_paths",
+        ),
+        declared_allowance_paths=_tree_paths_from_diagnostics(
+            value.get("declared_allowance_paths"),
+            field_name="declared_allowance_paths",
+        ),
+        declared_recovery_paths=_tree_paths_from_diagnostics(
+            value.get("declared_recovery_paths"),
+            field_name="declared_recovery_paths",
+        ),
+        declared_recovery_rule_ids=_mapping_string_sequence(
+            value,
+            "declared_recovery_rule_ids",
+        ),
+        declared_migration_paths=_tree_paths_from_diagnostics(
+            value.get("declared_migration_paths"),
+            field_name="declared_migration_paths",
+        ),
+        declared_migration_rule_ids=_mapping_string_sequence(
+            value,
+            "declared_migration_rule_ids",
+        ),
+        matched_allowance_rule_ids=_mapping_string_sequence(
+            value,
+            "matched_allowance_rule_ids",
+        ),
+        result_codes=_mapping_string_sequence(value, "result_codes"),
+        path_set_invariant_holds=_mapping_bool(value, "path_set_invariant_holds", default=True),
+        safe_default=_mapping_required_string(value, "safe_default"),
+        forbidden_shortcuts=_mapping_string_sequence(value, "forbidden_shortcuts"),
+        detail=_mapping_or_empty(
+            value["detail"] if "detail" in value else {},
+        ),
     )
 
 
@@ -917,7 +980,9 @@ def _rule_id_for_report(report: MutationInvariantReport) -> str:
 
 
 def _required_string(field_name: str, value: Any) -> str:
-    text = str(value or "").strip()
+    if not isinstance(value, str):
+        raise TypeError(f"MutationBoundaryProof.{field_name} must be a string")
+    text = value.strip()
     if not text:
         raise ValueError(f"MutationBoundaryProof.{field_name} is required")
     return text
@@ -965,12 +1030,60 @@ def _cached_tree_path_to_diagnostic_string(path: tuple[tuple[str, str], ...]) ->
     return tree_path_to_diagnostic_string(path)
 
 
-def _tree_paths_from_diagnostics(value: Any) -> TreePaths:
+def _mapping_required_string(row: Mapping[str, Any], field_name: str) -> str:
+    return require_mapping_string(
+        row.get(field_name),
+        owner="MutationBoundaryProof",
+        field_name=field_name,
+        required=True,
+    )
+
+
+def _mapping_optional_string(row: Mapping[str, Any], field_name: str) -> str:
+    return require_mapping_string(
+        row.get(field_name),
+        owner="MutationBoundaryProof",
+        field_name=field_name,
+        required=False,
+    )
+
+
+def _mapping_string_sequence(row: Mapping[str, Any], field_name: str) -> tuple[str, ...]:
+    return require_string_sequence(
+        row.get(field_name),
+        owner="MutationBoundaryProof",
+        field_name=field_name,
+    )
+
+
+def _mapping_bool(row: Mapping[str, Any], field_name: str, *, default: bool) -> bool:
+    if field_name not in row:
+        return default
+    value = row[field_name]
+    if not isinstance(value, bool):
+        raise TypeError(f"MutationBoundaryProof.{field_name} must be a boolean")
+    return value
+
+
+def _operation_parse_witness(value: Any) -> ParseWitness | None:
+    if value is None:
+        return None
+    if isinstance(value, ParseWitness):
+        return value
+    if not isinstance(value, Mapping):
+        raise TypeError(
+            "MutationBoundaryProof.operation_parse_witness must be a mapping"
+        )
+    return parse_witness_from_dict(cast(ParseWitnessProjection, value))
+
+
+def _tree_paths_from_diagnostics(value: Any, *, field_name: str) -> TreePaths:
     paths: list[tuple[tuple[str, str], ...]] = []
-    for item in _sequence(value):
-        text = str(item or "").strip()
-        if not text:
-            continue
+    for text in require_string_sequence(
+        value,
+        owner="MutationBoundaryProof",
+        field_name=field_name,
+    ):
         path: list[tuple[str, str]] = []
         for step in text.split("/"):
             if ":" in step:
@@ -992,15 +1105,12 @@ def _report_jurisdiction(rows: tuple[MutationBoundaryProof, ...]) -> str:
 
 
 def _mapping_or_empty(value: Any) -> Mapping[str, Any]:
-    return value if isinstance(value, Mapping) else {}
-
-
-def _sequence(value: Any) -> tuple[Any, ...]:
-    if isinstance(value, str):
-        return (value,) if value else ()
-    if isinstance(value, list | tuple):
-        return tuple(value)
-    return ()
+    return require_string_key_mapping(
+        value,
+        owner="MutationBoundaryProof",
+        field_name="detail",
+        rule_id=MUTATION_BOUNDARY_DETAIL_RULE_ID,
+    )
 
 
 def _counts(values: Any) -> dict[str, int]:

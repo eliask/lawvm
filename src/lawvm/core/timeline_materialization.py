@@ -36,6 +36,14 @@ _ActiveChildOverrides = dict[
     LegalAddress,
     dict[LegalAddress, Optional[IRNode]],
 ]
+_MATERIALIZATION_SELECTION_STATUSES = frozenset(
+    {
+        "selected",
+        "inactive",
+        "ambiguous_missing_scope",
+        "ambiguous_equal_rank",
+    }
+)
 
 
 def _child_address(
@@ -59,8 +67,33 @@ def _child_address(
 @dataclass(frozen=True, slots=True)
 class MaterializationSelectionState:
     address: LegalAddress
-    materialization_status: Literal["selected", "inactive", "ambiguous_missing_scope"]
+    materialization_status: Literal[
+        "selected",
+        "inactive",
+        "ambiguous_missing_scope",
+        "ambiguous_equal_rank",
+    ]
     version: Optional[ProvisionVersion] = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.address, LegalAddress):
+            raise TypeError("MaterializationSelectionState.address must be LegalAddress")
+        if self.materialization_status not in _MATERIALIZATION_SELECTION_STATUSES:
+            raise ValueError(
+                "MaterializationSelectionState.materialization_status is not supported"
+            )
+        if self.version is not None and not isinstance(self.version, ProvisionVersion):
+            raise TypeError(
+                "MaterializationSelectionState.version must be ProvisionVersion or None"
+            )
+        if self.materialization_status == "selected" and self.version is None:
+            raise ValueError(
+                "MaterializationSelectionState selected status requires a version"
+            )
+        if self.materialization_status != "selected" and self.version is not None:
+            raise ValueError(
+                "MaterializationSelectionState non-selected status cannot carry a version"
+            )
 
 
 def is_strip_node(node: IRNode) -> bool:
@@ -1447,7 +1480,10 @@ def project_materialization_selection_states(
         active_versions: dict[LegalAddress, ProvisionVersion] = {}
         ambiguous_addresses: list[LegalAddress] = []
         for state in selection_states:
-            if state.materialization_status == "ambiguous_missing_scope":
+            if state.materialization_status in {
+                "ambiguous_missing_scope",
+                "ambiguous_equal_rank",
+            }:
                 active[state.address] = None
                 ambiguous_addresses.append(state.address)
                 continue
@@ -1493,7 +1529,10 @@ def project_materialization_selection_states(
         if migrated_address != state.address:
             suppressed_source_addresses.add(state.address)
         bucket = projected.setdefault(migrated_address, _ProjectedBucket())
-        if state.materialization_status == "ambiguous_missing_scope":
+        if state.materialization_status in {
+            "ambiguous_missing_scope",
+            "ambiguous_equal_rank",
+        }:
             bucket.ambiguous = True
             bucket.inactive = False
             bucket.selected_version = None
