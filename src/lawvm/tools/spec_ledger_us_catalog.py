@@ -1424,6 +1424,22 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A non-positive-law amendment maps only to a note (not an operative classified "
         "section) — out of the operative-section frame."
     ),
+    "us_table3_loader_loaded": (
+        "The optional farchive-backed Table III source was acquired and indexed; "
+        "the capability boundary records the source locator and byte footing."
+    ),
+    "us_table3_loader_disabled": (
+        "The default Table III capability was explicitly disabled by configuration; "
+        "resolution remains on the safe inherit-or-refuse baseline."
+    ),
+    "us_table3_loader_unavailable": (
+        "The optional Table III source or member was absent; the safe fallback stays "
+        "available while the missing capability remains a typed acquisition outcome."
+    ),
+    "us_table3_loader_failed": (
+        "Table III source acquisition failed at the archive boundary; the resolver "
+        "falls back without hiding the named exception and source locator."
+    ),
     # --- Effect scan ------------------------------------------------------------------
     "us_effect_scan_law_does_not_target_title": (
         "A scanned public law produced no effect candidates against the title under "

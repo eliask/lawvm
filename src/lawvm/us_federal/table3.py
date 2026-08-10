@@ -56,6 +56,55 @@ DEFAULT_TABLE3_RELEASE_POINT = "119-99"
 _TABLE3_RELEASE_POINT_ENV = "LAWVM_US_TABLE3_RELEASE_POINT"
 _TABLE3_DISABLE_ENV = "LAWVM_US_TABLE3_DISABLE"
 
+# Stable loader diagnostics.  The default resolver is an optional capability,
+# but an acquisition failure is not equivalent to an intentionally absent or
+# disabled table.  Keep the compatibility return type (``resolver | None``)
+# while preserving the boundary outcome in a typed carrier for callers that
+# need to explain an unresolved target.
+TABLE3_LOAD_SUCCEEDED_RULE_ID = "us_table3_loader_loaded"
+TABLE3_LOAD_DISABLED_RULE_ID = "us_table3_loader_disabled"
+TABLE3_LOAD_UNAVAILABLE_RULE_ID = "us_table3_loader_unavailable"
+TABLE3_LOAD_FAILED_RULE_ID = "us_table3_loader_failed"
+
+
+class Table3LoadStatus(StrEnum):
+    """Outcome of the optional farchive-backed Table III load attempt."""
+
+    LOADED = "loaded"
+    DISABLED = "disabled"
+    UNAVAILABLE = "unavailable"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True, slots=True)
+class Table3LoadDiagnostic:
+    """Typed evidence for the default Table III capability boundary.
+
+    ``load_default_table3_resolver`` intentionally remains optional for hosts
+    without the farchive member.  This carrier prevents a transport, archive,
+    or read failure from disappearing into the same ``None`` used for an
+    expected capability absence.
+    """
+
+    status: Table3LoadStatus
+    rule_id: str
+    message: str
+    release_point: str = ""
+    locator: str = ""
+    exception_type: str = ""
+    byte_count: int = 0
+
+    def to_jsonable(self) -> dict[str, object]:
+        return {
+            "status": self.status,
+            "rule_id": self.rule_id,
+            "message": self.message,
+            "release_point": self.release_point,
+            "locator": self.locator,
+            "exception_type": self.exception_type,
+            "byte_count": self.byte_count,
+        }
+
 # ---------------------------------------------------------------------------
 # Act-key + act-section normalization
 # ---------------------------------------------------------------------------
@@ -621,6 +670,18 @@ def adjudicate(
 
 _DEFAULT_RESOLVER: Table3Resolver | None = None
 _DEFAULT_RESOLVER_LOADED = False
+_DEFAULT_LOAD_DIAGNOSTIC: Table3LoadDiagnostic | None = None
+
+
+def default_table3_load_diagnostic() -> Table3LoadDiagnostic | None:
+    """Return the last default Table III load outcome, if attempted.
+
+    The result is process-local evidence paired with the cached resolver.  A
+    ``None`` result means no load has been attempted since the last reset; it is
+    not an implicit successful or failed resolution.
+    """
+
+    return _DEFAULT_LOAD_DIAGNOSTIC
 
 
 def load_default_table3_resolver() -> Table3Resolver | None:
@@ -636,44 +697,99 @@ def load_default_table3_resolver() -> Table3Resolver | None:
     The cache is module-level so the 125 MB parse happens at most once per
     process; tests that need a clean slate call :func:`reset_default_table3_resolver`.
     """
-    global _DEFAULT_RESOLVER, _DEFAULT_RESOLVER_LOADED
+    global _DEFAULT_LOAD_DIAGNOSTIC, _DEFAULT_RESOLVER, _DEFAULT_RESOLVER_LOADED
     if _DEFAULT_RESOLVER_LOADED:
         return _DEFAULT_RESOLVER
     _DEFAULT_RESOLVER_LOADED = True
+    release_point = os.environ.get(
+        _TABLE3_RELEASE_POINT_ENV, DEFAULT_TABLE3_RELEASE_POINT
+    )
+    locator = f"us://classification/table3/{release_point}.xml"
     if os.environ.get(_TABLE3_DISABLE_ENV) == "1":
+        _DEFAULT_LOAD_DIAGNOSTIC = Table3LoadDiagnostic(
+            status=Table3LoadStatus.DISABLED,
+            rule_id=TABLE3_LOAD_DISABLED_RULE_ID,
+            message=(
+                f"default Table III resolver disabled by {_TABLE3_DISABLE_ENV}=1; "
+                f"source {locator} was not read"
+            ),
+            release_point=release_point,
+            locator=locator,
+        )
         return None
+    data: bytes | None
     try:
         from lawvm.us_federal.sources import (
             open_us_federal_farchive,
             usc_classification_table_locator,
         )
 
-        release_point = os.environ.get(
-            _TABLE3_RELEASE_POINT_ENV, DEFAULT_TABLE3_RELEASE_POINT
+        locator = usc_classification_table_locator(
+            "table3", release_point, ext="xml"
         )
         archive = open_us_federal_farchive(readonly=True)
         try:
-            data = archive.get(
-                usc_classification_table_locator("table3", release_point, ext="xml")
-            )
+            data = archive.get(locator)
         finally:
             archive.close()
-    except Exception:
-        # Any acquisition failure (no archive, missing table, IO) degrades to the
-        # inherit-or-refuse baseline; the resolver is a capability add, not a
-        # hard dependency.
+    except FileNotFoundError as exc:
+        # A host without the optional archive follows the historical
+        # inherit-or-refuse baseline, but the absence remains typed evidence.
+        _DEFAULT_LOAD_DIAGNOSTIC = Table3LoadDiagnostic(
+            status=Table3LoadStatus.UNAVAILABLE,
+            rule_id=TABLE3_LOAD_UNAVAILABLE_RULE_ID,
+            message=(
+                f"Table III source {locator} is unavailable: "
+                f"{type(exc).__name__}: {str(exc)[:400]}"
+            ),
+            release_point=release_point,
+            locator=locator,
+            exception_type=type(exc).__name__,
+        )
+        return None
+    except Exception as exc:
+        # Acquisition is the explicit optional-capability boundary.  Preserve
+        # the old safe fallback, but never swallow the failure without a named
+        # diagnostic (AGENTS.md §1.10).
+        _DEFAULT_LOAD_DIAGNOSTIC = Table3LoadDiagnostic(
+            status=Table3LoadStatus.FAILED,
+            rule_id=TABLE3_LOAD_FAILED_RULE_ID,
+            message=(
+                f"Table III source acquisition failed for {locator}: "
+                f"{type(exc).__name__}: {str(exc)[:400]}"
+            ),
+            release_point=release_point,
+            locator=locator,
+            exception_type=type(exc).__name__,
+        )
         return None
     if not data:
+        _DEFAULT_LOAD_DIAGNOSTIC = Table3LoadDiagnostic(
+            status=Table3LoadStatus.UNAVAILABLE,
+            rule_id=TABLE3_LOAD_UNAVAILABLE_RULE_ID,
+            message=f"Table III source {locator} is absent or empty",
+            release_point=release_point,
+            locator=locator,
+        )
         return None
     # A normal replay asks about one Public Law at a time.  Keep the complete
     # eager constructor available for import/validation callers, but let the
     # default farchive capability index and parse only requested act blocks.
     _DEFAULT_RESOLVER = Table3Resolver.from_bytes_lazy(data)
+    _DEFAULT_LOAD_DIAGNOSTIC = Table3LoadDiagnostic(
+        status=Table3LoadStatus.LOADED,
+        rule_id=TABLE3_LOAD_SUCCEEDED_RULE_ID,
+        message=f"loaded Table III source {locator}",
+        release_point=release_point,
+        locator=locator,
+        byte_count=len(data),
+    )
     return _DEFAULT_RESOLVER
 
 
 def reset_default_table3_resolver() -> None:
     """Clear the cached default resolver (test isolation)."""
-    global _DEFAULT_RESOLVER, _DEFAULT_RESOLVER_LOADED
+    global _DEFAULT_LOAD_DIAGNOSTIC, _DEFAULT_RESOLVER, _DEFAULT_RESOLVER_LOADED
     _DEFAULT_RESOLVER = None
     _DEFAULT_RESOLVER_LOADED = False
+    _DEFAULT_LOAD_DIAGNOSTIC = None

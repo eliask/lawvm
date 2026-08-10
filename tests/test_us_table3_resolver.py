@@ -20,10 +20,16 @@ from lawvm.us_federal.nonpositive import (
 )
 from lawvm.us_federal.table3 import (
     AgreementVerdict,
+    TABLE3_LOAD_FAILED_RULE_ID,
+    TABLE3_LOAD_UNAVAILABLE_RULE_ID,
     Table3ResolveStatus,
     Table3Resolver,
+    Table3LoadStatus,
     adjudicate,
+    default_table3_load_diagnostic,
+    load_default_table3_resolver,
     normalize_act_key,
+    reset_default_table3_resolver,
     section_root,
 )
 
@@ -259,6 +265,49 @@ def test_nonpositive_without_table3_is_unchanged() -> None:
     )
     assert w.rule_id == "us_nonpositive_target_paren_href_agree"
     assert w.table3_usckey == ""
+
+
+def test_default_table3_loader_surfaces_archive_failure(monkeypatch) -> None:
+    """An archive exception remains distinct from an absent capability."""
+    import lawvm.us_federal.sources as sources
+
+    def _raise_archive(*_args, **_kwargs):
+        raise OSError("synthetic archive read failure")
+
+    monkeypatch.setattr(sources, "open_us_federal_farchive", _raise_archive)
+    reset_default_table3_resolver()
+
+    assert load_default_table3_resolver() is None
+    diagnostic = default_table3_load_diagnostic()
+    assert diagnostic is not None
+    assert diagnostic.status is Table3LoadStatus.FAILED
+    assert diagnostic.rule_id == TABLE3_LOAD_FAILED_RULE_ID
+    assert diagnostic.exception_type == "OSError"
+    assert "synthetic archive read failure" in diagnostic.message
+    assert diagnostic.to_jsonable()["rule_id"] == TABLE3_LOAD_FAILED_RULE_ID
+
+
+def test_default_table3_loader_surfaces_missing_member(monkeypatch) -> None:
+    """A readable archive without the optional member is typed as unavailable."""
+    import lawvm.us_federal.sources as sources
+
+    class _Archive:
+        def get(self, _locator: str) -> None:
+            return None
+
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(sources, "open_us_federal_farchive", lambda **_kwargs: _Archive())
+    reset_default_table3_resolver()
+
+    assert load_default_table3_resolver() is None
+    diagnostic = default_table3_load_diagnostic()
+    assert diagnostic is not None
+    assert diagnostic.status is Table3LoadStatus.UNAVAILABLE
+    assert diagnostic.rule_id == TABLE3_LOAD_UNAVAILABLE_RULE_ID
+    assert diagnostic.exception_type == ""
+    assert "absent or empty" in diagnostic.message
 
 
 # --- corpus assertion (real Table III over the farchive) --------------------
