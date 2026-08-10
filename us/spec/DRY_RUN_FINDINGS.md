@@ -884,6 +884,20 @@ residual rather than widening to a guessed sibling.
 Synthetic positive/negative witnesses and the canonical PL 116-94 archive
 witness pin the child path and the mutation boundary.
 
+## F43 — mixed nested structural strike lists lower as typed child REPEALs — RESOLVED (coverage)
+
+PL 116-94 §1102(a)(1)(B) says `by striking paragraphs (3), (6)(E), (9),
+(10), and (13); and` in 17 U.S.C. §119(a). The existing structural-list parser
+now owns contiguous nested labels: the four paragraph operands remain paragraph
+siblings, while `(6)(E)` is typed as subparagraph `E` under paragraph `6`.
+Malformed separators, future-effective language, and non-descending label chains
+remain the strict-rejectable `us_amendatory_strike_no_quoted_anchor` residual;
+the operation family and `us_amend_strike_structural_unit_list` witness remain
+unchanged.
+
+Synthetic positive/negative witnesses and the canonical PL 116-94 archive
+witness pin all five child paths.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

@@ -608,9 +608,10 @@ _US_RULE_SPECS: Dict[str, str] = {
         "reject the candidate rather than silently selecting a sibling."
     ),
     "us_amend_strike_structural_unit_list": (
-        "A 'strike subsections (a), (c), and (g)' instruction emits one REPEAL per named "
-        "member node; each removes its own located span (order-independent), and a "
-        "future-effective/sunset strike is refused (owned by the temporal layer)."
+        "A 'strike subsections (a), (c), and (g)' or nested '(6)(E)' list emits one "
+        "REPEAL per source-named child chain; each removes its own located span "
+        "(order-independent), and a future-effective/sunset strike is refused "
+        "(owned by the temporal layer)."
     ),
     "us_amend_strike_structural_unit_mixed_range_list": (
         "A 'strike subsections (d) through (h) and subsection (j)' instruction expands "

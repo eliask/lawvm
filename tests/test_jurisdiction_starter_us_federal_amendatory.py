@@ -3404,6 +3404,47 @@ def test_multi_unit_structural_strike_with_list_conjunction():
     assert struck == ["a", "c", "g"]
 
 
+def test_mixed_nested_structural_strike_list_lowers_typed_chains():
+    # The source list mixes paragraph siblings with one explicitly nested
+    # subparagraph. Each chain is source-owned; the nested (6)(E) member must
+    # not be flattened to paragraph (6) or widened to the whole subsection.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t17/s119/a">Subsection (a) of section 119 '
+        'of title 17, United States Code</ref>, <amendingAction type="amend">is '
+        'amended</amendingAction> by <amendingAction type="delete">striking</amendingAction> '
+        'paragraphs (3), (6)(E), (9), (10), and (13);</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="17")
+    instr = report.instructions[0]
+    assert instr.witness_rule_id == RULE_STRIKE_UNIT_LIST
+    assert instr.finding is None
+    assert [str(op.target) for op in report.operations()] == [
+        "title:17/section:119/subsection:a/paragraph:3",
+        "title:17/section:119/subsection:a/paragraph:6/subparagraph:E",
+        "title:17/section:119/subsection:a/paragraph:9",
+        "title:17/section:119/subsection:a/paragraph:10",
+        "title:17/section:119/subsection:a/paragraph:13",
+    ]
+    assert all(op.action is StructuralAction.REPEAL for op in report.operations())
+
+
+def test_mixed_nested_structural_strike_list_rejects_unowned_separator_tail():
+    # A malformed/unsupported connector must remain a typed residual; the
+    # scanner may not treat ``or`` as an implicit final list separator.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t17/s119/a">Subsection (a) of section 119 '
+        'of title 17, United States Code</ref>, <amendingAction type="amend">is '
+        'amended</amendingAction> by <amendingAction type="delete">striking</amendingAction> '
+        'paragraphs (3), (6)(E), (9), (10), or (13);</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="17").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+
+
 # ---------------------------------------------------------------------------
 # Strike family — page-stamp pruning in _text_of (Fix 1) + compound / range
 # forms. Source witnesses drawn from PL 108-136, PL 108-7, PL 109-173.
@@ -4313,6 +4354,45 @@ def test_real_pl116_94_s212_singular_explicit_parent_strike_lowers():
             ("paragraph", "4"),
         )
     )
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_94_s1102_mixed_nested_structural_strike_lowers():
+    # Canonical witness: PL 116-94 §1102(a)(1)(B) says ``by striking paragraphs
+    # (3), (6)(E), (9), (10), and (13); and`` in 17 U.S.C. §119(a). The nested
+    # subparagraph remains below paragraph (6), while the other four members
+    # remain paragraph siblings.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-94",
+        enacted="2019-12-20",
+        proof_title="17",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s1102/a/1/B")
+    )
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_STRIKE_UNIT_LIST
+    assert [str(op.target) for op in ((instr.operation,) if instr.operation else ()) + instr.extra_operations] == [
+        "title:17/section:119/subsection:a/paragraph:3",
+        "title:17/section:119/subsection:a/paragraph:6/subparagraph:E",
+        "title:17/section:119/subsection:a/paragraph:9",
+        "title:17/section:119/subsection:a/paragraph:10",
+        "title:17/section:119/subsection:a/paragraph:13",
+    ]
 
 
 def test_compound_strike_and_redesignate_lowers_ordered_strike_and_renumber_ops():

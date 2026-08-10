@@ -6579,6 +6579,15 @@ _STRIKE_UNIT_LIST_RE = re.compile(
     rf"by\s+striking\s+(?P<kind>{_KIND_WORDS})s\s+(?P<labels>{_LABEL_LIST})" + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE | re.UNICODE,
 )
+# A typed scanner handles the witnessed mixed-granularity list
+# ``paragraphs (3), (6)(E), (9), (10), and (13)``. The head is only a routing
+# prefilter; operand separators, nested labels, terminal suffix, and ladder
+# descent are owned by ``_strike_structural_unit_nested_list`` below.
+_STRIKE_UNIT_NESTED_LIST_HEAD_RE = compile_classifier_regex(
+    rf"by\s+striking\s+(?P<kind>{_KIND_WORDS})s\s+",
+    re.IGNORECASE | re.UNICODE,
+    classifier_id="us.amendatory.strike_structural_nested_list_head",
+)
 # ``by striking paragraph (4) of subsection (a)`` / ``by striking clauses (i)
 # and (ii) of paragraph (1)(B)`` — a structural strike whose child operand(s)
 # are scoped by one explicit parent chain. The child noun must agree with the
@@ -6942,6 +6951,117 @@ def _strike_unit_range(raw_text: str, target: LegalAddress) -> tuple[LegalAddres
     if labels is None:
         return None
     return tuple(LegalAddress(path=(*target.path, (kind, label))) for label in labels)
+
+
+def _strike_structural_unit_nested_list(
+    raw_text: str, target: LegalAddress
+) -> tuple[LegalAddress, ...] | None:
+    """Parse a mixed-granularity structural strike list.
+
+    The source form is ``striking paragraphs (3), (6)(E), (9), (10), and
+    (13)``. The first label in every chain is typed by the plural noun in the
+    source; any contiguous parenthesised tail descends through the canonical
+    USC ladder. Separators, terminal punctuation, and strict ladder descent
+    are checked here so a surface list cannot widen into an arbitrary sibling
+    or parent operation.
+
+    Source witness: PL 116-94 §1102(a)(1)(B), whose target is subsection (a) of
+    17 U.S.C. §119. This is still the existing structural-list family: each
+    explicitly named chain receives one typed REPEAL.
+    """
+    if _FUTURE_EFFECTIVE_RE.search(raw_text):
+        return None
+    head = _STRIKE_UNIT_NESTED_LIST_HEAD_RE.search(raw_text)
+    if head is None:
+        return None
+    kind = head.group("kind").casefold()
+    cursor = head.end()
+    chains: list[tuple[str, ...]] = []
+
+    while True:
+        while cursor < len(raw_text) and raw_text[cursor].isspace():
+            cursor += 1
+        operand_labels: list[str] = []
+        while cursor < len(raw_text) and raw_text[cursor] == "(":
+            close = raw_text.find(")", cursor + 1)
+            if close <= cursor + 1:
+                return None
+            label = raw_text[cursor + 1 : close]
+            if len(label) > 20 or not label.isascii() or not label.isalnum():
+                return None
+            operand_labels.append(label)
+            cursor = close + 1
+            while cursor < len(raw_text) and raw_text[cursor].isspace():
+                cursor += 1
+        if not operand_labels:
+            return None
+        chains.append(tuple(operand_labels))
+
+        while cursor < len(raw_text) and raw_text[cursor].isspace():
+            cursor += 1
+        if cursor < len(raw_text) and raw_text[cursor] == ",":
+            cursor += 1
+            while cursor < len(raw_text) and raw_text[cursor].isspace():
+                cursor += 1
+            if raw_text[cursor : cursor + 3].casefold() == "and":
+                after_and = cursor + 3
+                if after_and < len(raw_text) and raw_text[after_and].isalnum():
+                    return None
+                cursor = after_and
+                while cursor < len(raw_text) and raw_text[cursor].isspace():
+                    cursor += 1
+                if cursor < len(raw_text) and raw_text[cursor] == "(":
+                    continue
+                break
+            if cursor < len(raw_text) and raw_text[cursor] == "(":
+                continue
+            break
+        if raw_text[cursor : cursor + 3].casefold() == "and":
+            after_and = cursor + 3
+            if after_and < len(raw_text) and raw_text[after_and].isalnum():
+                return None
+            cursor = after_and
+            while cursor < len(raw_text) and raw_text[cursor].isspace():
+                cursor += 1
+            if cursor < len(raw_text) and raw_text[cursor] == "(":
+                continue
+            return None
+        break
+
+    suffix = " ".join(raw_text[cursor:].split()).casefold()
+    if suffix not in {
+        "",
+        ".",
+        ",",
+        ";",
+        "and",
+        ". and",
+        ", and",
+        "; and",
+    }:
+        return None
+    if len(chains) < 2:
+        return None
+
+    first_level = _USC_LEVELS.index(kind)
+    targets: list[LegalAddress] = []
+    for chain_labels in chains:
+        typed_chain = (
+            (kind, chain_labels[0]),
+            *_type_usc_segment_chain(
+                list(chain_labels[1:]), start_frontier=first_level
+            ),
+        )
+        levels = tuple(
+            _USC_LEVELS.index(segment_kind) for segment_kind, _ in typed_chain
+        )
+        if any(
+            previous >= current
+            for previous, current in zip(levels, levels[1:], strict=False)
+        ):
+            return None
+        targets.append(LegalAddress(path=(*target.path, *typed_chain)))
+    return tuple(targets)
 
 
 def _strike_unit_mixed_range_list(
@@ -7466,20 +7586,19 @@ def _redesignate_range(raw_text: str, target: LegalAddress) -> tuple[tuple[Legal
 
 
 def _strike_structural_unit_list(raw_text: str, target: LegalAddress) -> tuple[LegalAddress, ...] | None:
-    """Parse ``by striking subsections (a), (c), and (g)`` into struck nodes.
+    """Parse a structural strike list into one address per named member.
 
-    Returns one address per named member (each hangs one level below ``target``),
-    or ``None`` when the instruction is not a multi-unit structural strike (a single
-    unit is handled by :func:`_strike_structural_unit`; a quoted-phrase strike never
-    reaches the structural branch). Future-effective / sunset strikes are refused
-    (the temporal layer owns the deferred reversion), exactly as the single-unit
-    path does — an immediate REPEAL would delete a node still in force in the window.
+    Flat lists such as ``by striking subsections (a), (c), and (g)`` and the
+    nested mixed-granularity form owned by
+    :func:`_strike_structural_unit_nested_list` share this typed family. Each
+    named chain hangs below ``target``; future-effective / sunset strikes are
+    refused because the temporal layer owns the deferred reversion.
     """
     if _FUTURE_EFFECTIVE_RE.search(raw_text):
         return None
     m = _STRIKE_UNIT_LIST_RE.search(raw_text)
     if m is None:
-        return None
+        return _strike_structural_unit_nested_list(raw_text, target)
     labels = _SEGMENT_RE.findall(m.group("labels"))
     if len(labels) < 2:
         return None
