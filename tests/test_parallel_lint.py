@@ -1,0 +1,213 @@
+"""Tests for the language-neutral replay-artifact invariant lint."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from io import StringIO
+from pathlib import Path
+
+from lawvm.ingest.parallel_text_witness import (
+    InvariantSpec,
+    KIND_CITATION,
+    KIND_DATE,
+    KIND_INTEGER,
+)
+from lawvm.tools.parallel_lint import (
+    FAMILY_GRAPH_SCHEMA,
+    TRANSITION_GRAPH_SCHEMA,
+    discover_artifacts,
+    run,
+    select_pairs,
+    scan_pair,
+)
+
+
+def _meta(conn: sqlite3.Connection, values: dict[str, object]) -> None:
+    conn.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    conn.executemany(
+        "INSERT INTO meta(key, value) VALUES (?, ?)",
+        [(key, json.dumps(value, ensure_ascii=False)) for key, value in values.items()],
+    )
+
+
+def _write_transition(
+    path: Path,
+    *,
+    work_id: str,
+    language: str,
+    text: str,
+    parallel_projection: bool = False,
+    extra_row: bool = False,
+) -> None:
+    conn = sqlite3.connect(path)
+    _meta(
+        conn,
+        {
+            "schema_version": TRANSITION_GRAPH_SCHEMA,
+            "statute_id": work_id,
+            "title": "Synthetic work",
+            "jurisdiction": "synthetic",
+            "lang": language,
+            "change_dates": ["2020-01-01"],
+        },
+    )
+    conn.execute(
+        "CREATE TABLE active_at (date TEXT, address TEXT, content_hash TEXT)"
+    )
+    conn.execute(
+        "CREATE TABLE content_blobs (content_hash TEXT PRIMARY KEY, content_json BLOB)"
+    )
+    rows = [("2020-01-01", "section:1", "h1")]
+    if extra_row:
+        rows.append(("2020-01-01", "section:2", "h2"))
+    conn.executemany("INSERT INTO active_at VALUES (?, ?, ?)", rows)
+    conn.execute(
+        "INSERT INTO content_blobs VALUES (?, ?)",
+        ("h1", json.dumps({"text": text})),
+    )
+    if extra_row:
+        conn.execute(
+            "INSERT INTO content_blobs VALUES (?, ?)",
+            ("h2", json.dumps({"text": "stable"})),
+        )
+    if parallel_projection:
+        conn.execute("CREATE TABLE parallel_findings (finding_id TEXT)")
+    conn.commit()
+    conn.close()
+
+
+def _write_family(path: Path, *, language: str) -> None:
+    conn = sqlite3.connect(path)
+    _meta(
+        conn,
+        {
+            "schema_version": FAMILY_GRAPH_SCHEMA,
+            "family_id": f"{language}-family/synthetic",
+            "lang": language,
+            "jurisdiction": "synthetic",
+        },
+    )
+    conn.execute(
+        "CREATE TABLE family_segments ("
+        "segment_id TEXT PRIMARY KEY, ordinal INTEGER, work_id TEXT, title TEXT, "
+        "lang TEXT, change_dates TEXT)"
+    )
+    conn.execute(
+        "INSERT INTO family_segments VALUES (?, ?, ?, ?, ?, ?)",
+        ("segment:2020/1", 0, "2020/1", "Synthetic", language, '["2020-01-01"]'),
+    )
+    conn.execute(
+        "CREATE TABLE segment_active_at (segment_id TEXT, date TEXT, address TEXT, content_hash TEXT)"
+    )
+    conn.execute(
+        "CREATE TABLE segment_content_blobs (segment_id TEXT, content_hash TEXT, content_json BLOB)"
+    )
+    conn.execute(
+        "INSERT INTO segment_active_at VALUES (?, ?, ?, ?)",
+        ("segment:2020/1", "2020-01-01", "section:1", "h1"),
+    )
+    conn.execute(
+        "INSERT INTO segment_content_blobs VALUES (?, ?, ?)",
+        ("segment:2020/1", "h1", json.dumps({"text": "(7/2020)"})),
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_pairwise_selection_supports_more_than_two_languages(tmp_path: Path) -> None:
+    _write_transition(tmp_path / "fi.db", work_id="2020/1", language="fi", text="(7/2020)")
+    _write_transition(tmp_path / "sv.db", work_id="2020/1", language="sv", text="(8/2020)")
+    _write_transition(tmp_path / "de.db", work_id="2020/1", language="de", text="(9/2020)")
+    discovered = discover_artifacts(tmp_path)
+    selection = select_pairs(discovered.artifacts)
+    assert [pair.pair_id for pair in selection.pairs] == [
+        "2020/1:de<->fi",
+        "2020/1:de<->sv",
+        "2020/1:fi<->sv",
+    ]
+    reference = select_pairs(
+        discovered.artifacts,
+        languages=("fi", "sv", "de"),
+        reference_language="fi",
+    )
+    assert [pair.pair_id for pair in reference.pairs] == [
+        "2020/1:fi<->de",
+        "2020/1:fi<->sv",
+    ]
+
+
+def test_family_db_is_expanded_to_segment_expressions(tmp_path: Path) -> None:
+    _write_family(tmp_path / "fi-family.db", language="fi")
+    _write_family(tmp_path / "de-family.db", language="de")
+    discovered = discover_artifacts(tmp_path)
+    assert not discovered.diagnostics
+    assert {(item.work_id, item.language, item.segment_id) for item in discovered.artifacts} == {
+        ("2020/1", "fi", "segment:2020/1"),
+        ("2020/1", "de", "segment:2020/1"),
+    }
+    pair = select_pairs(discovered.artifacts).pairs[0]
+    result = scan_pair(
+        pair,
+        spec=InvariantSpec(name="citation", compare_kinds=(KIND_CITATION,)),
+    )
+    assert result.findings == ()
+
+
+def test_scan_reports_invariant_candidates_and_keeps_date_equivalence(tmp_path: Path) -> None:
+    _write_transition(
+        tmp_path / "fi.db",
+        work_id="2020/1",
+        language="fi",
+        text="(7/2020) 42 2020-01-01",
+    )
+    _write_transition(
+        tmp_path / "sv.db",
+        work_id="2020/1",
+        language="sv",
+        text="(8/2020) 43 1.1.2020",
+    )
+    discovered = discover_artifacts(tmp_path)
+    pair = select_pairs(discovered.artifacts).pairs[0]
+    result = scan_pair(
+        pair,
+        spec=InvariantSpec(
+            name="all",
+            compare_kinds=(KIND_CITATION, KIND_INTEGER, KIND_DATE),
+        ),
+    )
+    assert {(item.disagreement.kind, item.disagreement.canonical) for item in result.findings} == {
+        (KIND_CITATION, "7/20"),
+        (KIND_CITATION, "8/20"),
+        (KIND_INTEGER, "42"),
+        (KIND_INTEGER, "43"),
+    }
+
+
+def test_run_streams_jsonl_and_summary(tmp_path: Path) -> None:
+    _write_transition(tmp_path / "fi.db", work_id="2020/1", language="fi", text="(7/2020)")
+    _write_transition(tmp_path / "sv.db", work_id="2020/1", language="sv", text="(8/2020)")
+    output = StringIO()
+    summary = run(
+        tmp_path,
+        languages=("fi", "sv"),
+        kinds=(KIND_CITATION,),
+        workers=1,
+        output=output,
+    )
+    records = [json.loads(line) for line in output.getvalue().splitlines()]
+    assert summary.pairs_scanned == 1
+    assert summary.findings == 2
+    assert all(record["record_schema"] == "lawvm.parallel-lint-record.v1" for record in records)
+
+
+def test_invalid_schema_is_a_typed_discovery_diagnostic(tmp_path: Path) -> None:
+    path = tmp_path / "unsupported.db"
+    conn = sqlite3.connect(path)
+    _meta(conn, {"schema_version": "not-a-replay-schema"})
+    conn.commit()
+    conn.close()
+    discovered = discover_artifacts(tmp_path)
+    assert discovered.artifacts == ()
+    assert [item.code for item in discovered.diagnostics] == [
+        "parallel_lint_artifact_invalid"
+    ]

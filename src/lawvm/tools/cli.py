@@ -84,6 +84,7 @@ Subcommands:
     trace <statute_id>              Alias for provenance.
     telos [--statute STATUTE_ID]    Query telos/purpose sections (feature #5).
     claim propose|accept|reject|retract|list|show  Manual compilation claims (Slices 1+2).
+    parallel-lint <DIR>  Language-invariant token lint across all selected expression pairs.
 
 Usage:
     lawvm bisect 2006/1299
@@ -5261,6 +5262,94 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         metavar="PATH",
         dest="archive_db",
         help="path to Farchive DB (uses archive if swe has been imported)",
+    )
+
+    # --- parallel-lint ---
+    parallel_lint_p = sub.add_parser(
+        "parallel-lint",
+        help="report language-invariant token disagreements across replay expressions",
+        description=(
+            "Language-neutral, report-only lint over certified transition-graph "
+            "and statute-family replay artifacts.  It compares configured sets "
+            "of citations, numbers, dates, and context-typed symbols across every "
+            "selected language pair; prose is never compared.  With no reference "
+            "language all unordered pairs are checked, so this also supports EU "
+            "works with more than two language expressions."
+        ),
+    )
+    parallel_lint_p.add_argument(
+        "artifact_dir",
+        metavar="DIR",
+        help="directory containing transition-graph.v1/statute-family-graph.v1 SQLite artifacts",
+    )
+    parallel_lint_p.add_argument(
+        "--languages",
+        default=None,
+        metavar="LANG,...",
+        help="comma-separated language tags to include (default: every language found)",
+    )
+    parallel_lint_p.add_argument(
+        "--reference-language",
+        default=None,
+        metavar="LANG",
+        help="compare this language against each other selected language (default: all pairs)",
+    )
+    parallel_lint_p.add_argument(
+        "--kinds",
+        default="all",
+        metavar="KIND,...",
+        help="comma-separated invariant kinds or 'all': citation,decimal,integer,symbol,date",
+    )
+    parallel_lint_p.add_argument(
+        "--workers",
+        type=int,
+        default=0,
+        metavar="N",
+        help="worker processes (0=auto, bounded to 8 and the memory budget; default: auto)",
+    )
+    parallel_lint_p.add_argument(
+        "--memory-budget-mib",
+        type=int,
+        default=4096,
+        metavar="MIB",
+        help="total worker-memory admission budget (default: 4096)",
+    )
+    parallel_lint_p.add_argument(
+        "--worker-memory-mib",
+        type=int,
+        default=768,
+        metavar="MIB",
+        help="per-worker admission estimate (default: 768)",
+    )
+    parallel_lint_p.add_argument(
+        "--max-tasks-per-worker",
+        type=int,
+        default=8,
+        metavar="N",
+        help="recycle a worker after N pair scans (default: 8)",
+    )
+    parallel_lint_p.add_argument(
+        "--out",
+        default=None,
+        metavar="PATH",
+        help="write finding/diagnostic JSONL to PATH (default: stdout)",
+    )
+    parallel_lint_p.add_argument(
+        "--summary-out",
+        default=None,
+        metavar="PATH",
+        help="write the aggregate summary JSON to PATH",
+    )
+    parallel_lint_p.add_argument(
+        "--include-text",
+        action="store_true",
+        help="include clipped expression text in finding records (larger output)",
+    )
+    parallel_lint_p.add_argument(
+        "--no-recursive",
+        dest="recursive",
+        action="store_false",
+        help="scan only DIR/*.db, not nested directories",
     )
 
     # --- uk-replay ---
@@ -15592,6 +15681,11 @@ def _main_impl() -> None:
         from lawvm.tools.bilingual import main as bilingual_main
 
         bilingual_main(args)
+
+    elif args.command == "parallel-lint":
+        from lawvm.tools.parallel_lint import main as parallel_lint_main
+
+        parallel_lint_main(args)
 
     elif args.command == "failures":
         from lawvm.tools.failures import main as failures_main
