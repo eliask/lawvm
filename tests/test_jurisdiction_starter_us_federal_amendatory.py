@@ -7310,6 +7310,92 @@ def test_strike_period_at_the_end_and_insert_quoted_end_punct():
     assert patch.replacement == "; and"
 
 
+def test_strike_period_at_the_end_accepts_long_quoted_insert():
+    # The real PL 115-141 §203(i) insertion is 356 characters; keep a longer
+    # synthetic witness so the bounded recognizer cannot regress to its old
+    # 300-character cap and silently route the typed terminal patch to a
+    # regex-miss residual.
+    long_insert = (
+        ", " + ("the report includes additional publication details " * 8)
+        + "for publication."
+    )
+    assert len(long_insert) > 300
+    body = (
+        '<section identifier="/us/pl/115/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t2/s166/i">Section 166(i) of title 2, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the period at the end '
+        'and <amendingAction type="insert">inserting</amendingAction> the following: '
+        f'“<quotedText>{long_insert}</quotedText>”.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="2"))
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    patch = _patch(instr)
+    assert patch.selector.match_text == "."
+    assert patch.selector.occurrence == -1
+    assert patch.replacement == long_insert
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_long_terminal_punct_strike_insert_payloads_lower():
+    # Real residual witnesses: PL 115-141 §203(i) (2 U.S.C. §166(i)) and
+    # PL 116-260 §3210(a)(4) (39 U.S.C. §3210(a)(4)). Both have a typed
+    # ``the following`` replacement longer than the old 300-character cap.
+    from lawvm.us_federal.sources import read_plaw
+
+    cases = (
+        (
+            115,
+            141,
+            "PL 115-141",
+            "2018-03-23",
+            "2",
+            "title:2/section:166/subsection:i",
+        ),
+        (
+            116,
+            260,
+            "PL 116-260",
+            "2020-12-27",
+            "39",
+            "title:39/section:3210/subsection:a/paragraph:4",
+        ),
+    )
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        for congress, number, statute_id, enacted, proof_title, target in cases:
+            blob = read_plaw(archive, congress, number)
+            assert blob is not None
+            report = lower_plaw_amendatory(
+                blob,
+                statute_id=statute_id,
+                enacted=enacted,
+                proof_title=proof_title,
+            )
+            instr = next(
+                item
+                for item in report.instructions
+                if str(item.target_address) == target
+                and item.action == "strike_insert_end_punct"
+            )
+            assert instr.finding is None
+            assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+            assert instr.operation is not None
+            patch = instr.operation.text_patch
+            assert patch is not None
+            assert patch.selector.match_text == "."
+            assert patch.selector.occurrence == -1
+            assert patch.replacement is not None
+            assert len(patch.replacement) > 300
+    finally:
+        archive.close()
+
+
 def test_strike_quoted_at_the_end_and_insert_new_end_punct():
     # Pattern B: "striking '; and' at the end and inserting ';'".
     body = (

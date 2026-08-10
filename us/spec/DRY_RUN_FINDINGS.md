@@ -486,6 +486,23 @@ Pinned by the synthetic label-match/mismatch test and the real
 preserved in the phrase patch; this change does not perform an editorial text
 normalization.
 
+## F15 — long terminal-punctuation quoted insert — RESOLVED (lowering)
+
+Two real terminal-punctuation instructions were typed as
+`strike_insert_end_punct` but remained in
+`us_amendatory_end_punct_strike_insert_regex_miss`: PL 115-141 §203(i) (2 U.S.C.
+§166(i)) carries a 356-character `the following` replacement, and PL 116-260
+§3210(a)(4) (39 U.S.C. §3210(a)(4)) carries a 303-character replacement. The
+surface recognizer's 300-character quoted-operand bound stopped before the
+typed closing quote, so no terminal `TEXT_PATCH` could be emitted. The bound is
+now a finite 1500 characters, matching the existing long insert budget; the
+operation still requires the typed punctuation construction and preserves the
+source payload verbatim.
+
+Pinned by the synthetic long-operand guard and both archive-gated real
+regressions. This widens coverage of an already-owned construction and does not
+authorize a raw-text or whole-node replacement.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

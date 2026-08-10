@@ -4304,10 +4304,11 @@ _FUTURE_EFFECTIVE_RE = compile_classifier_regex(
 # `of paragraph (2)` → op target `paragraph:2`) so the op anchors on the named
 # child's terminal period, NOT the parent's. The nested chain form — `(1)(A)`,
 # `(3)(B)(ii)` — is captured too but left for the handler to refuse (multi-level
-# drilling cannot be safely resolved from prose alone). Quoted replacement is
-# bounded to 300 chars (the enacted literal is often a one-clause insert, but a
-# section reference like ", and (G) any assessments required under section 505B."
-# runs ~60 chars — the original 20-char cap silently blocked those).
+# drilling cannot be safely resolved from prose alone). Quoted replacements are
+# bounded to 1500 chars (the enacted literal is often a one-clause insert, but
+# the source can carry a several-sentence continuation; the old 300-char cap
+# silently blocked typed terminal patches). The bound remains finite so this
+# classifier cannot scan an unbounded operand.
 # The insert form accepts THREE shapes: a quoted replacement ``"<text>"``, a
 # punctuation word ``a period/semicolon/comma``, or the ``the following:
 # "<text>"`` connector form. The "the following:" form is a common drafting
@@ -4331,7 +4332,7 @@ _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     r"(?:\s+of\s+(?:such\s+)?(?P<punct_subunit_kind>section|subsection|paragraph|subparagraph|clause|subclause)"
     r"\s+\((?P<punct_subunit_label>[0-9A-Za-z]+)\)(?P<punct_subunit_extra>(?:\([0-9A-Za-z]+\))*))?"
     r"(?:,\s+as\s+so\s+redesignated)?\s*,?\s+and\s+inserting\s+"
-    r"(?:the\s+following:\s*)?(?:[\"“”'](?P<quoted_ins>[^\"“”']{0,300})[\"“”']|(?P<word_ins>a\s+(?:semicolon|comma|period)))"
+    r"(?:the\s+following:\s*)?(?:[\"“”'](?P<quoted_ins>[^\"“”']{0,1500})[\"“”']|(?P<word_ins>a\s+(?:semicolon|comma|period)))"
     # Pattern B: the struck anchor is a QUOTED literal (e.g. ``"; and"``), not a
     # named punctuation word. We capture parallel groups ``punct_subunit_kind_b``
     # / ``_label_b`` / ``_extra_b`` (Python's re forbids redefining a group name
@@ -4341,7 +4342,7 @@ _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     r"|striking\s+[\"“”'](?P<quoted_old_end>[^\"“”']{0,300})[\"“”']\s+at\s+the\s+end"
     r"(?:\s+of\s+(?:such\s+)?(?P<punct_subunit_kind_b>section|subsection|paragraph|subparagraph|clause|subclause)"
     r"\s+\((?P<punct_subunit_label_b>[0-9A-Za-z]+)\)(?P<punct_subunit_extra_b>(?:\([0-9A-Za-z]+\))*))?"
-    r"[^\"“”']{0,400}?and\s+inserting\s+(?:[\"“”'](?P<quoted_new_end>[^\"“”']{0,300})[\"“”']|(?P<word_ins_end>a\s+(?:semicolon|comma|period)))"
+    r"[^\"“”']{0,400}?and\s+inserting\s+(?:[\"“”'](?P<quoted_new_end>[^\"“”']{0,1500})[\"“”']|(?P<word_ins_end>a\s+(?:semicolon|comma|period)))"
     # Variant B2: the old quoted punctuation is implicitly terminal because
     # the inserted punctuation is explicitly described as "at the end".
     r"|striking\s+[\"“”'](?P<quoted_old_post_end>[^\"“”']{0,300})[\"“”']\s+and\s+"
