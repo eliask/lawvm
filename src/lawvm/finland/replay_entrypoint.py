@@ -51,6 +51,7 @@ from lawvm.finland.replay_notices import (
     reset_replay_verbose as _reset_replay_verbose,
     set_replay_verbose as _set_replay_verbose,
 )
+from lawvm.finland.replay_cache_scope import clear_fi_replay_local_caches
 from lawvm.finland.replay_pipeline import (
     ReplaySignalBuffers,
     build_amendment_selection_source_pathologies,
@@ -60,9 +61,7 @@ from lawvm.finland.replay_pipeline import (
     prepare_replay_plan,
 )
 from lawvm.finland.metadata import with_separate_commencement_witness_batch_scope
-from lawvm.finland.metadata import clear_replay_source_caches
 from lawvm.finland.frontend_compile import with_cited_scope_topology_cache
-from lawvm.finland.scope import clear_scope_caches
 from lawvm.finland.transparent_store import TransparentCorpusStore
 from lawvm.finland.replay_product_assembly import (
     ReplayProductAssemblyRequest,
@@ -465,8 +464,7 @@ def replay_xml(
         # one-statute replay boundary must release them before a long-running
         # bench worker accepts its next row.  The transparent oracle store has
         # the same lifecycle for its selected PIT locators.
-        clear_scope_caches()
-        clear_replay_source_caches()
+        clear_fi_replay_local_caches()
         if isinstance(corpus, TransparentCorpusStore):
             corpus.clear_replay_caches()
         _reset_replay_verbose(verbose_token)

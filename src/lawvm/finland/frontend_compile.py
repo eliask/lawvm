@@ -2089,6 +2089,20 @@ def _store_cited_scope_cache(
         _cited_scope_cache.popitem(last=False)
 
 
+def clear_cited_scope_caches() -> None:
+    """Release maps tied to the current live replay snapshot.
+
+    The key contains ``id(master.ir)`` because a cited amendment's inferred
+    scope is valid only for that snapshot.  The value is small and does not
+    retain the tree, but a process-wide cache with an object-id key can still
+    return a stale map after object-id reuse and accumulates one entry per
+    amended snapshot.  Keep the reusable cited effective-date and parse
+    caches separate; this one is cleared at the amendment boundary.
+    """
+
+    _cited_scope_cache.clear()
+
+
 def _cited_repealed_section_scope_for_replacement(
     *,
     johto: str,

@@ -109,6 +109,7 @@ from lawvm.finland.process_temporal_postprocessing import ProcessTemporalPostpro
 from lawvm.finland.payload_realization_audit import payload_realization_findings
 from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
+from lawvm.finland.replay_cache_scope import fi_amendment_cache_scope
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.source_group_binding import (
     FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID,
@@ -354,9 +355,10 @@ def process_muutoslaki(
 ) -> PhaseResult[ReplayState]:
     """Process one amendment through the typed amendment-processing boundary."""
 
-    return process_muutoslaki_resolved(
-        resolve_process_amendment_call(request, sinks)
-    )
+    with fi_amendment_cache_scope():
+        return process_muutoslaki_resolved(
+            resolve_process_amendment_call(request, sinks)
+        )
 
 
 def process_muutoslaki_resolved(

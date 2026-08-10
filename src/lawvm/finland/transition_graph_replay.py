@@ -19,11 +19,9 @@ def clear_fi_transition_graph_task_caches() -> None:
     hook so teardown also covers failures in post-replay materialization and
     keeps the serial (workers=1) exporter path safe.
     """
-    from lawvm.finland.metadata import clear_replay_source_caches
-    from lawvm.finland.scope import clear_scope_caches
+    from lawvm.finland.replay_cache_scope import clear_fi_replay_local_caches
 
-    clear_scope_caches()
-    clear_replay_source_caches()
+    clear_fi_replay_local_caches()
 
 
 def run_fi_transition_graph_replay(
