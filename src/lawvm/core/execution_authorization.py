@@ -244,8 +244,7 @@ def _string_tuple(field_name: str, value: object) -> tuple[str, ...]:
     for index, item in enumerate(value):
         if not isinstance(item, str):
             raise TypeError(
-                f"ExecutionAuthorization.{field_name} must contain strings; "
-                f"invalid index={index}; "
+                f"ExecutionAuthorization.{field_name}[{index}] must be a string; "
                 f"rule_id={EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID}"
             )
         text = item.strip()
