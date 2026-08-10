@@ -33,6 +33,20 @@ def test_source_witness_rejects_untyped_identity_fields() -> None:
         SourceWitness(source_role="source", locator=cast(Any, 1))
 
 
+def test_source_witness_rejects_non_string_metadata_keys() -> None:
+    witness = SourceWitness(source_role="source", metadata={"witness": "valid"})
+    assert witness.to_dict()["witness"] == "valid"
+
+    with pytest.raises(TypeError, match=r"source_witness\.typed_metadata_mapping"):
+        SourceWitness(source_role="source", metadata=cast(Any, {1: "malformed witness"}))
+
+    with pytest.raises(TypeError, match=r"source_witness\.typed_metadata_mapping"):
+        source_witness_from_mapping(
+            cast(Any, {1: "malformed witness"}),
+            default_role="source",
+        )
+
+
 def test_source_witness_keeps_valid_empty_optional_fields() -> None:
     witness = SourceWitness(source_role="source")
     assert witness.artifact_id == ""

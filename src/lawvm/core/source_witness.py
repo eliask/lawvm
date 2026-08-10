@@ -17,6 +17,7 @@ _SOURCE_WITNESS_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "digest_match_as_legal_meaning_proof",
     "preview_digest_as_full_artifact_digest",
 )
+SOURCE_WITNESS_METADATA_RULE_ID = "source_witness.typed_metadata_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,9 +81,7 @@ class SourceWitness:
             self.preview_digest, DigestWitness
         ):
             raise ValueError("SourceWitness.preview_digest must be a DigestWitness")
-        if not isinstance(self.metadata, Mapping):
-            raise ValueError("SourceWitness.metadata must be a mapping")
-        object.__setattr__(self, "metadata", freeze_mapping(self.metadata))
+        object.__setattr__(self, "metadata", freeze_mapping(_metadata_mapping(self.metadata)))
 
     def to_dict(self) -> dict[str, Any]:
         payload = _plain_jsonable(self.metadata)
@@ -457,6 +456,18 @@ def _first_mapping_string(
         if value:
             return value
     return ""
+
+
+def _metadata_mapping(value: Any) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise ValueError("SourceWitness.metadata must be a mapping")
+    non_string_keys = tuple(key for key in value if not isinstance(key, str))
+    if non_string_keys:
+        raise TypeError(
+            "SourceWitness.metadata keys must be strings; "
+            f"rule_id={SOURCE_WITNESS_METADATA_RULE_ID}"
+        )
+    return value
 
 
 def _counts(values: Iterable[Any]) -> dict[str, int]:
