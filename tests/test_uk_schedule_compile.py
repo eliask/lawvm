@@ -98,6 +98,7 @@ from lawvm.uk_legislation.source_definition_fragments import (
     _fragment_substitution_source_carried_quoted_text_substitution,
 )
 from lawvm.uk_legislation.source_fragment_context import (
+    UK_SOURCE_PARENT_EACH_PROVISION_AFTER_ANCHOR_INSERT_RULE_ID,
     _source_parent_each_provision_substitution_candidate,
 )
 from lawvm.uk_legislation.substitution_metadata import _expand_sibling_targets_from_text
@@ -14615,6 +14616,137 @@ def test_compile_source_parent_following_provisions_substitution_does_not_invent
     )
 
 
+def test_compile_source_parent_each_provision_after_anchor_insert_from_child_target_row() -> None:
+    source_root = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}" id="schedule-22-paragraph-83">
+          <Pnumber>83</Pnumber>
+          <Text>In each of the following provisions, after “weapon” insert “ or corrosive substance ”</Text>
+          <P3 id="schedule-22-paragraph-83-b">
+            <Pnumber>b</Pnumber>
+            <Text>section 234(2)(b) (detention and training order: availability);</Text>
+          </P3>
+        </P2>
+        """
+    )
+    extracted_el = source_root.find(f"./{{{_LEG_NS}}}P3")
+    assert extracted_el is not None
+    effect = UKEffectRecord(
+        effect_id="uk_test_source_parent_each_provision_after_anchor_insert",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2022-04-06",
+        affected_uri="/id/ukpga/2020/17",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="17",
+        affected_provisions="s. 234(2)(b)",
+        affecting_uri="/id/ukpga/2020/17",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2020",
+        affecting_number="17",
+        affecting_provisions="Sch. 22 para. 83(b)",
+        affecting_title="Sentencing Act 2020",
+        in_force_dates=[{"date": "2022-04-06", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+        source_root=source_root,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].action is StructuralAction.TEXT_PATCH
+    assert ops[0].target.path == (
+        ("section", "234"),
+        ("subsection", "2"),
+        ("paragraph", "b"),
+    )
+    assert ops[0].text_patch is not None
+    assert ops[0].text_patch.selector.match_text == "weapon"
+    assert ops[0].text_patch.replacement == "weapon or corrosive substance"
+    assert (
+        f"{_NOTE_TEXT_REWRITE_RULE}{UK_SOURCE_PARENT_EACH_PROVISION_AFTER_ANCHOR_INSERT_RULE_ID}"
+        in ops[0].provenance_tags
+    )
+    assert any(
+        record["rule_id"] == UK_SOURCE_PARENT_EACH_PROVISION_AFTER_ANCHOR_INSERT_RULE_ID
+        and record["reason_code"] == "text_insert_resolved_from_each_provision_parent"
+        and record["source_parent_id"] == "schedule-22-paragraph-83"
+        and record["blocking"] is False
+        for record in lowering_records
+    )
+
+
+def test_compile_source_parent_each_provision_after_anchor_insert_stops_at_nearest_instruction() -> None:
+    source_root = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}" id="outer-source">
+          <Text>In the following provisions, for “old words” substitute “new words”—</Text>
+          <P2 id="schedule-22-paragraph-83">
+            <Pnumber>83</Pnumber>
+            <Text>In each of the following provisions, after “weapon” insert “ or corrosive substance ”</Text>
+            <P3 id="schedule-22-paragraph-83-b">
+              <Pnumber>b</Pnumber>
+              <Text>section 234(2)(b) (detention and training order: availability);</Text>
+            </P3>
+          </P2>
+        </P1>
+        """
+    )
+    extracted_el = next(
+        (
+            element
+            for element in source_root.iter()
+            if element.get("id") == "schedule-22-paragraph-83-b"
+        ),
+        None,
+    )
+    assert extracted_el is not None
+    effect = UKEffectRecord(
+        effect_id="uk_test_source_parent_each_provision_nearest_guard",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2022-04-06",
+        affected_uri="/id/ukpga/2020/17",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="17",
+        affected_provisions="s. 234(2)(b)",
+        affecting_uri="/id/ukpga/2020/17",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2020",
+        affecting_number="17",
+        affecting_provisions="Sch. 22 para. 83(b)",
+        affecting_title="Sentencing Act 2020",
+        in_force_dates=[{"date": "2022-04-06", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+        source_root=source_root,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].text_patch is not None
+    assert ops[0].text_patch.selector.match_text == "weapon"
+    assert all(
+        record["rule_id"]
+        != "uk_effect_source_parent_following_provisions_substitution_text_patch"
+        for record in lowering_records
+    )
+
+
 def test_compile_source_parent_tail_substitution_from_child_target_row() -> None:
     source_root = ET.fromstring(
         f"""
@@ -19837,6 +19969,99 @@ def test_real_2020_17_definition_child_at_end_insert_replays_named_child() -> No
             assert "uk_replay_in_definition_child_structured_text_rewrite_applied" in kinds
             assert "uk_replay_target_ambiguous_recursive_descent" not in kinds
             assert "uk_replay_target_not_found" not in kinds
+        finally:
+            evict_source_root_caches(selection.source_context.root)
+
+
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+@pytest.mark.parametrize(
+    ("effect_id", "target_path"),
+    (
+        (
+            "key-32268d60248dcf3a7bb1842ae7819032",
+            (("section", "234"), ("subsection", "2"), ("paragraph", "b")),
+        ),
+        (
+            "key-5e3bc0c05b44b39ef4a56dbe0fe30211",
+            (("section", "399"), ("paragraph", "c"), ("subparagraph", "v")),
+        ),
+    ),
+)
+def test_real_2020_17_each_provision_after_anchor_insert_replays(
+    effect_id: str,
+    target_path: tuple[tuple[str, str], ...],
+) -> None:
+    """The Schedule 22(83) child rows inherit one exact parent insertion."""
+    from farchive import Farchive
+    from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
+    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+    from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    enacted_url = "https://www.legislation.gov.uk/ukpga/2020/17/enacted/data.xml"
+    with Farchive(str(db_path), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/2020/17", archive)
+        }
+        effect = effects[effect_id]
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=[],
+        )
+        try:
+            lowering_records: list[dict[str, object]] = []
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                source_root=selection.source_context.root,
+                lowering_rejections_out=lowering_records,
+                allow_payload_identity_synthesis=False,
+            )
+            assert len(ops) == 1
+            op = ops[0]
+            assert op.target.path == target_path
+            assert op.text_patch is not None
+            assert op.text_patch.selector.match_text == "weapon"
+            assert op.text_patch.replacement == "weapon or corrosive substance"
+            assert (
+                f"{_NOTE_TEXT_REWRITE_RULE}{UK_SOURCE_PARENT_EACH_PROVISION_AFTER_ANCHOR_INSERT_RULE_ID}"
+                in op.provenance_tags
+            )
+            assert any(
+                record.get("rule_id") == UK_SOURCE_PARENT_EACH_PROVISION_AFTER_ANCHOR_INSERT_RULE_ID
+                and record.get("source_parent_id") == "schedule-22-paragraph-83"
+                and record.get("blocking") is False
+                for record in lowering_records
+            )
+
+            enacted_bytes = archive.get(enacted_url)
+            assert enacted_bytes is not None
+            base = load_enacted_base(
+                "ukpga/2020/17",
+                enacted_bytes,
+                archive,
+                source_path=enacted_url,
+            ).base_ir
+            adjudications: list[CompileAdjudication] = []
+            executor = UKReplayExecutor(base, adjudications_out=adjudications)
+            executor.apply_op(op)
+
+            target = executor._find_node_by_target(LegalAddress(path=target_path)).node
+            assert target is not None
+            assert "weapon or corrosive substance" in target.text
+            assert not any(
+                row.op_id == effect_id
+                and row.kind in {"uk_replay_text_match_missing", "uk_replay_target_not_found"}
+                for row in adjudications
+            )
         finally:
             evict_source_root_caches(selection.source_context.root)
 

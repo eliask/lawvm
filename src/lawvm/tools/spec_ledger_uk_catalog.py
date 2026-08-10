@@ -1376,6 +1376,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
 # that the corresponding rule emits.
 _UK_RULE_SPECS.update(
     {
+        "uk_effect_source_parent_each_provision_after_anchor_insert_text_patch":
+            "A child provision row under an 'In each of the following provisions, after X insert Y' parent lowers to the parent's exact quoted anchor and replacement, bounded by the nearest source instruction.",
         # -- Table source selectors / geometry ---------------------------------
         "uk_appropriate_place_claim_rejected_numeric_witness":
             "An appropriate-place claim carrying only a numeric position witness is rejected because a number does not identify an owned sibling or source-defined insertion slot.",

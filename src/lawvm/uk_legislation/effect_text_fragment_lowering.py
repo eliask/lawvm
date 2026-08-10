@@ -69,6 +69,7 @@ from lawvm.uk_legislation.source_fragment_context import (
     _fragment_substitution_grouped_anchor_occurrence,
     _fragment_substitution_source_parent_at_end_text_insert,
     _fragment_substitution_source_parent_after_anchor_to_end_substitution,
+    _fragment_substitution_source_parent_each_provision_after_anchor_insert,
     _fragment_substitution_source_parent_following_provisions_substitution,
     _fragment_substitution_source_parent_prefix_substitute,
     _fragment_substitution_source_parent_tail_substitution,
@@ -1492,6 +1493,16 @@ def _extract_text_fragment_substitutions(
         )
         if source_parent_tail_substitution is not None:
             subs = [source_parent_tail_substitution]
+    if not subs:
+        source_parent_each_provision_after_anchor_insert = (
+            _fragment_substitution_source_parent_each_provision_after_anchor_insert(
+                extracted_el=extracted_el,
+                source_root=source_root,
+                extracted_text=extracted_text,
+            )
+        )
+        if source_parent_each_provision_after_anchor_insert is not None:
+            subs = [source_parent_each_provision_after_anchor_insert]
     if not subs:
         source_parent_following_provisions_substitution = (
             _fragment_substitution_source_parent_following_provisions_substitution(
