@@ -6751,6 +6751,48 @@ def test_real_pl114_94_s24332_redesignate_through_typo_lowers():
     ]
 
 
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_94_s1120_parenthetical_layout_tail_lowers():
+    # Canonical witness: PL 114-94 §1120(a)(1)(A) appends the presentation-only
+    # parenthetical ``(and by moving the subclauses 2 ems to the right)`` to a
+    # two-member clause-to-subclause redesignation.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-94",
+        enacted="2015-12-04",
+        proof_title="23",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s1120/1/A")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_REDESIGNATE_PAIRS
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 2
+    assert [str(op.target) for op in ops if op is not None] == [
+        "title:23/section:201/subsection:c/paragraph:6/subparagraph:A/clause:i",
+        "title:23/section:201/subsection:c/paragraph:6/subparagraph:A/clause:ii",
+    ]
+    assert [str(op.destination) for op in ops if op is not None] == [
+        "title:23/section:201/subsection:c/paragraph:6/subparagraph:A/subclause:I",
+        "title:23/section:201/subsection:c/paragraph:6/subparagraph:A/subclause:II",
+    ]
+
+
 def test_cross_kind_digit_to_alpha_redesignate_range_lowers_to_renumber():
     # Cross-kind range mapping digit labels to single-letter alpha labels (the
     # digit maps to its alphabet position — 1->A, 2->B, ... ). The range regex
@@ -7783,6 +7825,7 @@ def test_redesignate_range_with_conforming_margins_suffix_lowers_normally():
         "and realigning those subparagraphs 4 ems from the left margin;",
         "and realigning those subparagraphs flush to the left margin.",
         "and moving such paragraphs, as so redesignated, 2 ems to the left.",
+        "(and by moving the subclauses 2 ems to the right);",
     ),
 )
 def test_redesignate_terminal_layout_tail_lowers_normally(layout_tail: str):

@@ -7665,6 +7665,19 @@ _REDESIGNATE_LAYOUT_SUFFIX_LINEAGE_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_layout_suffix_lineage",
 )
+# PL 114-94 §1120(a)(1)(A) wraps the same presentation-only direction in a
+# parenthetical and inserts ``by`` before the moved-unit noun: ``(and by moving
+# the subclauses 2 ems to the right)``. Keep this transport variant separate
+# from the pronoun-led form above so a specifically named semantic move cannot
+# be swallowed by the layout cleanup.
+_REDESIGNATE_LAYOUT_SUFFIX_PAREN_BY_RE = compile_classifier_regex(
+    r",?\x20\(and\x20by\x20(?:moving|realigning)\x20the\x20"
+    r"(?:subsections?|paragraphs?|subparagraphs?|clauses?|subclauses?|items?)"
+    r"\x20(?:one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})"
+    r"\x20ems?\x20(?:to|from)\x20the\x20(?:left|right)(?:\x20margin)?\)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_layout_suffix_parenthetical_by",
+)
 # ``and conforming the margins accordingly`` is the same terminal OLRC layout
 # directive as ``and adjusting the margins accordingly``. Keep the end boundary
 # strict: a later semantic connector must not be consumed as presentation text.
@@ -7712,6 +7725,7 @@ def _strip_indenting_suffix(raw_text: str) -> str:
     # and pronoun-led so a semantic move of a specifically named unit cannot be
     # swallowed by a broad text-tail cleanup (§1.0 / §1.11).
     t = _REDESIGNATE_LAYOUT_SUFFIX_LINEAGE_RE.sub("", t)
+    t = _REDESIGNATE_LAYOUT_SUFFIX_PAREN_BY_RE.sub("", t)
     t = _REDESIGNATE_LAYOUT_SUFFIX_RE.sub("", t)
     return t
 

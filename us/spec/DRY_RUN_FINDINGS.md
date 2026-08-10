@@ -939,6 +939,17 @@ keep `us_amend_redesignate_range`; malformed or non-enumerable ranges remain
 unlowered. Synthetic positive/negative and archive-backed witnesses pin the
 four target/destination pairs.
 
+## F47 — parenthesized `by moving the subclauses` tails stay presentation-only — RESOLVED
+
+PL 114-94 §1120(a)(1)(A) appends `(and by moving the subclauses 2 ems to the
+right)` to a clause-to-subclause redesignation. The existing presentation-only
+layout normalizer now recognizes this parenthesized `by` transport variant,
+strips only that terminal margin directive, and lets the canonical paired
+redesignation parser emit the two typed `RENUMBER` operations. The matcher stays
+restricted to generic plural unit nouns and a terminal em-count, so a named
+semantic move remains untouched. Synthetic layout-tail variants, the existing
+semantic-move negative, and the archive-backed PL 114-94 witness pin the seam.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
