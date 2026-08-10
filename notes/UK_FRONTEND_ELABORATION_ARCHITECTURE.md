@@ -3353,3 +3353,21 @@ skipped, and 4 expected xpasses, and the source-first ``ukpga/2020/17`` canary
 is 98.4% replay with 27 boundary observations and 260 replay-bug
 adjudications. Effect-accounting, guard-liveness, and targeted Ruff/Ty pass;
 committed as ``5e8a531d1``.
+
+### v260 Schedule/Part structured-tail recoveries declare their storage parent (2026-08-10)
+
+Source-carried structured-tail substitutions and empty-descendant text patches
+can name a logical child that is absent from the enacted shape while the
+selected paragraph or subparagraph is physically below one transparent
+``schedule → part`` wrapper. The typed recovery resolver already binds the
+exact parent; the new
+``uk_schedule_part_structured_tail_parent_path_matches_target`` proof admits
+only the rooted ``schedule/part/<logical-parent>`` suffix and declares that
+physical parent for both copy-on-write child insertion and parent-text
+replacement. It never searches for a part or broadens a target. The synthetic
+replacement and empty-descendant production witnesses, helper negatives, and
+the real Sentencing Act 2020 Schedule 20 replay witness pass; the focused
+physical-boundary set is 18 passed, and source-first ``ukpga/2020/17`` canary
+boundary observations fall from 27 to 19 with replay-bug adjudications from
+260 to 252 at unchanged 98.4% replay. Effect-accounting, guard-liveness, and
+targeted Ruff/Ty pass; committed as ``2b723c69b``.
