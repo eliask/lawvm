@@ -3252,3 +3252,18 @@ focused physical-boundary/replay/receipt set is 432 passed, the full UK shard is
 status OK (723 operations, 2,718 effect rows, 131 boundary observations, 364
 replay-bug adjudications, 98.4% score, effect-accounting PASS, and
 guard-liveness PASS).
+
+### v254 schedule-root child inserts carry their exact parent boundary (2026-08-10)
+
+Schedule-root child INSERTs copy-on-write the physical schedule node even when
+the typed target carries only the schedule segment and child label. The enacted
+root may render as ``SCHEDULE 10`` while the target says ``10``; after the
+root-scoped resolver selects the parent, the insert-boundary helper now uses the
+existing UK kind/label matcher to prove that exact schedule parent and declares
+its physical path with the registered physical-target rule. Nested wrappers,
+other roots, and mismatched labels remain conservative. The direct production
+witness and focused physical-boundary/replay/receipt set (433 passed) are green;
+the full UK shard is 5,541 passed, 16 skipped, and 4 expected xpasses; and the
+source-first canary is status OK (723 operations, 2,718 effect rows, 98 boundary
+observations, 331 replay-bug adjudications, 98.4% score, effect-accounting PASS,
+and guard-liveness PASS).
