@@ -118,6 +118,30 @@ def test_universe_membership_evidence_is_frozen() -> None:
         cast(Any, uni.expected_units)["sec_110"] = "rewritten again"
 
 
+@pytest.mark.parametrize(
+    ("field_name", "value", "message"),
+    (
+        ("work_id", cast(Any, 7), "UniverseSpec.work_id must be a non-empty string"),
+        ("work_id", "   ", "UniverseSpec.work_id must be a non-empty string"),
+        ("pit_date", cast(Any, 7), "UniverseSpec.pit_date must be a non-empty string"),
+        ("pit_date", "   ", "UniverseSpec.pit_date must be a non-empty string"),
+    ),
+)
+def test_universe_spec_rejects_unowned_identity_fields(
+    field_name: str,
+    value: object,
+    message: str,
+) -> None:
+    kwargs: dict[str, object] = {
+        "work_id": "1929/234",
+        "pit_date": "2026-06-23",
+        "expected_units": {},
+    }
+    kwargs[field_name] = value
+    with pytest.raises(MaterializationTotalityError, match=message):
+        UniverseSpec(**cast(Any, kwargs))
+
+
 def test_universe_from_tree_excludes_already_tombstoned_base_sections() -> None:
     base = _root(_chapter("1", _section("1"), _section("2", tombstone=True)))
     uni = universe_from_tree(base, work_id="w", pit_date="t")
