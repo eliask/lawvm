@@ -3235,3 +3235,20 @@ the source-owned row selector still owns target resolution, and an unindexed
 table earns no recovery allowance. A wrapped body table-row production witness
 and the focused boundary/replay/receipt set (430 passed) are green; the full UK
 shard is 5,538 passed, 16 skipped, and 4 expected xpasses.
+
+### v253 heading facets carry their exact physical carrier boundary (2026-08-10)
+
+Explicit heading facets can name a logical section or schedule part while the
+enacted heading text is stored on a transparent physical carrier. The replay
+executor therefore does not declare the logical node's path as a heading
+mutation boundary. After a successful text write, the text-action helper
+captures the indexed carrier path and declares the existing
+``uk_replay_target_physical_path_bound`` recovery rule only for the source-owned
+body ``part``/``p1group`` shape or a rooted ``schedule/part`` wrapper. Body and
+rooted schedule production witnesses prove the exact paths; other heading
+carriers remain conservative and continue to emit their typed residuals. The
+focused physical-boundary/replay/receipt set is 432 passed, the full UK shard is
+5,540 passed, 16 skipped, and 4 expected xpasses, and the source-first canary is
+status OK (723 operations, 2,718 effect rows, 131 boundary observations, 364
+replay-bug adjudications, 98.4% score, effect-accounting PASS, and
+guard-liveness PASS).
