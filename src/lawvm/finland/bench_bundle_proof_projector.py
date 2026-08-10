@@ -28,6 +28,7 @@ def finland_bench_run_evidence_surface(
     stats = dict(stats_raw) if isinstance(stats_raw, Mapping) else {}
     diagnostic_counts = dict(payload.get("diagnostic_summary_counts") or {})
     status_counts = dict(payload.get("status_counts") or {})
+    dispositions = _mapping_sequence(payload.get("dispositions"))
     summary = {
         "statute_count": int(stats.get("n") or 0),
         "error_count": int(stats.get("errors") or 0),
@@ -37,6 +38,7 @@ def finland_bench_run_evidence_surface(
         "above_95_count": int(stats.get("above_95") or 0),
         "below_90_count": int(stats.get("below_90") or 0),
         "status_counts": status_counts,
+        "disposition_count": len(dispositions),
         "diagnostic_summary_counts": diagnostic_counts,
         "diagnostic_summary_row_count": int(payload.get("diagnostic_summary_row_count") or 0),
         "section_score": bool(payload.get("section_score") or False),
@@ -64,9 +66,20 @@ def finland_bench_run_evidence_surface(
             "corpus_path": str(payload.get("corpus_path") or ""),
         },
         filtered_summary=summary,
-        rows=(),
+        rows=tuple(
+            {"surface": "bench_disposition", **dict(row)}
+            for row in dispositions
+        ),
         rows_truncated=False,
-        written_paths=tuple(str(path) for path in (payload.get("run_path"), payload.get("history_path")) if path),
+        written_paths=tuple(
+            str(path)
+            for path in (
+                payload.get("run_path"),
+                payload.get("history_path"),
+                payload.get("manifest_path"),
+            )
+            if path
+        ),
         detail={
             "safe_default": "treat_benchmark_scores_as_regression_evidence_not_replay_authorization",
             "forbidden_shortcuts": (
@@ -81,6 +94,7 @@ def finland_bench_run_evidence_surface(
                 "benchmark_history_csv",
                 "status_counts",
                 "diagnostic_summary_counts",
+                "typed_run_manifest",
             ),
             "timestamp": str(payload.get("timestamp") or ""),
             "worker_count": int(payload.get("worker_count") or 0),
@@ -88,6 +102,8 @@ def finland_bench_run_evidence_surface(
             "diagnostic_replay": bool(payload.get("diagnostic_replay") or False),
             "selection_as_of": str(payload.get("selection_as_of") or ""),
             "performance": dict(payload.get("performance") or {}),
+            "manifest_path": str(payload.get("manifest_path") or ""),
+            "manifest_rule_id": "fi.bench.run_manifest.v1",
         },
     ).to_dict()
 

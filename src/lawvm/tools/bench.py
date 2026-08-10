@@ -54,6 +54,7 @@ from lawvm.finland.replay_timeline_diagnostics import (
     fi_timeline_invariants_opt_in_enabled,
 )
 from lawvm.finland.proof_surfaces import finland_bench_run_evidence_surface
+from lawvm.finland.bench_run_manifest import FinlandBenchRunDisposition
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 from lawvm.finland.transparent_store import is_known_missing_source
 from lawvm.finland.xml_statute import serialize_text as _serialize_ir_text
@@ -2445,6 +2446,11 @@ def _fi_status_to_bench_status(fi_status: str) -> "BenchStatus":
         return BenchStatus.SOURCE_UNAVAILABLE
     if fi_status == _ORACLE_STALE_DIAGNOSIS:
         return BenchStatus.ORACLE_STALE
+    if fi_status in _SV_ORACLE_NONCOMMENSURABLE_STATUSES:
+        # The shared contract has one non-scored oracle axis. Preserve the
+        # exact FI/SV disposition in ``raw_status``/manifest evidence rather
+        # than misreporting an older/newer checkpoint as a crash.
+        return BenchStatus.ORACLE_STALE
     if fi_status in {"NO_TRUTH", "NO_ORACLE_TREE", "NO_ORACLE_SECS"}:
         return BenchStatus.NO_TRUTH
     # Any other string is an exception message — a genuine crash.
@@ -3414,6 +3420,78 @@ def _bench_diagnostics_sidecar_path(run_path: Path) -> Path:
     return run_path.with_suffix(".diagnostics.jsonl")
 
 
+def _bench_manifest_path(run_path: Path) -> Path:
+    return run_path.with_suffix(".manifest.json")
+
+
+def _finland_bench_run_dispositions(
+    results: List[Tuple[int, str, float, str, float]],
+    *,
+    lev_sims: Optional[Dict[str, float]],
+    replay_elapsed: Optional[Mapping[str, float]],
+) -> tuple[FinlandBenchRunDisposition, ...]:
+    """Convert every attempted legacy row into a typed manifest disposition."""
+
+    dispositions: list[FinlandBenchRunDisposition] = []
+    for count, sid, similarity, raw_status, elapsed in results:
+        bench_status = _fi_status_to_bench_status(raw_status)
+        structural_similarity = similarity if raw_status == "OK" and similarity >= 0 else None
+        text_similarity = None
+        if lev_sims is not None:
+            candidate = lev_sims.get(sid, -1.0)
+            if candidate >= 0:
+                text_similarity = candidate
+        dispositions.append(
+            FinlandBenchRunDisposition(
+                unit_id=sid,
+                amendment_count=count,
+                bench_status=bench_status,
+                raw_status=raw_status,
+                structural_similarity=structural_similarity,
+                text_similarity=text_similarity,
+                elapsed_seconds=elapsed,
+                replay_elapsed_seconds=(
+                    replay_elapsed.get(sid) if replay_elapsed is not None else None
+                ),
+            )
+        )
+    return tuple(dispositions)
+
+
+def _write_bench_run_manifest(
+    *,
+    run_path: Path,
+    label: str,
+    timestamp: str,
+    mode: str,
+    lang: str,
+    corpus_path: str,
+    dispositions: tuple[FinlandBenchRunDisposition, ...],
+) -> Path:
+    """Persist a complete, typed disposition account beside one run CSV."""
+
+    unit_ids = [row.unit_id for row in dispositions]
+    if len(set(unit_ids)) != len(unit_ids):
+        raise ValueError("benchmark manifest contains duplicate unit IDs")
+    payload = {
+        "schema": "lawvm.finland_bench_manifest.v1",
+        "rule_id": "fi.bench.run_manifest.v1",
+        "label": label,
+        "timestamp": timestamp,
+        "mode": mode,
+        "language": lang,
+        "corpus_path": corpus_path,
+        "unit_count": len(dispositions),
+        "dispositions": [row.to_dict() for row in dispositions],
+    }
+    path = _bench_manifest_path(run_path)
+    path.write_text(
+        json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return path
+
+
 def _save_bench_diagnostic_sidecar(
     *,
     run_path: Path,
@@ -3543,6 +3621,8 @@ def _write_bench_evidence_surface(
     performance_violations: Optional[List[ReplayRuntimeViolation]] = None,
     performance_override_statute_ids: tuple[str, ...] = (),
     performance_override_justification: str = "",
+    manifest_path: Optional[Path] = None,
+    dispositions: tuple[FinlandBenchRunDisposition, ...] = (),
 ) -> Path:
     diagnostic_summary_counts: Counter[str] = Counter(
         summary for summary in diagnostic_summaries.values() if summary
@@ -3583,6 +3663,8 @@ def _write_bench_evidence_surface(
                 "override_statute_ids": list(performance_override_statute_ids),
                 "override_justification": performance_override_justification,
             },
+            "manifest_path": str(manifest_path) if manifest_path is not None else "",
+            "dispositions": [row.to_dict() for row in dispositions],
         }
     )
     path = _bench_evidence_report_path(run_path)
@@ -3767,6 +3849,12 @@ def _fi_unit_results_from_rows(
         "SOURCE_UNAVAILABLE": BenchStatus.SOURCE_UNAVAILABLE,
         _ORACLE_STALE_DIAGNOSIS: BenchStatus.ORACLE_STALE,
     }
+    _status_map.update(
+        {
+            status: BenchStatus.ORACLE_STALE
+            for status in _SV_ORACLE_NONCOMMENSURABLE_STATUSES
+        }
+    )
     out: list[BenchUnitResult] = []
     for sid, sim, status in flat:
         if sim < 0:
@@ -5500,6 +5588,20 @@ def main(args) -> None:
             diagnostic_summaries=diagnostic_summaries,
             replay_elapsed=replay_elapsed,
         )
+        dispositions = _finland_bench_run_dispositions(
+            results,
+            lev_sims=lev_sims,
+            replay_elapsed=replay_elapsed,
+        )
+        manifest_path = _write_bench_run_manifest(
+            run_path=run_path,
+            label=label,
+            timestamp=timestamp,
+            mode=bench_mode,
+            lang=lang,
+            corpus_path=corpus_path,
+            dispositions=dispositions,
+        )
         if runtime_decision.gate_status == "pass":
             _append_history(timestamp, label, stats)
         evidence_report_path = _write_bench_evidence_surface(
@@ -5527,6 +5629,8 @@ def main(args) -> None:
                 for violation in runtime_decision.overridden_violations
             ),
             performance_override_justification=slow_replay_justification,
+            manifest_path=manifest_path,
+            dispositions=dispositions,
         )
 
         diagnostics_sidecar_path = _save_bench_diagnostic_sidecar(
@@ -5539,6 +5643,7 @@ def main(args) -> None:
         print(f"\nRun saved: {run_path}")
         print(f"History  : {_history_path()}")
         print(f"Evidence : {evidence_report_path}")
+        print(f"Manifest : {manifest_path}")
         if diagnostics_sidecar_path is not None:
             print(f"Diagnostics: {diagnostics_sidecar_path}")
 

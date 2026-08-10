@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import os
 import warnings
 from collections import Counter
@@ -470,6 +471,48 @@ def test_save_run_preserves_non_scored_status_labels(tmp_path, monkeypatch) -> N
     assert rows[1]["similarity"] == "ERR"
     assert rows[1]["lev_similarity"] == "ERR"
     assert rows[1]["status"] == "RuntimeError('boom')"
+
+
+def test_finland_bench_manifest_conserves_scored_and_crash_rows(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(bench, "_runs_dir", lambda: tmp_path)
+    results = [
+        (1, "1987/182", -1.0, "NO_TRUTH", 0.5),
+        (2, "2000/1", -1.0, "RuntimeError('boom')", 0.1),
+        (3, "2001/1", 0.8, "OK", 0.2),
+    ]
+    dispositions = bench._finland_bench_run_dispositions(
+        results,
+        lev_sims={"2001/1": 0.9},
+        replay_elapsed={"2001/1": 0.3},
+    )
+    path = bench._write_bench_run_manifest(
+        run_path=tmp_path / "run.csv",
+        label="run_test",
+        timestamp="2026-06-19T06:45:00",
+        mode="official_consolidation",
+        lang="sv",
+        corpus_path="data/finland/bench_corpus_sv.csv",
+        dispositions=dispositions,
+    )
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["unit_count"] == 3
+    assert [row["bench_status"] for row in payload["dispositions"]] == [
+        "no_truth",
+        "crash",
+        "scored",
+    ]
+    assert payload["dispositions"][1]["raw_status"] == "RuntimeError('boom')"
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["SV_ORACLE_OLDER", "SV_ORACLE_NEWER", "KEEPER_VERSION_SKEW", "NO_COMMENSURATE_ORACLE"],
+)
+def test_sv_noncommensurable_statuses_are_not_contract_crashes(status: str) -> None:
+    from lawvm.core.bench_contract import BenchStatus
+
+    assert bench._fi_status_to_bench_status(status) is BenchStatus.ORACLE_STALE
 
 
 def test_score_one_defaults_to_fast_replay(monkeypatch) -> None:

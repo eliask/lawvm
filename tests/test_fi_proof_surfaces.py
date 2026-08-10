@@ -364,6 +364,35 @@ def test_finland_bench_run_evidence_surface_declares_agreement_only_boundary() -
     assert "bench_score_as_replay_authorization" in report["forbidden_shortcuts"]
 
 
+def test_finland_bench_run_evidence_surface_exposes_typed_manifest_rows() -> None:
+    report = finland_bench_run_evidence_surface(
+        {
+            "label": "demo",
+            "mode": "official_consolidation",
+            "manifest_path": "data/bench_runs/demo.manifest.json",
+            "stats": {"n": 2, "errors": 1, "mean": 0.5},
+            "status_counts": {"OK": 1, "NO_TRUTH": 1},
+            "dispositions": [
+                {
+                    "unit_id": "2000/1",
+                    "bench_status": "scored",
+                    "raw_status": "OK",
+                },
+                {
+                    "unit_id": "2000/2",
+                    "bench_status": "no_truth",
+                    "raw_status": "NO_TRUTH",
+                },
+            ],
+        }
+    )
+
+    assert report["summary"]["disposition_count"] == 2
+    assert report["rows"][0]["surface"] == "bench_disposition"
+    assert report["written_paths"][-1].endswith("demo.manifest.json")
+    assert report["manifest_rule_id"] == "fi.bench.run_manifest.v1"
+
+
 def test_finland_corrigendum_open_manual_evidence_surface_is_frontier_listing_only() -> None:
     report = finland_corrigendum_open_manual_evidence_surface(
         {
