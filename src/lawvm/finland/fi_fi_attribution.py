@@ -89,6 +89,7 @@ FI_EXACT_TEXT_PATCH_RULE_ID = "fi.fi.exact_text_patch_account.v1"
 FI_PARAMETER_UPDATE_RULE_ID = "fi.fi.parameter_update_account.v1"
 FI_PARAMETER_SOURCE_JOIN_RULE_ID = "fi.fi.parameter_source_join.v1"
 FI_FIRST_DIVERGENT_TRANSITION_RULE_ID = "fi.fi.first_divergent_transition.v1"
+FI_FIRST_TRANSITION_CAPTURE_RULE_ID = "fi.fi.first_divergent_transition_capture.v1"
 FI_IDEMPOTENT_REPEAT_RULE_ID = "fi.fi.idempotent_repeat.v1"
 FI_TEXT_PATCH_MATCH_RULE_ID = "fi.fi.text_patch_match.v1"
 FI_SOURCE_TEXT_QUALITY_RULE_ID = "fi.fi.source_text_quality_candidate.v1"
@@ -487,6 +488,84 @@ class FiFiFirstTransitionWitness:
             raise ValueError("first-transition proof requires equal pre-state roots")
         if self.replay_after_state_root == self.oracle_after_state_root:
             raise ValueError("first-transition proof requires divergent post-state roots")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "transition_id": self.transition_id,
+            "source_statute": self.source_statute,
+            "sequence": self.sequence,
+            "operation_occurrence_id": self.operation_occurrence_id,
+            "event_ids": list(self.event_ids),
+            "replay_before_state_root": self.replay_before_state_root,
+            "oracle_before_state_root": self.oracle_before_state_root,
+            "replay_after_state_root": self.replay_after_state_root,
+            "oracle_after_state_root": self.oracle_after_state_root,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiFiFirstTransitionCapture:
+    """Raw typed before/after capture awaiting first-transition validation.
+
+    A capture is produced by a replay/oracle checkpoint runner, not by the
+    comparison renderer.  It carries both sides' state roots at one operation
+    boundary.  Calling :meth:`prove` is the explicit proof boundary: it accepts
+    only equal pre-state roots and divergent post-state roots and then returns
+    the existing evidence-only ``FiFiFirstTransitionWitness``.  No latest-state
+    similarity or checkpoint ordinal can be promoted through this carrier.
+    """
+
+    rule_id: str
+    transition_id: str
+    source_statute: str
+    sequence: int
+    operation_occurrence_id: str
+    event_ids: tuple[str, ...]
+    replay_before_state_root: str
+    oracle_before_state_root: str
+    replay_after_state_root: str
+    oracle_after_state_root: str
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_FIRST_TRANSITION_CAPTURE_RULE_ID:
+            raise ValueError("unexpected FI first-transition capture rule")
+        for field_name in (
+            "transition_id",
+            "source_statute",
+            "operation_occurrence_id",
+            "replay_before_state_root",
+            "oracle_before_state_root",
+            "replay_after_state_root",
+            "oracle_after_state_root",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"first-transition capture {field_name} is required")
+        if type(self.sequence) is not int or self.sequence < 0:
+            raise ValueError("first-transition capture sequence must be non-negative")
+        if type(self.event_ids) is not tuple or not self.event_ids or any(
+            type(event_id) is not str or not event_id.strip()
+            for event_id in self.event_ids
+        ):
+            raise ValueError("first-transition capture requires event ids")
+
+    def prove(self) -> FiFiFirstTransitionWitness:
+        """Validate the capture and cross the explicit D9 proof boundary."""
+
+        return FiFiFirstTransitionWitness(
+            rule_id=FI_FIRST_DIVERGENT_TRANSITION_RULE_ID,
+            transition_id=self.transition_id,
+            source_statute=self.source_statute,
+            sequence=self.sequence,
+            operation_occurrence_id=self.operation_occurrence_id,
+            event_ids=self.event_ids,
+            replay_before_state_root=self.replay_before_state_root,
+            oracle_before_state_root=self.oracle_before_state_root,
+            replay_after_state_root=self.replay_after_state_root,
+            oracle_after_state_root=self.oracle_after_state_root,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -2605,6 +2684,7 @@ def build_fi_fi_replay_evidence(
     parameter_source_proofs: Iterable[FiFiParameterSourceProof] = (),
     table_selector_proofs: Iterable[FiFiTableSelectorProof] = (),
     first_transition_witnesses: Iterable[FiFiFirstTransitionWitness] = (),
+    first_transition_captures: Iterable[FiFiFirstTransitionCapture] = (),
     law_level_text_patch_observations: Iterable[
         LawLevelTextPatchApplyObservation
     ] = (),
@@ -2619,6 +2699,8 @@ def build_fi_fi_replay_evidence(
     source-backed operation is marked ``applied`` only when a receipt with its
     operation id exists; otherwise it remains ``compiled_unlanded`` evidence.
     """
+
+    operation_rows = tuple(operations)
 
     receipts_by_operation: dict[str, list[WriteReceipt]] = {}
     for receipt in write_receipts:
@@ -2685,7 +2767,7 @@ def build_fi_fi_replay_evidence(
     source_manifestation_by_statute = dict(source_manifestation_pairs)
 
     occurrences: list[FiFiOperationOccurrence] = []
-    for operation in operations:
+    for operation in operation_rows:
         if not isinstance(operation, LegalOperation):
             raise TypeError("FI-FI replay operations must be LegalOperation records")
         source = operation.source
@@ -2808,7 +2890,18 @@ def build_fi_fi_replay_evidence(
         for item in supplied_repeat_proofs
     ):
         raise TypeError("FI-FI idempotent repeat proofs must be typed records")
-    transition_witnesses = tuple(first_transition_witnesses)
+    transition_captures = tuple(first_transition_captures)
+    if not all(
+        isinstance(item, FiFiFirstTransitionCapture)
+        for item in transition_captures
+    ):
+        raise TypeError("FI-FI first-transition captures must be typed records")
+    captured_transition_witnesses = tuple(
+        capture.prove() for capture in transition_captures
+    )
+    transition_witnesses = tuple(
+        (*first_transition_witnesses, *captured_transition_witnesses)
+    )
     if not all(
         isinstance(item, FiFiFirstTransitionWitness) for item in transition_witnesses
     ):
@@ -2845,6 +2938,41 @@ def build_fi_fi_replay_evidence(
     occurrence_by_id = {
         item.operation_occurrence_id: item for item in occurrences
     }
+    # The FI clause parser owns the parameter-family carrier.  Promote it to a
+    # source/operation proof only when the same operation has a unique source
+    # manifestation and an independently typed source anchor (operation or
+    # landed receipt).  A generic text patch, numeric-looking rendered text, or
+    # missing anchor remains a D7 residual.
+    derived_parameter_proofs: list[FiFiParameterSourceProof] = []
+    for operation in operation_rows:
+        parameter_update = operation.parameter_update
+        if parameter_update is None or operation.source is None:
+            continue
+        occurrence = occurrence_by_operation.get(operation.op_id)
+        if occurrence is None:
+            continue
+        if not occurrence.source_manifestation_id or not occurrence.source_anchor_present:
+            continue
+        derived_parameter_proofs.append(
+            FiFiParameterSourceProof(
+                rule_id=FI_PARAMETER_SOURCE_JOIN_RULE_ID,
+                operation_occurrence_id=occurrence.operation_occurrence_id,
+                source_statute=occurrence.source_statute,
+                source_manifestation_id=occurrence.source_manifestation_id,
+                parameter_kind=parameter_update.kind,
+                source_anchor_present=True,
+                source_clause_digest=parameter_update.source_clause_digest,
+            )
+        )
+    parameter_proof_by_occurrence: dict[str, FiFiParameterSourceProof] = {}
+    for proof in (*supplied_parameter_proofs, *derived_parameter_proofs):
+        prior = parameter_proof_by_occurrence.get(proof.operation_occurrence_id)
+        if prior is not None and prior != proof:
+            raise ValueError(
+                "FI-FI parameter source proofs conflict for operation occurrence "
+                f"{proof.operation_occurrence_id}"
+            )
+        parameter_proof_by_occurrence[proof.operation_occurrence_id] = proof
     derived_repeat_proofs = _derive_idempotent_repeat_proofs(
         apply_occurrences=apply_occurrences,
         operation_occurrences=occurrence_by_id,
@@ -2894,7 +3022,7 @@ def build_fi_fi_replay_evidence(
         tombstones=tombstone_rows,
         idempotent_repeat_proofs=tuple(repeat_proofs),
         text_patch_match_proofs=tuple((*supplied_match_proofs, *observation_proofs)),
-        parameter_source_proofs=supplied_parameter_proofs,
+        parameter_source_proofs=tuple(parameter_proof_by_occurrence.values()),
         table_selector_proofs=supplied_table_selector_proofs,
         table_row_cell_match_proofs=supplied_table_row_cell_proofs,
         first_transition_witnesses=transition_witnesses,
@@ -5005,6 +5133,7 @@ __all__ = [
     "FI_EVENT_CTSF_EQUALITY_RULE_ID",
     "FI_EXACT_TEXT_PATCH_RULE_ID",
     "FI_FIRST_DIVERGENT_TRANSITION_RULE_ID",
+    "FI_FIRST_TRANSITION_CAPTURE_RULE_ID",
     "FI_IDEMPOTENT_REPEAT_RULE_ID",
     "FI_PARAMETER_UPDATE_RULE_ID",
     "FI_PARAMETER_SOURCE_JOIN_RULE_ID",
@@ -5029,6 +5158,7 @@ __all__ = [
     "FiFiCorpusLedger",
     "FiFiEventRow",
     "FiFiExactTextPatchWitness",
+    "FiFiFirstTransitionCapture",
     "FiFiFirstTransitionWitness",
     "FiFiIdempotentRepeatProof",
     "FiFiOperationOccurrence",

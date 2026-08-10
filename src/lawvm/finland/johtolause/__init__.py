@@ -14,15 +14,29 @@ Op-code string format:
     "M L 3"          modify chapter 3
 """
 
+from dataclasses import replace
 import re
 from typing import List
 
 from lawvm.core.elaboration_context import TargetUnitKind
 
 from lawvm.finland.johtolause.types import ParsedOp
-from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, TextPatchSpec, TextSelector
+from lawvm.core.ir import (
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+    ParameterUpdateSpec,
+    TextPatchSpec,
+    TextSelector,
+)
 from lawvm.core.clause_ast import (
     ClauseAstLoweringDiagnostic,
+    ClauseNode,
+    ItemShiftClause,
+    MetaClause,
+    NamedRowClause,
+    ScopedBlock,
+    TextAmend,
     clause_ast_to_legal_ops_with_diagnostics,
 )
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
@@ -54,6 +68,7 @@ from lawvm.finland.johtolause.parsed_op_clause_ast import (
     build_clause_ast,
     parsed_op_to_clause_node,
 )
+from lawvm.finland.parameter_update import parameter_update_spec_for_text_patch
 
 
 def _normalize_johtolause_whitespace(text: str) -> str:
@@ -233,6 +248,36 @@ def _resolved_scope_confidences(resolved: ResolvedSurfaceClause | None) -> list[
     return out
 
 
+def _parameter_update_specs_for_clause_nodes(
+    nodes: tuple[ClauseNode, ...],
+) -> list[ParameterUpdateSpec | None]:
+    """Project parser-owned parameter facts in the same order as lowering.
+
+    ``clause_ast_to_legal_ops_with_diagnostics`` assigns operation sequences by
+    walking the same tree and ignoring ``MetaClause``/unsupported nodes.  Keep
+    this walk local to the FI ingress so a parameter fact can be attached to
+    the canonical ``LegalOperation`` without re-scanning raw johtolause text.
+    """
+
+    out: list[ParameterUpdateSpec | None] = []
+    for node in nodes:
+        if isinstance(node, ScopedBlock):
+            out.extend(_parameter_update_specs_for_clause_nodes(node.children))
+            continue
+        if isinstance(node, MetaClause):
+            continue
+        if isinstance(node, TextAmend):
+            out.append(parameter_update_spec_for_text_patch(node.text_patch))
+            continue
+        # RefAmend/LabelAmend and typed-but-not-generic lowering nodes do not
+        # own a D7 parameter fact.  Unsupported nodes do not consume a legal
+        # operation sequence in the shared lowering bridge.
+        if isinstance(node, (ItemShiftClause, NamedRowClause)):
+            continue
+        out.append(None)
+    return out
+
+
 def extract_legal_ops_from_parse_result(
     result: ClauseParseResult,
     diagnostics_out: List[ClauseAstLoweringDiagnostic] | None = None,
@@ -255,6 +300,20 @@ def extract_legal_ops_from_parse_result(
     ops, lowering_diagnostics = clause_ast_to_legal_ops_with_diagnostics(result.clause_ast)
     if diagnostics_out is not None:
         diagnostics_out.extend(lowering_diagnostics)
+    parameter_specs: list[ParameterUpdateSpec | None] = []
+    for verb_group in result.clause_ast.verb_groups:
+        parameter_specs.extend(
+            _parameter_update_specs_for_clause_nodes(verb_group.nodes)
+        )
+    if len(parameter_specs) != len(ops):
+        raise RuntimeError(
+            "extract_legal_ops_from_parse_result parameter carrier length mismatch: "
+            f"{len(parameter_specs)} parser-owned nodes vs {len(ops)} legal ops"
+        )
+    ops = [
+        replace(op, parameter_update=spec) if spec is not None else op
+        for op, spec in zip(ops, parameter_specs, strict=True)
+    ]
     scope_confidences = _resolved_scope_confidences(result.resolved)
     if scope_confidences:
         if len(scope_confidences) != len(ops):
@@ -412,6 +471,7 @@ def extract_law_level_text_patch_los(
                 # amendment-level span. Empty fail-safe `""` is honoured by
                 # downstream anchor computators (they return None — fail loud).
                 raw_text=_raw_text_for_text_amend(text, ta),
+                parameter_update=parameter_update_spec_for_text_patch(patch),
             )
         )
     return ops

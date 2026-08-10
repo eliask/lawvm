@@ -262,6 +262,41 @@ class TextPatchSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class ParameterUpdateSpec:
+    """Typed source-owned parameter family attached to one operation.
+
+    This carrier is deliberately descriptive.  Core stores it so a frontend's
+    parser fact can survive lowering and replay-product projection, but core
+    does not interpret the jurisdiction's parameter vocabulary and the carrier
+    never authorizes a write.  A frontend may mint it only after its canonical
+    source parser has identified the parameter family and the exact before/after
+    values.  ``source_clause_digest`` is a digest of that typed parser output,
+    not a digest recovered from rendered or oracle text.
+    """
+
+    rule_id: str
+    kind: Literal["quantity", "date", "modality"]
+    before_value: str
+    after_value: str
+    source_clause_digest: str
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "rule_id",
+            "before_value",
+            "after_value",
+            "source_clause_digest",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"ParameterUpdateSpec.{field_name} must be non-empty text")
+        if self.kind not in {"quantity", "date", "modality"}:
+            raise ValueError(
+                "ParameterUpdateSpec.kind must be quantity, date, or modality"
+            )
+
+
+@dataclass(frozen=True, slots=True)
 class TextSplitChildSpec:
     """One typed child produced by a source-proven text split.
 
@@ -463,6 +498,10 @@ class LegalOperation:
     # core stores and validates the neutral carrier; jurisdiction frontends
     # mint it and replay/timeline consume only the typed selectors.
     text_split: Optional[TextSplitSpec] = None
+    # Source-owned parameter-family fact (quantity/date/modality).  This is an
+    # evidence carrier only: core stores and validates its neutral shape but
+    # never interprets the value or treats it as replay authority.
+    parameter_update: Optional[ParameterUpdateSpec] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.action, StructuralAction):
@@ -493,6 +532,13 @@ class LegalOperation:
         if self.text_split is not None and not isinstance(self.text_split, TextSplitSpec):
             raise TypeError(
                 "LegalOperation.text_split must be a TextSplitSpec when provided"
+            )
+        if self.parameter_update is not None and not isinstance(
+            self.parameter_update, ParameterUpdateSpec
+        ):
+            raise TypeError(
+                "LegalOperation.parameter_update must be a ParameterUpdateSpec "
+                "when provided"
             )
         if self.text_split is not None and self.action is not StructuralAction.RENUMBER:
             raise ValueError(
