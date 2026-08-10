@@ -10,7 +10,11 @@ from typing import Any, Mapping
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.projection_rows import require_mapping_string, require_typed_rows
+from lawvm.core.projection_rows import (
+    require_mapping_string,
+    require_string_key_mapping,
+    require_typed_rows,
+)
 
 
 _SOURCE_PATHOLOGY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
@@ -93,9 +97,13 @@ class SourcePathologyProjection:
         )
         if not self.forbidden_shortcuts:
             raise ValueError("SourcePathologyProjection.forbidden_shortcuts is required")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("SourcePathologyProjection.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="SourcePathologyProjection",
+            field_name="detail",
+            rule_id=SOURCE_PATHOLOGY_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -277,12 +285,12 @@ def _pathology_row(pathology: SourcePathology | Mapping[str, Any]) -> dict[str, 
             "target_label": pathology.target_label,
             "detail": _plain_jsonable(pathology.detail),
         }
-    detail = pathology.get("detail", {})
-    if not isinstance(detail, Mapping):
-        raise TypeError(
-            "SourcePathology.detail must be a mapping; "
-            f"got {type(detail).__name__}; rule_id={SOURCE_PATHOLOGY_DETAIL_RULE_ID}"
-        )
+    detail = require_string_key_mapping(
+        pathology["detail"] if "detail" in pathology else {},
+        owner="SourcePathology",
+        field_name="detail",
+        rule_id=SOURCE_PATHOLOGY_DETAIL_RULE_ID,
+    )
     return {
         "code": require_mapping_string(
             pathology.get("code"), owner="SourcePathology", field_name="code", required=False

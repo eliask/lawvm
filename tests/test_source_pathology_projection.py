@@ -41,6 +41,11 @@ def test_source_pathology_projection_rejects_untyped_direct_metadata() -> None:
         replace(projection, evidence_refs=cast(Any, ("source.xml#p1", 1)))
     with pytest.raises(TypeError, match="forbidden_shortcuts.*tuple"):
         replace(projection, forbidden_shortcuts=cast(Any, ["shortcut"]))
+    with pytest.raises(
+        TypeError,
+        match=r"source_pathology\.typed_detail_mapping",
+    ):
+        replace(projection, detail=cast(Any, {1: "malformed witness"}))
 
 
 def test_source_pathology_mapping_boundary_projects_a_passive_row() -> None:
@@ -99,6 +104,18 @@ def test_source_pathology_mapping_boundary_rejects_untyped_fields() -> None:
             suggested_lane="source_pathology",
             blocks_execution=True,
         )
+    for detail in (None, {1: "malformed witness"}):
+        with pytest.raises(
+            TypeError,
+            match=r"source_pathology\.typed_detail_mapping",
+        ):
+            source_pathology_projection(
+                {**base, "detail": detail},
+                jurisdiction="fi",
+                affected_phase="payload_elaboration",
+                suggested_lane="source_pathology",
+                blocks_execution=True,
+            )
 
 
 def test_source_pathology_report_rejects_malformed_row_collections() -> None:
