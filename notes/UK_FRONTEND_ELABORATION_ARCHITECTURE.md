@@ -3193,3 +3193,15 @@ the persisted row remains ``proposed``. The focused claim/archive/replay set is
 100 passed; the full schedule compiler is 1,464 passed; and the source-first
 canary is status OK (723 operations, zero blocking lowering/authority
 rejections, effect-accounting and guard-liveness PASS).
+
+### v250 direct target diagnostics retain the selected forest root (2026-08-10)
+
+The direct UK target-resolution diagnostic helper can be called by legacy
+adapters without an explicit ``root_selector``. Its recursive walk now carries
+the forest root it is traversing, so a schedule candidate is rendered with the
+typed ``supplements`` compartment instead of falling back to a rootless body
+address. An explicit caller root still wins; ordinal coordinates continue to
+come only from the typed source address. This is an evidence/projection repair,
+not a target-expansion rule: replay authority remains the operation and the
+root-scoped resolver. The direct metadata witness, rooted replay/write-receipt
+set, full UK shard, and post-master source-first canary are green.
