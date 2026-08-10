@@ -143,6 +143,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "'striking all that follows <anchor> and inserting <text>' preserves the "
         "source-owned anchor and replaces only its tail."
     ),
+    "us_amend_strike_insert_tail_punctuation_word": (
+        "An open-ended tail strike whose replacement is a mapped punctuation word "
+        "('a period', 'a semicolon', 'a comma', or 'a colon') deletes from the "
+        "single extracted quoted anchor through the end of the resolved target "
+        "node and inserts that punctuation character; malformed or compound "
+        "punctuation clauses remain typed residuals."
+    ),
     "us_amend_strike_insert_through_tail": (
         "A bounded 'striking <anchor> and all that follows through <end> [and inserting "
         "<text>]' instruction deletes the inclusive span [<anchor>..<end>] from the "
@@ -1541,6 +1548,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert_contextual_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_reconstituted_target_label": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_tail": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_tail_punctuation_word": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail_payload": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail_end_punctuation": US_CONFIDENCE_HEURISTIC,

@@ -400,6 +400,13 @@ RULE_STRIKE_PUNCT_WORD_ANCHOR = "us_amend_strike_punct_word_anchor"
 # follows 'X' and inserting 'Y'") carries X into the replacement because the
 # words "all that follows" exclude the anchor itself.
 RULE_STRIKE_INSERT_TAIL = "us_amend_strike_insert_tail"
+# Open-ended tail variant whose replacement is a source-owned punctuation word
+# (``striking “X” and all that follows and inserting a period``).  Keep this
+# distinct from the ordinary quoted-replacement tail so the punctuation-word
+# parse and its replay witness remain visible in the operation ledger.
+RULE_STRIKE_INSERT_TAIL_PUNCT_WORD = (
+    "us_amend_strike_insert_tail_punctuation_word"
+)
 # A BOUNDED tail strike: "striking 'OLD' and all that follows through 'END' and
 # inserting 'NEW'". The first quoted text is the LEFT anchor; the second quoted
 # text is the RIGHT bound (inclusive). The materializer deletes [OLD..END] then
@@ -5622,6 +5629,73 @@ def _parse_terminal_punctuation_tail_strike_insert(
         payload=payload_node,
     )
 
+
+# Open-ended tail form whose replacement is a prose punctuation word rather
+# than a quotedText/quotedContent operand: ``striking “OLD” and all that
+# follows and inserting a period``.  The tail boundary is still owned by the
+# typed address; this classifier only routes the source shape to the parser.
+# Keep the structural terminator bounded so a following compound action cannot
+# be consumed by the punctuation-word lane.
+_TAIL_PUNCT_WORD_STRIKE_RE = compile_classifier_regex(
+    r"\band[ \t]{1,40}all[ \t]{1,40}that[ \t]{1,40}follows[ \t]{1,40}"
+    r"and[ \t]{1,40}inserting[ \t]{1,40}(?:a|an|the)[ \t]{1,40}"
+    r"(?P<punct>period|semicolon|comma|colon)\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.tail_punct_word_strike",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _TailPunctuationWordStrikeInsert:
+    """Typed replacement for an open-ended tail punctuation-word strike."""
+
+    punctuation: str
+
+
+def _parse_tail_punctuation_word_strike_insert(
+    raw_text: str,
+    target: LegalAddress,
+    quoted: list[str],
+    payload_node: IRNode | None,
+) -> _TailPunctuationWordStrikeInsert | None:
+    """Admit a punctuation-word tail only after typed operand/scope proof.
+
+    The regex is a routing prefilter.  Replay authority additionally requires
+    exactly one extracted quoted OLD anchor, no structural payload (a payload
+    tail is a different family), a mapped punctuation word, and a concrete USC
+    section/sub-unit target.  A malformed or compound shape therefore remains
+    on the caller's typed tail residual instead of becoming a generic phrase
+    replacement.
+    """
+    match = _TAIL_PUNCT_WORD_STRIKE_RE.search(raw_text)
+    suffix = raw_text[match.end() :].strip() if match is not None else ""
+    if (
+        match is None
+        or len(quoted) != 1
+        or payload_node is not None
+        or not target.path
+        or target.leaf_kind() not in {"section", *_USC_LEVELS}
+        or suffix
+        not in {
+            "",
+            ".",
+            ",",
+            ";",
+            "and",
+            "and.",
+            "and,",
+            "and;",
+            ". and",
+            ", and",
+            "; and",
+        }
+    ):
+        return None
+    punctuation = _punctuation_word_to_char(match.group("punct"))
+    if punctuation is None:
+        return None
+    return _TailPunctuationWordStrikeInsert(punctuation=punctuation)
+
 # ``... through the end of paragraph (1) and inserting the following`` is a
 # bounded structural endpoint, not the positional punctuation/end-of-node form
 # held out by ``_THROUGH_TAIL_POSITIONAL_END_RE``. This regex only routes the
@@ -8976,8 +9050,45 @@ def _lower_instruction(
                     quoted,
                     payload_node,
                 )
+                tail_punctuation = _parse_tail_punctuation_word_strike_insert(
+                    raw_text,
+                    address,
+                    quoted,
+                    payload_node,
+                )
                 through_match = _THROUGH_TAIL_STRIKE_RE.search(raw_text)
-                if terminal_end is not None:
+                if tail_punctuation is not None:
+                    # Open-ended tail with a prose punctuation-word replacement:
+                    # the typed quoted OLD anchor owns the cut point, while the
+                    # punctuation parser owns the replacement character.  Keep
+                    # this separate from the generic quoted-replacement tail so
+                    # a malformed/compound punctuation clause cannot silently
+                    # fall through to a two-quote phrase swap.
+                    old = quoted[0]
+                    op = _make_op(
+                        StructuralAction.TEXT_PATCH,
+                        rule_id=RULE_STRIKE_INSERT_TAIL_PUNCT_WORD,
+                        text_patch=TextPatchSpec(
+                            kind=TextPatchKindEnum.REPLACE,
+                            selector=_text_selector(old),
+                            replacement=tail_punctuation.punctuation,
+                        ),
+                        target=_text_strike_target,
+                        extra_provenance_tags=_selector_provenance(
+                            (RULE_STRIKE_INSERT_TAIL_PUNCT_WORD,)
+                        ),
+                    )
+                    witness_rule_id = RULE_STRIKE_INSERT_TAIL_PUNCT_WORD
+                elif (
+                    _TAIL_PUNCT_WORD_STRIKE_RE.search(raw_text) is not None
+                ):
+                    finding = _finding(
+                        TAIL_STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID,
+                        "tail punctuation-word strike matched the surface form but "
+                        "its quoted anchor, payload, or target scope was not typed; "
+                        "held out rather than widening to a generic phrase swap",
+                    )
+                elif terminal_end is not None:
                     # The source names the right edge as the terminal punctuation
                     # of the resolved sub-unit.  Keep that endpoint typed; an
                     # open-ended tail selector would over-delete sibling text.

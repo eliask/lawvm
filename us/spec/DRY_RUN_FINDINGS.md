@@ -617,6 +617,22 @@ behavior is unchanged; malformed nearby wording remains the generic typed
 residual. Synthetic first-occurrence replay and the archive-backed PL 116-92
 first/last witnesses pin both selector modes and provenance.
 
+## F23 — open-ended tail punctuation-word replacement — RESOLVED (lowering)
+
+PL 116-92 §861(b)(1)(D) says to strike `“, including—” and all that follows`
+in subsection (f) of 10 U.S.C. §1724 and insert `a period`. The existing
+open-ended tail parser required a second quoted operand or a typed quotedContent
+payload, so this source-owned punctuation replacement remained a
+`us_amendatory_tail_strike_insert_missing_operands` residual.
+
+The lowerer now admits exactly one typed quoted OLD anchor plus the bounded
+punctuation-word parser, emitting a dedicated tail witness and retaining the
+existing open-ended tail materializer. A punctuation-word prefix with an
+additional payload/compound action, an unmapped word, or an invalid target
+scope stays on the typed residual path rather than becoming a generic phrase
+swap. Synthetic replay, malformed/compound negatives, and the archive-backed
+PL 116-92 §861 witness pin the boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

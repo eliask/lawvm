@@ -85,6 +85,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NODE_AFTER,
     RULE_INSERT_PUNCT_WORD_ANCHOR,
     RULE_STRIKE_INSERT_TAIL,
+    RULE_STRIKE_INSERT_TAIL_PUNCT_WORD,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT,
     RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
@@ -5551,7 +5552,10 @@ def _apply_text_patch_with_tail_dispatch(
                 in operation.provenance_tags
             ),
         )
-    if RULE_STRIKE_INSERT_TAIL in operation.provenance_tags:
+    if (
+        RULE_STRIKE_INSERT_TAIL in operation.provenance_tags
+        or RULE_STRIKE_INSERT_TAIL_PUNCT_WORD in operation.provenance_tags
+    ):
         return _replace_token_tail_in_text(text, match_text, replacement, count)
     if EXPLICIT_TEXT_OCCURRENCE_PROVENANCE in operation.provenance_tags:
         selector = operation.text_patch.selector if operation.text_patch is not None else None
@@ -6447,6 +6451,8 @@ def _materialize_one(
                 if (
                     (
                         RULE_STRIKE_INSERT_TAIL in operation.provenance_tags
+                        or RULE_STRIKE_INSERT_TAIL_PUNCT_WORD
+                        in operation.provenance_tags
                         or RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT
                         in operation.provenance_tags
                     )

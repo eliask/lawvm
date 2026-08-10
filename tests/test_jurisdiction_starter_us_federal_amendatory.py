@@ -106,6 +106,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_PUNCT_WORD_ANCHOR,
     STRIKE_PUNCT_WORD_ANCHOR_COMPOUND_FINDING_RULE_ID,
     RULE_STRIKE_INSERT_TAIL,
+    RULE_STRIKE_INSERT_TAIL_PUNCT_WORD,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
     RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT,
     RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
@@ -8734,6 +8735,45 @@ def test_real_pl116_92_s7122_explicit_punctuation_occurrences_lower():
     assert last_patch.selector.occurrence_mode == "Last"
 
 
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_s861_tail_punctuation_word_lowers():
+    # Real-corpus witness: PL 116-92 §861(b)(1)(D), the subsection (f) tail
+    # replacement in 10 U.S.C. §1724.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-92",
+        enacted="2019-12-20",
+        proof_title="10",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s861/b/1/D")
+    )
+    assert instr.action == "strike_insert"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_TAIL_PUNCT_WORD
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "10"), ("section", "1724"), ("subsection", "f"))
+    )
+    patch = instr.operation.text_patch
+    assert patch is not None
+    assert patch.selector.match_text == ", including—"
+    assert patch.replacement == "."
+
+
 def test_strike_quoted_at_the_end_and_insert_new_end_punct():
     # Pattern B: "striking '; and' at the end and inserting ';'".
     body = (
@@ -11663,6 +11703,69 @@ def test_open_ended_tail_strike_insert_with_two_quotes_still_lowers():
     patch = _patch(instr)
     assert patch.selector.match_text == "Activities and"
     assert patch.replacement == "Activities an extended period."
+
+
+def test_open_ended_tail_punctuation_word_lowers_and_replays():
+    # PL 116-92 §861(b)(1)(D): the quoted anchor owns the open-ended cut while
+    # the prose punctuation word owns the replacement character.  This must
+    # not become a generic two-quote phrase swap.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s1724/f">Subsection (f) of section 1724 of title 10, '
+        'United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>, including—</quotedText>” and all that follows and '
+        '<amendingAction type="insert">inserting</amendingAction> a period.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    )
+    assert instr.action == "strike_insert"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_TAIL_PUNCT_WORD
+    op = instr.operation
+    assert op is not None
+    assert op.action is StructuralAction.TEXT_PATCH
+    patch = _patch(instr)
+    assert patch.selector.match_text == ", including—"
+    assert patch.replacement == "."
+    assert RULE_STRIKE_INSERT_TAIL_PUNCT_WORD in op.provenance_tags
+
+    before = synthetic_usc_section(
+        title=10,
+        section="1724",
+        text="(f) A qualification requirement, including— (1) old detail. (g) sibling survives.",
+    )
+    outcome = _materialize_one(op, before.statutory_text, before_section=before)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "(f) A qualification requirement. (g) sibling survives."
+
+
+def test_open_ended_tail_punctuation_word_compound_stays_residual():
+    # A punctuation-word prefix followed by another quoted/action clause is a
+    # compound.  The parser must not let the generic two-quote tail branch
+    # consume only the first clause.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s1724/f">Subsection (f) of section 1724 of title 10, '
+        'United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>, including—</quotedText>” and all that follows and '
+        '<amendingAction type="insert">inserting</amendingAction> a period and '
+        '“<quotedText>unowned tail</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == TAIL_STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
 
 
 def test_terminal_punctuation_tail_strike_insert_is_bounded_to_target_subtree():
