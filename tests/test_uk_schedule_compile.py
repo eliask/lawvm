@@ -62392,6 +62392,146 @@ def test_replay_definition_child_tail_after_anchor_to_end_scopes_by_definition()
     assert all(row.detail["strict_disposition"] == "record" for row in adjudications)
 
 
+def test_replay_definition_child_tail_after_anchor_uses_structured_post_child_tail() -> None:
+    tail = "or an equivalent sentence imposed under the law of Scotland;"
+    definition = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        text=f"“extended sentence” means— {tail}",
+        attrs={
+            "definition_term": "extended sentence",
+            "uk_post_child_text_tail": tail,
+        },
+        children=(
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="a",
+                text="a sentence under section 254, or",
+                attrs={
+                    "definition_term": "extended sentence",
+                    "definition_child_label": "a",
+                },
+            ),
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="b",
+                text="a sentence under section 266,",
+                attrs={
+                    "definition_term": "extended sentence",
+                    "definition_child_label": "b",
+                },
+            ),
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/2020/17",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="273",
+                    children=(IRNode(kind=IRNodeKind.SUBSECTION, label="12", children=(definition,)),),
+                ),
+            ),
+        ),
+    )
+    op = LegalOperation(
+        op_id="uk_test_definition_child_structured_post_child_tail",
+        sequence=0,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "273"), ("subsection", "12"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(
+                match_text=(
+                    f"TEXT_IN_DEFINITION_CHILD_TAIL{US}extended sentence{US}paragraph"
+                    f"{US}b{US}AFTER{US}Scotland{US}TO_END"
+                )
+            ),
+            replacement="or Northern Ireland",
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    result = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    updated = result.body.children[0].children[0].children[0]
+    assert updated.text == "“extended sentence” means— or an equivalent sentence imposed under the law of Scotland or Northern Ireland;"
+    assert updated.attrs["uk_post_child_text_tail"] == (
+        "or an equivalent sentence imposed under the law of Scotland or Northern Ireland;"
+    )
+    assert [child.text for child in updated.children] == [
+        "a sentence under section 254, or",
+        "a sentence under section 266,",
+    ]
+    assert [row.kind for row in adjudications] == [
+        "uk_replay_definition_child_structured_post_child_tail_rewrite_applied"
+    ]
+    assert adjudications[0].detail["blocking"] is False
+    assert adjudications[0].detail["strict_disposition"] == "record"
+
+
+def test_replay_definition_child_tail_without_typed_post_child_tail_records_flat_recovery() -> None:
+    definition = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        text="“extended sentence” means— or an equivalent sentence imposed under the law of Scotland;",
+        attrs={"definition_term": "extended sentence"},
+        children=(
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="b",
+                text="a sentence under section 266,",
+                attrs={
+                    "definition_term": "extended sentence",
+                    "definition_child_label": "b",
+                },
+            ),
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/2020/17",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="273",
+                    children=(IRNode(kind=IRNodeKind.SUBSECTION, label="12", children=(definition,)),),
+                ),
+            ),
+        ),
+    )
+    op = LegalOperation(
+        op_id="uk_test_definition_child_structured_post_child_tail_missing_marker",
+        sequence=0,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "273"), ("subsection", "12"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(
+                match_text=(
+                    f"TEXT_IN_DEFINITION_CHILD_TAIL{US}extended sentence{US}paragraph"
+                    f"{US}b{US}AFTER{US}Scotland{US}TO_END"
+                )
+            ),
+            replacement="or Northern Ireland",
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    result = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    assert "Scotland or Northern Ireland" in result.body.children[0].children[0].children[0].text
+    recovery = next(
+        row
+        for row in adjudications
+        if row.kind == "uk_replay_definition_child_tail_flat_child_boundary_unavailable_anchor_unique"
+    )
+    assert recovery.detail["strict_disposition"] == "block"
+
+
 def test_replay_definition_child_tail_after_anchor_records_flat_boundary_recovery() -> None:
     base = IRStatute(
         statute_id="ukpga/2020/17",
@@ -63775,6 +63915,95 @@ def test_real_2020_17_mixed_heading_and_subsection_insert_replays_both_scopes() 
         )
         assert "252A" in (heading.text or "")
         assert "252A" in (subsection.text or "")
+
+
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_2020_17_definition_child_tail_replays_structured_post_child_tails() -> None:
+    """Source-owned definition tails in sections 273/283 are replayed end to end."""
+    from farchive import Farchive
+    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+    from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
+    from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    effect_ids = (
+        "key-9ca049e3d5a4c9ef04b5c89776a22bfa",
+        "key-ad9cd8dd38c88e64bd237cb0c6ddf3f1",
+        "key-6a143b8b1302e43b084adf13ee55f797",
+        "key-f7a7df679762f118bc3815df626b5ab5",
+    )
+    enacted_url = "https://www.legislation.gov.uk/ukpga/2020/17/enacted/data.xml"
+    with Farchive(str(db_path), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/2020/17", archive)
+        }
+        enacted_bytes = archive.get(enacted_url)
+        assert enacted_bytes is not None
+        base = load_enacted_base(
+            "ukpga/2020/17",
+            enacted_bytes,
+            archive,
+            source_path=enacted_url,
+        ).base_ir
+        adjudications: list[CompileAdjudication] = []
+        executor = UKReplayExecutor(base, adjudications_out=adjudications)
+        for effect_id in effect_ids:
+            effect = effects[effect_id]
+            selection = select_source_for_effect(
+                effect=effect,
+                archive=archive,
+                applicability_mode="effective_date_plus_feed_applied",
+                extraction_cache={},
+                enacted_extraction_cache={},
+                effect_diagnostics_out=[],
+            )
+            try:
+                lowering_records: list[dict[str, object]] = []
+                ops = compile_effect_to_ir_ops(
+                    effect,
+                    selection.extracted_el,
+                    source_root=selection.source_context.root,
+                    lowering_rejections_out=lowering_records,
+                    allow_payload_identity_synthesis=False,
+                )
+                assert len(ops) == 1
+                assert ops[0].text_patch is not None
+                assert ops[0].text_patch.selector.match_text.startswith(
+                    f"TEXT_IN_DEFINITION_CHILD_TAIL{US}"
+                )
+                assert not [row for row in lowering_records if row.get("blocking")]
+                executor.apply_op(ops[0])
+            finally:
+                evict_source_root_caches(selection.source_context.root)
+
+        for section_label in ("273", "283"):
+            subsection = executor._find_node_by_target(
+                LegalAddress(path=(("section", section_label), ("subsection", "12")))
+            ).node
+            assert subsection is not None
+            definition_tails = {
+                str(child.attrs.get("definition_term")): str(
+                    child.attrs.get("uk_post_child_text_tail") or ""
+                )
+                for child in subsection.children
+                if child.attrs.get("uk_post_child_text_tail")
+            }
+            assert set(definition_tails) == {"extended sentence", "life sentence"}
+            assert all("or Northern Ireland;" in tail for tail in definition_tails.values())
+            assert all("member State" not in tail for tail in definition_tails.values())
+
+    assert sum(
+        row.kind == "uk_replay_definition_child_structured_post_child_tail_rewrite_applied"
+        for row in adjudications
+    ) == 4
+    assert not any(
+        row.kind == "uk_replay_text_match_synthetic_selector_gap"
+        for row in adjudications
+    )
 
 
 def test_compile_crossheading_child_row_uses_parent_tail_substitution() -> None:

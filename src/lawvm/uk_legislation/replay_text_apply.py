@@ -1661,6 +1661,53 @@ def _rewrite_definition_child_tail_after_anchor_to_end_text(
     return DefinitionTextRewriteResult(rewritten, True, fallback_recovery_rule_ids)
 
 
+def _rewrite_marked_definition_post_child_tail_after_anchor(
+    tail: str,
+    *,
+    anchor: str,
+    replacement: str,
+    allow_punctuation_spacing: bool,
+    allow_word_punctuation_elision: bool,
+) -> DefinitionTextRewriteResult:
+    """Rewrite a source-marked definition-item tail after one quoted anchor.
+
+    ``_rewrite_definition_child_tail_after_anchor_to_end_text`` handles the
+    legacy flat representation, where the definition and all child boundaries
+    share one text field.  Enacted UK XML commonly retains the ordered-list
+    children structurally and puts the continuation in a separate ``Text``
+    node after that list.  The parser carries that continuation as
+    ``uk_post_child_text_tail``; this helper consumes only that typed carrier,
+    never the whole rendered subtree.
+    """
+    if not tail or not anchor:
+        return DefinitionTextRewriteResult(tail, False, ())
+    literal_matches = list(re.finditer(re.escape(anchor), tail))
+    if len(literal_matches) == 1:
+        anchor_match = literal_matches[0]
+    else:
+        pattern = _text_patch_pattern(
+            anchor,
+            allow_punctuation_spacing=allow_punctuation_spacing,
+            allow_word_punctuation_elision=allow_word_punctuation_elision,
+        )
+        matches = list(re.finditer(pattern, tail, flags=re.I | re.S))
+        if len(matches) != 1:
+            return DefinitionTextRewriteResult(tail, False, ())
+        anchor_match = matches[0]
+    terminator = tail[-1] if tail[-1] in ";,." else ""
+    replacement_text = replacement.strip()
+    if terminator and not replacement_text.endswith(terminator):
+        replacement_text = f"{replacement_text}{terminator}"
+    joiner = (
+        ""
+        if tail[: anchor_match.end()].endswith((" ", "\t", "\n", "\r"))
+        or replacement_text.startswith((" ", ",", ".", ";", ":", ")"))
+        else " "
+    )
+    rewritten = f"{tail[: anchor_match.end()]}{joiner}{replacement_text}"
+    return DefinitionTextRewriteResult(" ".join(rewritten.split()).strip(), True, ())
+
+
 def _remove_final_definition_child_connector(text: str, connector: str) -> tuple[str, bool]:
     connector = connector.strip().lower()
     if connector not in {"and", "or"}:
@@ -3983,6 +4030,56 @@ class UKReplayTextApplyMixin:
             selector_parts = _definition_child_tail_after_anchor_selector_parts(match)
             if selector_parts is None:
                 return node, False
+
+            # Enacted UK definition lists keep the ordered-list children as
+            # typed nodes and carry the continuation after that list on the
+            # definition-item parent.  Consume that source-marked carrier
+            # before the legacy flat-text resolver; scanning the flattened
+            # subtree would lose the child ownership and either miss the tail
+            # or broaden the rewrite to an unrelated definition.
+            structured_child_matches = _definition_child_nodes(
+                node,
+                term=selector_parts.term,
+                child_label=selector_parts.child_label,
+            )
+            if len(structured_child_matches) == 1:
+                child_path, _child_node = structured_child_matches[0]
+                parent_path = child_path[:-1]
+                parent_node = _node_at_path(node, parent_path)
+                child_index = child_path[-1]
+                if child_index == len(parent_node.children) - 1:
+                    post_child_tail = str(parent_node.attrs.get("uk_post_child_text_tail") or "")
+                    if post_child_tail:
+                        tail_result = _rewrite_marked_definition_post_child_tail_after_anchor(
+                            post_child_tail,
+                            anchor=selector_parts.anchor,
+                            replacement=replacement,
+                            allow_punctuation_spacing=allow_punctuation_spacing,
+                            allow_word_punctuation_elision=allow_word_punctuation_elision,
+                        )
+                        if tail_result.applied:
+                            text = parent_node.text or ""
+                            tail_offset = text.rfind(post_child_tail)
+                            if tail_offset == -1:
+                                return node, False
+                            attrs = dict(parent_node.attrs)
+                            attrs["uk_post_child_text_tail"] = tail_result.text
+                            rebuilt_parent = dc_replace(
+                                parent_node,
+                                text=f"{text[:tail_offset]}{tail_result.text}".strip(),
+                                attrs=attrs,
+                            )
+                            rebuilt = self._replace_descendant_at_path(
+                                node,
+                                parent_path,
+                                rebuilt_parent,
+                            )
+                            self._replace_node_in_statute(node, rebuilt)
+                            if recovery_rule_ids_out is not None:
+                                recovery_rule_ids_out.append(
+                                    "uk_replay_definition_child_structured_post_child_tail_rewrite_applied"
+                                )
+                            return rebuilt, True
 
             rebuilt, applied, fallback_recovery_rule_ids = self._apply_unique_text_node_rewrite_with_metadata(
                 node,

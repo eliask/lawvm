@@ -401,6 +401,15 @@ UK_REPLAY_RECOVERY_OBSERVATIONS: dict[str, UKReplayRecoveryObservation] = {
         strict_disposition="record",
         source_shape="definition_child_tail_after_anchor_to_end_selector",
     ),
+    "uk_replay_definition_child_structured_post_child_tail_rewrite_applied": UKReplayRecoveryObservation(
+        message=(
+            "UK replay applied a definition-child tail rewrite against the "
+            "source-marked continuation carried after a structured ordered list."
+        ),
+        family="text_rewrite_recovery",
+        strict_disposition="record",
+        source_shape="structured_definition_post_child_tail_selector",
+    ),
     "uk_replay_definition_child_tail_flat_child_boundary_unavailable_anchor_unique": UKReplayRecoveryObservation(
         message=(
             "UK replay applied a definition-child tail rewrite where source "
