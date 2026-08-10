@@ -30,6 +30,7 @@ _EXECUTION_AUTHORIZATION_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "evidence_policy_result_as_replay_authority_without_phase_gate",
 )
 EXECUTION_AUTHORIZATION_DETAIL_RULE_ID = "execution_authorization.typed_detail_mapping"
+EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID = "execution_authorization.string_sequence"
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,18 +168,25 @@ def validate_execution_authorization(row: Mapping[str, Any]) -> tuple[str, ...]:
     if effect_execution_authorization is True and executable is not True:
         issues.append("effect_execution_authorization requires executable")
     required_proofs = row.get("required_proofs", ())
-    if not isinstance(required_proofs, (list, tuple)):
-        issues.append("required_proofs must be a sequence")
-    else:
-        if not all(isinstance(item, str) for item in required_proofs):
-            issues.append("required_proofs must contain strings")
-        if effect_execution_authorization is False and not required_proofs:
-            issues.append("non-authorized row must list required_proofs")
+    issues.extend(
+        _string_sequence_issues(
+            "required_proofs",
+            required_proofs,
+        )
+    )
+    if (
+        isinstance(required_proofs, (list, tuple))
+        and effect_execution_authorization is False
+        and not required_proofs
+    ):
+        issues.append("non-authorized row must list required_proofs")
     forbidden_shortcuts = row.get("forbidden_shortcuts", ())
-    if not isinstance(forbidden_shortcuts, (list, tuple)):
-        issues.append("forbidden_shortcuts must be a sequence")
-    elif not all(isinstance(item, str) for item in forbidden_shortcuts):
-        issues.append("forbidden_shortcuts must contain strings")
+    issues.extend(
+        _string_sequence_issues(
+            "forbidden_shortcuts",
+            forbidden_shortcuts,
+        )
+    )
     validator_status = row.get("validator_status")
     if validator_status is not None and not isinstance(validator_status, str):
         issues.append("validator_status must be a string")
@@ -227,10 +235,50 @@ def _optional_string(field_name: str, value: object) -> str:
 
 def _string_tuple(field_name: str, value: object) -> tuple[str, ...]:
     if isinstance(value, str) or not isinstance(value, tuple):
-        raise TypeError(f"ExecutionAuthorization.{field_name} must be a tuple of strings")
-    if not all(isinstance(item, str) for item in value):
-        raise TypeError(f"ExecutionAuthorization.{field_name} must contain strings")
-    return cast(tuple[str, ...], value)
+        raise TypeError(
+            f"ExecutionAuthorization.{field_name} must be a tuple of strings; "
+            f"rule_id={EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID}"
+        )
+    normalized: list[str] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, str):
+            raise TypeError(
+                f"ExecutionAuthorization.{field_name}[{index}] must be a string; "
+                f"rule_id={EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID}"
+            )
+        text = item.strip()
+        if not text:
+            raise ValueError(
+                f"ExecutionAuthorization.{field_name}[{index}] must be non-empty; "
+                f"rule_id={EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID}"
+            )
+        normalized.append(text)
+    return tuple(normalized)
+
+
+def _string_sequence_issues(
+    field_name: str,
+    value: object,
+) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        return (
+            f"{field_name} must be a sequence; "
+            f"rule_id={EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID}",
+        )
+    issues: list[str] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, str):
+            issues.append(
+                f"{field_name}[{index}] must be a string; "
+                f"rule_id={EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID}"
+            )
+            continue
+        if not item.strip():
+            issues.append(
+                f"{field_name}[{index}] must be non-empty; "
+                f"rule_id={EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID}"
+            )
+    return tuple(issues)
 
 
 def execution_authorization_from_kernel_result(

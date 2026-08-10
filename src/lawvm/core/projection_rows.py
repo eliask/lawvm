@@ -19,6 +19,7 @@ _RowT = TypeVar("_RowT")
 # values remain opaque to this helper, but field names are semantic keys and
 # must not be silently coerced from arbitrary Python objects.
 PROJECTION_ROW_SHAPE_RULE_ID = "projection_rows.row_shape"
+PROJECTION_ROW_STRING_SEQUENCE_RULE_ID = "projection_rows.string_sequence"
 
 
 def require_mapping_string(
@@ -223,21 +224,35 @@ def require_string_sequence(
     whose declared tuple field has no ``None`` representation. Once a field is
     present, its container and every row must retain their typed shape;
     stringification would turn malformed evidence into a plausible-looking tag
-    and silently erase the failure.
+    and silently erase the failure.  Empty or whitespace-only entries are
+    present malformed values, not an alternate spelling of absence.
     """
 
     subject = f"{owner}.{field_name}"
     if value is None:
         if not allow_none:
-            raise TypeError(f"{subject} must be a list/tuple of strings")
+            raise TypeError(
+                f"{subject} must be a list/tuple of strings; "
+                f"rule_id={PROJECTION_ROW_STRING_SEQUENCE_RULE_ID}"
+            )
         return ()
     if isinstance(value, str) or not isinstance(value, (list, tuple)):
-        raise TypeError(f"{subject} must be a list/tuple of strings")
+        raise TypeError(
+            f"{subject} must be a list/tuple of strings; "
+            f"rule_id={PROJECTION_ROW_STRING_SEQUENCE_RULE_ID}"
+        )
     normalized: list[str] = []
     for index, item in enumerate(value):
         if not isinstance(item, str):
-            raise TypeError(f"{subject}[{index}] must be a string")
+            raise TypeError(
+                f"{subject}[{index}] must be a string; "
+                f"rule_id={PROJECTION_ROW_STRING_SEQUENCE_RULE_ID}"
+            )
         text = item.strip()
-        if text:
-            normalized.append(text)
+        if not text:
+            raise ValueError(
+                f"{subject}[{index}] must be a non-empty string; "
+                f"rule_id={PROJECTION_ROW_STRING_SEQUENCE_RULE_ID}"
+            )
+        normalized.append(text)
     return tuple(normalized)

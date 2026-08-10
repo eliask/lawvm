@@ -17,6 +17,7 @@ from lawvm.core.candidate_set_coverage import (
     candidate_set_evidence_report,
 )
 from lawvm.core.evidence_contracts import (
+    CORPUS_EVIDENCE_STRING_SEQUENCE_RULE_ID,
     CorpusFindingEvidenceRow,
     CorpusOperationEvidenceRow,
     CorpusRowStatus,
@@ -87,6 +88,7 @@ from lawvm.core.proof_obligations import (
     PROOF_OBLIGATION_COMPLETE,
     ProofObligationCoverage,
 )
+from lawvm.core.projection_rows import PROJECTION_ROW_STRING_SEQUENCE_RULE_ID
 from lawvm.core.regex_recognition_coverage import (
     REGEX_RECOGNITION_FULLY_CLASSIFIED,
     REGEX_RECOGNITION_UNCLASSIFIED_GAP,
@@ -101,6 +103,8 @@ from lawvm.core.proof_surfaces import (
 )
 from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.source_acquisition import (
+    SOURCE_ACQUISITION_STRING_RULE_ID,
+    SOURCE_ACQUISITION_STRING_SEQUENCE_RULE_ID,
     SourceAcquisitionAssertion,
     SourceAcquisitionAttestation,
     SourceBundleAdmission,
@@ -1109,6 +1113,35 @@ def test_source_acquisition_contracts_reject_untyped_detail_keys() -> None:
             jurisdiction="fi",
             admitted_source_lanes=("official_xml",),
             detail=cast(Any, {1: "malformed witness"}),
+        )
+
+
+def test_source_acquisition_contracts_reject_untyped_or_blank_identifiers() -> None:
+    with pytest.raises(TypeError, match=SOURCE_ACQUISITION_STRING_RULE_ID):
+        SourceAcquisitionAssertion(
+            assertion_id=cast(Any, 17),
+            jurisdiction="fi",
+            artifact_id="2024/1",
+            source_lane="official_xml",
+            assertion_kind="source_artifact_available",
+            acquisition_status="observed",
+        )
+
+    with pytest.raises(ValueError, match=SOURCE_ACQUISITION_STRING_SEQUENCE_RULE_ID):
+        SourceBundlePolicy(
+            policy_id="fi.source_bundle.v1",
+            jurisdiction="fi",
+            admitted_source_lanes=("official_xml", "   "),
+        )
+
+    with pytest.raises(TypeError, match=SOURCE_ACQUISITION_STRING_SEQUENCE_RULE_ID):
+        SourceBundleAdmission(
+            assertion_id="assertion-sequence",
+            admitted=False,
+            admission_status="source_lane_blocked",
+            policy_id="fi.source_bundle.v1",
+            source_lane="official_xml",
+            blocking_attestation_ids=cast(Any, (17,)),
         )
 
 
@@ -3060,6 +3093,61 @@ def test_mutation_boundary_proof_rejects_untyped_required_identity() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("field_name", "field_value", "error_type", "message"),
+    (
+        (
+            "result_codes",
+            (17,),
+            TypeError,
+            r"MutationBoundaryProof\.result_codes\[0\] must be a string; "
+            r"rule_id=mutation_boundary_proof\.string_sequence",
+        ),
+        (
+            "forbidden_shortcuts",
+            ("",),
+            ValueError,
+            r"MutationBoundaryProof\.forbidden_shortcuts\[0\] must be a "
+            r"non-empty string; rule_id=mutation_boundary_proof\.string_sequence",
+        ),
+    ),
+)
+def test_mutation_boundary_proof_rejects_untyped_or_dropped_sequence_entries(
+    field_name: str,
+    field_value: tuple[object, ...],
+    error_type: type[Exception],
+    message: str,
+) -> None:
+    """Malformed proof labels stay visible at the typed proof boundary.
+
+    A non-string entry cannot be stringified into a new rule id, and an empty
+    entry cannot disappear from the accounting tuple.  Both would otherwise
+    alter the proof's evidence without a finding.
+    """
+
+    with pytest.raises(error_type, match=message):
+        MutationBoundaryProof(
+            proof_id="proof-sequence",
+            jurisdiction="fi",
+            materialization_surface="finland_strict_report",
+            operation_id="op-sequence",
+            owner_phase="replay_apply",
+            rule_id="mutation_boundary_path_set_proved",
+            boundary_proof_status="proved",
+            result_codes=(
+                cast(tuple[str, ...], field_value)
+                if field_name == "result_codes"
+                else ()
+            ),
+            forbidden_shortcuts=(
+                cast(tuple[str, ...], field_value)
+                if field_name == "forbidden_shortcuts"
+                else ("shortcut",)
+            ),
+            safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
+        )
+
+
 def test_mutation_boundary_report_projects_to_proof_surface_rows() -> None:
     report = mutation_boundary_evidence_report(
         MutationBoundaryProof(
@@ -4833,6 +4921,52 @@ def test_evidence_contracts_reject_untyped_sequence_values() -> None:
         )
 
 
+def test_evidence_contracts_reject_present_blank_sequence_entries() -> None:
+    with pytest.raises(
+        ValueError,
+        match=PROJECTION_ROW_STRING_SEQUENCE_RULE_ID,
+    ):
+        CorpusOperationEvidenceRow(
+            row_id="row-blank-finding",
+            frontend_id="starter",
+            source_artifact_id="act.xml",
+            finding_ids=cast(Any, ("", "finding.valid")),
+        )
+
+    issues = validate_corpus_operation_evidence_row(
+        {
+            "row_id": "row-malformed-finding",
+            "frontend_id": "starter",
+            "source_artifact_id": "act.xml",
+            "evidence_status": "accepted",
+            "strict_disposition": "record",
+            "quirks_disposition": "record",
+            "finding_ids": (17, ""),
+        }
+    )
+    assert any(CORPUS_EVIDENCE_STRING_SEQUENCE_RULE_ID in issue for issue in issues)
+    assert any("finding_ids[0] must be a string" in issue for issue in issues)
+    assert any("finding_ids[1] must be a non-empty string" in issue for issue in issues)
+
+
+def test_evidence_rule_ids_never_stringifies_malformed_sequence_values() -> None:
+    row = {
+        "row_id": "row-malformed-rule-ids",
+        "frontend_id": "starter",
+        "source_artifact_id": "act.xml",
+        "evidence_status": "accepted",
+        "strict_disposition": "record",
+        "quirks_disposition": "record",
+        "rule_id": 17,
+        "finding_ids": (42, ""),
+        "detail": {
+            "declared_recovery_rule_ids": (False, "starter.valid_rule"),
+        },
+    }
+
+    assert evidence_rule_ids(row) == {"starter.valid_rule"}
+
+
 def test_evidence_contracts_reject_untyped_mapping_keys() -> None:
     with pytest.raises(TypeError, match=r"evidence_contracts\.summary_detail_mapping"):
         EvidenceSummary(
@@ -4938,7 +5072,7 @@ def test_corpus_finding_evidence_validation_rejects_bad_shapes() -> None:
     assert "finding_id is required" in issues
     assert "blocking must be a boolean" in issues
     assert "evidence must be a mapping" in issues
-    assert "related_row_ids must be a list or tuple" in issues
+    assert any("related_row_ids must be a list or tuple" in issue for issue in issues)
 
 
 def test_evidence_rule_ids_extracts_stable_detail_rule_ids() -> None:
