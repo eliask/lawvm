@@ -1872,6 +1872,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/audit_fi_document_invariants.py": ("core_compile_projection",),
     # The viewer manifest is a re-derivable projection surface, not legal state.
     "viewer/statute-timeline-manifest.json": ("api", "core_compile_projection"),
+    "viewer/statute-timeline-sample-work-list.json": ("api",),
+    "viewer/statute-timeline-family-segment-work-list.json": ("api",),
+    "viewer/statute-timeline-fi-sample-and-family-work-list.json": ("api",),
     # The statute timeline viewer consumes the read-only export catalog and
     # transition-graph projection; keep its JS/i18n/CSS/docs/smoke lane on the
     # same bounded API shard so a viewer change cannot bypass its contract.

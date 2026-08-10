@@ -47,19 +47,29 @@ def _stats(path: Path, work_id: str) -> ExportStats:
 def test_work_list_accepts_json_csv_and_lines(tmp_path: Path) -> None:
     lines = tmp_path / "works.txt"
     lines.write_text("# comment\n2000/2\n2000/1\n", encoding="utf-8")
-    assert exporter._read_work_list(lines) == ("2000/1", "2000/2")
+    assert exporter._read_work_list(lines) == ("1/2000", "2/2000")
 
     csv_path = tmp_path / "works.csv"
     csv_path.write_text("sid,n\n2001/4,1\n", encoding="utf-8")
-    assert exporter._read_work_list(csv_path) == ("2001/4",)
+    assert exporter._read_work_list(csv_path) == ("4/2001",)
 
     json_path = tmp_path / "works.json"
     json_path.write_text(json.dumps({"statutes": [{"work_id": "2002/8"}]}), encoding="utf-8")
-    assert exporter._read_work_list(json_path) == ("2002/8",)
+    assert exporter._read_work_list(json_path) == ("8/2002",)
 
     headerless = tmp_path / "census.csv"
     headerless.write_text("1,1,2003/9\n", encoding="utf-8")
-    assert exporter._read_work_list(headerless) == ("2003/9",)
+    assert exporter._read_work_list(headerless) == ("9/2003",)
+
+
+def test_finnish_work_ids_accept_both_publisher_and_engine_orderings() -> None:
+    # The viewer selector uses Finlex's number/year presentation, while the
+    # corpus locator uses year/number.  The exporter must canonicalize either
+    # spelling without padding the statute number into a different identity.
+    assert exporter._canonical_fi_work_id("301/2004") == "301/2004"
+    assert exporter._canonical_fi_work_id("2004/301") == "301/2004"
+    assert exporter._canonical_fi_work_id("9/2023") == "9/2023"
+    assert exporter._canonical_fi_work_id("2023/9") == "9/2023"
 
 
 def test_export_writes_manifest_and_accounts_failed_language_job(tmp_path: Path, monkeypatch) -> None:
@@ -218,6 +228,29 @@ def test_family_db_is_composed_as_explicit_manifest_entry(tmp_path: Path) -> Non
     assert entry["schema"] == "statute-family-graph.v1"
     assert entry["family_db"] == "db/fi-family-test.db"
     assert {row["work_id"] for row in entry["segments"]} == {"1/2000", "2/2020"}
+
+
+def test_family_auto_discovery_can_be_disabled_for_segment_rebuild(tmp_path: Path, monkeypatch) -> None:
+    out_dir = tmp_path / "db"
+    out_dir.mkdir()
+    make_synthetic_family_db(out_dir / "fi-family-test.db")
+    work_list = tmp_path / "empty.txt"
+    work_list.write_text("", encoding="utf-8")
+    monkeypatch.setattr(
+        exporter,
+        "_work_ids_by_language",
+        lambda **_: {"fi": ()},
+    )
+    result = exporter.export_viewer_corpus(
+        out_dir=out_dir,
+        manifest_path=tmp_path / "manifest.json",
+        languages=("fi",),
+        work_list=work_list,
+        discover_family_dbs=False,
+        workers=1,
+    )
+    assert result.family_entry_count == 0
+    assert result.family_failures == ()
 
 
 def test_family_segments_replace_duplicate_standalone_manifest_entries(

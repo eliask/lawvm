@@ -1803,6 +1803,10 @@ statuteSel.parentNode.insertBefore(statutePicker, statuteSel);
 statutePicker.append(statuteSearch, statuteSel);
 let manifest = [];
 let manifestIdIndex = new Map();
+// Source-expression alternatives are a projection over independently
+// exported artifacts.  They never merge replay state: a switch resolves to
+// another manifest entry and loads/hydrates that entry normally.
+let expressionGroups = new Map();
 
 applyLocale('en', 'generic'); // boot locale before DB/manifest jurisdiction metadata loads
 
@@ -1970,6 +1974,7 @@ loadViewerManifest().then(parsed => {
   const normalized = normalizeManifestEntries(parsed.statutes);
   manifest = normalized.entries;
   manifestIdIndex = normalized.idIndex;
+  expressionGroups = buildExpressionGroups(manifest);
   statuteFamilies = parsed.families;
   // Default the UI language to the manifest's own language (first entry's lang)
   // so each sample boots in its own language — FI manifest → fi, UK manifest →
@@ -1978,6 +1983,7 @@ loadViewerManifest().then(parsed => {
   const def = (manifest && manifest[0]) || {};
   applyLocale(def.lang || 'en', def.jurisdiction || 'generic');
   rebuildStatuteOptions();
+  updateSourceExpressionToggle();
   const initial = parseHash();
   const initialEntry = initial ? manifestEntryForId(initial.statute) : null;
   const wanted = initialEntry ? initialEntry.statute_id
@@ -2014,6 +2020,94 @@ document.querySelectorAll('#lang-toggle button').forEach(b => {
   b.addEventListener('click', () => setUiLang(b.dataset.lang));
 });
 
+function sourceExpressionGroup(entry) {
+  if (!entry || typeof entry !== 'object') return '';
+  const explicit = String(entry.expression_group || '').trim();
+  if (explicit) return explicit;
+  const workId = String(entry.work_id || entry.statute_id || '').trim();
+  if (!workId) return '';
+  return workId.replace(/~[A-Za-z0-9_-]+$/, '');
+}
+
+function buildExpressionGroups(entries) {
+  const groups = new Map();
+  for (const entry of entries || []) {
+    const groupId = sourceExpressionGroup(entry);
+    const lang = String(entry.lang || '').trim().toLowerCase();
+    if (!groupId || !lang) continue;
+    if (!groups.has(groupId)) groups.set(groupId, new Map());
+    const group = groups.get(groupId);
+    const previous = group.get(lang);
+    if (previous && previous.statute_id !== entry.statute_id) {
+      throw manifestDiagnostic('manifest_expression_language_conflict', groupId, lang);
+    }
+    group.set(lang, entry);
+  }
+  return groups;
+}
+
+function expressionLanguageLabel(lang) {
+  const labels = { fi: 'FI', sv: 'SV', en: 'EN' };
+  return labels[String(lang || '').toLowerCase()] || String(lang || '').toUpperCase();
+}
+
+function updateSourceExpressionToggle() {
+  const control = document.getElementById('expression-control');
+  const host = document.getElementById('expression-toggle');
+  const label = document.getElementById('expression-label');
+  if (!control || !host) return;
+  if (label) label.textContent = tr('expressionLabel');
+  const entry = manifestEntryForId(currentStatuteId);
+  const groupId = sourceExpressionGroup(entry);
+  const group = groupId ? expressionGroups.get(groupId) : null;
+  const alternatives = group ? [...group.values()].sort((a, b) =>
+    String(a.lang).localeCompare(String(b.lang))) : [];
+  if (alternatives.length < 2) {
+    control.hidden = true;
+    host.replaceChildren();
+    return;
+  }
+  control.hidden = false;
+  host.replaceChildren(...alternatives.map(alternative => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.lang = String(alternative.lang);
+    button.textContent = expressionLanguageLabel(alternative.lang);
+    button.title = `${alternative.title || alternative.work_id || alternative.statute_id}`;
+    button.classList.toggle('active', alternative.statute_id === currentStatuteId);
+    button.addEventListener('click', () => switchSourceExpression(button.dataset.lang));
+    return button;
+  }));
+}
+
+function switchSourceExpression(language) {
+  const current = manifestEntryForId(currentStatuteId);
+  const groupId = sourceExpressionGroup(current);
+  const group = groupId ? expressionGroups.get(groupId) : null;
+  const target = group && group.get(String(language || '').trim().toLowerCase());
+  if (!target || target.statute_id === currentStatuteId) return;
+  // For ordinary transition graphs, keep the selected local date when the
+  // target expression has that date; applyPermalink safely falls back to its
+  // nearest available checkpoint otherwise.  Family graph point IDs can vary
+  // between language artifacts, so a family switch starts at that segment's
+  // normal default point instead of pretending point identity is shared.
+  let permalink = null;
+  if (!target.family_artifact_key && changeDates[curDateIdx]) {
+    permalink = {
+      statute: target.statute_id,
+      mode: 'law',
+      date: changeDates[curDateIdx],
+      address: null,
+      query: null,
+      src: null,
+      hashPrefix: null,
+      d1: null,
+      d2: null,
+    };
+  }
+  loadStatute(target.statute_id, permalink);
+}
+
 function applyLocale(statuteLang, juris) {
   const lang = uiLangOverride || statuteLang || 'en';
   uiLang = STR[lang] ? lang : 'en';
@@ -2034,9 +2128,12 @@ function applyLocale(statuteLang, juris) {
   if (statuteSearch) statuteSearch.placeholder = tr('statuteSearchPlaceholder');
   const ll = document.getElementById('lang-label');
   if (ll) ll.textContent = tr('langLabel');
+  const el = document.getElementById('expression-label');
+  if (el) el.textContent = tr('expressionLabel');
   document.querySelectorAll('#lang-toggle button').forEach(b => {
     b.classList.toggle('active', b.dataset.lang === uiLang);
   });
+  updateSourceExpressionToggle();
 }
 
 // UI language toggle: override persists across sessions and re-renders the
@@ -2153,28 +2250,55 @@ function normalizeManifestEntries(rawEntries) {
       };
     });
     const defaultId = String(raw.default_segment_id || '').trim();
+    const selectorSuffix = String(raw.segment_selector_suffix || '').trim();
     let aliasOwner = normalizedSegments.find(s => s.work_id === entryId) || null;
     if (!aliasOwner && defaultId) aliasOwner = normalizedSegments.find(s => s.segment_id === defaultId) || null;
     const entryAliases = normalizedAliases(raw.aliases, entryId);
     if (entryAliases.length && !aliasOwner) {
       throw manifestDiagnostic('family_graph_manifest_alias_owner_missing', entryId);
     }
+    const aliasesBySegment = new Map(normalizedSegments.map(segment => [segment.segment_id, []]));
+    const segmentByAlias = new Map();
     for (const segment of normalizedSegments) {
+      for (const alias of [segment.work_id, ...segment.aliases]) {
+        const previous = segmentByAlias.get(alias);
+        if (previous && previous.segment_id !== segment.segment_id) {
+          throw manifestDiagnostic('family_graph_manifest_segment_alias_conflict', alias);
+        }
+        segmentByAlias.set(alias, segment);
+      }
+    }
+    for (const alias of entryAliases) {
+      const owner = segmentByAlias.get(alias) || aliasOwner;
+      if (owner) aliasesBySegment.get(owner.segment_id).push(alias);
+    }
+    for (const segment of normalizedSegments) {
+      const selectorId = `${segment.work_id}${selectorSuffix}`;
+      const languageAliases = selectorSuffix
+        ? [`${segment.work_id}@${String(raw.lang || '').trim()}`, `${segment.work_id}:${String(raw.lang || '').trim()}`]
+        : [];
       entries.push({
         ...raw,
-        statute_id: segment.work_id,
+        statute_id: selectorId,
+        work_id: segment.work_id,
         title: segment.title || raw.title || segment.work_id,
         db: familyDb,
         family_db: familyDb,
         aliases: [
           ...segment.aliases,
+          ...languageAliases,
           ...(segment === aliasOwner && entryId !== segment.work_id ? [entryId] : []),
-          ...(segment === aliasOwner ? entryAliases : []),
+          ...(aliasesBySegment.get(segment.segment_id) || []),
         ],
         change_count: segment.change_count == null ? raw.change_count : segment.change_count,
         family_artifact_key: entryId,
         family_segment_id: segment.segment_id,
         family_manifest_segments: normalizedSegments,
+        // Family and standalone artifacts use the same work-scoped group, so
+        // a family segment can switch to a separately exported expression
+        // even when that expression cannot safely be joined into one family
+        // container (for example, a pre-commencement Swedish checkpoint).
+        expression_group: `${String(raw.jurisdiction || 'generic')}:work:${segment.work_id}`,
       });
     }
   }
@@ -2376,6 +2500,7 @@ function loadFamilyGraphDescriptor(entry) {
     if (byWorkId.has(workId)) throw manifestDiagnostic('family_graph_work_id_conflict', workId);
     const segment = {
       segment_id: segmentId,
+      work_id: workId,
       statute_id: workId,
       title: String(row.title || ''),
       effective_from: String(row.effective_from || ''),
@@ -2410,6 +2535,16 @@ function loadFamilyGraphDescriptor(entry) {
       'family_graph_manifest_db_segment_set_mismatch',
       `missing=${missingDeclared.join(',') || '—'} extra=${extraStored.join(',') || '—'}`
     );
+  }
+
+  // A non-default expression gets a language-qualified selector so FI and SV
+  // family artifacts can coexist in one manifest.  The raw work_id remains
+  // the family graph's identity and is never rewritten in SQLite.
+  const selectorSuffix = String(entry.segment_selector_suffix || '').trim();
+  if (selectorSuffix) {
+    for (const segment of bySegmentId.values()) {
+      segment.statute_id = `${segment.work_id}${selectorSuffix}`;
+    }
   }
 
   const diagnostics = [];
@@ -2789,6 +2924,7 @@ async function hydrateLoadedStatute(entry, permalink, generation) {
     certGranularity: metaValue('certification_granularity') || metaValue('granularity') || 'chapter',
   };
   applyLocale(metaInfo.lang, metaInfo.jurisdiction);
+  updateSourceExpressionToggle();
   const cd = metaValue('change_dates');
   changeDates = cd || Object.keys(checkpointByDate).sort();
   if (!Array.isArray(changeDates) || !changeDates.length) {
@@ -2822,6 +2958,7 @@ async function loadStatute(statuteId, permalink) {
   const canonicalId = entry.statute_id;
   currentStatuteId = canonicalId;
   statuteSel.value = canonicalId;
+  updateSourceExpressionToggle();
   currentFamily = familyForStatute(canonicalId);
   dataOriginInfo = entry.api_base ? {
     kind: 'api',

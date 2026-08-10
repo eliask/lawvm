@@ -1,95 +1,361 @@
 {
+  "schema": "lawvm.viewer-manifest.v2",
+  "generated_at": "2026-08-10T09:54:05+00:00",
+  "jurisdiction": "fi",
+  "languages": [
+    "fi",
+    "sv"
+  ],
+  "scope": "all",
+  "requested_count": 18,
+  "exported_count": 0,
+  "newly_exported_count": 0,
+  "manifest_entry_count": 15,
+  "skipped_count": 14,
+  "reused_count": 14,
+  "failure_count": 4,
   "statutes": [
     {
-      "statute_id": "301/2004",
-      "title": "Ulkomaalaislaki",
-      "db": "data/301-2004.db",
-      "change_count": 94,
-      "lang": "fi",
-      "jurisdiction": "fi"
-    },
-    {
-      "statute_id": "423/2003",
-      "title": "Kielilaki",
-      "db": "data/423-2003.db",
-      "change_count": 13,
-      "lang": "fi",
-      "jurisdiction": "fi"
-    },
-    {
       "statute_id": "1086/2003",
+      "work_id": "1086/2003",
+      "expression_group": "fi:work:1086/2003",
       "title": "Saamen kielilaki",
-      "db": "data/1086-2003.db",
-      "change_count": 9,
+      "db": "data/fi-1086-2003.db",
+      "change_count": 10,
       "lang": "fi",
-      "jurisdiction": "fi"
+      "jurisdiction": "fi",
+      "aliases": [
+        "1086/2003@fi",
+        "1086/2003:fi"
+      ],
+      "artifact_size_bytes": 516096,
+      "artifact_sha256": "fe58cc9909e80acf4729fee8fd3d3bdb7caf69543a3844eb03d19e76c634327c",
+      "export_id": "fi-transition-graph:fi:1086/2003"
     },
     {
-      "statute_id": "1093/1996",
-      "title": "Metsälaki",
-      "db": "data/1093-1996.db",
-      "change_count": 14,
-      "lang": "fi",
-      "jurisdiction": "fi"
-    },
-    {
-      "statute_id": "527/2014",
-      "title": "Ympäristönsuojelulaki",
-      "db": "data/527-2014.db",
-      "change_count": 40,
-      "lang": "fi",
-      "jurisdiction": "fi"
-    },
-    {
-      "statute_id": "9/2023",
-      "title": "Luonnonsuojelulaki",
-      "db": "data/9-2023.db",
-      "change_count": 5,
-      "lang": "fi",
-      "jurisdiction": "fi"
+      "statute_id": "1086/2003~sv",
+      "work_id": "1086/2003",
+      "expression_group": "fi:work:1086/2003",
+      "title": "Saamen kielilaki",
+      "db": "data/sv-1086-2003.db",
+      "change_count": 10,
+      "lang": "sv",
+      "jurisdiction": "fi",
+      "aliases": [
+        "1086/2003@sv",
+        "1086/2003:sv"
+      ],
+      "artifact_size_bytes": 512000,
+      "artifact_sha256": "77a8e4bd8ac2876093cc3cb377a6f737cbd99cc22614b476a3e4f8b7b518428c",
+      "export_id": "fi-transition-graph:sv:1086/2003"
     },
     {
       "statute_id": "1087/2013",
+      "work_id": "1087/2013",
+      "expression_group": "fi:work:1087/2013",
       "title": "Laki metsätuhojen torjunnasta",
-      "db": "data/1087-2013.db",
+      "db": "data/fi-1087-2013.db",
       "change_count": 10,
       "lang": "fi",
-      "jurisdiction": "fi"
+      "jurisdiction": "fi",
+      "aliases": [
+        "1087/2013@fi",
+        "1087/2013:fi"
+      ],
+      "artifact_size_bytes": 573440,
+      "artifact_sha256": "968806ec678d9294215548b8e86dd9a134071b4ffcebdab2499723f625cbb42f",
+      "export_id": "fi-transition-graph:fi:1087/2013"
+    },
+    {
+      "statute_id": "1087/2013~sv",
+      "work_id": "1087/2013",
+      "expression_group": "fi:work:1087/2013",
+      "title": "Laki metsätuhojen torjunnasta",
+      "db": "data/sv-1087-2013.db",
+      "change_count": 10,
+      "lang": "sv",
+      "jurisdiction": "fi",
+      "aliases": [
+        "1087/2013@sv",
+        "1087/2013:sv"
+      ],
+      "artifact_size_bytes": 573440,
+      "artifact_sha256": "ec4aa18c18bdc40697d14f3cb4cb6d9c822ddc3e6d404ed7b30b11aa259cd65a",
+      "export_id": "fi-transition-graph:sv:1087/2013"
+    },
+    {
+      "statute_id": "1093/1996",
+      "work_id": "1093/1996",
+      "expression_group": "fi:work:1093/1996",
+      "title": "Metsälaki",
+      "db": "data/fi-1093-1996.db",
+      "change_count": 16,
+      "lang": "fi",
+      "jurisdiction": "fi",
+      "aliases": [
+        "1093/1996@fi",
+        "1093/1996:fi"
+      ],
+      "artifact_size_bytes": 1060864,
+      "artifact_sha256": "d704ec149e5db975f4f98a9c09ff3fb449a1e0f7c99847541f0f0cbff753d7d1",
+      "export_id": "fi-transition-graph:fi:1093/1996"
+    },
+    {
+      "statute_id": "301/2004",
+      "work_id": "301/2004",
+      "expression_group": "fi:work:301/2004",
+      "title": "Ulkomaalaislaki",
+      "db": "data/fi-301-2004.db",
+      "change_count": 95,
+      "lang": "fi",
+      "jurisdiction": "fi",
+      "aliases": [
+        "301/2004@fi",
+        "301/2004:fi"
+      ],
+      "artifact_size_bytes": 26832896,
+      "artifact_sha256": "938bc6d3663cba2d9397a0e64a63c051437597417639bc2eb38f71376bbfa3f9",
+      "export_id": "fi-transition-graph:fi:301/2004"
+    },
+    {
+      "statute_id": "423/2003",
+      "work_id": "423/2003",
+      "expression_group": "fi:work:423/2003",
+      "title": "Kielilaki",
+      "db": "data/fi-423-2003.db",
+      "change_count": 14,
+      "lang": "fi",
+      "jurisdiction": "fi",
+      "aliases": [
+        "423/2003@fi",
+        "423/2003:fi"
+      ],
+      "artifact_size_bytes": 684032,
+      "artifact_sha256": "de6a3fa6543d7166a4d751a7e61aa5b7bd00a1d6774266fcf21b479b40dbc1aa",
+      "export_id": "fi-transition-graph:fi:423/2003"
+    },
+    {
+      "statute_id": "423/2003~sv",
+      "work_id": "423/2003",
+      "expression_group": "fi:work:423/2003",
+      "title": "Kielilaki",
+      "db": "data/sv-423-2003.db",
+      "change_count": 14,
+      "lang": "sv",
+      "jurisdiction": "fi",
+      "aliases": [
+        "423/2003@sv",
+        "423/2003:sv"
+      ],
+      "artifact_size_bytes": 688128,
+      "artifact_sha256": "cdd99c73b34bad01386a28dc1577202fdff5950177941f5d045e84910ec3225e",
+      "export_id": "fi-transition-graph:sv:423/2003"
+    },
+    {
+      "statute_id": "527/2014",
+      "work_id": "527/2014",
+      "expression_group": "fi:work:527/2014",
+      "title": "Ympäristönsuojelulaki",
+      "db": "data/fi-527-2014.db",
+      "change_count": 42,
+      "lang": "fi",
+      "jurisdiction": "fi",
+      "aliases": [
+        "527/2014@fi",
+        "527/2014:fi"
+      ],
+      "artifact_size_bytes": 11497472,
+      "artifact_sha256": "7003e966156f5704c941723f1b702334963b24238d0c9ee2dfe77b66e308b665",
+      "export_id": "fi-transition-graph:fi:527/2014"
+    },
+    {
+      "statute_id": "592/1991~sv",
+      "work_id": "592/1991",
+      "expression_group": "fi:work:592/1991",
+      "title": "Säteilylaki",
+      "db": "data/sv-592-1991.db",
+      "change_count": 20,
+      "lang": "sv",
+      "jurisdiction": "fi",
+      "aliases": [
+        "592/1991@sv",
+        "592/1991:sv"
+      ],
+      "artifact_size_bytes": 1765376,
+      "artifact_sha256": "f3860f25c2d1a5a80008c722179422f6119fafd0a86bd727b8f4453b7a9d2a2f",
+      "export_id": "fi-transition-graph:sv:592/1991"
     },
     {
       "statute_id": "71/2023",
+      "work_id": "71/2023",
+      "expression_group": "fi:work:71/2023",
       "title": "Laki metsätalouden määräaikaisesta kannustejärjestelmästä",
-      "db": "data/71-2023.db",
+      "db": "data/fi-71-2023.db",
       "change_count": 5,
       "lang": "fi",
-      "jurisdiction": "fi"
+      "jurisdiction": "fi",
+      "aliases": [
+        "71/2023@fi",
+        "71/2023:fi"
+      ],
+      "artifact_size_bytes": 835584,
+      "artifact_sha256": "30f8e24614101814bbbe30c371a6c3030c52cbed1d90b11605129a8a7b818dd1",
+      "export_id": "fi-transition-graph:fi:71/2023"
+    },
+    {
+      "statute_id": "71/2023~sv",
+      "work_id": "71/2023",
+      "expression_group": "fi:work:71/2023",
+      "title": "Laki metsätalouden määräaikaisesta kannustejärjestelmästä",
+      "db": "data/sv-71-2023.db",
+      "change_count": 5,
+      "lang": "sv",
+      "jurisdiction": "fi",
+      "aliases": [
+        "71/2023@sv",
+        "71/2023:sv"
+      ],
+      "artifact_size_bytes": 872448,
+      "artifact_sha256": "4bad6a5bcf1668501f3267b77debc386f7f019f8890e22893fbb5fa0f5334164",
+      "export_id": "fi-transition-graph:sv:71/2023"
+    },
+    {
+      "statute_id": "859/2018~sv",
+      "work_id": "859/2018",
+      "expression_group": "fi:work:859/2018",
+      "title": "Säteilylaki",
+      "db": "data/sv-859-2018.db",
+      "change_count": 9,
+      "lang": "sv",
+      "jurisdiction": "fi",
+      "aliases": [
+        "859/2018@sv",
+        "859/2018:sv"
+      ],
+      "artifact_size_bytes": 2633728,
+      "artifact_sha256": "b758d2c2286a874833307358b8807d27872c3ff8f9310fa1902e7567846a21ea",
+      "export_id": "fi-transition-graph:sv:859/2018"
+    },
+    {
+      "statute_id": "9/2023",
+      "work_id": "9/2023",
+      "expression_group": "fi:work:9/2023",
+      "title": "Luonnonsuojelulaki",
+      "db": "data/fi-9-2023.db",
+      "change_count": 6,
+      "lang": "fi",
+      "jurisdiction": "fi",
+      "aliases": [
+        "9/2023@fi",
+        "9/2023:fi"
+      ],
+      "artifact_size_bytes": 1720320,
+      "artifact_sha256": "ff7fcc13bfe62724a3abdb6f2d09b2da02a8e3f1b243f81cd4de79ed7edb1877",
+      "export_id": "fi-transition-graph:fi:9/2023"
     },
     {
       "schema": "statute-family-graph.v1",
       "statute_id": "fi-family/592-1991-859-2018",
-      "title": "Säteilylaki (1991–2018 successor chain)",
+      "family_artifact_key": "fi-family/592-1991-859-2018",
       "family_db": "data/fi-family-592-1991-859-2018.db",
-      "default_segment_id": "segment:592/1991",
-      "aliases": ["fi:säteilylaki"],
-      "change_count": 32,
-      "lang": "fi",
+      "title": "Säteilylaki",
       "jurisdiction": "fi",
+      "lang": "fi",
+      "expression_group": "fi:family:592-1991-859-2018",
+      "segment_selector_suffix": "",
       "segments": [
         {
           "segment_id": "segment:592/1991",
           "work_id": "592/1991",
           "title": "Säteilylaki",
-          "aliases": ["1991/592"],
+          "aliases": [
+            "1991/592"
+          ],
           "change_count": 21
         },
         {
           "segment_id": "segment:859/2018",
           "work_id": "859/2018",
           "title": "Säteilylaki",
-          "aliases": ["2018/859"],
+          "aliases": [
+            "2018/859"
+          ],
+          "change_count": 9
+        }
+      ],
+      "default_segment_id": "segment:592/1991",
+      "aliases": [
+        "1991/592",
+        "2018/859",
+        "592/1991",
+        "859/2018"
+      ],
+      "artifact_size_bytes": 7294976,
+      "artifact_sha256": "767112909208148d99b49e8a4086b3809ac8a0e0d0302ada6ceccf801b5a2ff7",
+      "artifact_kind": "statute_family_graph"
+    }
+  ],
+  "families": [],
+  "family_db_artifacts": [
+    {
+      "family_id": "fi-family/592-1991-859-2018",
+      "db": "data/fi-family-592-1991-859-2018.db",
+      "schema": "statute-family-graph.v1",
+      "segments": [
+        {
+          "segment_id": "segment:592/1991",
+          "work_id": "592/1991",
+          "title": "Säteilylaki",
+          "aliases": [
+            "1991/592"
+          ],
+          "change_count": 21
+        },
+        {
+          "segment_id": "segment:859/2018",
+          "work_id": "859/2018",
+          "title": "Säteilylaki",
+          "aliases": [
+            "2018/859"
+          ],
           "change_count": 9
         }
       ]
     }
-  ]
+  ],
+  "family_entry_count": 1,
+  "family_failures": [],
+  "failures": [
+    {
+      "work_id": "1093/1996",
+      "language": "sv",
+      "error_type": "ExpressionLaneSourceMissing",
+      "message": "fi.expression_lane.fi_johtolause_sv_body.v1: source expression absent for 2026/448 (sv); add the exact Finlex expression or record the lane as unavailable"
+    },
+    {
+      "work_id": "301/2004",
+      "language": "sv",
+      "error_type": "ExpressionLaneSourceMissing",
+      "message": "fi.expression_lane.fi_johtolause_sv_body.v1: source expression absent for 2026/480 (sv); add the exact Finlex expression or record the lane as unavailable"
+    },
+    {
+      "work_id": "527/2014",
+      "language": "sv",
+      "error_type": "ExpressionLaneSourceMissing",
+      "message": "fi.expression_lane.fi_johtolause_sv_body.v1: source expression absent for 2026/178 (sv); add the exact Finlex expression or record the lane as unavailable"
+    },
+    {
+      "work_id": "9/2023",
+      "language": "sv",
+      "error_type": "ExpressionLaneSourceMissing",
+      "message": "fi.expression_lane.fi_johtolause_sv_body.v1: source expression absent for 2026/449 (sv); add the exact Finlex expression or record the lane as unavailable"
+    }
+  ],
+  "parallelism": {
+    "requested_workers": 2,
+    "effective_workers": 2,
+    "memory_budget_mib": 8192,
+    "worker_memory_mib": 4096,
+    "max_tasks_per_worker": 1
+  }
 }

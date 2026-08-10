@@ -161,6 +161,17 @@ with sync_playwright() as p:
     page.goto(BASE)
     page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
     check("verify badge OK", True)
+    source_toggle = page.locator("#expression-control")
+    check("source-expression selector is separate from interface language",
+          source_toggle.is_visible()
+          and page.locator("#expression-toggle button").count() >= 2
+          and page.locator("#lang-toggle button").count() == 3)
+    page.click("#expression-toggle button[data-lang='sv']")
+    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
+    check("source-expression switch loads the Swedish artifact",
+          page.locator("#statute-select").input_value().endswith("~sv"))
+    page.click("#expression-toggle button[data-lang='fi']")
+    page.wait_for_selector(".verify-badge.verify-ok", timeout=30000)
 
     # The optional family lane is projection-only. Drive its production
     # normalizer and renderers with a synthetic witnessed boundary: accepted

@@ -121,13 +121,18 @@ class ViewerCorpusExportResult:
 
 
 def _canonical_fi_work_id(raw: str) -> str:
+    from lawvm.finland.statute_id import canonical_statute_id
+
     value = str(raw).strip()
     if value.count("/") != 1:
         raise ValueError(f"invalid Finnish statute id {value!r}: expected year/number")
-    year, number = value.split("/", 1)
-    if not year.isdigit() or not number or not number.replace("-", "").isdigit():
+    canonical = canonical_statute_id(value)
+    year_or_number, separator, number_or_year = canonical.partition("/")
+    if not separator or not year_or_number or not number_or_year:
         raise ValueError(f"invalid Finnish statute id {value!r}: expected year/number")
-    return f"{int(year):04d}/{number}"
+    if not year_or_number.replace("-", "").isdigit() or not number_or_year.isdigit():
+        raise ValueError(f"invalid Finnish statute id {value!r}: expected year/number")
+    return canonical
 
 
 def _adapter_for(jurisdiction: str) -> TransitionGraphJurisdictionAdapter:
@@ -341,6 +346,7 @@ def _entry_from_stats(
     return {
         "statute_id": selector_id,
         "work_id": work_id,
+        "expression_group": f"{jurisdiction}:work:{work_id}",
         "title": stats.title or work_id,
         "db": Path(os.path.relpath(db_path, start=manifest_path.parent)).as_posix(),
         "change_count": stats.n_change_dates,
@@ -406,6 +412,7 @@ def _entry_from_existing_db(
     return {
         "statute_id": selector_id,
         "work_id": work_id,
+        "expression_group": f"{jurisdiction}:work:{work_id}",
         "title": title,
         "db": Path(os.path.relpath(db_path, start=manifest_path.parent)).as_posix(),
         "change_count": len(change_dates),
@@ -503,6 +510,13 @@ def _entry_from_family_db(db_path: Path, *, manifest_path: Path) -> dict[str, ob
             "segment_id": segment_id,
             "work_id": work_id,
             "title": str(segment_title or work_id),
+            # Keep the reciprocal year/number spelling as an explicit
+            # selector alias.  The family DB's work_id remains authoritative;
+            # this only preserves the two established Finlex/engine display
+            # forms for navigation and old permalinks.
+            "aliases": [
+                f"{work_id.split('/', 1)[1]}/{work_id.split('/', 1)[0]}"
+            ] if work_id.count('/') == 1 else [],
             "change_count": len(dates),
         })
     segment_ids = {str(item["segment_id"]) for item in segment_entries}
@@ -553,6 +567,16 @@ def _entry_from_family_db(db_path: Path, *, manifest_path: Path) -> dict[str, ob
         "title": str(title),
         "jurisdiction": str(jurisdiction),
         "lang": str(language),
+        # Family IDs are normally language-prefixed (fi-family/... and
+        # sv-family/...).  Strip that projection prefix so corresponding
+        # FI/SV chains receive one source-expression group without treating
+        # the two independently certified artifacts as one legal identity.
+        "expression_group": (
+            f"{jurisdiction}:family:{str(family_id)[len(str(language)) + 8:]}"
+            if str(family_id).startswith(f"{language}-family/")
+            else f"{jurisdiction}:family:{str(family_id)}"
+        ),
+        "segment_selector_suffix": "" if str(language) == "fi" else f"~{language}",
         "segments": segment_entries,
         "default_segment_id": segment_entries[0]["segment_id"],
         "aliases": cast(list[object], values["family_aliases"])
@@ -782,6 +806,7 @@ def export_viewer_corpus(
     memory_budget_mib: int = _DEFAULT_MEMORY_BUDGET_MIB,
     worker_memory_mib: int = _DEFAULT_WORKER_MEMORY_MIB,
     max_tasks_per_worker: int = _DEFAULT_MAX_TASKS_PER_WORKER,
+    discover_family_dbs: bool = True,
 ) -> ViewerCorpusExportResult:
     jurisdiction = str(jurisdiction or "").strip().lower()
     adapter = _adapter_for(jurisdiction)
@@ -821,12 +846,14 @@ def export_viewer_corpus(
     explicit_family_paths = tuple(Path(path) for path in family_dbs)
     if explicit_family_paths:
         family_paths = explicit_family_paths
-    else:
+    elif discover_family_dbs:
         family_paths = tuple(
             path for path in sorted(target_dir.glob("*.db"))
             if "family" in path.name.lower()
             and _family_artifact_jurisdiction(path) in {None, jurisdiction}
         )
+    else:
+        family_paths = ()
     family_entries: list[dict[str, object]] = []
     family_failures: list[ViewerExportFailure] = []
     family_work_keys: set[tuple[str, str]] = set()
@@ -1060,6 +1087,10 @@ def add_arguments(
             "(repeatable; when omitted, family*.db files in --out-dir are discovered)"
         ),
     )
+    parser.add_argument(
+        "--no-family-discovery", action="store_true",
+        help="do not auto-discover family*.db files in --out-dir (useful when rebuilding segment inputs)",
+    )
 
 
 def main(args: Any) -> None:
@@ -1088,6 +1119,7 @@ def main(args: Any) -> None:
         max_tasks_per_worker=getattr(
             args, "max_tasks_per_worker", _DEFAULT_MAX_TASKS_PER_WORKER,
         ),
+        discover_family_dbs=not getattr(args, "no_family_discovery", False),
     )
     print(json.dumps(dataclasses.asdict(result), ensure_ascii=False, indent=2, default=str))
 

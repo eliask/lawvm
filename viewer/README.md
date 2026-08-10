@@ -341,6 +341,27 @@ uv run lawvm export-viewer-corpus \
   --languages fi-FI,fi-SE \
   --skip-existing
 
+# The checked-in eight-act bilingual sample set (always rebuild the bytes).
+# After the segment-input command below has refreshed the witnessed family
+# inputs, compose the family DB with this command:
+uv run lawvm export-viewer-corpus \
+  --out-dir viewer/data \
+  --manifest viewer/statute-timeline-manifest.json \
+  --work-list viewer/statute-timeline-fi-sample-and-family-work-list.json \
+  --languages fi-FI,fi-SE \
+  --family-db viewer/data/fi-family-592-1991-859-2018.db \
+  --workers 2 --max-tasks-per-worker 1
+
+# Rebuild the independently certified segments used by the witnessed
+# 592/1991 → 859/2018 successor-chain containers before composing those DBs.
+uv run lawvm export-viewer-corpus \
+  --out-dir viewer/data \
+  --manifest /tmp/lawvm-family-segments-manifest.json \
+  --work-list viewer/statute-timeline-family-segment-work-list.json \
+  --languages fi-FI,fi-SE \
+  --no-family-discovery \
+  --workers 2 --max-tasks-per-worker 1
+
 # A bounded bilingual run (useful before a full corpus export).
 uv run lawvm export-viewer-corpus --scope bench --limit 25 \
   --out-dir viewer/data --manifest viewer/statute-timeline-manifest-fi-sv.json
@@ -383,6 +404,17 @@ namespaced segment states in memory, and keeps each segment's checkpoint
 verification independent. When a family DB is supplied, its segment works are
 owned by that family entry and are not duplicated as standalone manifest
 entries; the requested/export/reuse accounting therefore stays disjoint.
+When both FI and SV entries are present for a work (or for the same family
+segment), the **Source text** control beside the separate interface-language
+control switches expressions without treating them as one legal identity.
+The checked-in sample has one fully witnessed FI successor-chain container
+(`592/1991 → 859/2018`). Its independently exported SV segment DBs remain
+available for expression switching, but are not forced into that container:
+the SV `859/2018` graph has a certified checkpoint before the witnessed
+2018-12-15 family boundary, and the family exporter deliberately rejects that
+untyped repositioning. Four other sample SV exports are likewise retained as
+explicit `failures[]` because the archive has no exact Swedish expression for
+their cited 2026 amendments; the exporter never substitutes Finnish source.
 With `?api=https://…`, the read-only API catalog
 supplies family entries and `/v1/regimes/{id}` supplies segment metadata before
 the artifact is downloaded.
