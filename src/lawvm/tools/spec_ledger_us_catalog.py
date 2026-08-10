@@ -600,6 +600,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "explicitly named child node; absent or mismatched child/payload proof "
         "remains a residual."
     ),
+    "us_amend_insert_at_end_new_subunit": (
+        "An 'inserting at the end the following new <sub-unit>' instruction "
+        "appends exactly one typed quotedContent child to the resolved parent "
+        "when the payload kind and parent level match the source noun; a missing, "
+        "multi-child, or mismatched payload remains a residual."
+    ),
     "us_amend_insert_after_section_heading": (
         "An 'inserting after the heading the following new subsection' instruction "
         "prefixes the typed subsection payload to the named section body, preserving "
@@ -1727,6 +1733,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_add_at_end": US_CONFIDENCE_HEURISTIC,
     "us_amend_add_at_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_add_at_end_new_sections": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_at_end_new_subunit": US_CONFIDENCE_HEURISTIC,
     "us_amend_to_read": US_CONFIDENCE_HEURISTIC,
     "us_amend_as_follows": US_CONFIDENCE_HEURISTIC,
     "us_amend_to_read_source_catchline_projection": US_CONFIDENCE_HEURISTIC,

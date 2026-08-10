@@ -72,6 +72,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NODE_AFTER,
     RULE_TARGET_TITLE_SCOPE_INSERT_NODE_AFTER,
     RULE_INSERT_AT_END_SUBUNIT,
+    RULE_INSERT_AT_END_NEW_SUBUNIT,
     RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_INSERT_NODE_BEFORE,
     RULE_INSERT_REDESIGNATE_COMPOUND,
@@ -6630,6 +6631,151 @@ def test_insert_at_end_typed_child_without_quoted_operand_stays_residual():
     assert instr.operation is None
     assert instr.finding is not None
     assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_insert_at_end_new_subunit_requires_matching_typed_payload_child():
+    # PL 114-10 §516(a) names only the host paragraph; the quotedContent child
+    # owns the new subparagraph (E) identity.  The source action remains INSERT,
+    # and the host target is the materialization boundary.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s1395y/b/5">Section 1862(b)(5) of the '
+        'Social Security Act</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="insert">inserting</amendingAction> at the end the '
+        'following new subparagraph:<quotedContent><subparagraph><num value="E">“(E) '
+        'End date.—The provisions of this paragraph shall not apply.”</num></subparagraph>'
+        '</quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.action == "insert_after"
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.witness_rule_id == RULE_INSERT_AT_END_NEW_SUBUNIT
+    assert instr.finding is None
+    op = instr.operation
+    assert op is not None
+    expected = LegalAddress(
+        path=(
+            ("title", "42"),
+            ("section", "1395y"),
+            ("subsection", "b"),
+            ("paragraph", "5"),
+        )
+    )
+    assert op.action is StructuralAction.INSERT
+    assert op.target == expected
+    assert op.anchor == expected
+    assert op.payload is not None
+    assert op.payload.children[0].kind is IRNodeKind.SUBPARAGRAPH
+    assert op.payload.children[0].label == "E"
+    before = synthetic_usc_section(
+        title=42,
+        section="1395y",
+        text="(b) (5) Existing paragraph.",
+    )
+    outcome = _materialize_one(op, before.statutory_text, before_section=before)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert materialized.endswith("(E) End date.—The provisions of this paragraph shall not apply.")
+
+
+def test_insert_at_end_new_subunit_mismatched_payload_stays_residual():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s1395y/b/5">Section 1862(b)(5) of the '
+        'Social Security Act</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="insert">inserting</amendingAction> at the end the '
+        'following new subparagraph:<quotedContent><paragraph><num value="E">“(E) '
+        'Not a subparagraph payload.”</num></paragraph></quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.action == "insert_after"
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(), reason="canonical US archive is not configured"
+)
+def test_real_pl114_10_insert_at_end_new_subparagraph_lowers():
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 10)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-10",
+        enacted="2015-04-16",
+        proof_title="42",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s516/a")
+    )
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_INSERT_AT_END_NEW_SUBUNIT
+    assert instr.operation is not None
+    expected = LegalAddress(
+        path=(
+            ("title", "42"),
+            ("section", "1395y"),
+            ("subsection", "b"),
+            ("paragraph", "5"),
+        )
+    )
+    assert instr.operation.action is StructuralAction.INSERT
+    assert instr.operation.target == expected
+    assert instr.operation.anchor == expected
+    assert instr.operation.payload is not None
+    assert instr.operation.payload.children[0].label == "E"
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(), reason="canonical US archive is not configured"
+)
+def test_real_pl114_94_insert_at_end_new_clause_lowers():
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-94",
+        enacted="2015-11-02",
+        proof_title="12",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s82001/b/3")
+    )
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_INSERT_AT_END_NEW_SUBUNIT
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(
+            ("title", "12"),
+            ("section", "1831t"),
+            ("subsection", "a"),
+            ("paragraph", "2"),
+            ("subparagraph", "A"),
+        )
+    )
+    assert instr.operation.anchor == instr.operation.target
+    assert instr.operation.payload is not None
+    child = instr.operation.payload.children[0]
+    assert child.kind is IRNodeKind.BLOCK
+    assert child.attrs.get("source_kind") == "clause"
+    assert child.label == "iii"
 
 
 def test_add_at_end_multisection_payload_splits_into_per_section_inserts():
