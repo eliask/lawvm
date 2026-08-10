@@ -9,12 +9,13 @@ diagnostics.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping, cast
+from typing import Any, Iterable, Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import (
     require_mapping_string,
+    require_string_key_mapping,
     require_string_sequence,
     require_typed_rows,
 )
@@ -25,6 +26,11 @@ _FRONTEND_CAPABILITY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "frontend_capability_as_parse_success",
     "frontend_capability_as_canonical_effect_proof",
     "compatibility_output_as_semantic_authority",
+)
+FRONTEND_CAPABILITY_DETAIL_RULE_ID = "frontend_contract.capability_detail_mapping"
+SURFACE_PARSE_RESULT_DETAIL_RULE_ID = "frontend_contract.surface_parse_detail_mapping"
+DERIVED_COMPATIBILITY_DETAIL_RULE_ID = (
+    "frontend_contract.derived_compatibility_detail_mapping"
 )
 
 
@@ -103,9 +109,18 @@ class FrontendCapability:
             "caveats",
             _string_tuple("FrontendCapability.caveats", self.caveats),
         )
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("FrontendCapability.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        object.__setattr__(
+            self,
+            "detail",
+            freeze_mapping(
+                require_string_key_mapping(
+                    self.detail,
+                    owner="FrontendCapability",
+                    field_name="detail",
+                    rule_id=FRONTEND_CAPABILITY_DETAIL_RULE_ID,
+                )
+            ),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -217,9 +232,18 @@ class SurfaceParseResult:
             "diagnostic_ids",
             _string_tuple("SurfaceParseResult.diagnostic_ids", self.diagnostic_ids),
         )
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("SurfaceParseResult.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        object.__setattr__(
+            self,
+            "detail",
+            freeze_mapping(
+                require_string_key_mapping(
+                    self.detail,
+                    owner="SurfaceParseResult",
+                    field_name="detail",
+                    rule_id=SURFACE_PARSE_RESULT_DETAIL_RULE_ID,
+                )
+            ),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -370,9 +394,18 @@ class DerivedCompatibilityArtifact:
                 self.forbidden_shortcuts,
             ),
         )
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("DerivedCompatibilityArtifact.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        object.__setattr__(
+            self,
+            "detail",
+            freeze_mapping(
+                require_string_key_mapping(
+                    self.detail,
+                    owner="DerivedCompatibilityArtifact",
+                    field_name="detail",
+                    rule_id=DERIVED_COMPATIBILITY_DETAIL_RULE_ID,
+                )
+            ),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -606,7 +639,12 @@ def _frontend_capability_mapping(capability: FrontendCapability | Mapping[str, A
             owner="FrontendCapability",
             field_name="caveats",
         ),
-        detail=_mapping_detail(capability.get("detail")),
+        detail=require_string_key_mapping(
+            capability["detail"] if "detail" in capability else {},
+            owner="FrontendCapability",
+            field_name="detail",
+            rule_id=FRONTEND_CAPABILITY_DETAIL_RULE_ID,
+        ),
     ).to_dict()
 
 
@@ -617,14 +655,6 @@ def _mapping_bool(capability: Mapping[str, Any], field_name: str) -> bool:
     if not isinstance(value, bool):
         raise TypeError(f"FrontendCapability.{field_name} must be boolean")
     return value
-
-
-def _mapping_detail(value: object) -> dict[str, Any]:
-    if value is None:
-        return {}
-    if not isinstance(value, Mapping):
-        raise TypeError("FrontendCapability.detail must be a mapping")
-    return dict(cast(Mapping[str, Any], value))
 
 
 def _required_string(field_name: str, value: Any) -> str:

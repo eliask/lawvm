@@ -1383,6 +1383,16 @@ def test_frontend_contract_carriers_reject_untyped_direct_metadata() -> None:
         replace(result, enriched_surface_kind=cast(Any, 1))
     with pytest.raises(ValueError, match="consumed_count.*non-negative"):
         replace(result, consumed_count=cast(Any, True))
+    with pytest.raises(
+        TypeError,
+        match=r"frontend_contract\.capability_detail_mapping",
+    ):
+        replace(capability, detail=cast(Any, {1: "malformed witness"}))
+    with pytest.raises(
+        TypeError,
+        match=r"frontend_contract\.surface_parse_detail_mapping",
+    ):
+        replace(result, detail=cast(Any, {1: "malformed witness"}))
 
 
 def test_frontend_contract_mapping_adapter_rejects_untyped_metadata() -> None:
@@ -1403,6 +1413,18 @@ def test_frontend_contract_mapping_adapter_rejects_untyped_metadata() -> None:
         frontend_capability_evidence_report({**base, "compatibility_outputs": [42]})
     with pytest.raises(TypeError, match="FrontendCapability.detail.*mapping"):
         frontend_capability_evidence_report({**base, "detail": []})
+    with pytest.raises(
+        TypeError,
+        match=r"frontend_contract\.capability_detail_mapping",
+    ):
+        frontend_capability_evidence_report({**base, "detail": None})
+    with pytest.raises(
+        TypeError,
+        match=r"frontend_contract\.capability_detail_mapping",
+    ):
+        frontend_capability_evidence_report(
+            cast(Any, {**base, "detail": {1: "malformed witness"}})
+        )
 
 
 def test_frontend_capability_matrix_projects_multiple_declarations() -> None:
@@ -1487,6 +1509,11 @@ def test_derived_compatibility_artifact_declares_non_authority_boundary() -> Non
     assert data["preserved_fields"] == ["operation_kind"]
     assert data["lost_fields"] == ["native_clause_ast_node_identity"]
     assert "compatibility_artifact_as_replay_authorization" in data["forbidden_shortcuts"]
+    with pytest.raises(
+        TypeError,
+        match=r"frontend_contract\.derived_compatibility_detail_mapping",
+    ):
+        replace(artifact, detail=cast(Any, {1: "malformed witness"}))
 
 
 def test_frontend_diagnostics_project_to_governed_findings() -> None:
@@ -1566,6 +1593,11 @@ def test_surface_parse_result_records_original_enriched_resolved_waist() -> None
     assert data["resolved_produced"] is True
     assert data["enrichment_rule_ids"] == ["fi.demo.enrichment.v1"]
     assert data["supplementary_surface_kinds"] == ["SurfaceMetaClause"]
+    with pytest.raises(
+        TypeError,
+        match=r"frontend_contract\.surface_parse_detail_mapping",
+    ):
+        replace(result, detail=cast(Any, {1: "malformed witness"}))
 
 
 def test_token_tape_projects_source_preserving_lexemes_and_view() -> None:
