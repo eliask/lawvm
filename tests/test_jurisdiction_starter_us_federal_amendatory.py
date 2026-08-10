@@ -104,6 +104,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REDESIGNATE_SUCH,
     RULE_RECONSTITUTED_TARGET_LABEL,
     RULE_STRIKE_INSERT,
+    RULE_STRIKE_INSERT_UNQUOTED_REFERENCE,
     RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_DUPLICATE_PUNCT,
     RULE_STRIKE_INSERT_END_PUNCT,
@@ -139,6 +140,7 @@ from lawvm.us_federal.amendatory import (
     SECTION_NUMBER_STRIKE_FINDING_RULE_ID,
     SENTENCE_STRIKE_FINDING_RULE_ID,
     STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID,
+    STRIKE_INSERT_UNQUOTED_REFERENCE_UNPARSED_FINDING_RULE_ID,
     STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID,
     TAIL_STRIKE_FINDING_RULE_ID,
     TAIL_STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID,
@@ -558,6 +560,72 @@ def test_explicit_text_occurrence_lowers_second_place_selector() -> None:
     assert disposition == ""
     assert materialized.count("old 1553 text") == 1
     assert materialized.count("new 1553 text") == 1
+
+
+def test_strike_insert_quoted_old_unquoted_section_reference_lowers_typed_patch():
+    # PL 114-94 §3012(a)(2)(A)(i) quotes the OLD reference but leaves the NEW
+    # section reference bare. The bounded citation parser must own the NEW text;
+    # generic raw-text capture is not sufficient replay authority.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t49/s5327/d/1">Paragraph (1) of subsection '
+        '(d) of section 5327 of title 49, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>section 5338(i)</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        'section 5338(f);</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="49").instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_UNQUOTED_REFERENCE
+    assert instr.operation is not None
+    assert str(instr.operation.target) == (
+        "title:49/section:5327/subsection:d/paragraph:1"
+    )
+    patch = instr.operation.text_patch
+    assert patch is not None
+    assert patch.selector.match_text == "section 5338(i)"
+    assert patch.replacement == "section 5338(f)"
+
+
+def test_strike_insert_unquoted_reference_rejects_payload_channel_mixing():
+    # NEGATIVE: a surface citation shape carrying an unexpected quotedContent
+    # payload must remain a typed residual, not let the raw NEW capture authorize
+    # a phrase patch through the wrong operand channel.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t49/s5327/d/1">Paragraph (1) of subsection '
+        '(d) of section 5327 of title 49, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>section 5338(j)</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        'section 5338(f);<quotedContent>unexpected payload</quotedContent>'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="49").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_INSERT_UNQUOTED_REFERENCE_UNPARSED_FINDING_RULE_ID
+
+
+def test_strike_insert_unquoted_reference_rule_does_not_fire_on_two_quotes():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t49/s5327/d/1">Paragraph (1) of subsection '
+        '(d) of section 5327 of title 49, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>section 5338(i)</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>section 5338(f)</quotedText>”.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="49").instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT
 
 
 def test_through_tail_payload_materializes_only_the_proven_right_suffix() -> None:
@@ -6791,6 +6859,45 @@ def test_real_pl114_94_s1120_parenthetical_layout_tail_lowers():
         "title:23/section:201/subsection:c/paragraph:6/subparagraph:A/subclause:I",
         "title:23/section:201/subsection:c/paragraph:6/subparagraph:A/subclause:II",
     ]
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_94_s3012_quoted_old_unquoted_reference_lowers():
+    # Canonical witness: PL 114-94 §3012(a)(2)(A)(i) replaces the quoted
+    # ``section 5338(i)`` reference with the bare ``section 5338(f)`` reference.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-94",
+        enacted="2015-12-04",
+        proof_title="49",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s3012/2/A/i")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_UNQUOTED_REFERENCE
+    assert instr.operation is not None
+    assert str(instr.operation.target) == (
+        "title:49/section:5327/subsection:d/paragraph:1"
+    )
+    patch = instr.operation.text_patch
+    assert patch is not None
+    assert patch.selector.match_text == "section 5338(i)"
+    assert patch.replacement == "section 5338(f)"
 
 
 def test_cross_kind_digit_to_alpha_redesignate_range_lowers_to_renumber():

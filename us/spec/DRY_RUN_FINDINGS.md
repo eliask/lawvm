@@ -950,6 +950,17 @@ restricted to generic plural unit nouns and a terminal em-count, so a named
 semantic move remains untouched. Synthetic layout-tail variants, the existing
 semantic-move negative, and the archive-backed PL 114-94 witness pin the seam.
 
+## F48 — quoted-old / bare-section-reference replacements stay typed — RESOLVED
+
+PL 114-94 §3012(a)(2)(A)(i) says to strike `section 5338(i)` in quotes and insert
+`section 5338(f)` without quotes. The lowerer now admits this narrow one-quoted-OLD
+form only when the extracted quote, bounded section-reference grammar, and resolved
+text target agree; it emits the existing `TEXT_PATCH` shape under
+`us_amend_strike_insert_unquoted_reference`. Mismatched extracted quotes and
+ordinary two-quoted replacements remain on their existing typed lanes. Synthetic
+positive/negative witnesses and the archive-backed PL 114-94 instruction pin the
+selector, replacement, and target address.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

@@ -123,6 +123,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "text in the target section; a quoted block payload replaces the whole struck "
         "unit."
     ),
+    "us_amend_strike_insert_unquoted_reference": (
+        "A strike/insert with one quoted OLD operand and a bare NEW section reference "
+        "is admitted only when the extracted quote, bounded citation grammar, and "
+        "resolved text target agree; other unquoted replacements remain residuals."
+    ),
     "us_amend_strike_insert_contextual_anchor": (
         "A 'strike <old> after/before <context> and insert <new>' instruction "
         "replaces the quoted old token at the explicitly quoted context boundary; "
@@ -928,6 +933,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A 'strike-and-insert' instruction missing the two quoted strings or quoted "
         "block payload the form requires. Held out rather than guess the operand assignment."
     ),
+    "us_amendatory_strike_insert_unquoted_reference_unparsed": (
+        "A quoted-OLD/bare-section-reference strike-and-insert matched the surface "
+        "shape but its extracted quote, payload channel, or resolved text target did "
+        "not prove the bounded patch; it remains a typed residual."
+    ),
     "us_amendatory_strike_after_punctuation_tail_not_section_representable": (
         "A strike-and-insert that removes everything after a named punctuation mark is "
         "a punctuation-bounded tail mutation, not an ordinary two-operand text patch; "
@@ -1616,6 +1626,7 @@ _US_RULE_SPECS: Dict[str, str] = {
 # differently); the structural/refusal/import/skip facts are certain.
 _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_unquoted_reference": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_contextual_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_reconstituted_target_label": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_tail": US_CONFIDENCE_HEURISTIC,
@@ -1762,6 +1773,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_strike_duplicate_punctuation_unrecognized": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_punct_after_dash_unrecognized": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_insert_unquoted_reference_unparsed": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_add_at_end_missing_payload": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_amend_to_read_missing_payload": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_tail_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,

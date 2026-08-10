@@ -71,6 +71,13 @@ _NS = {"u": USLM_NS}
 # finding id flags anything left unlowered.
 # ---------------------------------------------------------------------------
 RULE_STRIKE_INSERT = "us_amend_strike_insert"
+# A narrow strike/insert form whose OLD operand is quoted but whose NEW operand
+# is an unquoted, bounded section reference (for example, ``striking
+# “section 5338(i)” and inserting section 5338(f)``). The parser requires the
+# quotedText OLD operand and the source-owned citation grammar before emitting a
+# phrase patch; it is not a generic raw-text fallback. Source witness: PL 114-94
+# §3012(a)(2)(A)(i).
+RULE_STRIKE_INSERT_UNQUOTED_REFERENCE = "us_amend_strike_insert_unquoted_reference"
 # ``striking "X" after "Y" and inserting "Z"`` is a three-operand
 # boundary replacement.  The context ``Y`` is part of the selector so a repeated
 # ``X`` elsewhere in the target cannot be silently hijacked by the generic
@@ -794,6 +801,9 @@ STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID = "us_amendatory_strike_no_quoted_anchor
 # strike op.
 STRIKE_COMPOUND_OTHER_ACTION_HELD_OUT_RULE_ID = "us_amendatory_strike_compound_other_action_held_out"
 STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID = "us_amendatory_strike_insert_missing_operands"
+STRIKE_INSERT_UNQUOTED_REFERENCE_UNPARSED_FINDING_RULE_ID = (
+    "us_amendatory_strike_insert_unquoted_reference_unparsed"
+)
 ADD_AT_END_MISSING_PAYLOAD_FINDING_RULE_ID = "us_amendatory_add_at_end_missing_payload"
 AMEND_TO_READ_MISSING_PAYLOAD_FINDING_RULE_ID = "us_amendatory_amend_to_read_missing_payload"
 TAIL_STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID = "us_amendatory_tail_strike_insert_missing_operands"
@@ -5785,6 +5795,19 @@ _THROUGH_TAIL_STRIKE_RE = compile_classifier_regex(
     classifier_id="us.amendatory.through_tail_strike_re",
 )
 
+# A source-language variant quotes the OLD section reference but leaves the NEW
+# reference bare (PL 114-94 §3012(a)(2)(A)(i)). This is a classifier only; the
+# extracted quotedText operand and the bounded citation parser below own replay
+# authority. Restrict the capture to one section number plus one parenthesized
+# subunit so a prose sentence cannot become an arbitrary text replacement.
+_UNQUOTED_REFERENCE_STRIKE_INSERT_RE = compile_classifier_regex(
+    r"\bstriking[ \t]{1,20}[\"“](?P<old>[^\"”]{1,400})[\"”]"
+    r"[ \t]{1,20}and[ \t]{1,20}inserting[ \t]{1,20}"
+    r"(?P<new>section[ \t]{1,20}[0-9A-Za-z]+(?:\([0-9A-Za-z]\))?)(?:;|,|\.)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.strike_insert_unquoted_reference",
+)
+
 # Contextual strike/insert: ``striking "X" after/before "Y" and inserting
 # "Z"``.  This is a prefilter/shape recognizer only; the typed parser below
 # verifies that the three captures are exactly the three <quotedText> operands
@@ -5811,6 +5834,37 @@ class _ContextualStrikeInsert:
     context: str
     inserted: str
     direction: Literal["after", "before"]
+
+
+@dataclass(frozen=True, slots=True)
+class _UnquotedReferenceStrikeInsert:
+    """Typed operands for the one-quoted-old/bare-section-reference form."""
+
+    old: str
+    new: str
+
+
+def _parse_unquoted_reference_strike_insert(
+    match: re.Match[str] | None,
+    quoted: list[str],
+    payload_node: IRNode | None,
+    text_target: LegalAddress,
+) -> _UnquotedReferenceStrikeInsert | None:
+    """Validate the bare NEW citation against source-owned operands and scope."""
+    if (
+        match is None
+        or len(quoted) != 1
+        or payload_node is not None
+        or not text_target.path
+    ):
+        return None
+    old = _collapse_inner_ws(match.group("old") or "")
+    new = _collapse_inner_ws(match.group("new") or "")
+    if old != _collapse_inner_ws(quoted[0]):
+        return None
+    if not new.lower().startswith("section "):
+        return None
+    return _UnquotedReferenceStrikeInsert(old=old, new=new)
 
 
 def _parse_contextual_strike_insert(
@@ -9456,6 +9510,7 @@ def _lower_instruction(
         # phrase swaps, which stay anchored on their match_text.
         structural_target = _strike_insert_unit_target(raw_text, address)
         contextual_match = _CONTEXTUAL_STRIKE_INSERT_RE.search(raw_text)
+        unquoted_reference_match = _UNQUOTED_REFERENCE_STRIKE_INSERT_RE.search(raw_text)
         heading_strike_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
         if (
             _IN_HEADING_STRIKE_RE.search(heading_strike_prefix) is not None
@@ -9471,6 +9526,35 @@ def _lower_instruction(
                 HEADING_STRIKE_FINDING_RULE_ID,
                 "heading strike not section-representable",
             )
+        elif unquoted_reference_match is not None:
+            unquoted_reference = _parse_unquoted_reference_strike_insert(
+                unquoted_reference_match,
+                quoted,
+                payload_node,
+                address,
+            )
+            if unquoted_reference is None:
+                finding = _finding(
+                    STRIKE_INSERT_UNQUOTED_REFERENCE_UNPARSED_FINDING_RULE_ID,
+                    "quoted-old/bare-section-reference strike-insert matched the "
+                    "surface shape but its extracted quotedText, payload channel, "
+                    "or resolved text target did not prove the bounded patch",
+                )
+            else:
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_STRIKE_INSERT_UNQUOTED_REFERENCE,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(unquoted_reference.old),
+                        replacement=unquoted_reference.new,
+                    ),
+                    target=_text_strike_target,
+                    extra_provenance_tags=_selector_provenance(
+                        (RULE_STRIKE_INSERT_UNQUOTED_REFERENCE,)
+                    ),
+                )
+                witness_rule_id = RULE_STRIKE_INSERT_UNQUOTED_REFERENCE
         elif contextual_match is not None:
             contextual = _parse_contextual_strike_insert(contextual_match, quoted)
             if contextual is None:
