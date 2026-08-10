@@ -130,6 +130,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_UNIT_LIST_PARTIAL_PAYLOAD,
     RULE_STRIKE_UNIT_RANGE,
     RULE_STRIKE_UNIT_RANGE_THOUGH,
+    RULE_STRIKE_UNIT_MIXED_RANGE_LIST,
     STRIKE_INSERT_UNIT_RANGE_PAYLOAD_FINDING_RULE_ID,
     STRIKE_INSERT_UNIT_LIST_PAYLOAD_FINDING_RULE_ID,
     RULE_STRIKE_COMPOUND_HELD_OUT,
@@ -3462,6 +3463,92 @@ def test_structural_strike_range_lowers_to_one_repeal_per_member_numeric():
     assert labels == ["1", "2", "3", "4", "5", "6"]
     for op in ops:
         assert op.witness_rule_id == RULE_STRIKE_UNIT_RANGE
+
+
+def test_structural_strike_mixed_range_and_repeated_kind_lowers():
+    # PL 116-92 §361(b)(4) names a range and one repeated-noun sibling. The
+    # typed parser expands only the explicit subsection members.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s482">Section 482 of title 10, United '
+        'States Code</ref> is amended by '
+        '<amendingAction type="delete">striking</amendingAction> subsections '
+        "(d) through (h) and subsection (j);</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_STRIKE_UNIT_MIXED_RANGE_LIST
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 6
+    assert [str(op.target.leaf_label()) for op in ops if op is not None] == [
+        "d",
+        "e",
+        "f",
+        "g",
+        "h",
+        "j",
+    ]
+    assert all(
+        op is not None
+        and op.action is StructuralAction.REPEAL
+        and op.witness_rule_id == RULE_STRIKE_UNIT_MIXED_RANGE_LIST
+        for op in ops
+    )
+
+
+def test_structural_strike_mixed_range_kind_mismatch_stays_residual():
+    # Repeating a different noun after the range is not a safe sibling list;
+    # preserve the no-quoted-anchor finding rather than coercing its kind.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s482">Section 482 of title 10, United '
+        'States Code</ref> is amended by '
+        '<amendingAction type="delete">striking</amendingAction> subsections '
+        "(d) through (h) and paragraph (j);</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.instruction_status.value == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_s361_mixed_structural_strike_lowers():
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-92",
+        enacted="2019-12-20",
+        proof_title="10",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s361/b/4")
+    )
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_STRIKE_UNIT_MIXED_RANGE_LIST
+    ops = (instr.operation, *instr.extra_operations)
+    assert [str(op.target.leaf_label()) for op in ops if op is not None] == [
+        "d",
+        "e",
+        "f",
+        "g",
+        "h",
+        "j",
+    ]
 
 
 def test_structural_strike_insert_range_replaces_each_named_payload_member():

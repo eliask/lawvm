@@ -214,6 +214,7 @@ RULE_STRIKE_COMPOUND_HELD_OUT = "us_amend_strike_compound_held_out"
 # canonical redesignation pairs, preserving the enacted action order instead
 # of silently dropping the secondary clause.
 RULE_STRIKE_REDESIGNATE_COMPOUND = "us_amend_strike_redesignate_compound"
+RULE_STRIKE_UNIT_MIXED_RANGE_LIST = "us_amend_strike_structural_unit_mixed_range_list"
 RULE_REDESIGNATE_RANGE = "us_amend_redesignate_range"
 RULE_REDESIGNATE_PAIRS = "us_amend_redesignate_pairs"
 # ``redesignating paragraphs (3) through (5), (8), and (9) as paragraphs
@@ -6642,6 +6643,14 @@ _STRIKE_UNIT_RANGE_RE = re.compile(
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE | re.UNICODE,
 )
+# A mixed range/list structural strike such as ``subsections (d) through (h)
+# and subsection (j)``.  This head is only a surface router; the typed parser
+# below owns separator, range, suffix, and duplicate-label validation.
+_STRIKE_UNIT_MIXED_RANGE_LIST_HEAD_RE = compile_classifier_regex(
+    rf"by\s+striking\s+(?P<kind>{_KIND_WORDS})s?\s+",
+    re.IGNORECASE | re.UNICODE,
+    classifier_id="us.amendatory.strike_structural_mixed_range_list_head",
+)
 _STRIKE_INSERT_UNIT_RANGE_RE = compile_classifier_regex(
     rf"by[ \t]{{1,20}}striking[ \t]{{1,20}}(?P<kind>{_KIND_WORDS})s[ \t]{{1,20}}"
     r"\((?P<lo>[0-9A-Za-z]{1,20})\)[ \t]{1,20}through[ \t]{1,20}"
@@ -6923,6 +6932,53 @@ def _strike_unit_range(raw_text: str, target: LegalAddress) -> tuple[LegalAddres
     if labels is None:
         return None
     return tuple(LegalAddress(path=(*target.path, (kind, label))) for label in labels)
+
+
+def _strike_unit_mixed_range_list(
+    raw_text: str, target: LegalAddress
+) -> tuple[LegalAddress, ...] | None:
+    """Parse a mixed range/list structural strike into explicit child targets.
+
+    The repeated singular noun in enacted forms (``... through (h) and
+    subsection (j)``) is accepted only when it agrees with the plural head
+    kind.  A bounded range, exact terminal suffix, unique labels, and the
+    existing structural range enumerator are all required; otherwise the
+    caller preserves the ordinary no-quoted-anchor residual.
+    """
+    if _FUTURE_EFFECTIVE_RE.search(raw_text):
+        return None
+    head = _STRIKE_UNIT_MIXED_RANGE_LIST_HEAD_RE.search(raw_text)
+    if head is None:
+        return None
+    kind = head.group("kind").lower()
+    remainder = raw_text[head.end() :]
+    matches = tuple(_SEGMENT_RE.finditer(remainder))
+    if not matches or remainder[: matches[0].start()].strip():
+        return None
+    suffix = " ".join(remainder[matches[-1].end() :].split()).casefold()
+    if suffix not in {
+        "",
+        ".",
+        ",",
+        ";",
+        "and",
+        ". and",
+        ", and",
+        "; and",
+    }:
+        return None
+    result = _expand_mixed_structural_operand_labels(
+        remainder[: matches[-1].end()],
+        repeated_kind=kind,
+    )
+    if result is None:
+        return None
+    labels, has_range = result
+    if not has_range or len(labels) < 2:
+        return None
+    return tuple(
+        LegalAddress(path=(*target.path, (kind, label))) for label in labels
+    )
 
 
 def _enumerate_structural_range_labels(
@@ -8068,10 +8124,12 @@ def _redesignate_compound_chain(
     return (*first_pairs, *second_pairs)
 
 
-def _redesignate_mixed_operand_labels(
+def _expand_mixed_structural_operand_labels(
     operand_text: str,
+    *,
+    repeated_kind: str | None = None,
 ) -> tuple[tuple[str, ...], bool] | None:
-    """Expand one typed mixed label/range operand list.
+    """Expand one typed mixed structural label/range operand list.
 
     The scanner accepts only parenthesised labels separated by ``,``/``and``
     or one bounded ``through`` range.  It deliberately does not infer a
@@ -8087,6 +8145,16 @@ def _redesignate_mixed_operand_labels(
         return None
 
     list_separators = {",", ",and", ", and", "and"}
+    if repeated_kind is not None:
+        repeated = repeated_kind.casefold()
+        list_separators.update(
+            {
+                f"and {repeated}",
+                f"and {repeated}s",
+                f", and {repeated}",
+                f", and {repeated}s",
+            }
+        )
     labels: list[str] = []
     saw_range = False
     index = 0
@@ -8145,14 +8213,14 @@ def _redesignate_mixed_list(
     destination = _REDESIGNATE_MIXED_LIST_AS_RE.search(remainder)
     if destination is None:
         return None
-    from_result = _redesignate_mixed_operand_labels(
+    from_result = _expand_mixed_structural_operand_labels(
         remainder[: destination.start()].strip()
     )
     destination_tail = remainder[destination.end() :]
     respectively_at = destination_tail.casefold().rfind("respectively")
     if respectively_at < 0:
         return None
-    to_result = _redesignate_mixed_operand_labels(
+    to_result = _expand_mixed_structural_operand_labels(
         destination_tail[:respectively_at].rstrip(" ,")
     )
     tail = " ".join(destination_tail[respectively_at:].split()).casefold()
@@ -10767,6 +10835,16 @@ def _lower_instruction(
                     )
                     else _strike_unit_range(strike_text, address)
                 )
+                struck_mixed = (
+                    None
+                    if (
+                        struck is not None
+                        or struck_explicit_parent is not None
+                        or struck_list is not None
+                        or struck_range is not None
+                    )
+                    else _strike_unit_mixed_range_list(strike_text, address)
+                )
                 if struck is not None:
                     op = LegalOperation(
                         op_id=instruction_id,
@@ -10865,6 +10943,33 @@ def _lower_instruction(
                             "for 'through'; lowerable only through the named "
                             "historical-tolerance rule and strict-rejectable",
                         )
+                elif struck_mixed is not None:
+                    # ``subsections (d) through (h) and subsection (j)`` — the
+                    # typed mixed-list parser has already expanded the explicit
+                    # range and repeated-noun separator without widening the
+                    # target beyond the named sibling kind.
+                    for idx, struck_addr in enumerate(struck_mixed):
+                        node_op = LegalOperation(
+                            op_id=f"{instruction_id}#m{idx}",
+                            sequence=sequence,
+                            action=StructuralAction.REPEAL,
+                            target=struck_addr,
+                            source=source,
+                            witness_rule_id=RULE_STRIKE_UNIT_MIXED_RANGE_LIST,
+                            provenance_tags=(
+                                "us_amendatory",
+                                f"target_resolution:{resolution_status}",
+                                *_metadata_provenance,
+                                RULE_STRIKE_UNIT_MIXED_RANGE_LIST,
+                                *strike_provenance,
+                            ),
+                        )
+                        if op is None:
+                            op = node_op
+                        else:
+                            extra_ops.append(node_op)
+                    address = struck_mixed[0]
+                    witness_rule_id = RULE_STRIKE_UNIT_MIXED_RANGE_LIST
                 else:
                     finding = _finding(
                         (

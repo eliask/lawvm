@@ -856,6 +856,20 @@ duplicate labels remain the strict-rejectable
 Synthetic positive/negative witnesses and the archive-backed PL 116-94 clauses
 pin the operation boundary and both target scopes.
 
+## F41 — mixed range/list structural strikes lower as explicit REPEALs — RESOLVED (coverage)
+
+PL 116-92 §361(b)(4) says `by striking subsections (d) through (h) and
+subsection (j);`. The typed strike parser now expands the bounded range and
+the repeated singular noun only when it agrees with the source head kind,
+emitting one `REPEAL` per subsection under
+`us_amend_strike_structural_unit_mixed_range_list`. A different repeated kind,
+future-effective language, or malformed terminal remains the strict-rejectable
+`us_amendatory_strike_no_quoted_anchor` residual; headings, tables, and flush
+matter stay on their existing typed holdout lanes.
+
+Synthetic positive/negative witnesses and the archive-backed PL 116-92 clause
+pin the six explicit child targets.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
