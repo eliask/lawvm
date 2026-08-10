@@ -40,6 +40,7 @@ from lawvm.uk_legislation.replay_target_diagnostics import (
 )
 from lawvm.uk_legislation.replay_target_lookup import (
     UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+    uk_body_pgroup_heading_path_matches_target,
     uk_schedule_p1group_wrapper_path_matches_target,
     uk_schedule_part_p1group_heading_path_matches_target,
 )
@@ -1548,6 +1549,12 @@ class UKReplayTextActionApplyMixin:
                             target,
                         )
                     )
+                    body_pgroup_heading = (
+                        uk_body_pgroup_heading_path_matches_target(
+                            heading_carrier_path,
+                            target,
+                        )
+                    )
                     if (
                         physical_root_kind == "part"
                         or schedule_part_wrapper
@@ -1557,11 +1564,32 @@ class UKReplayTextActionApplyMixin:
                             (str(kind), str(label)) for kind, label in target.path
                         )
                         if heading_carrier_path != nominal_path:
-                            declared_boundary_path = (
-                                heading_carrier_path[:2]
-                                if schedule_part_p1group_heading
-                                else heading_carrier_path
-                            )
+                            if schedule_part_p1group_heading:
+                                declared_boundary_path = heading_carrier_path[:2]
+                            elif body_pgroup_heading:
+                                section_index = next(
+                                    index
+                                    for index, (kind, _label)
+                                    in enumerate(heading_carrier_path)
+                                    if str(kind).casefold() == "section"
+                                )
+                                declared_boundary_path = heading_carrier_path[: section_index + 1]
+                            else:
+                                declared_boundary_path = heading_carrier_path
+                            if schedule_root_heading:
+                                source_shape = (
+                                    "explicit_heading_facet_physical_schedule_root"
+                                )
+                            elif schedule_part_p1group_heading:
+                                source_shape = (
+                                    "explicit_heading_facet_schedule_part_p1group_storage_parent"
+                                )
+                            elif body_pgroup_heading:
+                                source_shape = (
+                                    "explicit_heading_facet_body_pgroup_storage_parent"
+                                )
+                            else:
+                                source_shape = "explicit_heading_facet_physical_wrapper"
                             if self._declare_uk_recovery_path(
                                 declared_boundary_path,
                                 rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
@@ -1581,15 +1609,7 @@ class UKReplayTextActionApplyMixin:
                                         target,
                                         family="target_resolution_recovery",
                                         recovery_target=str(target),
-                                        source_shape=(
-                                            "explicit_heading_facet_physical_schedule_root"
-                                            if schedule_root_heading
-                                            else (
-                                                "explicit_heading_facet_schedule_part_p1group_storage_parent"
-                                                if schedule_part_p1group_heading
-                                                else "explicit_heading_facet_physical_wrapper"
-                                            )
-                                        ),
+                                        source_shape=source_shape,
                                         physical_target_path="/".join(
                                             f"{kind}:{label}"
                                             for kind, label in heading_carrier_path

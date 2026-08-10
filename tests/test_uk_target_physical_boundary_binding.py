@@ -270,6 +270,67 @@ def _body_heading_statute() -> IRStatute:
     )
 
 
+def _body_pgroup_heading_statute() -> IRStatute:
+    return IRStatute(
+        statute_id="ukpga/2000/5-pgroup-heading",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="PART I",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="CHAPTER I",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.CROSSHEADING,
+                                    children=(
+                                        IRNode(
+                                            kind=IRNodeKind.P1GROUP,
+                                            children=(
+                                                IRNode(
+                                                    kind=IRNodeKind.SECTION,
+                                                    label="231",
+                                                    children=(
+                                                        IRNode(
+                                                            kind=IRNodeKind.PGROUP,
+                                                            text="Old heading",
+                                                            attrs={
+                                                                "source_rule_id": (
+                                                                    "uk_parse_subordinate_pgroup_heading_carrier"
+                                                                )
+                                                            },
+                                                            children=(
+                                                                IRNode(
+                                                                    kind=IRNodeKind.SUBSECTION,
+                                                                    label="3",
+                                                                    text="Subsection body.",
+                                                                ),
+                                                                IRNode(
+                                                                    kind=IRNodeKind.SUBSECTION,
+                                                                    label="4",
+                                                                    text="Later subsection body.",
+                                                                ),
+                                                            ),
+                                                        ),
+                                                    ),
+                                                ),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
 def _schedule_heading_statute() -> IRStatute:
     return IRStatute(
         statute_id="uksi/2000/5",
@@ -833,6 +894,93 @@ def test_body_heading_facet_declares_its_physical_carrier_boundary(monkeypatch) 
     assert len(binding) == 1
     assert binding[0].detail["physical_target_path"] == "part:PART I/p1group:"
     assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_body_pgroup_heading_facet_declares_section_storage_parent(monkeypatch) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _body_pgroup_heading_statute(),
+        [
+            _heading_patch_op(
+                LegalAddress(
+                    path=(
+                        ("section", "231"),
+                        ("subsection", "3"),
+                    ),
+                    special=FacetKind.HEADING,
+                )
+            )
+        ],
+        adjudications_out=adjudications,
+    )
+
+    pgroup = (
+        result.body.children[0]
+        .children[0]
+        .children[0]
+        .children[0]
+        .children[0]
+        .children[0]
+    )
+    assert pgroup.text == "New heading"
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["source_shape"] == (
+        "explicit_heading_facet_body_pgroup_storage_parent"
+    )
+    assert binding[0].detail["physical_target_path"] == (
+        "part:PART I/chapter:CHAPTER I/crossheading:/p1group:/section:231/pgroup:"
+    )
+    assert binding[0].detail["declared_boundary_path"] == (
+        "part:PART I/chapter:CHAPTER I/crossheading:/p1group:/section:231"
+    )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_body_pgroup_heading_helper_rejects_unrelated_shape() -> None:
+    from lawvm.uk_legislation.replay_target_lookup import (
+        uk_body_pgroup_heading_path_matches_target,
+    )
+
+    target = LegalAddress(
+        path=(("section", "231"), ("subsection", "3")),
+        special=FacetKind.HEADING,
+    )
+    assert uk_body_pgroup_heading_path_matches_target(
+        (
+            ("part", "PART I"),
+            ("chapter", "CHAPTER I"),
+            ("crossheading", ""),
+            ("p1group", ""),
+            ("section", "231"),
+            ("pgroup", ""),
+        ),
+        target,
+    )
+    assert not uk_body_pgroup_heading_path_matches_target(
+        (
+            ("part", "PART I"),
+            ("chapter", "CHAPTER I"),
+            ("crossheading", ""),
+            ("p1group", ""),
+            ("section", "232"),
+            ("pgroup", ""),
+        ),
+        target,
+    )
+    assert not uk_body_pgroup_heading_path_matches_target(
+        (
+            ("part", "PART I"),
+            ("chapter", "CHAPTER I"),
+            ("crossheading", ""),
+            ("p1group", ""),
+            ("section", "231"),
+            ("pgroup", "named"),
+        ),
+        target,
+    )
 
 
 def test_schedule_part_heading_facet_declares_rooted_carrier_boundary(monkeypatch) -> None:

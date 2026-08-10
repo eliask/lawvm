@@ -600,6 +600,54 @@ def uk_body_chapter_p1group_path_matches_target(
     return flattened_path == target_path
 
 
+def uk_body_pgroup_heading_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove a body subsection-heading carrier below an anonymous ``pgroup``.
+
+    The heading-facet resolver has already selected the exact ``pgroup`` whose
+    text owns the source-named subsection heading.  In the enacted UK IR that
+    carrier can sit below ``part/[chapter]/[crossheading]/p1group/section``;
+    copy-on-write then owns the enclosing section rather than the pgroup path
+    itself.  This predicate only validates that rooted wrapper shape and the
+    logical section label.  It never searches for, or chooses among, carriers.
+    """
+
+    if (
+        not isinstance(target, LegalAddress)
+        or target.root not in (None, "body")
+        or target.special is not FacetKind.HEADING
+        or len(target.path) < 2
+        or str(target.path[0][0]).casefold() != "section"
+        or len(path) < 4
+        or str(path[0][0]).casefold() != "part"
+    ):
+        return False
+
+    cursor = 1
+    if cursor < len(path) and str(path[cursor][0]).casefold() == "chapter":
+        cursor += 1
+    if cursor < len(path) and str(path[cursor][0]).casefold() == "crossheading":
+        cursor += 1
+    if (
+        cursor >= len(path)
+        or str(path[cursor][0]).casefold() != "p1group"
+        or str(path[cursor][1]).strip()
+    ):
+        return False
+    cursor += 1
+    if (
+        cursor + 1 >= len(path)
+        or str(path[cursor][0]).casefold() != "section"
+        or str(path[cursor + 1][0]).casefold() != "pgroup"
+        or str(path[cursor + 1][1]).strip()
+        or len(path) != cursor + 2
+    ):
+        return False
+    return _clean_num(str(path[cursor][1])) == _clean_num(str(target.path[0][1]))
+
+
 def _uk_statute_metadata_shape_error(statute: IRStatute) -> tuple[str, str] | None:
     """Return a present UK statute metadata field with an invalid shape."""
 
