@@ -9236,6 +9236,185 @@ def test_executor_binds_direct_schedule_p1group_insert_parent_carrier() -> None:
     )
 
 
+def test_executor_binds_schedule_part_p1group_storage_parent_for_repeal() -> None:
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="asp/2010/11",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PART,
+                        label="PART 1",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.P1GROUP,
+                                label=None,
+                                children=(
+                                    IRNode(
+                                        kind=IRNodeKind.PARAGRAPH,
+                                        label="4",
+                                        text="4 Existing paragraph.",
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    op = LegalOperation(
+        op_id="uk_test_schedule_part_p1group_repeal_storage_parent",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(("schedule", "1"), ("paragraph", "4")),
+            root="supplements",
+        ),
+        source=_source(),
+    )
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    p1group = replayed.supplements[0].children[0].children[0]
+    assert p1group.children == ()
+    bound = [
+        adjudication
+        for adjudication in adjudications
+        if adjudication.kind == "uk_replay_target_physical_path_bound"
+    ]
+    assert len(bound) == 1
+    assert bound[0].detail["source_shape"] == (
+        "explicit_target_schedule_part_p1group_storage_parent"
+    )
+    assert bound[0].detail["declared_boundary_path"].endswith(
+        "schedule:SCHEDULE 1/part:PART 1"
+    )
+    assert not any(
+        adjudication.kind == "uk_replay_mutation_boundary_per_op_violation_observed"
+        for adjudication in adjudications
+    )
+
+
+def test_executor_binds_schedule_part_p1group_storage_parent_for_insert() -> None:
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="asp/2010/11",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PART,
+                        label="PART 1",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.P1GROUP,
+                                label=None,
+                                children=(
+                                    IRNode(
+                                        kind=IRNodeKind.PARAGRAPH,
+                                        label="4",
+                                        attrs={"eId": "schedule-1-paragraph-4"},
+                                        text="4 Existing paragraph.",
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    target = LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "4A")),
+        root="supplements",
+    )
+    op = LegalOperation(
+        op_id="uk_test_schedule_part_p1group_insert_storage_parent",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="4A",
+            text="4A Inserted paragraph.",
+            attrs=_insertion_anchor_witness_attrs(
+                preceding_eid="schedule-1-paragraph-4",
+                target=target,
+            ),
+        ),
+        source=_source(),
+    )
+
+    replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
+
+    paragraphs = replayed.supplements[0].children[0].children[0].children
+    assert [paragraph.label for paragraph in paragraphs] == ["4", "4A"]
+    bound = [
+        adjudication
+        for adjudication in adjudications
+        if adjudication.kind == "uk_replay_target_physical_path_bound"
+    ]
+    assert len(bound) == 1
+    assert bound[0].detail["source_shape"] == (
+        "explicit_insert_parent_schedule_part_p1group_storage_parent"
+    )
+    assert bound[0].detail["declared_boundary_path"].endswith(
+        "schedule:SCHEDULE 1/part:PART 1"
+    )
+    assert not any(
+        adjudication.kind == "uk_replay_mutation_boundary_per_op_violation_observed"
+        for adjudication in adjudications
+    )
+
+
+def test_schedule_part_p1group_storage_helper_rejects_wrong_shape() -> None:
+    from lawvm.uk_legislation.replay_target_lookup import (
+        uk_schedule_part_p1group_wrapper_path_matches_target,
+    )
+
+    target = LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "4")),
+        root="supplements",
+    )
+    assert uk_schedule_part_p1group_wrapper_path_matches_target(
+        (
+            ("schedule", "SCHEDULE 1"),
+            ("part", "PART 1"),
+            ("p1group", ""),
+            ("paragraph", "4"),
+        ),
+        target,
+    )
+    assert not uk_schedule_part_p1group_wrapper_path_matches_target(
+        (
+            ("schedule", "SCHEDULE 1"),
+            ("part", "PART 1"),
+            ("p1group", "named"),
+            ("paragraph", "4"),
+        ),
+        target,
+    )
+    assert not uk_schedule_part_p1group_wrapper_path_matches_target(
+        (
+            ("schedule", "SCHEDULE 1"),
+            ("part", "PART 1"),
+            ("p1group", ""),
+            ("paragraph", "5"),
+        ),
+        target,
+    )
+
+
 def test_executor_keeps_ambiguous_unlabeled_schedule_p1group_blocked() -> None:
     adjudications: list[CompileAdjudication] = []
     statute = IRStatute(

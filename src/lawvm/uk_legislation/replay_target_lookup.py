@@ -329,6 +329,49 @@ def uk_schedule_p1group_wrapper_path_matches_target(
     return flattened_prefix == target_prefix
 
 
+def uk_schedule_part_p1group_wrapper_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove one schedule/part/anonymous-``p1group`` carrier binding.
+
+    A subset of enacted schedules places source-named paragraphs below a
+    transparent ``part`` and one unlabeled ``p1group``.  The typed resolver
+    selects the exact paragraph (or its logical parent for an insertion); this
+    predicate only validates the already-selected physical path.  It accepts
+    the carrier itself for a paragraph insertion whose logical parent is the
+    schedule, and a descendant path when the logical address names that
+    descendant.  It never searches, ordinal-selects, or compares sibling
+    candidates.
+    """
+
+    if not isinstance(target, LegalAddress) or not target.path:
+        return False
+    if str(target.path[0][0]).casefold() != "schedule":
+        return False
+    if len(path) < 3:
+        return False
+    if str(path[0][0]).casefold() != "schedule":
+        return False
+    if str(path[1][0]).casefold() != "part":
+        return False
+    if str(path[2][0]).casefold() != "p1group" or str(path[2][1]).strip():
+        return False
+
+    # ``schedule/part/p1group`` is the exact physical parent for a new
+    # logical schedule paragraph.  Existing descendants must retain the
+    # source-named path after the two transparent wrappers are stripped.
+    if len(path) == 3:
+        return len(target.path) == 1
+    logical_suffix = tuple(
+        (str(kind), str(label)) for kind, label in path[3:]
+    )
+    target_suffix = tuple(
+        (str(kind), str(label)) for kind, label in target.path[1:]
+    )
+    return logical_suffix == target_suffix
+
+
 def _uk_statute_metadata_shape_error(statute: IRStatute) -> tuple[str, str] | None:
     """Return a present UK statute metadata field with an invalid shape."""
 
