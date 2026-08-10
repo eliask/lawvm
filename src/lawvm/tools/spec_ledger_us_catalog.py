@@ -337,6 +337,17 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'amend ... to read as follows' instruction replaces the whole target "
         "section subtree with the quoted replacement block."
     ),
+    "us_amend_to_read_source_catchline_projection": (
+        "A typed amend-to-read payload may carry the matching Statutes-at-Large "
+        "SEC. catchline before the codified replacement body; when the source "
+        "chapeau proves that identity, the catchline is projected off the legal "
+        "payload and retained as a strict-rejectable witness."
+    ),
+    "us_amend_act_section_reference_mapping": (
+        "A source chapeau that names an Act-relative section and its codified USC "
+        "section emits one typed mapping as comparison evidence; the mapping never "
+        "rewrites the payload or grants replay authority."
+    ),
     "us_amend_repeal": (
         "A repeal instruction removes the target section (no quoted payload; the "
         "section's content is struck in full)."
@@ -1072,6 +1083,28 @@ _US_RULE_SPECS: Dict[str, str] = {
         "renders the rekey editorially. The dry-run keeps the enacted text and types "
         "the oracle-only cross-reference projection as oracle_suspect."
     ),
+    "us_dry_run_residual_oracle_act_section_reference_rekey": (
+        "Contradiction: a typed Act-relative-to-USC section mapping proves that the "
+        "OLRC after-edition rekeyed a cross-reference while the enacted payload "
+        "retains the source label; classify only that complete comparison projection "
+        "as oracle_suspect and never mutate replay text."
+    ),
+    "us_dry_run_residual_oracle_act_section_insert_catchline_rekey": (
+        "Contradiction: a typed inserted section carries both its enacted catchline "
+        "and an Act-relative reference, while the OLRC after-edition drops the "
+        "catchline and rekeys that reference; preserve both source pieces and type "
+        "only the complete oracle projection as oracle_suspect."
+    ),
+    "us_dry_run_residual_oracle_citation_suffix_cleanup": (
+        "Contradiction: the OLRC after-edition drops only the courtesy 'United States "
+        "Code' suffix from a typed source citation; preserve the enacted citation and "
+        "classify this exact comparison-only cleanup as oracle_suspect."
+    ),
+    "us_dry_run_residual_oracle_subsection_heading_projection": (
+        "Contradiction: a typed subsection replacement owns its enacted heading while "
+        "the section-text oracle starts at the first paragraph; preserve the heading "
+        "and classify only the complete heading projection as oracle_suspect."
+    ),
     "us_dry_run_residual_oracle_retained_source_text_patch": (
         "Contradiction: an explicit source-backed, unique text replacement lands in "
         "the materialized section while the OLRC after-edition retains the exact "
@@ -1537,6 +1570,8 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_add_at_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_add_at_end_new_sections": US_CONFIDENCE_HEURISTIC,
     "us_amend_to_read": US_CONFIDENCE_HEURISTIC,
+    "us_amend_to_read_source_catchline_projection": US_CONFIDENCE_HEURISTIC,
+    "us_amend_act_section_reference_mapping": US_CONFIDENCE_HEURISTIC,
     "us_amend_repeal": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate": US_CONFIDENCE_HEURISTIC,
     "us_amend_redesignate_range": US_CONFIDENCE_HEURISTIC,
@@ -1613,6 +1648,10 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_residual_olrc_grammar_cleanup": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_retained_title_scope_strike": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_cross_reference_rekey": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_act_section_reference_rekey": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_act_section_insert_catchline_rekey": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_citation_suffix_cleanup": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_subsection_heading_projection": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_retained_source_text_patch": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_punctuation_after_source_patch": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_probable_intent_substitution": US_CONFIDENCE_HEURISTIC,
