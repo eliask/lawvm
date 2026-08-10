@@ -170,6 +170,24 @@ def _schedule_root_insert_op() -> LegalOperation:
     )
 
 
+def _schedule_direct_child_insert_op() -> LegalOperation:
+    return LegalOperation(
+        op_id="uk-target-physical-schedule-direct-child",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(
+                ("schedule", "1"),
+                ("paragraph", "5"),
+                ("item", "a"),
+            ),
+            root="supplements",
+        ),
+        payload=IRNode(kind=IRNodeKind.ITEM, label="a", text="inserted item"),
+        source=OperationSource(statute_id="uksi/2000/3-direct", title="Amending Regulations"),
+    )
+
+
 def _part_wrapped_table_row_statute() -> IRStatute:
     table = IRNode(
         kind=IRNodeKind.TABLE,
@@ -690,6 +708,85 @@ def test_schedule_root_insert_binds_exact_physical_schedule_parent(monkeypatch) 
     assert binding[0].detail["physical_target_path"] == "schedule:SCHEDULE 1"
     assert binding[0].detail["declared_boundary_path"] == "schedule:SCHEDULE 1"
     assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_schedule_direct_child_insert_normalizes_only_root_label(monkeypatch) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _schedule_root_statute(),
+        [_schedule_direct_child_insert_op()],
+        adjudications_out=adjudications,
+    )
+
+    paragraph = result.supplements[0].children[0]
+    assert [(child.label, child.text) for child in paragraph.children] == [
+        ("a", "inserted item")
+    ]
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["source_shape"] == (
+        "explicit_insert_parent_schedule_label_normalized"
+    )
+    assert binding[0].detail["physical_target_path"] == (
+        "schedule:SCHEDULE 1/paragraph:5"
+    )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_schedule_direct_path_helper_does_not_widen_descendants() -> None:
+    from lawvm.uk_legislation.replay_target_lookup import (
+        uk_schedule_direct_path_matches_target,
+    )
+
+    target = LegalAddress(
+        path=(
+            ("schedule", "26"),
+            ("paragraph", "12"),
+            ("subparagraph", "1"),
+            ("item", "da"),
+        ),
+        root="supplements",
+    )
+    assert uk_schedule_direct_path_matches_target(
+        (
+            ("schedule", "SCHEDULE 26"),
+            ("paragraph", "12"),
+            ("subparagraph", "1"),
+        ),
+        target,
+        parent=True,
+    )
+    assert uk_schedule_direct_path_matches_target(
+        (
+            ("schedule", "SCHEDULE 26"),
+            ("paragraph", "12"),
+            ("subparagraph", "1"),
+            ("item", "da"),
+        ),
+        target,
+        parent=False,
+    )
+    assert not uk_schedule_direct_path_matches_target(
+        (
+            ("schedule", "SCHEDULE 26"),
+            ("paragraph", "12"),
+            ("subparagraph", "2"),
+        ),
+        target,
+        parent=True,
+    )
+    assert not uk_schedule_direct_path_matches_target(
+        (
+            ("schedule", "SCHEDULE 26"),
+            ("part", "PART I"),
+            ("paragraph", "12"),
+            ("subparagraph", "1"),
+        ),
+        target,
+        parent=True,
+    )
 
 
 def test_table_row_insert_declares_its_physical_table_boundary(monkeypatch) -> None:

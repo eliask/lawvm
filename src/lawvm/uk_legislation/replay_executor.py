@@ -93,6 +93,7 @@ from lawvm.uk_legislation.replay_target_lookup import (
     uk_body_chapter_p1group_path_matches_target,
     uk_body_pgroup_wrapper_path_matches_target,
     uk_schedule_p1group_wrapper_path_matches_target,
+    uk_schedule_direct_path_matches_target,
     uk_schedule_part_p1group_wrapper_path_matches_target,
 )
 from lawvm.uk_legislation.replay_text_action_apply import UKReplayTextActionApplyMixin
@@ -839,6 +840,15 @@ class UKReplayExecutor(
                 op.target,
             )
         )
+        schedule_direct_target = (
+            op.action is StructuralAction.RENUMBER
+            and physical_root_kind == "schedule"
+            and uk_schedule_direct_path_matches_target(
+                physical_path,
+                op.target,
+                parent=False,
+            )
+        )
         body_pgroup_wrapper = (
             physical_root_kind == "part"
             and uk_body_pgroup_wrapper_path_matches_target(
@@ -858,6 +868,7 @@ class UKReplayExecutor(
             and not schedule_part_wrapper
             and not schedule_p1group_wrapper
             and not schedule_part_p1group_wrapper
+            and not schedule_direct_target
         ):
             return
         nominal_path = tuple(
@@ -927,6 +938,18 @@ class UKReplayExecutor(
             root_selector=op.target.root,
             source_address=op.target,
         ) or str(LegalAddress(path=physical_path, root=op.target.root))
+        if schedule_part_p1group_wrapper:
+            source_shape = "explicit_target_schedule_part_p1group_storage_parent"
+        elif body_chapter_p1group_wrapper:
+            source_shape = "explicit_target_body_chapter_p1group_storage_parent"
+        elif body_pgroup_wrapper:
+            source_shape = "explicit_target_body_pgroup_storage_parent"
+        elif schedule_p1group_wrapper:
+            source_shape = "explicit_target_schedule_p1group_wrapper"
+        elif schedule_direct_target:
+            source_shape = "explicit_target_schedule_label_normalized"
+        else:
+            source_shape = "explicit_target_physical_wrapper"
         _append_uk_replay_adjudication(
             self.adjudications_out,
             kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
@@ -941,23 +964,7 @@ class UKReplayExecutor(
                 op.target,
                 family="target_resolution_recovery",
                 recovery_target=recovery_target,
-                source_shape=(
-                    "explicit_target_schedule_part_p1group_storage_parent"
-                    if schedule_part_p1group_wrapper
-                    else (
-                        "explicit_target_body_chapter_p1group_storage_parent"
-                        if body_chapter_p1group_wrapper
-                        else (
-                            "explicit_target_body_pgroup_storage_parent"
-                            if body_pgroup_wrapper
-                            else (
-                                "explicit_target_schedule_p1group_wrapper"
-                                if schedule_p1group_wrapper
-                                else "explicit_target_physical_wrapper"
-                            )
-                        )
-                    )
-                ),
+                source_shape=source_shape,
                 physical_target_path="/".join(
                     f"{kind}:{label}" for kind, label in physical_path
                 ),
@@ -991,6 +998,14 @@ class UKReplayExecutor(
             and len(target.path) > 1
             and str(target.path[-2][0]).casefold() == "schedule"
             and uk_match_kind_label(parent, "schedule", str(target.path[-2][1]))
+        )
+        schedule_direct_parent = (
+            physical_root_kind == "schedule"
+            and uk_schedule_direct_path_matches_target(
+                physical_path,
+                target,
+                parent=True,
+            )
         )
         target_parent = target.parent()
         schedule_p1group_parent = (
@@ -1028,6 +1043,7 @@ class UKReplayExecutor(
             physical_root_kind != "part"
             and not schedule_part_wrapper
             and not schedule_root_parent
+            and not schedule_direct_parent
             and not schedule_p1group_parent
             and not schedule_part_p1group_parent
             and not body_chapter_p1group_parent
@@ -1041,6 +1057,8 @@ class UKReplayExecutor(
             return
         if schedule_part_p1group_parent:
             boundary_path = physical_path[:2]
+        elif schedule_direct_parent:
+            boundary_path = physical_path
         elif body_chapter_p1group_parent:
             boundary_path = physical_path[:2]
         elif body_pgroup_parent:
@@ -1065,6 +1083,22 @@ class UKReplayExecutor(
             root_selector=target.root,
             source_address=target,
         ) or str(LegalAddress(path=physical_path, root=target.root))
+        if schedule_part_p1group_parent:
+            source_shape = (
+                "explicit_insert_parent_schedule_part_p1group_storage_parent"
+            )
+        elif schedule_direct_parent:
+            source_shape = "explicit_insert_parent_schedule_label_normalized"
+        elif body_chapter_p1group_parent:
+            source_shape = (
+                "explicit_insert_parent_body_chapter_p1group_storage_parent"
+            )
+        elif body_pgroup_parent:
+            source_shape = "explicit_insert_parent_body_pgroup_storage_parent"
+        elif schedule_p1group_parent:
+            source_shape = "explicit_insert_parent_schedule_p1group_wrapper"
+        else:
+            source_shape = "explicit_insert_parent_physical_wrapper"
         _append_uk_replay_adjudication(
             self.adjudications_out,
             kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
@@ -1078,23 +1112,7 @@ class UKReplayExecutor(
                 target,
                 family="target_resolution_recovery",
                 recovery_target=recovery_target,
-                source_shape=(
-                    "explicit_insert_parent_schedule_part_p1group_storage_parent"
-                    if schedule_part_p1group_parent
-                    else (
-                        "explicit_insert_parent_body_chapter_p1group_storage_parent"
-                        if body_chapter_p1group_parent
-                        else (
-                            "explicit_insert_parent_body_pgroup_storage_parent"
-                            if body_pgroup_parent
-                            else (
-                                "explicit_insert_parent_schedule_p1group_wrapper"
-                                if schedule_p1group_parent
-                                else "explicit_insert_parent_physical_wrapper"
-                            )
-                        )
-                    )
-                ),
+                source_shape=source_shape,
                 physical_target_path="/".join(
                     f"{kind}:{label}" for kind, label in physical_path
                 ),

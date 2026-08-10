@@ -451,6 +451,43 @@ def uk_schedule_part_structured_tail_parent_path_matches_target(
     return bool(logical_parent) and physical_suffix == logical_parent
 
 
+def uk_schedule_direct_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+    *,
+    parent: bool,
+) -> bool:
+    """Prove a direct schedule path whose root label has presentation noise.
+
+    The enacted IR may label its root ``SCHEDULE 26`` while a lowered source
+    address carries ``schedule:26``.  This helper compares only the already
+    selected path (or selected insertion parent) and normalizes labels with
+    the existing UK numeric/alphanumeric cleaner.  It never searches for a
+    schedule or admits a different descendant.
+    """
+
+    if (
+        not isinstance(target, LegalAddress)
+        or target.root not in (None, "supplements")
+        or not target.path
+        or not path
+        or str(path[0][0]).casefold() != "schedule"
+        or str(target.path[0][0]).casefold() != "schedule"
+    ):
+        return False
+    expected = target.path[:-1] if parent else target.path
+    if len(path) != len(expected):
+        return False
+    if _clean_num(str(path[0][1])) != _clean_num(str(expected[0][1])):
+        return False
+    return all(
+        str(path[index][0]).casefold() == str(expected[index][0]).casefold()
+        and _clean_num(str(path[index][1]))
+        == _clean_num(str(expected[index][1]))
+        for index in range(1, len(path))
+    )
+
+
 def uk_body_pgroup_wrapper_path_matches_target(
     path: TreePath,
     target: LegalAddress,
