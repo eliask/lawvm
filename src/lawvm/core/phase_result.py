@@ -84,16 +84,24 @@ from lawvm.core.event_summaries import (
     distinct_activation_rule_kinds,
     distinct_event_kinds,
 )
+from lawvm.core.projection_rows import require_string_key_mapping
 
 OBSERVATION_ROLE: FindingRole = "observation"
 OBLIGATION_ROLE: FindingRole = "obligation"
 VIOLATION_ROLE: FindingRole = "violation"
+PHASE_RESULT_DETAIL_RULE_ID = "phase_result.typed_detail_mapping"
 
 
 def _freeze_phase_detail(subject: str, detail: Mapping[str, Any]) -> Mapping[str, Any]:
     if not isinstance(detail, MappingABC):
         raise TypeError(f"{subject}.detail must be a mapping")
-    return freeze_mapping(detail)
+    typed_detail = require_string_key_mapping(
+        detail,
+        owner=subject,
+        field_name="detail",
+        rule_id=PHASE_RESULT_DETAIL_RULE_ID,
+    )
+    return freeze_mapping(typed_detail)
 
 
 def _checked_tuple[_C](subject: str, values: Iterable[object], item_type: type[_C]) -> tuple[_C, ...]:
