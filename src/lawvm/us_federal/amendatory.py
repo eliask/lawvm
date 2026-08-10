@@ -101,6 +101,12 @@ RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR = "us_amend_insert_before_unquoted_item_
 # it separate from the before-form because the enacted join direction and
 # source witness differ.
 RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR = "us_amend_insert_after_unquoted_item_anchor"
+# A statutory-list item may carry its old anchor in one typed quotedText while
+# the new item is a childless quotedContent phrase (``after the item relating to
+# “OLD” the following new item: <quotedContent>NEW</quotedContent>``).  Keep this
+# source shape distinct from the unquoted-anchor lane so typed anchor ownership
+# and the phrase-join direction remain explicit.
+RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR = "us_amend_insert_after_quoted_item_anchor"
 # A source-order phrase insert whose new text is the only typed quotedText
 # operand and whose old anchor is a plain quoted source span (``inserting
 # “NEW” after “OLD”``). The typed payload owns NEW; the bounded recognizer only
@@ -5942,6 +5948,13 @@ _INSERT_AFTER_UNQUOTED_ITEM_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.insert_after_unquoted_item",
 )
+_INSERT_AFTER_QUOTED_ITEM_RE = compile_classifier_regex(
+    r"\binserting[ \t]+after[ \t]+(?:the[ \t])?item[ \t]+relating[ \t]+to[ \t]+"
+    r"[\"“](?P<anchor>[^\"”]{1,400})[\"”][ \t]+the[ \t]+following[ \t]+"
+    r"new[ \t]+item[ \t]*:[ \t]*[\"“](?P<new>[^\"”]{1,1200})[\"”]",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_after_quoted_item",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -5963,6 +5976,14 @@ class _UnquotedItemInsertBefore:
 @dataclass(frozen=True, slots=True)
 class _UnquotedItemInsertAfter:
     """Typed operands for the source-owned unquoted statutory-list after form."""
+
+    anchor: str
+    replacement: str
+
+
+@dataclass(frozen=True, slots=True)
+class _QuotedItemInsertAfter:
+    """Typed operands for a quoted statutory-list item anchor and payload."""
 
     anchor: str
     replacement: str
@@ -6114,6 +6135,55 @@ def _parse_insert_after_unquoted_item(
     if not anchor or not replacement or replacement != captured:
         return None
     return _UnquotedItemInsertAfter(anchor=anchor, replacement=replacement)
+
+
+def _parse_insert_after_quoted_item(
+    raw_text: str,
+    target: LegalAddress,
+    quoted: list[str],
+    payload_node: IRNode | None,
+) -> _QuotedItemInsertAfter | None:
+    """Admit one typed quoted list-item anchor plus a phrase payload.
+
+    The classifier only routes the ``item relating to`` order.  Admission
+    requires one typed quoted anchor, one childless CONTENT payload, a resolved
+    USC target, and a terminal-only suffix.  Editorial chapter/table analyses
+    use the same words but have no statutory list node, so they stay on their
+    existing typed residual lanes.
+    """
+
+    match = _INSERT_AFTER_QUOTED_ITEM_RE.search(raw_text)
+    suffix = raw_text[match.end() :].strip() if match is not None else ""
+    if (
+        _CHAPTER_ANALYSIS_INSERT_RE.search(raw_text) is not None
+        or _CHAPTER_TABLE_INSERT_RE.search(raw_text) is not None
+    ):
+        return None
+    if (
+        match is None
+        or len(quoted) != 1
+        or payload_node is None
+        or payload_node.kind is not IRNodeKind.CONTENT
+        or bool(payload_node.children)
+        or not payload_node.text
+        or not target.path
+        or target.leaf_kind() not in {"section", *_USC_LEVELS}
+        or suffix not in {"", ".", ",", ";", "and", "and.", "and,", "and;"}
+    ):
+        return None
+    anchor = _collapse_inner_ws(match.group("anchor") or "")
+    typed_anchor = _collapse_inner_ws(quoted[0])
+    replacement = _collapse_inner_ws(payload_node.text)
+    captured = _collapse_inner_ws(match.group("new") or "")
+    if (
+        not anchor
+        or not replacement
+        or not captured
+        or anchor != typed_anchor
+        or replacement != captured
+    ):
+        return None
+    return _QuotedItemInsertAfter(anchor=anchor, replacement=replacement)
 
 
 def _parse_insert_after_quoted_anchor(
@@ -12938,6 +13008,54 @@ def _lower_instruction(
                     ),
                 )
                 witness_rule_id = RULE_INSERT_NODE_AFTER_SUCH
+        elif _INSERT_AFTER_QUOTED_ITEM_RE.search(raw_text) is not None:
+            # ``inserting after the item relating to “OLD” the following new
+            # item: <quotedContent>NEW</quotedContent>`` carries a typed quoted
+            # anchor and a childless phrase payload.  Require both channels to
+            # agree before minting the text patch; editorial table forms and
+            # payload mismatches stay visible as residuals.
+            quoted_item_insert = _parse_insert_after_quoted_item(
+                raw_text,
+                address,
+                quoted,
+                payload_node,
+            )
+            if quoted_item_insert is None:
+                if _CHAPTER_ANALYSIS_INSERT_RE.search(raw_text) is not None:
+                    finding = _finding(
+                        CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID,
+                        "table-of-sections / chapter-analysis insert (LawVM has no "
+                        "chapter-analysis node); held out as a typed residual",
+                    )
+                elif _CHAPTER_TABLE_INSERT_RE.search(raw_text) is not None:
+                    finding = _finding(
+                        CHAPTER_TABLE_INSERT_FINDING_RULE_ID,
+                        "table-of-chapters insert targets the USC editorial chapter-list "
+                        "apparatus, not a statutory node; LawVM has no table node and "
+                        "holds it out as a typed residual",
+                    )
+                else:
+                    finding = _finding(
+                        INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                        "quoted item insert-after matched the surface form but its "
+                        "typed anchor, replacement, target scope, or suffix was not "
+                        "proven; held out rather than granting raw-text authority",
+                    )
+            else:
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(quoted_item_insert.anchor),
+                        replacement=_join_insert_after(
+                            quoted_item_insert.anchor,
+                            quoted_item_insert.replacement,
+                        ),
+                    ),
+                    extra_provenance_tags=(RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR,),
+                )
+                witness_rule_id = RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR
         elif _INSERT_AFTER_UNQUOTED_ITEM_RE.search(raw_text) is not None:
             # ``inserting after the item relating to <description> the
             # following: <quotedContent>...</quotedContent>`` carries one

@@ -74,6 +74,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NODE_AFTER_SUCH,
     RULE_INSERT_NODE_AFTER_CONSISTING,
     RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR,
+    RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR,
     RULE_INSERT_AFTER_QUOTED_ANCHOR,
     RULE_TARGET_TITLE_SCOPE_INSERT_NODE_AFTER,
     RULE_INSERT_AT_END_SUBUNIT,
@@ -12590,6 +12591,111 @@ def test_insert_after_unquoted_item_anchor_mismatched_payload_stays_held_out():
     assert instr.witness_rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
     assert instr.finding is not None
     assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_insert_after_quoted_item_anchor_lowers_to_typed_phrase_patch():
+    # PL 116-12 §1(a)(2) / 38 U.S.C. §7404(b) carries the old statutory-list
+    # item in one typed quotedText and the new phrase in a childless
+    # quotedContent block.  Both operands are source-owned; the phrase patch
+    # must not fall into the generic two-quoted or missing-operands lanes.
+    anchor = "Physician and surgeon grade."
+    replacement = "Podiatrist grade."
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t38/s7404/b">Section 7404(b) of title 38, United States '
+        "Code</ref> is amended by "
+        '<amendingAction type="insert">inserting</amendingAction> after the item '
+        'relating to “<quotedText>Physician and surgeon grade.</quotedText>” the '
+        'following new item:<quotedContent>“Podiatrist grade.”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="38"))
+    assert instr.action == "insert_after"
+    assert instr.witness_rule_id == RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR
+    assert instr.finding is None
+    op = instr.operation
+    assert op is not None
+    assert op.target == LegalAddress(
+        path=(("title", "38"), ("section", "7404"), ("subsection", "b"))
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == anchor
+    assert patch.replacement == f"{anchor} {replacement}"
+    assert RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR in op.provenance_tags
+
+    before = synthetic_usc_section(
+        title=38,
+        section="7404",
+        text="(b) Existing list: Physician and surgeon grade. Existing sibling.",
+    )
+    outcome = _materialize_one(op, before.statutory_text, before_section=before)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert "Physician and surgeon grade. Podiatrist grade." in materialized
+    assert "Existing sibling." in materialized
+
+
+def test_insert_after_quoted_item_anchor_mismatched_payload_stays_held_out():
+    # NEGATIVE / guard-liveness: the typed quotedContent text must agree with
+    # its visible source capture; no phrase-only fallback may authorize it.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t38/s7404/b">Section 7404(b) of title 38, '
+        'United States Code</ref> is amended by '
+        '<amendingAction type="insert">inserting</amendingAction> after the item '
+        'relating to “<quotedText>Physician and surgeon grade.</quotedText>” the '
+        'following new item: “Expected item.” '
+        '<quotedContent>“Different item.”</quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="38").instructions[0]
+    assert instr.operation is None
+    assert instr.witness_rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+    assert instr.finding is not None
+    assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_12_s1a2_quoted_item_anchor_lowers():
+    # Corpus witness: PL 116-12 §1(a)(2) / 38 U.S.C. §7404(b) is the source
+    # shape that motivated this rule.  Keep the archive-backed assertion at the
+    # lowering seam so later replay changes cannot silently erase provenance.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 12)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-12",
+        enacted="2019-03-15",
+        proof_title="38",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s1/a/2")
+    )
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.action == "insert_after"
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(
+            ("title", "38"),
+            ("section", "7404"),
+            ("subsection", "b"),
+        )
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == "Physician and surgeon grade."
+    assert patch.replacement == "Physician and surgeon grade. Podiatrist grade."
 
 
 def test_insert_after_quoted_anchor_lowers_to_typed_phrase_patch():

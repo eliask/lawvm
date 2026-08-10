@@ -298,6 +298,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "exact typed quotedContent replacement on a resolved USC section/subunit; "
         "compound or mismatched forms remain typed residuals."
     ),
+    "us_amend_insert_after_quoted_item_anchor": (
+        "A narrow 'insert after the item relating to OLD the following new item' "
+        "form admits one exact typed quoted anchor and one childless quotedContent "
+        "replacement on a resolved USC section/subunit; editorial table forms, "
+        "compound tails, and mismatches remain typed residuals."
+    ),
     "us_amend_insert_after_quoted_anchor": (
         "A narrow 'inserting NEW after OLD' form with one typed quotedText NEW "
         "operand and one plain quoted OLD anchor emits an after-phrase patch only "
@@ -1833,6 +1839,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_node_after_such": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_after_consisting": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_unquoted_item_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_after_quoted_item_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_quoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_end_punctuation_prefix": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_end_punctuation_structural": US_CONFIDENCE_HEURISTIC,

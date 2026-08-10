@@ -1699,6 +1699,24 @@ class TestAdversarialTimingUSAmendatoryFamily:
             f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
         )
 
+    def test_quoted_item_insert_classifier_is_fast(self) -> None:
+        from lawvm.us_federal.amendatory import _INSERT_AFTER_QUOTED_ITEM_RE
+
+        # The item-relating prefix and opening quote are present, but the
+        # bounded anchor never closes.  This is the classifier's longest
+        # failing path and must stay within the shared hot-path budget.
+        text = (
+            "inserting after the item relating to \u201c"
+            + "x" * 5000
+        )
+        t0 = time.perf_counter()
+        assert _INSERT_AFTER_QUOTED_ITEM_RE.search(text) is None
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert elapsed_ms < _CEILING_MS, (
+            "US quoted-item insert classifier adversarial: "
+            f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
+        )
+
 
 class TestAdversarialTimingUSFederalSiblingAndWordBoundary:
     """Covers the three functional-recognizer sites named in the Wave 5 task:

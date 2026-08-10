@@ -1466,6 +1466,20 @@ quoted insert because the new suffix scan rejects matches inside quoted text.
 Synthetic positive/negative tests and the three canonical PL 116-136 witnesses
 pin the residual accounting and absence of replay authority.
 
+## F82 — quoted statutory-list item anchors retain typed phrase ownership — RESOLVED (lowering)
+
+PL 116-12 §1(a)(2) / 38 U.S.C. §7404(b) says `inserting after the item
+relating to “Physician and surgeon grade.” the following new item:
+“Podiatrist grade.”`. The source carries the old list item in one typed
+`quotedText` anchor and the new phrase in a childless `quotedContent` payload.
+The lowerer now admits only that exact, resolved USC section/subunit shape under
+`us_amend_insert_after_quoted_item_anchor`, and emits one text patch that joins
+the typed anchor and replacement. Editorial chapter/table forms, compound
+tails, and anchor/payload mismatches remain typed residuals; no raw quoted span
+is allowed to authorize a patch. Synthetic lowering/materialization tests, a
+mismatch negative, and the archive-backed PL 116-12 witness pin the provenance,
+sibling preservation, and absence of silent payload widening.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
