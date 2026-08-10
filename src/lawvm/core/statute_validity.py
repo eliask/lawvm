@@ -22,6 +22,7 @@ is in force ON that date); the kernel's existing ``expires`` cutoff is EXCLUSIVE
 from __future__ import annotations
 
 import datetime as dt
+import re
 from dataclasses import dataclass
 from typing import Literal, Optional, Tuple
 
@@ -55,6 +56,26 @@ EpistemicStatus = Literal[
 ]
 
 FIXED_TERM_WHOLE_STATUTE_RULE_ID = "fixed_term_whole_statute_expiry"
+
+_QUERY_TYPES = frozenset({"governing", "in_force"})
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_BASE_SENTINEL_DATE = "0000-00-00"
+
+
+def _validate_query_type(query_type: str) -> None:
+    if not isinstance(query_type, str) or query_type not in _QUERY_TYPES:
+        raise ValueError(f"query_type must be one of {sorted(_QUERY_TYPES)!r}")
+
+
+def _validate_query_date(value: str, *, field: str) -> None:
+    if value == _BASE_SENTINEL_DATE:
+        return
+    if not isinstance(value, str) or not _ISO_DATE_RE.fullmatch(value):
+        raise ValueError(f"{field} must be an exact YYYY-MM-DD date")
+    try:
+        dt.date.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(f"{field} must be a real calendar date") from exc
 
 
 def expires_on_from_valid_until(valid_until: dt.date) -> dt.date:
@@ -240,9 +261,13 @@ class StatuteValidityBound:
         )
 
 
-def _eligible(bound: StatuteValidityBound, as_of: str, query_type: str) -> bool:
+def _eligible_prevalidated(
+    bound: StatuteValidityBound,
+    as_of: str,
+    query_type: str,
+) -> bool:
     """A bound is usable at ``as_of`` if it has taken effect (and, for in_force
-    queries, has been enacted)."""
+    queries, has been enacted), after query-boundary validation."""
     if bound.effective > as_of:
         return False
     if query_type == "in_force" and bound.enacted and bound.enacted > as_of:
@@ -261,8 +286,16 @@ def governing_bound(
     Latest is ranked by ``(effective, source_sequence)``; ties on both are
     surfaced separately as ambiguity (see ``ambiguous_bounds``) rather than
     silently picked here.
+
+    Direct callers are validated at this boundary so an unknown query rail
+    cannot silently take the governing path and malformed dates cannot acquire
+    legal meaning through lexical comparison.  This is
+    ``statute_validity.query_boundary_validation_v1``.  The base timeline
+    sentinel ``0000-00-00`` remains accepted for pre-commencement queries.
     """
-    eligible = [b for b in bounds if _eligible(b, as_of, query_type)]
+    _validate_query_date(as_of, field="as_of")
+    _validate_query_type(query_type)
+    eligible = [b for b in bounds if _eligible_prevalidated(b, as_of, query_type)]
     if not eligible:
         return None
     return max(eligible, key=lambda b: (b.effective, b.source_sequence))
@@ -281,7 +314,13 @@ def ambiguous_bounds(
 
 def is_expired_at(bound: StatuteValidityBound, as_of: str) -> bool:
     """A statute is expired at ``as_of`` iff ``as_of >= expires_on`` (the
-    exclusive cutoff), i.e. ``as_of`` is strictly past the inclusive bound."""
+    exclusive cutoff), i.e. ``as_of`` is strictly past the inclusive bound.
+
+    ``as_of`` is checked here as well because this helper is a public seam and
+    lexical comparison of an unvalidated string would otherwise manufacture a
+    temporal result.  See ``statute_validity.query_boundary_validation_v1``.
+    """
+    _validate_query_date(as_of, field="as_of")
     return as_of >= bound.expires_on
 
 
