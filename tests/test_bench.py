@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+from datetime import date
 import json
 import os
 import warnings
@@ -606,6 +607,67 @@ def test_sv_bench_routes_through_typed_expression_lane(monkeypatch) -> None:
     assert lane.operation_language.value == "fi"
     assert lane.payload_language.value == "sv"
     assert lane.rule_id == "fi.expression_lane.fi_johtolause_payload_body.v1"
+
+
+def test_official_bench_replay_uses_selected_oracle_cutoff(monkeypatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_inspection(statute_id: str, *, selector, lang: str):
+        seen["inspection_args"] = (statute_id, selector, lang)
+        return SimpleNamespace(cutoff_date=date(2005, 11, 11))
+
+    def fake_call_replay_xml(_replay_xml, *, request, sinks=None):
+        seen["request"] = request
+        return _DummyReplay()
+
+    monkeypatch.setattr(bench, "get_consolidated_oracle_inspection", fake_inspection)
+    monkeypatch.setattr(bench, "call_replay_xml", fake_call_replay_xml)
+    bench._run_replay_with_bench_warning_capture(
+        "2002/1126",
+        mode="official_consolidation",
+        diagnostic_replay=False,
+        replay_kwargs={
+            "quiet": True,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+
+    request = cast(Any, seen["request"])
+    assert request.as_of == "2005-11-11"
+    assert seen["inspection_args"] == (
+        "2002/1126",
+        bench._BENCH_CONSOLIDATED_SELECTOR,
+        "sv",
+    )
+
+
+def test_bench_replay_preserves_explicit_pit_coordinate(monkeypatch) -> None:
+    def fail_inspection(*_args, **_kwargs):
+        raise AssertionError("explicit as_of must not inspect or override the oracle")
+
+    seen: dict[str, object] = {}
+
+    def fake_call_replay_xml(_replay_xml, *, request, sinks=None):
+        seen["request"] = request
+        return _DummyReplay()
+
+    monkeypatch.setattr(bench, "get_consolidated_oracle_inspection", fail_inspection)
+    monkeypatch.setattr(bench, "call_replay_xml", fake_call_replay_xml)
+    bench._run_replay_with_bench_warning_capture(
+        "2002/1126",
+        mode="official_consolidation",
+        diagnostic_replay=False,
+        replay_kwargs={
+            "quiet": True,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+            "as_of": "2004-01-01",
+        },
+        lang="sv",
+    )
+
+    request = cast(Any, seen["request"])
+    assert request.as_of == "2004-01-01"
 
 
 def test_sv_bench_text_score_reads_sv_oracle(monkeypatch) -> None:
@@ -1720,9 +1782,11 @@ def test_sv_2002_1126_repeal_shell_survives_temporary_source_expiry() -> None:
             "quiet": True,
             "build_full_products": True,
             "include_attachment_supplements": True,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
         },
         lang="sv",
     )
+    assert master.products.materialization_spec.as_of == "2005-11-11"
     replay_sections = extract_ir_sections(bench._comparison_ir(master))
     oracle_root = bench._bench_oracle_tree("2002/1126", lang="sv")
     assert oracle_root is not None

@@ -230,7 +230,16 @@ def choose_replay_horizon(request: ReplayHorizonRequest) -> ReplayHorizonDecisio
 
     expires_as_of = ""
     if request.mode == "official_consolidation":
-        if oracle_expiry_as_of is not None:
+        # An explicit PIT coordinate is authoritative for both sides of the
+        # materialization window.  Previously ``as_of`` selected the active
+        # version, but the detached expiry horizon was still derived from the
+        # oracle-version amendment (which can be later, e.g. a future repeal
+        # shell).  That silently expired temporary versions that are live at
+        # the requested coordinate.  Keep the coordinate contract symmetric:
+        # callers asking for one date must not inherit a later expiry horizon.
+        if request.as_of:
+            expires_as_of = request.as_of
+        elif oracle_expiry_as_of is not None:
             expires_as_of = oracle_expiry_as_of
         elif oracle_materialize_as_of is not None:
             expires_as_of = oracle_materialize_as_of
