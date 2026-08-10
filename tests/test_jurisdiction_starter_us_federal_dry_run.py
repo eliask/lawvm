@@ -4934,6 +4934,45 @@ def test_real_title10_2926_catchline_only_insert_is_source_truncated() -> None:
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="USC 2014/2016 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2330a_section_terminal_payload_replays_in_window() -> None:
+    # Production-path witness: PL 114-328 §812(b) replaces §2330a's terminal
+    # period with a typed quotedContent block.  The section row must include that
+    # source operation and the inserted service-acquisition text; it must not
+    # silently disappear merely because the payload has nested paragraphs.
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2014, after_year=2016
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:2330a"]
+    assert "/us/pl/114/328/dA/tVIII/stC/s812/b" in row.op_id
+    assert (
+        "for services in the following service acquisition portfolio groups:"
+        in row.materialized_text
+    )
+    assert "Logistics management services." in row.materialized_text
+    assert row.oracle_changed is True
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )

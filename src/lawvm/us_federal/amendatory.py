@@ -4737,7 +4737,17 @@ def _parse_structured_end_punct_strike_insert(
         return None
     if payload_node is None or payload_node.kind is not IRNodeKind.CONTENT:
         return None
-    if not target.path or target.leaf_kind() not in _STRUCTURAL_UNIT_KINDS:
+    # A terminal punctuation patch may name the enclosing section itself when
+    # the source says e.g. ``Subsection (a) of such section ... striking the
+    # period at the end``.  This is still a bounded text mutation: the typed
+    # terminal selector owns only the section's final punctuation, and the
+    # quotedContent payload remains the insertion witness.  Do not broaden this
+    # to a whole-section REPLACE; section is admitted only for this exact
+    # terminal-punctuation family.
+    target_kind = target.leaf_kind()
+    if not target.path or (
+        target_kind != "section" and target_kind not in _STRUCTURAL_UNIT_KINDS
+    ):
         return None
     replacement = _peel_enclosing_quotes(_collapse_ws_strip(payload_node.text))
     return replacement or None

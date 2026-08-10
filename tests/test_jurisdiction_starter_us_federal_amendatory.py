@@ -4575,6 +4575,36 @@ def test_structured_end_punct_payload_stays_a_typed_terminal_patch():
     assert "(3) production of child pornography" in patch.replacement
 
 
+def test_structured_end_punct_payload_can_target_the_enclosing_section():
+    # A section-level target is still a bounded terminal TEXT_PATCH when the
+    # source explicitly says ``Subsection (a) of such section ... striking the
+    # period at the end``.  The typed quotedContent owns only the inserted
+    # payload; it must not be promoted to a whole-section replacement.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content><ref href=\"/us/usc/t10/s2330a\">Section 2330a of title 10, "
+        "United States Code</ref>, <amendingAction type=\"amend\">is amended</amendingAction> "
+        "by striking the period at the end and "
+        '<amendingAction type="insert">inserting</amendingAction> the following: '
+        '<quotedContent>“, for services in the following groups:'
+        '<paragraph><num value="1">“(1) </num><content>Logistics management services.</content></paragraph>'
+        '<paragraph><num value="2">“(2) </num><content>Equipment related services.”</content></paragraph>'
+        '</quotedContent>.</content></section>'
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10"))
+    assert instr.action == "strike_insert_end_punct"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    op = instr.operation
+    assert op is not None
+    assert op.target == LegalAddress(path=(("title", "10"), ("section", "2330a")))
+    patch = op.text_patch
+    assert patch is not None
+    assert patch.selector.match_text == "."
+    assert patch.selector.occurrence == -1
+    assert patch.replacement.startswith(", for services in the following groups:")
+    assert "Logistics management services." in patch.replacement
+
+
 def test_structured_end_punct_without_typed_payload_is_not_authorized():
     # Negative: the same surface phrase without a source-owned quotedContent
     # payload must remain unsupported; raw quote markers cannot authorize a patch.
@@ -8551,6 +8581,52 @@ def test_real_long_terminal_punct_strike_insert_payloads_lower():
             assert len(patch.replacement) > 300
     finally:
         archive.close()
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_328_section812_structured_end_punct_payload_lowers():
+    # Real-corpus witness: PL 114-328 §812(b) / 10 U.S.C. §2330a replaces the
+    # section's terminal period with a typed quotedContent block containing four
+    # service-acquisition paragraphs.  The operation remains a terminal patch at
+    # the section boundary, not a whole-section payload replacement.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 328)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-328",
+        enacted="2016-12-23",
+        proof_title="10",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s812/b")
+    )
+    assert instr.action == "strike_insert_end_punct"
+    # The real subsection inherits its section ref from the preceding sibling;
+    # that source-owned target recovery remains visible even though the typed
+    # terminal patch is accepted.
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "10"), ("section", "2330a"))
+    )
+    patch = instr.operation.text_patch
+    assert patch is not None
+    assert patch.selector.match_text == "."
+    assert patch.selector.occurrence == -1
+    assert patch.replacement is not None
+    assert "Logistics management services." in patch.replacement
 
 
 def test_strike_quoted_at_the_end_and_insert_new_end_punct():

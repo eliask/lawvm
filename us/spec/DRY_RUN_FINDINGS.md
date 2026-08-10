@@ -567,6 +567,24 @@ payload labels and mismatched parents remain residual.
 Pinned by synthetic positive/negative production-path tests and the
 archive-gated PL 116-260 witness.
 
+## F20 — section-boundary structured terminal patch — RESOLVED (lowering)
+
+PL 114-328 §812(b) / 10 U.S.C. §2330a says to strike the period at the end of
+the section and insert a typed `<quotedContent>` block containing four service-
+acquisition paragraphs. The existing structured terminal-punctuation parser
+already proved this source shape for subsection targets, but rejected a section
+target because its structural-unit set intentionally excludes the enclosing
+section. That left the operation as
+`us_amendatory_end_punct_strike_insert_regex_miss`, even though the source owns a
+precise terminal selector and a typed payload.
+
+The parser now admits `section` only in this terminal-punctuation path. It still
+emits a `TEXT_PATCH` with a last-occurrence `"."` selector; it never promotes the
+payload to a whole-section replacement. Missing or untyped quotedContent keeps
+the existing typed residual. The archive witness and a synthetic section-target
+case pin the accepted operation, while the existing raw-quote negative test pins
+the no-authority boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
