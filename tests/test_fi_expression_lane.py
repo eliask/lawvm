@@ -108,9 +108,7 @@ def test_swedish_source_reference_parser_is_typed_and_coordinate_only() -> None:
 def test_finlex_source_coordinate_lexer_is_language_neutral() -> None:
     """The coordinate substrate is shared; Swedish parsing owns the grammar."""
 
-    tokens = lex_finlex_source_coordinates("ändras 1–7 § / 360/68")
-
-    assert [token.kind for token in tokens] == [
+    expected_kinds = [
         "word",
         "number",
         "range",
@@ -121,9 +119,12 @@ def test_finlex_source_coordinate_lexer_is_language_neutral() -> None:
         "slash",
         "number",
     ]
-    assert tokens[1].text == "1"
-    assert tokens[4].text == "§"
-    assert tokens[1].end == 8
+    for text in ("ändras 1–7 § / 360/68", "muutetaan 1–7 § / 360/68"):
+        tokens = lex_finlex_source_coordinates(text)
+        assert [token.kind for token in tokens] == expected_kinds
+        assert tokens[1].text == "1"
+        assert tokens[4].text == "§"
+        assert tokens[1].end == text.index("1") + 1
 
 
 def test_payload_binding_uses_open_payload_language_for_exact_inventory_identity() -> None:
