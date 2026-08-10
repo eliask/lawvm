@@ -38,6 +38,7 @@ from lawvm.core.timeline import compile_timelines, materialize_pit, select_activ
 from lawvm.core.timeline import select_background_version
 from lawvm.core.timeline import select_temporary_version
 from lawvm.core.timeline_results import TimelineIssue
+from lawvm.core.timeline_selection import eligible
 
 
 # ---------------------------------------------------------------------------
@@ -281,6 +282,30 @@ def test_timeline_selection_rejects_unknown_query_type() -> None:
     for selector in (select_active_version_ex, select_background_version, select_temporary_version):
         with pytest.raises(ValueError, match="query_type must be one of"):
             selector(timeline, "2021-01-01", query_type=cast(Any, "commenced"))
+
+
+def test_standalone_eligible_rejects_unknown_query_type() -> None:
+    version = ProvisionVersion(
+        effective="2000-01-01",
+        enacted="2000-01-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Base"),
+    )
+
+    with pytest.raises(ValueError, match="query_type must be one of"):
+        eligible(version, "2021-01-01", cast(Any, "commenced"))
+
+
+def test_standalone_eligible_rejects_malformed_dates() -> None:
+    version = ProvisionVersion(
+        effective="2000-01-01",
+        enacted="2000-01-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Base"),
+    )
+
+    with pytest.raises(ValueError, match="as_of must be an exact YYYY-MM-DD date"):
+        eligible(version, cast(Any, "2021/01/01"), "governing")
+    with pytest.raises(ValueError, match="expires_as_of must be an exact YYYY-MM-DD date"):
+        eligible(version, "2021-01-01", "governing", expires_as_of="2021/01/01")
 
 
 def test_standalone_expire_event_expires_existing_section() -> None:
