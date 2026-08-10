@@ -2364,6 +2364,13 @@ def _compiled_cited_section_scopes(
         if topology_cache is not None and topology_key is not None:
             topology_cache.put(topology_key, {})
         return {}
+    # The cited operation is compiled through the ordinary FI frontend.  Give
+    # that same compilation the read-only source-model waist instead of making
+    # it fall back to repeated raw-tree scans; the model is call-local and is
+    # never retained by either cited-scope cache.
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    cited_source_model = AmendmentSourceModel.from_tree(cited_tree)
     depth_token = _CITED_SCOPE_COMPILATION_DEPTH.set(
         _CITED_SCOPE_COMPILATION_DEPTH.get() + 1
     )
@@ -2380,6 +2387,7 @@ def _compiled_cited_section_scopes(
             strict_profile=None,
             parse_result=cited_parse_result,
             parse_totality_policy=parse_totality_policy,
+            source_model=cited_source_model,
         )
     finally:
         _CITED_SCOPE_COMPILATION_DEPTH.reset(depth_token)
@@ -2403,9 +2411,6 @@ def _compiled_cited_section_scopes(
     # are context, not authority for every section they happen to contain.
     # This is comparison/lowering evidence attached to the existing cited
     # TargetVersionDependency, never a raw-text late fallback.
-    from lawvm.finland.source_model import AmendmentSourceModel
-
-    cited_source_model = AmendmentSourceModel.from_tree(cited_tree)
     inserted_chapter_scopes = {
         (
             _norm_num_token(cited_op.target_cols.target_part)
@@ -2420,21 +2425,22 @@ def _compiled_cited_section_scopes(
             and cited_op.target_cols.target_section
         )
     }
-    body_scopes: dict[str, set[tuple[str | None, str | None]]] = {}
-    for body_unit in cited_source_model.observed_body_inventory():
-        if body_unit.kind != "section" or not body_unit.chapter_label:
-            continue
-        section_norm = _norm_num_token(body_unit.label)
-        chapter_norm = _norm_num_token(body_unit.chapter_label)
-        if not section_norm or not chapter_norm:
-            continue
-        part_norm = _norm_num_token(body_unit.part_label) if body_unit.part_label else None
-        if (part_norm, chapter_norm) not in inserted_chapter_scopes:
-            continue
-        body_scopes.setdefault(section_norm, set()).add((part_norm, chapter_norm))
-    for section_norm, candidates in body_scopes.items():
-        if len(candidates) == 1:
-            section_scopes.setdefault(section_norm, next(iter(candidates)))
+    if inserted_chapter_scopes:
+        body_scopes: dict[str, set[tuple[str | None, str | None]]] = {}
+        for body_unit in cited_source_model.observed_body_inventory():
+            if body_unit.kind != "section" or not body_unit.chapter_label:
+                continue
+            section_norm = _norm_num_token(body_unit.label)
+            chapter_norm = _norm_num_token(body_unit.chapter_label)
+            if not section_norm or not chapter_norm:
+                continue
+            part_norm = _norm_num_token(body_unit.part_label) if body_unit.part_label else None
+            if (part_norm, chapter_norm) not in inserted_chapter_scopes:
+                continue
+            body_scopes.setdefault(section_norm, set()).add((part_norm, chapter_norm))
+        for section_norm, candidates in body_scopes.items():
+            if len(candidates) == 1:
+                section_scopes.setdefault(section_norm, next(iter(candidates)))
     _store_cited_scope_cache(cache_key, section_scopes)
     if topology_cache is not None and topology_key is not None:
         topology_cache.put(topology_key, section_scopes)
