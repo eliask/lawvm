@@ -35,7 +35,6 @@ from lawvm.core.ctsf import (
     CTSFResidual,
     collect_elisions,
     ctsf_normalize_wording,
-    ctsf_normalize_event_text,
     to_ctsf,
 )
 from lawvm.core.agreement_residual import AgreementResidualFamily
@@ -44,6 +43,10 @@ from lawvm.core.ctsf_state_index import StateIndex, StateIndexResidual
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.semantic_event_account import (
+    SemanticEventAccount,
+    account_semantic_event,
+)
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.table_model import TableBody, TableRow
 from lawvm.core.timeline_results import TombstoneRecord
@@ -3878,6 +3881,8 @@ def _source_furniture_witness(
 
 def _event_ctsf_equality_witness(
     event: SemanticDiffEvent,
+    *,
+    account: SemanticEventAccount,
 ) -> FiFiEventCTSFEqualityWitness | None:
     """Prove event-local CTSF equality without weakening section accounting.
 
@@ -3897,23 +3902,15 @@ def _event_ctsf_equality_witness(
         "wrapup_text_changed",
     }:
         return None
-    left_text = _event_value(event, "left_text")
-    right_text = _event_value(event, "right_text")
+    left_text = account.left_text
+    right_text = account.right_text
     if not left_text or not right_text or left_text == right_text:
         return None
-    heading = event_kind == "heading_text_changed" or _event_value(event, "facet_kind") == "heading"
-    label = _event_value(event, "unit_label")
-    left_normalized = ctsf_normalize_event_text(
-        left_text,
-        heading=heading,
-        label=label,
-    )
-    right_normalized = ctsf_normalize_event_text(
-        right_text,
-        heading=heading,
-        label=label,
-    )
-    if not left_normalized or left_normalized != right_normalized:
+    heading = event_kind == "heading_text_changed" or event.facet_kind == "heading"
+    label = event.unit_label
+    left_normalized = account.left_ctsf_text
+    right_normalized = account.right_ctsf_text
+    if not left_normalized or not account.ctsf_equal:
         return None
     return FiFiEventCTSFEqualityWitness(
         rule_id=FI_EVENT_CTSF_EQUALITY_RULE_ID,
@@ -4286,8 +4283,9 @@ def attribute_fi_fi_comparisons(
             else:
                 event_groups[fingerprint] = (prior[0], prior[1] + 1)
         for fingerprint, (event, occurrence_count) in event_groups.items():
-            left_text = _event_value(event, "left_text")
-            right_text = _event_value(event, "right_text")
+            event_account = account_semantic_event(event)
+            left_text = event_account.left_text
+            right_text = event_account.right_text
             (
                 operation_occurrence_id,
                 operation_terminal_status,
@@ -4324,7 +4322,10 @@ def attribute_fi_fi_comparisons(
                 event,
                 comparison=comparison,
             )
-            event_ctsf_witness = _event_ctsf_equality_witness(event)
+            event_ctsf_witness = _event_ctsf_equality_witness(
+                event,
+                account=event_account,
+            )
             commensurability = (
                 replay_evidence.commensurability
                 if replay_evidence is not None
@@ -4432,7 +4433,7 @@ def attribute_fi_fi_comparisons(
                     facet_kind=_event_value(event, "facet_kind"),
                     left_text=left_text,
                     right_text=right_text,
-                    raw_edit_mass=int(Indel.distance(left_text, right_text)),
+                    raw_edit_mass=event_account.raw_edit_mass,
                     ctsf_edit_mass=ctsf_mass,
                     section_ctsf_equal=report.ctsf_equal,
                     commensurable=commensurable,
