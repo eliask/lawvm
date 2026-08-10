@@ -34,6 +34,7 @@ from lawvm.core.timeline_selection import (
     VersionSelectionCoverage,
     VersionSelectionCandidateState,
     VersionSelectionConflict,
+    VersionSelectionRail,
     VersionSelectionResult,
     select_active_version_ex,
 )
@@ -145,6 +146,67 @@ def test_version_selection_coverage_rejects_negative_candidate_count() -> None:
             as_of="2024-06-01",
             query_type="governing",
             candidate_count=-1,
+        )
+
+
+@pytest.mark.parametrize(
+    ("selected_rail", "candidate_count", "required_dimensions", "match"),
+    [
+        (
+            "background",
+            0,
+            (),
+            "selected rails require at least one candidate",
+        ),
+        (
+            "ambiguous_missing_scope",
+            1,
+            (),
+            "ambiguous_missing_scope requires required_dimensions",
+        ),
+        (
+            "ambiguous_equal_rank",
+            1,
+            (),
+            "ambiguous_equal_rank requires at least two candidates",
+        ),
+        (
+            "absent",
+            1,
+            ("territory",),
+            "absent rail cannot carry required_dimensions",
+        ),
+    ],
+)
+def test_version_selection_coverage_rejects_incomplete_rail_account(
+    selected_rail: VersionSelectionRail,
+    candidate_count: int,
+    required_dimensions: tuple[str, ...],
+    match: str,
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        VersionSelectionCoverage(
+            address=_address(),
+            as_of="2024-06-01",
+            query_type="governing",
+            selected_rail=selected_rail,
+            candidate_count=candidate_count,
+            required_dimensions=required_dimensions,
+            selected_effective=(
+                "2024-01-01" if selected_rail == "background" and candidate_count == 0 else ""
+            ),
+        )
+
+
+def test_version_selection_coverage_rejects_ambiguity_with_selected_dates() -> None:
+    with pytest.raises(ValueError, match="cannot carry selected dates"):
+        VersionSelectionCoverage(
+            address=_address(),
+            as_of="2024-06-01",
+            query_type="governing",
+            selected_rail="ambiguous_equal_rank",
+            candidate_count=2,
+            selected_effective="2024-01-01",
         )
 
 
