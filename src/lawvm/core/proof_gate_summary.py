@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.projection_rows import require_mapping_rows
+from lawvm.core.projection_rows import require_mapping_rows, require_string_tuple
 from lawvm.core.temporal_resolution import (
     TEMPORAL_FUTURE_EFFECTIVE_DATE,
     TEMPORAL_UNKNOWN_EFFECTIVE_DATE,
@@ -32,6 +32,7 @@ _BLOCKED_RECOVERY_AUTHORIZATION_STATUSES = frozenset(
     }
 )
 PROOF_GATE_SUMMARY_COUNT_MAPPING_RULE_ID = "proof_gate_summary.count_mapping"
+PROOF_GATE_SUMMARY_STRING_TUPLE_RULE_ID = "proof_gate_summary.string_tuple"
 
 
 @dataclass(frozen=True, slots=True)
@@ -571,13 +572,11 @@ def _required_string(field_name: str, value: Any) -> str:
 
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
-    if isinstance(values, str) or not isinstance(values, tuple):
-        raise TypeError(f"ProofGateSummary.{field_name} must be a tuple of strings")
-    if not all(isinstance(value, str) for value in values):
-        raise TypeError(f"ProofGateSummary.{field_name} must contain strings")
-    if not all(value for value in values):
-        raise ValueError(f"ProofGateSummary.{field_name} must not contain empty strings")
-    return values
+    return require_string_tuple(
+        values,
+        subject=f"ProofGateSummary.{field_name}",
+        rule_id=PROOF_GATE_SUMMARY_STRING_TUPLE_RULE_ID,
+    )
 
 
 def _require_nonnegative_int(field_name: str, value: Any) -> None:

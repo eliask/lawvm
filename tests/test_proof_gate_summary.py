@@ -35,6 +35,11 @@ def test_proof_gate_summary_rejects_untyped_direct_metadata() -> None:
         replace(summary, unowned_counts=cast(Any, {1: 1}))
 
 
+def test_proof_gate_summary_rejects_blank_disclaimer_entries() -> None:
+    with pytest.raises(ValueError, match=r"proof_gate_summary\.string_tuple"):
+        replace(_summary(), does_not_claim=("  ", "replay_authorization"))
+
+
 def test_proof_gate_summary_production_path_rejects_non_string_count_keys() -> None:
     with pytest.raises(TypeError, match=PROOF_GATE_SUMMARY_COUNT_MAPPING_RULE_ID):
         proof_gate_summary_from_surfaces(
