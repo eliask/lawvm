@@ -319,6 +319,15 @@ def _source_parent_map(
     cached = _source_parent_map_cache.get(source_root)
     if cached is not None:
         return cached
+    # The affecting-source context builds the same direct parent relation for
+    # this immutable root before extraction. Reuse that typed map instead of
+    # walking every edge a second time; publish it in this cache as well so the
+    # existing identity and explicit-eviction contract remains unchanged.
+    extraction_context = _EXTRACTION_CONTEXT_CACHE.get(source_root)
+    if extraction_context is not None:
+        result = extraction_context.parent_map
+        _source_parent_map_cache[source_root] = result
+        return result
     result: dict[ET._Element, ET._Element] = {
         child: parent for parent in source_root.iter() for child in parent
     }

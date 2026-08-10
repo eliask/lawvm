@@ -977,6 +977,20 @@ def test_source_parent_map_cache_hit_identity() -> None:
     assert map1 is map2, "Second call with same root must return same dict object (cache hit)"
 
 
+def test_source_parent_map_reuses_extraction_context_map() -> None:
+    """The two root-scoped parent-map owners share one immutable traversal."""
+    root = _make_root()
+    extraction_context = _build_extraction_context(root)
+    parent_map = _source_parent_map(root)
+
+    assert parent_map is extraction_context.parent_map
+    assert root in _source_parent_map_cache
+
+    evict_source_root_caches(root)
+    assert root not in _source_parent_map_cache
+    assert root not in _EXTRACTION_CONTEXT_CACHE
+
+
 # ---------------------------------------------------------------------------
 # Test 8: Multiple roots get independent parent maps
 # ---------------------------------------------------------------------------
