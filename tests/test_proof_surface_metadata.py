@@ -123,3 +123,43 @@ def test_proof_surface_projection_rejects_dropped_source_witness_entry() -> None
 
     with pytest.raises(TypeError, match=r"source_witnesses\[1\].*proof_surfaces\.source_witness_sequence"):
         proof_surface_from_evidence_report(cast(Any, report))
+
+
+def test_proof_surface_projection_rejects_untyped_row_identifiers() -> None:
+    base = {
+        "jurisdiction": "fi",
+        "report_kind": "test_report",
+        "rows": [{"row_id": "row-1"}],
+    }
+    for field_name, value in (
+        ("status", 1),
+        ("authorization_ref", object()),
+        ("frontier_ref", 2),
+        ("candidate_set_kind", 3),
+    ):
+        with pytest.raises(TypeError, match=r"proof_surfaces\.row_string"):
+            proof_surface_from_evidence_report(
+                cast(Any, {**base, "rows": [{"row_id": "row-1", field_name: value}]}),
+            )
+
+    with pytest.raises(ValueError, match=r"proof_surfaces\.row_string"):
+        proof_surface_from_evidence_report(
+            cast(Any, {**base, "rows": [{"row_id": "row-1", "status": "  "}]}),
+        )
+
+
+def test_proof_surface_projection_rejects_untyped_nested_witness_identifiers() -> None:
+    report = {
+        "jurisdiction": "fi",
+        "report_kind": "test_report",
+        "rows": [
+            {
+                "row_id": "row-1",
+                "surface": "source_witness",
+                "source_witnesses": [{"artifact_id": 1}],
+            }
+        ],
+    }
+
+    with pytest.raises(TypeError, match=r"proof_surfaces\.row_string"):
+        proof_surface_from_evidence_report(cast(Any, report))
