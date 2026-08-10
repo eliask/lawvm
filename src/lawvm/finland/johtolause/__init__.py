@@ -19,6 +19,7 @@ import re
 from typing import List
 
 from lawvm.core.elaboration_context import TargetUnitKind
+from lawvm.core.provenance import SourceAnchor
 
 from lawvm.finland.johtolause.types import ParsedOp
 from lawvm.core.ir import (
@@ -403,6 +404,7 @@ def extract_law_level_text_patch_los(
     johto_text: str,
     amendment_id: str = "",
     effective: str = "",
+    source_anchor: SourceAnchor | None = None,
 ) -> List[LegalOperation]:
     """Extract law-level (unscoped) text patch LegalOperations from a johtolause.
 
@@ -438,6 +440,7 @@ def extract_law_level_text_patch_los(
         source = OperationSource(
             statute_id=amendment_id,
             effective=effective,
+            source_anchor=source_anchor,
         )
     for i, ta in enumerate(text_amends):
         if ta.target is not None:

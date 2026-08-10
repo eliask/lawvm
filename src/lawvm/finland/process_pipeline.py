@@ -2196,6 +2196,7 @@ def process_muutoslaki_resolved(
                 strict_profile=strict_profile,
                 replay_history_ops=lo_ops_out,
                 replay_history_temporal_events=process_call.temporal_events_out,
+                source_anchor=amendment_tree_metadata.source_anchor,
             ).run(),
             process_findings=process_findings,
             parent_id=parent_id,

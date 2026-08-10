@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Set
 
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
+from lawvm.core.provenance import SourceAnchor
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.phase_result import Finding
@@ -111,6 +112,7 @@ class ProcessTemporalPostprocessContext:
     # reach an earlier source operation.
     replay_history_ops: Optional[List[_LegalOperation]] = None
     replay_history_temporal_events: Optional[List[TemporalEvent]] = None
+    source_anchor: SourceAnchor | None = None
 
     def run(self) -> None:
         self.collect_law_level_text_patches()
@@ -139,6 +141,7 @@ class ProcessTemporalPostprocessContext:
             self.johto,
             amendment_id=self.amendment_id,
             effective=effective_iso,
+            source_anchor=self.source_anchor,
         )
         if not patches:
             return

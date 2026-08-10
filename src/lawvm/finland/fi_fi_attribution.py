@@ -56,6 +56,10 @@ from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.oracle_comparison import strip_promulgation_closure_tail
 from lawvm.finland.process_acquisition import FiSourceWitnessProjection
 from lawvm.finland.ops import LawLevelTextPatchApplyObservation
+from lawvm.finland.no_write_observation import (
+    FI_NORMAL_NO_WRITE_OBSERVATION_KIND,
+    FiNormalNoWriteObservation,
+)
 from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyOccurrence,
     FiPromotionApplyTerminalStatus,
@@ -933,6 +937,7 @@ class FiFiReplayEvidence:
         LawLevelTextPatchApplyObservation, ...
     ] = ()
     table_row_cell_match_proofs: tuple[FiFiTableRowCellMatchProof, ...] = ()
+    normal_no_write_observations: tuple[FiNormalNoWriteObservation, ...] = ()
 
     def __post_init__(self) -> None:
         if not all(
@@ -995,6 +1000,11 @@ class FiFiReplayEvidence:
             for item in self.law_level_text_patch_observations
         ):
             raise TypeError("FI-FI text patch observations must be typed records")
+        if not all(
+            isinstance(item, FiNormalNoWriteObservation)
+            for item in self.normal_no_write_observations
+        ):
+            raise TypeError("FI-FI normal no-write observations must be typed records")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -1039,6 +1049,10 @@ class FiFiReplayEvidence:
             ],
             "law_level_text_patch_observations": [
                 item.to_dict() for item in self.law_level_text_patch_observations
+            ],
+            "normal_no_write_observations": [
+                item.to_observation()
+                for item in self.normal_no_write_observations
             ],
             "safe_default": "preserve_residual_without_replay_mutation",
         }
@@ -2672,6 +2686,76 @@ def _derive_idempotent_repeat_proofs(
     return tuple(derived)
 
 
+def _derive_normal_no_write_repeat_proofs(
+    *,
+    observations: Iterable[FiNormalNoWriteObservation],
+    operation_occurrences: Mapping[str, FiFiOperationOccurrence],
+) -> tuple[FiFiIdempotentRepeatProof, ...]:
+    """Promote only source-joined normal-fold repeat observations.
+
+    The normal fold does not own an execution-subject member, so its narrower
+    no-write carrier is accepted here only after it has independently proved a
+    prior same-target repeal and the source operation occurrence is present.
+    Equal state roots alone remain a D5 residual and never mint a repeat proof.
+    """
+
+    derived: list[FiFiIdempotentRepeatProof] = []
+    for observation in observations:
+        if type(observation) is not FiNormalNoWriteObservation:
+            raise TypeError("FI-FI normal no-write observations must be typed records")
+        if not observation.repeat_proven:
+            continue
+        matches = tuple(
+            item
+            for item in operation_occurrences.values()
+            if item.operation_id == observation.operation_id
+            and item.source_statute == observation.source_statute
+        )
+        if len(matches) != 1:
+            if not matches:
+                raise ValueError(
+                    "FI-FI normal no-write observation has no source operation "
+                    f"occurrence: {observation.operation_id}"
+                )
+            raise ValueError(
+                "FI-FI normal no-write observation has ambiguous source operation "
+                f"occurrence: {observation.operation_id}"
+            )
+        occurrence = matches[0]
+        if occurrence.terminal_status not in {"compiled_unlanded", "applied"}:
+            raise ValueError(
+                "FI-FI normal no-write observation has unsupported operation "
+                f"terminal status: {observation.operation_id}"
+            )
+        if occurrence.action != "repeal":
+            raise ValueError(
+                "FI-FI normal no-write observation is not joined to a repeal "
+                f"operation: {observation.operation_id}"
+            )
+        if observation.target_path not in occurrence.target_paths:
+            raise ValueError(
+                "FI-FI normal no-write observation target disagrees with its "
+                f"operation occurrence: {observation.operation_id}"
+            )
+        if observation.operation_id in observation.prior_repeal_operation_ids:
+            raise ValueError(
+                "FI-FI normal no-write observation lists itself as a prior repeal: "
+                f"{observation.operation_id}"
+            )
+        derived.append(
+            FiFiIdempotentRepeatProof(
+                rule_id=FI_IDEMPOTENT_REPEAT_RULE_ID,
+                operation_occurrence_id=occurrence.operation_occurrence_id,
+                target_path=observation.target_path,
+                before_state_root=observation.before_state_root,
+                after_state_root=observation.after_state_root,
+                repeat_operation_id=observation.operation_id,
+                noop_code="FI.REPEAL.TARGET_ABSENT_IDEMPOTENT",
+            )
+        )
+    return tuple(derived)
+
+
 def build_fi_fi_replay_evidence(
     operations: Iterable[LegalOperation],
     write_receipts: Iterable[WriteReceipt],
@@ -2690,6 +2774,7 @@ def build_fi_fi_replay_evidence(
     ] = (),
     promotion_apply_occurrences: Iterable[FiPromotionApplyOccurrence] = (),
     table_row_cell_match_proofs: Iterable[FiFiTableRowCellMatchProof] = (),
+    normal_no_write_observations: Iterable[FiNormalNoWriteObservation] = (),
 ) -> FiFiReplayEvidence:
     """Project typed replay captures into a conservative FI-FI join index.
 
@@ -2934,6 +3019,12 @@ def build_fi_fi_replay_evidence(
         isinstance(item, LawLevelTextPatchApplyObservation) for item in observations
     ):
         raise TypeError("FI-FI text patch observations must be typed records")
+    normal_no_write_rows = tuple(normal_no_write_observations)
+    if not all(
+        isinstance(item, FiNormalNoWriteObservation)
+        for item in normal_no_write_rows
+    ):
+        raise TypeError("FI-FI normal no-write observations must be typed records")
     occurrence_by_operation = {item.operation_id: item for item in occurrences}
     occurrence_by_id = {
         item.operation_occurrence_id: item for item in occurrences
@@ -2977,9 +3068,17 @@ def build_fi_fi_replay_evidence(
         apply_occurrences=apply_occurrences,
         operation_occurrences=occurrence_by_id,
     )
+    derived_normal_repeat_proofs = _derive_normal_no_write_repeat_proofs(
+        observations=normal_no_write_rows,
+        operation_occurrences=occurrence_by_id,
+    )
     repeat_proofs: list[FiFiIdempotentRepeatProof] = []
     repeat_proof_by_occurrence: dict[str, FiFiIdempotentRepeatProof] = {}
-    for proof in (*supplied_repeat_proofs, *derived_repeat_proofs):
+    for proof in (
+        *supplied_repeat_proofs,
+        *derived_repeat_proofs,
+        *derived_normal_repeat_proofs,
+    ):
         prior = repeat_proof_by_occurrence.get(proof.operation_occurrence_id)
         if prior is not None:
             if prior != proof:
@@ -3027,6 +3126,7 @@ def build_fi_fi_replay_evidence(
         table_row_cell_match_proofs=supplied_table_row_cell_proofs,
         first_transition_witnesses=transition_witnesses,
         law_level_text_patch_observations=observations,
+        normal_no_write_observations=normal_no_write_rows,
     )
 
 
@@ -4772,6 +4872,7 @@ def _build_fi_fi_statute_result(
         failed_operations: list[Any] = []
         source_witnesses: list[FiSourceWitnessProjection] = []
         promotion_apply_occurrences: list[FiPromotionApplyOccurrence] = []
+        replay_observations: list[Any] = []
         replay_master = replay_xml(
             request=ReplayXmlRequest(
                 parent_id=statute_id,
@@ -4787,6 +4888,7 @@ def _build_fi_fi_statute_result(
                 failed_ops_out=failed_operations,
                 source_witness_projections_out=source_witnesses,
                 promotion_apply_occurrences_out=promotion_apply_occurrences,
+                observations_out=replay_observations,
             ),
         )
         comparisons, oracle_content_absent = compute_statute_section_comparisons(
@@ -4831,6 +4933,17 @@ def _build_fi_fi_statute_result(
                 coordinate,
                 source_bundle_version_id=commensurability.source_account_head,
             )
+        normal_no_write_observations: list[FiNormalNoWriteObservation] = []
+        for observation in replay_observations:
+            if type(observation) is not dict:
+                raise TypeError(
+                    "FI-FI replay observations must remain typed projection dicts"
+                )
+            if observation.get("kind") != FI_NORMAL_NO_WRITE_OBSERVATION_KIND:
+                continue
+            normal_no_write_observations.append(
+                FiNormalNoWriteObservation.from_observation(observation)
+            )
         row, event_rows = attribute_fi_fi_comparisons(
             statute_id,
             comparisons,
@@ -4846,6 +4959,7 @@ def _build_fi_fi_statute_result(
                     replay_master.products.law_level_text_patch_observations
                 ),
                 promotion_apply_occurrences=promotion_apply_occurrences,
+                normal_no_write_observations=normal_no_write_observations,
             ),
         )
         return _FiFiStatuteWorkResult(statute_row=row, event_rows=event_rows)
