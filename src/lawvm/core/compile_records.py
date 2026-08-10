@@ -55,14 +55,31 @@ class CompileRecord:
     strict_disposition: str | None = None
     extra: Mapping[str, Any] | None = None
 
+    def __post_init__(self) -> None:
+        if self.blocking is not None and not isinstance(self.blocking, bool):
+            raise TypeError("CompileRecord.blocking must be a boolean or None")
+        if self.strict_disposition is not None and not isinstance(self.strict_disposition, str):
+            raise TypeError("CompileRecord.strict_disposition must be a string or None")
+        if self.extra is not None and not isinstance(self.extra, Mapping):
+            raise TypeError("CompileRecord.extra must be a mapping or None")
+
     @classmethod
     def from_mapping(cls, record: Mapping[str, Any]) -> CompileRecord:
         """Adapt a raw compile/evidence row into the typed carrier."""
 
+        if not isinstance(record, Mapping):
+            raise TypeError("CompileRecord.from_mapping record must be a mapping")
         blocking_present = "blocking" in record
-        blocking_value = bool(record.get("blocking")) if blocking_present else None
+        blocking_value: bool | None = None
+        if blocking_present:
+            raw_blocking = record["blocking"]
+            if not isinstance(raw_blocking, bool):
+                raise TypeError("CompileRecord.blocking must be a boolean when present")
+            blocking_value = raw_blocking
         disposition_raw = record.get("strict_disposition")
-        disposition = str(disposition_raw) if disposition_raw is not None else None
+        if disposition_raw is not None and not isinstance(disposition_raw, str):
+            raise TypeError("CompileRecord.strict_disposition must be a string when present")
+        disposition = disposition_raw
         extra = {
             key: value
             for key, value in record.items()

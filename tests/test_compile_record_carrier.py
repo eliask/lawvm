@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from typing import Any, cast
+
+import pytest
+
 from lawvm.core.compile_records import (
     BlockingDisposition,
     CompileRecord,
@@ -71,3 +75,27 @@ def test_from_mapping_absent_blocking_is_unspecified() -> None:
     assert carrier.strict_disposition is None
     assert carrier.extra is not None
     assert carrier.extra["rule_id"] == "legacy"
+
+
+@pytest.mark.parametrize("blocking", (None, 0, 1, "false"))
+def test_from_mapping_rejects_untyped_blocking_values(blocking: Any) -> None:
+    with pytest.raises(TypeError, match="blocking.*boolean"):
+        CompileRecord.from_mapping(cast(Any, {"blocking": blocking}))
+
+
+@pytest.mark.parametrize("disposition", (1, False, object()))
+def test_from_mapping_rejects_untyped_strict_disposition(disposition: Any) -> None:
+    with pytest.raises(TypeError, match="strict_disposition.*string"):
+        CompileRecord.from_mapping(cast(Any, {"strict_disposition": disposition}))
+
+
+def test_authority_predicate_does_not_truthiness_coerce_raw_blocking() -> None:
+    with pytest.raises(TypeError, match="blocking.*boolean"):
+        is_blocking_compile_record(cast(Any, {"blocking": "false"}))
+
+
+def test_direct_carrier_rejects_untyped_authority_fields() -> None:
+    with pytest.raises(TypeError, match="blocking.*boolean"):
+        CompileRecord(blocking=cast(Any, "false"))
+    with pytest.raises(TypeError, match="strict_disposition.*string"):
+        CompileRecord(strict_disposition=cast(Any, 1))
