@@ -9,7 +9,7 @@ from lawvm.api.regime_artifact import read_regime_artifact
 from lawvm.tools.export_regime_history import export_regime_history
 
 
-def _db(path: Path, work_id: str, title: str) -> None:
+def _db(path: Path, work_id: str, title: str, *, address: str = "section:1") -> None:
     conn = sqlite3.connect(path)
     conn.executescript(
         """
@@ -40,7 +40,7 @@ def _db(path: Path, work_id: str, title: str) -> None:
     )
     conn.execute(
         "INSERT INTO initial_state VALUES (?, ?, ?, ?, ?)",
-        ("section:1", f"hash:{work_id}", work_id, "0000-00-00", 0),
+        (address, f"hash:{work_id}", work_id, "0000-00-00", 0),
     )
     conn.execute(
         "INSERT INTO content_blobs VALUES (?, ?)",
@@ -196,3 +196,30 @@ def test_export_regime_history_preserves_claim_scoped_split_crosswalk(tmp_path: 
     assert len(cast(list[object], split["predecessor_components"])) == 1
     assert len(cast(list[object], split["successor_components"])) == 2
     assert split["disposition"] == "source_explicit"
+
+
+def test_automatic_comparison_claims_do_not_exclude_their_maximum_axis(
+    tmp_path: Path,
+) -> None:
+    old = tmp_path / "old.db"
+    new = tmp_path / "new.db"
+    _db(old, "old/2000", "Old", address="section:1")
+    _db(new, "new/2020", "New", address="section:2")
+    edges = tmp_path / "edges.jsonl"
+    edges.write_text(json.dumps(_edge("old/2000", "new/2020", "witness:axis")) + "\n", encoding="utf-8")
+
+    output = tmp_path / "axis.json"
+    export_regime_history(
+        regime_id="fi:axis",
+        title="Axis",
+        segment_specs=(("old/2000", old), ("new/2020", new)),
+        edge_path=edges,
+        out_path=output,
+    )
+    graph = read_regime_artifact(output)
+    comparison = graph.transitions[0].comparison
+    assert comparison is not None
+    assert comparison.assertions
+    for assertion in comparison.assertions:
+        assert assertion.claim is not None
+        assert assertion.claim.maximum_axis not in assertion.claim.excluded_axes

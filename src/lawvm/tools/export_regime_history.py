@@ -895,7 +895,7 @@ def _build_comparison(
                 relation_kind=relation,
                 disposition=disposition,
                 basis_records=_row_basis(row),
-                claim=ClaimBoundary(axis, (RelationAxis.IDENTITY, RelationAxis.NORMATIVE)),
+                claim=_comparison_claim_boundary(axis),
             )
         )
 
@@ -920,7 +920,7 @@ def _build_comparison(
                     CorrespondenceBasis("token_overlap", f"{row.token_overlap:.6f}", row.token_overlap),
                 ),
                 ranking_score=row.score,
-                claim=ClaimBoundary(RelationAxis.TEXTUAL, (RelationAxis.IDENTITY, RelationAxis.NORMATIVE)),
+                claim=_comparison_claim_boundary(RelationAxis.TEXTUAL),
             )
         )
 
@@ -960,6 +960,16 @@ def _date_or_none(value: str) -> dt.date | None:
     if value == "0000-00-00":
         return None
     return dt.date.fromisoformat(value)
+
+
+def _comparison_claim_boundary(axis: RelationAxis) -> ClaimBoundary:
+    """Bound a comparison claim without excluding its own maximum axis."""
+
+    excluded = tuple(
+        candidate for candidate in (RelationAxis.IDENTITY, RelationAxis.NORMATIVE)
+        if candidate is not axis
+    )
+    return ClaimBoundary(axis, excluded)
 
 
 def _row_claim(status: FamilyMatchStatus) -> tuple[CorrespondenceDisposition, RelationAxis, str]:
