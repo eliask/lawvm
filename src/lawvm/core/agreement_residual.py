@@ -11,6 +11,7 @@ from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_key_mapping,
     require_string_sequence,
+    require_string_tuple,
 )
 
 
@@ -51,6 +52,7 @@ _VALID_FAMILIES = frozenset(AgreementResidualFamily.__args__)
 _VALID_STATUSES = frozenset(AgreementResidualStatus.__args__)
 _VALID_MATERIALIZATION_KINDS = frozenset(MaterializationKind.__args__)
 AGREEMENT_RESIDUAL_DETAIL_RULE_ID = "agreement_residual.typed_detail_mapping"
+AGREEMENT_RESIDUAL_STRING_TUPLE_RULE_ID = "agreement_residual.string_tuple"
 
 
 @dataclass(frozen=True, slots=True)
@@ -606,11 +608,11 @@ def _require_nonnegative_int(field_name: str, value: Any) -> None:
 
 
 def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
-    if isinstance(values, str) or not isinstance(values, tuple):
-        raise TypeError(f"AgreementResidual.{field_name} must be a tuple of strings")
-    if not all(isinstance(value, str) for value in values):
-        raise TypeError(f"AgreementResidual.{field_name} must contain strings")
-    return values
+    return require_string_tuple(
+        values,
+        subject=f"AgreementResidual.{field_name}",
+        rule_id=AGREEMENT_RESIDUAL_STRING_TUPLE_RULE_ID,
+    )
 
 
 def _mapping_int(row: Mapping[str, Any], field_name: str) -> int:
