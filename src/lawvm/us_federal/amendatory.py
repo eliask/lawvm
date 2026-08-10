@@ -13179,6 +13179,10 @@ def _operation_jsonable(op: LegalOperation | None) -> dict[str, Any] | None:
         "target": str(op.target),
         "destination": str(op.destination) if op.destination else "",
         "anchor": str(op.anchor) if op.anchor else "",
+        # Compound US instructions are replay-atomic.  Preserve the typed
+        # group carrier at the JSON waist so a projection cannot turn a
+        # grouped candidate stream into apparently independent operations.
+        "group_id": op.group_id or "",
         "witness_rule_id": op.witness_rule_id,
         "text_patch": patch,
         "payload_text": op.payload.text if op.payload is not None else "",

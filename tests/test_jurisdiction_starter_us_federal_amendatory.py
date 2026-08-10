@@ -2925,6 +2925,11 @@ def test_compound_candidate_accounting_survives_json_and_title_projection():
     serialized_instruction = serialized["instructions"][0]
     assert serialized_instruction["operation"] is not None
     assert len(serialized_instruction["extra_operations"]) == 2
+    expected_group_id = f"us_compound_{instruction.instruction_id}"
+    assert serialized_instruction["operation"]["group_id"] == expected_group_id
+    assert {
+        operation["group_id"] for operation in serialized_instruction["extra_operations"]
+    } == {expected_group_id}
 
     # The title-scoped candidate projection must preserve the extra members too.
     title_report = USTitleEffectCandidateReport(
@@ -2943,6 +2948,9 @@ def test_compound_candidate_accounting_survives_json_and_title_projection():
     title_json = title_report.to_jsonable()
     assert len(title_json["operations"]) == 3
     assert len(title_json["laws"][0]["instructions"][0]["extra_operations"]) == 2
+    assert {operation["group_id"] for operation in title_json["operations"]} == {
+        expected_group_id
+    }
     assert [row["public_law"] for row in title_json["scanned_laws"]] == [
         "Public Law 116-900"
     ]
