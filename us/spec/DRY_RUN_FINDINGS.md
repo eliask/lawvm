@@ -833,6 +833,15 @@ high-end-first replay order are unchanged. A non-title target remains subject
 to the normal proof-title scope finding. Synthetic and canonical archive
 witnesses pin the ten source/destination pairs.
 
+## F39 — bare-colon terminal punctuation inserts lower — RESOLVED (coverage)
+
+PL 116-94 §406(1) says “by striking the period and inserting: ‘, and shall
+deny …’” in subsection (f) of 12 U.S.C. §635. The terminal-punctuation parser
+now admits a bounded colon connector immediately after `inserting`; the typed
+last-period selector and quoted replacement remain unchanged. Synthetic and
+canonical archive witnesses pin the operation, while unrelated semantic tails
+remain outside this punctuation family.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

@@ -4800,7 +4800,11 @@ _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     r"(?:\s+at\s+the\s+end)?"
     r"(?:\s+of\s+(?:such\s+)?(?P<punct_subunit_kind>section|subsection|paragraph|subparagraph|clause|subclause)"
     r"\s+\((?P<punct_subunit_label>[0-9A-Za-z]+)\)(?P<punct_subunit_extra>(?:\([0-9A-Za-z]+\))*))?"
-    r"(?:,\s+as\s+so\s+redesignated)?\s*,?\s+and\s+inserting\s+"
+    # A bare colon may sit directly after ``inserting`` (``inserting: “…”``),
+    # as in PL 116-94 §406(1). It is a connector, not an operand; keep the
+    # same typed terminal-punctuation proof for the quoted replacement.
+    r"(?:,\s+as\s+so\s+redesignated)?\s*,?\s+and\s+inserting"
+    r"(?:[ \t]{0,3}:[ \t]*|[ \t]+)"
     r"(?:the\s+following:\s*)?(?:[\"“”'](?P<quoted_ins>[^\"“”']{0,1500})[\"“”']|(?P<word_ins>a\s+(?:semicolon|comma|period)))"
     # Pattern B: the struck anchor is a QUOTED literal (e.g. ``"; and"``), not a
     # named punctuation word. We capture parallel groups ``punct_subunit_kind_b``

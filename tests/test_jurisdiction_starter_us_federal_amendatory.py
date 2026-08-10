@@ -9025,6 +9025,28 @@ def test_strike_period_at_the_end_and_insert_quoted_end_punct():
     assert patch.replacement == "; and"
 
 
+def test_strike_period_insert_bare_colon_connector_lowers():
+    # PL 116-94 §406(1) uses ``striking the period and inserting: “…”`` without
+    # the optional ``the following`` connector. The colon is presentation syntax;
+    # the terminal-period selector and quoted replacement remain typed.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t12/s635/f">Subsection (f) of section 635 of title 12, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> the period and '
+        '<amendingAction type="insert">inserting</amendingAction>: '
+        '“<quotedText>, and shall deny an application for assistance.</quotedText>”.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="12"))
+    assert instr.action == "strike_insert_end_punct"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    patch = _patch(instr)
+    assert patch.selector.match_text == "."
+    assert patch.selector.occurrence == -1
+    assert patch.replacement == ", and shall deny an application for assistance."
+
+
 def test_strike_period_at_the_end_accepts_long_quoted_insert():
     # The real PL 115-141 §203(i) insertion is 356 characters; keep a longer
     # synthetic witness so the bounded recognizer cannot regress to its old
@@ -9051,6 +9073,34 @@ def test_strike_period_at_the_end_accepts_long_quoted_insert():
     assert patch.selector.match_text == "."
     assert patch.selector.occurrence == -1
     assert patch.replacement == long_insert
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_94_s406_bare_colon_terminal_punct_lowers():
+    # Canonical witness: PL 116-94 §406(1), whose insertion connector is a bare
+    # colon immediately after ``inserting``.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="12")
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s406/1")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    patch = _patch(instr)
+    assert patch.selector.match_text == "."
+    assert patch.selector.occurrence == -1
+    assert patch.replacement.startswith(", and shall deny an application")
 
 
 @pytest.mark.skipif(
