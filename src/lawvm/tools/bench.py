@@ -47,7 +47,12 @@ from lxml import etree
 
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.consolidated_store import pin_selection_as_of
-from lawvm.finland.corpus import get_ground_truth, get_ground_truth_bytes, get_ground_truth_tree
+from lawvm.finland.corpus import (
+    get_consolidated_oracle_inspection,
+    get_ground_truth,
+    get_ground_truth_bytes,
+    get_ground_truth_tree,
+)
 from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_timeline_diagnostics import (
@@ -339,6 +344,45 @@ def _bench_replay_sinks(*, quiet: bool, diagnostic_replay: bool) -> ReplayXmlSin
     return ReplayXmlSinks(replay_meta_out={})
 
 
+def _bench_selected_oracle_as_of(
+    sid: str,
+    *,
+    mode: Literal["official_consolidation", "legal_pit"],
+    replay_kwargs: Mapping[str, Any],
+    lang: str,
+) -> str:
+    """Return the benchmark's typed selected-oracle PIT coordinate.
+
+    The benchmark compares against one selected consolidated artifact.  Its
+    ``dateConsolidated`` cutoff is therefore the only honest default replay
+    coordinate for that comparison.  This helper reads that date from the
+    typed oracle inspection carrier; it never infers a date from rendered
+    text, amendment ordering, or a version suffix.  An explicit caller
+    coordinate remains authoritative, and legal-PIT runs have no oracle
+    coordinate to derive.
+    """
+
+    explicit_as_of = replay_kwargs.get("as_of")
+    if explicit_as_of is not None and str(explicit_as_of).strip():
+        return str(explicit_as_of).strip()
+    if mode != "official_consolidation":
+        return ""
+    selector = replay_kwargs.get("oracle_selector")
+    # The production benchmark always supplies its explicit comparable
+    # selector.  Small callers/tests that omit it retain the replay entrypoint
+    # default rather than turning this adapter into an implicit corpus scan.
+    if selector is None:
+        return ""
+    inspection = get_consolidated_oracle_inspection(
+        sid,
+        selector=selector,
+        lang=lang,
+    )
+    if inspection.cutoff_date is None:
+        return ""
+    return inspection.cutoff_date.isoformat()
+
+
 def _run_replay_with_bench_warning_capture(
     sid: str,
     *,
@@ -352,6 +396,7 @@ def _run_replay_with_bench_warning_capture(
         "build_full_products",
         "include_attachment_supplements",
         "oracle_selector",
+        "as_of",
     }
     if unexpected_keys:
         raise TypeError(f"unexpected bench replay kwargs: {sorted(unexpected_keys)}")
@@ -373,6 +418,12 @@ def _run_replay_with_bench_warning_capture(
         build_full_products=bool(replay_kwargs.get("build_full_products", True)),
         include_attachment_supplements=bool(
             replay_kwargs.get("include_attachment_supplements", True)
+        ),
+        as_of=_bench_selected_oracle_as_of(
+            sid,
+            mode=mode,
+            replay_kwargs=replay_kwargs,
+            lang=lang,
         ),
         oracle_selector=replay_kwargs.get("oracle_selector"),
         expression_lane=expression_lane,
