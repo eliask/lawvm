@@ -8675,6 +8675,65 @@ def test_real_pl116_92_section3012_titled_anchor_lowers_to_insert():
     assert "Chief Housing Officer" in instr.operation.payload.text
 
 
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_s7122_explicit_punctuation_occurrences_lower():
+    # Real-corpus witness: PL 116-92 §7122(a)(3)(A) and (a)(4)(A) edit the
+    # first and last occurrence of ``or`` in 22 U.S.C. §9214.  Both clauses use
+    # the same typed punctuation-word family; only the source occurrence ordinal
+    # differs.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-92",
+        enacted="2019-12-20",
+        proof_title="22",
+    )
+    first = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s7122/a/3/A")
+    )
+    last = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s7122/a/4/A")
+    )
+    for item in (first, last):
+        assert item.action == "strike_insert_punct_word"
+        assert item.witness_rule_id == RULE_STRIKE_INSERT_PUNCT_WORD
+        assert item.finding is None
+        assert item.operation is not None
+        assert item.operation.target in {
+            LegalAddress(path=(("title", "22"), ("section", "9214"), ("subsection", "d"))),
+            LegalAddress(path=(("title", "22"), ("section", "9214"), ("subsection", "e"))),
+        }
+        patch = item.operation.text_patch
+        assert patch is not None
+        assert patch.selector.match_text == "or"
+        assert patch.replacement == ","
+        assert EXPLICIT_TEXT_OCCURRENCE_PROVENANCE in item.operation.provenance_tags
+    assert first.operation is not None
+    assert last.operation is not None
+    first_patch = first.operation.text_patch
+    last_patch = last.operation.text_patch
+    assert first_patch is not None
+    assert last_patch is not None
+    assert first_patch.selector.occurrence == 0
+    assert first_patch.selector.occurrence_mode == "Auto"
+    assert last_patch.selector.occurrence == -1
+    assert last_patch.selector.occurrence_mode == "Last"
+
+
 def test_strike_quoted_at_the_end_and_insert_new_end_punct():
     # Pattern B: "striking '; and' at the end and inserting ';'".
     body = (
@@ -10490,6 +10549,75 @@ def test_strike_insert_punctuation_word_lowers_to_text_replace():
     assert patch.selector.match_text == ", or"
     assert patch.selector.occurrence == -1
     assert patch.replacement == ";"
+
+
+def test_strike_insert_punctuation_word_honors_explicit_occurrence():
+    # PL 116-92 §7122 uses the typed occurrence phrase between the quoted old
+    # operand and ``and inserting``.  The existing default remains last-place;
+    # this source-owned ordinal must instead select the first occurrence and
+    # carry the explicit-occurrence provenance into the operation.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t22/s9214">Section 104 of the North Korea Sanctions '
+        'and Policy Enhancement Act (22 U.S.C. 9214)</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>or</quotedText>” the first place it appears and '
+        '<amendingAction type="insert">inserting</amendingAction> a comma.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(
+            _synthetic_plaw_with_title(
+                "To amend title 22, United States Code, and for other purposes.",
+                body,
+            ),
+            proof_title="22",
+        )
+    )
+    assert instr.action == "strike_insert_punct_word"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_PUNCT_WORD
+    assert instr.operation is not None
+    patch = _patch(instr)
+    assert patch.selector.match_text == "or"
+    assert patch.selector.occurrence == 0
+    assert patch.selector.occurrence_mode == "Auto"
+    assert EXPLICIT_TEXT_OCCURRENCE_PROVENANCE in instr.operation.provenance_tags
+    assert patch.replacement == ","
+
+    section = synthetic_usc_section(
+        title=22,
+        section="9214",
+        text="(d) or one; or two.",
+    )
+    outcome = _materialize_one(instr.operation, section.statutory_text, before_section=section)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "(d) , one; or two."
+
+
+def test_strike_insert_punctuation_word_malformed_occurrence_stays_residual():
+    # Nearby wording outside the canonical occurrence grammar must not acquire
+    # punctuation-word replay authority through a loose substring match.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s547/b">Section 547(b) of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>or</quotedText>” at the first place it appears and '
+        '<amendingAction type="insert">inserting</amendingAction> a comma.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.operation is None
+    assert instr.action == "strike_insert"
+    assert instr.witness_rule_id == STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
 
 
 def test_strike_punct_word_anchor_lowers_and_replays():

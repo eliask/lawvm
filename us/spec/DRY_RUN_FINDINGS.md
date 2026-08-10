@@ -602,6 +602,21 @@ missing-payload negatives, the archive-backed PL 116-92 §3012 lowerer, and the
 2018→2020 Title 10 production window pin the operation and its explicit
 over-materialized oracle residual (the available 2020 oracle has no §2890a row).
 
+## F22 — explicit occurrence punctuation-word strike — RESOLVED (lowering)
+
+PL 116-92 §7122(a)(3)(A)/(a)(4)(A) and its conforming amendments say to strike
+`“or” the first place it appears` (or the last place) and insert a comma. The
+existing punctuation-word family recognized only the adjacent
+`“old” and inserting a comma` shape, so these typed occurrence clauses were
+classified as generic `strike_insert` and retained the missing-operands finding.
+
+The bounded surface route now admits the optional occurrence phrase, while the
+existing typed occurrence parser supplies `TextSelector.occurrence` and its
+`Auto`/`Last` mode. Without an occurrence phrase the historical last-occurrence
+behavior is unchanged; malformed nearby wording remains the generic typed
+residual. Synthetic first-occurrence replay and the archive-backed PL 116-92
+first/last witnesses pin both selector modes and provenance.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

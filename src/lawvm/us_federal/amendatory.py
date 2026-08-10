@@ -4794,7 +4794,14 @@ _END_PUNCT_INSERT_RE = re.compile(
 )
 # Punctuation word replacement: "striking '<old>' and inserting a semicolon".
 _PUNCT_WORD_RE = re.compile(
-    r"striking\s+[\"“”'](?P<old>[^\"“”']{0,200})[\"“”']\s+and\s+inserting\s+(?:a\s+)?(?P<ins_word>semicolon|comma|period)\b"
+    r"striking\s+[\"“”'](?P<old>[^\"“”']{0,200})[\"“”']"
+    # The occurrence phrase is parsed again by ``_explicit_text_occurrence``
+    # below; this bounded suffix only routes the complete source shape into the
+    # existing punctuation-word family.  Without it, forms such as PL 116-92
+    # §7122's ``the first place it appears`` fall through to a generic residual.
+    r"(?:\s*,?\s+(?:the\s+)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
+    r"\s+place(?:\s+where)?\s+(?:it|they)\s+(?:appears?|occurs?)(?:\s*,)?)?"
+    r"\s+and\s+inserting\s+(?:a\s+)?(?P<ins_word>semicolon|comma|period)\b"
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )
@@ -9489,10 +9496,15 @@ def _lower_instruction(
                     rule_id=RULE_STRIKE_INSERT_PUNCT_WORD,
                     text_patch=TextPatchSpec(
                         kind=TextPatchKindEnum.REPLACE,
-                        selector=TextSelector(match_text=old, occurrence=-1),
+                        selector=(
+                            _text_selector(old, each_place=False)
+                            if explicit_text_occurrence is not None
+                            else _text_selector(old, each_place=False, occurrence=-1)
+                        ),
                         replacement=new_char,
                     ),
                     target=_text_strike_target,
+                    extra_provenance_tags=_selector_provenance(),
                 )
                 witness_rule_id = RULE_STRIKE_INSERT_PUNCT_WORD
             else:
