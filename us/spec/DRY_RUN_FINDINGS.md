@@ -745,6 +745,20 @@ operation is a phrase patch using the existing typed before-join helper; payload
 channels, malformed anchors, and compound tails remain residuals. Synthetic
 replay/negative witnesses and the archive-backed §902 instruction pin the rule.
 
+## F31 — payload direction words preserve the unanchored-range residual — RESOLVED (accounting)
+
+PL 116-283 §1055(b)(1)(B) inserts new subsections (a) through (e) into 10 U.S.C.
+§8932, but the child range has no positional anchor and therefore remains the
+existing `us_amendatory_subsection_range_insert_not_section_representable`
+frontier. The full quoted payload includes ordinary enacted wording such as
+“the day before”; the action classifier previously scanned that payload and
+misrouted the instruction to the generic
+`us_amendatory_insert_after_missing_operands` bucket. The classifier now limits
+plain `after`/`before` prefiltering to the unquoted chapeau while retaining the
+typed quoted-operand recognizer for genuine phrase anchors. Synthetic payload
+direction and canonical archive witnesses pin the action-family and residual
+conservation boundary; no host-section append is authorized.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

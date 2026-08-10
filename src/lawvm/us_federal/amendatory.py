@@ -4442,9 +4442,23 @@ def _classify_action(actions: list[str], raw_text: str) -> str:
     # direction/operand proof; use it as the classifier prefilter so a phrase
     # insertion is not misrouted to the generic add-at-end family merely because
     # publisher markup elided that presentational space.
+    # Direction words inside a quoted replacement are enacted payload, not an
+    # ``insert after`` anchor.  Keep the broad legacy prefilter for the other
+    # insert families (their typed recognizers below still prove operands), but
+    # fence it off for the already-registered unanchored subsection-range shape.
+    # Without that boundary, PL 116-283 §1055 ``inserting ... new subsections``
+    # was misclassified as ``insert_after`` only because the payload said ``the
+    # day before ...`` and bypassed its typed residual.
+    action_prefix_lower = action_prefix.lower()
+    unanchored_subsection_range = (
+        _UNANCHORED_SUBSECTION_RANGE_INSERT_RE.search(raw_text) is not None
+    )
     has_anchor = (
-        " after " in lowered
-        or " before " in lowered
+        (
+            not unanchored_subsection_range
+            and (" after " in lowered or " before " in lowered)
+        )
+        or re.search(r"\b(?:after|before)\b", action_prefix_lower) is not None
         or _INSERT_WORD_ANCHOR_DIRECTION_RE.search(raw_text) is not None
     )
     # Strike-and-insert has priority over redesignate when BOTH verbs are present

@@ -10370,6 +10370,58 @@ def test_real_pl116_283_unanchored_subsection_range_insert_lowers_to_typed_resid
     assert instr.finding.rule_id == SUBSECTION_RANGE_INSERT_FINDING_RULE_ID
 
 
+def test_unanchored_subsection_range_payload_direction_word_does_not_hijack_family():
+    # A direction word in the quoted child body is enacted payload, not an
+    # ``insert after`` anchor.  The classifier must keep the source on the
+    # registered unanchored-range residual rather than routing it through the
+    # generic missing-operands bucket.  This mirrors the canonical PL 116-283
+    # §1055(b)(1)(B) payload, which says ``the day before`` inside subsection (b).
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s8932">Section 8932 of title 10, United States Code</ref> '
+        'is amended by <amendingAction type="insert">inserting</amendingAction> the '
+        'following new subsections (a) through (e): '
+        '<quotedContent><subsection><num value="a">“(a) First.</num>'
+        '<content>Continue the program in existence on the day before enactment.</content>'
+        '</subsection></quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.action == "add_at_end"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == SUBSECTION_RANGE_INSERT_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_283_archive_unanchored_subsection_range_keeps_typed_family():
+    # Canonical archive witness: the full PL 116-283 payload contains several
+    # ``before`` words inside the quoted subsections.  Those words must not
+    # change the action family or erase the existing typed residual.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 283)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="10")
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s1055/b/1/B")
+    )
+    assert instr.action == "add_at_end"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == SUBSECTION_RANGE_INSERT_FINDING_RULE_ID
+
+
 def test_unanchored_subsection_range_classifier_does_not_fire_on_single_subsection():
     # NEGATIVE: a single new subsection is not the unanchored range family; the
     # range classifier must not widen to every subsection insert.
