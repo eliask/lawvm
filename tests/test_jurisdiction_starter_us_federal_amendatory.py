@@ -7154,6 +7154,39 @@ def test_redesignate_range_with_adjusting_margins_suffix_lowers_normally():
         assert op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND
 
 
+def test_redesignate_range_with_conforming_margins_suffix_lowers_normally():
+    # PL 116-92 §§861/870 use ``conforming the margins accordingly`` for the
+    # same presentation-only tail. The existing range parser owns the labels;
+    # only the formatting suffix is discarded.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="redesignate">redesignating</amendingAction> '
+        "subparagraphs (A) through (D) as clauses (a) through (d), respectively, "
+        "and conforming the margins accordingly;"
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.action == "redesignate"
+    assert instr.operation is not None
+    assert instr.finding is None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 4
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND for op in ops)
+
+    parenthesized = body.replace(
+        "and conforming the margins accordingly;",
+        "(and conforming the margins accordingly); and",
+    )
+    parenthesized_instr = lower_plaw_amendatory(
+        _synthetic_plaw(parenthesized)
+    ).instructions[0]
+    assert parenthesized_instr.operation is not None
+    assert parenthesized_instr.finding is None
+    assert len((parenthesized_instr.operation, *parenthesized_instr.extra_operations)) == 4
+
+
 @pytest.mark.parametrize(
     "layout_tail",
     (
@@ -7194,6 +7227,39 @@ def test_redesignate_layout_normalizer_does_not_swallow_semantic_move_tail():
         "inserting the following new text"
     )
     assert us_amendatory._strip_indenting_suffix(raw) == raw
+    conforming_raw = (
+        "by redesignating paragraphs (1) through (4) as subparagraphs (A) through "
+        "(D), respectively, and conforming the margins accordingly and inserting "
+        "the following new text"
+    )
+    assert us_amendatory._strip_indenting_suffix(conforming_raw) == conforming_raw
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_conforming_margins_redesignations_lower():
+    # Canonical witnesses: PL 116-92 §§861(b)(2)(A)(iii) and 870(b)(1).
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="10")
+    matches = [
+        item
+        for item in report.instructions
+        if "conforming the margins accordingly" in item.raw_text
+    ]
+    assert len(matches) == 2
+    for instr in matches:
+        assert instr.operation is not None
+        assert instr.witness_rule_id != us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+        assert instr.finding is None or instr.finding.rule_id != us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
 
 
 def test_real_pl116_283_excerpt_lowers_redesignate_with_moving_tail():

@@ -7414,6 +7414,20 @@ _REDESIGNATE_LAYOUT_SUFFIX_LINEAGE_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_layout_suffix_lineage",
 )
+# ``and conforming the margins accordingly`` is the same terminal OLRC layout
+# directive as ``and adjusting the margins accordingly``. Keep the end boundary
+# strict: a later semantic connector must not be consumed as presentation text.
+# Source witnesses: PL 116-92 §§861(b)(2)(A)(iii) and 870(b)(1).
+_REDESIGNATE_CONFORMING_MARGINS_SUFFIX_RE = compile_classifier_regex(
+    r",?\s+and\s+conforming\s+the\s+margins\s+accordingly\s*(?:;|\.|$)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_conforming_margins_suffix",
+)
+_REDESIGNATE_CONFORMING_MARGINS_PAREN_RE = compile_classifier_regex(
+    r",?\s*\(\s*and\s+conforming\s+the\s+margins\s+accordingly\s*\)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.redesignate_conforming_margins_parenthetical",
+)
 
 
 def _strip_indenting_suffix(raw_text: str) -> str:
@@ -7422,6 +7436,8 @@ def _strip_indenting_suffix(raw_text: str) -> str:
     Strips:
       - ``and indenting [the margins] appropriately/accordingly``
       - ``and adjusting the margins accordingly``
+      - ``and conforming the margins accordingly`` (including its parenthesized
+        ``(and conforming the margins accordingly)`` variant)
       - terminal ``and moving/realigning <named units> N ems ...`` layout tails
 
     These are formatting directives that change the OLRC rendering, not the
@@ -7438,6 +7454,8 @@ def _strip_indenting_suffix(raw_text: str) -> str:
     # clauses (i) through (iv), respectively, and adjusting the margins
     # accordingly;".
     t = re.sub(r",?\s+and\s+adjusting\s+the\s+margins\s+accordingly[^;,]*(?:[;,]|$)", "", t)
+    t = _REDESIGNATE_CONFORMING_MARGINS_PAREN_RE.sub("", t)
+    t = _REDESIGNATE_CONFORMING_MARGINS_SUFFIX_RE.sub("", t)
     # "and moving/realigning such/those/the <units> N ems ..." — the enacted
     # layout instruction is not a label mutation. Keep the recognizer terminal
     # and pronoun-led so a semantic move of a specifically named unit cannot be

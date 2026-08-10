@@ -804,6 +804,16 @@ generic unrecognized-form finding; no operation is authorized. Synthetic and
 canonical archive witnesses pin the strict-rejectable boundary and a nearby
 body-level negative.
 
+## F36 — conforming-margin redesignation tails lower through the existing parser — RESOLVED (coverage)
+
+PL 116-92 §§861(b)(2)(A)(iii) and 870(b)(1) append the presentation-only phrase
+“and conforming the margins accordingly” to otherwise explicit redesignation
+pairs (including the parenthesized form in §870). The redesignation normalizer now
+strips that terminal formatting synonym under an exact end boundary, so the typed
+RENUMBER parser owns the labels while a later semantic connector remains
+untouched. Synthetic, negative, and canonical archive witnesses pin the
+four-member lowering and the no-swallow boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
