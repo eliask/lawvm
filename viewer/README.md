@@ -324,7 +324,7 @@ does not close the entire work lane. The UI displays calendar-inclusive ranges
 when the witnessed whole-work repeal commences on `2018-12-15`).
 Legacy JSON sidecars and separate per-act databases remain supported.
 
-### Export the Finnish viewer corpus
+### Export a viewer corpus
 
 The reproducible corpus command exports one certified SQLite graph per work and
 expression and writes a complete searchable manifest. Finnish (`fi`) entries
@@ -335,14 +335,14 @@ Successful exports carry their byte size and SHA-256; failed jobs remain in
 
 ```sh
 # All FI source works + the witnessed FI→SV parallel universe where available.
-uv run lawvm export-fi-viewer-corpus \
+uv run lawvm export-viewer-corpus \
   --out-dir viewer/data \
   --manifest viewer/statute-timeline-manifest-fi-all.json \
   --languages fi-FI,fi-SE \
   --skip-existing
 
 # A bounded bilingual run (useful before a full corpus export).
-uv run lawvm export-fi-viewer-corpus --scope sv-bench --limit 25 \
+uv run lawvm export-viewer-corpus --scope bench --limit 25 \
   --out-dir viewer/data --manifest viewer/statute-timeline-manifest-fi-sv.json
 ```
 
@@ -355,12 +355,21 @@ invalid existing files are failures, never both. The timeline picker is a
 free-text search over ids, titles, work ids, and aliases, so the resulting large
 manifest does not require a long native dropdown.
 
+Exports use separate worker processes because source/replay caches can retain
+large trees. `--workers` defaults to two and is admitted against both
+`--memory-budget-mib` (8 GiB) and `--worker-memory-mib` (4 GiB); the scheduler
+keeps at most two batches per worker resident. Workers are recycled after one
+export by default (`--max-tasks-per-worker`) so a long corpus run cannot grow a
+single process's cache without bound. Lower the per-worker reservation or use
+`--workers 1` on a memory-constrained machine; the manifest records the
+requested and effective settings under `parallelism`.
+
 Locale aliases `fi-FI` and `fi-SE` normalize to the Finnish and Swedish
 expressions (`fi` and `sv`). A reviewed `statute-family-graph.v1` artifact can
 be composed into the same manifest without duplicating its segment databases:
 
 ```sh
-uv run lawvm export-fi-viewer-corpus \
+uv run lawvm export-viewer-corpus \
   --languages fi-FI,fi-SE \
   --family-db viewer/data/fi-family-592-1991-859-2018.db \
   --out-dir viewer/data \

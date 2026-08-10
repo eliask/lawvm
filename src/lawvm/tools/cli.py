@@ -14096,19 +14096,19 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
 
     _add_regime_arguments(export_regime_p)
 
-    # --- export-fi-viewer-corpus ---
-    export_fi_viewer_p = sub.add_parser(
-        "export-fi-viewer-corpus",
-        help="export FI/FI-SV transition graphs and a complete searchable viewer manifest",
+    # --- export-viewer-corpus ---
+    export_viewer_p = sub.add_parser(
+        "export-viewer-corpus",
+        help="export any registered jurisdiction's transition graphs and a searchable viewer manifest",
         description=(
-            "Enumerate the Finnish corpus (or an explicit work list), export the requested "
-            "FI and FI→SV certified transition graphs, and write one manifest. Every failed "
-            "work/language job remains in failures[] instead of disappearing."
+            "Enumerate or read an explicit work list through the selected jurisdiction adapter, "
+            "export certified transition graphs with bounded parallel workers, and write one "
+            "complete manifest."
         ),
     )
-    from lawvm.tools.export_fi_viewer_corpus import add_arguments as _add_fi_viewer_arguments
+    from lawvm.tools.export_viewer_corpus import add_arguments as _add_viewer_arguments
 
-    _add_fi_viewer_arguments(export_fi_viewer_p)
+    _add_viewer_arguments(export_viewer_p)
 
     # --- export-markdown-git ---
     export_md_git_p = sub.add_parser(
@@ -14810,7 +14810,7 @@ def _main_impl() -> None:
         "export-statute-family",
         "export-statute-family-db",
         "export-regime-history",
-        "export-fi-viewer-corpus",
+        "export-viewer-corpus",
         "export-markdown-git",
         "certificate-bundle",
         "pack-work",
@@ -16524,10 +16524,10 @@ def _main_impl() -> None:
             out_path=args.out,
         )
 
-    elif args.command == "export-fi-viewer-corpus":
-        from lawvm.tools.export_fi_viewer_corpus import main as export_fi_viewer_corpus_main
+    elif args.command == "export-viewer-corpus":
+        from lawvm.tools.export_viewer_corpus import main as export_viewer_corpus_main
 
-        export_fi_viewer_corpus_main(args)
+        export_viewer_corpus_main(args)
 
     elif args.command == "export-markdown-git":
         from lawvm.tools.export_markdown_git import main as export_markdown_git_main

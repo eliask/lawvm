@@ -1,4 +1,4 @@
-"""Export the Finnish viewer corpus and write a complete manifest.
+"""Export a jurisdiction's viewer corpus and write a complete manifest.
 
 This is an orchestration tool around the existing certified transition-graph
 exporter.  It does not decide which legal operations are valid: replay and
@@ -6,12 +6,14 @@ the transition-graph exporter remain the authority.  The tool owns only the
 enumeration/accounting layer, so every requested ``(work, language)`` ends up
 as either a published DB manifest entry or a typed failure row.
 
-The default ``all`` scope enumerates every Finnish source work in the configured
-Farchive for the FI expression.  The Swedish expression is restricted to the
-parallel-source census (``data/finland/bench_corpus_sv.csv``) unless an
-explicit work-list is supplied; that census is the repository's witnessed
-FI↔SV replayable universe.  Use ``--scope sv-bench`` to export both languages
-for that same bilingual universe.
+The default Finnish invocation retains its existing corpus/census behavior,
+but the exporter itself is not Finnish-specific: callers select a jurisdiction
+adapter and language(s), and the same bounded worker pipeline can export UK or
+another registered transition-graph jurisdiction.  ``all`` uses a native
+enumerator when the adapter provides one; ``bench`` uses the adapter's
+registered census.  A jurisdiction without a native enumerator requires an
+explicit work list (or its registered benchmark census); it is never guessed
+from a foreign corpus.
 """
 
 from __future__ import annotations
@@ -19,11 +21,13 @@ from __future__ import annotations
 import argparse
 import csv
 import dataclasses
+import multiprocessing
 import hashlib
 import json
 import os
 import re
 import sqlite3
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, Future, wait
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -35,10 +39,23 @@ from lawvm.tools.export_transition_graph import (
     export_transition_graph,
 )
 from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
+from lawvm.tools.transition_graph_jurisdictions import (
+    TransitionGraphJurisdictionAdapter,
+    transition_graph_adapter_for_jurisdiction,
+)
 
 _SAFE_FILE_PART_RE = re.compile(r"[^A-Za-z0-9._-]+")
-_DEFAULT_SV_CENSUS = Path("data/finland/bench_corpus_sv.csv")
+_DEFAULT_CENSUS = {
+    "fi": Path("data/finland/bench_corpus.csv"),
+    "fi-sv": Path("data/finland/bench_corpus_sv.csv"),
+    "uk": Path("data/uk/bench_corpus.csv"),
+}
 _MANIFEST_SCHEMA = "lawvm.viewer-manifest.v2"
+_DEFAULT_WORKERS = 2
+_DEFAULT_WORKER_MEMORY_MIB = 4096
+_DEFAULT_MEMORY_BUDGET_MIB = 8192
+_DEFAULT_MAX_TASKS_PER_WORKER = 1
+_MAX_WORKERS = 8
 _LANGUAGE_ALIASES = {
     "fi": "fi",
     "fi-fi": "fi",
@@ -47,6 +64,31 @@ _LANGUAGE_ALIASES = {
     "fi-se": "sv",
     "swe": "sv",
 }
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ViewerExportJob:
+    """Pickle-safe description of one independent transition-graph export."""
+
+    work_id: str
+    language: str
+    jurisdiction: str
+    db_path: Path
+    manifest_path: Path
+    granularity: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ViewerExportOutcome:
+    """One worker disposition; exactly one of entry/failure is populated."""
+
+    job: ViewerExportJob
+    entry: dict[str, object] | None = None
+    failure: ViewerExportFailure | None = None
+
+    def __post_init__(self) -> None:
+        if (self.entry is None) == (self.failure is None):
+            raise ValueError("viewer export outcome must contain exactly one disposition")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -73,19 +115,37 @@ class ViewerCorpusExportResult:
     # the manifest just to discover a rejected family container.
     family_entry_count: int = 0
     family_failures: tuple[ViewerExportFailure, ...] = ()
+    requested_workers: int = 0
+    effective_workers: int = 0
 
 
-def _canonical_work_id(raw: str) -> str:
+def _canonical_fi_work_id(raw: str) -> str:
     value = str(raw).strip()
     if value.count("/") != 1:
-        raise ValueError(f"invalid Finland statute id {value!r}: expected year/number")
+        raise ValueError(f"invalid Finnish statute id {value!r}: expected year/number")
     year, number = value.split("/", 1)
     if not year.isdigit() or not number or not number.replace("-", "").isdigit():
-        raise ValueError(f"invalid Finland statute id {value!r}: expected year/number")
+        raise ValueError(f"invalid Finnish statute id {value!r}: expected year/number")
     return f"{int(year):04d}/{number}"
 
 
-def _read_work_list(path: Path) -> tuple[str, ...]:
+def _adapter_for(jurisdiction: str) -> TransitionGraphJurisdictionAdapter:
+    return transition_graph_adapter_for_jurisdiction(jurisdiction)
+
+
+def _canonical_work_id(raw: str, *, jurisdiction: str = "fi") -> str:
+    value = str(raw).strip()
+    if not value:
+        raise ValueError("work id must be non-empty")
+    if jurisdiction == "fi":
+        return _canonical_fi_work_id(value)
+    canonical = _adapter_for(jurisdiction).profile.canonical_statute_id(value)
+    if not canonical:
+        raise ValueError(f"jurisdiction {jurisdiction!r} returned an empty canonical work id")
+    return canonical
+
+
+def _read_work_list(path: Path, *, jurisdiction: str = "fi") -> tuple[str, ...]:
     """Read a newline, CSV, or JSON work list without guessing its identity."""
 
     text = path.read_text(encoding="utf-8")
@@ -128,38 +188,69 @@ def _read_work_list(path: Path) -> tuple[str, ...]:
         value = str(raw).strip()
         if not value or value.startswith("#"):
             continue
-        normalized.add(_canonical_work_id(value))
+        normalized.add(_canonical_work_id(value, jurisdiction=jurisdiction))
     return tuple(sorted(normalized))
 
 
-def enumerate_finnish_work_ids(*, scope: str, work_list: Path | None) -> tuple[str, ...]:
-    if work_list is not None:
-        return _read_work_list(work_list)
-    if scope == "sv-bench":
-        return _read_work_list(_DEFAULT_SV_CENSUS)
-    from lawvm.finland.corpus import get_corpus_store
+def _census_path(jurisdiction: str, *, language: str | None = None) -> Path | None:
+    if jurisdiction == "fi" and language == "sv":
+        return _DEFAULT_CENSUS.get("fi-sv")
+    return _DEFAULT_CENSUS.get(jurisdiction)
 
-    store = get_corpus_store(readonly=True)
-    return tuple(sorted({_canonical_work_id(value) for value in store.list_statute_ids()}))
+
+def enumerate_work_ids(
+    *, jurisdiction: str, scope: str, work_list: Path | None,
+) -> tuple[str, ...]:
+    if scope not in {"all", "bench"}:
+        raise ValueError("scope must be all or bench")
+    if work_list is not None:
+        return _read_work_list(work_list, jurisdiction=jurisdiction)
+    if jurisdiction == "fi" and scope == "all":
+        from lawvm.finland.corpus import get_corpus_store
+
+        store = get_corpus_store(readonly=True)
+        return tuple(sorted(
+            {_canonical_work_id(value, jurisdiction=jurisdiction) for value in store.list_statute_ids()}
+        ))
+    census = _census_path(jurisdiction)
+    if census is None or not census.exists():
+        raise ValueError(
+            f"jurisdiction {jurisdiction!r} has no default {scope!r} census; provide --work-list"
+        )
+    return _read_work_list(census, jurisdiction=jurisdiction)
 
 
 def _work_ids_by_language(
-    *, languages: Sequence[str], scope: str, work_list: Path | None,
+    *, jurisdiction: str = "fi", languages: Sequence[str], scope: str,
+    work_list: Path | None,
 ) -> dict[str, tuple[str, ...]]:
     if work_list is not None:
-        shared = _read_work_list(work_list)
+        shared = _read_work_list(work_list, jurisdiction=jurisdiction)
         return {language: shared for language in languages}
-    if scope == "sv-bench":
-        shared = _read_work_list(_DEFAULT_SV_CENSUS)
+    if jurisdiction == "fi" and scope == "all":
+        result = {"fi": enumerate_work_ids(jurisdiction=jurisdiction, scope=scope, work_list=None)}
+        if "sv" in languages:
+            census = _census_path(jurisdiction, language="sv")
+            if census is None or not census.exists():
+                raise ValueError("Finnish Swedish export requires the witnessed FI↔SV census or --work-list")
+            result["sv"] = _read_work_list(census, jurisdiction=jurisdiction)
+        return {language: result.get(language, ()) for language in languages}
+    if scope == "bench" and jurisdiction == "fi":
+        result: dict[str, tuple[str, ...]] = {}
+        for language in languages:
+            census = _census_path(jurisdiction, language=language)
+            if census is None or not census.exists():
+                raise ValueError(
+                    f"Finnish language {language!r} has no witnessed bench census; "
+                    "provide --work-list"
+                )
+            result[language] = _read_work_list(census, jurisdiction=jurisdiction)
+        return result
+    if scope == "bench":
+        shared = enumerate_work_ids(jurisdiction=jurisdiction, scope=scope, work_list=None)
         return {language: shared for language in languages}
-    # ``all`` means the complete FI source universe.  Swedish is only
-    # exported for the witnessed FI↔SV parallel census unless the caller
-    # supplies an explicit work list; otherwise a full FI run would create a
-    # large failure ledger for IDs that have no Swedish source.
-    result = {"fi": enumerate_finnish_work_ids(scope=scope, work_list=None)}
-    if "sv" in languages:
-        result["sv"] = _read_work_list(_DEFAULT_SV_CENSUS)
-    return {language: result.get(language, ()) for language in languages}
+    shared = enumerate_work_ids(jurisdiction=jurisdiction, scope=scope, work_list=None)
+    return {language: shared for language in languages}
 
 
 def _safe_db_name(work_id: str, language: str) -> str:
@@ -175,7 +266,7 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _profile_for(language: str) -> TransitionGraphExportProfile:
+def _fi_profile_for(language: str) -> TransitionGraphExportProfile:
     from lawvm.finland.transition_graph_profile import finland_transition_graph_export_profile
 
     profile = finland_transition_graph_export_profile()
@@ -183,10 +274,24 @@ def _profile_for(language: str) -> TransitionGraphExportProfile:
         return profile
     if language == "sv":
         return dataclasses.replace(profile, lang="sv")
-    raise ValueError(f"unsupported Finland viewer language {language!r}; expected fi or sv")
+    raise ValueError(f"unsupported Finnish viewer language {language!r}; expected fi or sv")
 
 
-def _runner_for(language: str):
+def _profile_for_jurisdiction(
+    jurisdiction: str, language: str,
+) -> tuple[TransitionGraphJurisdictionAdapter, TransitionGraphExportProfile]:
+    adapter = _adapter_for(jurisdiction)
+    profile = (
+        _fi_profile_for(language)
+        if jurisdiction == "fi"
+        else adapter.profile
+        if language == adapter.profile.lang
+        else dataclasses.replace(adapter.profile, lang=language)
+    )
+    return adapter, profile
+
+
+def _fi_runner_for(language: str):
     from lawvm.finland.transition_graph_replay import run_fi_transition_graph_replay
 
     if language == "fi":
@@ -204,7 +309,17 @@ def _runner_for(language: str):
             )
 
         return run_sv
-    raise ValueError(f"unsupported Finland viewer language {language!r}; expected fi or sv")
+    raise ValueError(f"unsupported Finnish viewer language {language!r}; expected fi or sv")
+
+
+def _runner_for_jurisdiction(
+    jurisdiction: str,
+    language: str,
+    adapter: TransitionGraphJurisdictionAdapter,
+):
+    if jurisdiction == "fi":
+        return _fi_runner_for(language)
+    return adapter.replay_runner
 
 
 def _entry_from_stats(
@@ -214,11 +329,13 @@ def _entry_from_stats(
     language: str,
     db_path: Path,
     manifest_path: Path,
+    jurisdiction: str = "fi",
+    default_language: str = "fi",
 ) -> dict[str, object]:
-    # Raw work ids are FI canonical selector ids.  A language-qualified id is
-    # required for the Swedish sibling so the viewer's identity index cannot
-    # silently let one expression overwrite the other.
-    selector_id = work_id if language == "fi" else f"{work_id}~sv"
+    # A language-qualified id is required for a non-default expression so the
+    # viewer's identity index cannot silently let one expression overwrite the
+    # other.  This applies equally to FI, UK, and future adapter languages.
+    selector_id = work_id if language == default_language else f"{work_id}~{language}"
     aliases = [f"{work_id}@{language}", f"{work_id}:{language}"]
     return {
         "statute_id": selector_id,
@@ -227,11 +344,11 @@ def _entry_from_stats(
         "db": Path(os.path.relpath(db_path, start=manifest_path.parent)).as_posix(),
         "change_count": stats.n_change_dates,
         "lang": language,
-        "jurisdiction": "fi",
+        "jurisdiction": jurisdiction,
         "aliases": aliases,
         "artifact_size_bytes": stats.db_size_bytes,
         "artifact_sha256": _sha256(db_path),
-        "export_id": f"fi-transition-graph:{language}:{work_id}",
+        "export_id": f"{jurisdiction}-transition-graph:{language}:{work_id}",
     }
 
 
@@ -241,6 +358,8 @@ def _entry_from_existing_db(
     work_id: str,
     language: str,
     manifest_path: Path,
+    jurisdiction: str = "fi",
+    default_language: str = "fi",
 ) -> dict[str, object]:
     """Read and validate one reusable transition artifact.
 
@@ -273,11 +392,16 @@ def _entry_from_existing_db(
     change_dates = values.get("change_dates")
     if not isinstance(title, str) or not title.strip():
         raise ValueError(f"{db_path} meta.title must be non-empty text")
-    if lang not in {language, "fi" if language == "fi" else "sv"}:
+    if lang != language:
         raise ValueError(f"{db_path} meta.lang does not match requested {language!r}")
+    stored_jurisdiction = values.get("jurisdiction")
+    if stored_jurisdiction is not None and stored_jurisdiction != jurisdiction:
+        raise ValueError(
+            f"{db_path} meta.jurisdiction does not match requested {jurisdiction!r}"
+        )
     if not isinstance(change_dates, list) or not all(isinstance(item, str) for item in change_dates):
         raise ValueError(f"{db_path} meta.change_dates must be a JSON date array")
-    selector_id = work_id if language == "fi" else f"{work_id}~sv"
+    selector_id = work_id if language == default_language else f"{work_id}~{language}"
     return {
         "statute_id": selector_id,
         "work_id": work_id,
@@ -285,11 +409,11 @@ def _entry_from_existing_db(
         "db": Path(os.path.relpath(db_path, start=manifest_path.parent)).as_posix(),
         "change_count": len(change_dates),
         "lang": language,
-        "jurisdiction": "fi",
+        "jurisdiction": jurisdiction,
         "aliases": [f"{work_id}@{language}", f"{work_id}:{language}"],
         "artifact_size_bytes": db_path.stat().st_size,
         "artifact_sha256": _sha256(db_path),
-        "export_id": f"fi-transition-graph:{language}:{work_id}",
+        "export_id": f"{jurisdiction}-transition-graph:{language}:{work_id}",
     }
 
 
@@ -438,11 +562,212 @@ def _entry_from_family_db(db_path: Path, *, manifest_path: Path) -> dict[str, ob
     }
 
 
-def export_fi_viewer_corpus(
+def _family_artifact_jurisdiction(db_path: Path) -> str | None:
+    """Read only the jurisdiction discriminator used for auto-discovery.
+
+    ``None`` means that the artifact could not be safely classified; callers
+    then pass it through the full validator so the malformed file remains a
+    visible family failure instead of disappearing from the accounting.
+    """
+
+    try:
+        with sqlite3.connect(db_path) as conn:
+            row = conn.execute(
+                "SELECT value FROM meta WHERE key = 'jurisdiction'"
+            ).fetchone()
+    except (OSError, sqlite3.Error):
+        return None
+    if row is None or not isinstance(row[0], str):
+        return None
+    try:
+        value = json.loads(row[0])
+    except json.JSONDecodeError:
+        return None
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _export_job_worker(job: ViewerExportJob) -> ViewerExportOutcome:
+    """Run one export in a fresh, pickle-safe worker context.
+
+    The worker constructs the jurisdiction adapter locally.  Passing live
+    replay runners/profile closures through a process pool would either fail
+    to pickle or retain a whole corpus cache in the parent process.
+    """
+
+    try:
+        adapter, profile = _profile_for_jurisdiction(job.jurisdiction, job.language)
+        runner = _runner_for_jurisdiction(job.jurisdiction, job.language, adapter)
+        stats = export_transition_graph(
+            job.work_id,
+            job.db_path,
+            granularity=job.granularity,
+            quiet=True,
+            profile=profile,
+            replay_runner=runner,
+            tree_materializer=adapter.tree_materializer,
+        )
+        return ViewerExportOutcome(
+            job=job,
+            entry=_entry_from_stats(
+                stats,
+                work_id=job.work_id,
+                language=job.language,
+                db_path=job.db_path,
+                manifest_path=job.manifest_path,
+                jurisdiction=job.jurisdiction,
+                default_language=adapter.profile.lang,
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 - every job receives a ledger row
+        return ViewerExportOutcome(
+            job=job,
+            failure=ViewerExportFailure(
+                job.work_id,
+                job.language,
+                type(exc).__name__,
+                str(exc),
+            ),
+        )
+
+
+def _available_memory_mib() -> int | None:
+    """Best-effort memory probe, preferring a container's cgroup limit."""
+
+    cgroup_paths = (
+        (Path("/sys/fs/cgroup/memory.max"), Path("/sys/fs/cgroup/memory.current")),
+        (
+            Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
+            Path("/sys/fs/cgroup/memory/memory.usage_in_bytes"),
+        ),
+    )
+    for limit_path, current_path in cgroup_paths:
+        try:
+            raw_limit = limit_path.read_text(encoding="utf-8").strip()
+            if raw_limit == "max":
+                continue
+            limit = int(raw_limit)
+            if limit <= 0 or limit >= 1 << 60:
+                continue
+            raw_current = current_path.read_text(encoding="utf-8").strip()
+            current = max(0, int(raw_current))
+            return max(0, limit - current) // (1024 * 1024)
+        except (OSError, ValueError):
+            continue
+
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                value = line.split()[1]
+                return int(value) // 1024
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def _effective_worker_count(
+    requested: int,
+    *,
+    memory_budget_mib: int,
+    worker_memory_mib: int,
+) -> int:
+    if requested < 1 or requested > _MAX_WORKERS:
+        raise ValueError(f"workers must be between 1 and {_MAX_WORKERS}")
+    if memory_budget_mib < 512:
+        raise ValueError("memory_budget_mib must be at least 512")
+    if worker_memory_mib < 256:
+        raise ValueError("worker_memory_mib must be at least 256")
+    budget_workers = max(1, memory_budget_mib // worker_memory_mib)
+    available = _available_memory_mib()
+    if available is not None:
+        # Reserve half of currently available memory for the parent, SQLite,
+        # filesystem cache, and unrelated work.  This is intentionally a
+        # conservative admission bound, not a claim that Python RSS is exact.
+        budget_workers = min(budget_workers, max(1, available // (2 * worker_memory_mib)))
+    return max(1, min(requested, budget_workers, _MAX_WORKERS))
+
+
+def _parallel_export_outcomes(
+    jobs: Sequence[ViewerExportJob],
+    *,
+    workers: int,
+    max_tasks_per_worker: int,
+) -> tuple[ViewerExportOutcome, ...]:
+    """Run jobs with bounded submission and worker recycling.
+
+    At most ``2 * workers`` futures are resident.  ``max_tasks_per_worker``
+    defaults to one so jurisdiction/corpus caches are released by process exit
+    instead of accumulating across a full corpus run.
+    """
+
+    if max_tasks_per_worker < 1:
+        raise ValueError("max_tasks_per_worker must be at least 1")
+    if workers <= 1 or len(jobs) <= 1:
+        return tuple(_export_job_worker(job) for job in jobs)
+    jobs_tuple = tuple(jobs)
+    context = multiprocessing.get_context("spawn")
+    outcomes: list[ViewerExportOutcome] = []
+    job_iter = iter(jobs_tuple)
+    pending: dict[Future[ViewerExportOutcome], ViewerExportJob] = {}
+    scheduler_error: Exception | None = None
+
+    def failed(job: ViewerExportJob, exc: Exception) -> ViewerExportOutcome:
+        return ViewerExportOutcome(
+            job=job,
+            failure=ViewerExportFailure(
+                job.work_id,
+                job.language,
+                type(exc).__name__,
+                str(exc),
+            ),
+        )
+
+    def submit(pool: ProcessPoolExecutor, job: ViewerExportJob) -> None:
+        try:
+            pending[pool.submit(_export_job_worker, job)] = job
+        except Exception as exc:  # noqa: BLE001 - preserve submission failures
+            outcomes.append(failed(job, exc))
+
+    try:
+        with ProcessPoolExecutor(
+            max_workers=workers,
+            mp_context=context,
+            max_tasks_per_child=max_tasks_per_worker,
+        ) as pool:
+            for _ in range(min(len(jobs_tuple), workers * 2)):
+                job = next(job_iter, None)
+                if job is None:
+                    break
+                submit(pool, job)
+            while pending:
+                done, _ = wait(tuple(pending), return_when=FIRST_COMPLETED)
+                for future in done:
+                    job = pending.pop(future)
+                    try:
+                        outcomes.append(future.result())
+                    except Exception as exc:  # noqa: BLE001 - preserve worker failure
+                        outcomes.append(failed(job, exc))
+                    next_job = next(job_iter, None)
+                    if next_job is not None:
+                        submit(pool, next_job)
+    except Exception as exc:  # noqa: BLE001 - keep every unscheduled job visible
+        scheduler_error = exc
+    if scheduler_error is None:
+        scheduler_error = RuntimeError(
+            "viewer export scheduler stopped before dispatching all jobs"
+        )
+    recorded = {outcome.job for outcome in outcomes}
+    for job in jobs_tuple:
+        if job not in recorded:
+            outcomes.append(failed(job, scheduler_error))
+    return tuple(outcomes)
+
+
+def export_viewer_corpus(
     *,
     out_dir: str | Path,
     manifest_path: str | Path,
-    languages: Sequence[str] = ("fi", "sv"),
+    jurisdiction: str = "fi",
+    languages: Sequence[str] | None = None,
     scope: str = "all",
     work_list: str | Path | None = None,
     limit: int | None = None,
@@ -451,15 +776,37 @@ def export_fi_viewer_corpus(
     skip_existing: bool = False,
     fail_on_error: bool = False,
     family_dbs: Sequence[str | Path] = (),
+    workers: int = _DEFAULT_WORKERS,
+    memory_budget_mib: int = _DEFAULT_MEMORY_BUDGET_MIB,
+    worker_memory_mib: int = _DEFAULT_WORKER_MEMORY_MIB,
+    max_tasks_per_worker: int = _DEFAULT_MAX_TASKS_PER_WORKER,
 ) -> ViewerCorpusExportResult:
+    jurisdiction = str(jurisdiction or "").strip().lower()
+    adapter = _adapter_for(jurisdiction)
+    default_language = adapter.profile.lang
+    requested_languages = (default_language,) if languages is None else languages
     selected_languages = tuple(dict.fromkeys(
         _LANGUAGE_ALIASES.get(str(value).strip().lower(), str(value).strip().lower())
-        for value in languages
+        for value in requested_languages
     ))
-    if not selected_languages or any(value not in {"fi", "sv"} for value in selected_languages):
-        raise ValueError("languages must contain only fi and sv")
-    if scope not in {"all", "sv-bench"}:
-        raise ValueError("scope must be all or sv-bench")
+    if not selected_languages:
+        selected_languages = (default_language,)
+    if any(not value for value in selected_languages):
+        raise ValueError("languages must be non-empty")
+    if jurisdiction == "fi" and any(value not in {"fi", "sv"} for value in selected_languages):
+        raise ValueError("Finnish viewer exports support only fi and sv expressions")
+    if jurisdiction != "fi" and any(value != default_language for value in selected_languages):
+        raise ValueError(
+            f"jurisdiction {jurisdiction!r} currently exposes only its registered "
+            f"{default_language!r} expression"
+        )
+    if scope not in {"all", "bench"}:
+        raise ValueError("scope must be all or bench")
+    effective_workers = _effective_worker_count(
+        workers,
+        memory_budget_mib=memory_budget_mib,
+        worker_memory_mib=worker_memory_mib,
+    )
     target_dir = Path(out_dir)
     manifest_file = Path(manifest_path)
 
@@ -469,10 +816,14 @@ def export_fi_viewer_corpus(
     # make the viewer reject duplicate canonical IDs and would silently defeat
     # the one-DB alias model.  Invalid family paths remain explicit failures
     # and do not suppress the ordinary work jobs.
-    family_paths = tuple(Path(path) for path in family_dbs)
-    if not family_paths:
+    explicit_family_paths = tuple(Path(path) for path in family_dbs)
+    if explicit_family_paths:
+        family_paths = explicit_family_paths
+    else:
         family_paths = tuple(
-            sorted(path for path in target_dir.glob("*.db") if "family" in path.name.lower())
+            path for path in sorted(target_dir.glob("*.db"))
+            if "family" in path.name.lower()
+            and _family_artifact_jurisdiction(path) in {None, jurisdiction}
         )
     family_entries: list[dict[str, object]] = []
     family_failures: list[ViewerExportFailure] = []
@@ -480,7 +831,16 @@ def export_fi_viewer_corpus(
     for family_path in family_paths:
         try:
             family_entry = _entry_from_family_db(family_path, manifest_path=manifest_file)
+            if family_entry["jurisdiction"] != jurisdiction:
+                raise ValueError(
+                    f"{family_path} jurisdiction {family_entry['jurisdiction']!r} does not match "
+                    f"requested {jurisdiction!r}"
+                )
             language = str(family_entry["lang"])
+            if language not in selected_languages:
+                raise ValueError(
+                    f"{family_path} language {language!r} is not selected by --languages"
+                )
             for segment in cast(list[dict[str, object]], family_entry["segments"]):
                 work_id = segment.get("work_id")
                 if not isinstance(work_id, str) or not work_id.strip():
@@ -498,6 +858,7 @@ def export_fi_viewer_corpus(
             ))
 
     work_ids_by_language = _work_ids_by_language(
+        jurisdiction=jurisdiction,
         languages=selected_languages,
         scope=scope,
         work_list=Path(work_list) if work_list is not None else None,
@@ -514,12 +875,22 @@ def export_fi_viewer_corpus(
         for work_id in work_ids_by_language.get(language, ())
         if (work_id, language) not in family_work_keys
     )
+    output_owners: dict[Path, tuple[str, str]] = {}
+    for work_id, language in jobs:
+        db_path = target_dir / _safe_db_name(work_id, language)
+        owner = (work_id, language)
+        previous = output_owners.setdefault(db_path, owner)
+        if previous != owner:
+            raise ValueError(
+                f"output path collision {db_path}: {previous!r} and {owner!r}"
+            )
     entries: list[dict[str, object]] = []
     failures: list[ViewerExportFailure] = []
     reused_count = 0
     if not dry_run:
         target_dir.mkdir(parents=True, exist_ok=True)
 
+    export_jobs: list[ViewerExportJob] = []
     for work_id, language in jobs:
         db_path = target_dir / _safe_db_name(work_id, language)
         if skip_existing and db_path.exists():
@@ -533,6 +904,8 @@ def export_fi_viewer_corpus(
                         work_id=work_id,
                         language=language,
                         manifest_path=manifest_file,
+                        jurisdiction=jurisdiction,
+                        default_language=default_language,
                     )
                 )
                 reused_count += 1
@@ -542,29 +915,26 @@ def export_fi_viewer_corpus(
                 continue
         if dry_run:
             continue
-        try:
-            profile = _profile_for(language)
-            runner = _runner_for(language)
-            from lawvm.finland.transition_graph_replay import materialize_fi_transition_graph_tree
+        export_jobs.append(ViewerExportJob(
+            work_id=work_id,
+            language=language,
+            jurisdiction=jurisdiction,
+            db_path=db_path,
+            manifest_path=manifest_file,
+            granularity=granularity,
+        ))
 
-            stats = export_transition_graph(
-                work_id,
-                db_path,
-                granularity=granularity,
-                quiet=True,
-                profile=profile,
-                replay_runner=runner,
-                tree_materializer=materialize_fi_transition_graph_tree,
-            )
-            entries.append(_entry_from_stats(
-                stats,
-                work_id=work_id,
-                language=language,
-                db_path=db_path,
-                manifest_path=manifest_file,
-            ))
-        except Exception as exc:  # noqa: BLE001 - every failed job is in the manifest ledger
-            failures.append(ViewerExportFailure(work_id, language, type(exc).__name__, str(exc)))
+    if export_jobs and not dry_run:
+        outcomes = _parallel_export_outcomes(
+            tuple(export_jobs),
+            workers=effective_workers,
+            max_tasks_per_worker=max_tasks_per_worker,
+        )
+        for outcome in outcomes:
+            if outcome.entry is not None:
+                entries.append(outcome.entry)
+            elif outcome.failure is not None:
+                failures.append(outcome.failure)
 
     if dry_run:
         requested_count = len(jobs)
@@ -578,6 +948,8 @@ def export_fi_viewer_corpus(
             failures=(),
             family_entry_count=len(family_entries),
             family_failures=tuple(family_failures),
+            requested_workers=workers,
+            effective_workers=effective_workers,
         )
 
     entries.sort(key=lambda entry: (str(entry["statute_id"]), str(entry["lang"])))
@@ -586,7 +958,7 @@ def export_fi_viewer_corpus(
     payload: dict[str, object] = {
         "schema": _MANIFEST_SCHEMA,
         "generated_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
-        "jurisdiction": "fi",
+        "jurisdiction": jurisdiction,
         "languages": list(selected_languages),
         "scope": scope,
         "requested_count": len(jobs),
@@ -612,6 +984,13 @@ def export_fi_viewer_corpus(
         # Failed jobs are not dropped from the accounting surface.  A caller
         # can rerun only these work/language pairs from this manifest.
         "failures": [dataclasses.asdict(row) for row in failures],
+        "parallelism": {
+            "requested_workers": workers,
+            "effective_workers": effective_workers,
+            "memory_budget_mib": memory_budget_mib,
+            "worker_memory_mib": worker_memory_mib,
+            "max_tasks_per_worker": max_tasks_per_worker,
+        },
     }
     manifest_file.parent.mkdir(parents=True, exist_ok=True)
     manifest_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -625,6 +1004,8 @@ def export_fi_viewer_corpus(
         failures=tuple(failures),
         family_entry_count=len(family_entries),
         family_failures=tuple(family_failures),
+        requested_workers=workers,
+        effective_workers=effective_workers,
     )
     if fail_on_error and (failures or family_failures):
         raise RuntimeError(
@@ -634,20 +1015,42 @@ def export_fi_viewer_corpus(
     return result
 
 
-def add_arguments(parser: argparse.ArgumentParser) -> None:
+def add_arguments(
+    parser: argparse.ArgumentParser,
+    *,
+    default_manifest: str = "viewer/statute-timeline-manifest.json",
+    default_languages: str | None = None,
+) -> None:
     parser.add_argument("--out-dir", default="viewer/data", metavar="PATH")
-    parser.add_argument("--manifest", default="viewer/statute-timeline-manifest-fi-all.json", metavar="PATH")
+    parser.add_argument("--manifest", default=default_manifest, metavar="PATH")
+    parser.add_argument("--jurisdiction", default="fi", metavar="CODE")
     parser.add_argument(
-        "--languages", default="fi,sv", metavar="LIST",
-        help="comma-separated fi/sv or locale aliases fi-FI,fi-SE",
+        "--languages", default=default_languages, metavar="LIST",
+        help="comma-separated expression/language labels (FI aliases fi-FI,fi-SE are accepted)",
     )
-    parser.add_argument("--scope", choices=("all", "sv-bench"), default="all")
+    parser.add_argument("--scope", choices=("all", "bench"), default="all")
     parser.add_argument("--work-list", metavar="PATH", default=None, help="newline, CSV, or JSON statute list")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--granularity", choices=("subsection", "section", "chapter"), default="subsection")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--skip-existing", action="store_true")
     parser.add_argument("--fail-on-error", action="store_true")
+    parser.add_argument(
+        "--workers", type=int, default=_DEFAULT_WORKERS, metavar="N",
+        help=f"maximum worker processes (1-{_MAX_WORKERS}; default {_DEFAULT_WORKERS})",
+    )
+    parser.add_argument(
+        "--memory-budget-mib", type=int, default=_DEFAULT_MEMORY_BUDGET_MIB, metavar="MIB",
+        help=f"RAM admission budget for workers (default {_DEFAULT_MEMORY_BUDGET_MIB} MiB)",
+    )
+    parser.add_argument(
+        "--worker-memory-mib", type=int, default=_DEFAULT_WORKER_MEMORY_MIB, metavar="MIB",
+        help=f"reserved RAM per worker (default {_DEFAULT_WORKER_MEMORY_MIB} MiB)",
+    )
+    parser.add_argument(
+        "--max-tasks-per-worker", type=int, default=_DEFAULT_MAX_TASKS_PER_WORKER, metavar="N",
+        help="recycle a process after N exports (default 1; bounds corpus-cache growth)",
+    )
     parser.add_argument(
         "--family-db", action="append", default=[], metavar="PATH",
         help=(
@@ -658,19 +1061,31 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def main(args: Any) -> None:
-    languages = tuple(value.strip() for value in str(args.languages).split(",") if value.strip())
-    result = export_fi_viewer_corpus(
-        out_dir=args.out_dir,
-        manifest_path=args.manifest,
+    jurisdiction = str(getattr(args, "jurisdiction", "fi") or "fi").strip().lower()
+    raw_languages = getattr(args, "languages", None)
+    languages = (
+        tuple(value.strip() for value in str(raw_languages).split(",") if value.strip())
+        if raw_languages else None
+    )
+    result = export_viewer_corpus(
+        out_dir=getattr(args, "out_dir", "viewer/data"),
+        manifest_path=getattr(args, "manifest", "viewer/statute-timeline-manifest.json"),
+        jurisdiction=jurisdiction,
         languages=languages,
-        scope=args.scope,
-        work_list=args.work_list,
-        limit=args.limit,
-        granularity=args.granularity,
-        dry_run=args.dry_run,
-        skip_existing=args.skip_existing,
-        fail_on_error=args.fail_on_error,
-        family_dbs=tuple(args.family_db),
+        scope=getattr(args, "scope", "all"),
+        work_list=getattr(args, "work_list", None),
+        limit=getattr(args, "limit", None),
+        granularity=getattr(args, "granularity", "subsection"),
+        dry_run=getattr(args, "dry_run", False),
+        skip_existing=getattr(args, "skip_existing", False),
+        fail_on_error=getattr(args, "fail_on_error", False),
+        family_dbs=tuple(getattr(args, "family_db", ())),
+        workers=getattr(args, "workers", _DEFAULT_WORKERS),
+        memory_budget_mib=getattr(args, "memory_budget_mib", _DEFAULT_MEMORY_BUDGET_MIB),
+        worker_memory_mib=getattr(args, "worker_memory_mib", _DEFAULT_WORKER_MEMORY_MIB),
+        max_tasks_per_worker=getattr(
+            args, "max_tasks_per_worker", _DEFAULT_MAX_TASKS_PER_WORKER,
+        ),
     )
     print(json.dumps(dataclasses.asdict(result), ensure_ascii=False, indent=2, default=str))
 
@@ -678,7 +1093,7 @@ def main(args: Any) -> None:
 __all__ = [
     "ViewerCorpusExportResult",
     "ViewerExportFailure",
-    "enumerate_finnish_work_ids",
-    "export_fi_viewer_corpus",
+    "enumerate_work_ids",
+    "export_viewer_corpus",
     "main",
 ]
