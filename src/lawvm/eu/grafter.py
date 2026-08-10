@@ -136,7 +136,7 @@ def _point_item_nodes(el: ET.Element[str]) -> list[IRNode]:
             if not nested_alpha_lists:
                 out.append(
                     IRNode(
-                        kind=cast(IRNodeKind, "item"),
+                        kind=IRNodeKind.ITEM,
                         label=label,
                         text=_element_text(np),
                     )
@@ -148,13 +148,13 @@ def _point_item_nodes(el: ET.Element[str]) -> list[IRNode]:
                     break
                 text_parts.append(_element_text(child))
             children = tuple(
-                IRNode(kind=cast(IRNodeKind, "item"), label=pt_label, text=pt_text)
+                IRNode(kind=IRNodeKind.ITEM, label=pt_label, text=pt_text)
                 for nested in nested_alpha_lists
                 for pt_label, pt_text in _point_items(nested)
             )
             out.append(
                 IRNode(
-                    kind=cast(IRNodeKind, "item"),
+                    kind=IRNodeKind.ITEM,
                     label=label,
                     text=_normalize_text(" ".join(text_parts)),
                     children=children,
@@ -213,15 +213,15 @@ def _block_units(el: ET.Element[str]) -> list[IRNode]:
     if point_items:
         intro = _intro_text(el)
         if intro:
-            units.append(IRNode(kind=cast(IRNodeKind, "p"), text=intro))
+            units.append(IRNode(kind=IRNodeKind.P, text=intro))
         units.extend(_point_item_nodes(el))
         trailing = _trailing_text(el)
         if trailing:
-            units.append(IRNode(kind=cast(IRNodeKind, "p"), text=trailing))
+            units.append(IRNode(kind=IRNodeKind.P, text=trailing))
         return units
     text = _element_text(el)
     if text:
-        units.append(IRNode(kind=cast(IRNodeKind, "p"), text=text))
+        units.append(IRNode(kind=IRNodeKind.P, text=text))
     return units
 
 
@@ -274,10 +274,10 @@ def _alinea_subparagraph_units(el: ET.Element[str]) -> list[IRNode]:
         units: list[IRNode] = []
         for block in group:
             units.extend(_block_units(block))
-        if any(unit.kind == cast(IRNodeKind, "item") for unit in units):
+        if any(unit.kind is IRNodeKind.ITEM for unit in units):
             out.append(
                 IRNode(
-                    kind=cast(IRNodeKind, "subparagraph"),
+                    kind=IRNodeKind.SUBPARAGRAPH,
                     label=str(idx),
                     text="",
                     children=tuple(units),
@@ -288,7 +288,7 @@ def _alinea_subparagraph_units(el: ET.Element[str]) -> list[IRNode]:
         if text:
             out.append(
                 IRNode(
-                    kind=cast(IRNodeKind, "subparagraph"),
+                    kind=IRNodeKind.SUBPARAGRAPH,
                     label=str(idx),
                     text=text,
                 )
@@ -535,7 +535,7 @@ class EUIRGrafter:
 
         def _emit_prose(text: str) -> None:
             if text:
-                children.append(IRNode(kind=cast(IRNodeKind, "p"), text=text))
+                children.append(IRNode(kind=IRNodeKind.P, text=text))
 
         def _emit_points(block: ET.Element[str]) -> None:
             children.extend(_point_item_nodes(block))
@@ -562,7 +562,7 @@ class EUIRGrafter:
                     subpara_ord += 1
                     children.append(
                         IRNode(
-                            kind=cast(IRNodeKind, "subparagraph"),
+                            kind=IRNodeKind.SUBPARAGRAPH,
                             label=str(subpara_ord),
                             text=block_text,
                         )
@@ -579,7 +579,7 @@ class EUIRGrafter:
         if eid:
             attrs["eId"] = eid
         return IRNode(
-            kind=cast(IRNodeKind, "paragraph"),
+            kind=IRNodeKind.PARAGRAPH,
             label=label,
             text="",
             children=tuple(children),
@@ -657,7 +657,7 @@ class EUIRGrafter:
         if direct_block_units and text_parts:
             direct_block_units = [
                 *(
-                    IRNode(kind=cast(IRNodeKind, "p"), text=text)
+                    IRNode(kind=IRNodeKind.P, text=text)
                     for text in text_parts
                     if text
                 ),
@@ -673,7 +673,7 @@ class EUIRGrafter:
         if eid:
             attrs["eId"] = eid
 
-        return IRNode(kind=cast(IRNodeKind, kind), label=label, text=text, children=tuple(children), attrs=attrs)
+        return IRNode(kind=IRNodeKind(kind), label=label, text=text, children=tuple(children), attrs=attrs)
 
     def parse_xhtml(self, xhtml_path: Path) -> IRStatute:
         """Basic XHTML parser for EU manifestations."""

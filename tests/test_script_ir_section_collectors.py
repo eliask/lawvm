@@ -55,3 +55,34 @@ def test_llm_body_section_extractor_uses_typed_kind(monkeypatch) -> None:
     sections = _extract_amendment_body_sections(b"<root><body /></root>")
 
     assert set(sections) == {"1", "2"}
+
+
+def test_eu_grafter_emits_enum_kinds_for_coverage_tools(tmp_path) -> None:
+    from lawvm.eu.grafter import parse_eu_regulation_ir
+
+    source = tmp_path / "act.xml"
+    source.write_text(
+        """<ACT><TITLE><TI>Example</TI></TITLE><ENACTING.TERMS>
+        <ARTICLE><TI.ART>Article 1</TI.ART><P>Article text.</P>
+          <PARAG><NO.PARAG>1.</NO.PARAG><ALINEA><P>Paragraph text.</P></ALINEA></PARAG>
+        </ARTICLE>
+        </ENACTING.TERMS><ANNEX IDENTIFIER=\"I\"><TITLE><TI>ANNEX I</TI></TITLE><P>Annex text.</P></ANNEX>
+        </ACT>""",
+        encoding="utf-8",
+    )
+
+    statute = parse_eu_regulation_ir(source, celex="example")
+    nodes = []
+
+    def visit(node: IRNode) -> None:
+        nodes.append(node)
+        for child in node.children:
+            visit(child)
+
+    visit(statute.body)
+    nodes.extend(statute.supplements)
+
+    assert nodes
+    assert all(isinstance(node.kind, IRNodeKind) for node in nodes)
+    assert _count_eu_sections(statute.body) == 1
+    assert statute.supplements[0].kind is IRNodeKind.ANNEX
