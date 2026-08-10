@@ -488,6 +488,74 @@ def uk_schedule_direct_path_matches_target(
     )
 
 
+def uk_schedule_partition_heading_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove a schedule heading carrier below a partition wrapper.
+
+    A source-named paragraph heading can be carried by an anonymous
+    ``schedule/[part]/crossheading`` node while copy-on-write reports the
+    enclosing schedule.  The heading resolver has already selected this exact
+    carrier from the named paragraph; this predicate validates only the
+    supplements root, schedule label, and partition-wrapper shape.  It does
+    not search for a paragraph or choose a sibling carrier.
+    """
+
+    if (
+        not isinstance(target, LegalAddress)
+        or target.root not in (None, "supplements")
+        or target.special is not FacetKind.HEADING
+        or len(target.path) < 2
+        or str(target.path[0][0]).casefold() != "schedule"
+        or str(target.path[1][0]).casefold() != "paragraph"
+        or len(path) < 2
+        or str(path[0][0]).casefold() != "schedule"
+        or str(path[-1][0]).casefold() != "crossheading"
+        or any(
+            str(kind).casefold() not in {"part", "crossheading"}
+            for kind, _label in path[1:]
+        )
+    ):
+        return False
+    return _clean_num(str(path[0][1])) == _clean_num(str(target.path[0][1]))
+
+
+def uk_schedule_partition_paragraph_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove a selected paragraph below schedule partition wrappers.
+
+    The implicit-first-subparagraph recovery mutates the source-named
+    paragraph's intro text when the first subparagraph is represented inline.
+    This shape proof admits only the already-selected
+    ``schedule/[part]/crossheading/paragraph`` path and the exact schedule and
+    paragraph labels from the target.  It never broadens the target or walks
+    another partition.
+    """
+
+    if (
+        not isinstance(target, LegalAddress)
+        or target.root not in (None, "supplements")
+        or len(target.path) < 3
+        or str(target.path[0][0]).casefold() != "schedule"
+        or str(target.path[1][0]).casefold() != "paragraph"
+        or len(path) < 3
+        or str(path[0][0]).casefold() != "schedule"
+        or str(path[-1][0]).casefold() != "paragraph"
+        or any(
+            str(kind).casefold() not in {"part", "crossheading"}
+            for kind, _label in path[1:-1]
+        )
+    ):
+        return False
+    return (
+        _clean_num(str(path[0][1])) == _clean_num(str(target.path[0][1]))
+        and _clean_num(str(path[-1][1])) == _clean_num(str(target.path[1][1]))
+    )
+
+
 def uk_body_pgroup_wrapper_path_matches_target(
     path: TreePath,
     target: LegalAddress,

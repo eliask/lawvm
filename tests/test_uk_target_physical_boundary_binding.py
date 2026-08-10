@@ -387,6 +387,87 @@ def _schedule_part_p1group_heading_statute() -> IRStatute:
     )
 
 
+def _schedule_partition_heading_statute() -> IRStatute:
+    return IRStatute(
+        statute_id="uksi/2000/5-partition-heading",
+        title="Test Regulations",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 6",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CROSSHEADING,
+                        text="Old heading",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.PARAGRAPH,
+                                label="43A",
+                                text="Paragraph body.",
+                                children=(
+                                    IRNode(
+                                        kind=IRNodeKind.SUBPARAGRAPH,
+                                        label="2",
+                                        text="Existing second subparagraph.",
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def _schedule_partition_heading_patch_op() -> LegalOperation:
+    return LegalOperation(
+        op_id="uk-target-physical-schedule-partition-heading",
+        sequence=0,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("schedule", "6"),
+                ("paragraph", "43a"),
+            ),
+            root="supplements",
+            special=FacetKind.HEADING,
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Old heading"),
+            replacement="New heading",
+        ),
+        provenance_tags=(
+            "text_rewrite_rule:uk_effect_crossheading_before_anchor_text_patch",
+        ),
+        source=OperationSource(statute_id="ukpga/2000/6", title="Amending Act"),
+    )
+
+
+def _schedule_partition_parent_text_patch_op() -> LegalOperation:
+    return LegalOperation(
+        op_id="uk-target-physical-schedule-partition-parent-text",
+        sequence=0,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("schedule", "6"),
+                ("paragraph", "43a"),
+                ("subparagraph", "1"),
+            ),
+            root="supplements",
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Paragraph body"),
+            replacement="Changed paragraph body",
+        ),
+        source=OperationSource(statute_id="ukpga/2000/7", title="Amending Act"),
+    )
+
+
 def _schedule_part_structured_tail_statute() -> IRStatute:
     return IRStatute(
         statute_id="uksi/2000/5-structured-tail",
@@ -1095,6 +1176,107 @@ def test_schedule_part_p1group_heading_helper_rejects_wrong_shape() -> None:
             path=(("schedule", "6"), ("paragraph", "41")),
             root="supplements",
         ),
+    )
+
+
+def test_schedule_partition_heading_facet_declares_schedule_storage_parent(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _schedule_partition_heading_statute(),
+        [_schedule_partition_heading_patch_op()],
+        adjudications_out=adjudications,
+    )
+
+    crossheading = result.supplements[0].children[0]
+    assert crossheading.text == "New heading"
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["source_shape"] == (
+        "explicit_heading_facet_schedule_partition_storage_parent"
+    )
+    assert binding[0].detail["physical_target_path"] == (
+        "schedule:SCHEDULE 6/crossheading:"
+    )
+    assert binding[0].detail["declared_boundary_path"] == "schedule:SCHEDULE 6"
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_schedule_partition_parent_text_recovery_declares_paragraph_boundary(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _schedule_partition_heading_statute(),
+        [_schedule_partition_parent_text_patch_op()],
+        adjudications_out=adjudications,
+    )
+
+    paragraph = result.supplements[0].children[0].children[0]
+    assert paragraph.text == "Changed paragraph body."
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["source_shape"] == (
+        "explicit_implicit_first_subparagraph_schedule_partition_parent"
+    )
+    assert binding[0].detail["physical_target_path"] == (
+        "schedule:SCHEDULE 6/crossheading:/paragraph:43A"
+    )
+    assert binding[0].detail["declared_boundary_path"] == (
+        "schedule:SCHEDULE 6/crossheading:/paragraph:43A"
+    )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_schedule_partition_path_helpers_reject_unrelated_shapes() -> None:
+    from lawvm.uk_legislation.replay_target_lookup import (
+        uk_schedule_partition_heading_path_matches_target,
+        uk_schedule_partition_paragraph_path_matches_target,
+    )
+
+    heading_target = LegalAddress(
+        path=(("schedule", "6"), ("paragraph", "43a")),
+        root="supplements",
+        special=FacetKind.HEADING,
+    )
+    parent_target = LegalAddress(
+        path=(
+            ("schedule", "6"),
+            ("paragraph", "43a"),
+            ("subparagraph", "1"),
+        ),
+        root="supplements",
+    )
+    heading_path = (("schedule", "SCHEDULE 6"), ("crossheading", ""))
+    paragraph_path = (
+        ("schedule", "SCHEDULE 6"),
+        ("crossheading", ""),
+        ("paragraph", "43A"),
+    )
+    assert uk_schedule_partition_heading_path_matches_target(
+        heading_path,
+        heading_target,
+    )
+    assert uk_schedule_partition_paragraph_path_matches_target(
+        paragraph_path,
+        parent_target,
+    )
+    assert not uk_schedule_partition_heading_path_matches_target(
+        (("schedule", "SCHEDULE 7"), ("crossheading", "")),
+        heading_target,
+    )
+    assert not uk_schedule_partition_paragraph_path_matches_target(
+        (
+            ("schedule", "SCHEDULE 6"),
+            ("crossheading", ""),
+            ("paragraph", "44"),
+        ),
+        parent_target,
     )
 
 

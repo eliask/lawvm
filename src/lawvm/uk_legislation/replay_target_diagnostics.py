@@ -34,6 +34,7 @@ from lawvm.uk_legislation.replay_target_gaps import (
 )
 from lawvm.uk_legislation.replay_target_lookup import (
     UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+    uk_schedule_partition_paragraph_path_matches_target,
     uk_schedule_part_structured_tail_parent_path_matches_target,
 )
 from lawvm.uk_legislation.replay_text import _node_text_contains_text, _subtree_text_match_count
@@ -939,6 +940,7 @@ class UKReplayTargetDiagnosticsMixin:
         parent_node, _, _ = self._find_node_by_target(parent_target)
         if parent_node is None:
             return False
+        physical_parent_path = self._cached_node_tree_path(parent_node)
         match_text = text_patch.selector.match_text
         if not _node_text_contains_text(parent_node, match_text):
             return False
@@ -951,6 +953,43 @@ class UKReplayTargetDiagnosticsMixin:
         )
         if not applied:
             return False
+        if (
+            physical_parent_path is not None
+            and uk_schedule_partition_paragraph_path_matches_target(
+                physical_parent_path,
+                target,
+            )
+        ):
+            self._declare_uk_recovery_path(
+                physical_parent_path,
+                rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                address=target,
+            )
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                message=(
+                    "UK replay bound an implicit first-subparagraph parent-text "
+                    "recovery to its exact schedule partition paragraph before "
+                    "the mutation-boundary audit."
+                ),
+                op=op,
+                detail=uk_replay_recovery_action_target_detail(
+                    op,
+                    target,
+                    family="target_resolution_recovery",
+                    recovery_target=legal_address_identity_token(parent_target),
+                    source_shape=(
+                        "explicit_implicit_first_subparagraph_schedule_partition_parent"
+                    ),
+                    physical_target_path="/".join(
+                        f"{kind}:{label}" for kind, label in physical_parent_path
+                    ),
+                    declared_boundary_path="/".join(
+                        f"{kind}:{label}" for kind, label in physical_parent_path
+                    ),
+                ),
+            )
         self._log(
             f"  EXECUTOR: text_replace implicit first-subparagraph parent-text recovery in {rebuilt.kind} {rebuilt.label}: {match_text!r} -> {replacement!r}"
         )

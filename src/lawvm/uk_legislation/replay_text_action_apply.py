@@ -42,6 +42,7 @@ from lawvm.uk_legislation.replay_target_lookup import (
     UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
     uk_body_pgroup_heading_path_matches_target,
     uk_schedule_p1group_wrapper_path_matches_target,
+    uk_schedule_partition_heading_path_matches_target,
     uk_schedule_part_p1group_heading_path_matches_target,
 )
 from lawvm.uk_legislation.target_anchors import uk_match_kind_label
@@ -1555,10 +1556,17 @@ class UKReplayTextActionApplyMixin:
                             target,
                         )
                     )
+                    schedule_partition_heading = (
+                        uk_schedule_partition_heading_path_matches_target(
+                            heading_carrier_path,
+                            target,
+                        )
+                    )
                     if (
                         physical_root_kind == "part"
                         or schedule_part_wrapper
                         or schedule_root_heading
+                        or schedule_partition_heading
                     ):
                         nominal_path = tuple(
                             (str(kind), str(label)) for kind, label in target.path
@@ -1574,6 +1582,8 @@ class UKReplayTextActionApplyMixin:
                                     if str(kind).casefold() == "section"
                                 )
                                 declared_boundary_path = heading_carrier_path[: section_index + 1]
+                            elif schedule_partition_heading:
+                                declared_boundary_path = heading_carrier_path[:1]
                             else:
                                 declared_boundary_path = heading_carrier_path
                             if schedule_root_heading:
@@ -1587,6 +1597,10 @@ class UKReplayTextActionApplyMixin:
                             elif body_pgroup_heading:
                                 source_shape = (
                                     "explicit_heading_facet_body_pgroup_storage_parent"
+                                )
+                            elif schedule_partition_heading:
+                                source_shape = (
+                                    "explicit_heading_facet_schedule_partition_storage_parent"
                                 )
                             else:
                                 source_shape = "explicit_heading_facet_physical_wrapper"
