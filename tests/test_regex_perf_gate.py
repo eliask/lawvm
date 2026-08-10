@@ -1671,6 +1671,20 @@ class TestAdversarialTimingUSAmendatoryFamily:
             f"(ceiling {_CEILING_MS} ms)"
         )
 
+    def test_terminal_punctuation_strike_classifier_is_fast(self) -> None:
+        from lawvm.us_federal.amendatory import _terminal_punctuation_strike_match
+
+        # A long near-miss after the positional endpoint must stay linear and
+        # must not turn a surface predicate into replay authority.
+        text = "striking the period at the " + "x" * 5000
+        t0 = time.perf_counter()
+        assert _terminal_punctuation_strike_match(text) is None
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert elapsed_ms < _CEILING_MS, (
+            "US terminal-punctuation strike classifier adversarial: "
+            f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
+        )
+
 
 class TestAdversarialTimingUSFederalSiblingAndWordBoundary:
     """Covers the three functional-recognizer sites named in the Wave 5 task:

@@ -705,6 +705,13 @@ FLUSH_SENTENCE_FINDING_RULE_ID = (
 # text selector at this waist, so retain it as a strict-rejectable residual
 # instead of widening the paragraph target or deleting an adjacent sibling.
 FLUSH_MATTER_FINDING_RULE_ID = "us_amendatory_flush_matter_not_section_representable"
+# A pure terminal-punctuation strike names a rendered-text endpoint without an
+# exact old literal or a typed child boundary.  Keep it out of the generic
+# no-quoted lane; the strike-and-insert terminal-punctuation family is handled
+# separately and is intentionally not routed through this residual.
+TERMINAL_PUNCTUATION_STRIKE_FINDING_RULE_ID = (
+    "us_amendatory_terminal_punctuation_strike_not_section_representable"
+)
 # Positional word strikes (``striking the first three words`` / ``the third
 # word and the comma following``) name a rendered-text offset without carrying
 # the old literal. The source may further qualify a heading or table item, but
@@ -5516,6 +5523,25 @@ def _flush_matter_strike_match(raw_text: str) -> re.Match[str] | None:
 
     action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
     return _FLUSH_MATTER_STRIKE_RE.search(action_prefix)
+
+
+# This is a classifier prefilter only.  The lowerer admits no operation from
+# it: the source names the punctuation endpoint but supplies neither an exact
+# old literal nor a typed child scope.  Fixed separators keep the hot path
+# outside the regex-safety gate's nested-backtracking class.
+_TERMINAL_PUNCTUATION_STRIKE_RE = compile_classifier_regex(
+    r"\bstriking[ \t](?:the[ \t])?(?:period|semicolon|comma|colon)"
+    r"[ \t]+at[ \t]+the[ \t]+end\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.terminal_punctuation_strike",
+)
+
+
+def _terminal_punctuation_strike_match(raw_text: str) -> re.Match[str] | None:
+    """Return a pure terminal-punctuation strike from the action prefix."""
+
+    action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+    return _TERMINAL_PUNCTUATION_STRIKE_RE.search(action_prefix)
 
 
 _POSITIONAL_WORD_STRIKE_RE = compile_classifier_regex(
@@ -10491,6 +10517,25 @@ def _lower_instruction(
             "strike names flush matter, an unlabeled source-tree continuation "
             "whose exact child boundary is not proven; held out rather than "
             "deleting a sibling or widening the target",
+        )
+    elif (
+        family == "strike"
+        and _terminal_punctuation_strike_match(raw_text) is not None
+        and _FUTURE_EFFECTIVE_RE.search(raw_text) is None
+        and _IN_HEADING_STRIKE_RE.search(
+            re.split(r'["“]', raw_text, maxsplit=1)[0]
+        )
+        is None
+        and _HEADING_STRIKE_RE.search(
+            re.split(r'["“]', raw_text, maxsplit=1)[0]
+        )
+        is None
+    ):
+        finding = _finding(
+            TERMINAL_PUNCTUATION_STRIKE_FINDING_RULE_ID,
+            "pure strike names a terminal punctuation endpoint without a typed "
+            "old literal or child scope; held out rather than guessing the last "
+            "period-like character in the target",
         )
     elif (
         family == "strike_insert"

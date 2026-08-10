@@ -1441,6 +1441,18 @@ lane because the classifier requires `striking` immediately before the
 descriptor. Synthetic positive/negative tests and the canonical PL 116-92
 witness pin the residual accounting and absence of replay authority.
 
+## F80 — pure terminal-punctuation strikes retain their rendered-text boundary — RESOLVED (typed residual)
+
+PL 116-92 §§1665(c)(1)(D)(ii)(I) and 1731(a)(35) say `striking the period at
+the end` without an exact old literal or a typed child endpoint. The lowerer
+now emits `us_amendatory_terminal_punctuation_strike_not_section_representable`
+for pure strike forms and emits no operation. Strike-and-insert terminal
+punctuation remains on its existing dedicated lane, while a quoted phrase such
+as `“period at the end”` remains an ordinary typed swap because the classifier
+is fenced to the action prefix. Synthetic positive/negative tests and both
+canonical PL 116-92 witnesses pin the residual accounting and absence of replay
+authority.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

@@ -714,6 +714,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "a typed child identity or exact text selector; hold it out rather than "
         "widening the paragraph target or deleting a sibling."
     ),
+    "us_amendatory_terminal_punctuation_strike_not_section_representable": (
+        "A pure strike of the period/semicolon/comma/colon at the end names a "
+        "rendered-text endpoint without an exact old literal or typed child "
+        "scope; hold it out rather than guessing the terminal character."
+    ),
     "us_amendatory_positional_word_strike_not_section_representable": (
         "A strike of the first/last or numbered words (including a heading/table "
         "qualifier) names a rendered-text offset without a typed old literal; "
@@ -1859,6 +1864,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_sentence_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_flush_sentence_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_flush_matter_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_terminal_punctuation_strike_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_positional_word_strike_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_sentence_redesignate_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_heading_capitalization_not_section_representable": US_CONFIDENCE_HEURISTIC,
