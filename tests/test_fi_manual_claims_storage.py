@@ -154,6 +154,63 @@ class TestClaimStore:
         with pytest.raises(ValueError, match="Claim ID mismatch"):
             store.read_claim(claim.claim_id)
 
+    @pytest.mark.parametrize(
+        ("field_name", "bad_value"),
+        [
+            ("supersedes", "prior-claim"),
+            ("disputes", "disputed-claim"),
+            ("requested_profiles", "strict_with_attested_claims"),
+        ],
+    )
+    def test_read_claim_rejects_scalar_sequence_carriers(
+        self,
+        tmp_path: Path,
+        field_name: str,
+        bad_value: str,
+    ) -> None:
+        """Malformed scalar JSON must not be split into character tuples."""
+        store = ClaimStore(tmp_path / "mc")
+        claim = _make_claim()
+        store.write_claim(claim)
+        path = store._objects_dir / f"{claim.claim_id}.json"
+        raw = json.loads(path.read_text())
+        raw[field_name] = bad_value
+        path.write_text(json.dumps(raw))
+
+        with pytest.raises(
+            TypeError,
+            match=rf"field '{field_name}' must be a JSON list",
+        ):
+            store.read_claim(claim.claim_id)
+
+    @pytest.mark.parametrize(
+        ("field_name", "bad_value"),
+        [
+            ("supersedes", ["prior-claim", 7]),
+            ("disputes", [7]),
+            ("requested_profiles", [7]),
+        ],
+    )
+    def test_read_claim_rejects_non_string_sequence_entries(
+        self,
+        tmp_path: Path,
+        field_name: str,
+        bad_value: list[object],
+    ) -> None:
+        store = ClaimStore(tmp_path / "mc")
+        claim = _make_claim()
+        store.write_claim(claim)
+        path = store._objects_dir / f"{claim.claim_id}.json"
+        raw = json.loads(path.read_text())
+        raw[field_name] = bad_value
+        path.write_text(json.dumps(raw))
+
+        with pytest.raises(
+            TypeError,
+            match=rf"field '{field_name}'.*entries must be strings",
+        ):
+            store.read_claim(claim.claim_id)
+
     def test_write_claim_is_idempotent(self, tmp_path: Path):
         store = ClaimStore(tmp_path / "mc")
         claim = _make_claim()
