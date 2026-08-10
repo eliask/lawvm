@@ -1685,6 +1685,20 @@ class TestAdversarialTimingUSAmendatoryFamily:
             f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
         )
 
+    def test_sentence_relative_insert_classifier_is_fast(self) -> None:
+        from lawvm.us_federal.amendatory import _sentence_anchor_insert_match
+
+        # The relation prefix is present but its sentence ordinal is incomplete;
+        # the quote-aware suffix scan must reject the long near miss quickly.
+        text = "inserting the following before the period of the first " + "x" * 5000
+        t0 = time.perf_counter()
+        assert _sentence_anchor_insert_match(text) is None
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert elapsed_ms < _CEILING_MS, (
+            "US sentence-relative insert classifier adversarial: "
+            f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
+        )
+
 
 class TestAdversarialTimingUSFederalSiblingAndWordBoundary:
     """Covers the three functional-recognizer sites named in the Wave 5 task:

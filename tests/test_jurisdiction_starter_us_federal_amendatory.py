@@ -14206,6 +14206,103 @@ def test_noncanonical_sentence_anchor_insert_forms_stay_typed_findings():
         assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
 
 
+def test_sentence_relative_insert_forms_stay_typed_findings():
+    # Archive witnesses place the sentence relation after the quoted insertion
+    # (``before the period of the first/second sentence``) or omit quote marks
+    # around a plain-word anchor (``in the third sentence ... after physician``).
+    # All three remain sentence-position residuals rather than section-level
+    # phrase patches.
+    forms = (
+        (
+            '<ref href="/us/usc/t42/s254c/e/1">Section 254c(e)(1) of title 42, '
+            'United States Code</ref> is amended by '
+            '<amendingAction type="insert">inserting</amendingAction> '
+            '“<quotedText>, through community engagement and evidence-based models'
+            '</quotedText>” before the period of the first sentence.',
+        ),
+        (
+            '<ref href="/us/usc/t42/s254c/g/1">Section 254c(g)(1) of title 42, '
+            'United States Code</ref> is amended by '
+            '<amendingAction type="insert">inserting</amendingAction> '
+            '“<quotedText>, including activities related to care coordination'
+            '</quotedText>” before the period in the second sentence.',
+        ),
+        (
+            '<ref href="/us/usc/t42/s1395n/a">Section 1395n(a) of title 42, '
+            'United States Code</ref> is amended, in the third sentence, by '
+            '<amendingAction type="insert">inserting</amendingAction> a comma after '
+            'physician.',
+        ),
+    )
+    for (clause,) in forms:
+        body = (
+            '<section identifier="/us/pl/116/900/s1"><num>1.</num><content>'
+            f"{clause}</content></section>"
+        )
+        instr = lower_plaw_amendatory(
+            _synthetic_plaw(body), proof_title="42"
+        ).instructions[0]
+        assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+        assert instr.operation is None
+        assert instr.finding is not None
+        assert instr.finding.rule_id == SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID
+        assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_sentence_relative_phrase_payload_does_not_hijack_quoted_insert():
+    # A sentence-relative phrase inside the inserted payload is not an action
+    # descriptor. The quote-aware suffix scan must leave this ordinary swap
+    # executable.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num>1.</num><content>'
+        '<ref href="/us/usc/t11/s101">Section 101 of title 11, United States Code</ref> '
+        'is amended by <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>before the period of the first sentence</quotedText>” after '
+        '“<quotedText>anchor</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
+    assert instr.action == "insert_after"
+    assert instr.operation is not None
+    assert instr.finding is None
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_136_sentence_relative_inserts_stay_typed_findings():
+    # Canonical witnesses: PL 116-136 §§3213(2)(A)(ii), 3213(4)(A)(i), and
+    # 3708(b)(2), whose sentence-relative insert forms previously fell into the
+    # generic insert-after missing-operands bucket.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 136)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-136",
+        enacted="2020-03-27",
+        proof_title="42",
+    )
+    for suffix in (
+        "/dA/tIII/stA/ptII/sptB/s3213/2/A/ii",
+        "/dA/tIII/stA/ptII/sptB/s3213/4/A/i",
+        "/dA/tIII/stD/s3708/b/2",
+    ):
+        instr = next(
+            item for item in report.instructions if item.instruction_id.endswith(suffix)
+        )
+        assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+        assert instr.operation is None
+        assert instr.finding is not None
+        assert instr.finding.rule_id == SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID
+
+
 def test_flush_sentence_insert_after_stays_typed_finding():
     # ``flush sentence`` names an unlabeled source-tree continuation rather than
     # a typed sibling. Do not turn ``after clause (ii)`` into a child INSERT

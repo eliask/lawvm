@@ -1453,6 +1453,19 @@ is fenced to the action prefix. Synthetic positive/negative tests and both
 canonical PL 116-92 witnesses pin the residual accounting and absence of replay
 authority.
 
+## F81 — noncanonical sentence-relative inserts retain their rendered boundary — RESOLVED (typed residual)
+
+PL 116-136 §§3213(2)(A)(ii), 3213(4)(A)(i), and 3708(b)(2) place insertion
+anchors as `before the period of the first/second sentence` or `in the third
+sentence ... after physician`. These are sentence ordinals, not typed
+section-text selectors. The existing sentence-anchor recognizer now covers
+those source orders (including an unquoted plain-word anchor) and emits
+`us_amendatory_sentence_anchor_insert_not_section_representable` with no
+operation. A payload that merely contains the same words remains an ordinary
+quoted insert because the new suffix scan rejects matches inside quoted text.
+Synthetic positive/negative tests and the three canonical PL 116-136 witnesses
+pin the residual accounting and absence of replay authority.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

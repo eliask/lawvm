@@ -5773,6 +5773,25 @@ _SENTENCE_POSITIONAL_INSERT_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.sentence_anchor_insert_positional",
 )
+# Additional archive spellings place the terminal punctuation relation before
+# the sentence ordinal (``before the period of the first sentence`` / ``in the
+# second sentence``), or omit quotation marks around a plain-word anchor
+# (``in the third sentence, by inserting ... after physician``).  They still
+# name a rendered sentence position, so route them to the same typed residual.
+_SENTENCE_RELATIVE_INSERT_RE = compile_classifier_regex(
+    r"(?:"
+    r"\bbefore[ \t]+(?:the[ \t])?(?:period|semicolon|comma|colon)[ \t]+"
+    r"(?:of|in)[ \t]+the[ \t]+"
+    r"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
+    r"[ \t]+sentence\b"
+    r"|"
+    r"\bin[ \t]+the[ \t]+"
+    r"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
+    r"[ \t]+sentence,[ \t]+by[ \t]+inserting\b"
+    r")",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.sentence_anchor_insert_relative",
+)
 
 
 def _sentence_anchor_insert_match(raw_text: str) -> re.Match[str] | None:
@@ -5786,7 +5805,20 @@ def _sentence_anchor_insert_match(raw_text: str) -> re.Match[str] | None:
     match = _SENTENCE_ANCHOR_INSERT_RE.search(raw_text)
     if match is not None:
         return match
-    return _SENTENCE_POSITIONAL_INSERT_RE.search(raw_text)
+    action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+    match = _SENTENCE_POSITIONAL_INSERT_RE.search(action_prefix)
+    if match is not None:
+        return match
+    # A common order puts the quoted insertion before the sentence relation
+    # (``inserting “TEXT” before the period of the first sentence``).  Search
+    # the full source text for that suffix, but reject a match that is itself
+    # inside a quoted payload so payload prose cannot manufacture a residual.
+    for match in _SENTENCE_RELATIVE_INSERT_RE.finditer(raw_text):
+        prefix = raw_text[: match.start()]
+        if prefix.rfind("“") > prefix.rfind("”") or prefix.count('"') % 2:
+            continue
+        return match
+    return None
 
 
 # ``inserting after section 2799A–2 the following new section``.  Dashed
