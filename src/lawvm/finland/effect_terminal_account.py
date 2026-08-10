@@ -123,6 +123,7 @@ class PayloadBindingJoinMode(StrEnum):
 
     EXACT_TARGET = "EXACT_TARGET"
     UNSCOPED_SOURCE_CONTAINER = "UNSCOPED_SOURCE_CONTAINER"
+    SOURCE_SCOPE_RECONCILED = "SOURCE_SCOPE_RECONCILED"
     AMBIGUOUS = "AMBIGUOUS"
 
 
@@ -280,6 +281,51 @@ class _PayloadBindingEvidence:
     join_mode: PayloadBindingJoinMode
 
 
+_UNIQUE_SECTION_SCOPE_REWRITE_TAG = "chapter_scope_stripped_unique_section"
+
+
+def _scope_reconciled_source_alias(
+    *,
+    source_address: LegalAddress | None,
+    target_address: LegalAddress,
+    resolved_operation: ResolvedOp | None,
+) -> bool:
+    """Prove one source-surface scope alias from the typed FI lowering witness.
+
+    FI's ClauseAST can own a source-body section under one chapter while the
+    live target resolver places the same unique section under another chapter.
+    The payload binding remains source-shaped; this helper only joins that
+    evidence to the already-resolved operation.  It deliberately accepts the
+    one named unique-section rewrite, not arbitrary chapter relabels or a
+    rendered-label suffix.
+    """
+
+    if source_address is None or resolved_operation is None:
+        return False
+    scope = resolved_operation.resolved_scope_confidence
+    if scope is None or scope.tag != _UNIQUE_SECTION_SCOPE_REWRITE_TAG:
+        return False
+    if len(source_address.path) != len(target_address.path):
+        return False
+    differing_scope_kinds: list[str] = []
+    for source_step, target_step in zip(
+        source_address.path, target_address.path, strict=True
+    ):
+        source_kind, source_label = source_step
+        target_kind, target_label = target_step
+        if source_kind != target_kind:
+            return False
+        if source_label == target_label:
+            continue
+        if source_kind not in {"part", "chapter"}:
+            return False
+        differing_scope_kinds.append(source_kind)
+    # The current FI scope rewrite is specifically a unique chapter-section
+    # crosswalk.  Keep part/chapter identity intact except for that chapter;
+    # a future broader crosswalk must earn its own rule and witness.
+    return differing_scope_kinds == ["chapter"]
+
+
 def _detail_address(value: object) -> LegalAddress | None:
     """Read a typed path witness without parsing a rendered address string."""
 
@@ -307,6 +353,7 @@ def _payload_binding_evidence(
     *,
     source_statute: str,
     target_address: LegalAddress | None,
+    resolved_operation: ResolvedOp | None = None,
 ) -> _PayloadBindingEvidence | None:
     """Join one binding observation to one typed operation target.
 
@@ -327,6 +374,7 @@ def _payload_binding_evidence(
         legal_target = _detail_address(detail.get("legal_target_path"))
         if legal_target is None:
             continue
+        source_address = _detail_address(detail.get("payload_source_address_path"))
         exact_or_prefix = (
             legal_target.has_path_prefix(target_address)
             or target_address.has_path_prefix(legal_target)
@@ -349,7 +397,12 @@ def _payload_binding_evidence(
                 )
             )
         )
-        if not exact_or_prefix and not unscoped_container:
+        source_scope_reconciled = _scope_reconciled_source_alias(
+            source_address=legal_target,
+            target_address=target_address,
+            resolved_operation=resolved_operation,
+        )
+        if not exact_or_prefix and not unscoped_container and not source_scope_reconciled:
             continue
         status_raw = detail.get("binding_status")
         relation_raw = detail.get("relation")
@@ -366,7 +419,6 @@ def _payload_binding_evidence(
             )
         except StopIteration:
             continue
-        source_address = _detail_address(detail.get("payload_source_address_path"))
         candidates.append(
             (
                 legal_target,
@@ -376,9 +428,13 @@ def _payload_binding_evidence(
                     source_address=source_address,
                     binding_ref=str(detail.get("binding_ref") or "").strip(),
                     join_mode=(
-                        PayloadBindingJoinMode.UNSCOPED_SOURCE_CONTAINER
-                        if unscoped_container and not exact_or_prefix
-                        else PayloadBindingJoinMode.EXACT_TARGET
+                        PayloadBindingJoinMode.SOURCE_SCOPE_RECONCILED
+                        if source_scope_reconciled
+                        else (
+                            PayloadBindingJoinMode.UNSCOPED_SOURCE_CONTAINER
+                            if unscoped_container and not exact_or_prefix
+                            else PayloadBindingJoinMode.EXACT_TARGET
+                        )
                     ),
                 ),
             )
@@ -396,6 +452,21 @@ def _payload_binding_evidence(
     if len(exact) == 1:
         return exact[0]
     if len(exact) > 1:
+        return _PayloadBindingEvidence(
+            status=PayloadRealizationBindingStatus.AMBIGUOUS,
+            relation=PayloadRealizationRelation.AMBIGUOUS,
+            source_address=None,
+            binding_ref="",
+            join_mode=PayloadBindingJoinMode.AMBIGUOUS,
+        )
+    reconciled = [
+        evidence
+        for _address, evidence in candidates
+        if evidence.join_mode is PayloadBindingJoinMode.SOURCE_SCOPE_RECONCILED
+    ]
+    if len(reconciled) == 1:
+        return reconciled[0]
+    if len(reconciled) > 1:
         return _PayloadBindingEvidence(
             status=PayloadRealizationBindingStatus.AMBIGUOUS,
             relation=PayloadRealizationRelation.AMBIGUOUS,
@@ -1138,6 +1209,7 @@ def build_fi_sv_effect_terminal_account(
     # it is the source-backed occurrence owner; fall back to LegalOperation
     # only for callers that do not expose that stage yet.
     occurrence_rows: list[tuple[str, str, str, bool, str, LegalAddress | None]] = []
+    resolved_operation_by_occurrence: dict[tuple[str, str, str], ResolvedOp] = {}
     if resolved_operations:
         for operation in resolved_operations:
             source_ref = operation.resolved_op_source
@@ -1158,6 +1230,11 @@ def build_fi_sv_effect_terminal_account(
                     target,
                 )
             )
+            resolved_operation_by_occurrence[(
+                source_statute,
+                op_id,
+                str(target) if target is not None else operation.target_norm or "<unbound-target>",
+            )] = operation
     else:
         for operation in legal_operations:
             source = operation.source
@@ -1386,6 +1463,7 @@ def build_fi_sv_effect_terminal_account(
             findings,
             source_statute=source_statute,
             target_address=target_address,
+            resolved_operation=resolved_operation_by_occurrence.get(occurrence_key),
         )
         status, reason, payload_mode = _status_for_audit(
             action=action,
