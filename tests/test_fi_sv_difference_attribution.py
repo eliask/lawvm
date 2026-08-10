@@ -114,6 +114,31 @@ def test_attribution_commensurability_precedes_local_replay_guess() -> None:
     assert rows[0].cause is SvDifferenceCause.SV_ORACLE_NEWER
 
 
+def test_missing_commensurability_proof_is_not_oracle_suspect() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2014/424",
+            address="chapter:1/section:1",
+            oracle_commensurability=OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE,
+            operation_terminal_status="APPLIED",
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "left_text": "replay",
+                "right_text": "oracle",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_ORACLE_NONCOMMENSURATE
+    assert rows[0].cause is not SvDifferenceCause.SV_ORACLE_SUSPECT
+    assert rows[0].oracle_commensurability is (
+        OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE
+    )
+    assert rows[0].to_dict()["oracle_commensurability"] == "NO_COMMENSURATE_ORACLE"
+
+
 def test_mixed_applied_and_source_missing_terminal_status_is_source_residual() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(

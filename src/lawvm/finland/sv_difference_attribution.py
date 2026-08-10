@@ -47,6 +47,10 @@ class SvDifferenceCause(StrEnum):
     SV_KEEPER_CORRECTION = "SV_KEEPER_CORRECTION"
     SV_SOURCE_OCR_OR_TRANSCRIPTION = "SV_SOURCE_OCR_OR_TRANSCRIPTION"
     SV_OFFICIAL_CORRIGENDUM_MISSING = "SV_OFFICIAL_CORRIGENDUM_MISSING"
+    # The checkpoint could not prove that the replay and official manifestation
+    # describe the same legal state.  This is a comparison-accounting stop, not
+    # evidence that the oracle is wrong and not a replay diagnosis.
+    SV_ORACLE_NONCOMMENSURATE = "SV_ORACLE_NONCOMMENSURATE"
     SV_TOMBSTONE_PRESENTATION = "SV_TOMBSTONE_PRESENTATION"
     SV_ADDRESS_PRESENTATION = "SV_ADDRESS_PRESENTATION"
     SV_SEGMENTATION_ONLY = "SV_SEGMENTATION_ONLY"
@@ -151,6 +155,7 @@ class SvDifferenceAttribution:
     ctsf_residuals: tuple[CTSFResidual, ...] = ()
     ctsf_elisions: tuple[CTSFElisionWitness, ...] = ()
     witness_rule_id: str = SV_DIFFERENCE_ATTRIBUTION_RULE_ID
+    oracle_commensurability: OracleCommensurabilityStatus | None = None
 
     @property
     def ctsf_edit_mass(self) -> int:
@@ -178,6 +183,10 @@ class SvDifferenceAttribution:
             raise ValueError("edit mass must be non-negative")
         if type(self.cause) is not SvDifferenceCause:
             raise TypeError("cause must be SvDifferenceCause")
+        if self.oracle_commensurability is not None and type(
+            self.oracle_commensurability
+        ) is not OracleCommensurabilityStatus:
+            raise TypeError("oracle_commensurability must be OracleCommensurabilityStatus")
         if type(self.source_pathology_codes) is not tuple or any(
             type(code) is not str for code in self.source_pathology_codes
         ):
@@ -215,6 +224,11 @@ class SvDifferenceAttribution:
             "cnf_edit_mass": self.cnf_edit_mass,
             "ctsf_edit_mass": self.ctsf_edit_mass,
             "cause": self.cause.value,
+            "oracle_commensurability": (
+                self.oracle_commensurability.value
+                if self.oracle_commensurability is not None
+                else None
+            ),
             "source_pathology_codes": list(self.source_pathology_codes),
             "ctsf_equal": self.ctsf_equal,
             "ctsf_residuals": [residual.to_dict() for residual in self.ctsf_residuals],
@@ -305,7 +319,7 @@ def _cause_from_commensurability(
         OracleCommensurabilityStatus.SV_ORACLE_OLDER: SvDifferenceCause.SV_ORACLE_OLDER,
         OracleCommensurabilityStatus.SV_ORACLE_NEWER: SvDifferenceCause.SV_ORACLE_NEWER,
         OracleCommensurabilityStatus.KEEPER_VERSION_SKEW: SvDifferenceCause.SV_KEEPER_CORRECTION,
-        OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE: SvDifferenceCause.SV_ORACLE_SUSPECT,
+        OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE: SvDifferenceCause.SV_ORACLE_NONCOMMENSURATE,
     }.get(status)
 
 
@@ -501,6 +515,7 @@ def attribute_sv_difference_events(
                 ctsf_equal=evidence.ctsf_equal,
                 ctsf_residuals=evidence.ctsf_residuals,
                 ctsf_elisions=evidence.ctsf_elisions,
+                oracle_commensurability=evidence.oracle_commensurability,
             )
         )
     return tuple(rows)
