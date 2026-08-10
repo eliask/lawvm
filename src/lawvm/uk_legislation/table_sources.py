@@ -5045,6 +5045,17 @@ def _uk_table_driven_fee_target_refinements(
     if source_root is None:
         return []
 
+    # Refinement is defined only for a generic subsection (to a paragraph)
+    # or a generic paragraph (to a subparagraph).  Section-level targets and
+    # already-deep targets can never produce an admitted refinement, so avoid
+    # touching the fee-table index for those shapes.  This is a typed-address
+    # prefilter; it does not broaden or authorize any target.
+    labels = {kind: lbl for kind, lbl in target.path}
+    refinable_subsection = "subsection" in labels and "paragraph" not in labels
+    refinable_paragraph = "paragraph" in labels and "subparagraph" not in labels
+    if not (refinable_subsection or refinable_paragraph):
+        return []
+
     fee_tables = _uk_get_fee_table_index(source_root)
     if not fee_tables:
         return []
@@ -5089,7 +5100,6 @@ def _uk_table_driven_fee_target_refinements(
                 target=target,
                 affected_year=affected_year,
             ):
-                labels = {kind: lbl for kind, lbl in target.path}
                 if "subsection" in labels and "paragraph" not in labels:
                     match = re.match(r"^\s*(\([a-z0-9]+\)|[a-z0-9]+)\b", col2, re.I)
                     if match:
