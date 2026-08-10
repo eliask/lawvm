@@ -508,7 +508,12 @@ class _ResolverCtx:
 def _has_any_sub(target: ResolvedTargetRef) -> bool:
     """Return True if the target has any non-trivial sub-references."""
     for sr in target.sub_refs:
-        if sr.momentti or sr.item or sr.facet is not None:
+        if (
+            sr.dotted_coordinate is not None
+            or sr.momentti
+            or sr.item
+            or sr.facet is not None
+        ):
             return True
     return False
 
@@ -757,7 +762,12 @@ def _resolve_back_ref(
 
     for sec_label, sec_chapter, sec_part in prev_sections:
         for sr in sub_refs:
-            has_sub = sr.momentti or sr.item or sr.facet is not None
+            has_sub = (
+                sr.dotted_coordinate is not None
+                or sr.momentti
+                or sr.item
+                or sr.facet is not None
+            )
             result = ResolvedTargetRef(
                 kind=TargetKind.SECTION,
                 label=sec_label,

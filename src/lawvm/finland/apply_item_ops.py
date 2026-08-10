@@ -844,6 +844,111 @@ def _has_standalone_tail_payload_after_amend_sub(muutos_ir: Optional[IRNode], am
     return False
 
 
+def _apply_dotted_subparagraph_repeal(
+    state: "ReplayState",
+    view: _ItemApplyView,
+    sec_path: Sequence[tuple[str, str]],
+    sec: IRNode,
+    subsecs: List[IRNode],
+    profile: ReplayProfile,
+    ctx_label: str,
+    source_pathologies_out: Optional[List[SourcePathology]],
+) -> Optional["ReplayState"]:
+    """Apply a source-proven numeric subparagraph repeal without widening scope."""
+
+    if view.op_type != "REPEAL" or not view.target_paragraph or not view.target_item:
+        return None
+    subitem_norm = normalized_label_key(view.target_subitem or "")
+    if not subitem_norm:
+        return None
+    item_norm = re.sub(r"[)\s.]", "", view.target_item).strip().lower()
+    parent_item_norm = (
+        item_norm[: -len(subitem_norm)]
+        if item_norm.endswith(subitem_norm) and len(item_norm) > len(subitem_norm)
+        else item_norm
+    )
+    exact_subsections = tuple(
+        index
+        for index, subsection in enumerate(subsecs)
+        if subsection.label
+        and normalized_label_key(subsection.label) == str(view.target_paragraph)
+    )
+
+    def _record_decline(reason: str) -> None:
+        if source_pathologies_out is None:
+            return
+        source_pathologies_out.append(
+            build_item_target_structure_absent_pathology(
+                source_statute=view.source_statute,
+                target_section=view.target_section,
+                target_paragraph=str(view.target_paragraph),
+                target_item=f"{parent_item_norm}.{subitem_norm}",
+                live_has_paragraphs=any(
+                    any(child.kind is IRNodeKind.PARAGRAPH for child in subsection.children)
+                    for subsection in subsecs
+                ),
+                amend_has_paragraphs=False,
+                diagnostic_reason=reason,
+            )
+        )
+
+    if len(exact_subsections) != 1:
+        _record_decline(
+            "dotted_subprovision_subsection_scope_ambiguous"
+            if len(exact_subsections) > 1
+            else "dotted_subprovision_subsection_absent"
+        )
+        return state
+    subsection_index = exact_subsections[0]
+    subsection = subsecs[subsection_index]
+    parent_matches = tuple(
+        (index, paragraph)
+        for index, paragraph in enumerate(subsection.children)
+        if paragraph.kind is IRNodeKind.PARAGRAPH
+        and paragraph.label
+        and normalized_label_key(paragraph.label) == parent_item_norm
+    )
+    if len(parent_matches) != 1:
+        _record_decline(
+            "dotted_subprovision_parent_item_ambiguous"
+            if len(parent_matches) > 1
+            else "dotted_subprovision_parent_item_absent"
+        )
+        return state
+    parent_index, parent = parent_matches[0]
+    subitem_matches = tuple(
+        (index, child)
+        for index, child in enumerate(parent.children)
+        if child.kind is IRNodeKind.SUBPARAGRAPH
+        and child.label
+        and normalized_label_key(child.label) == subitem_norm
+    )
+    if len(subitem_matches) != 1:
+        _record_decline(
+            "dotted_subprovision_subitem_ambiguous"
+            if len(subitem_matches) > 1
+            else "dotted_subprovision_subitem_absent"
+        )
+        return state
+    subitem_index, subitem = subitem_matches[0]
+    if profile.synthesize_repeal_placeholders:
+        replacement = IRNode(
+            kind=IRNodeKind.SUBPARAGRAPH,
+            label=subitem.label,
+            attrs={"lawvm_repeal_placeholder": "1"},
+        )
+        next_parent = _tops.replace_nth(parent, "subparagraph", subitem_index, replacement)
+    else:
+        next_parent = _tops.remove_nth(parent, "subparagraph", subitem_index)
+    next_subsection = _tops.replace_nth(subsection, "paragraph", parent_index, next_parent)
+    next_section = _tops.replace_nth(sec, "subsection", subsection_index, next_subsection)
+    logger.debug("  %s → dotted subparagraph repeal", ctx_label)
+    return _with_preserved_provision_index(
+        state,
+        _tops.replace_at(state.ir, _tops._as_path(sec_path), next_section),
+    )
+
+
 def _apply_item_repeal(
     state: "ReplayState",
     op: "_ItemApplyView | AmendmentOp | ResolvedOp",
@@ -863,6 +968,19 @@ def _apply_item_repeal(
         return None
     n = _resolve_item_subsection_index(subsecs, view.target_paragraph)
     item_norm = re.sub(r"[)\s.]", "", view.target_item).strip().lower()
+    if view.target_subitem:
+        dotted_result = _apply_dotted_subparagraph_repeal(
+            state,
+            view,
+            sec_path,
+            sec,
+            subsecs,
+            profile,
+            ctx_label,
+            source_pathologies_out,
+        )
+        if dotted_result is not None:
+            return dotted_result
     explicit_post_repeal_shift = _is_exact_post_repeal_item_shift_authority(
         action=view.op_type,
         target_unit_kind=view.target_unit_kind,

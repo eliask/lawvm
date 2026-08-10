@@ -134,6 +134,11 @@ from lawvm.finland.johtolause.totality import (
     PARSE_TOTALITY_SAMPLED,
     ParseTotalityPolicy,
 )
+from lawvm.finland.johtolause.dotted_target_resolution import (
+    DOTTED_SOURCE_PROOF_BLOCKED_FINDING_KIND,
+    DOTTED_SOURCE_PROOF_FINDING_KIND,
+    resolve_dotted_subprovision_operations,
+)
 from lawvm.finland.johtolause_supplements import (
     _NAMED_TABLE_ROW_SINGLE_RECOVERY_RULE_ID,
     _tag_explicit_item_shift_after_repeal_hints,
@@ -6691,6 +6696,45 @@ def normalize_and_compile_ops(
         # violation must not vanish while a fallback-recovered op replays in
         # its place.
         frontend_findings_out.extend(parse_result_local.findings)
+
+    # Dotted ``kohta`` descriptors are intentionally not lowered by the
+    # generic ClauseAST bridge: their meaning belongs to the cited statute's
+    # structural source, not to surface punctuation alone.  Promote only the
+    # exact source-IR match and keep every other verdict as a typed residual.
+    dotted_batch = resolve_dotted_subprovision_operations(
+        parse_result_local.resolved if parse_result_local is not None else None,
+        source_ir=master.ir,
+        sequence_start=len(legal_ops),
+        operation_prefix=f"fi_dotted_subprovision_{amendment_id.replace('/', '_')}",
+    )
+    if dotted_batch.resolutions:
+        for resolution in dotted_batch.resolutions:
+            proved = resolution.proved
+            frontend_findings_out.append(
+                Finding(
+                    kind=(
+                        DOTTED_SOURCE_PROOF_FINDING_KIND
+                        if proved
+                        else DOTTED_SOURCE_PROOF_BLOCKED_FINDING_KIND
+                    ),
+                    role="observation" if proved else "obligation",
+                    stage="frontend_compile",
+                    detail=resolution.as_detail(source_excerpt=johto),
+                    source_statute=amendment_id,
+                    blocking=not proved,
+                )
+            )
+    if dotted_batch.operations:
+        existing_operation_keys = {
+            (operation.action, operation.target.path)
+            for operation in legal_ops
+        }
+        for operation in dotted_batch.operations:
+            operation_key = (operation.action, operation.target.path)
+            if operation_key in existing_operation_keys:
+                continue
+            legal_ops.append(operation)
+            existing_operation_keys.add(operation_key)
     if peg_skip_for_sec1_repeal_list:
         frontend_findings_out.append(
             Finding(
