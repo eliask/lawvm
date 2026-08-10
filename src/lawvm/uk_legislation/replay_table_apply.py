@@ -96,6 +96,20 @@ class _PendingTableColumnCellInsertion(NamedTuple):
 class _TableReplaySelf(Protocol):
     adjudications_out: list[CompileAdjudication]
 
+    def _cached_node_tree_path(
+        self,
+        node: IRNode,
+    ) -> tuple[tuple[str, str], ...] | None: ...
+
+    def _declare_uk_recovery_path(
+        self,
+        path: tuple[tuple[str, str], ...],
+        *,
+        rule_id: str,
+        address: LegalAddress | None = None,
+        root: str | None = None,
+    ) -> bool: ...
+
     def _find_node_by_target(
         self,
         target: LegalAddress,
@@ -1445,6 +1459,7 @@ class UKReplayTableApplyMixin:
         # ``IRNode`` is copy-on-write: keep the sanitized clones in the
         # authorized payload rather than discarding the helper's return value.
         inserted_rows = [strip_uk_identity_attrs_recursive(row) for row in inserted_rows]
+        physical_table_path = self._cached_node_tree_path(row_insert.table)
         children = list(row_insert.table.children)
         if selected_column_insertions:
             offset = 0
@@ -1467,6 +1482,12 @@ class UKReplayTableApplyMixin:
         # up to the statute root. No in-place mutation of ``row_insert.table.children``.
         new_table = with_children(row_insert.table, children)
         self._replace_ancestor_chain(row_insert.table, new_table)
+        if physical_table_path is not None:
+            self._declare_uk_recovery_path(
+                physical_table_path,
+                rule_id=_UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,
+                address=target,
+            )
         _record_table_structure_splice(
             self,
             container=new_table,

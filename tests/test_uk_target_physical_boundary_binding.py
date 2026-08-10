@@ -15,7 +15,10 @@ from lawvm.core.ir import (
 )
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.uk_legislation.uk_amendment_replay import replay_uk_ops
-from lawvm.uk_legislation.provenance_notes import NOTE_TABLE_CELL_SELECTOR
+from lawvm.uk_legislation.provenance_notes import (
+    NOTE_TABLE_CELL_SELECTOR,
+    NOTE_TABLE_ROW_INSERT_SELECTOR,
+)
 
 
 _BOUNDARY_KIND = "uk_replay_mutation_boundary_per_op_violation_observed"
@@ -130,6 +133,65 @@ def _schedule_section_part_statute() -> IRStatute:
                 ),
             ),
         ),
+    )
+
+
+def _part_wrapped_table_row_statute() -> IRStatute:
+    table = IRNode(
+        kind=IRNodeKind.TABLE,
+        children=(
+            IRNode(
+                kind=IRNodeKind.ROW,
+                children=(IRNode(kind=IRNodeKind.CELL, text="existing"),),
+            ),
+        ),
+    )
+    return IRStatute(
+        statute_id="ukpga/2000/3",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="PART I",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.P1GROUP,
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.SECTION,
+                                    label="159",
+                                    children=(
+                                        IRNode(
+                                            kind=IRNodeKind.SUBSECTION,
+                                            label="5",
+                                            children=(table,),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def _table_row_insert_op() -> LegalOperation:
+    selector = {"selector_mode": "row_number", "direction": "after", "row_number": 1}
+    return LegalOperation(
+        op_id="uk-target-physical-table-row",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "159"), ("subsection", "5"))),
+        payload=IRNode(
+            kind=IRNodeKind.ROW,
+            children=(IRNode(kind=IRNodeKind.CELL, text="inserted"),),
+        ),
+        provenance_tags=(NOTE_TABLE_ROW_INSERT_SELECTOR + json.dumps(selector),),
+        source=OperationSource(statute_id="ukpga/2000/4", title="Amending Act"),
     )
 
 
@@ -339,6 +401,28 @@ def test_schedule_insert_under_part_binds_the_resolved_physical_parent(
     assert binding[0].detail["physical_target_path"] == (
         "schedule:1/part:PART I"
     )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_table_row_insert_declares_its_physical_table_boundary(monkeypatch) -> None:
+    """A typed row selector owns the CoW table path below transparent wrappers."""
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _part_wrapped_table_row_statute(),
+        [_table_row_insert_op()],
+        adjudications_out=adjudications,
+    )
+
+    table = result.body.children[0].children[0].children[0].children[0].children[0]
+    assert [row.children[0].text for row in table.children] == [
+        "existing",
+        "inserted",
+    ]
+    assert [row.kind for row in adjudications] == [
+        "uk_effect_table_entry_row_insert",
+    ]
     assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
 
 
