@@ -293,6 +293,41 @@ def test_recorder_writes_node_record_and_edges(tmp_path: Path) -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "bad_manifest_ids",
+    ["assert-a", ["assert-a", 7], {"assert-a"}, None],
+)
+def test_validate_build_consumption_rejects_malformed_manifest_subject_ids(
+    bad_manifest_ids: object,
+) -> None:
+    """The consumption root must never be computed from a scalar/coercive carrier."""
+    builder = GraphBuilder(
+        attestation_kind_registry_hash_val=attestation_kind_registry_hash()
+    )
+    captured: list[BuildRecord] = []
+    ref = persist_taintable_build_artifact(
+        graph_builder=builder,
+        artifact_ref=_artifact_ref("manifest-shape"),
+        build_kind="export",
+        build_schema="lawvm.test_export.v0",
+        consumed_assertion_ids=("assert-a",),
+        record_sink=captured.append,
+    )
+    graph = builder.finalize()
+    (record,) = captured
+
+    with pytest.raises(
+        BuildConsumptionError,
+        match="artifact_manifest\\.consumed_subject_ids",
+    ):
+        validate_build_consumption(
+            graph,
+            ref,
+            {"consumed_subject_ids": bad_manifest_ids},
+            build_record=record,
+        )
+
+
 # ---------------------------------------------------------------------------
 # Ported: test_retraction_emits_taint_report
 # (legacy asserted a written taint-report file; now the production recorder
