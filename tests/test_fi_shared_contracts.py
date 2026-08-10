@@ -2680,6 +2680,29 @@ def test_proof_obligation_coverage_complete_rejects_missing_proofs() -> None:
         )
 
 
+def test_proof_obligation_coverage_rejects_untyped_or_dropped_fields() -> None:
+    base: dict[str, Any] = {
+        "scope_id": "uk-frontier:eff-1:proofs",
+        "phase": "typed_elaboration",
+        "rule_id": "test_proof_boundary",
+        "reason": "typed proof boundary",
+        "proof_status": PROOF_OBLIGATION_BLOCKED,
+    }
+
+    with pytest.raises(TypeError, match=r"proof_obligations\.string_field"):
+        ProofObligationCoverage(**cast(Any, {**base, "scope_id": 1}))
+    with pytest.raises(TypeError, match=r"proof_obligations\.string_sequence"):
+        ProofObligationCoverage(
+            **cast(Any, {**base, "missing_proofs": ("mutation_boundary_proof", 1)})
+        )
+    with pytest.raises(ValueError, match=r"proof_obligations\.string_sequence"):
+        ProofObligationCoverage(
+            **cast(Any, {**base, "missing_proofs": ("", "mutation_boundary_proof")})
+        )
+    with pytest.raises(TypeError, match=r"proof_obligations\.count_mapping"):
+        ProofObligationCoverage(**cast(Any, {**base, "blocker_counts": {1: 1}}))
+
+
 def test_agreement_residual_classifies_without_replay_promotion() -> None:
     residual = AgreementResidual(
         residual_id="uk-broad:ukpga/1938/22",
