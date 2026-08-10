@@ -10,7 +10,8 @@ Internal evidence/compiler helper.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional, TypedDict, cast
+import math
+from typing import Any, Dict, List, Mapping, Optional, Sequence, TypedDict, cast
 
 from lawvm.core.chain_completeness import ChainCompletenessStatus
 from lawvm.core.compile_result import SectionStrictVerdict
@@ -44,6 +45,79 @@ class CrossChapterReplayMatch(TypedDict, total=False):
     same_section_score: float
     runner_up_replay_section: str
     runner_up_replay_section_score: float
+
+
+def _row_mapping(value: Any, *, field_name: str) -> Mapping[str, Any]:
+    """Require a mapping at the raw report-to-context boundary.
+
+    The section evidence factory is a typed waist.  Accepting an arbitrary
+    object here and then calling ``.get`` would either fail with an opaque
+    attribute error or invite a later coercion fallback, so report rows are
+    rejected with a field-specific diagnostic.
+    """
+    if not isinstance(value, Mapping):
+        raise TypeError(
+            f"SectionEvidenceContext.{field_name} rows must be mappings; "
+            f"got {type(value).__name__}"
+        )
+    return value
+
+
+def _row_string(row: Mapping[str, Any], field_name: str) -> str:
+    """Read an optional string field without stringifying malformed values."""
+    value = row.get(field_name)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise TypeError(
+            f"SectionEvidenceContext.{field_name} must be a string when present"
+        )
+    return value
+
+
+def _row_bool(row: Mapping[str, Any], field_name: str, *, default: bool = False) -> bool:
+    """Read an optional boolean field without Python truthiness coercion."""
+    value = row.get(field_name)
+    if value is None:
+        return default
+    if not isinstance(value, bool):
+        raise TypeError(
+            f"SectionEvidenceContext.{field_name} must be a boolean when present"
+        )
+    return value
+
+
+def _row_similarity(row: Mapping[str, Any]) -> float | None:
+    """Read a precomputed similarity score with an explicit numeric contract."""
+    value = row.get("similarity")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise TypeError(
+            "SectionEvidenceContext.similarity must be a finite number in [0, 1]"
+        )
+    score = float(value)
+    if not math.isfinite(score) or not 0.0 <= score <= 1.0:
+        raise ValueError(
+            "SectionEvidenceContext.similarity must be a finite number in [0, 1]"
+        )
+    return round(score, 6)
+
+
+def _strict_reason_list(values: Sequence[str] | None) -> list[str]:
+    """Snapshot strict-fail reasons while rejecting non-string members."""
+    if values is None:
+        return []
+    if isinstance(values, str) or not isinstance(values, Sequence):
+        raise TypeError(
+            "SectionEvidenceContext.strict_fail_reasons must be a sequence of strings"
+        )
+    reasons = list(values)
+    if not all(isinstance(reason, str) for reason in reasons):
+        raise TypeError(
+            "SectionEvidenceContext.strict_fail_reasons must contain only strings"
+        )
+    return reasons
 
 
 @dataclass
@@ -287,7 +361,7 @@ def build_section_contexts(
     cross_chapter_oracle_matches: Optional[Mapping[str, Mapping[str, Any]]] = None,
     cross_chapter_replay_matches: Optional[Mapping[str, Mapping[str, Any]]] = None,
     html_topology: Optional[Dict[str, Any]] = None,
-    strict_fail_reasons: Optional[List[str]] = None,
+    strict_fail_reasons: Optional[Sequence[str]] = None,
     timeline_addresses: Optional[set[str]] = None,
     oracle_suspect_detail: str = "",
     section_strict_verdicts: Optional[Dict[str, SectionStrictVerdict]] = None,
@@ -304,30 +378,33 @@ def build_section_contexts(
     Returns a dict keyed by section label.
     """
     # Pre-build bisect lookup (same as _build_section_claims line 80-84)
-    support_by_section: Dict[str, Dict] = {
-        str(item.get("section") or ""): item
-        for item in (section_bisect or [])
-        if str(item.get("section") or "")
-    }
+    support_by_section: Dict[str, Dict] = {}
+    for raw_item in section_bisect or []:
+        item = _row_mapping(raw_item, field_name="section_bisect")
+        section = _row_string(item, "section")
+        if section:
+            support_by_section[section] = dict(item)
 
     # Statute-wide: extraction gap
-    sfr = set(strict_fail_reasons or [])
+    normalized_strict_fail_reasons = _strict_reason_list(strict_fail_reasons)
+    sfr = set(normalized_strict_fail_reasons)
     extraction_gap = "PARSE.EXTRACTION_FALLBACK" in sfr
 
     contexts: Dict[str, SectionEvidenceContext] = {}
-    for item in section_results:
-        section = str(item.get("section") or "")
+    for raw_item in section_results:
+        item = _row_mapping(raw_item, field_name="section_results")
+        section = _row_string(item, "section")
         if not section:
             continue
-        diagnosis = str(item.get("diagnosis") or "")
-        blame_source = str(item.get("blame_source") or "")
-        oracle_text = str(item.get("oracle_text") or "")
-        replay_text = str(item.get("replay_text") or "")
+        diagnosis = _row_string(item, "diagnosis")
+        blame_source = _row_string(item, "blame_source")
+        oracle_text = _row_string(item, "oracle_text")
+        replay_text = _row_string(item, "replay_text")
         # Use pre-computed similarity from upstream (build_evidence_bundle)
         # when available, avoiding redundant O(n*m) Levenshtein computation.
-        _precomputed = item.get("similarity")
+        _precomputed = _row_similarity(item)
         if _precomputed is not None:
-            similarity = round(float(_precomputed), 6)
+            similarity = _precomputed
         else:
             similarity = round(
                 section_similarity(replay_text, oracle_text),
@@ -365,7 +442,7 @@ def build_section_contexts(
             similarity=similarity,
             oracle_text=oracle_text,
             replay_text=replay_text,
-            oracle_content_absent=bool(item.get("oracle_content_absent")),
+            oracle_content_absent=_row_bool(item, "oracle_content_absent"),
             bisect_support=support,
             strict_verdict=ssv,
             strict_payload_confidence=payload_confidence,
@@ -381,7 +458,7 @@ def build_section_contexts(
             ),
             has_extraction_gap=extraction_gap,
             oracle_suspect_detail=oracle_suspect_detail,
-            strict_fail_reasons=list(strict_fail_reasons or []),
+            strict_fail_reasons=list(normalized_strict_fail_reasons),
             chain_completeness=chain_cc,
         )
 

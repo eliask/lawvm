@@ -201,6 +201,14 @@ class UniverseSpec:
     domain: str = DEFAULT_UNIVERSE_DOMAIN
 
     def __post_init__(self) -> None:
+        if not isinstance(self.work_id, str) or not self.work_id.strip():
+            raise MaterializationTotalityError(
+                "UniverseSpec.work_id must be a non-empty string"
+            )
+        if not isinstance(self.pit_date, str) or not self.pit_date.strip():
+            raise MaterializationTotalityError(
+                "UniverseSpec.pit_date must be a non-empty string"
+            )
         if not isinstance(self.expected_units, Mapping):
             raise MaterializationTotalityError(
                 "UniverseSpec.expected_units must be a mapping {address_key: address_text}"

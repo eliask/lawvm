@@ -35,6 +35,7 @@ from lawvm.finland.target_selector_facades import (
 from lawvm.finland.references.freetext_addresses import scan_legal_addresses
 from lawvm.finland.citation_routing import _head_genitive_title
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 
 if TYPE_CHECKING:
     from lawvm.core.compile_result import StrictProfile
@@ -1046,15 +1047,41 @@ def extract_voimaantulo_repeals_partition(
         cols = op.target_cols
         path: list[tuple[str, str]] = []
         if cols.target_part:
-            path.append(("part", cols.target_part))
+            path.append(
+                (
+                    "part",
+                    canonical_structural_label("part", _norm_num_token(cols.target_part)),
+                )
+            )
         if cols.target_chapter:
-            path.append(("chapter", cols.target_chapter))
+            path.append(
+                (
+                    "chapter",
+                    canonical_structural_label(
+                        "chapter", _norm_num_token(cols.target_chapter)
+                    ),
+                )
+            )
         if cols.target_unit_kind == "chapter":
             if not path:
-                path.append(("chapter", cols.target_section))
+                path.append(
+                    (
+                        "chapter",
+                        canonical_structural_label(
+                            "chapter", _norm_num_token(cols.target_section)
+                        ),
+                    )
+                )
         elif cols.target_unit_kind == "part":
             if not path:
-                path.append(("part", cols.target_section))
+                path.append(
+                    (
+                        "part",
+                        canonical_structural_label(
+                            "part", _norm_num_token(cols.target_section)
+                        ),
+                    )
+                )
         else:
             path.append(("section", cols.target_section))
             if cols.target_paragraph is not None:

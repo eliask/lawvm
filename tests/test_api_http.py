@@ -33,6 +33,13 @@ from lawvm.api.domain import (
     ProvisionLinksResult,
     ProvisionTextResult,
     Readiness,
+    RegimeAtDateResult,
+    RegimeComponentLineageResult,
+    RegimeCorrespondenceResult,
+    RegimeEffectsResult,
+    RegimeSummary,
+    RegimeTransitionsResult,
+    RegimesResult,
     ReleaseIdentity,
     ResolveQuery,
     ResolveResult,
@@ -56,7 +63,7 @@ from lawvm.api.domain import (
 from lawvm.api.service import LocalService, LocalServiceConfig
 from lawvm.api.sdk import RemoteService, RemoteServiceError
 
-from tests.api_support import make_transition_dir, serve_app
+from tests.api_support import make_synthetic_family_db, make_transition_dir, serve_app
 
 TEST_RELEASE = ReleaseIdentity(
     release_id="dev",
@@ -136,6 +143,43 @@ class _FakeService:
 
     def work(self, statute_id: str, jurisdiction: str) -> WorkSummary | None:
         return self.work_result
+
+    # The canned fake implements the complete service protocol.  These
+    # projection methods are intentionally inert: the generic HTTP fixture
+    # does not exercise regime routes, while keeping the fake protocol-shaped
+    # prevents a new read-only surface from weakening type checking for all
+    # callers.
+    def regimes(self) -> RegimesResult:
+        return RegimesResult(regimes=())
+
+    def regime(self, regime_id: str) -> RegimeSummary:
+        raise AssertionError(f"regime route is not exercised by fake: {regime_id}")
+
+    def regime_transitions(self, regime_id: str) -> RegimeTransitionsResult:
+        raise AssertionError(f"regime transitions route is not exercised by fake: {regime_id}")
+
+    def regime_effects(self, regime_id: str) -> RegimeEffectsResult:
+        raise AssertionError(f"regime effects route is not exercised by fake: {regime_id}")
+
+    def regime_correspondence(
+        self, regime_id: str, *, boundary_id: str | None, limit: int
+    ) -> RegimeCorrespondenceResult:
+        raise AssertionError(f"regime correspondence route is not exercised by fake: {regime_id}")
+
+    def regime_at_date(self, regime_id: str, as_of: str) -> RegimeAtDateResult:
+        raise AssertionError(f"regime date route is not exercised by fake: {regime_id}/{as_of}")
+
+    def regime_component_lineage(
+        self,
+        regime_id: str,
+        *,
+        work_id: str | None,
+        address: str | None,
+        limit: int,
+    ) -> RegimeComponentLineageResult:
+        raise AssertionError(
+            f"regime component lineage route is not exercised by fake: {regime_id}/{work_id}/{address}/{limit}"
+        )
 
     def batch(self, items: tuple[BatchItem, ...]) -> BatchResult:
         return BatchResult(
@@ -674,6 +718,26 @@ def test_exports_routes(client) -> None:
     resp = client.get("/v1/exports/tg-9-2023")
     assert resp.status_code == 404
     assert resp.json()["code"] == "LAWVM_WORK_NOT_FOUND"
+
+
+def test_mixed_transition_and_family_catalog_exposes_regime_queries(tmp_path: Path) -> None:
+    directory = make_transition_dir(tmp_path)
+    make_synthetic_family_db(directory / "family.db")
+    service = LocalService(LocalServiceConfig(transition_dir=directory))
+    exports = service.exports().artifacts
+    family_export = next(item for item in exports if item.kind == "statute_family_graph")
+    assert family_export.schema == "statute-family-graph.v1"
+    regimes = service.regimes().regimes
+    assert regimes[0].regime_id == "fi:test-family"
+    regime_id = family_export.export_id
+    summary = service.regime(regime_id)
+    assert summary.schema == "statute-family-graph.v1"
+    effects = service.regime_effects(regime_id)
+    assert effects.effects[0].effect == "work_repeal"
+    dated = service.regime_at_date(regime_id, "2020-01-01")
+    assert dated.primary_work_ids == ("2/2020",)
+    correspondence = service.regime_correspondence(regime_id, boundary_id=None, limit=1)
+    assert correspondence.rows[0].status == "unmapped_predecessor"
 
 
 def test_export_catalog_cors_is_explicit_and_read_only() -> None:

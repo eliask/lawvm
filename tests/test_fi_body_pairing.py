@@ -326,6 +326,24 @@ class TestBuildClauseClaimsFromOps:
         assert len(claims) == 1
         assert claims[0].chapter == "7"
 
+    def test_source_shaped_chapter_context_never_reaches_clause_address(self) -> None:
+        ops = [
+            AmendmentOp(
+                op_type=OpType.REPLACE,
+                target_section="5",
+                target_unit_kind="section",
+                target_chapter="7kap",
+            )
+        ]
+
+        ast = clause_ast_from_amendment_ops(ops)
+
+        ref = ast.verb_groups[0].nodes[0]
+        assert isinstance(ref, RefAmend)
+        assert ref.target == LegalAddress(
+            path=(("chapter", "7"), ("section", "5"))
+        )
+
     def test_empty_number_skipped(self) -> None:
         ops = [_make_parsed_op("M", "P", "")]
         claims = build_clause_claims_from_ops(ops, "1994/1280")

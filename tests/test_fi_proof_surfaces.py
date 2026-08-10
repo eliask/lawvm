@@ -135,6 +135,64 @@ def test_proof_surface_projection_rejects_malformed_report_rows() -> None:
         )
 
 
+def test_proof_surface_projection_rejects_untyped_report_claim_flags() -> None:
+    """A serialized flag must not gain truth through Python coercion."""
+
+    with pytest.raises(TypeError, match="ProofSurface.claim_flags.replay_claims must be boolean"):
+        proof_surface_from_evidence_report(
+            cast(
+                Any,
+                {
+                    "jurisdiction": "fi",
+                    "report_kind": "test_report",
+                    "rows": [],
+                    "replay_claims": "false",
+                },
+            )
+        )
+
+
+def test_proof_surface_projection_rejects_untyped_report_summary_keys() -> None:
+    with pytest.raises(TypeError, match=r"proof_surfaces\.summary_mapping"):
+        proof_surface_from_evidence_report(
+            cast(
+                Any,
+                {
+                    "jurisdiction": "fi",
+                    "report_kind": "test_report",
+                    "summary": {1: "malformed witness"},
+                    "rows": [],
+                },
+            )
+        )
+
+
+def test_proof_surface_projection_rejects_untyped_reference_values() -> None:
+    with pytest.raises(TypeError, match="ProofSurface.witness_refs must contain strings"):
+        proof_surface_from_evidence_report(
+            cast(
+                Any,
+                {
+                    "jurisdiction": "fi",
+                    "report_kind": "test_report",
+                    "rows": [{"row_id": "row-1", "witness_refs": [1]}],
+                },
+            )
+        )
+
+    with pytest.raises(TypeError, match="ProofSurface.assertion_ref must be a string or sequence"):
+        proof_surface_from_evidence_report(
+            cast(
+                Any,
+                {
+                    "jurisdiction": "fi",
+                    "report_kind": "test_report",
+                    "rows": [{"row_id": "row-1", "assertion_ref": object()}],
+                },
+            )
+        )
+
+
 def test_static_finland_source_pathology_codes_are_explicitly_registered() -> None:
     source_pathology_path = Path("src/lawvm/finland/source_pathology.py")
     tree = ast.parse(source_pathology_path.read_text(encoding="utf-8"))
@@ -1921,6 +1979,23 @@ def test_source_completeness_status_row_does_not_hide_malformed_counts() -> None
                 "statute_id": "2001/1234",
                 "source_completeness": {
                     "chain_length": 1.5,
+                    "source_available": 1,
+                    "dates_available": 1,
+                },
+            }
+        )
+
+
+def test_source_completeness_status_row_does_not_stringify_statute_id() -> None:
+    with pytest.raises(
+        ValueError,
+        match=r"source_completeness\.typed_statute_id_mapping",
+    ):
+        source_completeness_status_row(
+            {
+                "statute_id": 20011234,
+                "source_completeness": {
+                    "chain_length": 1,
                     "source_available": 1,
                     "dates_available": 1,
                 },

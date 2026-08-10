@@ -67,6 +67,7 @@ from lawvm.core.ownership_closure import (
     OwnershipClosureCoverage,
     ownership_closure_evidence_report,
 )
+from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.payload_elaboration import (
     PayloadCompletenessWitness,
     PayloadElaborationResult,
@@ -102,6 +103,7 @@ from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.source_acquisition import (
     SourceAcquisitionAssertion,
     SourceAcquisitionAttestation,
+    SourceBundleAdmission,
     SourceBundlePolicy,
     source_bundle_evidence_report,
 )
@@ -186,7 +188,13 @@ def test_phase_local_replay_gate_rejects_noncanonical_detail_values() -> None:
 
 
 def test_phase_local_replay_gate_rejects_nonstring_detail_keys() -> None:
-    with pytest.raises(ValueError, match="PhaseLocalReplayGate.detail must be canonical JSON evidence"):
+    with pytest.raises(
+        TypeError,
+        match=(
+            r"PhaseLocalReplayGate\.detail keys must be strings; "
+            r"rule_id=phase_replay_gate\.detail_mapping"
+        ),
+    ):
         PhaseLocalReplayGate(
             gate_id="fi-gate-invalid-key",
             jurisdiction="fi",
@@ -199,6 +207,52 @@ def test_phase_local_replay_gate_rejects_nonstring_detail_keys() -> None:
             satisfied_proofs=("mutation_boundary_proof",),
             detail={1: "not-a-string-key"},  # ty: ignore[invalid-argument-type]
         )
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value", "message"),
+    (
+        ("claim_id", 42, "PhaseLocalReplayGate.claim_id must be a string"),
+        (
+            "required_proofs",
+            ("mutation_boundary_proof", 0),
+            "PhaseLocalReplayGate.required_proofs must contain strings",
+        ),
+        (
+            "satisfied_proofs",
+            ("mutation_boundary_proof", False),
+            "PhaseLocalReplayGate.satisfied_proofs must contain strings",
+        ),
+        (
+            "candidate_targets",
+            ("section:2", None),
+            "PhaseLocalReplayGate.candidate_targets must contain strings",
+        ),
+    ),
+)
+def test_phase_local_replay_gate_rejects_untyped_identity_and_proof_values(
+    field_name: str,
+    value: object,
+    message: str,
+) -> None:
+    """The phase gate must not stringify or drop malformed proof inputs."""
+
+    kwargs: dict[str, Any] = {
+        "gate_id": "fi-gate-untyped",
+        "jurisdiction": "fi",
+        "claim_id": "claim-1",
+        "claim_kind": "fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION",
+        "frontier_ref": "frontier-1",
+        "owner_phase": "typed_elaboration",
+        "authorization_rule_id": "fi_sparse_slot_phase_gate_v1",
+        "required_proofs": ("mutation_boundary_proof",),
+        "satisfied_proofs": ("mutation_boundary_proof",),
+        "candidate_targets": (),
+    }
+    kwargs[field_name] = value
+
+    with pytest.raises(TypeError, match=message):
+        PhaseLocalReplayGate(**kwargs)  # type: ignore[arg-type]
 
 
 def test_phase_local_replay_gate_authorizes_only_complete_exact_claim() -> None:
@@ -696,6 +750,36 @@ def test_current_text_verification_matrix_rejects_unknown_gate_status() -> None:
         )
 
 
+def test_current_text_verification_matrix_rejects_untyped_status_and_detail() -> None:
+    with pytest.raises(TypeError, match="same_territorial_extent must be a string"):
+        CurrentTextVerificationMatrix(
+            current_body_text_contains_target_phrase="yes",
+            current_status_page_check="yes",
+            source_explicitly_omits_or_repeals_same_text="yes",
+            commencement_in_force="yes",
+            same_territorial_extent=cast(Any, False),
+            no_later_reinsertion_revival_or_replacement_found="yes",
+            target_phrase_in_operative_text_not_commentary="yes",
+        )
+
+    with pytest.raises(TypeError, match="CurrentTextVerificationMatrix.detail must be a mapping"):
+        current_text_verification_matrix_from_mapping(
+            {
+                "current_body_text_contains_target_phrase": "yes",
+                "current_status_page_check": "yes",
+                "source_explicitly_omits_or_repeals_same_text": "yes",
+                "commencement_in_force": "yes",
+                "same_territorial_extent": "yes",
+                "no_later_reinsertion_revival_or_replacement_found": "yes",
+                "target_phrase_in_operative_text_not_commentary": "yes",
+                "detail": [],
+            }
+        )
+
+    with pytest.raises(TypeError, match="VerifyIssue.code must be a string"):
+        VerifyIssue(code=cast(Any, 7), message="bad")
+
+
 def test_kernel_authorization_projection_does_not_promote_policy_success_by_default() -> None:
     result = AuthorizationResult(
         subject=ArtifactRef(
@@ -850,6 +934,28 @@ def test_execution_authorization_report_validates_mapping_rows() -> None:
         )
 
 
+def test_execution_authorization_report_rejects_present_null_detail() -> None:
+    with pytest.raises(
+        ValueError,
+        match=r"execution_authorization\.typed_detail_mapping",
+    ):
+        execution_authorization_evidence_report(
+            {
+                "executable": False,
+                "effect_execution_authorization": False,
+                "authorization_status": "blocked",
+                "authorization_rule_id": "bad_detail",
+                "owner_phase": "typed_elaboration",
+                "strict_disposition": "block",
+                "quirks_disposition": "record",
+                "required_proofs": ("phase_local_replay_authorization",),
+                "safe_default": "block",
+                "detail": None,
+            },
+            jurisdiction="fi",
+        )
+
+
 def test_execution_authorization_report_rejects_malformed_row_collections() -> None:
     authorization = ExecutionAuthorization(
         executable=False,
@@ -963,6 +1069,47 @@ def test_source_bundle_policy_admission_does_not_authorize_replay() -> None:
         "source_bundle_admission_as_replay_authorization"
         in authorization["forbidden_shortcuts"]
     )
+
+
+def test_source_acquisition_contracts_reject_untyped_detail_keys() -> None:
+    with pytest.raises(TypeError, match=r"source_acquisition\.assertion_detail_mapping"):
+        SourceAcquisitionAssertion(
+            assertion_id="assertion-detail",
+            jurisdiction="fi",
+            artifact_id="2024/1",
+            source_lane="official_xml",
+            assertion_kind="source_artifact_available",
+            acquisition_status="observed",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+
+    with pytest.raises(TypeError, match=r"source_acquisition\.attestation_detail_mapping"):
+        SourceAcquisitionAttestation(
+            attestation_id="attestation-detail",
+            assertion_id="assertion-detail",
+            attestation_kind="artifact_digest_verified",
+            producer_id="lawvm-test",
+            attestation_status="verified",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+
+    with pytest.raises(TypeError, match=r"source_acquisition\.admission_detail_mapping"):
+        SourceBundleAdmission(
+            assertion_id="assertion-detail",
+            admitted=False,
+            admission_status="source_lane_blocked",
+            policy_id="fi.source_bundle.v1",
+            source_lane="official_xml",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+
+    with pytest.raises(TypeError, match=r"source_acquisition\.policy_detail_mapping"):
+        SourceBundlePolicy(
+            policy_id="fi.source_bundle.v1",
+            jurisdiction="fi",
+            admitted_source_lanes=("official_xml",),
+            detail=cast(Any, {1: "malformed witness"}),
+        )
 
 
 def test_source_bundle_policy_blocks_missing_attestations() -> None:
@@ -1284,6 +1431,48 @@ def test_frontend_contract_carriers_reject_untyped_direct_metadata() -> None:
         replace(result, enriched_surface_kind=cast(Any, 1))
     with pytest.raises(ValueError, match="consumed_count.*non-negative"):
         replace(result, consumed_count=cast(Any, True))
+    with pytest.raises(
+        TypeError,
+        match=r"frontend_contract\.capability_detail_mapping",
+    ):
+        replace(capability, detail=cast(Any, {1: "malformed witness"}))
+    with pytest.raises(
+        TypeError,
+        match=r"frontend_contract\.surface_parse_detail_mapping",
+    ):
+        replace(result, detail=cast(Any, {1: "malformed witness"}))
+
+
+def test_frontend_contract_mapping_adapter_rejects_untyped_metadata() -> None:
+    base = {
+        "frontend_id": "fi.demo",
+        "jurisdiction": "fi",
+        "scope": "clause_compiler_spine",
+        "capability_status": "reference_clause_compiler",
+    }
+
+    with pytest.raises(TypeError, match="FrontendCapability.frontend_id.*string"):
+        frontend_capability_evidence_report({**base, "frontend_id": 1})
+    with pytest.raises(TypeError, match="FrontendCapability.has_clause_ast.*boolean"):
+        frontend_capability_evidence_report({**base, "has_clause_ast": "yes"})
+    with pytest.raises(TypeError, match="FrontendCapability.phase_names.*list/tuple of strings"):
+        frontend_capability_evidence_report({**base, "phase_names": "surface_parse"})
+    with pytest.raises(TypeError, match=r"FrontendCapability\.compatibility_outputs\[0\].*string"):
+        frontend_capability_evidence_report({**base, "compatibility_outputs": [42]})
+    with pytest.raises(TypeError, match="FrontendCapability.detail.*mapping"):
+        frontend_capability_evidence_report({**base, "detail": []})
+    with pytest.raises(
+        TypeError,
+        match=r"frontend_contract\.capability_detail_mapping",
+    ):
+        frontend_capability_evidence_report({**base, "detail": None})
+    with pytest.raises(
+        TypeError,
+        match=r"frontend_contract\.capability_detail_mapping",
+    ):
+        frontend_capability_evidence_report(
+            cast(Any, {**base, "detail": {1: "malformed witness"}})
+        )
 
 
 def test_frontend_capability_matrix_projects_multiple_declarations() -> None:
@@ -1368,6 +1557,11 @@ def test_derived_compatibility_artifact_declares_non_authority_boundary() -> Non
     assert data["preserved_fields"] == ["operation_kind"]
     assert data["lost_fields"] == ["native_clause_ast_node_identity"]
     assert "compatibility_artifact_as_replay_authorization" in data["forbidden_shortcuts"]
+    with pytest.raises(
+        TypeError,
+        match=r"frontend_contract\.derived_compatibility_detail_mapping",
+    ):
+        replace(artifact, detail=cast(Any, {1: "malformed witness"}))
 
 
 def test_frontend_diagnostics_project_to_governed_findings() -> None:
@@ -1447,6 +1641,11 @@ def test_surface_parse_result_records_original_enriched_resolved_waist() -> None
     assert data["resolved_produced"] is True
     assert data["enrichment_rule_ids"] == ["fi.demo.enrichment.v1"]
     assert data["supplementary_surface_kinds"] == ["SurfaceMetaClause"]
+    with pytest.raises(
+        TypeError,
+        match=r"frontend_contract\.surface_parse_detail_mapping",
+    ):
+        replace(result, detail=cast(Any, {1: "malformed witness"}))
 
 
 def test_token_tape_projects_source_preserving_lexemes_and_view() -> None:
@@ -1689,6 +1888,60 @@ def test_payload_elaboration_projection_rejects_malformed_binding_rows() -> None
                     "jurisdiction": "fi",
                     "owner_phase": "payload_elaboration",
                     "slot_binding_report": {"bindings": object()},
+                },
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("payload", "error_type", "match"),
+    (
+        (
+            {"payload_completeness": object()},
+            TypeError,
+            r"PayloadElaboration\.payload_completeness.*mapping",
+        ),
+        (
+            {"payload_completeness": {"reasons": [1]}},
+            TypeError,
+            r"PayloadElaboration\.payload_completeness\.reasons.*strings",
+        ),
+        (
+            {"slot_binding_report": {"bindings": [], "unassigned_source_slots": [1]}},
+            TypeError,
+            r"PayloadElaboration\.slot_binding_report\.unassigned_source_slots.*strings",
+        ),
+        (
+            {"elaborated_op_count": "1"},
+            TypeError,
+            r"PayloadElaboration\.elaborated_op_count.*non-negative integer",
+        ),
+        (
+            {"rejected_op_count": -1},
+            ValueError,
+            r"PayloadElaboration\.rejected_op_count.*non-negative integer",
+        ),
+        (
+            {"forbidden_shortcuts": "shortcut"},
+            TypeError,
+            r"PayloadElaboration\.forbidden_shortcuts.*list/tuple",
+        ),
+    ),
+)
+def test_payload_elaboration_projection_rejects_untyped_optional_fields(
+    payload: dict[str, Any],
+    error_type: type[Exception],
+    match: str,
+) -> None:
+    with pytest.raises(error_type, match=match):
+        payload_elaboration_evidence_report(
+            cast(
+                Any,
+                {
+                    "result_id": "fi:demo:payload",
+                    "jurisdiction": "fi",
+                    "owner_phase": "payload_elaboration",
+                    **payload,
                 },
             )
         )
@@ -2632,6 +2885,158 @@ def test_mutation_boundary_evidence_report_is_passive_shared_surface() -> None:
     assert "mutation_boundary_proof_as_replay_authorization" in report["forbidden_shortcuts"]
 
 
+def test_mutation_boundary_mapping_roundtrip_preserves_optional_witness_fields() -> None:
+    proof = MutationBoundaryProof(
+        proof_id="proof-roundtrip",
+        jurisdiction="fi",
+        materialization_surface="finland_strict_report",
+        operation_id="op-roundtrip",
+        owner_phase="replay_apply",
+        rule_id="mutation_boundary_path_set_proved",
+        boundary_proof_status="proved",
+        source_artifact_id="2020/1",
+        action="replace",
+        intrinsic_operation_id="intrinsic-op-roundtrip",
+        operation_parse_witness=ParseWitness(
+            rule_id="fi.section_replace",
+            source_span=(3, 5),
+        ),
+        helper="replace_text",
+        outcome="replaced_node",
+        selected_target_paths=((('section', '1'),),),
+        changed_paths=((('section', '1'),),),
+        covered_changed_paths=((('section', '1'),),),
+        result_codes=(),
+        path_set_invariant_holds=True,
+        safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
+        forbidden_shortcuts=("mutation_boundary_report_as_replay_authorization",),
+        detail={"witness": "typed"},
+    )
+
+    payload = proof.to_dict()
+    row = mutation_boundary_evidence_report(
+        cast(Any, payload),
+        jurisdiction="fi",
+    ).to_dict()["rows"][0]
+
+    assert row["source_artifact_id"] == "2020/1"
+    assert row["action"] == "replace"
+    assert row["intrinsic_operation_id"] == "intrinsic-op-roundtrip"
+    assert row["operation_parse_witness"] == {
+        "rule_id": "fi.section_replace",
+        "source_span": [3, 5],
+        "resolution": None,
+    }
+    assert row["detail"] == {"witness": "typed"}
+
+
+def test_mutation_boundary_proof_rejects_nonstring_detail_keys() -> None:
+    proof = MutationBoundaryProof(
+        proof_id="proof-detail-keys",
+        jurisdiction="fi",
+        materialization_surface="finland_strict_report",
+        operation_id="op-detail-keys",
+        owner_phase="replay_apply",
+        rule_id="mutation_boundary_path_set_proved",
+        boundary_proof_status="proved",
+        safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
+        forbidden_shortcuts=("mutation_boundary_report_as_replay_authorization",),
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"mutation_boundary_proof\.typed_detail_mapping",
+    ):
+        replace(proof, detail=cast(Any, {1: "malformed witness"}))
+
+
+def test_mutation_boundary_mapping_rejects_present_malformed_detail() -> None:
+    payload = MutationBoundaryProof(
+        proof_id="proof-present-detail",
+        jurisdiction="fi",
+        materialization_surface="finland_strict_report",
+        operation_id="op-present-detail",
+        owner_phase="replay_apply",
+        rule_id="mutation_boundary_path_set_proved",
+        boundary_proof_status="proved",
+        safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
+        forbidden_shortcuts=("mutation_boundary_report_as_replay_authorization",),
+    ).to_dict()
+
+    for detail in (None, {1: "malformed witness"}):
+        malformed = {**payload, "detail": detail}
+        with pytest.raises(
+            TypeError,
+            match=r"mutation_boundary_proof\.typed_detail_mapping",
+        ):
+            mutation_boundary_evidence_report(cast(Any, malformed), jurisdiction="fi")
+
+
+@pytest.mark.parametrize(
+    ("field_name", "field_value", "message"),
+    (
+        ("proof_id", 17, "MutationBoundaryProof.proof_id must be a string"),
+        (
+            "changed_paths",
+            "body/section:1",
+            "MutationBoundaryProof.changed_paths must be a list/tuple of strings",
+        ),
+        (
+            "result_codes",
+            [1],
+            r"MutationBoundaryProof.result_codes\[0\] must be a string",
+        ),
+        (
+            "path_set_invariant_holds",
+            "false",
+            "MutationBoundaryProof.path_set_invariant_holds must be a boolean",
+        ),
+        ("detail", "not-a-mapping", "MutationBoundaryProof.detail must be a mapping"),
+    ),
+)
+def test_mutation_boundary_mapping_rejects_untyped_fields(
+    field_name: str,
+    field_value: Any,
+    message: str,
+) -> None:
+    payload = MutationBoundaryProof(
+        proof_id="proof-malformed",
+        jurisdiction="fi",
+        materialization_surface="finland_strict_report",
+        operation_id="op-malformed",
+        owner_phase="replay_apply",
+        rule_id="mutation_boundary_path_set_proved",
+        boundary_proof_status="proved",
+        selected_target_paths=((('section', '1'),),),
+        changed_paths=((('section', '1'),),),
+        covered_changed_paths=((('section', '1'),),),
+        safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
+        forbidden_shortcuts=("mutation_boundary_report_as_replay_authorization",),
+    ).to_dict()
+    payload[field_name] = field_value
+
+    with pytest.raises(TypeError, match=message):
+        mutation_boundary_evidence_report(cast(Any, payload), jurisdiction="fi")
+
+
+def test_mutation_boundary_proof_rejects_untyped_required_identity() -> None:
+    with pytest.raises(
+        TypeError,
+        match="MutationBoundaryProof.proof_id must be a string",
+    ):
+        MutationBoundaryProof(
+            proof_id=cast(Any, 17),
+            jurisdiction="fi",
+            materialization_surface="finland_strict_report",
+            operation_id="op-identity",
+            owner_phase="replay_apply",
+            rule_id="mutation_boundary_path_set_proved",
+            boundary_proof_status="proved",
+            safe_default="preserve_report_as_passive_boundary_evidence_not_replay_authorization",
+            forbidden_shortcuts=("mutation_boundary_report_as_replay_authorization",),
+        )
+
+
 def test_mutation_boundary_report_projects_to_proof_surface_rows() -> None:
     report = mutation_boundary_evidence_report(
         MutationBoundaryProof(
@@ -3233,6 +3638,51 @@ def test_proof_surface_from_evidence_report_preserves_report_rows_as_read_model(
     ]
 
 
+def test_proof_surface_mapping_boundary_keeps_typed_report_envelope() -> None:
+    surface = proof_surface_from_evidence_report(
+        {
+            "jurisdiction": "fi",
+            "report_kind": "mapping_demo",
+            "filters": {"profile": "strict"},
+            "summary": {"row_count": 0},
+            "rows": [],
+        }
+    )
+
+    data = surface.to_dict()
+    assert data["jurisdiction"] == "fi"
+    assert data["surface_kind"] == "mapping_demo"
+    assert data["profile_id"] == "strict"
+    assert data["summary"] == {"row_count": 0}
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value", "diagnostic"),
+    (
+        ("jurisdiction", 1, "jurisdiction must be a string"),
+        ("report_kind", None, "report_kind must be a string"),
+        ("filters", [], "filters must be a mapping"),
+        ("summary", "not-a-mapping", "summary must be a mapping"),
+    ),
+)
+def test_proof_surface_mapping_boundary_rejects_untyped_report_envelope(
+    field_name: str,
+    value: Any,
+    diagnostic: str,
+) -> None:
+    row: dict[str, Any] = {
+        "jurisdiction": "fi",
+        "report_kind": "mapping_demo",
+        "filters": {},
+        "summary": {},
+        "rows": [],
+    }
+    row[field_name] = value
+
+    with pytest.raises((TypeError, ValueError), match=diagnostic):
+        proof_surface_from_evidence_report(row)
+
+
 def test_proof_surface_extracts_refs_from_flat_source_witness_rows() -> None:
     report = EvidenceSurfaceReport(
         jurisdiction="fi",
@@ -3472,7 +3922,10 @@ def test_potential_operation_evidence_report_is_passive_shared_surface() -> None
 
 
 def test_potential_operation_evidence_report_rejects_invalid_mapping_fields() -> None:
-    with pytest.raises(ValueError, match="mapping fields"):
+    with pytest.raises(
+        TypeError,
+        match=r"potential_operation\.typed_source_anchor_mapping",
+    ):
         potential_operation_evidence_report(
             {
                 "potential_operation_id": "failed-op:bad",
@@ -3979,6 +4432,43 @@ def test_replay_contracts_reject_untyped_scalar_metadata() -> None:
         )
 
 
+def test_replay_contracts_reject_untyped_detail_keys() -> None:
+    with pytest.raises(
+        TypeError,
+        match=r"replay_contracts\.amendment_step_detail_mapping",
+    ):
+        ReplayAmendmentStep(
+            source_id="source",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+    with pytest.raises(
+        TypeError,
+        match=r"replay_contracts\.amendment_step_detail_mapping",
+    ):
+        ReplayAmendmentStep(source_id="source", detail=cast(Any, None))
+
+    with pytest.raises(
+        TypeError,
+        match=r"replay_contracts\.summary_detail_mapping",
+    ):
+        ReplaySummary(
+            jurisdiction="no",
+            base_id="base",
+            as_of="2026-01-01",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+    with pytest.raises(
+        TypeError,
+        match=r"replay_contracts\.summary_detail_mapping",
+    ):
+        ReplaySummary(
+            jurisdiction="no",
+            base_id="base",
+            as_of="2026-01-01",
+            detail=cast(Any, None),
+        )
+
+
 def test_replay_checkpoint_requires_typed_ir_snapshot() -> None:
     root = IRNode(kind=IRNodeKind.BODY)
     checkpoint = ReplayCheckpoint(
@@ -4286,6 +4776,66 @@ def test_evidence_contracts_freeze_detail_lanes() -> None:
     assert isinstance(op_row.detail, FrozenDict)
     assert op_row.detail["ids"] == ("row-1",)
     assert finding_row.evidence["path"] == ("a", "b")
+
+
+def test_evidence_contracts_reject_untyped_sequence_values() -> None:
+    with pytest.raises(TypeError, match=r"EvidenceSummary\.tiers\[0\] must be a string"):
+        EvidenceSummary(
+            jurisdiction="fi",
+            base_id="1991/1707",
+            tiers=cast(Any, [42]),
+        )
+    with pytest.raises(TypeError, match="EvidenceSummary.claim_kinds must be a list/tuple of strings"):
+        EvidenceSummary(
+            jurisdiction="fi",
+            base_id="1991/1707",
+            claim_kinds=cast(Any, "oracle_ready"),
+        )
+    with pytest.raises(TypeError, match=r"CorpusOperationEvidenceRow\.finding_ids\[0\] must be a string"):
+        CorpusOperationEvidenceRow(
+            row_id="row-1",
+            frontend_id="starter",
+            source_artifact_id="act.xml",
+            finding_ids=cast(Any, [42]),
+        )
+    with pytest.raises(TypeError, match="CorpusFindingEvidenceRow.related_row_ids must be a list/tuple of strings"):
+        CorpusFindingEvidenceRow(
+            finding_id="row-1:finding",
+            frontend_id="starter",
+            family="unsupported",
+            rule_id="starter.rule",
+            phase="parse",
+            message="recorded",
+            related_row_ids=cast(Any, "row-1"),
+        )
+
+
+def test_evidence_contracts_reject_untyped_mapping_keys() -> None:
+    with pytest.raises(TypeError, match=r"evidence_contracts\.summary_detail_mapping"):
+        EvidenceSummary(
+            jurisdiction="fi",
+            base_id="1991/1707",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+
+    with pytest.raises(TypeError, match=r"evidence_contracts\.operation_detail_mapping"):
+        CorpusOperationEvidenceRow(
+            row_id="row-1",
+            frontend_id="starter",
+            source_artifact_id="act.xml",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+
+    with pytest.raises(TypeError, match=r"evidence_contracts\.finding_evidence_mapping"):
+        CorpusFindingEvidenceRow(
+            finding_id="row-1:finding",
+            frontend_id="starter",
+            family="unsupported",
+            rule_id="starter.rule",
+            phase="parse",
+            message="recorded",
+            evidence=cast(Any, {1: "malformed witness"}),
+        )
 
 
 def test_corpus_operation_evidence_validation_rejects_unexplained_non_claim() -> None:

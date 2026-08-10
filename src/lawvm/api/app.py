@@ -756,8 +756,92 @@ def create_app(
         _pin(request)
         from fastapi.responses import FileResponse
 
+        exports_result = await run_in_threadpool(svc.exports)
+        descriptor = next(
+            (artifact for artifact in exports_result.artifacts if artifact.export_id == export_id),
+            None,
+        )
+        if descriptor is None:
+            raise WorkNotFoundError(export_id, "no such export")
         path = await run_in_threadpool(svc.export_file, export_id)
-        return FileResponse(path, media_type="application/x-sqlite3", filename=path.name)
+        release = svc.current_release()
+        cache_control = "public, max-age=31536000, immutable" if release.immutable else "no-cache"
+        return FileResponse(
+            path,
+            media_type=descriptor.media_type,
+            filename=path.name,
+            headers={
+                "X-LawVM-Release-Id": release.release_id,
+                "ETag": f'"sha256:{descriptor.sha256}"',
+                "Cache-Control": cache_control,
+            },
+        )
+
+    @app.get("/v1/regimes")
+    async def regimes(request: Request) -> JSONResponse:
+        _pin(request)
+        result = await run_in_threadpool(svc.regimes)
+        return _respond("lawvm.regimes.v1", to_jsonable(result), _request_id(request))
+
+    @app.get("/v1/regimes/{regime_id}/transitions")
+    async def regime_transitions(regime_id: str, request: Request) -> JSONResponse:
+        _pin(request)
+        result = await run_in_threadpool(svc.regime_transitions, regime_id)
+        return _respond("lawvm.regime_transitions.v1", to_jsonable(result), _request_id(request))
+
+    @app.get("/v1/regimes/{regime_id}/effects")
+    async def regime_effects(regime_id: str, request: Request) -> JSONResponse:
+        _pin(request)
+        result = await run_in_threadpool(svc.regime_effects, regime_id)
+        return _respond("lawvm.regime_effects.v1", to_jsonable(result), _request_id(request))
+
+    @app.get("/v1/regimes/{regime_id}/correspondence")
+    async def regime_correspondence(regime_id: str, request: Request) -> JSONResponse:
+        _pin(request)
+        raw_limit = request.query_params.get("limit", "100")
+        try:
+            limit = int(raw_limit)
+        except ValueError as exc:
+            raise QueryValidationError("regime correspondence limit must be an integer") from exc
+        result = await run_in_threadpool(
+            svc.regime_correspondence,
+            regime_id,
+            boundary_id=request.query_params.get("boundary_id") or None,
+            limit=limit,
+        )
+        return _respond("lawvm.regime_correspondence.v1", to_jsonable(result), _request_id(request))
+
+    @app.get("/v1/regimes/{regime_id}/component-lineage")
+    async def regime_component_lineage(regime_id: str, request: Request) -> JSONResponse:
+        _pin(request)
+        raw_limit = request.query_params.get("limit", "100")
+        try:
+            limit = int(raw_limit)
+        except ValueError as exc:
+            raise QueryValidationError("regime component lineage limit must be an integer") from exc
+        result = await run_in_threadpool(
+            svc.regime_component_lineage,
+            regime_id,
+            work_id=request.query_params.get("work_id") or None,
+            address=request.query_params.get("address") or None,
+            limit=limit,
+        )
+        return _respond("lawvm.regime_component_lineage.v1", to_jsonable(result), _request_id(request))
+
+    @app.get("/v1/regimes/{regime_id}/at-date")
+    async def regime_at_date(regime_id: str, request: Request) -> JSONResponse:
+        _pin(request)
+        as_of = request.query_params.get("as_of")
+        if not as_of:
+            raise QueryValidationError("regime at-date requires as_of")
+        result = await run_in_threadpool(svc.regime_at_date, regime_id, as_of)
+        return _respond("lawvm.regime_at_date.v1", to_jsonable(result), _request_id(request))
+
+    @app.get("/v1/regimes/{regime_id}")
+    async def regime(regime_id: str, request: Request) -> JSONResponse:
+        _pin(request)
+        result = await run_in_threadpool(svc.regime, regime_id)
+        return _respond("lawvm.regime.v1", to_jsonable(result), _request_id(request))
 
     return app
 

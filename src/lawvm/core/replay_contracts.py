@@ -12,6 +12,11 @@ from typing import Any, Callable, Mapping, Protocol
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import IRNode
+from lawvm.core.projection_rows import require_string_key_mapping
+
+
+REPLAY_AMENDMENT_STEP_DETAIL_RULE_ID = "replay_contracts.amendment_step_detail_mapping"
+REPLAY_SUMMARY_DETAIL_RULE_ID = "replay_contracts.summary_detail_mapping"
 
 
 @dataclass(frozen=True)
@@ -37,9 +42,13 @@ class ReplayAmendmentStep:
             raise ValueError("ReplayAmendmentStep.op_count must be an integer")
         if self.op_count < 0:
             raise ValueError("ReplayAmendmentStep.op_count must be non-negative")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("ReplayAmendmentStep.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="ReplayAmendmentStep",
+            field_name="detail",
+            rule_id=REPLAY_AMENDMENT_STEP_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -132,9 +141,13 @@ class ReplaySummary:
             raise ValueError("ReplaySummary.op_count is smaller than emitted step op_count total")
         if self.text_view is not None and not isinstance(self.text_view, ReplayTextView):
             raise ValueError("ReplaySummary.text_view must be a ReplayTextView")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("ReplaySummary.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="ReplaySummary",
+            field_name="detail",
+            rule_id=REPLAY_SUMMARY_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)

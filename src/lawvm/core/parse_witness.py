@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Optional, Tuple, TypedDict
 
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_mapping_string
 
 
 def _normalized_token_span(span: tuple[int, int] | list[int] | None, *, field_name: str) -> tuple[int, int] | None:
@@ -163,7 +164,12 @@ def parse_witness_from_dict(value: ParseWitnessProjection) -> ParseWitness:
         if context is not None and not isinstance(context, Mapping):
             raise ValueError("serialized parse witness resolution context must be a mapping")
         resolution = ResolutionWitness(
-            resolver_rule_id=str(resolution_value.get("resolver_rule_id") or ""),
+            resolver_rule_id=require_mapping_string(
+                resolution_value.get("resolver_rule_id"),
+                owner="ResolutionWitness",
+                field_name="resolver_rule_id",
+                required=False,
+            ),
             antecedent_span=_projection_span(
                 resolution_value.get("antecedent_span"),
                 field_name="serialized parse witness antecedent_span",
@@ -171,7 +177,12 @@ def parse_witness_from_dict(value: ParseWitnessProjection) -> ParseWitness:
             context=context,
         )
     return ParseWitness(
-        rule_id=str(value.get("rule_id") or ""),
+        rule_id=require_mapping_string(
+            value.get("rule_id"),
+            owner="ParseWitness",
+            field_name="rule_id",
+            required=False,
+        ),
         source_span=_projection_span(
             value.get("source_span"),
             field_name="serialized parse witness source_span",

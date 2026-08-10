@@ -239,6 +239,24 @@ def test_target_resolution_candidate_from_mapping_preserves_local_payload() -> N
     }
 
 
+@pytest.mark.parametrize(
+    ("field_name", "field_value"),
+    (("target", 5), ("reason", object())),
+)
+def test_target_resolution_candidate_mapping_rejects_untyped_strings(
+    field_name: str,
+    field_value: Any,
+) -> None:
+    row: dict[str, Any] = {"target": "section:5", "reason": "exact"}
+    row[field_name] = field_value
+
+    with pytest.raises(
+        TypeError,
+        match=rf"TargetResolutionCandidate\.{field_name} must be a string",
+    ):
+        target_resolution_candidate_from_mapping(row)
+
+
 def test_target_resolution_coverage_normalizes_candidates_and_detail() -> None:
     candidate_detail = {"nested": {"labels": ["5"]}}
     candidate = TargetResolutionCandidate(

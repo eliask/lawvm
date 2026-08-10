@@ -1,4 +1,4 @@
-"""Build an auditable, viewer-facing statute-family projection.
+"""Build an auditable, viewer-facing statutory-regime projection.
 
 The input boundary is intentionally narrow: callers provide explicit segment
 artifacts and an explicit witnessed successor-edge JSONL.  Amendment-parent
@@ -14,20 +14,25 @@ import argparse
 import datetime as dt
 import json
 import sqlite3
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, cast
 
 from lawvm.core.statute_family import (
     FamilyMatch,
+    FamilyTransitionEffect,
+    FamilyTransitionEffectEvidence,
     FamilyValidationError,
     NodeSnapshot,
     StatuteFamily,
     StatuteFamilyEdge,
     StatuteFamilySegment,
     compare_segment_nodes,
+    rank_cross_work_correspondence,
     text_hash,
 )
+from lawvm.tools.export_transition_graph import reproducible_tree_hash
 
 
 SCHEMA_VERSION = "statute-family.v1"
@@ -35,6 +40,8 @@ TRANSITION_GRAPH_SCHEMA_VERSION = "transition-graph.v1"
 INITIAL_STATE_KIND = "original_unamended_baseline"
 DEFAULT_EDGE_RULE_ID = "fi.reference_successor.witnessed_edge"
 EDGE_ID_ALIAS_RULE_ID = "core.statute_family.explicit_segment_id_alias_v1"
+FAMILY_GRAPH_SCHEMA_VERSION = "statute-family-graph.v1"
+FAMILY_BOUNDARY_RULE_ID = "core.statute_family.legislative_transition_projection_v2"
 _PROMOTION_CLAIM_FIELDS = frozenset(
     {
         "repealing_work_id",
@@ -51,6 +58,294 @@ _REQUIRED_TRANSITION_TABLES = frozenset(
     {"active_at", "checkpoints", "content_blobs", "initial_state", "meta"}
 )
 
+# The family artifact deliberately keeps the independently certified segment
+# graphs namespaced instead of concatenating their act-local transition ids and
+# dates.  The outer axis is a projection over those copies; the segment rows
+# remain the replay/certification authority and can be folded exactly as their
+# source transition-graph.v1 artifacts are folded today.
+_FAMILY_GRAPH_SCHEMA = """
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE family_segments (
+    segment_id TEXT PRIMARY KEY,
+    ordinal INTEGER NOT NULL UNIQUE,
+    work_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    lang TEXT NOT NULL,
+    jurisdiction TEXT NOT NULL,
+    effective_from TEXT,
+    effective_to TEXT,
+    artifact TEXT NOT NULL,
+    source_schema TEXT NOT NULL,
+    baseline_tree_hash TEXT NOT NULL,
+    baseline_count INTEGER NOT NULL,
+    change_dates TEXT NOT NULL
+);
+CREATE TABLE family_boundaries (
+    boundary_id TEXT PRIMARY KEY,
+    predecessor_segment_id TEXT NOT NULL,
+    successor_segment_id TEXT NOT NULL,
+    effective_from TEXT NOT NULL,
+    witness_id TEXT NOT NULL,
+    witness_text TEXT NOT NULL,
+    rule_id TEXT NOT NULL,
+    relation_status TEXT NOT NULL,
+    effects_json TEXT NOT NULL
+);
+CREATE TABLE family_boundary_effects (
+    boundary_id TEXT NOT NULL,
+    effect_ordinal INTEGER NOT NULL,
+    effect TEXT NOT NULL,
+    witness_id TEXT NOT NULL,
+    witness_text TEXT NOT NULL,
+    rule_id TEXT NOT NULL,
+    source_locator TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    effective_until TEXT,
+    PRIMARY KEY (boundary_id, effect_ordinal)
+);
+CREATE TABLE family_timeline_points (
+    point_id TEXT PRIMARY KEY,
+    axis_ordinal INTEGER NOT NULL UNIQUE,
+    axis_date TEXT,
+    segment_id TEXT NOT NULL,
+    point_kind TEXT NOT NULL,
+    local_checkpoint_date TEXT,
+    verification_kind TEXT NOT NULL,
+    tree_hash TEXT NOT NULL,
+    active_node_count INTEGER NOT NULL,
+    boundary_id TEXT
+);
+CREATE TABLE family_matches (
+    boundary_id TEXT NOT NULL,
+    row_ordinal INTEGER NOT NULL,
+    predecessor_address TEXT,
+    successor_address TEXT,
+    status TEXT NOT NULL,
+    raw_status TEXT NOT NULL,
+    rule_id TEXT NOT NULL,
+    evidence_json TEXT NOT NULL,
+    candidates_json TEXT NOT NULL,
+    predecessor_text TEXT,
+    successor_text TEXT,
+    PRIMARY KEY (boundary_id, row_ordinal)
+);
+CREATE TABLE family_correspondence_candidates (
+    boundary_id TEXT NOT NULL,
+    row_ordinal INTEGER NOT NULL,
+    predecessor_address TEXT NOT NULL,
+    successor_address TEXT NOT NULL,
+    rank INTEGER NOT NULL,
+    score REAL NOT NULL,
+    text_similarity REAL NOT NULL,
+    token_overlap REAL NOT NULL,
+    rule_id TEXT NOT NULL,
+    evidence_json TEXT NOT NULL,
+    predecessor_text TEXT NOT NULL,
+    successor_text TEXT NOT NULL,
+    PRIMARY KEY (boundary_id, row_ordinal)
+);
+CREATE TABLE family_findings (
+    finding_id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    rule_id TEXT NOT NULL,
+    detail_json TEXT NOT NULL
+);
+CREATE TABLE content_blobs (
+    content_hash TEXT PRIMARY KEY,
+    content_json BLOB
+);
+CREATE TABLE segment_content_blobs (
+    segment_id TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    content_json BLOB,
+    PRIMARY KEY (segment_id, content_hash)
+);
+CREATE TABLE segment_meta (
+    segment_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT,
+    PRIMARY KEY (segment_id, key)
+);
+CREATE TABLE segment_initial_state (
+    segment_id TEXT NOT NULL,
+    address TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    effective_date TEXT NOT NULL,
+    document_order INTEGER NOT NULL,
+    PRIMARY KEY (segment_id, address)
+);
+CREATE TABLE segment_transitions (
+    segment_id TEXT NOT NULL,
+    transition_id TEXT NOT NULL,
+    sequence INTEGER,
+    effective_date TEXT,
+    expires_date TEXT,
+    action TEXT,
+    target_address TEXT,
+    pre_hash TEXT,
+    post_hash TEXT,
+    payload_hash TEXT,
+    legal_op_kind TEXT,
+    legal_op_summary TEXT,
+    source_id TEXT,
+    he_ref TEXT,
+    source_ref TEXT,
+    flags TEXT,
+    PRIMARY KEY (segment_id, transition_id)
+);
+CREATE TABLE segment_edges (
+    segment_id TEXT NOT NULL,
+    edge_id TEXT NOT NULL,
+    kind TEXT,
+    from_id TEXT,
+    to_id TEXT,
+    payload TEXT,
+    PRIMARY KEY (segment_id, edge_id)
+);
+CREATE TABLE segment_checkpoints (
+    segment_id TEXT NOT NULL,
+    date TEXT NOT NULL,
+    address_prefix TEXT,
+    tree_hash TEXT,
+    active_node_count INTEGER,
+    PRIMARY KEY (segment_id, date)
+);
+CREATE TABLE segment_active_at (
+    segment_id TEXT NOT NULL,
+    date TEXT NOT NULL,
+    address TEXT NOT NULL,
+    content_hash TEXT,
+    transition_id TEXT,
+    PRIMARY KEY (segment_id, date, address)
+);
+CREATE TABLE segment_display_nodes (
+    segment_id TEXT NOT NULL,
+    date TEXT NOT NULL,
+    address TEXT NOT NULL,
+    kind TEXT,
+    label TEXT,
+    num TEXT,
+    heading TEXT,
+    PRIMARY KEY (segment_id, date, address)
+);
+CREATE TABLE segment_evidence_events (
+    segment_id TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    surface TEXT,
+    kind TEXT,
+    role TEXT,
+    severity TEXT,
+    phase TEXT,
+    source_id TEXT,
+    effective_date TEXT,
+    target_address TEXT,
+    rule_id TEXT,
+    title TEXT,
+    detail_json TEXT,
+    PRIMARY KEY (segment_id, event_id)
+);
+CREATE TABLE segment_source_artifacts (
+    segment_id TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    kind TEXT,
+    canonical_id TEXT,
+    title TEXT,
+    url TEXT,
+    content_hash TEXT,
+    date TEXT,
+    PRIMARY KEY (segment_id, source_id)
+);
+CREATE TABLE segment_derivation_edges (
+    segment_id TEXT NOT NULL,
+    edge_id TEXT NOT NULL,
+    derivation_kind TEXT,
+    relation_kind TEXT,
+    authority_plane TEXT,
+    source_ref TEXT,
+    target_ref TEXT NOT NULL,
+    effect_execution_authorization INTEGER,
+    edge_status TEXT,
+    edge_json TEXT,
+    PRIMARY KEY (segment_id, edge_id, target_ref)
+);
+CREATE TABLE segment_lawvm_interlinks (
+    segment_id TEXT NOT NULL,
+    interlink_id TEXT NOT NULL,
+    source_jurisdiction TEXT,
+    source_work_kind TEXT,
+    source_local_id TEXT,
+    source_work_id TEXT,
+    source_locator TEXT,
+    surface_text TEXT,
+    surface_kind TEXT,
+    role TEXT,
+    target_jurisdiction TEXT,
+    target_work_kind TEXT,
+    target_local_id TEXT,
+    target_work_id TEXT,
+    target_locator TEXT,
+    target_url TEXT,
+    candidate_work_ids TEXT,
+    resolution_status TEXT,
+    confidence TEXT,
+    resolver_id TEXT,
+    source_artifact_id TEXT,
+    source_span_byte_offset INTEGER,
+    source_span_byte_len INTEGER,
+    rendered_statute_id TEXT,
+    rendered_effective_date TEXT,
+    rendered_address TEXT,
+    rendered_segment_index INTEGER,
+    rendered_char_start INTEGER,
+    rendered_char_end INTEGER,
+    valid_at_start TEXT,
+    valid_at_end TEXT,
+    detail_json TEXT,
+    PRIMARY KEY (segment_id, interlink_id)
+);
+CREATE TABLE segment_lawvm_interlink_targets (
+    segment_id TEXT NOT NULL,
+    target_key TEXT NOT NULL,
+    target_jurisdiction TEXT,
+    target_work_kind TEXT,
+    target_local_id TEXT,
+    target_work_id TEXT,
+    target_locator TEXT,
+    target_url TEXT,
+    target_links_json TEXT,
+    preview_status TEXT,
+    preview_source TEXT,
+    title TEXT,
+    locator_label TEXT,
+    hierarchy_json TEXT,
+    preview_text TEXT,
+    detail_json TEXT,
+    PRIMARY KEY (segment_id, target_key)
+);
+CREATE TABLE segment_lawvm_surface_overlays (
+    segment_id TEXT NOT NULL,
+    overlay_id TEXT NOT NULL,
+    statute_id TEXT,
+    kind TEXT,
+    node_id TEXT,
+    label TEXT,
+    payload_json TEXT,
+    links_json TEXT,
+    overlay_status TEXT,
+    source_span_byte_offset INTEGER,
+    source_span_byte_len INTEGER,
+    rendered_statute_id TEXT,
+    rendered_effective_date TEXT,
+    rendered_address TEXT,
+    rendered_segment_index INTEGER,
+    rendered_char_start INTEGER,
+    rendered_char_end INTEGER,
+    PRIMARY KEY (segment_id, overlay_id)
+);
+"""
+
 
 class StatuteFamilyExportError(ValueError):
     """An explicit family input cannot be exported safely."""
@@ -63,6 +358,7 @@ class BaselineArtifact:
     jurisdiction: str
     language: str
     artifact: str
+    initial_state_effective: str
     change_dates: tuple[str, ...]
     initial_state: tuple[NodeSnapshot, ...]
     dated_states: tuple[tuple[str, tuple[NodeSnapshot, ...]], ...] = ()
@@ -150,6 +446,12 @@ def read_baseline(path: str | Path) -> BaselineArtifact:
                 f"{artifact} meta.initial_state_kind must be {INITIAL_STATE_KIND!r}, "
                 f"got {initial_state_kind!r}"
             )
+        initial_state_effective = _meta_text(meta, "initial_state_effective", artifact)
+        if initial_state_effective != "0000-00-00":
+            raise StatuteFamilyExportError(
+                f"{artifact} meta.initial_state_effective must be the original-baseline "
+                f"sentinel '0000-00-00', got {initial_state_effective!r}"
+            )
         work_id = _meta_text(meta, "statute_id", artifact)
         title = _meta_text(meta, "title", artifact)
         jurisdiction = _meta_text(meta, "jurisdiction", artifact)
@@ -206,6 +508,7 @@ def read_baseline(path: str | Path) -> BaselineArtifact:
             jurisdiction=jurisdiction,
             language=language,
             artifact=str(artifact),
+            initial_state_effective=initial_state_effective,
             change_dates=change_dates,
             initial_state=snapshots,
             dated_states=tuple(dated_states),
@@ -225,7 +528,7 @@ def build_family_projection(
     """Return a deterministic JSON-ready family projection.
 
     ``family`` is validated before any comparison.  Every edge is represented
-    as a major-version boundary, and every adjacent pair gets all comparison
+    as a legislative-transition boundary, and every adjacent pair gets all comparison
     rows, including ambiguous/unmatched residuals.
     """
     by_id = {baseline.work_id: baseline for baseline in baselines}
@@ -270,12 +573,31 @@ def build_family_projection(
             by_id[successor.work_id].initial_state,
         )
         comparison_rows = [_match_to_dict(row) for row in rows]
+        correspondence_rows = [
+            {
+                "predecessor_address": row.predecessor_address,
+                "successor_address": row.successor_address,
+                "rank": row.rank,
+                "score": row.score,
+                "text_similarity": row.text_similarity,
+                "token_overlap": row.token_overlap,
+                "rule_id": row.rule_id,
+                "evidence": row.evidence,
+                "predecessor_text": row.predecessor_text,
+                "successor_text": row.successor_text,
+            }
+            for row in rank_cross_work_correspondence(
+                predecessor_snapshot,
+                by_id[successor.work_id].initial_state,
+            )
+        ]
         comparisons.append(
             {
                 "predecessor_work_id": predecessor.work_id,
                 "successor_work_id": successor.work_id,
                 "effective_from": edge.effective_from.isoformat(),
                 "matches": comparison_rows,
+                "correspondence_candidates": correspondence_rows,
                 "predecessor_snapshot_date": predecessor_snapshot_date,
                 "successor_snapshot_date": successor_snapshot_date,
             }
@@ -287,12 +609,34 @@ def build_family_projection(
                 "predecessor_work_id": edge.predecessor_work_id,
                 "successor_work_id": edge.successor_work_id,
                 "effective_from": edge.effective_from.isoformat(),
-                "major_version": True,
+                # Successor Acts are separate works.  The old ``major_version``
+                # flag was a misleading identity claim and is intentionally
+                # no longer emitted by the projection.  Legacy consumers may
+                # still accept it as input, but new artifacts use the typed
+                # transition vocabulary below.
+                "boundary_kind": "legislative_transition",
                 "relation_status": "accepted",
                 "witness_id": edge.witness_id,
                 "witness_text": edge.witness_text,
                 "rule_id": edge.rule_id,
                 "relation": "successor_of",
+                "effects": [effect.value for effect in edge.effects],
+                "effect_evidence": [
+                    {
+                        "effect": item.effect.value,
+                        "witness_id": item.witness_id,
+                        "witness_text": item.witness_text,
+                        "rule_id": item.rule_id,
+                        "source_locator": item.source_locator,
+                        "scope": item.scope,
+                        "effective_until": (
+                            item.effective_until.isoformat()
+                            if item.effective_until else None
+                        ),
+                    }
+                    for item in edge.effect_evidence
+                ],
+                "ends_predecessor_work": edge.ends_predecessor_work,
                 "predecessor_snapshot_date": predecessor_snapshot_date,
                 "successor_snapshot_date": successor_snapshot_date,
             }
@@ -392,6 +736,715 @@ def export_statute_family(
     return projection
 
 
+@dataclass(frozen=True, slots=True)
+class FamilyGraphExportStats:
+    """Counts and identity for one namespaced continuous-family artifact."""
+
+    family_id: str
+    out_path: str
+    segment_count: int
+    boundary_count: int
+    timeline_point_count: int
+    match_count: int
+    copied_transition_count: int
+    copied_checkpoint_count: int
+
+
+_SEGMENT_TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
+    "meta": ("key", "value"),
+    "initial_state": ("address", "content_hash", "source_id", "effective_date", "document_order"),
+    "transitions": (
+        "transition_id",
+        "sequence",
+        "effective_date",
+        "expires_date",
+        "action",
+        "target_address",
+        "pre_hash",
+        "post_hash",
+        "payload_hash",
+        "legal_op_kind",
+        "legal_op_summary",
+        "source_id",
+        "he_ref",
+        "source_ref",
+        "flags",
+    ),
+    "edges": ("edge_id", "kind", "from_id", "to_id", "payload"),
+    "checkpoints": ("date", "address_prefix", "tree_hash", "active_node_count"),
+    "active_at": ("date", "address", "content_hash", "transition_id"),
+    "display_nodes": ("date", "address", "kind", "label", "num", "heading"),
+    "evidence_events": (
+        "event_id",
+        "surface",
+        "kind",
+        "role",
+        "severity",
+        "phase",
+        "source_id",
+        "effective_date",
+        "target_address",
+        "rule_id",
+        "title",
+        "detail_json",
+    ),
+    "source_artifacts": (
+        "source_id",
+        "kind",
+        "canonical_id",
+        "title",
+        "url",
+        "content_hash",
+        "date",
+    ),
+    "derivation_edges": (
+        "edge_id",
+        "derivation_kind",
+        "relation_kind",
+        "authority_plane",
+        "source_ref",
+        "target_ref",
+        "effect_execution_authorization",
+        "edge_status",
+        "edge_json",
+    ),
+    "lawvm_interlinks": (
+        "interlink_id",
+        "source_jurisdiction",
+        "source_work_kind",
+        "source_local_id",
+        "source_work_id",
+        "source_locator",
+        "surface_text",
+        "surface_kind",
+        "role",
+        "target_jurisdiction",
+        "target_work_kind",
+        "target_local_id",
+        "target_work_id",
+        "target_locator",
+        "target_url",
+        "candidate_work_ids",
+        "resolution_status",
+        "confidence",
+        "resolver_id",
+        "source_artifact_id",
+        "source_span_byte_offset",
+        "source_span_byte_len",
+        "rendered_statute_id",
+        "rendered_effective_date",
+        "rendered_address",
+        "rendered_segment_index",
+        "rendered_char_start",
+        "rendered_char_end",
+        "valid_at_start",
+        "valid_at_end",
+        "detail_json",
+    ),
+    "lawvm_interlink_targets": (
+        "target_key",
+        "target_jurisdiction",
+        "target_work_kind",
+        "target_local_id",
+        "target_work_id",
+        "target_locator",
+        "target_url",
+        "target_links_json",
+        "preview_status",
+        "preview_source",
+        "title",
+        "locator_label",
+        "hierarchy_json",
+        "preview_text",
+        "detail_json",
+    ),
+    "lawvm_surface_overlays": (
+        "overlay_id",
+        "statute_id",
+        "kind",
+        "node_id",
+        "label",
+        "payload_json",
+        "links_json",
+        "overlay_status",
+        "source_span_byte_offset",
+        "source_span_byte_len",
+        "rendered_statute_id",
+        "rendered_effective_date",
+        "rendered_address",
+        "rendered_segment_index",
+        "rendered_char_start",
+        "rendered_char_end",
+    ),
+}
+_SEGMENT_DEST_TABLE = {
+    "meta": "segment_meta",
+    "initial_state": "segment_initial_state",
+    "transitions": "segment_transitions",
+    "edges": "segment_edges",
+    "checkpoints": "segment_checkpoints",
+    "active_at": "segment_active_at",
+    "display_nodes": "segment_display_nodes",
+    "evidence_events": "segment_evidence_events",
+    "source_artifacts": "segment_source_artifacts",
+    "derivation_edges": "segment_derivation_edges",
+    "lawvm_interlinks": "segment_lawvm_interlinks",
+    "lawvm_interlink_targets": "segment_lawvm_interlink_targets",
+    "lawvm_surface_overlays": "segment_lawvm_surface_overlays",
+}
+
+
+def export_statute_family_db(
+    *,
+    family_id: str,
+    segment_specs: Iterable[tuple[str, str | Path]],
+    edge_path: str | Path,
+    out_path: str | Path,
+) -> FamilyGraphExportStats:
+    """Export one namespaced SQLite graph for an explicitly witnessed chain.
+
+    This is intentionally a different schema from ``transition-graph.v1``.
+    Segment transitions/checkpoints remain independently certified and are
+    copied under a segment namespace; ``family_timeline_points`` is the one
+    continuous navigation axis.  No act-local transition is reinterpreted or
+    concatenated with another act's state.
+    """
+    family, baselines, edge_resolutions = _prepare_family_inputs(
+        family_id=family_id,
+        segment_specs=segment_specs,
+        edge_path=edge_path,
+    )
+    if not family.ordered_segments:
+        raise StatuteFamilyExportError("family must contain at least one segment")
+    if len({(baseline.jurisdiction, baseline.language) for baseline in baselines}) != 1:
+        raise StatuteFamilyExportError(
+            "family segments must share jurisdiction and language for one viewer artifact"
+        )
+
+    by_id = {baseline.work_id: baseline for baseline in baselines}
+    incoming = {edge.successor_work_id: edge for edge in family.edges}
+    outgoing = {edge.predecessor_work_id: edge for edge in family.edges}
+    ordered = family.ordered_segments
+    segment_ids = {segment.work_id: f"segment:{segment.work_id}" for segment in ordered}
+
+    # A segment's local checkpoints are already certified in its own date
+    # axis.  The family axis uses half-open intervals at witnessed boundaries;
+    # accepting a pre-boundary successor checkpoint would silently reposition
+    # legal state, so reject it explicitly.
+    for segment in ordered:
+        baseline = by_id[segment.work_id]
+        incoming_edge = incoming.get(segment.work_id)
+        outgoing_edge = outgoing.get(segment.work_id)
+        if incoming_edge is not None:
+            if any(date_value < incoming_edge.effective_from.isoformat() for date_value in baseline.change_dates):
+                raise StatuteFamilyExportError(
+                    f"segment {segment.work_id} has a checkpoint before its successor boundary "
+                    f"{incoming_edge.effective_from.isoformat()}"
+                )
+        if outgoing_edge is not None:
+            if any(date_value >= outgoing_edge.effective_from.isoformat() for date_value in baseline.change_dates):
+                raise StatuteFamilyExportError(
+                    f"segment {segment.work_id} has a checkpoint at/after its successor boundary "
+                    f"{outgoing_edge.effective_from.isoformat()}"
+                )
+
+    projection = build_family_projection(
+        family,
+        baselines,
+        edge_id_resolutions=edge_resolutions,
+    )
+    target = Path(out_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp_handle = tempfile.NamedTemporaryFile(
+        prefix=f".{target.name}.", suffix=".tmp", dir=target.parent, delete=False
+    )
+    temp_name = Path(temp_handle.name)
+    temp_handle.close()
+    try:
+        conn = sqlite3.connect(temp_name)
+        try:
+            conn.executescript(_FAMILY_GRAPH_SCHEMA)
+            copied_transition_count = 0
+            copied_checkpoint_count = 0
+            content_blob_collisions: list[str] = []
+            for segment in ordered:
+                segment_id = segment_ids[segment.work_id]
+                baseline = by_id[segment.work_id]
+                source = sqlite3.connect(baseline.artifact)
+                source.row_factory = sqlite3.Row
+                try:
+                    copy_result = _copy_segment_graph(
+                        source,
+                        conn,
+                        segment_id=segment_id,
+                    )
+                    content_blob_collisions.extend(copy_result["content_blob_collisions"])
+                    copied_transition_count += _count_rows(source, "transitions")
+                    copied_checkpoint_count += _count_rows(source, "checkpoints")
+                finally:
+                    source.close()
+
+            _write_family_projection(
+                conn,
+                family=family,
+                baselines=baselines,
+                segment_ids=segment_ids,
+                projection=projection,
+                content_blob_collisions=tuple(sorted(set(content_blob_collisions))),
+            )
+            conn.commit()
+            conn.execute("VACUUM")
+            conn.commit()
+        finally:
+            conn.close()
+        temp_name.replace(target)
+        # NamedTemporaryFile is intentionally private while the export is
+        # being built; published viewer artifacts must be readable by the
+        # static HTTP server and packaging tools.
+        target.chmod(0o644)
+    except Exception:
+        temp_name.unlink(missing_ok=True)
+        raise
+
+    match_count = sum(len(item["matches"]) for item in projection["comparisons"])
+    return FamilyGraphExportStats(
+        family_id=family.family_id,
+        out_path=str(target),
+        segment_count=len(ordered),
+        boundary_count=len(family.edges),
+        timeline_point_count=_count_sqlite_rows(target, "family_timeline_points"),
+        match_count=match_count,
+        copied_transition_count=copied_transition_count,
+        copied_checkpoint_count=copied_checkpoint_count,
+    )
+
+
+def _prepare_family_inputs(
+    *,
+    family_id: str,
+    segment_specs: Iterable[tuple[str, str | Path]],
+    edge_path: str | Path,
+) -> tuple[StatuteFamily, tuple[BaselineArtifact, ...], tuple[EdgeIdResolution, ...]]:
+    specs = tuple((work_id.strip(), Path(path)) for work_id, path in segment_specs)
+    if not specs:
+        raise StatuteFamilyExportError("at least one --segment WORK_ID=PATH is required")
+    baselines: list[BaselineArtifact] = []
+    for specified, path in specs:
+        baseline = read_baseline(path)
+        if specified != baseline.work_id:
+            raise StatuteFamilyExportError(
+                f"segment id {specified!r} does not match artifact meta.statute_id {baseline.work_id!r}"
+            )
+        baselines.append(baseline)
+    source_edges = _read_edges(edge_path)
+    edges, resolutions = _resolve_edge_ids(source_edges, baselines)
+    undated = tuple(
+        StatuteFamilySegment(
+            work_id=baseline.work_id,
+            title=baseline.title,
+            jurisdiction=baseline.jurisdiction,
+            artifact=baseline.artifact,
+            effective_from=None,
+        )
+        for baseline in baselines
+    )
+    initial_family = StatuteFamily(family_id=family_id, segments=undated, edges=edges)
+    incoming = {edge.successor_work_id: edge for edge in edges}
+    dated_segments = tuple(
+        StatuteFamilySegment(
+            work_id=segment.work_id,
+            title=segment.title,
+            jurisdiction=segment.jurisdiction,
+            artifact=segment.artifact,
+            effective_from=incoming[segment.work_id].effective_from
+            if segment.work_id in incoming
+            else None,
+        )
+        for segment in initial_family.ordered_segments
+    )
+    family = StatuteFamily(family_id=family_id, segments=dated_segments, edges=edges)
+    return family, tuple(baselines), resolutions
+
+
+def _copy_segment_graph(
+    source: sqlite3.Connection,
+    target: sqlite3.Connection,
+    *,
+    segment_id: str,
+) -> dict[str, Any]:
+    """Copy one transition graph under a segment namespace, strictly."""
+    tables = {
+        str(row["name"])
+        for row in source.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+    for table, columns in _SEGMENT_TABLE_COLUMNS.items():
+        if table not in tables:
+            continue
+        destination = _SEGMENT_DEST_TABLE[table]
+        placeholders = ", ".join("?" for _ in range(len(columns) + 1))
+        target_columns = ", ".join(("segment_id", *columns))
+        rows = source.execute(
+            f"SELECT {', '.join(columns)} FROM {table}"
+        ).fetchall()
+        target.executemany(
+            f"INSERT INTO {destination} ({target_columns}) VALUES ({placeholders})",
+            [(segment_id, *tuple(row)) for row in rows],
+        )
+    collisions: list[str] = []
+    for row in source.execute("SELECT content_hash, content_json FROM content_blobs"):
+        content_hash, content_json = row[0], row[1]
+        target.execute(
+            "INSERT INTO segment_content_blobs(segment_id, content_hash, content_json) VALUES (?, ?, ?)",
+            (segment_id, content_hash, content_json),
+        )
+        existing = target.execute(
+            "SELECT content_json FROM content_blobs WHERE content_hash = ?",
+            (content_hash,),
+        ).fetchone()
+        if existing is None:
+            target.execute(
+                "INSERT INTO content_blobs(content_hash, content_json) VALUES (?, ?)",
+                (content_hash, content_json),
+            )
+        elif existing[0] != content_json:
+            # The v1 hash is deliberately a subtree/content identity used by
+            # fold verification, not a byte-address of its JSON payload.  Two
+            # acts can therefore share a hash while carrying different eId
+            # attributes. Keep exact bytes in segment_content_blobs and record
+            # the collision instead of silently choosing one representation.
+            collisions.append(content_hash)
+    result = {
+        str(row["key"]): _meta_json(row["value"])
+        for row in source.execute("SELECT key, value FROM meta")
+    }
+    result["content_blob_collisions"] = collisions
+    return result
+
+
+def _write_family_projection(
+    conn: sqlite3.Connection,
+    *,
+    family: StatuteFamily,
+    baselines: tuple[BaselineArtifact, ...],
+    segment_ids: dict[str, str],
+    projection: dict[str, Any],
+    content_blob_collisions: tuple[str, ...],
+) -> None:
+    by_id = {baseline.work_id: baseline for baseline in baselines}
+    incoming = {edge.successor_work_id: edge for edge in family.edges}
+    outgoing = {edge.predecessor_work_id: edge for edge in family.edges}
+    ordered = family.ordered_segments
+    for ordinal, segment in enumerate(ordered):
+        baseline = by_id[segment.work_id]
+        incoming_edge = incoming.get(segment.work_id)
+        outgoing_edge = outgoing.get(segment.work_id)
+        baseline_hash = reproducible_tree_hash(
+            [(node.address, node.content_hash) for node in baseline.initial_state]
+        )
+        conn.execute(
+            "INSERT INTO family_segments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                segment_ids[segment.work_id],
+                ordinal,
+                segment.work_id,
+                baseline.title,
+                baseline.language,
+                baseline.jurisdiction,
+                incoming_edge.effective_from.isoformat() if incoming_edge else None,
+                (
+                    outgoing_edge.effective_from.isoformat()
+                    if outgoing_edge is not None and outgoing_edge.ends_predecessor_work
+                    else None
+                ),
+                baseline.artifact,
+                TRANSITION_GRAPH_SCHEMA_VERSION,
+                baseline_hash,
+                len(baseline.initial_state),
+                json.dumps(list(baseline.change_dates), ensure_ascii=False),
+            ),
+        )
+
+    for edge in family.edges:
+        boundary_id = _boundary_id(edge)
+        conn.execute(
+            "INSERT INTO family_boundaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                boundary_id,
+                segment_ids[edge.predecessor_work_id],
+                segment_ids[edge.successor_work_id],
+                edge.effective_from.isoformat(),
+                edge.witness_id,
+                edge.witness_text,
+                edge.rule_id,
+                "accepted",
+                json.dumps([effect.value for effect in edge.effects], ensure_ascii=False),
+            ),
+        )
+        for effect_ordinal, item in enumerate(edge.effect_evidence):
+            conn.execute(
+                "INSERT INTO family_boundary_effects VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    boundary_id,
+                    effect_ordinal,
+                    item.effect.value,
+                    item.witness_id,
+                    item.witness_text,
+                    item.rule_id,
+                    item.source_locator,
+                    item.scope,
+                    item.effective_until.isoformat() if item.effective_until else None,
+                ),
+            )
+        comparison = next(
+            item
+            for item in projection["comparisons"]
+            if item["predecessor_work_id"] == edge.predecessor_work_id
+            and item["successor_work_id"] == edge.successor_work_id
+        )
+        for row_ordinal, row in enumerate(comparison["matches"]):
+            conn.execute(
+                "INSERT INTO family_matches VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    boundary_id,
+                    row_ordinal,
+                    row.get("predecessor_address"),
+                    row.get("successor_address"),
+                    row["status"],
+                    row["raw_status"],
+                    row["rule_id"],
+                    json.dumps(row.get("evidence", {}), ensure_ascii=False, sort_keys=True),
+                    json.dumps(row.get("candidate_addresses", []), ensure_ascii=False),
+                    row.get("predecessor_text"),
+                    row.get("successor_text"),
+                ),
+            )
+        for row_ordinal, row in enumerate(comparison.get("correspondence_candidates", ())):
+            conn.execute(
+                "INSERT INTO family_correspondence_candidates VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    boundary_id,
+                    row_ordinal,
+                    row["predecessor_address"],
+                    row["successor_address"],
+                    row["rank"],
+                    row["score"],
+                    row["text_similarity"],
+                    row["token_overlap"],
+                    row["rule_id"],
+                    json.dumps(
+                        {"summary": row["evidence"], "identity_status": "unmapped_across_works"},
+                        ensure_ascii=False,
+                        sort_keys=True,
+                    ),
+                    row["predecessor_text"],
+                    row["successor_text"],
+                ),
+            )
+
+    for index, content_hash in enumerate(content_blob_collisions):
+        conn.execute(
+            "INSERT INTO family_findings VALUES (?, ?, ?, ?, ?)",
+            (
+                f"finding:segment_blob_hash_collision:{index:04d}",
+                "content_blob_hash_collision",
+                "warning",
+                "core.statute_family.segment_blob_hash_collision_v1",
+                json.dumps(
+                    {
+                        "content_hash": content_hash,
+                        "basis": "same v1 content hash carried different segment JSON bytes",
+                        "disposition": "segment_content_blobs_preserved_exactly",
+                    },
+                    ensure_ascii=False,
+                    sort_keys=True,
+                ),
+            ),
+        )
+
+    axis_rows: list[tuple[Any, ...]] = []
+    axis_ordinal = 0
+    # Every work owns an explicit origin.  The first work's original baseline
+    # is intentionally undated: a checkpoint date is a verification snapshot,
+    # not evidence that the source enactment took effect on that date.  Keep a
+    # same-day baseline checkpoint as a second conceptual point when it exists;
+    # the viewer presents the origin as all-added and the checkpoint as the
+    # independently certified dated state.
+    first = ordered[0]
+    first_baseline = by_id[first.work_id]
+    first_baseline_hash = reproducible_tree_hash(
+        [(node.address, node.content_hash) for node in first_baseline.initial_state]
+    )
+    axis_rows.append(
+        _timeline_point_row(
+            axis_ordinal,
+            segment_ids[first.work_id],
+            point_kind="origin",
+            axis_date=None,
+            local_checkpoint_date=None,
+            verification_kind="baseline_hash",
+            tree_hash=first_baseline_hash,
+            active_node_count=len(first_baseline.initial_state),
+            boundary_id=None,
+        )
+    )
+    axis_ordinal += 1
+    for segment in ordered:
+        baseline = by_id[segment.work_id]
+        incoming_edge = incoming.get(segment.work_id)
+        outgoing_edge = outgoing.get(segment.work_id)
+        lower = incoming_edge.effective_from.isoformat() if incoming_edge else None
+        upper = outgoing_edge.effective_from.isoformat() if outgoing_edge else None
+        baseline_hash = reproducible_tree_hash(
+            [(node.address, node.content_hash) for node in baseline.initial_state]
+        )
+        if incoming_edge is not None:
+            axis_rows.append(
+                _timeline_point_row(
+                    axis_ordinal,
+                    segment_ids[segment.work_id],
+                    point_kind="origin",
+                    axis_date=lower,
+                    local_checkpoint_date=None,
+                    verification_kind="baseline_hash",
+                    tree_hash=baseline_hash,
+                    active_node_count=len(baseline.initial_state),
+                    boundary_id=_boundary_id(incoming_edge),
+                )
+            )
+            axis_ordinal += 1
+        # ``read_baseline`` has already certified this order; use its dated
+        # state sequence for counts, while retaining the source checkpoint's
+        # exact tree hash as the verification value.
+        for date_value, nodes in baseline.dated_states:
+            if lower is not None and date_value < lower:
+                continue
+            if upper is not None and date_value >= upper:
+                continue
+            checkpoint = _checkpoint_for_date(baseline.artifact, date_value)
+            axis_rows.append(
+                _timeline_point_row(
+                    axis_ordinal,
+                    segment_ids[segment.work_id],
+                    point_kind="checkpoint",
+                    axis_date=date_value,
+                    local_checkpoint_date=date_value,
+                    verification_kind="segment_checkpoint",
+                    tree_hash=checkpoint[0],
+                    active_node_count=checkpoint[1],
+                    boundary_id=None,
+                )
+            )
+            axis_ordinal += 1
+    conn.executemany(
+        "INSERT INTO family_timeline_points VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        axis_rows,
+    )
+    axis_dates = sorted(
+        {row[2] for row in axis_rows if isinstance(row[2], str) and row[2]}
+    )
+    aliases = sorted(
+        {
+            alias
+            for baseline in baselines
+            for alias in (baseline.work_id, _reciprocal_slash_alias(baseline.work_id))
+            if alias
+        }
+    )
+    jurisdiction = baselines[0].jurisdiction
+    language = baselines[0].language
+    meta = {
+        # ``schema`` is the family-artifact discriminator used by the viewer;
+        # ``schema_version`` stays explicit for generic catalog consumers.
+        "schema": FAMILY_GRAPH_SCHEMA_VERSION,
+        "schema_version": FAMILY_GRAPH_SCHEMA_VERSION,
+        "family_id": family.family_id,
+        "statute_id": family.family_id,
+        "title": ordered[0].title,
+        "jurisdiction": jurisdiction,
+        "lang": language,
+        "family_aliases": aliases,
+        "change_dates": axis_dates,
+        "initial_state_kind": INITIAL_STATE_KIND,
+        "initial_state_effective": first_baseline.initial_state_effective,
+        "initial_state_source_id": ordered[0].work_id,
+        "initial_state_count": len(first_baseline.initial_state),
+        "family_boundary_rule_id": FAMILY_BOUNDARY_RULE_ID,
+        "content_blob_collisions": list(content_blob_collisions),
+        "family_segments": [segment_ids[segment.work_id] for segment in ordered],
+        "generated_note": (
+            "Namespaced continuous successor-family projection. Segment transition graphs and checkpoints remain "
+            "independently certified; family_timeline_points is a navigation projection and boundary witnesses "
+            "are not enacted amendment operations."
+        ),
+    }
+    conn.executemany(
+        "INSERT INTO meta(key, value) VALUES (?, ?)",
+        [(key, json.dumps(value, ensure_ascii=False)) for key, value in meta.items()],
+    )
+
+
+def _timeline_point_row(
+    axis_ordinal: int,
+    segment_id: str,
+    *,
+    point_kind: str,
+    axis_date: str | None,
+    local_checkpoint_date: str | None,
+    verification_kind: str,
+    tree_hash: str,
+    active_node_count: int,
+    boundary_id: str | None,
+) -> tuple[Any, ...]:
+    return (
+        f"point:{axis_ordinal:06d}",
+        axis_ordinal,
+        axis_date,
+        segment_id,
+        point_kind,
+        local_checkpoint_date,
+        verification_kind,
+        tree_hash,
+        active_node_count,
+        boundary_id,
+    )
+
+
+def _boundary_id(edge: StatuteFamilyEdge) -> str:
+    return f"boundary:{edge.predecessor_work_id}->{edge.successor_work_id}:{edge.effective_from.isoformat()}"
+
+
+def _checkpoint_for_date(path: str, date_value: str) -> tuple[str, int]:
+    conn = sqlite3.connect(path)
+    try:
+        row = conn.execute(
+            "SELECT tree_hash, active_node_count FROM checkpoints WHERE date = ?",
+            (date_value,),
+        ).fetchone()
+    finally:
+        conn.close()
+    if row is None or not isinstance(row[0], str) or not isinstance(row[1], int):
+        raise StatuteFamilyExportError(
+            f"{path} missing a certified checkpoint row for {date_value}"
+        )
+    return row[0], row[1]
+
+
+def _count_rows(conn: sqlite3.Connection, table: str) -> int:
+    try:
+        row = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()
+    except sqlite3.Error:
+        return 0
+    return int(row[0]) if row else 0
+
+
+def _count_sqlite_rows(path: Path, table: str) -> int:
+    conn = sqlite3.connect(path)
+    try:
+        return _count_rows(conn, table)
+    finally:
+        conn.close()
+
+
 def _read_edges(path: str | Path) -> tuple[StatuteFamilyEdge, ...]:
     edge_path = Path(path)
     if not edge_path.is_file():
@@ -423,6 +1476,7 @@ def _read_edges(path: str | Path) -> tuple[StatuteFamilyEdge, ...]:
             raise StatuteFamilyExportError(
                 f"edge JSONL line {line_no} field 'effective_from' must be an ISO date"
             ) from exc
+        effects = _edge_effects(row, line_no)
         try:
             edges.append(
                 StatuteFamilyEdge(
@@ -440,11 +1494,112 @@ def _read_edges(path: str | Path) -> tuple[StatuteFamilyEdge, ...]:
                         if "rule_id" in row
                         else DEFAULT_EDGE_RULE_ID
                     ),
+                    effects=effects,
+                    effect_evidence=_edge_effect_evidence(row, line_no, effects),
                 )
             )
         except FamilyValidationError as exc:
             raise StatuteFamilyExportError(f"edge JSONL line {line_no} lacks a valid witnessed edge") from exc
     return tuple(edges)
+
+
+def _edge_effects(row: dict[str, Any], line_no: int) -> tuple[FamilyTransitionEffect, ...]:
+    """Parse explicit transition effects; dates and rule names never infer them."""
+
+    if "effects" not in row:
+        return ()
+    raw = row["effects"]
+    if not isinstance(raw, list):
+        raise StatuteFamilyExportError(
+            f"edge JSONL line {line_no} field 'effects' must be a JSON array"
+        )
+    effects: list[FamilyTransitionEffect] = []
+    for value in raw:
+        if not isinstance(value, str):
+            raise StatuteFamilyExportError(
+                f"edge JSONL line {line_no} field 'effects' contains a non-string value"
+            )
+        try:
+            effect = FamilyTransitionEffect(value)
+        except ValueError as exc:
+            raise StatuteFamilyExportError(
+                f"edge JSONL line {line_no} field 'effects' contains unknown effect {value!r}"
+            ) from exc
+        if effect not in effects:
+            effects.append(effect)
+    return tuple(effects)
+
+
+def _edge_effect_evidence(
+    row: dict[str, Any],
+    line_no: int,
+    effects: tuple[FamilyTransitionEffect, ...],
+) -> tuple[FamilyTransitionEffectEvidence, ...]:
+    """Parse optional per-effect witnesses carried by an explicit edge."""
+
+    raw_records = row.get("effect_evidence", [])
+    if not isinstance(raw_records, list):
+        raise StatuteFamilyExportError(
+            f"edge JSONL line {line_no} field 'effect_evidence' must be a JSON array"
+        )
+    records: list[FamilyTransitionEffectEvidence] = []
+    for index, candidate in enumerate(raw_records):
+        if not isinstance(candidate, dict):
+            raise StatuteFamilyExportError(
+                f"edge JSONL line {line_no} effect_evidence[{index}] must be an object"
+            )
+        raw = cast(dict[str, Any], candidate)
+        effect_value = raw.get("effect")
+        if not isinstance(effect_value, str):
+            raise StatuteFamilyExportError(
+                f"edge JSONL line {line_no} effect_evidence[{index}].effect must be text"
+            )
+        try:
+            effect = FamilyTransitionEffect(effect_value)
+        except ValueError as exc:
+            raise StatuteFamilyExportError(
+                f"edge JSONL line {line_no} effect_evidence[{index}] has unknown effect"
+            ) from exc
+        if effect not in effects:
+            raise StatuteFamilyExportError(
+                f"edge JSONL line {line_no} effect_evidence[{index}] is not listed in effects"
+            )
+        until_value = raw.get("effective_until")
+        effective_until = None
+        if until_value is not None:
+            if not isinstance(until_value, str):
+                raise StatuteFamilyExportError(
+                    f"edge JSONL line {line_no} effect_evidence[{index}].effective_until must be an ISO date"
+                )
+            try:
+                effective_until = dt.date.fromisoformat(until_value)
+            except ValueError as exc:
+                raise StatuteFamilyExportError(
+                    f"edge JSONL line {line_no} effect_evidence[{index}].effective_until must be an ISO date"
+                ) from exc
+        for field in ("witness_id", "witness_text", "rule_id"):
+            if not isinstance(raw.get(field), str) or not raw[field].strip():
+                raise StatuteFamilyExportError(
+                    f"edge JSONL line {line_no} effect_evidence[{index}].{field} must be non-empty text"
+                )
+        source_locator = raw.get("source_locator", "")
+        scope = raw.get("scope", "")
+        if not isinstance(source_locator, str) or not isinstance(scope, str):
+            raise StatuteFamilyExportError(
+                f"edge JSONL line {line_no} effect_evidence[{index}] scope fields must be text"
+            )
+        records.append(
+            FamilyTransitionEffectEvidence(
+                effect=effect,
+                witness_id=raw["witness_id"],
+                witness_text=raw["witness_text"],
+                rule_id=raw["rule_id"],
+                source_locator=source_locator,
+                scope=scope,
+                effective_until=effective_until,
+            )
+        )
+    return tuple(records)
 
 
 def _resolve_edge_ids(
@@ -484,6 +1639,8 @@ def _resolve_edge_ids(
                 witness_id=edge.witness_id,
                 witness_text=edge.witness_text,
                 rule_id=edge.rule_id,
+                effects=edge.effects,
+                effect_evidence=edge.effect_evidence,
             )
         )
         resolutions.append(
@@ -631,14 +1788,20 @@ def _validate_ordered_dates(dates: tuple[str, ...], path: Path, field: str) -> N
 
 def _match_to_dict(row: FamilyMatch) -> dict[str, Any]:
     status = row.status.value
-    if status == "unmatched_predecessor":
-        display_status = "removed"
-    elif status == "unmatched_successor":
-        display_status = "inserted"
-    elif status.startswith("ambiguous_"):
-        display_status = "ambiguous"
-    elif status in {"same_content_candidate", "same_text_candidate"}:
-        display_status = "candidate"
+    if status == "ambiguous_content":
+        display_status = "equal_content_candidate_ambiguous"
+    elif status == "ambiguous_text":
+        display_status = "equal_text_candidate_ambiguous"
+    elif status == "conflicting_evidence":
+        display_status = "conflicting_hash_observation"
+    elif status == "same_content_candidate":
+        display_status = "unique_equal_content_cross_coordinate_candidate"
+    elif status == "same_text_candidate":
+        display_status = "unique_equal_text_cross_coordinate_candidate"
+    elif status == "unmapped_predecessor":
+        display_status = "no_successor_correspondence_established"
+    elif status == "unmapped_successor":
+        display_status = "no_predecessor_correspondence_established"
     else:
         display_status = status
     evidence: dict[str, Any] = {
@@ -649,11 +1812,13 @@ def _match_to_dict(row: FamilyMatch) -> dict[str, Any]:
         "identity_status": "unmapped_across_works",
         "basis": (
             "canonical_content_hash_equal"
-            if status == "unchanged"
+            if status == "same_coordinate_equal_content"
             else "exact_text_hash_equal"
-            if status == "unchanged_text"
+            if status == "same_coordinate_equal_text"
             else "exact_address_comparison"
-            if status == "changed"
+            if status == "same_coordinate_different_content"
+            else "conflicting_hash_evidence"
+            if status == "conflicting_evidence"
             else "unique_content_or_text_hash_candidate"
             if status.endswith("candidate")
             else "residual"
@@ -679,7 +1844,7 @@ def _match_to_dict(row: FamilyMatch) -> dict[str, Any]:
     }
     # Full text is carried only for rows where it buys a diff/residual review;
     # exact unchanged rows remain hash-only so a family sidecar stays small.
-    if display_status != "unchanged":
+    if display_status not in {"same_coordinate_equal_content", "same_coordinate_equal_text"}:
         result["predecessor_text"] = row.predecessor_text
         result["successor_text"] = row.successor_text
     return result
@@ -717,10 +1882,14 @@ __all__ = [
     "DEFAULT_EDGE_RULE_ID",
     "EDGE_ID_ALIAS_RULE_ID",
     "EdgeIdResolution",
+    "FAMILY_BOUNDARY_RULE_ID",
+    "FAMILY_GRAPH_SCHEMA_VERSION",
+    "FamilyGraphExportStats",
     "SCHEMA_VERSION",
     "StatuteFamilyExportError",
     "build_family_projection",
     "export_statute_family",
+    "export_statute_family_db",
     "main",
     "parse_segment_spec",
     "read_baseline",

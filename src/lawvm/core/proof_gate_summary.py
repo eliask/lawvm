@@ -322,7 +322,7 @@ def proof_gate_summary_from_surfaces(
     schema: str,
     scope: str,
     closed: bool,
-    failed_gates: Any,
+    failed_gates: object,
     unowned_counts: Mapping[str, Any] | None = None,
     manual_or_other_frontier_work_items: Any = (),
     coverage_frontier_work_items: Any = (),
@@ -350,7 +350,7 @@ def proof_gate_summary_from_surfaces(
 ) -> ProofGateSummary:
     """Build passive proof-gate accounting from shared report rows."""
 
-    failed_gate_rows = tuple(str(gate) for gate in _sequence(failed_gates) if str(gate))
+    failed_gate_rows = _failed_gate_sequence(failed_gates)
     unowned = _nonzero_count_mapping(unowned_counts or {})
     coverage_frontiers = _mapping_rows(
         coverage_frontier_work_items,
@@ -665,14 +665,26 @@ def _mapping_rows(value: object, *, field_name: str) -> tuple[dict[str, Any], ..
     )
 
 
-def _sequence(value: Any) -> tuple[Any, ...]:
+def _failed_gate_sequence(value: object) -> tuple[str, ...]:
     if value is None:
         return ()
-    if isinstance(value, (str, bytes)):
-        return (value,)
-    if isinstance(value, (list, tuple, set, frozenset)):
-        return tuple(value)
-    return (value,)
+    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
+        raise TypeError(
+            "ProofGateSummary.failed_gates must be a list/tuple of strings"
+        )
+    normalized: list[str] = []
+    for index, gate in enumerate(value):
+        if not isinstance(gate, str):
+            raise TypeError(
+                f"ProofGateSummary.failed_gates[{index}] must be a string"
+            )
+        text = gate.strip()
+        if not text:
+            raise ValueError(
+                f"ProofGateSummary.failed_gates[{index}] must be non-empty"
+            )
+        normalized.append(text)
+    return tuple(normalized)
 
 
 def _matches_prefix(value: Any, prefixes: tuple[str, ...]) -> bool:

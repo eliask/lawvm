@@ -45,9 +45,13 @@ from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple, cast
 
 from lawvm.core.reference_mention import reference_mention_to_row
+from lawvm.core.statute_family import (
+    FamilyTransitionEffect,
+    FamilyTransitionEffectEvidence,
+)
 from lawvm.core.manual_claims.primitive import (
     ClaimStatus,
     _ProfileTagDeprecated as ProfileTag,
@@ -293,6 +297,120 @@ def _required_edge_str(row: Dict[str, Any], key: str, *, line_no: int) -> str:
     return value
 
 
+def _successor_effects_from_json(
+    row: Dict[str, Any], *, line_no: int
+) -> tuple[FamilyTransitionEffect, ...]:
+    """Parse explicit work-transition effects without inferring them from dates."""
+
+    if "effects" not in row:
+        return ()
+    raw = row["effects"]
+    if not isinstance(raw, list):
+        raise ValueError(
+            "load_reference_successor_edges: "
+            f"line {line_no} field 'effects' must be a JSON array"
+        )
+    effects: list[FamilyTransitionEffect] = []
+    for value in raw:
+        if not isinstance(value, str):
+            raise ValueError(
+                "load_reference_successor_edges: "
+                f"line {line_no} field 'effects' contains a non-string value"
+            )
+        try:
+            effect = FamilyTransitionEffect(value)
+        except ValueError as exc:
+            raise ValueError(
+                "load_reference_successor_edges: "
+                f"line {line_no} field 'effects' contains unknown effect {value!r}"
+            ) from exc
+        if effect not in effects:
+            effects.append(effect)
+    return tuple(effects)
+
+
+def _successor_effect_evidence_from_json(
+    row: Dict[str, Any],
+    *,
+    line_no: int,
+    effects: tuple[FamilyTransitionEffect, ...],
+) -> tuple[FamilyTransitionEffectEvidence, ...]:
+    """Parse separately witnessed transition-effect records.
+
+    This is deliberately stricter than the legacy ``effects`` list: every
+    dossier row names its effect, witness, rule, and optional source scope.
+    Missing records remain a valid edge (the generic edge witness still
+    exists), but malformed records cannot be silently downgraded.
+    """
+
+    raw_records = row.get("effect_evidence", [])
+    if not isinstance(raw_records, list):
+        raise ValueError(
+            "load_reference_successor_edges: "
+            f"line {line_no} field 'effect_evidence' must be a JSON array"
+        )
+    records: list[FamilyTransitionEffectEvidence] = []
+    for index, candidate in enumerate(raw_records):
+        if not isinstance(candidate, dict):
+            raise ValueError(
+                "load_reference_successor_edges: "
+                f"line {line_no} effect_evidence[{index}] must be a JSON object"
+            )
+        raw = cast(Dict[str, Any], candidate)
+        effect_value = raw.get("effect")
+        if not isinstance(effect_value, str):
+            raise ValueError(
+                "load_reference_successor_edges: "
+                f"line {line_no} effect_evidence[{index}].effect must be text"
+            )
+        try:
+            effect = FamilyTransitionEffect(effect_value)
+        except ValueError as exc:
+            raise ValueError(
+                "load_reference_successor_edges: "
+                f"line {line_no} effect_evidence[{index}] has unknown effect {effect_value!r}"
+            ) from exc
+        if effect not in effects:
+            raise ValueError(
+                "load_reference_successor_edges: "
+                f"line {line_no} effect_evidence[{index}] is not listed in effects"
+            )
+        source_locator = raw.get("source_locator", "")
+        scope = raw.get("scope", "")
+        if not isinstance(source_locator, str) or not isinstance(scope, str):
+            raise ValueError(
+                "load_reference_successor_edges: "
+                f"line {line_no} effect_evidence[{index}] scope fields must be text"
+            )
+        until_value = raw.get("effective_until")
+        effective_until = None
+        if until_value is not None:
+            if not isinstance(until_value, str):
+                raise ValueError(
+                    "load_reference_successor_edges: "
+                    f"line {line_no} effect_evidence[{index}].effective_until must be an ISO date"
+                )
+            try:
+                effective_until = date.fromisoformat(until_value)
+            except ValueError as exc:
+                raise ValueError(
+                    "load_reference_successor_edges: "
+                    f"line {line_no} effect_evidence[{index}].effective_until must be an ISO date"
+                ) from exc
+        records.append(
+            FamilyTransitionEffectEvidence(
+                effect=effect,
+                witness_id=_required_edge_str(raw, "witness_id", line_no=line_no),
+                witness_text=_required_edge_str(raw, "witness_text", line_no=line_no),
+                rule_id=_required_edge_str(raw, "rule_id", line_no=line_no),
+                source_locator=source_locator,
+                scope=scope,
+                effective_until=effective_until,
+            )
+        )
+    return tuple(records)
+
+
 def _required_claim_str(row: Dict[str, Any], key: str, *, line_no: int) -> str:
     value = row.get(key)
     if not isinstance(value, str) or not value:
@@ -373,6 +491,7 @@ def load_reference_successor_edges(path: str | Path) -> list["StatuteSuccessorEd
                 "load_reference_successor_edges: "
                 f"line {line_no} field 'effective_from' must be an ISO date"
             ) from exc
+        effects = _successor_effects_from_json(obj, line_no=line_no)
         edges.append(
             StatuteSuccessorEdge(
                 predecessor_work_id=_required_edge_str(
@@ -388,6 +507,10 @@ def load_reference_successor_edges(path: str | Path) -> list["StatuteSuccessorEd
                     _required_edge_str(obj, "rule_id", line_no=line_no)
                     if "rule_id" in obj
                     else "fi.reference_successor.witnessed_edge"
+                ),
+                effects=effects,
+                effect_evidence=_successor_effect_evidence_from_json(
+                    obj, line_no=line_no, effects=effects
                 ),
             )
         )
@@ -1066,7 +1189,7 @@ def _repealed_by_candidate_row_to_dict(
 
 def _successor_edge_to_dict(row: "StatuteSuccessorEdge") -> Dict[str, Any]:
     """Serialize an accepted successor edge without changing its authority shape."""
-    return {
+    result: Dict[str, Any] = {
         "predecessor_work_id": row.predecessor_work_id,
         "successor_work_id": row.successor_work_id,
         "effective_from": row.effective_from.isoformat(),
@@ -1074,6 +1197,28 @@ def _successor_edge_to_dict(row: "StatuteSuccessorEdge") -> Dict[str, Any]:
         "witness_text": row.witness_text,
         "rule_id": row.rule_id,
     }
+    # Keep legacy promotion exports byte/schema compatible when no typed
+    # effect dossier was supplied. Explicit reviewed edges opt into these
+    # fields; an empty list would suggest that an effect was positively
+    # considered and found absent.
+    if row.effects:
+        result["effects"] = [effect.value for effect in row.effects]
+    if row.effect_evidence:
+        result["effect_evidence"] = [
+            {
+                "effect": item.effect.value,
+                "witness_id": item.witness_id,
+                "witness_text": item.witness_text,
+                "rule_id": item.rule_id,
+                "source_locator": item.source_locator,
+                "scope": item.scope,
+                "effective_until": (
+                    item.effective_until.isoformat() if item.effective_until else None
+                ),
+            }
+            for item in row.effect_evidence
+        ]
+    return result
 
 
 def _promotion_claim_to_dict(row: ReferenceSuccessorPromotionClaim) -> Dict[str, Any]:

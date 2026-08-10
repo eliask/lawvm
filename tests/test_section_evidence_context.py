@@ -5,7 +5,9 @@ facts from the same raw inputs that _build_section_claims() consumes.
 """
 from __future__ import annotations
 
-from typing import cast
+from typing import Any, cast
+
+import pytest
 
 from lawvm.core.chain_completeness import ChainCompletenessStatus, CompletenessBlocker
 from lawvm.core.compile_result import SectionStrictVerdict
@@ -108,6 +110,70 @@ class TestBuildSectionContextsBasic:
             ],
         )
         assert contexts == {}
+
+
+class TestBuildSectionContextsInputShape:
+    """Malformed report rows fail at the raw-to-typed context boundary."""
+
+    def test_rejects_non_mapping_section_result(self) -> None:
+        with pytest.raises(TypeError, match="section_results.*mapping"):
+            build_section_contexts(section_results=cast(Any, ["section:1"]))
+
+    @pytest.mark.parametrize(
+        "field_name",
+        ("section", "diagnosis", "blame_source", "oracle_text", "replay_text"),
+    )
+    def test_rejects_non_string_section_fields(self, field_name: str) -> None:
+        row: dict[str, Any] = {
+            "section": "1",
+            "diagnosis": "OK",
+            "blame_source": "",
+            "oracle_text": "text",
+            "replay_text": "text",
+        }
+        row[field_name] = 1
+        with pytest.raises(TypeError, match=f"{field_name}.*string"):
+            build_section_contexts(section_results=[row])
+
+    def test_rejects_truthiness_coercion_for_oracle_content_absent(self) -> None:
+        row: dict[str, Any] = {
+            "section": "1",
+            "oracle_text": "oracle",
+            "replay_text": "replay",
+            "oracle_content_absent": "false",
+        }
+        with pytest.raises(TypeError, match="oracle_content_absent.*boolean"):
+            build_section_contexts(section_results=[row])
+
+    @pytest.mark.parametrize(
+        ("similarity", "error_type"),
+        (("0.9", TypeError), (float("nan"), ValueError), (1.1, ValueError)),
+    )
+    def test_rejects_malformed_precomputed_similarity(
+        self, similarity: Any, error_type: type[Exception]
+    ) -> None:
+        row: dict[str, Any] = {
+            "section": "1",
+            "oracle_text": "oracle",
+            "replay_text": "replay",
+            "similarity": similarity,
+        }
+        with pytest.raises(error_type, match="similarity"):
+            build_section_contexts(section_results=[row])
+
+    def test_rejects_non_string_strict_fail_reason(self) -> None:
+        with pytest.raises(TypeError, match="strict_fail_reasons.*strings"):
+            build_section_contexts(
+                section_results=[],
+                strict_fail_reasons=cast(Any, ["ok", 1]),
+            )
+
+    def test_rejects_non_mapping_bisect_row(self) -> None:
+        with pytest.raises(TypeError, match="section_bisect.*mapping"):
+            build_section_contexts(
+                section_results=[],
+                section_bisect=cast(Any, ["section:1"]),
+            )
 
 
 class TestBisectSupportAttachment:

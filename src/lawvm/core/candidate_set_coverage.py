@@ -56,6 +56,7 @@ _RESERVED_DETAIL_KEYS = frozenset(
         "next_promotion_requires",
     }
 )
+CANDIDATE_SET_DETAIL_RULE_ID = "candidate_set_coverage.typed_detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -349,10 +350,11 @@ def _mapping_bool(field_name: str, value: Any) -> bool:
 
 
 def _mapping_detail_without_certificate_keys(value: Mapping[str, Any]) -> Mapping[str, Any]:
+    _reject_detail_key_types(value)
     return {
-        str(key): item
+        key: item
         for key, item in value.items()
-        if str(key) not in _RESERVED_DETAIL_KEYS
+        if key not in _RESERVED_DETAIL_KEYS
     }
 
 
@@ -383,10 +385,22 @@ def _counts(values: Any) -> dict[str, int]:
 def _reject_reserved_detail_keys(values: Mapping[str, Any]) -> None:
     if not isinstance(values, Mapping):
         raise ValueError("CandidateSetCoverage.detail must be a mapping")
+    _reject_detail_key_types(values)
     overlaps = sorted(_RESERVED_DETAIL_KEYS.intersection(values.keys()))
     if overlaps:
         joined = ", ".join(overlaps)
         raise ValueError(f"candidate set detail must not override certificate keys: {joined}")
+
+
+def _reject_detail_key_types(values: Mapping[str, Any]) -> None:
+    if not isinstance(values, Mapping):
+        raise ValueError("CandidateSetCoverage.detail must be a mapping")
+    non_string_keys = tuple(key for key in values if not isinstance(key, str))
+    if non_string_keys:
+        raise TypeError(
+            "CandidateSetCoverage.detail keys must be strings; "
+            f"rule_id={CANDIDATE_SET_DETAIL_RULE_ID}"
+        )
 
 
 def _plain_jsonable(value: Any) -> Any:

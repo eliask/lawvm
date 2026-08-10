@@ -181,6 +181,8 @@ _SCOPE_PROVENANCE_TAGS = frozenset(
         "chapter_scope_from_same_amendment_stem",
         "chapter_scope_carry_forward",
         "chapter_scope_from_unique_live_section",
+        "chapter_scope_from_base_unique_section",
+        "chapter_scope_from_base_unique_descendant",
     }
 )
 
@@ -283,6 +285,7 @@ class ScopeResolutionSource(StrEnum):
     EXPLICIT_SCOPE_REWRITE = "explicit_scope_rewrite"
     LIVE_STEM_HOST = "live_stem_host"
     LIVE_UNIQUE_SECTION = "live_unique_section"
+    IMMUTABLE_BASE_IDENTITY = "immutable_base_identity"
 
 
 class SectionPathResolutionReason(StrEnum):
@@ -339,6 +342,8 @@ class ScopeConfidence(_CoreScopeConfidenceProtocol):
             return "inferred_from_payload"
         if self.source is ScopeResolutionSource.LIVE_UNIQUE_SECTION:
             return "inferred_from_live_unique"
+        if self.source is ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY:
+            return "explicit_source_with_context"
         if self.source is ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE:
             if self.confidence is ScopeResolutionConfidence.REWRITTEN:
                 return "inferred_from_payload"
@@ -471,6 +476,21 @@ def scope_confidence_from_tags(
             confidence=ScopeResolutionConfidence.INFERRED,
             resolved_chapter=resolved_chapter,
             fallback_reason=SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK,
+        )
+    if (
+        "chapter_scope_from_base_unique_section" in normalized
+        or "chapter_scope_from_base_unique_descendant" in normalized
+    ):
+        tag = (
+            "chapter_scope_from_base_unique_descendant"
+            if "chapter_scope_from_base_unique_descendant" in normalized
+            else "chapter_scope_from_base_unique_section"
+        )
+        return ScopeConfidence(
+            tag=tag,
+            source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+            confidence=ScopeResolutionConfidence.INFERRED,
+            resolved_chapter=resolved_chapter,
         )
     return None
 

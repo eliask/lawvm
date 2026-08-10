@@ -8,6 +8,7 @@ import pytest
 
 from lawvm.core.frontier_work_item import (
     FrontierWorkItem,
+    frontier_work_item_evidence_report,
     frontier_work_item_with_claim_template,
 )
 
@@ -87,6 +88,41 @@ def test_frontier_work_item_mapping_boundary_normalizes_wire_lists() -> None:
     assert item.candidate_targets == ("section:2",)
     assert item.required_proofs == ("mutation_boundary_proof",)
     assert item.forbidden_shortcuts == ("manual_claim_as_replay_authorization",)
+
+
+@pytest.mark.parametrize(
+    ("field_name", "field_value", "diagnostic"),
+    (
+        ("authorization_status", 1, "authorization_status must be a string"),
+        ("candidate_operation_family", object(), "candidate_operation_family must be a string"),
+        ("candidate_targets", [1], "candidate_targets must contain strings"),
+        ("required_proofs", [object()], "required_proofs must contain strings"),
+        ("forbidden_shortcuts", [2], "forbidden_shortcuts must contain strings"),
+    ),
+)
+def test_frontier_mapping_boundary_rejects_untyped_report_fields(
+    field_name: str,
+    field_value: Any,
+    diagnostic: str,
+) -> None:
+    row: dict[str, Any] = {
+        "work_item_id": "fi-frontier-1",
+        "jurisdiction": "fi",
+        "source_artifact_id": "2020/1",
+        "source_unit_id": "section:2",
+        "owner_phase": "typed_elaboration",
+        "frontier_family": "fi_manual_frontier",
+        "frontier_status": "manual_claim_needed",
+        "required_claim_kind": "fi.v1.SPARSE_SLOT_PAYLOAD_RESOLUTION",
+        "safe_default": "block_until_validated_claim_authorizes_replay",
+        "required_proofs": ["mutation_boundary_proof"],
+        "forbidden_shortcuts": ["manual_claim_as_replay_authorization"],
+        "authorization_status": "blocked_manual_claim_required",
+    }
+    row[field_name] = field_value
+
+    with pytest.raises(ValueError, match=diagnostic):
+        frontier_work_item_evidence_report(row, jurisdiction="fi")
 
 
 def test_frontier_work_item_keeps_valid_metadata_typed() -> None:

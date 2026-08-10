@@ -15,7 +15,14 @@ from typing import Any, Mapping
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.projection_rows import require_mapping_rows
+from lawvm.core.projection_rows import (
+    require_mapping_rows,
+    require_string_key_mapping,
+)
+
+
+PROOF_SURFACE_ROW_DETAIL_RULE_ID = "proof_surfaces.row_detail_mapping"
+PROOF_SURFACE_SUMMARY_RULE_ID = "proof_surfaces.summary_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,9 +62,13 @@ class ProofSurfaceRow:
             "frontier_ref",
             _optional_string("frontier_ref", self.frontier_ref, owner="ProofSurfaceRow"),
         )
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("ProofSurfaceRow.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="ProofSurfaceRow",
+            field_name="detail",
+            rule_id=PROOF_SURFACE_ROW_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -129,8 +140,12 @@ class ProofSurface:
         if not isinstance(self.claim_flags, Mapping):
             raise ValueError("ProofSurface.claim_flags must be a mapping")
         object.__setattr__(self, "claim_flags", freeze_mapping(_claim_flags(self.claim_flags, strict=True)))
-        if not isinstance(self.summary, Mapping):
-            raise ValueError("ProofSurface.summary must be a mapping")
+        summary = require_string_key_mapping(
+            self.summary,
+            owner="ProofSurface",
+            field_name="summary",
+            rule_id=PROOF_SURFACE_SUMMARY_RULE_ID,
+        )
         if not isinstance(self.rows, tuple):
             raise TypeError("ProofSurface.rows must be a tuple")
         rows = self.rows
@@ -140,7 +155,7 @@ class ProofSurface:
         if duplicate_row_ids:
             duplicates = ", ".join(duplicate_row_ids)
             raise ValueError(f"ProofSurface.rows must have unique row_id values: {duplicates}")
-        object.__setattr__(self, "summary", freeze_mapping(self.summary))
+        object.__setattr__(self, "summary", freeze_mapping(summary))
         object.__setattr__(self, "rows", rows)
 
     def to_dict(self) -> dict[str, Any]:
@@ -171,10 +186,14 @@ def proof_surface_from_evidence_report(
 ) -> ProofSurface:
     """Build a queryable proof surface from an evidence report envelope."""
     data = report.to_dict() if isinstance(report, EvidenceSurfaceReport) else dict(report)
+    report_kind = _required_report_string(data, "report_kind")
+    jurisdiction = _required_report_string(data, "jurisdiction")
+    filters = _report_mapping(data, "filters")
+    summary = _report_mapping(data, "summary")
     rows = tuple(
         _proof_surface_row_from_mapping(
             row,
-            report_kind=str(data.get("report_kind") or "evidence_surface_report"),
+            report_kind=report_kind,
             index=index,
         )
         for index, row in enumerate(
@@ -189,14 +208,14 @@ def proof_surface_from_evidence_report(
     )
     return ProofSurface(
         surface_id=surface_id or _default_surface_id(data),
-        surface_kind=surface_kind or str(data.get("report_kind") or "evidence_surface_report"),
-        jurisdiction=str(data.get("jurisdiction") or ""),
+        surface_kind=surface_kind or report_kind,
+        jurisdiction=jurisdiction,
         source_bundle_hash=source_bundle_hash,
-        profile_id=profile_id or str(_mapping(data.get("filters")).get("profile") or ""),
+        profile_id=profile_id or str(filters.get("profile") or ""),
         graph_snapshot_hash=graph_snapshot_hash,
         generated_at=generated_at,
         claim_flags=_report_claim_flags(data),
-        summary=_mapping(data.get("summary")),
+        summary=summary,
         rows=rows,
     )
 
@@ -303,7 +322,13 @@ def _candidate_set_scoped_row_id(row: Mapping[str, Any]) -> str:
 
 
 def _source_refs(row: Mapping[str, Any]) -> tuple[str, ...]:
-    refs = list(_refs(row, ("source_ref", "source_refs", "source", "source_statute")))
+    refs = list(
+        _refs(
+            row,
+            ("source_ref", "source_refs", "source", "source_statute"),
+            allow_mappings=("source",),
+        )
+    )
     if _is_source_witness_mapping(row):
         refs.extend(_source_witness_refs(row))
     for witness in _nested_source_witnesses(row):
@@ -342,15 +367,30 @@ def _source_witness_refs(witness: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(refs))
 
 
-def _refs(row: Mapping[str, Any], keys: tuple[str, ...]) -> tuple[str, ...]:
+def _refs(
+    row: Mapping[str, Any],
+    keys: tuple[str, ...],
+    *,
+    allow_mappings: tuple[str, ...] = (),
+) -> tuple[str, ...]:
     refs: list[str] = []
     for key in keys:
         value = row.get(key)
+        if value is None:
+            continue
         if isinstance(value, str):
             if value:
                 refs.append(value)
         elif isinstance(value, (list, tuple)):
-            refs.extend(str(item) for item in value if str(item))
+            if not all(isinstance(item, str) for item in value):
+                raise TypeError(f"ProofSurface.{key} must contain strings")
+            refs.extend(item for item in value if item)
+        elif isinstance(value, Mapping) and key in allow_mappings:
+            continue
+        elif isinstance(value, Mapping):
+            raise TypeError(f"ProofSurface.{key} must be a string or sequence of strings")
+        else:
+            raise TypeError(f"ProofSurface.{key} must be a string or sequence of strings")
     return tuple(dict.fromkeys(refs))
 
 
@@ -381,14 +421,25 @@ def _mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
+def _required_report_string(data: Mapping[str, Any], field_name: str) -> str:
+    value = data.get(field_name)
+    if not isinstance(value, str):
+        raise TypeError(f"ProofSurface.report.{field_name} must be a string")
+    text = value.strip()
+    if not text:
+        raise ValueError(f"ProofSurface.report.{field_name} is required")
+    return text
+
+
+def _report_mapping(data: Mapping[str, Any], field_name: str) -> Mapping[str, Any]:
+    value = data.get(field_name, {})
+    if not isinstance(value, Mapping):
+        raise TypeError(f"ProofSurface.report.{field_name} must be a mapping")
+    return value
+
+
 def _report_claim_flags(data: Mapping[str, Any]) -> Mapping[str, bool]:
-    return {
-        "replay_claims": bool(data.get("replay_claims")),
-        "canonical_effect_claims": bool(data.get("canonical_effect_claims")),
-        "candidate_effect_claims": bool(data.get("candidate_effect_claims")),
-        "dry_run_claims": bool(data.get("dry_run_claims")),
-        "agreement_claims": bool(data.get("agreement_claims")),
-    }
+    return _claim_flags(data, strict=True)
 
 
 def _claim_flags(

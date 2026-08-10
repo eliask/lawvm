@@ -300,8 +300,14 @@ def payload_elaboration_evidence_report(
     """
 
     data = result.to_dict() if isinstance(result, PayloadElaborationResult) else dict(result)
-    payload_completeness = _mapping(data.get("payload_completeness"))
-    slot_report = _mapping(data.get("slot_binding_report"))
+    payload_completeness = _mapping(
+        "PayloadElaboration.payload_completeness",
+        data.get("payload_completeness"),
+    )
+    slot_report = _mapping(
+        "PayloadElaboration.slot_binding_report",
+        data.get("slot_binding_report"),
+    )
     slot_bindings = require_mapping_rows(
         slot_report.get("bindings"),
         owner="PayloadElaboration",
@@ -319,10 +325,22 @@ def payload_elaboration_evidence_report(
         "payload_completeness_witness_count": 1 if payload_completeness else 0,
         "slot_binding_report_count": 1 if slot_report else 0,
         "slot_binding_count": len(slot_bindings),
-        "elaborated_op_count": _nonnegative_int(data.get("elaborated_op_count")),
-        "rejected_op_count": _nonnegative_int(data.get("rejected_op_count")),
-        "source_pathology_count": _nonnegative_int(data.get("source_pathology_count")),
-        "observation_count": _nonnegative_int(data.get("observation_count")),
+        "elaborated_op_count": _nonnegative_int(
+            "PayloadElaboration.elaborated_op_count",
+            data.get("elaborated_op_count"),
+        ),
+        "rejected_op_count": _nonnegative_int(
+            "PayloadElaboration.rejected_op_count",
+            data.get("rejected_op_count"),
+        ),
+        "source_pathology_count": _nonnegative_int(
+            "PayloadElaboration.source_pathology_count",
+            data.get("source_pathology_count"),
+        ),
+        "observation_count": _nonnegative_int(
+            "PayloadElaboration.observation_count",
+            data.get("observation_count"),
+        ),
         "completeness_kind": str(data.get("completeness_kind") or ""),
         "claim_flags": {
             "replay_claims": False,
@@ -360,7 +378,10 @@ def payload_elaboration_evidence_report(
                 "slot_binding_report",
                 "slot_binding",
             ),
-            "payload_elaboration_detail": _mapping(data.get("detail")),
+            "payload_elaboration_detail": _mapping(
+                "PayloadElaboration.detail",
+                data.get("detail"),
+            ),
         },
     )
 
@@ -375,22 +396,37 @@ def _payload_result_report_row(data: Mapping[str, Any]) -> dict[str, Any]:
         "owner_phase": str(data.get("owner_phase") or ""),
         "payload_surface_kind": str(data.get("payload_surface_kind") or ""),
         "completeness_kind": str(data.get("completeness_kind") or ""),
-        "elaborated_op_count": _nonnegative_int(data.get("elaborated_op_count")),
-        "rejected_op_count": _nonnegative_int(data.get("rejected_op_count")),
-        "source_pathology_count": _nonnegative_int(data.get("source_pathology_count")),
-        "observation_count": _nonnegative_int(data.get("observation_count")),
+        "elaborated_op_count": _nonnegative_int(
+            "PayloadElaboration.elaborated_op_count",
+            data.get("elaborated_op_count"),
+        ),
+        "rejected_op_count": _nonnegative_int(
+            "PayloadElaboration.rejected_op_count",
+            data.get("rejected_op_count"),
+        ),
+        "source_pathology_count": _nonnegative_int(
+            "PayloadElaboration.source_pathology_count",
+            data.get("source_pathology_count"),
+        ),
+        "observation_count": _nonnegative_int(
+            "PayloadElaboration.observation_count",
+            data.get("observation_count"),
+        ),
         "effect_execution_authorization": False,
         "authorization_status": str(data.get("authorization_status") or ""),
         "safe_default": str(data.get("safe_default") or "record_without_replay_authority"),
         "forbidden_shortcuts": tuple(
             dict.fromkeys(
                 (
-                    *tuple(str(item) for item in _sequence(data.get("forbidden_shortcuts"))),
+                    *_sequence(
+                        "PayloadElaboration.forbidden_shortcuts",
+                        data.get("forbidden_shortcuts"),
+                    ),
                     *_PAYLOAD_ELABORATION_FORBIDDEN_SHORTCUTS,
                 )
             )
         ),
-        "detail": _mapping(data.get("detail")),
+        "detail": _mapping("PayloadElaboration.detail", data.get("detail")),
     }
 
 
@@ -407,11 +443,17 @@ def _payload_completeness_report_row(
         "jurisdiction": str(data.get("jurisdiction") or ""),
         "owner_phase": str(data.get("owner_phase") or ""),
         "completeness_kind": str(witness.get("kind") or ""),
-        "reasons": tuple(str(item) for item in _sequence(witness.get("reasons"))),
+        "reasons": _sequence(
+            "PayloadElaboration.payload_completeness.reasons",
+            witness.get("reasons"),
+        ),
         "tail_policy": str(witness.get("tail_policy") or ""),
         "effect_execution_authorization": False,
         "forbidden_shortcuts": _PAYLOAD_ELABORATION_FORBIDDEN_SHORTCUTS,
-        "detail": _mapping(witness.get("detail")),
+        "detail": _mapping(
+            "PayloadElaboration.payload_completeness.detail",
+            witness.get("detail"),
+        ),
     }
     return (row,)
 
@@ -429,12 +471,24 @@ def _slot_report_rows(
         "jurisdiction": str(slot_report.get("jurisdiction") or data.get("jurisdiction") or ""),
         "owner_phase": str(slot_report.get("owner_phase") or data.get("owner_phase") or ""),
         "completeness_kind": str(slot_report.get("completeness_kind") or data.get("completeness_kind") or ""),
-        "binding_count": _nonnegative_int(slot_report.get("binding_count")),
-        "unassigned_source_slots": tuple(str(item) for item in _sequence(slot_report.get("unassigned_source_slots"))),
-        "unfilled_target_slots": tuple(str(item) for item in _sequence(slot_report.get("unfilled_target_slots"))),
+        "binding_count": _nonnegative_int(
+            "PayloadElaboration.slot_binding_report.binding_count",
+            slot_report.get("binding_count"),
+        ),
+        "unassigned_source_slots": _sequence(
+            "PayloadElaboration.slot_binding_report.unassigned_source_slots",
+            slot_report.get("unassigned_source_slots"),
+        ),
+        "unfilled_target_slots": _sequence(
+            "PayloadElaboration.slot_binding_report.unfilled_target_slots",
+            slot_report.get("unfilled_target_slots"),
+        ),
         "effect_execution_authorization": False,
         "forbidden_shortcuts": _PAYLOAD_ELABORATION_FORBIDDEN_SHORTCUTS,
-        "detail": _mapping(slot_report.get("detail")),
+        "detail": _mapping(
+            "PayloadElaboration.slot_binding_report.detail",
+            slot_report.get("detail"),
+        ),
     }
     return (row,)
 
@@ -458,7 +512,7 @@ def _slot_binding_report_row(
         "binding_rule_id": str(row.get("binding_rule_id") or ""),
         "effect_execution_authorization": False,
         "forbidden_shortcuts": _PAYLOAD_ELABORATION_FORBIDDEN_SHORTCUTS,
-        "detail": _mapping(row.get("detail")),
+        "detail": _mapping("PayloadElaboration.slot_binding.detail", row.get("detail")),
     }
 
 
@@ -493,24 +547,33 @@ def _string_tuple(field_name: str, values: tuple[str, ...]) -> tuple[str, ...]:
     return normalized
 
 
-def _mapping(value: Any) -> Mapping[str, Any]:
-    return value if isinstance(value, Mapping) else {}
+def _mapping(field_name: str, value: Any) -> Mapping[str, Any]:
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        raise TypeError(f"{field_name} must be a mapping when present")
+    return value
 
 
-def _sequence(value: Any) -> tuple[Any, ...]:
-    if isinstance(value, str):
-        return (value,) if value else ()
-    if isinstance(value, list | tuple):
-        return tuple(value)
-    return ()
+def _sequence(field_name: str, value: Any) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list | tuple):
+        raise TypeError(f"{field_name} must be a list/tuple of strings when present")
+    values = tuple(value)
+    if not all(isinstance(item, str) for item in values):
+        raise TypeError(f"{field_name} must contain only strings")
+    return values
 
 
-def _nonnegative_int(value: Any) -> int:
-    if isinstance(value, bool):
+def _nonnegative_int(field_name: str, value: Any) -> int:
+    if value is None:
         return 0
-    if isinstance(value, int):
-        return max(value, 0)
-    return 0
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError(f"{field_name} must be a non-negative integer when present")
+    if value < 0:
+        raise ValueError(f"{field_name} must be a non-negative integer")
+    return value
 
 
 def _plain_jsonable(value: Any) -> Any:

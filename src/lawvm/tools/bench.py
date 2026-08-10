@@ -24,6 +24,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 import csv
+from functools import lru_cache
 import hashlib
 import io
 import math
@@ -486,6 +487,27 @@ def _runs_dir() -> Path:
 
 _RUNTIME_SECONDS_RE = re.compile(r"^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$")
 _DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS = 10.0
+# Historical bench directories contain thousands of multi-megabyte evidence
+# surfaces.  Scheduling must never parse the entire archive on every run: a
+# bounded newest-history window is sufficient evidence, and cold/absent rows
+# retain the deterministic amendment-count proxy.  The per-process cache below
+# also prevents the execution-order and heavy-lane passes from loading the same
+# JSON twice.
+_RUNTIME_ESTIMATE_SCAN_LIMIT = 64
+
+
+def _runtime_history_signature(runs_dir: Path) -> tuple[str, int, int]:
+    """Return a cheap invalidation key for the newest benchmark CSV."""
+
+    paths = sorted(path for path in runs_dir.glob("*.csv") if path.is_file())
+    if not paths:
+        return ("", 0, 0)
+    newest = paths[-1]
+    try:
+        stat = newest.stat()
+    except OSError:
+        return (newest.name, 0, 0)
+    return (newest.name, stat.st_size, stat.st_mtime_ns)
 
 
 @dataclass(frozen=True, slots=True)
@@ -514,9 +536,12 @@ class ReplayRuntimeBudgetDecision:
         return "pass"
 
 
-def _load_runtime_estimates(
-    *, mode: Literal["official_consolidation", "legal_pit"]
-) -> Dict[str, float]:
+@lru_cache(maxsize=8)
+def _load_runtime_estimates_cached(
+    mode: Literal["official_consolidation", "legal_pit"],
+    runs_dir_text: str,
+    _latest_signature: tuple[str, int, int],
+) -> tuple[tuple[str, float], ...]:
     """Load the newest compatible per-statute runtime projection.
 
     This is scheduling evidence only: it never affects scoring, replay, or the
@@ -525,10 +550,11 @@ def _load_runtime_estimates(
     amendment-count proxy when a statute has no history.
     """
 
+    runs_dir = Path(runs_dir_text)
     paths = sorted(
         (
             path
-            for path in _runs_dir().glob("*.csv")
+            for path in runs_dir.glob("*.csv")
             if path.is_file()
         ),
         # mtime is only a deterministic tie-break.  A copied/touched old run
@@ -537,7 +563,10 @@ def _load_runtime_estimates(
         key=lambda path: path.name,
     )
     candidates: List[Tuple[str, Path]] = []
-    for path in paths:
+    # Only the newest bounded window is admissible scheduling evidence.  The
+    # scorer remains independent of this optimization; missing history simply
+    # uses the amendment-count order proxy.
+    for path in paths[-_RUNTIME_ESTIMATE_SCAN_LIMIT:]:
         evidence_path = path.with_suffix(".evidence.json")
         if not evidence_path.exists():
             continue
@@ -594,7 +623,23 @@ def _load_runtime_estimates(
                     continue
                 if sid not in estimates:
                     estimates[sid] = parsed_elapsed
-    return estimates
+    return tuple(sorted(estimates.items()))
+
+
+def _load_runtime_estimates(
+    *, mode: Literal["official_consolidation", "legal_pit"]
+) -> Dict[str, float]:
+    """Load bounded, cached scheduling evidence for one benchmark mode."""
+
+    runs_dir = _runs_dir()
+    signature = _runtime_history_signature(runs_dir)
+    return dict(
+        _load_runtime_estimates_cached(
+            mode,
+            str(runs_dir),
+            signature,
+        )
+    )
 
 
 def _benchmark_execution_order(
@@ -1500,6 +1545,11 @@ def _source_pathology_finding_projection(
         or kind.startswith("SCAN.XML_INGEST")
         or kind == "LABEL_EID_DIVERGENCE"
         or kind == "SOURCE.ABRIDGED_BASE_CHAPTER_UNRECONSTRUCTABLE"
+        or kind
+        in {
+            "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+            "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
+        }
     ):
         return "", (), "", ()
     source_statute = str(getattr(finding, "source_statute", "") or "").strip()
@@ -1608,6 +1658,7 @@ def _source_pathology_codes_for_event(
                 "SCAN.XML_INGEST",
                 "LABEL_EID_DIVERGENCE",
                 "SOURCE.ABRIDGED_BASE",
+                "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
             )
         )
         # A finding's source identity is load-bearing.  If this event has no
@@ -1669,6 +1720,7 @@ def _semantic_section_score(
     projection only.
     """
     from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.core.ctsf import ctsf_telemetry
     from lawvm.semantic.contracts import build_semantic_diff_support
     from lawvm.semantic.structure import (
         semantic_structure_from_ir,
@@ -1791,6 +1843,11 @@ def _semantic_section_score(
                 or str(getattr(finding, "kind", "")) == "LABEL_EID_DIVERGENCE"
                 or str(getattr(finding, "kind", ""))
                 == "SOURCE.ABRIDGED_BASE_CHAPTER_UNRECONSTRUCTABLE"
+                or str(getattr(finding, "kind", ""))
+                in {
+                    "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+                    "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
+                }
             )
         )
         if lang == "sv"
@@ -1825,6 +1882,11 @@ def _semantic_section_score(
         oracle_node = oracle_sections.get(key)
         replay_sem = semantic_structure_from_ir(replay_node) if replay_node is not None else None
         oracle_sem = semantic_structure_from_oracle(oracle_node) if oracle_node is not None else None
+        ctsf_report = (
+            ctsf_telemetry(replay_sem, oracle_sem)
+            if replay_sem is not None and oracle_sem is not None
+            else None
+        )
         support = build_semantic_diff_support(replay_sem, oracle_sem)
         sd = support.get("semantic_diff")
         if not isinstance(sd, dict):
@@ -1885,6 +1947,17 @@ def _semantic_section_score(
                             event_terminal_rows,
                             section_key=key,
                             work_id=sid,
+                        ),
+                        ctsf_equal=(ctsf_report.ctsf_equal if ctsf_report is not None else None),
+                        ctsf_residuals=(
+                            (*ctsf_report.replay_residuals, *ctsf_report.oracle_residuals)
+                            if ctsf_report is not None
+                            else ()
+                        ),
+                        ctsf_elisions=(
+                            (*ctsf_report.replay_elisions, *ctsf_report.oracle_elisions)
+                            if ctsf_report is not None
+                            else ()
                         ),
                         **terminal_evidence,
                     ),

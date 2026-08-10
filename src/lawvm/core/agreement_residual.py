@@ -7,6 +7,11 @@ from typing import Any, Literal, Mapping, cast
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import (
+    require_mapping_string,
+    require_string_key_mapping,
+    require_string_sequence,
+)
 
 
 AgreementResidualFamily = Literal[
@@ -45,6 +50,7 @@ MaterializationKind = Literal[
 _VALID_FAMILIES = frozenset(AgreementResidualFamily.__args__)
 _VALID_STATUSES = frozenset(AgreementResidualStatus.__args__)
 _VALID_MATERIALIZATION_KINDS = frozenset(MaterializationKind.__args__)
+AGREEMENT_RESIDUAL_DETAIL_RULE_ID = "agreement_residual.typed_detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,9 +136,13 @@ class AgreementResidual:
         )
         if not self.forbidden_shortcuts:
             raise ValueError("AgreementResidual.forbidden_shortcuts is required")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("AgreementResidual.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="AgreementResidual",
+            field_name="detail",
+            rule_id=AGREEMENT_RESIDUAL_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -366,15 +376,68 @@ def _agreement_surface(surface: AgreementSurface | Mapping[str, Any]) -> Agreeme
     residual_rows = _agreement_residual_rows(surface.get("residuals", ()))
     return agreement_surface_from_residuals(
         residual_rows,
-        jurisdiction=str(surface.get("jurisdiction") or ""),
-        agreement_surface=str(surface.get("agreement_surface") or ""),
-        materialization_id=str(surface.get("materialization_id") or ""),
-        comparison_target_id=str(surface.get("comparison_target_id") or ""),
-        comparison_kind=str(surface.get("comparison_kind") or ""),
-        materialization_kind=cast(MaterializationKind, str(surface.get("materialization_kind") or "legal_text_state")),
-        comparison_materialization_kind=cast(MaterializationKind, str(surface.get("comparison_materialization_kind") or "unknown")),
-        surface_id=str(surface.get("surface_id") or ""),
-        profile_id=str(surface.get("profile_id") or ""),
+        jurisdiction=require_mapping_string(
+            surface.get("jurisdiction"),
+            owner="AgreementSurface",
+            field_name="jurisdiction",
+            required=True,
+        ),
+        agreement_surface=require_mapping_string(
+            surface.get("agreement_surface"),
+            owner="AgreementSurface",
+            field_name="agreement_surface",
+            required=True,
+        ),
+        materialization_id=require_mapping_string(
+            surface.get("materialization_id"),
+            owner="AgreementSurface",
+            field_name="materialization_id",
+            required=True,
+        ),
+        comparison_target_id=require_mapping_string(
+            surface.get("comparison_target_id"),
+            owner="AgreementSurface",
+            field_name="comparison_target_id",
+            required=True,
+        ),
+        comparison_kind=require_mapping_string(
+            surface.get("comparison_kind"),
+            owner="AgreementSurface",
+            field_name="comparison_kind",
+            required=True,
+        ),
+        materialization_kind=cast(
+            MaterializationKind,
+            require_mapping_string(
+                surface.get("materialization_kind"),
+                owner="AgreementSurface",
+                field_name="materialization_kind",
+                required=False,
+            )
+            or "legal_text_state",
+        ),
+        comparison_materialization_kind=cast(
+            MaterializationKind,
+            require_mapping_string(
+                surface.get("comparison_materialization_kind"),
+                owner="AgreementSurface",
+                field_name="comparison_materialization_kind",
+                required=False,
+            )
+            or "unknown",
+        ),
+        surface_id=require_mapping_string(
+            surface.get("surface_id"),
+            owner="AgreementSurface",
+            field_name="surface_id",
+            required=False,
+        ),
+        profile_id=require_mapping_string(
+            surface.get("profile_id"),
+            owner="AgreementSurface",
+            field_name="profile_id",
+            required=False,
+        ),
         exact_ratio=surface.get("exact_ratio") if surface.get("exact_ratio") is not None else None,
     )
 
@@ -405,21 +468,86 @@ def _agreement_residual_rows(
 def _residual(row: AgreementResidual | Mapping[str, Any]) -> AgreementResidual:
     if isinstance(row, AgreementResidual):
         return row
+    detail_mapping = require_string_key_mapping(
+        row["detail"] if "detail" in row else {},
+        owner="AgreementResidual",
+        field_name="detail",
+        rule_id=AGREEMENT_RESIDUAL_DETAIL_RULE_ID,
+    )
     return AgreementResidual(
-        residual_id=str(row.get("residual_id") or ""),
-        jurisdiction=str(row.get("jurisdiction") or ""),
-        agreement_surface=str(row.get("agreement_surface") or ""),
-        family=cast(AgreementResidualFamily, str(row.get("family") or "")),
-        agreement_residual_status=cast(AgreementResidualStatus, str(row.get("agreement_residual_status") or "")),
-        owner_phase=str(row.get("owner_phase") or ""),
-        rule_id=str(row.get("rule_id") or ""),
-        source_artifact_id=str(row.get("source_artifact_id") or ""),
-        replay_count=int(row.get("replay_count") or 0),
-        oracle_count=int(row.get("oracle_count") or 0),
-        missing_proofs=tuple(str(item) for item in _sequence(row.get("missing_proofs"))),
-        safe_default=str(row.get("safe_default") or ""),
-        forbidden_shortcuts=tuple(str(item) for item in _sequence(row.get("forbidden_shortcuts"))),
-        detail=dict(row.get("detail") or {}) if isinstance(row.get("detail"), Mapping) else {},
+        residual_id=require_mapping_string(
+            row.get("residual_id"),
+            owner="AgreementResidual",
+            field_name="residual_id",
+            required=True,
+        ),
+        jurisdiction=require_mapping_string(
+            row.get("jurisdiction"),
+            owner="AgreementResidual",
+            field_name="jurisdiction",
+            required=True,
+        ),
+        agreement_surface=require_mapping_string(
+            row.get("agreement_surface"),
+            owner="AgreementResidual",
+            field_name="agreement_surface",
+            required=True,
+        ),
+        family=cast(
+            AgreementResidualFamily,
+            require_mapping_string(
+                row.get("family"),
+                owner="AgreementResidual",
+                field_name="family",
+                required=True,
+            ),
+        ),
+        agreement_residual_status=cast(
+            AgreementResidualStatus,
+            require_mapping_string(
+                row.get("agreement_residual_status"),
+                owner="AgreementResidual",
+                field_name="agreement_residual_status",
+                required=True,
+            ),
+        ),
+        owner_phase=require_mapping_string(
+            row.get("owner_phase"),
+            owner="AgreementResidual",
+            field_name="owner_phase",
+            required=True,
+        ),
+        rule_id=require_mapping_string(
+            row.get("rule_id"),
+            owner="AgreementResidual",
+            field_name="rule_id",
+            required=True,
+        ),
+        source_artifact_id=require_mapping_string(
+            row.get("source_artifact_id"),
+            owner="AgreementResidual",
+            field_name="source_artifact_id",
+            required=False,
+        ),
+        replay_count=_mapping_int(row, "replay_count"),
+        oracle_count=_mapping_int(row, "oracle_count"),
+        missing_proofs=require_string_sequence(
+            row.get("missing_proofs"),
+            owner="AgreementResidual",
+            field_name="missing_proofs",
+        ),
+        safe_default=require_mapping_string(
+            row.get("safe_default"),
+            owner="AgreementResidual",
+            field_name="safe_default",
+            required=True,
+        ),
+        forbidden_shortcuts=require_string_sequence(
+            row.get("forbidden_shortcuts"),
+            owner="AgreementResidual",
+            field_name="forbidden_shortcuts",
+        ),
+        detail=dict(detail_mapping),
     )
 
 
@@ -485,12 +613,13 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     return values
 
 
-def _sequence(value: Any) -> tuple[Any, ...]:
-    if isinstance(value, str):
-        return (value,) if value else ()
-    if isinstance(value, list | tuple):
-        return tuple(value)
-    return ()
+def _mapping_int(row: Mapping[str, Any], field_name: str) -> int:
+    value = row.get(field_name)
+    if value is None:
+        return 0
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError(f"AgreementResidual.{field_name} must be an integer")
+    return value
 
 
 def _counts(values: Any) -> dict[str, int]:

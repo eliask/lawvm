@@ -61,6 +61,16 @@ select {
   border-radius: 6px; background: var(--card-bg); color: var(--fg);
 }
 #statute-select { min-width: 22rem; }
+.statute-picker { display: flex; gap: 0.35rem; align-items: stretch; }
+#statute-search {
+  min-width: 13rem; font-size: 0.92rem; padding: 0.35rem 0.55rem;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--card-bg); color: var(--fg);
+}
+#statute-search:focus { outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 1px; }
+@media (max-width: 760px) {
+  .statute-picker { flex-direction: column; }
+  #statute-search, #statute-select { min-width: min(22rem, 88vw); }
+}
 
 .lang-toggle { display: flex; gap: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .lang-toggle button {
@@ -123,6 +133,8 @@ select {
   border-radius: 7px; background: var(--card-bg); color: var(--muted); cursor: pointer;
 }
 .mode-btn:hover { background: #eef2f6; }
+.mode-btn.family-mode-btn { background: #fffaf0; border-color: #d6b36c; color: #704a12; }
+.mode-btn.family-mode-btn:hover { background: #fff3d6; }
 .mode-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 .mode-hint { font-size: 0.78rem; color: var(--muted); margin: 0.45rem 0 0.7rem; }
 
@@ -169,7 +181,8 @@ select {
 .family-axis { position: relative; flex: 1 0 18rem; height: 1.35rem; min-width: 18rem; }
 .family-axis-line { position: absolute; left: 0; right: 0; top: 52%; height: 2px; background: #cfd8e2; }
 .family-axis-tick {
-  position: absolute; top: 33%; width: 2px; height: 42%; padding: 0; border: 0;
+  appearance: none; -webkit-appearance: none; box-sizing: border-box;
+  position: absolute; top: 33%; width: 2px; min-width: 0; height: 42%; padding: 0; border: 0;
   background: var(--accent); opacity: 0.48; transform: translateX(-1px); cursor: pointer;
 }
 .family-axis-tick:hover { opacity: 1; width: 4px; transform: translateX(-2px); }
@@ -178,6 +191,17 @@ select {
   position: absolute; top: 0; bottom: 0; width: 3px; background: #b7791f;
   transform: translateX(-1.5px); z-index: 2;
 }
+.family-axis-major-button {
+  appearance: none; -webkit-appearance: none; box-sizing: border-box;
+  margin: 0; padding: 0; border: 0; border-radius: 0; cursor: pointer;
+  background: #b7791f; color: #704a12;
+}
+.family-axis-major-button i {
+  position: absolute; top: -0.18rem; left: -0.28rem;
+  font: 700 0.68rem/1 var(--mono); font-style: normal;
+}
+.family-axis-major-button:hover { background: #8c5b14; }
+.family-axis-major-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .family-axis-major i { position: absolute; top: -0.3rem; left: -0.25rem; color: #8c5b14; font-size: 0.65rem; font-style: normal; }
 .family-axis-cursor {
   position: absolute; top: 12%; bottom: 8%; width: 3px; background: var(--red);
@@ -186,6 +210,50 @@ select {
 .family-residual, .family-row-residual {
   color: #855c16; background: #fff8e7; border-left: 3px solid #d5a23c;
   padding: 0.26rem 0.48rem; font-size: 0.72rem;
+}
+
+/* Regime-history lanes: a shared chronological coordinate with one compact
+   track per independently identified work.  Transition bands are narrow
+   vertical witnesses, never large bars that can cover the scrubber. */
+.regime-history {
+  --regime-label-width: clamp(9rem, 25vw, 15rem);
+  position: relative; margin-top: 0.42rem; padding: 0.4rem 0.45rem 0.3rem;
+  border: 1px solid #d5dce5; border-radius: 7px; background: #f7f9fb;
+  overflow: hidden;
+}
+.regime-history-head { display: flex; align-items: baseline; gap: 0.6rem; margin-bottom: 0.25rem; }
+.regime-history-head strong { flex: 0 0 auto; color: var(--muted); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.045em; }
+.regime-history-head span { min-width: 0; color: var(--muted); font-size: 0.68rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.regime-lanes { display: grid; gap: 0.18rem; }
+.regime-lane { display: grid; grid-template-columns: var(--regime-label-width) minmax(0, 1fr); align-items: center; gap: 0.45rem; min-height: 1.35rem; }
+.regime-lane-label {
+  display: flex; align-items: baseline; gap: 0.35rem; min-width: 0; padding: 0.2rem 0.4rem;
+  border: 1px solid var(--border); border-radius: 5px; background: #fff; color: var(--accent);
+  cursor: pointer; text-align: left; font: 650 0.7rem/1.15 var(--mono);
+}
+.regime-lane-label span { flex: 0 0 auto; }
+.regime-lane-label small { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font: 500 0.62rem/1.2 var(--sans); white-space: nowrap; }
+.regime-lane.current .regime-lane-label { background: var(--accent); border-color: var(--accent); color: #fff; }
+.regime-lane.current .regime-lane-label small { color: #dce8f4; }
+.regime-lane-track { position: relative; height: 1.05rem; min-width: 0; border-bottom: 2px solid #cfd8e2; }
+.regime-lane-bar { position: absolute; bottom: -2px; height: 4px; min-width: 2px; border-radius: 3px; background: #9ab5cf; }
+.regime-lane.current .regime-lane-bar { background: var(--accent); }
+.regime-lane-tick {
+  appearance: none; -webkit-appearance: none; position: absolute; bottom: -0.12rem; width: 2px; height: 0.8rem;
+  padding: 0; margin: 0; border: 0; border-radius: 1px; transform: translateX(-1px); background: #6688a6; opacity: 0.68; cursor: pointer;
+}
+.regime-lane-tick:hover, .regime-lane-tick:focus-visible { width: 3px; transform: translateX(-1.5px); opacity: 1; }
+.regime-transition-bands { position: absolute; left: calc(0.45rem + var(--regime-label-width) + 0.45rem); right: 0.45rem; top: 1.95rem; bottom: 0.3rem; pointer-events: none; }
+.regime-transition-band {
+  appearance: none; -webkit-appearance: none; position: absolute; top: 0; bottom: 0; width: 10px; padding: 0; margin: 0;
+  border: 0; border-left: 2px solid #b7791f; border-right: 2px solid #b7791f; background: rgba(255, 246, 220, 0.45);
+  transform: translateX(-5px); pointer-events: auto; cursor: pointer;
+}
+.regime-transition-band span { position: absolute; top: -0.12rem; left: 1px; width: 5px; height: 5px; background: #b7791f; transform: rotate(45deg); }
+.regime-transition-band:hover, .regime-transition-band:focus-visible { background: rgba(255, 235, 177, 0.8); outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 760px) {
+  .regime-history { --regime-label-width: clamp(7.5rem, 28vw, 10rem); }
+  .regime-history-head span { display: none; }
 }
 
 /* Scrubber row + real time axis */
@@ -247,42 +315,116 @@ select {
 .focus-toggle:hover { background: #eef2f6; }
 .focus-toggle.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 
+/* Keep the complete date/navigation/status strip on one compact row whenever
+   the normal desktop measure can hold it.  The flexible metadata cell elides
+   before the row grows horizontally; genuinely narrow viewports retain the
+   wrapping layout above. */
+@media (min-width: 1050px) {
+  .scrubber-row { flex-wrap: nowrap; gap: 0.65rem; }
+  .scrubber-row .law, .date-nav, .date-meta, .focus-toggle { white-space: nowrap; }
+  .scrubber-row .law, .focus-toggle { flex: 0 0 auto; }
+  .date-nav { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; }
+  .date-nav select { width: clamp(8rem, 13vw, 12rem); min-width: 0; }
+  .date-meta {
+    flex: 1 1 auto; min-width: 0; margin-left: 0; overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 /* Time axis: change dates at their REAL temporal positions, so amendment
    bursts are visible as dense tick clusters. Click or drag to scrub. */
 .timeaxis {
-  position: relative;
-  height: 2.1rem;
+  position: relative !important;
+  height: 2.35rem !important;
+  max-height: 2.35rem !important;
+  min-height: 2.35rem;
   margin-top: 0.35rem;
   cursor: pointer;
   touch-action: none;
   user-select: none;
+  /* Establish the containing block for percentage-positioned ticks.  This
+     prevents a browser's percentage-height fallback from resolving against
+     the sticky topbar when the scrubber row wraps. */
+  contain: layout;
+  isolation: isolate;
+  overflow: hidden !important;
 }
+.timeaxis > .ta-line,
+.timeaxis > .ta-tick,
+.timeaxis > .ta-major,
+.timeaxis > .ta-year,
+.timeaxis > .ta-cursor { position: absolute; }
 .ta-line { position: absolute; left: 0; right: 0; top: 50%; height: 2px; background: var(--border); }
 .ta-tick {
   position: absolute; top: 28%; height: 44%; width: 2px;
   background: var(--accent); opacity: 0.55; transform: translateX(-1px);
+}
+.ta-tick.family-graph-tick {
+  appearance: none; -webkit-appearance: none; box-sizing: border-box;
+  min-width: 0; margin: 0; border: 0; border-radius: 0; padding: 0;
+  background: var(--accent); color: transparent; cursor: pointer;
+  border-radius: 1px;
+}
+.ta-tick.family-graph-tick:hover { width: 3px; opacity: 1; transform: translateX(-1.5px); }
+.ta-tick.family-graph-tick:focus-visible {
+  width: 4px; opacity: 1; outline: 2px solid var(--accent); outline-offset: 2px;
 }
 .ta-major {
   position: absolute; top: 2%; bottom: 5%; width: 4px; z-index: 2;
   background: #b7791f; transform: translateX(-2px); border-radius: 2px;
   pointer-events: none;
 }
+.ta-major.family-graph-boundary {
+  appearance: none; -webkit-appearance: none; box-sizing: border-box;
+  top: 58%; bottom: auto; width: 10px; height: 10px; margin: 0; padding: 0;
+  border: 0; border-radius: 0; cursor: pointer; pointer-events: auto;
+  background: transparent; color: #9a5f08; transform: translate(-7px, -50%);
+}
+.ta-major.family-graph-boundary i { display: block; font: 700 10px/10px var(--mono); }
+.ta-major.family-graph-boundary:hover { color: #704a12; transform: translate(-5px, -50%); }
+.ta-major.family-graph-boundary:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
 .ta-major span {
   position: absolute; top: -0.1rem; left: 5px; padding: 0.03rem 0.24rem;
   border-radius: 3px; background: #fff6dc; color: #704a12;
   font: 700 0.56rem/1.3 var(--mono); white-space: nowrap;
 }
+.ta-major.family-graph-boundary span { top: 0; left: 12px; }
 .ta-year { position: absolute; top: 0; bottom: 0; width: 1px; background: #ececdf; }
 .ta-year span {
   position: absolute; bottom: -0.1rem; left: 2px;
   font-size: 0.6rem; color: var(--muted); font-family: var(--mono);
 }
 .ta-cursor {
-  position: absolute; top: 10%; height: 80%; width: 3px;
-  background: var(--red); transform: translateX(-1.5px);
+  position: absolute; top: 58%; height: 16px; width: 2px;
+  background: var(--red); transform: translate(-1px, -50%);
   border-radius: 2px;
   box-shadow: 0 0 0 1.5px rgba(192,57,43,0.25);
 }
+.ta-cursor.at-family-boundary {
+  /* A boundary is already drawn by the amber transition marker.  The current
+     cursor stays a thin red guide so it cannot become the visually dominant
+     (and apparently offset) circle when the selection crosses the boundary. */
+  width: 2px; height: 20px; background: var(--red); border: 0;
+  border-radius: 2px; transform: translate(-1px, -50%); box-shadow: none; z-index: 3;
+}
+.ta-cursor.at-family-boundary::after {
+  content: ''; position: absolute; top: -3px; left: -2px; width: 6px; height: 6px;
+  background: var(--red); transform: rotate(45deg); border-radius: 1px;
+}
+
+/* Cross-work textual comparisons are evidence views.  Their highlighting is
+   intentionally blue/amber and uses spans, never amendment <ins>/<del>
+   semantics. */
+.family-neutral-diff {
+  margin-top: 0.35rem; padding: 0.45rem 0.6rem; max-height: 18rem; overflow: auto;
+  border: 1px solid #d9dfe5; border-radius: 6px; background: #fbfcfd;
+  font-family: var(--font-text); font-size: 0.88rem; line-height: 1.58; white-space: pre-wrap;
+}
+.family-diff-neutral { border-radius: 2px; padding: 0 1px; }
+.family-diff-before { background: #fff0d9; color: #654b1d; }
+.family-diff-after { background: #e4eff9; color: #274c6b; }
 
 /* Verification badge */
 .verify-badge { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.78rem; font-weight: 600; padding: 0.28rem 0.6rem; border-radius: 6px; }
@@ -939,6 +1081,8 @@ details.diff summary { font-size: 0.74rem; color: var(--accent); cursor: pointer
 .compare-acts { font-size: 0.8rem; color: var(--muted); }
 .compare-acts .lbl { font-weight: 600; color: var(--fg); }
 .compare-row { margin-bottom: 0.5rem; }
+.family-mode-wrap { padding: 0.9rem 1rem; }
+.family-mode-wrap .family-comparisons { margin-top: 0; padding-top: 0; border-top: 0; }
 .family-comparisons { margin-top: 1.35rem; padding-top: 0.9rem; border-top: 2px solid var(--border); }
 .family-comparisons h3 { margin: 0 0 0.25rem; font-size: 1rem; }
 .family-comparison-note { margin: 0 0 0.8rem; color: var(--muted); font-size: 0.78rem; max-width: 78ch; }
@@ -959,17 +1103,72 @@ details.diff summary { font-size: 0.74rem; color: var(--accent); cursor: pointer
 .family-witness span { font-weight: 700; }
 .family-comparison-row { padding: 0.55rem 0; border-top: 1px solid #ecece5; }
 .family-comparison-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
-.family-status-unchanged .family-row-status,
-.family-status-unchanged_text .family-row-status { background: var(--ins-bg); color: var(--green); }
-.family-status-changed .family-row-status { background: #e8f0f8; color: var(--accent); }
-.family-status-inserted .family-row-status { background: var(--ins-bg); color: var(--green); }
-.family-status-removed .family-row-status { background: var(--del-bg); color: var(--red); }
+.family-status-same_content .family-row-status,
+.family-status-same_text .family-row-status { background: #edf2f7; color: #36556f; }
+.family-status-same_address_different .family-row-status,
+.family-status-unmapped_predecessor .family-row-status,
+.family-status-unmapped_successor .family-row-status { background: #f2f1ec; color: #5b5b55; }
+.family-status-mapped_equal .family-row-status,
+.family-status-mapped_equal_text .family-row-status { background: var(--ins-bg); color: var(--green); }
+.family-status-mapped_different .family-row-status { background: #e8f0f8; color: var(--accent); }
 .family-status-candidate .family-row-status,
 .family-status-ambiguous .family-row-status { background: #fff3d6; color: #805718; }
 .family-address-pair { font: 0.72rem var(--mono); }
+.family-address-divider { color: var(--muted); padding: 0 0.15rem; }
 .family-address-link { border: 0; padding: 0; background: none; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
 .family-row-diff { margin-top: 0.45rem; }
 .family-row-evidence, .family-row-candidates { margin: 0.3rem 0 0; color: var(--muted); font: 0.67rem/1.4 var(--mono); }
+.family-comparison-summary { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.55rem 0; }
+.family-comparison-summary span {
+  padding: 0.16rem 0.42rem; border: 1px solid var(--border); border-radius: 999px;
+  background: #f8f8f5; color: #4d4d47; font: 0.66rem/1.35 var(--mono);
+}
+.family-row-texts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; margin-top: 0.45rem; }
+.family-row-texts > div { min-width: 0; padding: 0.45rem; border: 1px solid var(--border); border-radius: 5px; background: #fafaf7; }
+.family-row-texts strong { display: block; margin-bottom: 0.25rem; color: var(--muted); font: 700 0.64rem var(--mono); }
+.family-row-texts pre { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; font: 0.76rem/1.45 var(--sans); }
+.family-correspondence {
+  margin-top: 0.85rem; padding-top: 0.65rem; border-top: 1px dashed #d7d7cc;
+}
+.family-correspondence h4 { margin: 0; font-size: 0.82rem; }
+.family-correspondence-note { margin: 0.2rem 0 0.45rem; color: var(--muted); font-size: 0.72rem; }
+.family-correspondence-row { margin: 0.45rem 0; padding: 0.45rem; border: 1px solid #e1e1d8; border-radius: 6px; background: #fcfcf9; }
+.family-correspondence-row > header { display: flex; align-items: baseline; gap: 0.45rem; flex-wrap: wrap; font: 0.72rem var(--mono); }
+.family-correspondence-rank { color: var(--muted); }
+.family-correspondence-score { margin-left: auto; color: #6a5a26; font-weight: 700; }
+.family-correspondence-diff { margin-top: 0.35rem; }
+.family-correspondence-diff summary { cursor: pointer; color: var(--accent); font-size: 0.72rem; }
+.family-boundary-effects { margin: 0.45rem 0; padding: 0.4rem 0.55rem; border-left: 3px solid #b68b2c; background: #fffaf0; font-size: 0.78rem; }
+.family-boundary-effects-label { font-weight: 700; }
+.family-boundary-effects ul { margin: 0.2rem 0 0 1.1rem; padding: 0; }
+.family-boundary-effects li { margin: 0.12rem 0; }
+.family-handover {
+  margin: 0 0 0.8rem; padding: 0.7rem 0.85rem; border: 1px solid #d6b36c;
+  border-left: 4px solid #9a5f08; border-radius: 7px; background: #fffaf0;
+}
+.family-handover > div:first-child { display: flex; align-items: baseline; gap: 0.65rem; flex-wrap: wrap; }
+.family-handover > div:first-child span { font: 0.72rem var(--mono); color: #704a12; }
+.family-handover p { margin: 0.35rem 0 0.45rem; max-width: 88ch; color: #5e513c; font-size: 0.78rem; }
+.family-handover button { padding: 0.28rem 0.55rem; border: 1px solid #b98931; border-radius: 5px; background: #fff; color: #704a12; cursor: pointer; font-weight: 650; }
+.family-transition-dossier {
+  margin: 0.65rem 0 1rem; padding: 0.85rem 1rem; border: 1px solid #d6b36c;
+  border-left: 4px solid #9a5f08; border-radius: 8px; background: #fffaf0;
+}
+.family-transition-dossier header { display: flex; align-items: baseline; gap: 0.55rem; flex-wrap: wrap; }
+.family-transition-dossier h2 { margin: 0; font-size: 1.05rem; }
+.family-transition-dossier header p { flex-basis: 100%; margin: 0.12rem 0 0; color: #5e513c; font: 0.78rem var(--mono); }
+.family-transition-kicker { color: #704a12; font: 700 0.66rem var(--mono); text-transform: uppercase; letter-spacing: 0.04em; }
+.family-transition-note { margin: 0.55rem 0; max-width: 82ch; color: #5e513c; font-size: 0.8rem; }
+.family-transition-witness { margin: 0.5rem 0; padding: 0.45rem 0.55rem; border: 1px solid #ead8ad; border-radius: 5px; background: #fffdf7; }
+.family-transition-witness p { margin: 0.25rem 0; font-size: 0.78rem; }
+.family-transition-witness small { color: var(--muted); font: 0.66rem var(--mono); }
+.family-transition-effects h3, .family-transition-account h3 { margin: 0.6rem 0 0.25rem; font-size: 0.82rem; }
+.family-transition-effects ul { margin: 0.2rem 0 0.35rem 1.1rem; padding: 0; font-size: 0.78rem; }
+.family-transition-effects details { font-size: 0.74rem; }
+.family-transition-effects details ul { font: 0.68rem var(--mono); }
+.family-transition-open { margin-top: 0.7rem; padding: 0.32rem 0.6rem; border: 1px solid #b98931; border-radius: 5px; background: #fff; color: #704a12; cursor: pointer; font-weight: 650; }
+.family-transition-open:hover { background: #fff1cb; }
+@media (max-width: 760px) { .family-row-texts { grid-template-columns: 1fr; } }
 .vk-added { background: var(--ins-bg); color: var(--green); }
 .vk-removed { background: var(--del-bg); color: var(--red); }
 .vk-changed { background: var(--changed-bg); color: var(--changed); }

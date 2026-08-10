@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -151,6 +152,38 @@ def test_branch_impact_projection_rejects_untyped_and_blank_scalars() -> None:
     )
     with pytest.raises(TypeError, match="BranchImpactProjection.message.*string"):
         BranchImpactProjection(branch=branch, message=cast(Any, 1))
+
+
+def test_branch_impact_details_reject_nonstring_keys() -> None:
+    branch = LegalBranch(
+        branch_id="proposal:example:2026-1",
+        authority_layer="proposal",
+        source_artifact_id="proposal/example/2026/1",
+    )
+    row = BranchImpactRow(
+        row_id="row-detail",
+        branch_id=branch.branch_id,
+        edge_kind="would_amend",
+        target_statute_id="base/1",
+    )
+    projection = BranchImpactProjection(branch=branch, rows=(row,))
+
+    with pytest.raises(
+        TypeError,
+        match=r"branch_projection\.row_detail_mapping",
+    ):
+        replace(row, detail=cast(Any, {1: "malformed witness"}))
+    with pytest.raises(
+        TypeError,
+        match=r"branch_projection\.projection_detail_mapping",
+    ):
+        replace(projection, detail=cast(Any, {1: "malformed witness"}))
+
+    with pytest.raises(
+        TypeError,
+        match=r"branch_projection\.projection_detail_mapping",
+    ):
+        replace(projection, detail=cast(Any, None))
 
 
 def test_branch_impact_projection_validates_envelope() -> None:

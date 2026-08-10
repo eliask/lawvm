@@ -17,6 +17,11 @@ from typing import cast
 
 from rapidfuzz.distance import Indel
 
+from lawvm.core.ctsf import (
+    CTSFElisionWitness,
+    CTSFResidual,
+    ctsf_normalize_event_text,
+)
 from lawvm.finland.helpers import canonical_structural_label
 from lawvm.replay_adjudication import OracleCommensurabilityStatus
 
@@ -45,6 +50,7 @@ class SvDifferenceCause(StrEnum):
     SV_TOMBSTONE_PRESENTATION = "SV_TOMBSTONE_PRESENTATION"
     SV_ADDRESS_PRESENTATION = "SV_ADDRESS_PRESENTATION"
     SV_SEGMENTATION_ONLY = "SV_SEGMENTATION_ONLY"
+    SV_CTSF_UNSUPPORTED = "SV_CTSF_UNSUPPORTED"
     SV_ORACLE_SUSPECT = "SV_ORACLE_SUSPECT"
     UNCLASSIFIED = "UNCLASSIFIED"
 
@@ -73,6 +79,9 @@ class SvDifferenceEvidence:
     # their presence never authorizes a replay mutation.
     source_pathology_codes: tuple[str, ...] = ()
     exact_text_relayout: bool = False
+    ctsf_equal: bool | None = None
+    ctsf_residuals: tuple[CTSFResidual, ...] = ()
+    ctsf_elisions: tuple[CTSFElisionWitness, ...] = ()
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -93,6 +102,12 @@ class SvDifferenceEvidence:
             raise ValueError("work_id must be non-empty")
         if not self.address.strip():
             raise ValueError("address must be non-empty")
+        canonical_address = _canonical_address(self.address)
+        if canonical_address != self.address:
+            raise ValueError(
+                "SvDifferenceEvidence.address must use canonical structural "
+                f"labels; got {self.address!r}, expected {canonical_address!r}"
+            )
         if self.oracle_commensurability is not None and type(
             self.oracle_commensurability
         ) is not OracleCommensurabilityStatus:
@@ -103,6 +118,16 @@ class SvDifferenceEvidence:
             raise TypeError("source_pathology_codes must be a tuple of strings")
         if type(self.exact_text_relayout) is not bool:
             raise TypeError("exact_text_relayout must be bool")
+        if self.ctsf_equal is not None and type(self.ctsf_equal) is not bool:
+            raise TypeError("ctsf_equal must be bool or None")
+        if type(self.ctsf_residuals) is not tuple or any(
+            type(residual) is not CTSFResidual for residual in self.ctsf_residuals
+        ):
+            raise TypeError("ctsf_residuals must be a tuple of CTSFResidual")
+        if type(self.ctsf_elisions) is not tuple or any(
+            type(elision) is not CTSFElisionWitness for elision in self.ctsf_elisions
+        ):
+            raise TypeError("ctsf_elisions must be a tuple of CTSFElisionWitness")
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,7 +147,16 @@ class SvDifferenceAttribution:
     cnf_edit_mass: int
     cause: SvDifferenceCause
     source_pathology_codes: tuple[str, ...] = ()
+    ctsf_equal: bool | None = None
+    ctsf_residuals: tuple[CTSFResidual, ...] = ()
+    ctsf_elisions: tuple[CTSFElisionWitness, ...] = ()
     witness_rule_id: str = SV_DIFFERENCE_ATTRIBUTION_RULE_ID
+
+    @property
+    def ctsf_edit_mass(self) -> int:
+        """Canonical name for the shared CTSF text-state residual mass."""
+
+        return self.cnf_edit_mass
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -148,6 +182,16 @@ class SvDifferenceAttribution:
             type(code) is not str for code in self.source_pathology_codes
         ):
             raise TypeError("source_pathology_codes must be a tuple of strings")
+        if self.ctsf_equal is not None and type(self.ctsf_equal) is not bool:
+            raise TypeError("ctsf_equal must be bool or None")
+        if type(self.ctsf_residuals) is not tuple or any(
+            type(residual) is not CTSFResidual for residual in self.ctsf_residuals
+        ):
+            raise TypeError("ctsf_residuals must be a tuple of CTSFResidual")
+        if type(self.ctsf_elisions) is not tuple or any(
+            type(elision) is not CTSFElisionWitness for elision in self.ctsf_elisions
+        ):
+            raise TypeError("ctsf_elisions must be a tuple of CTSFElisionWitness")
         canonical_address = _canonical_address(self.address)
         if canonical_address != self.address:
             raise ValueError(
@@ -169,17 +213,18 @@ class SvDifferenceAttribution:
             "observed_sv_comparison_state": self.observed_sv_comparison_state,
             "raw_edit_mass": self.raw_edit_mass,
             "cnf_edit_mass": self.cnf_edit_mass,
+            "ctsf_edit_mass": self.ctsf_edit_mass,
             "cause": self.cause.value,
             "source_pathology_codes": list(self.source_pathology_codes),
+            "ctsf_equal": self.ctsf_equal,
+            "ctsf_residuals": [residual.to_dict() for residual in self.ctsf_residuals],
+            "ctsf_elisions": [elision.to_dict() for elision in self.ctsf_elisions],
         }
 
 
 _ADDRESS_TOKEN_RE = re.compile(r"^(?P<kind>[A-Za-z]+):(?P<label>.*)$")
 _STRUCTURAL_KINDS = frozenset({"part", "chapter", "section"})
-_MARKER_RE = re.compile(r"\b(?:luku|kap|avdelning(?:en)?|osasto|osa)\b", re.IGNORECASE)
-_LINEBREAK_HYPHEN_RE = re.compile(r"(?<=[^\W\d_])-\s+(?=[^\W\d_])")
 _DIGIT_RE = re.compile(r"\d")
-_SPACE_RE = re.compile(r"\s+")
 
 
 def _canonical_address(value: str) -> str:
@@ -218,14 +263,16 @@ def _event_text(event: Mapping[str, object] | object, side: str) -> str:
     return value
 
 
-def _cnf_text(value: str) -> str:
-    lowered = value.casefold()
-    # Join a visual line-wrap hyphen only when it is followed by whitespace
-    # and both neighbours are letters. Ordinary legal hyphenation remains
-    # visible in the comparison witness.
-    lowered = _LINEBREAK_HYPHEN_RE.sub("", lowered)
-    lowered = _MARKER_RE.sub(" ", lowered)
-    return _SPACE_RE.sub(" ", lowered).strip()
+def _ctsf_event_text(event: Mapping[str, object] | object, value: str) -> str:
+    """Normalize one event witness through the shared CTSF text rules."""
+
+    kind = _event_value(event, "kind").strip().lower()
+    label = _event_value(event, "unit_label")
+    return ctsf_normalize_event_text(
+        value,
+        heading=kind.startswith("heading_"),
+        label=label,
+    )
 
 
 def _cause_from_terminal(status: str) -> SvDifferenceCause | None:
@@ -278,6 +325,12 @@ def _cause_from_source_pathology(
     upper_codes = tuple(code.upper() for code in codes)
     if any("ABRIDGED_BASE" in code or "SOURCE_INCOMPLETE" in code for code in upper_codes):
         return SvDifferenceCause.SV_SOURCE_INCOMPLETE
+    if any(
+        "EXPRESSION_PAIR_STRUCTURE_DIVERGENCE" in code
+        or "EXPRESSION_BASE_STRUCTURE_DIVERGENCE" in code
+        for code in upper_codes
+    ):
+        return SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
     has_shape = any(
         code.startswith("BASE_")
         or "DUPLICATE_" in code
@@ -354,6 +407,10 @@ def _classify_event(
     )
     if commensurability_cause is not None:
         return commensurability_cause
+    if evidence.ctsf_residuals:
+        return SvDifferenceCause.SV_CTSF_UNSUPPORTED
+    if evidence.ctsf_equal is True:
+        return SvDifferenceCause.SV_SEGMENTATION_ONLY
     if evidence.exact_text_relayout:
         return SvDifferenceCause.SV_SEGMENTATION_ONLY
     correction = evidence.source_correction_kind.strip().lower()
@@ -377,18 +434,12 @@ def _classify_event(
         return SvDifferenceCause.SV_ADDRESS_PRESENTATION
     match_basis = _event_value(event, "match_basis").strip().lower()
     if match_basis in {"ordinal_fallback", "sequence_alignment", "content_anchor"}:
-        if _cnf_text(left_text) == _cnf_text(right_text):
+        if _ctsf_event_text(event, left_text) == _ctsf_event_text(event, right_text):
             return SvDifferenceCause.SV_SEGMENTATION_ONLY
         if kind.startswith("unit_missing"):
             return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
-    if kind.startswith("unit_missing") and (
-        "kap" in evidence.address.casefold()
-        or "luku" in evidence.address.casefold()
-        or "avdelning" in evidence.address.casefold()
-    ):
-        return SvDifferenceCause.SV_ADDRESS_PRESENTATION
     if kind in {"heading_text_changed", "intro_text_changed", "wording_text_changed"}:
-        if _cnf_text(left_text) == _cnf_text(right_text):
+        if _ctsf_event_text(event, left_text) == _ctsf_event_text(event, right_text):
             return SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
         if _is_minimal_source_typo(left_text, right_text):
             return SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
@@ -406,7 +457,8 @@ def attribute_sv_difference_events(
 ) -> tuple[SvDifferenceAttribution, ...]:
     """Build one typed attribution row per semantic diff event.
 
-    ``raw_edit_mass`` and ``cnf_edit_mass`` use indel distance over the event's
+    ``raw_edit_mass`` and the legacy-named ``cnf_edit_mass``/``ctsf_edit_mass``
+    use indel distance over the event's
     two text witnesses.  Missing-side events therefore charge the full witness
     text, while equal-after-CNF events preserve their raw mass and report a
     zero CNF residual.  Empty event streams produce no hidden synthetic rows;
@@ -415,18 +467,22 @@ def attribute_sv_difference_events(
     """
 
     rows: list[SvDifferenceAttribution] = []
-    canonical_address = _canonical_address(evidence.address)
     coordinate = state_coordinate.strip() or evidence.observed_sv_comparison_state or "unknown"
     for event in events:
         left_text = _event_text(event, "left")
         right_text = _event_text(event, "right")
         raw_mass = int(Indel.distance(left_text, right_text))
-        cnf_mass = int(Indel.distance(_cnf_text(left_text), _cnf_text(right_text)))
+        cnf_mass = int(
+            Indel.distance(
+                _ctsf_event_text(event, left_text),
+                _ctsf_event_text(event, right_text),
+            )
+        )
         rows.append(
             SvDifferenceAttribution(
                 work_id=evidence.work_id,
                 state_coordinate=coordinate,
-                address=canonical_address,
+                address=evidence.address,
                 event_kind=_event_value(event, "kind") or "unknown",
                 fi_effect_occurrence_id=evidence.fi_effect_occurrence_id,
                 sv_source_manifestation_id=evidence.sv_source_manifestation_id,
@@ -442,6 +498,9 @@ def attribute_sv_difference_events(
                     right_text=right_text,
                 ),
                 source_pathology_codes=evidence.source_pathology_codes,
+                ctsf_equal=evidence.ctsf_equal,
+                ctsf_residuals=evidence.ctsf_residuals,
+                ctsf_elisions=evidence.ctsf_elisions,
             )
         )
     return tuple(rows)

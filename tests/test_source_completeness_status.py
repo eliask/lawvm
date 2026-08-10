@@ -7,6 +7,7 @@ from typing import Any, cast
 import pytest
 
 from lawvm.core.source_completeness import SourceCompletenessStatus
+from lawvm.core.source_completeness import source_completeness_status_from_mapping
 
 
 def _status(
@@ -45,8 +46,80 @@ def test_source_completeness_rejects_untyped_shortcut_items() -> None:
         _status(forbidden_shortcuts=cast(Any, ["as_replay_authorization"]))
 
 
+def test_source_completeness_rejects_untyped_mapping_keys() -> None:
+    with pytest.raises(TypeError, match=r"source_completeness\.typed_detail_mapping"):
+        SourceCompletenessStatus(
+            jurisdiction="fi",
+            statute_id="2001/1234",
+            chain_length=2,
+            source_available=1,
+            dates_available=2,
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+    with pytest.raises(TypeError, match=r"source_completeness\.typed_detail_mapping"):
+        SourceCompletenessStatus(
+            jurisdiction="fi",
+            statute_id="2001/1234",
+            chain_length=2,
+            source_available=1,
+            dates_available=2,
+            detail=cast(Any, None),
+        )
+
+    with pytest.raises(TypeError, match=r"source_completeness\.typed_count_mapping"):
+        source_completeness_status_from_mapping(
+            cast(
+                Any,
+                {
+                    "source_completeness": {
+                        "chain_length": 1,
+                        "source_available": 1,
+                        "dates_available": 1,
+                        1: "malformed witness",
+                    }
+                },
+            ),
+            jurisdiction="fi",
+        )
+
+
 def test_source_completeness_keeps_optional_statute_id_typed() -> None:
     status = _status(statute_id="")
     assert status.statute_id == ""
     assert status.row_id == "fi:unknown:source-completeness"
     assert status.forbidden_shortcuts == ("as_replay_authorization",)
+
+
+def test_source_completeness_mapping_rejects_untyped_statute_id() -> None:
+    for value in (1, None, True):
+        with pytest.raises(
+            ValueError,
+            match=r"source_completeness\.typed_statute_id_mapping",
+        ):
+            source_completeness_status_from_mapping(
+                {
+                    "statute_id": value,
+                    "source_completeness": {
+                        "chain_length": 1,
+                        "source_available": 1,
+                        "dates_available": 1,
+                    },
+                },
+                jurisdiction="fi",
+            )
+
+
+def test_source_completeness_mapping_keeps_missing_statute_id_empty() -> None:
+    status = source_completeness_status_from_mapping(
+        {
+            "source_completeness": {
+                "chain_length": 1,
+                "source_available": 1,
+                "dates_available": 1,
+            },
+        },
+        jurisdiction="fi",
+    )
+
+    assert status is not None
+    assert status.statute_id == ""

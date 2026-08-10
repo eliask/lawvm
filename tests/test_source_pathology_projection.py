@@ -41,6 +41,11 @@ def test_source_pathology_projection_rejects_untyped_direct_metadata() -> None:
         replace(projection, evidence_refs=cast(Any, ("source.xml#p1", 1)))
     with pytest.raises(TypeError, match="forbidden_shortcuts.*tuple"):
         replace(projection, forbidden_shortcuts=cast(Any, ["shortcut"]))
+    with pytest.raises(
+        TypeError,
+        match=r"source_pathology\.typed_detail_mapping",
+    ):
+        replace(projection, detail=cast(Any, {1: "malformed witness"}))
 
 
 def test_source_pathology_mapping_boundary_projects_a_passive_row() -> None:
@@ -61,6 +66,56 @@ def test_source_pathology_mapping_boundary_projects_a_passive_row() -> None:
 
     assert projection.source_artifact_id == "2001/1234"
     assert report.to_dict()["rows"][0]["effect_execution_authorization"] is False
+
+
+def test_source_pathology_mapping_boundary_rejects_untyped_fields() -> None:
+    base = {
+        "code": "DESTRUCTIVE_SHAPE_LOSS_RISK",
+        "message": "preserve the source witness",
+        "source_statute": "2001/1234",
+        "target_unit_kind": "subsection",
+        "target_label": "2",
+    }
+
+    with pytest.raises(TypeError, match=r"SourcePathology\.code must be a string"):
+        source_pathology_projection(
+            {**base, "code": 1},
+            jurisdiction="fi",
+            affected_phase="payload_elaboration",
+            suggested_lane="source_pathology",
+            blocks_execution=True,
+        )
+    with pytest.raises(TypeError, match=r"SourcePathology\.message must be a string"):
+        source_pathology_projection(
+            {**base, "message": object()},
+            jurisdiction="fi",
+            affected_phase="payload_elaboration",
+            suggested_lane="source_pathology",
+            blocks_execution=True,
+        )
+    with pytest.raises(
+        TypeError,
+        match=r"source_pathology\.typed_detail_mapping",
+    ):
+        source_pathology_projection(
+            {**base, "detail": ["not", "a", "mapping"]},
+            jurisdiction="fi",
+            affected_phase="payload_elaboration",
+            suggested_lane="source_pathology",
+            blocks_execution=True,
+        )
+    for detail in (None, {1: "malformed witness"}):
+        with pytest.raises(
+            TypeError,
+            match=r"source_pathology\.typed_detail_mapping",
+        ):
+            source_pathology_projection(
+                {**base, "detail": detail},
+                jurisdiction="fi",
+                affected_phase="payload_elaboration",
+                suggested_lane="source_pathology",
+                blocks_execution=True,
+            )
 
 
 def test_source_pathology_report_rejects_malformed_row_collections() -> None:

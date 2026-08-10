@@ -8,7 +8,15 @@ from typing import TYPE_CHECKING, Any, Mapping
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
-from lawvm.core.projection_rows import require_typed_rows
+from lawvm.core.projection_rows import (
+    require_mapping_string,
+    require_string_sequence,
+    require_typed_rows,
+)
+from lawvm.core.typed_carrier_protocols import (
+    coerce_assertion,
+    coerce_authorization_result,
+)
 
 if TYPE_CHECKING:
     from lawvm.core.typed_carrier_protocols import (
@@ -201,7 +209,9 @@ def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
         "safe_default",
     ):
         value = row.get(key)
-        if not isinstance(value, str) or not value:
+        if not isinstance(value, str):
+            issues.append(f"{key} must be a string")
+        elif not value:
             issues.append(f"{key} is required")
     if row.get("executable") is not False:
         issues.append("frontier work items must be non-executable")
@@ -212,6 +222,14 @@ def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
             issues.append(f"{key} must be a mapping")
     if not isinstance(row.get("suggested_claim_template", {}), Mapping):
         issues.append("suggested_claim_template must be a mapping")
+    for key in (
+        "candidate_operation_family",
+        "authorization_status",
+        "suggested_claim_template_status",
+    ):
+        value = row.get(key)
+        if value is not None and not isinstance(value, str):
+            issues.append(f"{key} must be a string")
     template_status = str(row.get("suggested_claim_template_status") or "")
     template = row.get("suggested_claim_template") or {}
     if template_status == "available" and not template:
@@ -228,8 +246,11 @@ def validate_frontier_work_item(row: Mapping[str, Any]) -> tuple[str, ...]:
         "required_proofs",
         "forbidden_shortcuts",
     ):
-        if not isinstance(row.get(key, ()), (list, tuple)):
+        values = row.get(key, ())
+        if not isinstance(values, (list, tuple)):
             issues.append(f"{key} must be a sequence")
+        elif not all(isinstance(item, str) for item in values):
+            issues.append(f"{key} must contain strings")
     if not row.get("authorization_status"):
         issues.append("authorization_status is required")
     if not row.get("required_proofs"):
@@ -792,36 +813,94 @@ def _mapping(value: Any) -> Mapping[str, Any]:
 def _claim_assertion_mapping(assertion: Any) -> Mapping[str, Any]:
     from lawvm.core.provenance_graph import ProvenanceAssertion
 
-    if isinstance(assertion, ProvenanceAssertion):
+    typed_assertion = coerce_assertion(assertion)
+    if isinstance(typed_assertion, ProvenanceAssertion):
         return {
-            "assertion_id": assertion.assertion_id,
-            "jurisdiction": assertion.jurisdiction,
-            "kind": assertion.kind,
-            "scope": assertion.scope,
-            "target": assertion.target,
-            "value": assertion.value,
+            "assertion_id": typed_assertion.assertion_id,
+            "jurisdiction": typed_assertion.jurisdiction,
+            "kind": typed_assertion.kind,
+            "scope": typed_assertion.scope,
+            "target": typed_assertion.target,
+            "value": typed_assertion.value,
         }
-    if isinstance(assertion, Mapping):
-        return assertion
+    if isinstance(typed_assertion, Mapping):
+        row = dict(typed_assertion)
+        row["assertion_id"] = require_mapping_string(
+            row.get("assertion_id"),
+            owner="ClaimAssertion",
+            field_name="assertion_id",
+            required=True,
+        )
+        row["kind"] = require_mapping_string(
+            row.get("kind"),
+            owner="ClaimAssertion",
+            field_name="kind",
+            required=True,
+        )
+        if "jurisdiction" in row:
+            row["jurisdiction"] = require_mapping_string(
+                row.get("jurisdiction"),
+                owner="ClaimAssertion",
+                field_name="jurisdiction",
+                required=False,
+            )
+        for field_name in ("scope", "target", "value"):
+            nested = row.get(field_name)
+            if nested is not None and not isinstance(nested, Mapping):
+                raise TypeError(f"ClaimAssertion.{field_name} must be a mapping")
+        return row
     raise TypeError("assertion must be a ProvenanceAssertion or mapping")
 
 
 def _authorization_result_mapping(result: Any) -> Mapping[str, Any]:
     from lawvm.core.evidence_kernel import AuthorizationResult
 
-    if isinstance(result, AuthorizationResult):
+    typed_result = coerce_authorization_result(result)
+    if isinstance(typed_result, AuthorizationResult):
         return {
-            "subject_id": result.subject.artifact_id,
-            "policy_id": result.policy_id,
-            "profile_name": result.profile_name,
-            "authorized": result.authorized,
-            "satisfied_clauses": result.satisfied_clauses,
-            "unsatisfied_clauses": result.unsatisfied_clauses,
-            "forbidden_present": result.forbidden_present,
-            "evidence_bundle_hash": result.evidence_bundle_hash,
+            "subject_id": typed_result.subject.artifact_id,
+            "policy_id": typed_result.policy_id,
+            "profile_name": typed_result.profile_name,
+            "authorized": typed_result.authorized,
+            "satisfied_clauses": typed_result.satisfied_clauses,
+            "unsatisfied_clauses": typed_result.unsatisfied_clauses,
+            "forbidden_present": typed_result.forbidden_present,
+            "evidence_bundle_hash": typed_result.evidence_bundle_hash,
         }
-    if isinstance(result, Mapping):
-        return result
+    if isinstance(typed_result, Mapping):
+        row = dict(typed_result)
+        if "subject_id" in row:
+            row["subject_id"] = require_mapping_string(
+                row.get("subject_id"),
+                owner="AuthorizationResult",
+                field_name="subject_id",
+                required=False,
+            )
+        if "authorized" not in row:
+            raise ValueError("AuthorizationResult.authorized is required")
+        if not isinstance(row["authorized"], bool):
+            raise TypeError("AuthorizationResult.authorized must be a boolean")
+        for field_name in ("policy_id", "profile_name", "evidence_bundle_hash"):
+            if field_name in row:
+                row[field_name] = require_mapping_string(
+                    row.get(field_name),
+                    owner="AuthorizationResult",
+                    field_name=field_name,
+                    required=False,
+                )
+        for field_name in (
+            "satisfied_clauses",
+            "unsatisfied_clauses",
+            "forbidden_present",
+        ):
+            if field_name in row:
+                row[field_name] = require_string_sequence(
+                    row.get(field_name),
+                    owner="AuthorizationResult",
+                    field_name=field_name,
+                    allow_none=False,
+                )
+        return row
     raise TypeError("authorization_result must be an AuthorizationResult or mapping")
 
 
@@ -829,7 +908,12 @@ def _claim_frontier_ref(claim: Mapping[str, Any]) -> str:
     for field_name in ("target", "scope", "value"):
         value = claim.get(field_name)
         if isinstance(value, Mapping):
-            frontier_ref = str(value.get("frontier_ref") or "")
+            frontier_ref = require_mapping_string(
+                value.get("frontier_ref"),
+                owner="ClaimAssertion",
+                field_name=f"{field_name}.frontier_ref",
+                required=False,
+            )
             if frontier_ref:
                 return frontier_ref
     return ""

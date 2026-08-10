@@ -200,3 +200,26 @@ def test_parse_witness_serialization_rejects_dynamic_resolution_shape() -> None:
                 {"rule_id": "fi.section_ref", "resolution": "untyped-fallback"},
             )
         )
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    (
+        (
+            {"rule_id": 17},
+            "ParseWitness.rule_id must be a string",
+        ),
+        (
+            {
+                "rule_id": "fi.section_ref",
+                "resolution": {"resolver_rule_id": 17},
+            },
+            "ResolutionWitness.resolver_rule_id must be a string",
+        ),
+    ),
+)
+def test_parse_witness_serialization_rejects_untyped_rule_ids(
+    payload: dict[str, object], message: str
+) -> None:
+    with pytest.raises(TypeError, match=message):
+        parse_witness_from_dict(cast(Any, payload))

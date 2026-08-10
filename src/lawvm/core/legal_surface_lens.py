@@ -29,6 +29,12 @@ from lawvm.core.legal_surface_graph import (
     SurfaceDiagnostic,
     SurfaceGraphSubject,
 )
+from lawvm.core.projection_rows import require_string_key_mapping
+
+
+SOURCE_SURFACE_UNIT_METADATA_RULE_ID = "legal_surface_lens.source_unit_metadata_mapping"
+SURFACE_ANALYSIS_CONTEXT_OPTIONS_RULE_ID = "legal_surface_lens.analysis_options_mapping"
+SURFACE_LENS_RESULT_COVERAGE_RULE_ID = "legal_surface_lens.result_coverage_mapping"
 
 # ── Minimal source substrate (§D4) ───────────────────────────────────────────
 
@@ -73,12 +79,16 @@ class SourceSurfaceUnit:
     clause_index: object | None = None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.metadata, Mapping):
-            raise TypeError("SourceSurfaceUnit.metadata must be a mapping")
+        metadata = require_string_key_mapping(
+            self.metadata,
+            owner="SourceSurfaceUnit",
+            field_name="metadata",
+            rule_id=SOURCE_SURFACE_UNIT_METADATA_RULE_ID,
+        )
         # Unit metadata is a substrate view, not a mutable side channel. Take a
         # recursive snapshot so callers cannot change the evidence/context a
         # later lens observes by retaining or mutating the input mapping.
-        object.__setattr__(self, "metadata", freeze_mapping(self.metadata))
+        object.__setattr__(self, "metadata", freeze_mapping(metadata))
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,12 +133,16 @@ class SurfaceAnalysisContext:
     options: Mapping[str, object] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.options, Mapping):
-            raise TypeError("SurfaceAnalysisContext.options must be a mapping")
+        options = require_string_key_mapping(
+            self.options,
+            owner="SurfaceAnalysisContext",
+            field_name="options",
+            rule_id=SURFACE_ANALYSIS_CONTEXT_OPTIONS_RULE_ID,
+        )
         # Lens options are read-only services/configuration at the phase
         # boundary. Snapshot the mapping so a lens cannot observe caller-side
         # mutation half-way through one analysis pass.
-        object.__setattr__(self, "options", freeze_mapping(self.options))
+        object.__setattr__(self, "options", freeze_mapping(options))
 
 
 # ── Seeds emitted by lenses (§D2) ────────────────────────────────────────────
@@ -195,12 +209,16 @@ class SurfaceLensResult:
     coverage: Mapping[str, object]
 
     def __post_init__(self) -> None:
-        if not isinstance(self.coverage, Mapping):
-            raise TypeError("SurfaceLensResult.coverage must be a mapping")
+        coverage = require_string_key_mapping(
+            self.coverage,
+            owner="SurfaceLensResult",
+            field_name="coverage",
+            rule_id=SURFACE_LENS_RESULT_COVERAGE_RULE_ID,
+        )
         # Coverage is evidence emitted by the lens. Preserve the result as a
         # stable snapshot so downstream assembly/reporting cannot silently
         # rewrite the accounting after the lens has returned.
-        object.__setattr__(self, "coverage", freeze_mapping(self.coverage))
+        object.__setattr__(self, "coverage", freeze_mapping(coverage))
 
 
 # ── Lens contract (§D2) ──────────────────────────────────────────────────────

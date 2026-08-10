@@ -13,6 +13,8 @@ from lawvm.core.adjudication_evidence import (
 from lawvm.core.diagnostic_records import validate_diagnostic_detail
 from lawvm.replay_adjudication import (
     CompileAdjudication,
+    OracleCheckpointCoverage,
+    OracleCheckpointProof,
     OracleCommensurability,
     OracleCommensurabilityStatus,
     SourceAdjudication,
@@ -20,6 +22,25 @@ from lawvm.replay_adjudication import (
 
 
 def _oracle_commensurability() -> OracleCommensurability:
+    proof = OracleCheckpointProof(
+        proof_id="proof:2015/147",
+        rule_id="fi.oracle_checkpoint.proof.v1",
+        work_id="2015/147",
+        language="sv",
+        legal_as_of="2024-12-19",
+        effect_event_id="2024/1011",
+        source_account_head="2024/1011",
+        included_amendment_root="2015/147",
+        observed_manifestation_id="finlex://sd-cons/2015/147/swe@20241219/main.xml",
+        observed_manifestation_digest="a" * 64,
+        keeper_version_tag="20241219",
+        keeper_date_consolidated="2024-12-19",
+        pairing_policy="fi.expression_lane.fi_johtolause_sv_body.v1",
+        replay_account_digest="b" * 64,
+        selection_account_digest="c" * 64,
+        coverage=OracleCheckpointCoverage.COMPLETE,
+        evidence_refs=("lineage:b", "manifestation:a"),
+    )
     return OracleCommensurability(
         work_id="2015/147",
         language="sv",
@@ -32,6 +53,7 @@ def _oracle_commensurability() -> OracleCommensurability:
         keeper_date_consolidated="2024-12-19",
         pairing_policy="fi.expression_lane.fi_johtolause_sv_body.v1",
         status=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+        checkpoint_proof=proof,
     )
 
 
@@ -195,6 +217,29 @@ def test_adjudication_record_diagnostic_detail_preserves_nonblocking_detail() ->
     assert validate_diagnostic_detail(detail) == ()
 
 
+def test_adjudication_mapping_rejects_malformed_detail_envelopes() -> None:
+    base = {
+        "kind": "text_duplication_warning",
+        "blocking": False,
+        "phase": "replay_fold",
+    }
+
+    with pytest.raises(TypeError, match=r"adjudication_evidence\.typed_detail_mapping"):
+        adjudication_record_diagnostic_detail({**base, "detail": None})
+    with pytest.raises(TypeError, match=r"adjudication_evidence\.typed_detail_mapping"):
+        adjudication_record_diagnostic_detail(
+            cast(Any, {**base, "detail": ["not-a-mapping"]})
+        )
+    with pytest.raises(TypeError, match=r"adjudication_evidence\.typed_detail_mapping"):
+        adjudication_record_diagnostic_detail(
+            cast(Any, {**base, "detail": {1: "malformed witness"}})
+        )
+
+    # Missing detail is the explicit optional absence and remains a valid
+    # record with the normal diagnostic defaults.
+    assert adjudication_record_diagnostic_detail(base)["strict_disposition"] == "record"
+
+
 def test_adjudication_record_requires_top_level_blocking() -> None:
     with pytest.raises(TypeError, match="typed bool 'blocking'"):
         adjudication_record_diagnostic_detail(
@@ -215,6 +260,36 @@ def test_adjudication_record_requires_top_level_phase() -> None:
                 "detail": {"kind": "duplicate_suffix_text"},
             }
         )
+
+
+@pytest.mark.parametrize(
+    ("record", "message"),
+    (
+        (
+            {
+                "kind": 17,
+                "blocking": False,
+                "phase": "replay",
+                "detail": {},
+            },
+            "AdjudicationEvidence.kind must be a string",
+        ),
+        (
+            {
+                "kind": "text_duplication_warning",
+                "blocking": False,
+                "phase": "replay",
+                "detail": {"rule_id": 17},
+            },
+            "AdjudicationEvidence.rule_id must be a string",
+        ),
+    ),
+)
+def test_adjudication_mapping_rejects_untyped_text_fields(
+    record: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(TypeError, match=message):
+        adjudication_record_diagnostic_detail(record)
 
 
 def test_blocking_finding_without_blocking_disposition_fails_loud() -> None:

@@ -6,7 +6,13 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.core.source_witness import DigestWitness, SourceWitness
+from lawvm.core.source_witness import (
+    DigestWitness,
+    SourceWitness,
+    source_witness_digest_coverage,
+    source_witness_from_mapping,
+    source_witness_role_key,
+)
 
 
 def test_digest_witness_rejects_untyped_identity_fields() -> None:
@@ -27,8 +33,71 @@ def test_source_witness_rejects_untyped_identity_fields() -> None:
         SourceWitness(source_role="source", locator=cast(Any, 1))
 
 
+def test_source_witness_rejects_non_string_metadata_keys() -> None:
+    witness = SourceWitness(source_role="source", metadata={"witness": "valid"})
+    assert witness.to_dict()["witness"] == "valid"
+
+    with pytest.raises(TypeError, match=r"source_witness\.typed_metadata_mapping"):
+        SourceWitness(source_role="source", metadata=cast(Any, {1: "malformed witness"}))
+
+    with pytest.raises(TypeError, match=r"source_witness\.typed_metadata_mapping"):
+        source_witness_from_mapping(
+            cast(Any, {1: "malformed witness"}),
+            default_role="source",
+        )
+
+
 def test_source_witness_keeps_valid_empty_optional_fields() -> None:
     witness = SourceWitness(source_role="source")
     assert witness.artifact_id == ""
     assert witness.source_unit_id == ""
     assert witness.locator == ""
+
+
+@pytest.mark.parametrize(
+    ("field_name", "field_value", "diagnostic_field"),
+    (
+        ("source_role", 1, "source_role"),
+        ("affecting_act_id", object(), "artifact_id"),
+        ("source_sha256", 2, "digest"),
+        ("digest_algorithm", [], "digest_algorithm"),
+        ("text_preview", 3, "bounded_preview"),
+        ("source_status", object(), "source_lane"),
+    ),
+)
+def test_source_witness_mapping_rejects_untyped_fields(
+    field_name: str,
+    field_value: Any,
+    diagnostic_field: str,
+) -> None:
+    with pytest.raises(
+        TypeError,
+        match=rf"SourceWitness\.{diagnostic_field} must be a string",
+    ):
+        source_witness_from_mapping(
+            {"source_sha256": "abc123", field_name: field_value},
+            default_role="source",
+        )
+
+
+def test_source_witness_mapping_keeps_valid_aliases_and_reporting_keys() -> None:
+    witness = source_witness_from_mapping(
+        {
+            "affecting_act_id": "act/1",
+            "source_sha256": "abc123",
+            "source_status": "available",
+            "text_preview": "fragment",
+        },
+        default_role="source",
+    )
+
+    assert witness.artifact_id == "act/1"
+    assert witness.source_lane == "available"
+    assert witness.digest is not None
+    assert source_witness_role_key(witness.to_dict()) == "source"
+    assert source_witness_digest_coverage(witness.to_dict()) == "artifact_and_preview_digest"
+
+
+def test_source_witness_reporting_key_rejects_untyped_role() -> None:
+    with pytest.raises(TypeError, match=r"SourceWitness\.source_role must be a string"):
+        source_witness_role_key({"source_role": 1})

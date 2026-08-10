@@ -46,6 +46,8 @@ def test_proof_surface_row_rejects_untyped_direct_metadata() -> None:
         replace(row, source_refs=cast(Any, ["source.xml"]))
     with pytest.raises(TypeError, match="proof_refs.*strings"):
         replace(row, proof_refs=cast(Any, ("proof-1", 1)))
+    with pytest.raises(TypeError, match=r"proof_surfaces\.row_detail_mapping"):
+        replace(row, detail=cast(Any, {1: "malformed witness"}))
 
 
 def test_proof_surface_rejects_untyped_direct_metadata() -> None:
@@ -66,6 +68,8 @@ def test_proof_surface_rejects_untyped_direct_metadata() -> None:
         )
     with pytest.raises(TypeError, match="rows.*tuple"):
         replace(surface, rows=cast(Any, [_row()]))
+    with pytest.raises(TypeError, match=r"proof_surfaces\.summary_mapping"):
+        replace(surface, summary=cast(Any, {1: "malformed witness"}))
 
 
 def test_proof_surface_keeps_empty_optional_metadata_typed() -> None:

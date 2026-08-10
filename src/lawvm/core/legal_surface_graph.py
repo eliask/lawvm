@@ -26,6 +26,12 @@ from dataclasses import dataclass, field
 from typing import Literal, Mapping
 
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_string_key_mapping
+
+
+SURFACE_GRAPH_SUBJECT_SCOPE_RULE_ID = "legal_surface_graph.subject_scope_mapping"
+SURFACE_LENS_RUN_COVERAGE_RULE_ID = "legal_surface_graph.lens_run_coverage_mapping"
+LEGAL_SURFACE_GRAPH_NODES_RULE_ID = "legal_surface_graph.nodes_mapping"
 
 # ── Schema tags (stable identity prefixes; §D1) ──────────────────────────────
 
@@ -391,12 +397,16 @@ class SurfaceGraphSubject:
     language: str
 
     def __post_init__(self) -> None:
-        if not isinstance(self.scope, Mapping):
-            raise TypeError("SurfaceGraphSubject.scope must be a mapping")
+        scope = require_string_key_mapping(
+            self.scope,
+            owner="SurfaceGraphSubject",
+            field_name="scope",
+            rule_id=SURFACE_GRAPH_SUBJECT_SCOPE_RULE_ID,
+        )
         # The subject is the graph's declared slice. Snapshot its scope at the
         # graph boundary so later caller-side mutation cannot silently change
         # which surface was analyzed.
-        object.__setattr__(self, "scope", freeze_mapping(self.scope))
+        object.__setattr__(self, "scope", freeze_mapping(scope))
 
 
 # ── Provenance of lens execution (§D1) ───────────────────────────────────────
@@ -414,10 +424,14 @@ class SurfaceLensRun:
     coverage: Mapping[str, object] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.coverage, Mapping):
-            raise TypeError("SurfaceLensRun.coverage must be a mapping")
+        coverage = require_string_key_mapping(
+            self.coverage,
+            owner="SurfaceLensRun",
+            field_name="coverage",
+            rule_id=SURFACE_LENS_RUN_COVERAGE_RULE_ID,
+        )
         # Preserve the per-lens accounting as evidence, not mutable state.
-        object.__setattr__(self, "coverage", freeze_mapping(self.coverage))
+        object.__setattr__(self, "coverage", freeze_mapping(coverage))
 
 
 @dataclass(frozen=True, slots=True)
@@ -506,9 +520,13 @@ class LegalSurfaceGraph:
     build_diagnostics: tuple[SurfaceDiagnostic, ...]
 
     def __post_init__(self) -> None:
-        if not isinstance(self.nodes, Mapping):
-            raise TypeError("LegalSurfaceGraph.nodes must be a mapping")
+        nodes = require_string_key_mapping(
+            self.nodes,
+            owner="LegalSurfaceGraph",
+            field_name="nodes",
+            rule_id=LEGAL_SURFACE_GRAPH_NODES_RULE_ID,
+        )
         # ``graph_id`` commits to the node set. Snapshot the index at graph
         # construction so a retained builder dict cannot add/remove nodes
         # behind the graph's identity and accounting.
-        object.__setattr__(self, "nodes", freeze_mapping(self.nodes))
+        object.__setattr__(self, "nodes", freeze_mapping(nodes))

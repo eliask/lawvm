@@ -42,6 +42,9 @@ from lawvm.finland.expression_lane import (
     FinlandExpressionLane,
     FinlandExpressionSourcePair,
 )
+from lawvm.finland.payload_realization_binding import (
+    PayloadRealizationBindingStatus,
+)
 from lawvm.substrate.canonical_json import nfc
 from lawvm.substrate.source import (
     Availability,
@@ -436,6 +439,7 @@ class ProcessAcquisitionContext:
             and payload_correction_application is not None
         ):
             self._record_expression_pair_finding(source_model)
+            self._record_expression_payload_binding_findings(source_model)
             self._record_payload_source_correction_findings(
                 source_model,
                 payload_correction_application,
@@ -556,6 +560,66 @@ class ProcessAcquisitionContext:
             role=("obligation" if pair_kind == "SOURCE.EXPRESSION_PAIR_CONTRADICTION" else "observation"),
             blocking=pair_kind == "SOURCE.EXPRESSION_PAIR_CONTRADICTION",
         )
+        for section_label in pair.divergent_structure_section_labels:
+            structure_detail = {
+                **detail,
+                "target_path": (("section", section_label),),
+                "structure_witness_role": "direct_source_unit_shape",
+            }
+            self.record_finding(
+                kind="SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+                message=(
+                    "Paired expressions have matching section coverage but "
+                    "diverge in typed direct-unit structure; the payload "
+                    "realization remains qualified evidence."
+                ),
+                source_statute=self.amendment_id,
+                detail=structure_detail,
+                role="observation",
+                blocking=False,
+            )
+
+    def _record_expression_payload_binding_findings(
+        self,
+        source_model: AmendmentSourceModel,
+    ) -> None:
+        """Emit the typed payload-binding account at the live acquisition seam.
+
+        The binding is evidence only.  In particular, this observation does
+        not select a legal target or grant replay authority; the ordinary FI
+        operation compiler remains the sole owner of legal-state mutation.
+        """
+
+        pair = self.expression_source_pair
+        if pair is None:
+            return
+        effect_targets = source_model.fi_effect_target_addresses()
+        for binding in source_model.payload_realization_bindings():
+            self.record_finding(
+                kind="SOURCE.EXPRESSION_PAYLOAD_BINDING",
+                message=(
+                    "An expression-local payload realization was validated "
+                    "without changing the legal target."
+                ),
+                source_statute=self.amendment_id,
+                detail={
+                    **binding.as_detail(),
+                    "pair_rule_id": pair.rule_id,
+                    "operation_language": pair.operation_language.value,
+                    "payload_language": pair.payload_language.value,
+                    "fi_effect_target_addresses": tuple(
+                        str(target) for target in effect_targets
+                    ),
+                    "strict_disposition": (
+                        "source_selector_proved"
+                        if binding.binding_status
+                        is PayloadRealizationBindingStatus.PROVED
+                        else "retain_typed_binding_residual"
+                    ),
+                },
+                role="observation",
+                blocking=False,
+            )
 
     def _record_expression_pair_citation_finding(
         self,

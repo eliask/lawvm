@@ -454,6 +454,44 @@ class RemoteService:
     def exports(self) -> dict[str, Any]:
         return self._get("/v1/exports")["data"]
 
+    def regimes(self) -> dict[str, Any]:
+        return self._get("/v1/regimes")["data"]
+
+    def regime(self, regime_id: str) -> dict[str, Any]:
+        return self._get(f"/v1/regimes/{regime_id}")["data"]
+
+    def regime_transitions(self, regime_id: str) -> dict[str, Any]:
+        return self._get(f"/v1/regimes/{regime_id}/transitions")["data"]
+
+    def regime_effects(self, regime_id: str) -> dict[str, Any]:
+        return self._get(f"/v1/regimes/{regime_id}/effects")["data"]
+
+    def regime_correspondence(
+        self, regime_id: str, *, boundary_id: str | None = None, limit: int = 100
+    ) -> dict[str, Any]:
+        params: dict[str, str] = {"limit": str(limit)}
+        if boundary_id:
+            params["boundary_id"] = boundary_id
+        return self._get(f"/v1/regimes/{regime_id}/correspondence", params=params)["data"]
+
+    def regime_at_date(self, regime_id: str, as_of: str) -> dict[str, Any]:
+        return self._get(f"/v1/regimes/{regime_id}/at-date", params={"as_of": as_of})["data"]
+
+    def regime_component_lineage(
+        self,
+        regime_id: str,
+        *,
+        work_id: str | None = None,
+        address: str | None = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"limit": limit}
+        if work_id is not None:
+            params["work_id"] = work_id
+        if address is not None:
+            params["address"] = address
+        return self._get(f"/v1/regimes/{regime_id}/component-lineage", params=params)["data"]
+
     # -- jurisdiction-neutral multilingual document surface ------------------
 
     def document(

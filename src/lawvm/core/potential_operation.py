@@ -12,7 +12,12 @@ from typing import Any, Literal, Mapping, cast
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.projection_rows import require_typed_rows
+from lawvm.core.projection_rows import (
+    require_mapping_string,
+    require_string_key_mapping,
+    require_string_sequence,
+    require_typed_rows,
+)
 
 
 PotentialOperationClassification = Literal[
@@ -43,6 +48,10 @@ _POTENTIAL_OPERATION_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "potential_operation_as_canonical_operation",
     "visible_potential_operations_as_source_cue_exhaustiveness_proof",
 )
+POTENTIAL_OPERATION_SOURCE_ANCHOR_RULE_ID = (
+    "potential_operation.typed_source_anchor_mapping"
+)
+POTENTIAL_OPERATION_DETAIL_RULE_ID = "potential_operation.typed_detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,12 +122,30 @@ class PotentialOperation:
         )
         if not self.forbidden_shortcuts:
             raise ValueError("PotentialOperation.forbidden_shortcuts is required")
-        if not isinstance(self.source_anchor, Mapping):
-            raise ValueError("PotentialOperation.source_anchor must be a mapping")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("PotentialOperation.detail must be a mapping")
-        object.__setattr__(self, "source_anchor", freeze_mapping(self.source_anchor))
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        object.__setattr__(
+            self,
+            "source_anchor",
+            freeze_mapping(
+                require_string_key_mapping(
+                    self.source_anchor,
+                    owner="PotentialOperation",
+                    field_name="source_anchor",
+                    rule_id=POTENTIAL_OPERATION_SOURCE_ANCHOR_RULE_ID,
+                )
+            ),
+        )
+        object.__setattr__(
+            self,
+            "detail",
+            freeze_mapping(
+                require_string_key_mapping(
+                    self.detail,
+                    owner="PotentialOperation",
+                    field_name="detail",
+                    rule_id=POTENTIAL_OPERATION_DETAIL_RULE_ID,
+                )
+            ),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -216,26 +243,78 @@ def _potential_operation_mapping(
     if isinstance(value, PotentialOperation):
         return value.to_dict()
     return PotentialOperation(
-        potential_operation_id=str(value.get("potential_operation_id") or ""),
-        jurisdiction=str(value.get("jurisdiction") or ""),
-        source_artifact_id=str(value.get("source_artifact_id") or ""),
-        source_unit_id=str(value.get("source_unit_id") or ""),
-        source_anchor=_mapping_or_empty(value.get("source_anchor")),
-        owner_phase=str(value.get("owner_phase") or ""),
-        classification=cast(PotentialOperationClassification, str(value.get("classification") or "")),
-        operation_family=str(value.get("operation_family") or ""),
-        action=str(value.get("action") or ""),
-        target=str(value.get("target") or ""),
-        refs=_mapping_string_tuple("refs", value.get("refs", ())),
-        required_proofs=_mapping_string_tuple(
-            "required_proofs", value.get("required_proofs", ())
+        potential_operation_id=require_mapping_string(
+            value.get("potential_operation_id"),
+            owner="PotentialOperation",
+            field_name="potential_operation_id",
+            required=True,
         ),
-        safe_default=str(value.get("safe_default") or ""),
-        forbidden_shortcuts=_mapping_string_tuple(
-            "forbidden_shortcuts",
+        jurisdiction=require_mapping_string(
+            value.get("jurisdiction"), owner="PotentialOperation", field_name="jurisdiction", required=True
+        ),
+        source_artifact_id=require_mapping_string(
+            value.get("source_artifact_id"),
+            owner="PotentialOperation",
+            field_name="source_artifact_id",
+            required=True,
+        ),
+        source_unit_id=require_mapping_string(
+            value.get("source_unit_id"), owner="PotentialOperation", field_name="source_unit_id", required=True
+        ),
+        source_anchor=require_string_key_mapping(
+            value["source_anchor"] if "source_anchor" in value else {},
+            owner="PotentialOperation",
+            field_name="source_anchor",
+            rule_id=POTENTIAL_OPERATION_SOURCE_ANCHOR_RULE_ID,
+        ),
+        owner_phase=require_mapping_string(
+            value.get("owner_phase"), owner="PotentialOperation", field_name="owner_phase", required=True
+        ),
+        classification=cast(
+            PotentialOperationClassification,
+            require_mapping_string(
+                value.get("classification"),
+                owner="PotentialOperation",
+                field_name="classification",
+                required=True,
+            ),
+        ),
+        operation_family=require_mapping_string(
+            value.get("operation_family"),
+            owner="PotentialOperation",
+            field_name="operation_family",
+            required=True,
+        ),
+        action=require_mapping_string(
+            value.get("action"), owner="PotentialOperation", field_name="action", required=False
+        ),
+        target=require_mapping_string(
+            value.get("target"), owner="PotentialOperation", field_name="target", required=False
+        ),
+        refs=require_string_sequence(
+            value.get("refs", ()),
+            owner="PotentialOperation",
+            field_name="refs",
+        ),
+        required_proofs=require_string_sequence(
+            value.get("required_proofs", ()),
+            owner="PotentialOperation",
+            field_name="required_proofs",
+        ),
+        safe_default=require_mapping_string(
+            value.get("safe_default"), owner="PotentialOperation", field_name="safe_default", required=True
+        ),
+        forbidden_shortcuts=require_string_sequence(
             value.get("forbidden_shortcuts", _POTENTIAL_OPERATION_REPORT_FORBIDDEN_SHORTCUTS),
+            owner="PotentialOperation",
+            field_name="forbidden_shortcuts",
         ),
-        detail=_mapping_or_empty(value.get("detail")),
+        detail=require_string_key_mapping(
+            value["detail"] if "detail" in value else {},
+            owner="PotentialOperation",
+            field_name="detail",
+            rule_id=POTENTIAL_OPERATION_DETAIL_RULE_ID,
+        ),
     ).to_dict()
 
 
@@ -272,26 +351,6 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     if not all(isinstance(value, str) for value in values):
         raise TypeError(f"PotentialOperation.{field_name} must contain strings")
     return values
-
-
-def _mapping_string_tuple(field_name: str, value: Any) -> tuple[str, ...]:
-    """Normalize legacy report mappings before they cross the typed carrier."""
-    if value is None:
-        return ()
-    if isinstance(value, str):
-        return (value,) if value else ()
-    try:
-        return tuple(str(item) for item in value if str(item))
-    except TypeError as exc:
-        raise ValueError(f"PotentialOperation.{field_name} must be iterable") from exc
-
-
-def _mapping_or_empty(value: Any) -> Mapping[str, Any]:
-    if value is None:
-        return {}
-    if isinstance(value, Mapping):
-        return value
-    raise ValueError("PotentialOperation mapping fields must be mappings")
 
 
 def _counts(values: Any) -> dict[str, int]:

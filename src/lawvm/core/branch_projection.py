@@ -7,9 +7,14 @@ from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 from lawvm.core.branch_authority import BranchGraphEdge, LegalBranch, branch_graph_edges_from_operations
 from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.projection_rows import require_string_key_mapping
 
 if TYPE_CHECKING:
     from lawvm.core.ir import LegalOperation
+
+
+BRANCH_IMPACT_ROW_DETAIL_RULE_ID = "branch_projection.row_detail_mapping"
+BRANCH_IMPACT_PROJECTION_DETAIL_RULE_ID = "branch_projection.projection_detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,9 +54,13 @@ class BranchImpactRow:
             ("branch_text", self.branch_text),
         ):
             _require_text(value, f"BranchImpactRow.{field_name}", allow_empty=True)
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("BranchImpactRow.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="BranchImpactRow",
+            field_name="detail",
+            rule_id=BRANCH_IMPACT_ROW_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -89,9 +98,13 @@ class BranchImpactProjection:
                 f"{', '.join(mismatched_rows)}"
             )
         object.__setattr__(self, "rows", rows)
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("BranchImpactProjection.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="BranchImpactProjection",
+            field_name="detail",
+            rule_id=BRANCH_IMPACT_PROJECTION_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         return {

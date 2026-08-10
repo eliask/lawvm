@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
 
-from lawvm.core.source_locator import SourceLocator, source_ref_from_locator
+from lawvm.core.source_locator import (
+    SourceLocator,
+    source_locator_from_legacy_manual_locator,
+    source_ref_from_locator,
+)
 
 
 def _locator(
@@ -52,6 +57,57 @@ def test_source_locator_rejects_untyped_optional_identity_fields() -> None:
             source_id="finlex:2024/1",
             artifact_digest=cast(Any, 1),
         )
+
+
+def test_source_locator_rejects_nonstring_detail_keys() -> None:
+    locator = _locator()
+
+    with pytest.raises(
+        TypeError,
+        match=r"source_locator\.typed_detail_mapping",
+    ):
+        replace(locator, detail=cast(Any, {1: "malformed witness"}))
+
+    with pytest.raises(
+        TypeError,
+        match=r"source_locator\.typed_detail_mapping",
+    ):
+        replace(locator, detail=cast(Any, None))
+
+    with pytest.raises(
+        TypeError,
+        match=r"source_locator\.legacy_mapping",
+    ):
+        source_locator_from_legacy_manual_locator(
+            cast(Any, {"artifact_kind": "finlex_akn", 1: "malformed witness"}),
+            jurisdiction="fi",
+        )
+
+
+@pytest.mark.parametrize(
+    ("field_name", "field_value", "diagnostic_field"),
+    (
+        ("statute_id", 1, "statute_id"),
+        ("he_id", object(), "proposal_id"),
+        ("artifact_kind", ["finlex_akn"], "artifact_kind"),
+        ("version_id", True, "version_id"),
+    ),
+)
+def test_legacy_source_locator_rejects_untyped_mapping_fields(
+    field_name: str,
+    field_value: Any,
+    diagnostic_field: str,
+) -> None:
+    legacy: dict[str, Any] = {
+        "artifact_kind": "finlex_akn",
+        "statute_id": "2003/434",
+        "he_id": None,
+        "version_id": None,
+    }
+    legacy[field_name] = field_value
+
+    with pytest.raises(TypeError, match=f"SourceLocator\\.{diagnostic_field}.*string"):
+        source_locator_from_legacy_manual_locator(legacy, jurisdiction="fi")
 
 
 def test_source_locator_rejects_blank_required_identity_fields() -> None:

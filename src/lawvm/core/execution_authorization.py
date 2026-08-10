@@ -13,7 +13,10 @@ from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import Finding, VIOLATION_ROLE
-from lawvm.core.projection_rows import require_typed_rows
+from lawvm.core.projection_rows import (
+    require_string_key_mapping,
+    require_typed_rows,
+)
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.substrate.canonical_json import CanonicalJsonError, JsonValue, canonical_json_bytes
 
@@ -26,6 +29,7 @@ _EXECUTION_AUTHORIZATION_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "authorization_report_as_mutation_boundary_proof",
     "evidence_policy_result_as_replay_authority_without_phase_gate",
 )
+EXECUTION_AUTHORIZATION_DETAIL_RULE_ID = "execution_authorization.typed_detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,15 +102,19 @@ class ExecutionAuthorization:
             "forbidden_shortcuts",
             _string_tuple("forbidden_shortcuts", self.forbidden_shortcuts),
         )
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("ExecutionAuthorization.detail must be a mapping")
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="ExecutionAuthorization",
+            field_name="detail",
+            rule_id=EXECUTION_AUTHORIZATION_DETAIL_RULE_ID,
+        )
         try:
-            canonical_json_bytes(cast(JsonValue, self.detail))
+            canonical_json_bytes(cast(JsonValue, detail))
         except CanonicalJsonError as exc:
             raise ValueError(
                 "ExecutionAuthorization.detail must be canonical JSON evidence"
             ) from exc
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        object.__setattr__(self, "detail", freeze_mapping(detail))
         issues = validate_execution_authorization(self.to_dict())
         if issues:
             raise ValueError("; ".join(issues))
@@ -152,21 +160,44 @@ def validate_execution_authorization(row: Mapping[str, Any]) -> tuple[str, ...]:
     required_proofs = row.get("required_proofs", ())
     if not isinstance(required_proofs, (list, tuple)):
         issues.append("required_proofs must be a sequence")
-    elif effect_execution_authorization is False and not required_proofs:
-        issues.append("non-authorized row must list required_proofs")
+    else:
+        if not all(isinstance(item, str) for item in required_proofs):
+            issues.append("required_proofs must contain strings")
+        if effect_execution_authorization is False and not required_proofs:
+            issues.append("non-authorized row must list required_proofs")
     forbidden_shortcuts = row.get("forbidden_shortcuts", ())
     if not isinstance(forbidden_shortcuts, (list, tuple)):
         issues.append("forbidden_shortcuts must be a sequence")
-    if not row.get("safe_default"):
+    elif not all(isinstance(item, str) for item in forbidden_shortcuts):
+        issues.append("forbidden_shortcuts must contain strings")
+    validator_status = row.get("validator_status")
+    if validator_status is not None and not isinstance(validator_status, str):
+        issues.append("validator_status must be a string")
+    safe_default = row.get("safe_default")
+    if not isinstance(safe_default, str) or not safe_default:
         issues.append("safe_default is required")
     detail = row.get("detail", {})
-    if detail is not None and not isinstance(detail, Mapping):
-        issues.append("detail must be a mapping when present")
+    if "detail" in row and detail is None:
+        issues.append(
+            "detail must be a mapping when present; "
+            f"rule_id={EXECUTION_AUTHORIZATION_DETAIL_RULE_ID}"
+        )
+    elif not isinstance(detail, Mapping):
+        issues.append(
+            "detail must be a mapping when present; "
+            f"rule_id={EXECUTION_AUTHORIZATION_DETAIL_RULE_ID}"
+        )
     elif isinstance(detail, Mapping):
-        try:
-            canonical_json_bytes(cast(JsonValue, detail))
-        except CanonicalJsonError as exc:
-            issues.append(f"detail must be canonical JSON evidence: {exc}")
+        if any(not isinstance(key, str) for key in detail):
+            issues.append(
+                "detail keys must be strings; "
+                f"rule_id={EXECUTION_AUTHORIZATION_DETAIL_RULE_ID}"
+            )
+        else:
+            try:
+                canonical_json_bytes(cast(JsonValue, detail))
+            except CanonicalJsonError as exc:
+                issues.append(f"detail must be canonical JSON evidence: {exc}")
     return tuple(issues)
 
 
@@ -422,8 +453,18 @@ def _authorization_mapping(value: ExecutionAuthorization | Mapping[str, Any]) ->
 
 
 def _authorization_report_row(row: Mapping[str, Any], *, index: int) -> dict[str, Any]:
-    detail_value = row.get("detail")
-    detail: Mapping[str, Any] = detail_value if isinstance(detail_value, Mapping) else {}
+    detail_value = row.get("detail", {})
+    if not isinstance(detail_value, Mapping):
+        raise ValueError(
+            "ExecutionAuthorization.detail must be a mapping; "
+            f"rule_id={EXECUTION_AUTHORIZATION_DETAIL_RULE_ID}"
+        )
+    detail = require_string_key_mapping(
+        detail_value,
+        owner="ExecutionAuthorization",
+        field_name="detail",
+        rule_id=EXECUTION_AUTHORIZATION_DETAIL_RULE_ID,
+    )
     subject_id = _authorization_subject_id(row, detail=detail, index=index)
     row_id = str(row.get("row_id") or "") or _authorization_row_id(
         row,

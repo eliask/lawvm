@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -53,6 +54,22 @@ def test_source_unit_coverage_rejects_untyped_sequences() -> None:
         _coverage(required_proofs=cast(Any, (1,)))
 
 
+def test_source_unit_coverage_rejects_non_string_detail_keys() -> None:
+    coverage = _coverage()
+
+    valid = replace(coverage, detail={"witness": "valid"})
+    assert valid.detail["witness"] == "valid"
+
+    with pytest.raises(TypeError, match=r"source_unit_coverage\.typed_detail_mapping"):
+        replace(coverage, detail=cast(Any, {1: "malformed witness"}))
+
+    with pytest.raises(TypeError, match=r"source_unit_coverage\.typed_detail_mapping"):
+        source_unit_coverage_evidence_report(
+            cast(Any, {**coverage.to_dict(), "detail": {1: "malformed witness"}}),
+            jurisdiction="fi",
+        )
+
+
 def test_source_unit_coverage_mapping_adapter_keeps_projection_normalization() -> None:
     report = source_unit_coverage_evidence_report(
         {
@@ -74,6 +91,66 @@ def test_source_unit_coverage_mapping_adapter_keeps_projection_normalization() -
     assert report["rows"][0]["required_proofs"] == [
         "source_artifact_unit_inventory"
     ]
+
+
+def test_source_unit_coverage_mapping_rejects_untyped_required_fields() -> None:
+    base = {
+        "coverage_id": "fi:coverage:1",
+        "jurisdiction": "fi",
+        "source_artifact_id": "2020/1",
+        "source_unit_id": "2020/1",
+        "owner_phase": "source_chain_elaboration",
+        "coverage_status": SOURCE_UNIT_LINEAGE_WITNESSED,
+        "unit_family": "source_lineage",
+        "safe_default": "accounting_only",
+    }
+
+    with pytest.raises(
+        TypeError,
+        match=r"SourceUnitCoverage\.coverage_id must be a string",
+    ):
+        source_unit_coverage_evidence_report(
+            {**base, "coverage_id": 1},
+            jurisdiction="fi",
+        )
+    with pytest.raises(
+        TypeError,
+        match=r"SourceUnitCoverage\.coverage_status must be a string",
+    ):
+        source_unit_coverage_evidence_report(
+            {**base, "coverage_status": 1},
+            jurisdiction="fi",
+        )
+
+
+def test_source_unit_coverage_mapping_rejects_untyped_sequence_members() -> None:
+    base = {
+        "coverage_id": "fi:coverage:1",
+        "jurisdiction": "fi",
+        "source_artifact_id": "2020/1",
+        "source_unit_id": "2020/1",
+        "owner_phase": "source_chain_elaboration",
+        "coverage_status": SOURCE_UNIT_LINEAGE_WITNESSED,
+        "unit_family": "source_lineage",
+        "safe_default": "accounting_only",
+    }
+
+    with pytest.raises(
+        TypeError,
+        match=r"SourceUnitCoverage\.refs\[0\] must be a string",
+    ):
+        source_unit_coverage_evidence_report(
+            {**base, "refs": [1]},
+            jurisdiction="fi",
+        )
+    with pytest.raises(
+        TypeError,
+        match=r"SourceUnitCoverage\.required_proofs\[0\] must be a string",
+    ):
+        source_unit_coverage_evidence_report(
+            {**base, "required_proofs": [object()]},
+            jurisdiction="fi",
+        )
 
 
 def test_source_unit_coverage_rejects_malformed_row_collections() -> None:

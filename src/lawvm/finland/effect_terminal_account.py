@@ -23,6 +23,10 @@ from lawvm.finland.helpers import (
     canonical_structural_address,
     canonical_structural_label,
 )
+from lawvm.finland.payload_realization_binding import (
+    PayloadRealizationBindingStatus,
+    PayloadRealizationRelation,
+)
 
 
 FI_SV_EFFECT_TERMINAL_KIND = "APPLY.SV_EFFECT_TERMINAL"
@@ -68,6 +72,10 @@ class FiSvEffectTerminal:
     # typed full path here so comparison tooling never has to guess a chapter
     # or section from a bare label.
     target_address: LegalAddress | None = None
+    payload_binding_status: PayloadRealizationBindingStatus | None = None
+    payload_binding_relation: PayloadRealizationRelation | None = None
+    payload_source_address: LegalAddress | None = None
+    payload_binding_ref: str = ""
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -87,6 +95,26 @@ class FiSvEffectTerminal:
             raise TypeError("status must be FiSvEffectTerminalStatus")
         if self.target_address is not None and type(self.target_address) is not LegalAddress:
             raise TypeError("target_address must be LegalAddress or None")
+        if self.payload_binding_status is not None and type(
+            self.payload_binding_status
+        ) is not PayloadRealizationBindingStatus:
+            raise TypeError(
+                "payload_binding_status must be PayloadRealizationBindingStatus or None"
+            )
+        if self.payload_binding_relation is not None and type(
+            self.payload_binding_relation
+        ) is not PayloadRealizationRelation:
+            raise TypeError(
+                "payload_binding_relation must be PayloadRealizationRelation or None"
+            )
+        if self.payload_source_address is not None and type(
+            self.payload_source_address
+        ) is not LegalAddress:
+            raise TypeError(
+                "payload_source_address must be LegalAddress or None"
+            )
+        if type(self.payload_binding_ref) is not str:
+            raise TypeError("payload_binding_ref must be str")
         if len(self.reason) > 400:
             raise ValueError("reason must be at most 400 characters")
 
@@ -108,6 +136,22 @@ class FiSvEffectTerminal:
                 "target_address": (
                     str(self.target_address) if self.target_address is not None else ""
                 ),
+                "payload_binding_status": (
+                    self.payload_binding_status.value
+                    if self.payload_binding_status is not None
+                    else ""
+                ),
+                "payload_binding_relation": (
+                    self.payload_binding_relation.value
+                    if self.payload_binding_relation is not None
+                    else ""
+                ),
+                "payload_source_address": (
+                    str(self.payload_source_address)
+                    if self.payload_source_address is not None
+                    else ""
+                ),
+                "payload_binding_ref": self.payload_binding_ref,
             },
         }
 
@@ -121,14 +165,145 @@ def _resolved_action_name(operation: ResolvedOp) -> str:
 
 
 def _canonical_target_address(address: LegalAddress | None) -> LegalAddress | None:
-    """Project a structural address into the FI live-tree identity form.
+    """Accept only an already-canonical FI live-tree address.
 
-    A legacy source-shaped label such as ``7kap`` may arrive as an acquisition
-    witness, but it is never a legal/comparison coordinate.  Canonicalize it at
-    this typed evidence boundary; source text itself remains untouched.
+    Structural spelling repair belongs to the owning source parser.  A terminal
+    account is downstream of that typed waist, so accepting ``chapter:7kap``
+    here and normalizing it would hide a representation regression.  Keep the
+    target unresolved instead; the source-shaped value remains available only
+    in the upstream finding/source witness.
     """
 
-    return canonical_structural_address(address)
+    if address is None:
+        return None
+    canonical = canonical_structural_address(address)
+    return address if canonical == address else None
+
+
+@dataclass(frozen=True, slots=True)
+class _PayloadBindingEvidence:
+    """Typed projection of one acquisition binding finding."""
+
+    status: PayloadRealizationBindingStatus
+    relation: PayloadRealizationRelation
+    source_address: LegalAddress | None
+    binding_ref: str
+
+
+def _detail_address(value: object) -> LegalAddress | None:
+    """Read a typed path witness without parsing a rendered address string."""
+
+    if not isinstance(value, tuple):
+        return None
+    path: list[tuple[str, str]] = []
+    for step in value:
+        if not isinstance(step, tuple) or len(step) != 2:
+            return None
+        kind, label = step
+        if type(kind) is not str or type(label) is not str:
+            return None
+        if not kind.strip() or not label.strip():
+            return None
+        path.append((kind, label))
+    if not path:
+        return None
+    address = LegalAddress(path=tuple(path))
+    canonical = canonical_structural_address(address)
+    return address if canonical == address else None
+
+
+def _payload_binding_evidence(
+    findings: Sequence[Finding],
+    *,
+    source_statute: str,
+    target_address: LegalAddress | None,
+) -> _PayloadBindingEvidence | None:
+    """Join one binding observation to one typed operation target.
+
+    The join is exact-subject only: a missing target or multiple candidates is
+    unresolved, never selected by list order or a rendered-label suffix.
+    """
+
+    if target_address is None:
+        return None
+    candidates: list[_PayloadBindingEvidence] = []
+    for finding in findings:
+        if (
+            finding.kind != "SOURCE.EXPRESSION_PAYLOAD_BINDING"
+            or (finding.source_statute and finding.source_statute != source_statute)
+        ):
+            continue
+        detail = finding.detail
+        legal_target = _detail_address(detail.get("legal_target_path"))
+        if legal_target is None or not (
+            legal_target.has_path_prefix(target_address)
+            or target_address.has_path_prefix(legal_target)
+        ):
+            continue
+        status_raw = detail.get("binding_status")
+        relation_raw = detail.get("relation")
+        try:
+            status = next(
+                item
+                for item in PayloadRealizationBindingStatus
+                if item.value == status_raw
+            )
+            relation = next(
+                item
+                for item in PayloadRealizationRelation
+                if item.value == relation_raw
+            )
+        except StopIteration:
+            continue
+        source_address = _detail_address(detail.get("payload_source_address_path"))
+        candidates.append(
+            _PayloadBindingEvidence(
+                status=status,
+                relation=relation,
+                source_address=source_address,
+                binding_ref=str(detail.get("binding_ref") or "").strip(),
+            )
+        )
+    if len(candidates) == 1:
+        return candidates[0]
+    if len(candidates) > 1:
+        return _PayloadBindingEvidence(
+            status=PayloadRealizationBindingStatus.AMBIGUOUS,
+            relation=PayloadRealizationRelation.AMBIGUOUS,
+            source_address=None,
+            binding_ref="",
+        )
+    return None
+
+
+def _binding_terminal_status(
+    evidence: _PayloadBindingEvidence,
+) -> tuple[FiSvEffectTerminalStatus, str, str]:
+    """Map a non-proved binding to a closed terminal disposition."""
+
+    if evidence.status is PayloadRealizationBindingStatus.MISSING:
+        return (
+            FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_MISSING,
+            "typed payload binding is missing",
+            "missing",
+        )
+    if evidence.status is PayloadRealizationBindingStatus.AMBIGUOUS:
+        return (
+            FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS,
+            "typed payload binding is ambiguous",
+            "ambiguous",
+        )
+    if evidence.status is PayloadRealizationBindingStatus.CONTRADICTION:
+        return (
+            FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION,
+            "typed payload binding contradicts the FI effect target",
+            "contradictory",
+        )
+    return (
+        FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS,
+        "typed payload binding remains unresolved",
+        "unknown",
+    )
 
 
 def _resolved_payload_present(operation: ResolvedOp) -> bool:
@@ -206,6 +381,17 @@ def _canonical_target_address_from_detail(
     A missing section/part/chapter is deliberately left unresolved.
     """
 
+    # An occupied-slot finding can carry the exact live path selected by the
+    # apply executor.  Prefer that typed witness over source scope columns:
+    # the latter intentionally omit a chapter for an unscoped FI reference,
+    # while the apply lookup has already proved which occurrence was touched.
+    occupied_path = _detail_address(detail.get("occupied_target_address_path"))
+    if occupied_path is not None and all(
+        kind in {"chapter", "section", "subsection", "item", "subitem"}
+        for kind, _label in occupied_path.path
+    ):
+        return occupied_path
+
     unit_kind = str(detail.get("target_unit_kind") or "section").strip().lower()
     if unit_kind not in {"section", "chapter", "part"}:
         return None
@@ -215,11 +401,10 @@ def _canonical_target_address_from_detail(
         raw = str(detail.get(key) or "").strip()
         if not raw:
             return
-        label = raw
-        if kind in {"chapter", "part"}:
-            label = canonical_structural_label(kind, raw)
-        if label:
-            path.append((kind, label))
+        # Do not normalize source-shaped labels at this late projection seam.
+        # ``target_chapter=7kap`` is an upstream surface witness, not a valid
+        # terminal address.  The owning FI parser must have emitted ``7``.
+        path.append((kind, raw))
 
     append("part", "target_part")
     append("chapter", "target_chapter")
@@ -229,16 +414,14 @@ def _canonical_target_address_from_detail(
                 detail.get("target_section") or detail.get("target_norm") or ""
             ).strip()
             if raw_part:
-                path.append(("part", canonical_structural_label("part", raw_part)))
+                path.append(("part", raw_part))
     elif unit_kind == "chapter":
         if not any(kind == "chapter" for kind, _ in path):
             raw_chapter = str(
                 detail.get("target_section") or detail.get("target_norm") or ""
             ).strip()
             if raw_chapter:
-                path.append(
-                    ("chapter", canonical_structural_label("chapter", raw_chapter))
-                )
+                path.append(("chapter", raw_chapter))
     else:
         raw_section = str(
             detail.get("target_section") or detail.get("target_norm") or ""
@@ -249,7 +432,9 @@ def _canonical_target_address_from_detail(
         if not any(kind == "subsection" for kind, _ in path):
             append("subsection", "target_paragraph")
         append("item", "target_item")
-    return LegalAddress(path=tuple(path)) if path else None
+    address = LegalAddress(path=tuple(path)) if path else None
+    canonical = canonical_structural_address(address)
+    return address if canonical == address else None
 
 
 def _audit_target_identity(detail: Mapping[str, object]) -> str:
@@ -303,19 +488,59 @@ def _rejected_occurrence_id(
 
 
 def _rejected_action(detail: Mapping[str, object]) -> str:
-    description = str(detail.get("description") or "").strip()
-    if description:
-        action = description.split(maxsplit=1)[0].strip().lower()
+    candidates = (
+        str(detail.get("description") or "").strip(),
+        str(detail.get("action") or "").strip(),
+    )
+    for candidate in candidates:
+        if not candidate:
+            continue
+        action = candidate.split(maxsplit=1)[0].strip().lower()
         if action in _KNOWN_ACTIONS:
             return action
     return "unknown"
+
+
+def _rejected_target_witness(
+    detail: Mapping[str, object],
+    *,
+    fallback: str = "<unbound-target>",
+) -> str:
+    """Return a stable non-address target witness for a rejected operation.
+
+    Unsupported top-level targets (for example ``nimike``/``appendix``) do not
+    have a ``target_section`` field.  Keep their typed path visible in the
+    terminal account instead of collapsing them to the generic unbound marker;
+    this is evidence only and never a replay coordinate.
+    """
+    for key in ("target_section", "target_norm"):
+        value = str(detail.get(key) or "").strip()
+        if value:
+            return value
+    raw_path = detail.get("target_path")
+    if isinstance(raw_path, (tuple, list)):
+        pieces: list[str] = []
+        for raw_step in raw_path:
+            if not isinstance(raw_step, (tuple, list)) or len(raw_step) != 2:
+                continue
+            kind = str(raw_step[0]).strip().lower()
+            label = str(raw_step[1]).strip()
+            if kind:
+                pieces.append(f"{kind}:{label}" if label else kind)
+        if pieces:
+            return "/".join(pieces)
+    return fallback
 
 
 def _rejected_terminal_status(
     *, detail: Mapping[str, object], residual: Residual
 ) -> tuple[FiSvEffectTerminalStatus, str, str]:
     reason_code = str(detail.get("reason_code") or "").upper()
-    reason = str(detail.get("reason") or residual.reason).strip()
+    reason = str(
+        detail.get("reason")
+        or detail.get("message")
+        or residual.reason
+    ).strip()
     if "NO_SOURCE_PAYLOAD" in reason_code or "NO_HEADING_PAYLOAD" in reason_code:
         return (
             FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_MISSING,
@@ -440,6 +665,7 @@ def _status_for_audit(
     findings: Sequence[Finding],
     source_statute: str,
     op_id: str,
+    payload_binding: _PayloadBindingEvidence | None,
 ) -> tuple[FiSvEffectTerminalStatus, str, str]:
     if action not in _KNOWN_ACTIONS:
         return (
@@ -481,6 +707,11 @@ def _status_for_audit(
         )
     if disposition == "APPLIED":
         if action in _PAYLOAD_ACTIONS and payload_present:
+            if (
+                payload_binding is not None
+                and payload_binding.status is not PayloadRealizationBindingStatus.PROVED
+            ):
+                return _binding_terminal_status(payload_binding)
             return (
                 FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD,
                 "apply boundary landed the source-owned payload subtree",
@@ -498,6 +729,12 @@ def _status_for_audit(
             "missing",
         )
     if disposition == "APPLY_FAILED":
+        if (
+            action in _PAYLOAD_ACTIONS
+            and payload_binding is not None
+            and payload_binding.status is not PayloadRealizationBindingStatus.PROVED
+        ):
+            return _binding_terminal_status(payload_binding)
         if _payload_ambiguous(findings, source_statute=source_statute, op_id=op_id):
             return (
                 FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS,
@@ -645,8 +882,9 @@ def build_fi_sv_effect_terminal_account(
             ).strip() or "<unbound-source>"
             action = _rejected_action(detail)
             target_address = _canonical_target_address_from_detail(detail)
-            operation_target = (
-                str(detail.get("target_section") or residual.text or "<unbound-target>")
+            operation_target = _rejected_target_witness(
+                detail,
+                fallback=str(residual.text or "<unbound-target>"),
             )
             op_id = _rejected_occurrence_id(
                 source_statute=source_statute,
@@ -668,6 +906,46 @@ def build_fi_sv_effect_terminal_account(
                 status,
                 reason,
                 payload_mode,
+            )
+        )
+
+    # Some producer paths emit the strict rejection finding before they can
+    # construct a canonical-op ``Residual`` (notably unsupported top-level
+    # ``nimike``/``appendix`` targets).  Those findings are still source-backed
+    # operation candidates and must not disappear merely because their stage
+    # partition is empty.  Give every unmatched strict finding its own stable
+    # terminal row, while preserving the typed rejection reason and keeping it
+    # non-authoritative.
+    for index, finding in enumerate(strict_findings):
+        if index in used_strict_findings:
+            continue
+        detail = finding.detail
+        source_statute = str(
+            detail.get("amendment_id") or finding.source_statute or ""
+        ).strip() or "<unbound-source>"
+        operation_target = _rejected_target_witness(detail)
+        residual = Residual(
+            kind="unowned_violation",
+            reason="strict operation rejection had no canonical-op residual",
+            scope=finding.kind,
+            source_unit_id=source_statute,
+            text=operation_target,
+            blocking=True,
+        )
+        used_strict_findings.add(index)
+        rejected_rows.append(
+            (
+                source_statute,
+                _rejected_occurrence_id(
+                    source_statute=source_statute,
+                    detail=detail,
+                    residual=residual,
+                ),
+                _rejected_action(detail),
+                False,
+                operation_target,
+                _canonical_target_address_from_detail(detail),
+                *_rejected_terminal_status(detail=detail, residual=residual),
             )
         )
 
@@ -757,6 +1035,11 @@ def build_fi_sv_effect_terminal_account(
             continue
         detail = matching[0]
         disposition = str(detail.get("disposition") or "").strip()
+        payload_binding = _payload_binding_evidence(
+            findings,
+            source_statute=source_statute,
+            target_address=target_address,
+        )
         status, reason, payload_mode = _status_for_audit(
             action=action,
             disposition=disposition,
@@ -764,6 +1047,7 @@ def build_fi_sv_effect_terminal_account(
             findings=findings,
             source_statute=source_statute,
             op_id=op_id,
+            payload_binding=payload_binding,
         )
         rows.append(
             FiSvEffectTerminal(
@@ -776,6 +1060,20 @@ def build_fi_sv_effect_terminal_account(
                 payload_mode=payload_mode,
                 reason=reason,
                 target_address=target_address,
+                payload_binding_status=(
+                    payload_binding.status if payload_binding is not None else None
+                ),
+                payload_binding_relation=(
+                    payload_binding.relation if payload_binding is not None else None
+                ),
+                payload_source_address=(
+                    payload_binding.source_address
+                    if payload_binding is not None
+                    else None
+                ),
+                payload_binding_ref=(
+                    payload_binding.binding_ref if payload_binding is not None else ""
+                ),
             )
         )
 

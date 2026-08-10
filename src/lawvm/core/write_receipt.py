@@ -26,7 +26,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Mapping, Optional
+from typing import TYPE_CHECKING, Mapping, Optional, cast
 
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.mutation_boundary import (
@@ -35,6 +35,7 @@ from lawvm.core.mutation_boundary import (
     TreePaths,
     validate_tree_path,
 )
+from lawvm.core.projection_rows import require_string_key_mapping
 
 if TYPE_CHECKING:
     from lawvm.core.provenance import SourceAnchor
@@ -84,6 +85,10 @@ class DivergenceKind(str, Enum):
     #: bound and landed diverge in a non-prefix way; the receipt's
     #: mutation-boundary divergence is unexplained (strict mode blocks).
     UNEXPLAINED_DIVERGENCE = "unexplained_divergence"
+
+
+WRITE_RECEIPT_PRE_HASHES_RULE_ID = "write_receipt.pre_hashes_mapping"
+WRITE_RECEIPT_POST_HASHES_RULE_ID = "write_receipt.post_hashes_mapping"
 
 
 def _paths_consistent_under_prefix(
@@ -210,6 +215,27 @@ def _receipt_renumbered_paths(value: object) -> RenumberedTreePaths:
     return tuple(normalized)
 
 
+def _receipt_hashes(
+    value: object,
+    *,
+    field_name: str,
+    rule_id: str,
+) -> Mapping[str, str]:
+    """Validate one receipt hash map at the evidence-bearing write boundary."""
+
+    hashes = require_string_key_mapping(
+        value,
+        owner="WriteReceipt",
+        field_name=field_name,
+        rule_id=rule_id,
+    )
+    if any(not isinstance(digest, str) for digest in hashes.values()):
+        raise TypeError(
+            f"WriteReceipt.{field_name} values must be strings; rule_id={rule_id}"
+        )
+    return cast(Mapping[str, str], hashes)
+
+
 @dataclass(frozen=True, slots=True)
 class WriteReceipt:
     """Record of one landed semantic write (contract §4).
@@ -299,8 +325,18 @@ class WriteReceipt:
         # §1.10 forbids at a typed semantic boundary. ``WriteReceipt`` is
         # ``frozen=True, slots=True``, so ``object.__setattr__`` is the only
         # way to write the frozen-mapping field post-init.
-        object.__setattr__(self, "pre_hashes", freeze_mapping(self.pre_hashes))
-        object.__setattr__(self, "post_hashes", freeze_mapping(self.post_hashes))
+        pre_hashes = _receipt_hashes(
+            self.pre_hashes,
+            field_name="pre_hashes",
+            rule_id=WRITE_RECEIPT_PRE_HASHES_RULE_ID,
+        )
+        post_hashes = _receipt_hashes(
+            self.post_hashes,
+            field_name="post_hashes",
+            rule_id=WRITE_RECEIPT_POST_HASHES_RULE_ID,
+        )
+        object.__setattr__(self, "pre_hashes", freeze_mapping(pre_hashes))
+        object.__setattr__(self, "post_hashes", freeze_mapping(post_hashes))
 
     @property
     def declared_footprint(self) -> TreePaths:

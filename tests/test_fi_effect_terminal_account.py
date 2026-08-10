@@ -1,3 +1,5 @@
+from typing import cast
+
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
 from lawvm.core.provenance import OperationSource
@@ -267,9 +269,41 @@ def test_fi_sv_effect_terminal_account_keeps_canonical_declines_visible() -> Non
 
     assert len(rows) == 1
     assert rows[0].status is FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_MISSING
-    assert rows[0].target_address is not None
-    assert str(rows[0].target_address) == "chapter:2/section:8"
+    assert rows[0].target_address is None
+    detail = cast(dict[str, object], rows[0].to_observation()["detail"])
+    assert detail["target_address"] == ""
     assert rows[0].target_norm == "8"
+
+
+def test_fi_sv_effect_terminal_account_keeps_unpartitioned_strict_decline_visible() -> None:
+    """A strict finding without a StageResult residual still gets a terminal row."""
+    finding = Finding(
+        kind="ELAB.STRICT_REJECTED_OPERATION",
+        role="obligation",
+        stage="frontend_compile",
+        source_statute="2011/250",
+        detail={
+            "action": "replace",
+            "target_path": (("appendix", ""),),
+            "reason_code": "ELAB.UNSUPPORTED_TOP_LEVEL_TARGET",
+            "reason": "unsupported Finland top-level appendix target",
+        },
+        blocking=True,
+    )
+
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        canonical_op_residuals=(),
+        observations=(),
+        findings=(finding,),
+    )
+
+    assert len(rows) == 1
+    assert rows[0].source_statute == "2011/250"
+    assert rows[0].action_type == "replace"
+    assert rows[0].target_norm == "appendix"
+    assert rows[0].status is FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION
+    assert "unsupported Finland top-level appendix target" in rows[0].reason
 
 
 def test_fi_sv_effect_terminal_account_uses_typed_lo_payload_for_recovery() -> None:
@@ -318,10 +352,55 @@ def test_fi_sv_effect_terminal_account_uses_typed_lo_payload_for_recovery() -> N
     )
 
     assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
-    assert str(rows[0].target_address) == "chapter:3/section:7"
 
 
-def test_fi_sv_effect_terminal_account_never_emits_source_shaped_chapter() -> None:
+def test_fi_sv_effect_terminal_account_requires_proved_payload_binding_when_present() -> None:
+    binding = Finding(
+        kind="SOURCE.EXPRESSION_PAYLOAD_BINDING",
+        role=OBSERVATION_ROLE,
+        stage="process_muutoslaki",
+        source_statute="2020/3",
+        blocking=False,
+        detail={
+            "legal_target_path": (("section", "7"),),
+            "binding_status": "AMBIGUOUS",
+            "relation": "AMBIGUOUS",
+            "payload_source_address_path": (("section", "8"),),
+            "binding_ref": "binding-1",
+        },
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(
+            _operation(
+                "replace-7",
+                StructuralAction.REPLACE,
+                payload=True,
+                source_statute="2020/3",
+                target_label="7",
+            ),
+        ),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "2020/3",
+                "detail": {
+                    "op_id": "replace-7",
+                    "action_type": "replace",
+                    "target_norm": "7",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(binding,),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS
+    assert rows[0].payload_binding_status is not None
+    assert rows[0].payload_binding_status.value == "AMBIGUOUS"
+    assert rows[0].payload_binding_ref == "binding-1"
+
+
+def test_fi_sv_effect_terminal_account_rejects_source_shaped_chapter() -> None:
     row = build_fi_sv_effect_terminal_account(
         legal_operations=(
             LegalOperation(
@@ -350,7 +429,8 @@ def test_fi_sv_effect_terminal_account_never_emits_source_shaped_chapter() -> No
         findings=(),
     )
 
-    assert str(row[0].target_address) == "chapter:7/section:4"
+    assert row[0].target_address is None
+    assert "7kap" not in str(row[0].to_observation())
 
 
 def test_fi_sv_effect_terminal_account_consumes_typed_relabel_skip_as_noop() -> None:
@@ -429,6 +509,40 @@ def test_sv_replay_repeated_equivalent_item_insert_is_audited_noop() -> None:
         and finding.detail.get("resolution_rule_id")
         == "fi.item_insert.occupied_equivalent_payload_noop.v1"
         for finding in replay.findings
+    )
+
+
+def test_sv_replay_accounts_unsupported_top_level_operation_candidates() -> None:
+    """2009/1182 keeps appendix/nimike declines in the terminal account."""
+    from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+    from lawvm.finland.expression_lane import FinlandExpressionLane
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest
+
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2009/1182",
+            mode="official_consolidation",
+            quiet=True,
+            build_full_products=True,
+            include_attachment_supplements=False,
+            oracle_selector=ConsolidatedArtifactSelector.bench_comparable(),
+            expression_lane=FinlandExpressionLane.fi_johtolause_sv_body(),
+        )
+    )
+
+    strict_declines = tuple(
+        finding
+        for finding in replay.findings
+        if finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+        and finding.detail.get("reason_code") == "ELAB.UNSUPPORTED_TOP_LEVEL_TARGET"
+    )
+    assert strict_declines
+    terminal_reasons = tuple(
+        row.reason for row in replay.products.fi_sv_effect_terminal_account
+    )
+    assert len(strict_declines) <= sum(
+        "unsupported Finland top-level" in reason for reason in terminal_reasons
     )
 
 

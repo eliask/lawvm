@@ -14,6 +14,10 @@ from __future__ import annotations
 
 import datetime as dt
 
+from lawvm.core.statute_family import (
+    FamilyTransitionEffect,
+    FamilyTransitionEffectEvidence,
+)
 from lawvm.core.reference_mention import (
     CiteConfidence,
     CiteKind,
@@ -93,6 +97,34 @@ def _statute_registry():
                 valid_to=None,
             ),
         ]
+    )
+
+
+def _reference_edge(
+    predecessor_work_id: str,
+    successor_work_id: str,
+    effective_from: dt.date,
+    witness_id: str,
+    witness_text: str,
+) -> StatuteSuccessorEdge:
+    """Build an edge explicitly admitted for reference substitution."""
+
+    return StatuteSuccessorEdge(
+        predecessor_work_id=predecessor_work_id,
+        successor_work_id=successor_work_id,
+        effective_from=effective_from,
+        witness_id=witness_id,
+        witness_text=witness_text,
+        effects=(FamilyTransitionEffect.REFERENCE_SUBSTITUTION,),
+        effect_evidence=(
+            FamilyTransitionEffectEvidence(
+                effect=FamilyTransitionEffect.REFERENCE_SUBSTITUTION,
+                witness_id=f"{witness_id}:reference-substitution",
+                witness_text="the source redirects literal references",
+                rule_id="test.reference_substitution",
+                scope="references_to_predecessor",
+            ),
+        ),
     )
 
 
@@ -1090,12 +1122,10 @@ def _resolved_explicit(statute_id: str = "592/1991") -> ResolvedReference:
 def test_successor_resolution_preserves_literal_old_id_and_asserts_dated_endpoint() -> None:
     """A successor edge adds an operative endpoint; it does not rewrite the citation."""
     rr = _resolved_explicit("592/1991")
-    edge = StatuteSuccessorEdge(
-        predecessor_work_id="592/1991",
-        successor_work_id="859/2018",
-        effective_from=dt.date(2018, 12, 15),
-        witness_id="finlex:592/1991:repealed-by:859/2018",
-        witness_text="Tämä laki on kumottu lailla 859/2018.",
+    edge = _reference_edge(
+        "592/1991", "859/2018", dt.date(2018, 12, 15),
+        "finlex:592/1991:repealed-by:859/2018",
+        "Tämä laki on kumottu lailla 859/2018.",
     )
 
     resolved = resolve_successor_reference(
@@ -1142,12 +1172,10 @@ def test_successor_resolution_without_witness_does_not_guess_from_old_id() -> No
 
 def test_successor_resolution_is_dated_not_latest() -> None:
     """A future successor edge is carried as rejected, not selected early."""
-    edge = StatuteSuccessorEdge(
-        predecessor_work_id="592/1991",
-        successor_work_id="859/2018",
-        effective_from=dt.date(2018, 12, 15),
-        witness_id="finlex:592/1991:repealed-by:859/2018",
-        witness_text="Tämä laki on kumottu lailla 859/2018.",
+    edge = _reference_edge(
+        "592/1991", "859/2018", dt.date(2018, 12, 15),
+        "finlex:592/1991:repealed-by:859/2018",
+        "Tämä laki on kumottu lailla 859/2018.",
     )
 
     resolved = resolve_successor_reference(
@@ -1167,19 +1195,13 @@ def test_successor_resolution_never_picks_among_parallel_successors() -> None:
         _resolved_explicit("592/1991"),
         as_of=dt.date(2026, 1, 1),
         successor_edges=(
-            StatuteSuccessorEdge(
-                predecessor_work_id="592/1991",
-                successor_work_id="859/2018",
-                effective_from=dt.date(2018, 12, 15),
-                witness_id="witness:one",
-                witness_text="edge one",
+            _reference_edge(
+                "592/1991", "859/2018", dt.date(2018, 12, 15),
+                "witness:one", "edge one",
             ),
-            StatuteSuccessorEdge(
-                predecessor_work_id="592/1991",
-                successor_work_id="999/2018",
-                effective_from=dt.date(2018, 12, 15),
-                witness_id="witness:two",
-                witness_text="edge two",
+            _reference_edge(
+                "592/1991", "999/2018", dt.date(2018, 12, 15),
+                "witness:two", "edge two",
             ),
         ),
     )
@@ -1199,19 +1221,13 @@ def test_successor_resolution_never_picks_among_parallel_successors() -> None:
 
 def test_successor_resolution_follows_unique_chain_only_as_of_date() -> None:
     """The operative endpoint is the unique successor chain endpoint at as_of."""
-    first = StatuteSuccessorEdge(
-        predecessor_work_id="592/1991",
-        successor_work_id="859/2018",
-        effective_from=dt.date(2018, 12, 15),
-        witness_id="witness:first",
-        witness_text="592/1991 repealed by 859/2018",
+    first = _reference_edge(
+        "592/1991", "859/2018", dt.date(2018, 12, 15),
+        "witness:first", "592/1991 repealed by 859/2018",
     )
-    second = StatuteSuccessorEdge(
-        predecessor_work_id="859/2018",
-        successor_work_id="123/2024",
-        effective_from=dt.date(2024, 1, 1),
-        witness_id="witness:second",
-        witness_text="859/2018 replaced by 123/2024",
+    second = _reference_edge(
+        "859/2018", "123/2024", dt.date(2024, 1, 1),
+        "witness:second", "859/2018 replaced by 123/2024",
     )
 
     old_as_of = resolve_successor_reference(
@@ -1235,19 +1251,13 @@ def test_successor_resolution_follows_unique_chain_only_as_of_date() -> None:
 
 def test_successor_resolution_cycle_is_ambiguous_not_latest_endpoint() -> None:
     """A successor cycle is a typed residual, never a latest-successor guess."""
-    first = StatuteSuccessorEdge(
-        predecessor_work_id="592/1991",
-        successor_work_id="859/2018",
-        effective_from=dt.date(2018, 12, 15),
-        witness_id="witness:first",
-        witness_text="592/1991 repealed by 859/2018",
+    first = _reference_edge(
+        "592/1991", "859/2018", dt.date(2018, 12, 15),
+        "witness:first", "592/1991 repealed by 859/2018",
     )
-    cycle = StatuteSuccessorEdge(
-        predecessor_work_id="859/2018",
-        successor_work_id="592/1991",
-        effective_from=dt.date(2024, 1, 1),
-        witness_id="witness:cycle",
-        witness_text="bad cycle fixture",
+    cycle = _reference_edge(
+        "859/2018", "592/1991", dt.date(2024, 1, 1),
+        "witness:cycle", "bad cycle fixture",
     )
 
     resolved = resolve_successor_reference(

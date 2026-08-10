@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from lxml import etree
@@ -484,6 +486,37 @@ def test_align_semantic_children_does_not_pair_unrelated_fallback_siblings_by_or
         (None, right[0], "right_only"),
         (None, right[1], "right_only"),
     ]
+
+
+def test_align_semantic_children_fallback_alignment_is_bounded_for_large_lists() -> None:
+    """The comparison-only fallback lane must not regress to Python O(N²·text) work."""
+
+    count = 420
+    left = tuple(
+        SemanticStructureNode(
+            kind="item",
+            label=f"__ord_{index}",
+            label_basis="ordinal_fallback",
+            text=f"legal provision alpha token{index:04d} " * 8,
+        )
+        for index in range(count)
+    )
+    right = tuple(
+        SemanticStructureNode(
+            kind="item",
+            label=f"__ord_{1000 + index}",
+            label_basis="ordinal_fallback",
+            text=f"legal provision beta token{index:04d} " * 8,
+        )
+        for index in range(count)
+    )
+
+    started = time.perf_counter()
+    got = align_semantic_children(left, right)
+    elapsed = time.perf_counter() - started
+
+    assert sum(basis == "sequence_alignment" for _left, _right, basis in got) == count
+    assert elapsed < 2.0
 
 
 def test_align_semantic_trees_preserves_semantic_matches_and_missing_nodes() -> None:

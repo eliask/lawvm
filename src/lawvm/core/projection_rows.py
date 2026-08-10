@@ -15,6 +15,57 @@ from typing import Any, Mapping, TypeVar, cast
 _RowT = TypeVar("_RowT")
 
 
+def require_mapping_string(
+    value: object,
+    *,
+    owner: str,
+    field_name: str,
+    required: bool,
+) -> str:
+    """Validate a scalar string in a legacy projection mapping.
+
+    ``None`` is the explicit absent-value representation for optional fields.
+    Required fields retain their carrier-level empty-value diagnostic instead
+    of being stringified into a plausible value.
+    """
+
+    subject = f"{owner}.{field_name}"
+    if value is None:
+        if required:
+            raise ValueError(f"{subject} is required")
+        return ""
+    if not isinstance(value, str):
+        raise TypeError(f"{subject} must be a string")
+    text = value.strip() if required else value
+    if required and not text:
+        raise ValueError(f"{subject} is required")
+    return text
+
+
+def require_string_key_mapping(
+    value: object,
+    *,
+    owner: str,
+    field_name: str,
+    rule_id: str,
+) -> Mapping[str, Any]:
+    """Validate a mapping whose keys cross a typed projection boundary.
+
+    Mapping values remain opaque evidence; only the key type is owned here.
+    Callers must represent an omitted optional field as ``{}`` before calling
+    this helper.  An explicit ``None`` or another malformed value therefore
+    remains rejectable instead of being silently treated as absent.
+    """
+
+    subject = f"{owner}.{field_name}"
+    if not isinstance(value, Mapping):
+        raise TypeError(f"{subject} must be a mapping; rule_id={rule_id}")
+    non_string_keys = tuple(key for key in value if not isinstance(key, str))
+    if non_string_keys:
+        raise TypeError(f"{subject} keys must be strings; rule_id={rule_id}")
+    return cast(Mapping[str, Any], value)
+
+
 def require_mapping_rows(
     value: object,
     *,
@@ -108,17 +159,22 @@ def require_string_sequence(
     *,
     owner: str,
     field_name: str,
+    allow_none: bool = True,
 ) -> tuple[str, ...]:
     """Return a validated string sequence from a projection/transport field.
 
     ``None`` is the explicit absent-value representation used by optional
-    projection fields.  Once a field is present, its container and every row
-    must retain their typed shape; stringification would turn malformed evidence
-    into a plausible-looking tag and silently erase the failure.
+    projection fields.  Set ``allow_none=False`` for native typed carriers
+    whose declared tuple field has no ``None`` representation. Once a field is
+    present, its container and every row must retain their typed shape;
+    stringification would turn malformed evidence into a plausible-looking tag
+    and silently erase the failure.
     """
 
     subject = f"{owner}.{field_name}"
     if value is None:
+        if not allow_none:
+            raise TypeError(f"{subject} must be a list/tuple of strings")
         return ()
     if isinstance(value, str) or not isinstance(value, (list, tuple)):
         raise TypeError(f"{subject} must be a list/tuple of strings")

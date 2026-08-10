@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 
 from lawvm.core.statute_family import (
+    FamilyTransitionEffect,
+    FamilyTransitionEffectEvidence,
     FamilyMatchStatus,
     FamilyValidationError,
     NodeSnapshot,
@@ -15,15 +17,18 @@ from lawvm.core.statute_family import (
     StatuteFamilyEdge,
     StatuteFamilySegment,
     compare_segment_nodes,
+    rank_cross_work_correspondence,
 )
 from lawvm.tools.export_statute_family import (
     DEFAULT_EDGE_RULE_ID,
     StatuteFamilyExportError,
     _read_edges,
     export_statute_family,
+    export_statute_family_db,
     parse_segment_spec,
     read_baseline,
 )
+from lawvm.tools.export_transition_graph import reproducible_tree_hash
 
 
 def _segment(work_id: str, artifact: str) -> StatuteFamilySegment:
@@ -32,6 +37,92 @@ def _segment(work_id: str, artifact: str) -> StatuteFamilySegment:
 
 def _edge(left: str, right: str) -> StatuteFamilyEdge:
     return StatuteFamilyEdge(left, right, date(2024, 1, 1), "witness:1", "the source says so", "rule:1")
+
+
+def test_successor_edge_effects_are_explicit_work_lifecycle_evidence() -> None:
+    repeal = FamilyTransitionEffectEvidence(
+        effect=FamilyTransitionEffect.WORK_REPEAL,
+        witness_id="finlex:200:2",
+        witness_text="the predecessor is repealed",
+        rule_id="fi.test.repeal",
+        source_locator="section:200/subsection:2",
+        scope="predecessor_work",
+    )
+    with pytest.raises(FamilyValidationError, match="missing savings_rule"):
+        StatuteFamilyEdge(
+            "1/2000",
+            "2/2000",
+            date(2024, 1, 1),
+            "witness:1",
+            "the source repeals the predecessor",
+            "rule:1",
+            effects=(FamilyTransitionEffect.WORK_REPEAL, FamilyTransitionEffect.SAVINGS_RULE),
+            effect_evidence=(repeal,),
+        )
+    savings = FamilyTransitionEffectEvidence(
+        effect=FamilyTransitionEffect.SAVINGS_RULE,
+        witness_id="finlex:201:1",
+        witness_text="saved instruments continue",
+        rule_id="fi.test.savings",
+        source_locator="section:201/subsection:1",
+        scope="subordinate_instruments",
+    )
+    edge = StatuteFamilyEdge(
+        "1/2000",
+        "2/2000",
+        date(2024, 1, 1),
+        "witness:1",
+        "the source repeals the predecessor",
+        "rule:1",
+        effects=(FamilyTransitionEffect.WORK_REPEAL, FamilyTransitionEffect.SAVINGS_RULE),
+        effect_evidence=(repeal, savings),
+    )
+    assert edge.ends_predecessor_work
+    assert FamilyTransitionEffect.WORK_REPEAL in edge.effects
+
+
+def test_partial_repeal_does_not_end_the_whole_predecessor_work() -> None:
+    partial = FamilyTransitionEffectEvidence(
+        effect=FamilyTransitionEffect.PARTIAL_REPEAL,
+        witness_id="finlex:partial",
+        witness_text="a scoped unit is repealed",
+        rule_id="fi.test.partial_repeal",
+        source_locator="section:10",
+        scope="predecessor_work:section:10",
+    )
+    edge = StatuteFamilyEdge(
+        "1/2000",
+        "2/2000",
+        date(2024, 1, 1),
+        "witness:partial",
+        "the source repeals a scoped unit",
+        "rule:partial",
+        effects=(FamilyTransitionEffect.PARTIAL_REPEAL,),
+        effect_evidence=(partial,),
+    )
+    assert not edge.ends_predecessor_work
+
+
+def test_scoped_work_repeal_does_not_end_the_whole_predecessor_work() -> None:
+    scoped = FamilyTransitionEffectEvidence(
+        effect=FamilyTransitionEffect.WORK_REPEAL,
+        witness_id="finlex:scoped",
+        witness_text="section 10 is repealed",
+        rule_id="fi.test.scoped_work_repeal",
+        source_locator="section:10",
+        scope="predecessor_work:section:10",
+    )
+    edge = StatuteFamilyEdge(
+        "1/2000",
+        "2/2000",
+        date(2024, 1, 1),
+        "witness:scoped",
+        "the source repeals a scoped unit",
+        "rule:scoped",
+        effects=(FamilyTransitionEffect.WORK_REPEAL,),
+        effect_evidence=(scoped,),
+    )
+    assert not edge.ends_predecessor_work
 
 
 def test_family_requires_explicit_single_chain() -> None:
@@ -89,11 +180,66 @@ def test_comparison_keeps_exact_unchanged_and_cross_address_residuals() -> None:
     )
     rows = compare_segment_nodes(predecessor, successor)
     by_left = {row.predecessor_address: row for row in rows if row.predecessor_address}
-    assert by_left["section:1"].status is FamilyMatchStatus.UNCHANGED
+    assert by_left["section:1"].status is FamilyMatchStatus.SAME_COORDINATE_EQUAL_CONTENT
     assert by_left["section:2"].status is FamilyMatchStatus.SAME_CONTENT_CANDIDATE
     assert by_left["section:2"].successor_address == "section:20"
-    assert by_left["section:3"].status is FamilyMatchStatus.CHANGED
-    assert any(row.status is FamilyMatchStatus.UNMATCHED_SUCCESSOR for row in rows)
+    assert by_left["section:3"].status is FamilyMatchStatus.SAME_COORDINATE_DIFFERENT_CONTENT
+    assert any(row.status is FamilyMatchStatus.UNMAPPED_SUCCESSOR for row in rows)
+
+
+def test_comparison_prefers_content_witness_over_equal_coordinate() -> None:
+    rows = compare_segment_nodes(
+        (NodeSnapshot("section:4", "old-content", "old-text"),),
+        (
+            NodeSnapshot("section:4", "unrelated-new-content", "unrelated-new-text"),
+            NodeSnapshot("section:12", "old-content", "old-text"),
+        ),
+    )
+    predecessor = next(row for row in rows if row.predecessor_address == "section:4")
+    assert predecessor.status is FamilyMatchStatus.SAME_CONTENT_CANDIDATE
+    assert predecessor.successor_address == "section:12"
+    assert any(
+        row.status is FamilyMatchStatus.UNMAPPED_SUCCESSOR
+        and row.successor_address == "section:4"
+        for row in rows
+    )
+
+
+def test_cross_work_correspondence_is_ranked_but_never_identity() -> None:
+    rows = rank_cross_work_correspondence(
+        (
+            NodeSnapshot(
+                "section:1",
+                "old",
+                "old-text",
+                "The authority may issue a permit for radiation work.",
+            ),
+        ),
+        (
+            NodeSnapshot(
+                "section:7",
+                "new-a",
+                "new-a-text",
+                "The authority may issue a permit for radiation work and inspection.",
+            ),
+            NodeSnapshot("section:8", "new-b", "new-b-text", "A completely unrelated tax provision."),
+        ),
+    )
+    assert rows
+    assert rows[0].successor_address == "section:7"
+    assert rows[0].rule_id.endswith("text_correspondence_candidate_v1")
+    assert rows[0].score > 0.18
+    assert "identity" in rows[0].evidence
+
+
+def test_comparison_preserves_conflicting_hash_and_text_evidence() -> None:
+    rows = compare_segment_nodes(
+        (NodeSnapshot("section:1", "same-hash", "old-text-hash", "old"),),
+        (NodeSnapshot("section:1", "same-hash", "new-text-hash", "new"),),
+    )
+    assert len(rows) == 1
+    assert rows[0].status is FamilyMatchStatus.CONFLICTING_EVIDENCE
+    assert rows[0].predecessor_text_hash != rows[0].successor_text_hash
 
 
 def test_comparison_does_not_reuse_one_cross_address_candidate() -> None:
@@ -167,6 +313,7 @@ def _write_db(
         "lang": "fi",
         "schema_version": "transition-graph.v1",
         "initial_state_kind": "original_unamended_baseline",
+        "initial_state_effective": "0000-00-00",
         "initial_state_count": len(rows),
         "change_dates": dates,
     }
@@ -207,6 +354,25 @@ def test_export_family_reads_db_baselines_and_witnesses(tmp_path: Path) -> None:
                 "witness_id": "finlex:test",
                 "witness_text": "the new act replaces the old act",
                 "rule_id": "test.successor",
+                "effects": ["work_repeal", "reference_substitution"],
+                "effect_evidence": [
+                    {
+                        "effect": "work_repeal",
+                        "witness_id": "finlex:test:repeal",
+                        "witness_text": "the predecessor ends",
+                        "rule_id": "test.repeal",
+                        "source_locator": "section:200/subsection:2",
+                        "scope": "predecessor_work",
+                    },
+                    {
+                        "effect": "reference_substitution",
+                        "witness_id": "finlex:test:reference",
+                        "witness_text": "references redirect",
+                        "rule_id": "test.reference",
+                        "source_locator": "section:200/subsection:3",
+                        "scope": "references_to_predecessor",
+                    },
+                ],
             }
         )
         + "\n",
@@ -220,15 +386,169 @@ def test_export_family_reads_db_baselines_and_witnesses(tmp_path: Path) -> None:
         out_path=out,
     )
     assert projection["schema"] == "statute-family.v1"
-    assert projection["boundaries"][0]["major_version"] is True
+    assert projection["boundaries"][0]["boundary_kind"] == "legislative_transition"
+    assert projection["boundaries"][0]["ends_predecessor_work"] is True
     assert "comparison" not in projection["boundaries"][0]
     matches = projection["comparisons"][0]["matches"]
-    assert any(row["status"] == "unchanged" for row in matches)
-    unchanged = next(row for row in matches if row["status"] == "unchanged")
+    assert any(row["status"] == "same_coordinate_equal_content" for row in matches)
+    unchanged = next(row for row in matches if row["status"] == "same_coordinate_equal_content")
     assert "mapping_rule_id" not in unchanged["evidence"]
     assert unchanged["evidence"]["identity_status"] == "unmapped_across_works"
+    assert projection["boundaries"][0]["effect_evidence"][0]["effect"] == "work_repeal"
     assert json.loads(out.read_text(encoding="utf-8"))["family_id"] == "fi:test-family"
     assert read_baseline(first).initial_state[0].text_hash
+
+
+def test_export_family_db_is_one_namespaced_axis_with_aliasable_segments(tmp_path: Path) -> None:
+    first = tmp_path / "first.db"
+    second = tmp_path / "second.db"
+    _write_db(
+        first,
+        "1/2000",
+        "Old Act",
+        [("section:1", "hash-a", "same")],
+        active_rows=[("2020-01-01", "section:1", "hash-a")],
+    )
+    _write_db(
+        second,
+        "2/2000",
+        "New Act",
+        [("section:1", "hash-a", "same"), ("section:2", "hash-b", "new")],
+        active_rows=[
+            ("2024-01-01", "section:1", "hash-a"),
+            ("2024-01-01", "section:2", "hash-b"),
+        ],
+    )
+    edges = tmp_path / "edges.jsonl"
+    edges.write_text(
+        json.dumps(
+            {
+                "predecessor_work_id": "1/2000",
+                "successor_work_id": "2/2000",
+                "effective_from": "2024-01-01",
+                "witness_id": "finlex:test",
+                "witness_text": "the new act replaces the old act",
+                "rule_id": "test.successor",
+                "effects": ["work_repeal"],
+                "effect_evidence": [
+                    {
+                        "effect": "work_repeal",
+                        "witness_id": "finlex:test:repeal",
+                        "witness_text": "the predecessor ends",
+                        "rule_id": "test.repeal",
+                        "source_locator": "section:200/subsection:2",
+                        "scope": "predecessor_work",
+                    }
+                ],
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "family.db"
+    stats = export_statute_family_db(
+        family_id="fi:test-family",
+        segment_specs=(parse_segment_spec(f"1/2000={first}"), parse_segment_spec(f"2/2000={second}")),
+        edge_path=edges,
+        out_path=out,
+    )
+    assert stats.segment_count == 2
+    conn = sqlite3.connect(out)
+    try:
+        meta = {key: json.loads(value) for key, value in conn.execute("SELECT key, value FROM meta")}
+        assert meta["schema"] == "statute-family-graph.v1"
+        assert {"1/2000", "2/2000"}.issubset(meta["family_aliases"])
+        segments = conn.execute(
+            "SELECT segment_id, work_id FROM family_segments ORDER BY ordinal"
+        ).fetchall()
+        assert segments == [("segment:1/2000", "1/2000"), ("segment:2/2000", "2/2000")]
+        points = conn.execute(
+            "SELECT point_kind, axis_date, segment_id FROM family_timeline_points ORDER BY axis_ordinal"
+        ).fetchall()
+        assert points == [
+            # The source checkpoint hash is deliberately not the baseline
+            # hash in this fixture, so the family axis keeps an explicit,
+            # independently verifiable origin before the dated checkpoint.
+            ("origin", None, "segment:1/2000"),
+            ("checkpoint", "2020-01-01", "segment:1/2000"),
+            ("origin", "2024-01-01", "segment:2/2000"),
+            # The successor checkpoint also carries a non-baseline witness in
+            # this fixture, so it remains an explicit second state at the
+            # boundary instead of being silently collapsed into the origin.
+            ("checkpoint", "2024-01-01", "segment:2/2000"),
+        ]
+        assert conn.execute("SELECT COUNT(*) FROM segment_transitions").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM family_matches").fetchone()[0] == 2
+        assert conn.execute("SELECT COUNT(*) FROM family_correspondence_candidates").fetchone()[0] >= 0
+        assert conn.execute("SELECT effect, scope FROM family_boundary_effects").fetchall() == [
+            ("work_repeal", "predecessor_work")
+        ]
+        assert conn.execute("SELECT COUNT(*) FROM segment_content_blobs").fetchone()[0] == 3
+    finally:
+        conn.close()
+
+
+def test_export_family_axis_retains_origin_and_identical_checkpoint_pair(tmp_path: Path) -> None:
+    first = tmp_path / "first.db"
+    second = tmp_path / "second.db"
+    _write_db(
+        first,
+        "1/2000",
+        "Old Act",
+        [("section:1", "hash-a", "old")],
+        active_rows=[("2020-01-01", "section:1", "hash-a")],
+    )
+    _write_db(
+        second,
+        "2/2000",
+        "New Act",
+        [("section:1", "hash-b", "new")],
+        active_rows=[("2024-01-01", "section:1", "hash-b")],
+    )
+    for path in (first, second):
+        baseline = read_baseline(path)
+        baseline_hash = reproducible_tree_hash(
+            [(node.address, node.content_hash) for node in baseline.initial_state]
+        )
+        conn = sqlite3.connect(path)
+        conn.execute("UPDATE checkpoints SET tree_hash = ?", (baseline_hash,))
+        conn.commit()
+        conn.close()
+    edges = tmp_path / "edges.jsonl"
+    edges.write_text(
+        json.dumps(
+            {
+                "predecessor_work_id": "1/2000",
+                "successor_work_id": "2/2000",
+                "effective_from": "2024-01-01",
+                "witness_id": "finlex:test",
+                "witness_text": "the new act replaces the old act",
+                "rule_id": "test.successor",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "family.db"
+    export_statute_family_db(
+        family_id="fi:test-family",
+        segment_specs=(parse_segment_spec(f"1/2000={first}"), parse_segment_spec(f"2/2000={second}")),
+        edge_path=edges,
+        out_path=out,
+    )
+    conn = sqlite3.connect(out)
+    try:
+        points = conn.execute(
+            "SELECT point_kind, axis_date, segment_id FROM family_timeline_points ORDER BY axis_ordinal"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert points == [
+        ("origin", None, "segment:1/2000"),
+        ("checkpoint", "2020-01-01", "segment:1/2000"),
+        ("origin", "2024-01-01", "segment:2/2000"),
+        ("checkpoint", "2024-01-01", "segment:2/2000"),
+    ]
 
 
 def test_export_family_binds_unique_reciprocal_endpoint_alias(tmp_path: Path) -> None:
@@ -346,7 +666,8 @@ def test_export_family_compares_predecessor_state_before_boundary(tmp_path: Path
         out_path=tmp_path / "family.json",
     )
     row = projection["comparisons"][0]["matches"][0]
-    assert row["status"] == "changed"
+    assert row["status"] == "same_coordinate_different_content"
+    assert row["raw_status"] == "same_coordinate_different_content"
     assert projection["comparisons"][0]["predecessor_snapshot_date"] == "2023-01-01"
 
 
@@ -376,6 +697,20 @@ def test_read_baseline_rejects_uncertified_transition_artifact(tmp_path: Path) -
     conn.commit()
     conn.close()
     with pytest.raises(StatuteFamilyExportError, match="meta.schema_version"):
+        read_baseline(artifact)
+
+
+def test_read_baseline_rejects_invented_original_effective_date(tmp_path: Path) -> None:
+    artifact = tmp_path / "dated-original.db"
+    _write_db(artifact, "1/2000", "Old Act", [("section:1", "hash", "text")])
+    conn = sqlite3.connect(artifact)
+    conn.execute(
+        "UPDATE meta SET value = ? WHERE key = 'initial_state_effective'",
+        (json.dumps("2020-01-01"),),
+    )
+    conn.commit()
+    conn.close()
+    with pytest.raises(StatuteFamilyExportError, match="original-baseline sentinel"):
         read_baseline(artifact)
 
 

@@ -571,6 +571,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_seam_raw_text_witness.py",
         "test_fi_effect_terminal_account.py",
         "test_fi_source_adjudication.py",
+        "test_fi_fi_attribution.py",
+        "test_fi_fi_plan_surfaces.py",
         "test_fi_sv_difference_attribution.py",
         # Duplicate pure-kumotaan REPEAL suppression regression (kumotaan_replay.py:406 +
         # PureKumotaanInjectedRepeal witness for §2.10 monotone evidence).
@@ -1098,6 +1100,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_roman.py",
         "test_stage_result.py",
         "test_fi_scope.py",
+        "test_fi_scope_base_identity.py",
         "test_fi_scope_regex_perf.py",
         "test_fi_section_keys.py",
         "test_selector.py",
@@ -1515,7 +1518,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_certificate_stage_roots.py",
         "test_fi_export_sql.py",
         "test_fi_export_transition_graph.py",
+        "test_export_fi_viewer_corpus.py",
         "test_statute_family.py",
+        "test_export_regime_history.py",
+        "test_regime_history.py",
         "test_graph_export.py",
         "test_markdown_git_export.py",
         "test_export_markdown_git_safe_path.py",
@@ -1883,6 +1889,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "viewer/statute-timeline.js": ("api",),
     "viewer/statute-timeline.i18n.js": ("api",),
     "viewer/statute-timeline.css": ("api",),
+    "viewer/statute-timeline.html": ("api",),
     "viewer/README.md": ("api",),
     "viewer/test/viewer_smoke.py": ("api",),
 }
@@ -2163,7 +2170,9 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/_parallel_corpus.py",
         "src/lawvm/tools/_worker_pool.py",
         "src/lawvm/tools/corpus_sweep.py",
+        "src/lawvm/tools/export_fi_viewer_corpus.py",
         "src/lawvm/tools/export_statute_family.py",
+        "src/lawvm/tools/export_regime_history.py",
         "src/lawvm/tools/rebuild_indexes.py",
     ),
     ("uk", "tools_cli_debug"): (

@@ -74,6 +74,105 @@ _STRUCTURAL_CONTAINER_MARKERS = (
     "kap",
 )
 
+# These are the typed direct children whose count describes a section's
+# source-side shape.  The count is a comparison witness only: unlabeled
+# ``subsection`` elements are deliberately counted, but never turned into a
+# positional ``LegalAddress``.  A translated expression may legitimately
+# segment prose differently; callers therefore emit this as a non-blocking
+# qualification rather than using it to authorize replay.
+_SECTION_STRUCTURE_UNIT_TAGS = frozenset(
+    {"subsection", "paragraph", "item", "subitem", "point"}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ExpressionUnitCount:
+    """Count of one typed direct unit kind under a source section."""
+
+    unit_kind: str
+    count: int
+
+    def __post_init__(self) -> None:
+        if not self.unit_kind:
+            raise ValueError("expression unit count requires a unit kind")
+        if self.count < 0:
+            raise ValueError("expression unit count cannot be negative")
+
+    def as_detail(self) -> dict[str, object]:
+        return {"unit_kind": self.unit_kind, "count": self.count}
+
+
+@dataclass(frozen=True, slots=True)
+class ExpressionSectionStructure:
+    """Source-side direct-unit shape for one canonically labelled section."""
+
+    section_label: str
+    direct_unit_counts: tuple[ExpressionUnitCount, ...]
+
+    def __post_init__(self) -> None:
+        if not self.section_label:
+            raise ValueError("expression section structure requires a label")
+        if type(self.direct_unit_counts) is not tuple or any(
+            not isinstance(item, ExpressionUnitCount)
+            for item in self.direct_unit_counts
+        ):
+            raise TypeError("direct_unit_counts must be a tuple of ExpressionUnitCount")
+
+    def as_detail(self) -> dict[str, object]:
+        return {
+            "section_label": self.section_label,
+            "direct_unit_counts": [
+                item.as_detail() for item in self.direct_unit_counts
+            ],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ExpressionSectionStructureDivergence:
+    """Bounded witness for one FI/SV section-shape disagreement."""
+
+    section_label: str
+    operation_structure: ExpressionSectionStructure
+    payload_structure: ExpressionSectionStructure
+
+    def __post_init__(self) -> None:
+        if not self.section_label:
+            raise ValueError("structure divergence requires a section label")
+        if self.operation_structure.section_label != self.section_label:
+            raise ValueError("operation structure label does not bind divergence")
+        if self.payload_structure.section_label != self.section_label:
+            raise ValueError("payload structure label does not bind divergence")
+
+    def as_detail(self) -> dict[str, object]:
+        return {
+            "section_label": self.section_label,
+            "operation_structure": self.operation_structure.as_detail(),
+            "payload_structure": self.payload_structure.as_detail(),
+        }
+
+
+def _section_label(element: etree._Element) -> str:
+    """Return a canonical section label or ``""`` for an unowned marker."""
+
+    num = _first_child(element, "num")
+    raw = (
+        ""
+        if num is None
+        else " ".join("".join(str(fragment) for fragment in num.itertext()).split())
+    )
+    if not raw:
+        return ""
+    label = canonical_structural_label("section", _norm_num_token(raw))
+    # A few historical AKN artifacts encode a chapter/part marker in a
+    # ``section`` element.  They are source syntax, not section identity.
+    lowered = label.lower()
+    if any(
+        lowered.startswith(marker) or lowered.endswith(marker)
+        for marker in _STRUCTURAL_CONTAINER_MARKERS
+    ):
+        return ""
+    return label
+
 
 def _section_labels(root: etree._Element) -> tuple[str, ...]:
     """Return source section labels from one expression body.
@@ -87,31 +186,37 @@ def _section_labels(root: etree._Element) -> tuple[str, ...]:
     for element in root.iter():
         if _local_name(element) != "section":
             continue
-        num = _first_child(element, "num")
-        raw = (
-            ""
-            if num is None
-            else " ".join(
-                "".join(str(fragment) for fragment in num.itertext()).split()
-            )
-        )
-        if not raw:
-            continue
-        label = canonical_structural_label("section", _norm_num_token(raw))
-        # A few historical AKN artifacts encode a chapter/part marker in a
-        # ``section`` element.  It is source pathology, not section coverage;
-        # counting it would manufacture a pair contradiction for an otherwise
-        # valid Swedish payload.  Keep the raw bytes as the source witness and
-        # leave the structural repair to the normal FI XML ingest path.
-        lowered = label.lower()
-        if any(
-            lowered.startswith(marker) or lowered.endswith(marker)
-            for marker in _STRUCTURAL_CONTAINER_MARKERS
-        ):
-            continue
+        label = _section_label(element)
         if label and label not in labels:
             labels.append(label)
     return tuple(labels)
+
+
+def _section_structures(root: etree._Element) -> tuple[ExpressionSectionStructure, ...]:
+    """Collect direct source-unit shape without inventing descendant labels."""
+
+    structures: list[ExpressionSectionStructure] = []
+    for element in root.iter():
+        if _local_name(element) != "section":
+            continue
+        label = _section_label(element)
+        if not label:
+            continue
+        counts: dict[str, int] = {}
+        for child in element:
+            kind = _local_name(child)
+            if kind in _SECTION_STRUCTURE_UNIT_TAGS:
+                counts[kind] = counts.get(kind, 0) + 1
+        structures.append(
+            ExpressionSectionStructure(
+                section_label=label,
+                direct_unit_counts=tuple(
+                    ExpressionUnitCount(unit_kind=kind, count=count)
+                    for kind, count in sorted(counts.items())
+                ),
+            )
+        )
+    return tuple(structures)
 
 
 def _expression_section_coverage(
@@ -126,24 +231,67 @@ def _expression_section_coverage(
     return operation_labels, payload_labels, missing
 
 
-def _expression_section_coverage_from_bytes(
+def _expression_structure_coverage(
+    operation_tree: etree._Element,
+    payload_tree: etree._Element,
+) -> tuple[ExpressionSectionStructureDivergence, ...]:
+    """Compare direct section shape while keeping unlabeled units source-only."""
+
+    operation_structures = _section_structures(operation_tree)
+    payload_structures = _section_structures(payload_tree)
+    operation_by_label: dict[str, ExpressionSectionStructure] = {}
+    payload_by_label: dict[str, ExpressionSectionStructure] = {}
+    operation_duplicates: set[str] = set()
+    payload_duplicates: set[str] = set()
+    for structure in operation_structures:
+        if structure.section_label not in operation_by_label:
+            operation_by_label[structure.section_label] = structure
+        else:
+            # Duplicate source labels are already a separate source pathology;
+            # do not merge siblings into one semantic shape witness here.
+            operation_duplicates.add(structure.section_label)
+    for structure in payload_structures:
+        if structure.section_label not in payload_by_label:
+            payload_by_label[structure.section_label] = structure
+        else:
+            payload_duplicates.add(structure.section_label)
+    return tuple(
+        ExpressionSectionStructureDivergence(
+            section_label=structure.section_label,
+            operation_structure=structure,
+            payload_structure=payload_by_label[structure.section_label],
+        )
+        for structure in operation_structures
+        if operation_by_label.get(structure.section_label) is structure
+        and structure.section_label not in operation_duplicates
+        and structure.section_label not in payload_duplicates
+        and (
+            payload_by_label.get(structure.section_label) is None
+            or payload_by_label[structure.section_label].direct_unit_counts
+            != structure.direct_unit_counts
+        )
+        and structure.section_label in payload_by_label
+    )
+
+
+def _expression_pair_coverage_from_bytes(
     operation_bytes: bytes,
     payload_bytes: bytes,
-) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
-    """Probe coverage without moving the composition parse boundary.
-
-    ``source_pair`` historically binds bytes first and reports malformed XML
-    when the composed document is requested.  Keep that typed failure seam:
-    a malformed pair has no coverage witness, while ``compose_document_bytes``
-    still raises ``ExpressionLaneSourceMalformed`` with the source snippet.
-    """
+) -> tuple[
+    tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]],
+    tuple[ExpressionSectionStructureDivergence, ...],
+]:
+    """Parse a paired source exactly once for both coverage witnesses."""
 
     try:
         operation_tree = _parse_expression_tree(operation_bytes, role="operation")
         payload_tree = _parse_expression_tree(payload_bytes, role="payload")
     except ExpressionLaneSourceMalformed:
-        return (), (), ()
-    return _expression_section_coverage(operation_tree, payload_tree)
+        return ((), (), ()), ()
+    return (
+        _expression_section_coverage(operation_tree, payload_tree),
+        _expression_structure_coverage(operation_tree, payload_tree),
+    )
 
 
 @runtime_checkable
@@ -187,6 +335,11 @@ class FinlandExpressionSourcePair:
     operation_section_labels: tuple[str, ...] = ()
     payload_section_labels: tuple[str, ...] = ()
     missing_payload_section_labels: tuple[str, ...] = ()
+    structure_divergences: tuple[ExpressionSectionStructureDivergence, ...] = ()
+
+    @property
+    def divergent_structure_section_labels(self) -> tuple[str, ...]:
+        return tuple(item.section_label for item in self.structure_divergences)
 
     def __post_init__(self) -> None:
         if not self.statute_id:
@@ -209,6 +362,14 @@ class FinlandExpressionSourcePair:
             value = getattr(self, field_name)
             if type(value) is not tuple or any(type(item) is not str for item in value):
                 raise TypeError(f"{field_name} must be a tuple of strings")
+        if type(self.structure_divergences) is not tuple or any(
+            not isinstance(item, ExpressionSectionStructureDivergence)
+            for item in self.structure_divergences
+        ):
+            raise TypeError(
+                "structure_divergences must be a tuple of "
+                "ExpressionSectionStructureDivergence"
+            )
 
     def as_detail(self) -> dict[str, object]:
         """Stable evidence projection for findings and bench dossiers."""
@@ -223,6 +384,12 @@ class FinlandExpressionSourcePair:
             "operation_section_labels": list(self.operation_section_labels),
             "payload_section_labels": list(self.payload_section_labels),
             "missing_payload_section_labels": list(self.missing_payload_section_labels),
+            "structure_divergences": [
+                item.as_detail() for item in self.structure_divergences
+            ],
+            "divergent_structure_section_labels": list(
+                self.divergent_structure_section_labels
+            ),
             "pair_status": (
                 "SOURCE_EXPRESSION_CONTRADICTION"
                 if self.missing_payload_section_labels
@@ -308,8 +475,12 @@ class FinlandExpressionLane:
             raise ExpressionLaneSourceMissing(
                 statute_id=statute_id, language=self.payload_language
             )
-        operation_section_labels, payload_section_labels, missing = (
-            _expression_section_coverage_from_bytes(fi_bytes, sv_bytes)
+        (
+            operation_section_labels,
+            payload_section_labels,
+            missing,
+        ), structure_divergences = _expression_pair_coverage_from_bytes(
+            fi_bytes, sv_bytes
         )
         return FinlandExpressionSourcePair(
             statute_id=statute_id,
@@ -323,6 +494,7 @@ class FinlandExpressionLane:
             operation_section_labels=operation_section_labels,
             payload_section_labels=payload_section_labels,
             missing_payload_section_labels=missing,
+            structure_divergences=structure_divergences,
         )
 
     def source_pair_from_bytes(
@@ -334,8 +506,12 @@ class FinlandExpressionLane:
     ) -> FinlandExpressionSourcePair:
         """Bind already-acquired expression bytes without another source read."""
 
-        operation_section_labels, payload_section_labels, missing = (
-            _expression_section_coverage_from_bytes(operation_bytes, payload_bytes)
+        (
+            operation_section_labels,
+            payload_section_labels,
+            missing,
+        ), structure_divergences = _expression_pair_coverage_from_bytes(
+            operation_bytes, payload_bytes
         )
         return FinlandExpressionSourcePair(
             statute_id=statute_id,
@@ -349,6 +525,7 @@ class FinlandExpressionLane:
             operation_section_labels=operation_section_labels,
             payload_section_labels=payload_section_labels,
             missing_payload_section_labels=missing,
+            structure_divergences=structure_divergences,
         )
 
     def compose_document_bytes(self, pair: FinlandExpressionSourcePair) -> bytes:
@@ -460,6 +637,9 @@ __all__ = [
     "FI_JOHTO_SV_BODY_RULE_ID",
     "ExpressionLaneSourceMalformed",
     "ExpressionLaneSourceMissing",
+    "ExpressionSectionStructure",
+    "ExpressionSectionStructureDivergence",
+    "ExpressionUnitCount",
     "FinlandExpressionLane",
     "FinlandExpressionSourcePair",
     "FinlandExpressionSourceReader",

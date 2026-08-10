@@ -10,7 +10,11 @@ from typing import Any, Mapping
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
-from lawvm.core.projection_rows import require_typed_rows
+from lawvm.core.projection_rows import (
+    require_mapping_string,
+    require_string_key_mapping,
+    require_typed_rows,
+)
 
 
 _SOURCE_PATHOLOGY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
@@ -19,6 +23,7 @@ _SOURCE_PATHOLOGY_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "source_pathology_as_mutation_boundary_proof",
     "source_pathology_as_target_widening",
 )
+SOURCE_PATHOLOGY_DETAIL_RULE_ID = "source_pathology.typed_detail_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,9 +97,13 @@ class SourcePathologyProjection:
         )
         if not self.forbidden_shortcuts:
             raise ValueError("SourcePathologyProjection.forbidden_shortcuts is required")
-        if not isinstance(self.detail, Mapping):
-            raise ValueError("SourcePathologyProjection.detail must be a mapping")
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="SourcePathologyProjection",
+            field_name="detail",
+            rule_id=SOURCE_PATHOLOGY_DETAIL_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -276,14 +285,38 @@ def _pathology_row(pathology: SourcePathology | Mapping[str, Any]) -> dict[str, 
             "target_label": pathology.target_label,
             "detail": _plain_jsonable(pathology.detail),
         }
-    detail = pathology.get("detail", {})
+    detail = require_string_key_mapping(
+        pathology["detail"] if "detail" in pathology else {},
+        owner="SourcePathology",
+        field_name="detail",
+        rule_id=SOURCE_PATHOLOGY_DETAIL_RULE_ID,
+    )
     return {
-        "code": str(pathology.get("code") or ""),
-        "message": str(pathology.get("message") or ""),
-        "source_statute": str(pathology.get("source_statute") or ""),
-        "target_unit_kind": str(pathology.get("target_unit_kind") or ""),
-        "target_label": str(pathology.get("target_label") or ""),
-        "detail": _plain_jsonable(detail) if isinstance(detail, Mapping) else {},
+        "code": require_mapping_string(
+            pathology.get("code"), owner="SourcePathology", field_name="code", required=False
+        ),
+        "message": require_mapping_string(
+            pathology.get("message"), owner="SourcePathology", field_name="message", required=False
+        ),
+        "source_statute": require_mapping_string(
+            pathology.get("source_statute"),
+            owner="SourcePathology",
+            field_name="source_statute",
+            required=False,
+        ),
+        "target_unit_kind": require_mapping_string(
+            pathology.get("target_unit_kind"),
+            owner="SourcePathology",
+            field_name="target_unit_kind",
+            required=False,
+        ),
+        "target_label": require_mapping_string(
+            pathology.get("target_label"),
+            owner="SourcePathology",
+            field_name="target_label",
+            required=False,
+        ),
+        "detail": _plain_jsonable(detail),
     }
 
 

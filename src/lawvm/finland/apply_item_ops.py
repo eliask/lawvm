@@ -89,6 +89,41 @@ _EQUIVALENT_OCCUPIED_ITEM_INSERT_NOOP_RULE_ID = (
 )
 
 
+def _occupied_item_target_address_path(
+    section_path: Sequence[tuple[str, str]],
+    subsection: IRNode,
+    paragraph: IRNode,
+    *,
+    fallback_subsection: int | None,
+    fallback_item: str,
+) -> tuple[tuple[str, str], ...]:
+    """Return the exact structural target proven by the live apply lookup.
+
+    ``section_path`` is an IR lookup path and can include body/container
+    wrappers.  The pathology is an evidence-plane carrier, so retain only the
+    canonical legal structural levels and append the concrete live subsection
+    and paragraph labels selected by the executor.  The part level is omitted
+    here to match the public FI target-address convention used by replay
+    consumers; it remains present in the apply receipt/full-tree witness.
+    """
+
+    structural = tuple(
+        (kind, label)
+        for kind, label in section_path
+        if kind in {"chapter", "section"}
+    )
+    subsection_label = subsection.label or (
+        str(fallback_subsection) if fallback_subsection is not None else ""
+    )
+    item_label = paragraph.label or fallback_item
+    if not structural or not subsection_label or not item_label:
+        return ()
+    return structural + (
+        ("subsection", subsection_label),
+        ("item", item_label),
+    )
+
+
 def _intro_replacement_with_preserved_structural_tail(
     live_intro_child: IRNode,
     amend_intro: IRNode,
@@ -1767,6 +1802,13 @@ def _apply_item_insert(
                 # account for the operation as a typed no-write, while strict
                 # mode still rejects the source pathology.
                 if source_pathologies_out is not None:
+                    occupied_target_address_path = _occupied_item_target_address_path(
+                        sec_path,
+                        sub,
+                        paras[existing_idx],
+                        fallback_subsection=view.target_paragraph,
+                        fallback_item=view.target_item,
+                    )
                     source_pathologies_out.append(
                         build_item_target_slot_occupied_pathology(
                             source_statute=view.source_statute,
@@ -1783,6 +1825,7 @@ def _apply_item_insert(
                                 and any(child.kind == IRNodeKind.PARAGRAPH for child in amend_sub.children)
                             ),
                             resolution_rule_id=_EQUIVALENT_OCCUPIED_ITEM_INSERT_NOOP_RULE_ID,
+                            occupied_target_address_path=occupied_target_address_path,
                         )
                     )
                 if strict_profile is not None:
@@ -1833,6 +1876,13 @@ def _apply_item_insert(
             if existing_idx is not None and re.fullmatch(r"\d+[a-z]", item_norm):
                 compound_slot_collision_label = paras[existing_idx].label or item_norm
                 if source_pathologies_out is not None and not compound_slot_collision_reported:
+                    occupied_target_address_path = _occupied_item_target_address_path(
+                        sec_path,
+                        sub,
+                        paras[existing_idx],
+                        fallback_subsection=view.target_paragraph,
+                        fallback_item=view.target_item,
+                    )
                     source_pathologies_out.append(
                         build_item_target_slot_occupied_pathology(
                             source_statute=view.source_statute,
@@ -1848,6 +1898,7 @@ def _apply_item_insert(
                                 amend_sub is not None
                                 and any(child.kind == IRNodeKind.PARAGRAPH for child in amend_sub.children)
                             ),
+                            occupied_target_address_path=occupied_target_address_path,
                         )
                     )
                     compound_slot_collision_reported = True

@@ -416,9 +416,23 @@ def clause_ast_from_amendment_ops(ops: list[AmendmentOp]) -> ClauseAST:
                 continue
             path: list[tuple[str, str]] = []
             if op.target_cols.target_part:
-                path.append(("part", op.target_cols.target_part))
+                path.append(
+                    (
+                        "part",
+                        canonical_structural_label(
+                            "part", _norm_num_token(op.target_cols.target_part)
+                        ),
+                    )
+                )
             if op.target_cols.target_chapter:
-                path.append(("chapter", op.target_cols.target_chapter))
+                path.append(
+                    (
+                        "chapter",
+                        canonical_structural_label(
+                            "chapter", _norm_num_token(op.target_cols.target_chapter)
+                        ),
+                    )
+                )
             if op.target_cols.target_section:
                 path.append((addr_kind, op.target_cols.target_section))
             if op.target_cols.target_paragraph:
