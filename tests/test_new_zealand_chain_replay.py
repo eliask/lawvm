@@ -22,8 +22,10 @@ from lawvm.new_zealand.chain_replay import (
     SKIP_ALREADY_TOMBSTONED,
     SKIP_AMBIGUOUS_TARGET,
     SKIP_AMENDING_UNRESOLVED,
+    SKIP_ARCHIVED_BASE_UNAVAILABLE,
     SKIP_FUTURE,
     SKIP_INSERT_ALREADY_PRESENT,
+    SKIP_SAME_MOMENT_CONFLICT,
     SKIP_TARGET_ABSENT,
     SKIP_TEXT_OCCURRENCE_MISMATCH,
     SKIP_UNEXTRACTABLE,
@@ -930,6 +932,63 @@ def test_build_chain_replay_carries_same_moment_findings_to_report_boundary(
     payload = report.to_jsonable(summary_only=True)
     assert payload["summary"]["n_same_moment_findings"] == 1
     assert payload["same_moment_findings"] == [finding.detail]
+
+
+def test_chain_report_conserves_withheld_ops_without_an_archived_base(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The no-base report keeps both operation lanes visible.
+
+    Same-moment admission rejections are deliberately withheld from ``ops``;
+    they still belong to the enumerated per-family census and the full JSON
+    projection. When no archived base exists, the remaining accepted lane also
+    cannot be attempted, so it receives a typed unavailable-base skip instead
+    of disappearing behind an empty report.
+    """
+    import lawvm.new_zealand.chain_replay as mod
+
+    ordinary = _op("ordinary", "2026-01-01", ("prov:1",), family="repeal")
+    withheld = _op("withheld", "2026-01-01", ("prov:1",), family="replace")
+    transition = NZChainTransition(
+        "2026-01-01",
+        (ordinary,),
+        same_moment_rejected_ops=(withheld,),
+    )
+    monkeypatch.setattr(
+        mod,
+        "build_nz_chain",
+        lambda _pf, _surface, families=None: ((transition,), ()),
+    )
+
+    report = build_chain_replay(
+        _FakeArchive("act_no_archived_base", []),
+        work_id="act_no_archived_base",
+        preflight=cast(NZEffectCandidatePreflightReport, object()),
+        families="all",
+    )
+
+    summary = report.summary()
+    assert summary["total_repeal_ops"] == 2
+    assert summary["repeals_applied"] == 0
+    assert summary["repeals_skipped"] == 2
+    assert report.skip_bucket_counts() == {
+        SKIP_ARCHIVED_BASE_UNAVAILABLE: 1,
+        SKIP_SAME_MOMENT_CONFLICT: 1,
+    }
+
+    stats = {stat.family: stat for stat in report.per_family_stats}
+    assert stats["repeal"].enumerated == 1
+    assert stats["repeal"].skipped == 1
+    assert stats["replace"].enumerated == 1
+    assert stats["replace"].skipped == 1
+    for stat in report.per_family_stats:
+        assert stat.applied + stat.skipped == stat.enumerated
+
+    transition_payload = report.to_jsonable()["transitions"][0]
+    assert [row["row_id"] for row in transition_payload["ops"]] == ["ordinary"]
+    assert [
+        row["row_id"] for row in transition_payload["same_moment_rejected_ops"]
+    ] == ["withheld"]
 
 
 # --- CLI wiring ---
