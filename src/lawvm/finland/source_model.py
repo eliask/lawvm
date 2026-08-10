@@ -2174,6 +2174,28 @@ class AmendmentSourceModel:
             target_chapter=chapter,
             target_part=part,
         )
+
+        def integrity_failure(reason: str) -> SourcePayloadLookupResult:
+            """Keep a stale/misbound selector visible without consuming payload."""
+
+            rejected_binding = replace(
+                binding,
+                relation=PayloadRealizationRelation.AMBIGUOUS,
+                binding_status=PayloadRealizationBindingStatus.UNRESOLVED,
+                proof_refs=(*binding.proof_refs, "payload_binding_integrity_rejected"),
+                blocking_residual=reason[:400],
+            )
+            return SourcePayloadLookupResult(
+                lookup_status="missing",
+                query=body_lookup.query,
+                body_lookup_status=body_lookup.lookup_status,
+                body_candidates=body_lookup.candidates,
+                payload_basis="none",
+                payload_ir=None,
+                cross_heading_ir=None,
+                payload_binding=rejected_binding,
+            )
+
         if binding.binding_status is not PayloadRealizationBindingStatus.PROVED:
             return SourcePayloadLookupResult(
                 lookup_status=(
@@ -2199,6 +2221,25 @@ class AmendmentSourceModel:
                 payload_ir=None,
                 cross_heading_ir=None,
                 payload_binding=binding,
+            )
+        expected_expression = self._payload_expression_ref()
+        if (
+            binding.payload_expression_ref.expression != expected_expression
+            or binding.payload_expression_ref.address != source_address
+        ):
+            return integrity_failure(
+                "proved payload binding does not bind this source expression/address"
+            )
+        if body_lookup.unique_unit.unit_id != binding.payload_source_unit_id:
+            return integrity_failure(
+                "proved payload binding source unit id does not match the observed inventory"
+            )
+        observed_digest = self._payload_subtree_digest(
+            body_lookup.unique_unit.unit_id
+        )
+        if observed_digest is None or observed_digest != binding.payload_subtree_digest:
+            return integrity_failure(
+                "proved payload binding digest does not match the observed payload subtree"
             )
         payload_ir, cross_heading_ir = self._source_payload_ir_index().observed_payload(
             body_lookup.unique_unit.unit_id

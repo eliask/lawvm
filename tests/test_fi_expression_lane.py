@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from farchive import Farchive
@@ -12,6 +12,7 @@ import pytest
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.observation_registry import get_finding_spec
+from lawvm.core.source_witness import DigestWitness
 from lawvm.finland.expression_lane import (
     ExpressionLaneSourceMalformed,
     ExpressionLaneSourceMissing,
@@ -229,6 +230,58 @@ def test_fi_target_and_sv_payload_coordinate_are_separate_typed_carriers() -> No
     unrelated = model.payload_realization_binding("section", "4")
     assert unrelated.binding_status is PayloadRealizationBindingStatus.CONTRADICTION
     assert model.lookup_payload_ir("section", "4").payload_ir is None
+
+
+def test_payload_lookup_revalidates_binding_unit_and_digest_before_consumption() -> None:
+    """A serialized proved binding cannot smuggle a different payload unit."""
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = """
+    <akomaNtoso><act><preamble><formula><p>muutetaan 3 § näin:</p></formula></preamble>
+      <body><section><num>3 §</num><content><p>finsk</p></content></section></body>
+    </act></akomaNtoso>
+    """.encode("utf-8")
+    sv = """
+    <akomaNtoso><act><preamble><formula name="enactingClause"><p>
+      ändras 8 § lagen (360/68) som följer:
+    </p></formula></preamble><body>
+      <section><num>8 §</num><content><p>svensk payload</p></content></section>
+    </body></act></akomaNtoso>
+    """.encode("utf-8")
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="1971/525",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+    binding = model.payload_realization_binding("section", "3")
+    assert binding.binding_status is PayloadRealizationBindingStatus.PROVED
+
+    wrong_unit = replace(binding, payload_source_unit_id="section:999")
+    rejected_unit = model.lookup_payload_ir_for_binding(wrong_unit)
+    assert rejected_unit.lookup_status == "missing"
+    assert rejected_unit.payload_ir is None
+    assert rejected_unit.payload_binding is not None
+    assert (
+        rejected_unit.payload_binding.binding_status
+        is PayloadRealizationBindingStatus.UNRESOLVED
+    )
+    assert "source unit id" in rejected_unit.payload_binding.blocking_residual
+
+    wrong_digest = replace(
+        binding,
+        payload_subtree_digest=DigestWitness(
+            digest_algorithm="sha256",
+            digest="0" * 64,
+        ),
+    )
+    rejected_digest = model.lookup_payload_ir_for_binding(wrong_digest)
+    assert rejected_digest.lookup_status == "missing"
+    assert rejected_digest.payload_ir is None
+    assert rejected_digest.payload_binding is not None
+    assert "digest" in rejected_digest.payload_binding.blocking_residual
 
 
 def test_partial_sv_johtolause_uses_exact_fi_target_body_inventory() -> None:

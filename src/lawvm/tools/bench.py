@@ -187,12 +187,64 @@ def _sv_oracle_commensurability(
                 del merged["oracle_suspect"]
             return None, merged
     suspect = str(getattr(source_adjudication, "oracle_suspect", "") or "").strip()
+    if source_adjudication is not None and not suspect:
+        # A production SV replay owns a typed commensurability carrier.  If a
+        # legacy/product-skipped path omits it, the checkpoint is unproved and
+        # must not fall through to a Finnish-style score.  Keep compatibility
+        # with small test doubles that have no source-adjudication surface at
+        # all; those are not a production replay result.
+        merged = Counter(diagnostics)
+        merged["oracle_commensurability:NO_COMMENSURATE_ORACLE"] += 1
+        return "NO_COMMENSURATE_ORACLE", merged
     if not suspect:
         return None, diagnostics
     merged = Counter(diagnostics)
     merged["oracle_commensurability:ORACLE_STALE"] += 1
     merged["oracle_suspect"] += 1
     return _ORACLE_STALE_DIAGNOSIS, merged
+
+
+def _sv_terminal_coverage(
+    master: Any,
+    diagnostics: Counter[str],
+) -> tuple[str | None, Counter[str]]:
+    """Require the typed FI→SV effect occurrence proof before scoring.
+
+    The terminal account is evidence only; this helper never changes replay.
+    It prevents a comparator from treating an incomplete source-effect
+    partition as a valid text score.  A small non-production test double may
+    omit ``products`` entirely, in which case the helper leaves the old
+    adapter contract intact.
+    """
+
+    products = getattr(master, "products", None)
+    if products is None or not hasattr(products, "fi_sv_effect_terminal_coverage"):
+        return None, diagnostics
+    from lawvm.finland.effect_terminal_account import FiSvEffectTerminalCoverage
+
+    coverage = getattr(products, "fi_sv_effect_terminal_coverage", None)
+    merged = Counter(diagnostics)
+    if coverage is None:
+        merged["fi_sv_terminal_coverage:missing"] += 1
+        return "NO_TRUTH", merged
+    if type(coverage) is not FiSvEffectTerminalCoverage:
+        raise TypeError(
+            "SV replay products carried a non-typed terminal-coverage value"
+        )
+    status_key = f"fi_sv_terminal_coverage:{'complete' if coverage.complete else 'incomplete'}"
+    if not merged[status_key]:
+        merged[status_key] += 1
+    if coverage.complete:
+        return None, merged
+    for field_name in (
+        "duplicate_source_keys",
+        "duplicate_terminal_keys",
+        "missing_source_keys",
+    ):
+        count = len(getattr(coverage, field_name))
+        if count:
+            merged[f"fi_sv_terminal_coverage_gap:{field_name}"] += count
+    return "NO_TRUTH", merged
 
 
 def _format_error_for_display(similarity: float, unit_status: str) -> str:
@@ -2520,6 +2572,12 @@ def _score_one_with_warning_summary(
             if replay_elapsed_out is not None:
                 replay_elapsed_out.append(time.perf_counter() - replay_started)
         if lang == "sv":
+            coverage_status, warning_counts = _sv_terminal_coverage(
+                master,
+                warning_counts,
+            )
+            if coverage_status is not None:
+                return sid, -1.0, coverage_status, -1.0, warning_counts
             stale_status, warning_counts = _sv_oracle_commensurability(
                 master,
                 warning_counts,
@@ -2694,6 +2752,22 @@ def fi_bench_unit_result(
         )
         warning_counts = _warning_counts
         if lang == "sv":
+            coverage_status, warning_counts = _sv_terminal_coverage(
+                master,
+                warning_counts,
+            )
+            if coverage_status is not None:
+                return BenchUnitResult(
+                    unit_id=sid,
+                    bench_unit_status=_fi_status_to_bench_status(coverage_status),
+                    witnesses=tuple(
+                        sorted(
+                            key
+                            for key, value in warning_counts.items()
+                            if value and key.startswith("fi_sv_terminal_coverage")
+                        )
+                    ),
+                )
             stale_status, warning_counts = _sv_oracle_commensurability(
                 master,
                 warning_counts,
@@ -2909,6 +2983,12 @@ def _section_score_with_warning_summary(
                 replay_elapsed_out.append(time.perf_counter() - replay_started)
 
         if lang == "sv":
+            coverage_status, warning_counts = _sv_terminal_coverage(
+                master,
+                warning_counts,
+            )
+            if coverage_status is not None:
+                return sid, -1.0, -1.0, coverage_status, warning_counts
             stale_status, warning_counts = _sv_oracle_commensurability(
                 master,
                 warning_counts,

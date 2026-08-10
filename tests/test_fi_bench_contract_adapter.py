@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,6 +15,7 @@ from lawvm.core.bench_contract import (
     BenchStatus,
     check_residue_reconciliation,
 )
+from lawvm.finland.effect_terminal_account import FiSvEffectTerminalCoverage
 from lawvm.tools import bench
 
 
@@ -205,3 +207,39 @@ def test_fi_adapter_sv_maps_uncommensurate_checkpoint_to_non_score(monkeypatch) 
 
     assert result.bench_unit_status is BenchStatus.ORACLE_STALE
     assert result.structural_err is None
+
+
+def test_fi_adapter_sv_rejects_incomplete_terminal_coverage(monkeypatch) -> None:
+    coverage = FiSvEffectTerminalCoverage(
+        expected_occurrence_count=2,
+        terminal_row_count=1,
+        source_occurrence_count=2,
+        rejected_occurrence_count=0,
+        orphan_audit_count=0,
+        rejected_terminal_count=0,
+        orphan_terminal_count=0,
+        closed_status_count=1,
+        duplicate_source_keys=(),
+        duplicate_terminal_keys=(),
+        missing_source_keys=("effect:2",),
+        complete=False,
+    )
+    master = SimpleNamespace(
+        products=SimpleNamespace(fi_sv_effect_terminal_coverage=coverage),
+    )
+    monkeypatch.setattr(bench, "is_known_missing_source", lambda _sid: False)
+    monkeypatch.setattr(
+        bench,
+        "_run_replay_with_bench_warning_capture",
+        lambda *args, **kwargs: (master, Counter()),
+    )
+    monkeypatch.setattr(
+        bench,
+        "_semantic_section_score",
+        lambda *args, **kwargs: pytest.fail("incomplete coverage must gate before scoring"),
+    )
+
+    result = bench.fi_bench_unit_result("2000/1", lang="sv")
+
+    assert result.bench_unit_status is BenchStatus.NO_TRUTH
+    assert any("fi_sv_terminal_coverage:incomplete" in witness for witness in result.witnesses)
