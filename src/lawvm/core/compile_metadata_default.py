@@ -1,7 +1,7 @@
 """build_default_compile_metadata — jurisdiction-default CompileMetadata factory.
 
 Step 5 of the v3 provenance graph transition
-(notes_internal/UNIFIED_PROVENANCE_GRAPH_DESIGN_v3.md §13 Step 5).
+.
 
 Convenience factory for CLI and rebuild_indexes callers that need a
 CompileMetadata without manually wiring every fingerprint. Chooses
@@ -17,6 +17,7 @@ Design rules (per AGENTS.md + reproducibility contract)
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -274,10 +275,19 @@ def _discover_graph_hash(
                 import json
                 snapshot_path = candidates[0]
                 data = json.loads(snapshot_path.read_text(encoding="utf-8"))
-                h = str(data.get("snapshot_hash") or "")
+                if not isinstance(data, Mapping):
+                    raise TypeError("graph snapshot root must be a JSON object")
+                if "snapshot_hash" not in data:
+                    raise ValueError(
+                        f"snapshot file {snapshot_path} missing snapshot_hash"
+                    )
+                raw_hash = data.get("snapshot_hash")
+                if type(raw_hash) is not str:
+                    raise TypeError("graph snapshot snapshot_hash must be a string")
+                h = raw_hash
                 if h:
                     return h
-                # No snapshot_hash field on a JSON-shaped file — still a
+                # An empty snapshot_hash on a JSON-shaped file is still a
                 # malformed snapshot, not an empty directory. Fail loud.
                 raise ValueError(
                     f"snapshot file {snapshot_path} missing snapshot_hash"

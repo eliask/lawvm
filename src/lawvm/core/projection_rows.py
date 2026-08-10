@@ -15,6 +15,12 @@ from typing import Any, Mapping, TypeVar, cast
 _RowT = TypeVar("_RowT")
 
 
+# Stable diagnostic for mapping rows crossing the projection boundary.  Row
+# values remain opaque to this helper, but field names are semantic keys and
+# must not be silently coerced from arbitrary Python objects.
+PROJECTION_ROW_SHAPE_RULE_ID = "projection_rows.row_shape"
+
+
 def require_mapping_string(
     value: object,
     *,
@@ -72,6 +78,7 @@ def require_mapping_rows(
     owner: str,
     field_name: str,
     allow_single_mapping: bool,
+    mapping_key_rule_id: str = PROJECTION_ROW_SHAPE_RULE_ID,
 ) -> tuple[Mapping[str, Any], ...]:
     """Return validated mapping rows, rejecting malformed projection input."""
 
@@ -79,7 +86,13 @@ def require_mapping_rows(
     if value is None:
         return ()
     if allow_single_mapping and isinstance(value, Mapping):
-        return (cast(Mapping[str, Any], value),)
+        return (
+            _require_row_mapping(
+                value,
+                subject=subject,
+                rule_id=mapping_key_rule_id,
+            ),
+        )
     if not isinstance(value, (list, tuple)):
         if allow_single_mapping:
             raise TypeError(f"{subject} must be a mapping or list/tuple of mappings")
@@ -88,7 +101,13 @@ def require_mapping_rows(
     for index, row in enumerate(value):
         if not isinstance(row, Mapping):
             raise TypeError(f"{subject}[{index}] must be a mapping")
-        rows.append(cast(Mapping[str, Any], row))
+        rows.append(
+            _require_row_mapping(
+                row,
+                subject=f"{subject}[{index}]",
+                rule_id=mapping_key_rule_id,
+            )
+        )
     return tuple(rows)
 
 
@@ -99,6 +118,7 @@ def require_typed_rows(
     field_name: str,
     row_types: tuple[type[_RowT], ...],
     row_description: str,
+    mapping_key_rule_id: str = PROJECTION_ROW_SHAPE_RULE_ID,
 ) -> tuple[_RowT | Mapping[str, Any], ...]:
     """Validate a typed-carrier or mapping row collection.
 
@@ -113,7 +133,15 @@ def require_typed_rows(
         return isinstance(row, row_types)
 
     if is_typed_row(value) or isinstance(value, Mapping):
-        return (cast(_RowT | Mapping[str, Any], value),)
+        if isinstance(value, Mapping):
+            return (
+                _require_row_mapping(
+                    value,
+                    subject=subject,
+                    rule_id=mapping_key_rule_id,
+                ),
+            )
+        return (cast(_RowT, value),)
     if isinstance(value, str) or not isinstance(value, (list, tuple)):
         raise TypeError(
             f"{subject} must be a {row_description}, mapping, "
@@ -125,8 +153,35 @@ def require_typed_rows(
             raise TypeError(
                 f"{subject}[{index}] must be a {row_description} or mapping"
             )
-        rows.append(cast(_RowT | Mapping[str, Any], row))
+        if isinstance(row, Mapping):
+            rows.append(
+                _require_row_mapping(
+                    row,
+                    subject=f"{subject}[{index}]",
+                    rule_id=mapping_key_rule_id,
+                )
+            )
+        else:
+            rows.append(cast(_RowT, row))
     return tuple(rows)
+
+
+def _require_row_mapping(
+    value: object,
+    *,
+    subject: str,
+    rule_id: str,
+) -> Mapping[str, Any]:
+    """Validate mapping keys before exposing a row as ``Mapping[str, Any]``."""
+
+    if not isinstance(value, Mapping):
+        raise TypeError(f"{subject} must be a mapping")
+    if any(not isinstance(key, str) for key in value):
+        raise TypeError(
+            f"{subject} keys must be strings; "
+            f"rule_id={rule_id}"
+        )
+    return cast(Mapping[str, Any], value)
 
 
 def require_typed_sequence(

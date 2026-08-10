@@ -234,6 +234,7 @@ def _candidate_set_sequence(
         field_name="certificates",
         row_types=(CandidateSetCoverage,),
         row_description="certificate",
+        mapping_key_rule_id=CANDIDATE_SET_DETAIL_RULE_ID,
     )
 
 

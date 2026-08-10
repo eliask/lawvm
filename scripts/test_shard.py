@@ -728,6 +728,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     "evidence_claims": (
         "test_evidence.py",
         "test_best_section_similarity.py",
+        "test_evidence_support.py",
         # v3 evidence policy + kernel
         "test_evidence_policy.py",
         "test_evidence_kernel.py",
@@ -773,6 +774,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_source_witness.py",
         "test_proof_surface_metadata.py",
         "test_evidence_support.py",
+        # Shared projection-row boundary validators; keep this contract in the
+        # evidence/projection lane with the other typed projection carriers.
+        "test_projection_rows.py",
+        "test_verification_contracts_typed_detail.py",
     ),
     "evidence_reports": (
         "test_fi_explain_facade.py",
@@ -890,6 +895,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # TransitionAccountLeafKind closedness, nested record leaf hashes, deterministic
         # account root, every-vocabulary-key-present. Cross-category invariants deferred.
         "test_promotion_transition_account.py",
+        # Apply-time target binding is also a promotion-chain evidence carrier;
+        # keep its closed detail contract beside the transition-account tests.
+        "test_resolver_binding_contract.py",
         # Private RC0 neutral-account reconstruction comparison: exact decoded
         # value equality with total rejected/unsupported/uncheckable outcomes.
         "test_transition_account_reconstruction_rc0.py",
@@ -1138,6 +1146,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # §2.6 rule-of-three crystallisation).
         "test_named_swallow_totality.py",
         "test_fi_apply_write_receipt_seam.py",
+        "test_write_receipt_hash_contract.py",
         "test_fi_apply_replay_authority.py",
         # Wave N3a PR1 (BOUND_TARGET_PATH_NORMALIZATION_DESIGN): wrapper-strip +
         # kind-alias canonicalization for the op-level WriteReceipt.bound_target_path.

@@ -30,8 +30,8 @@ class FiFiDossier:
     section_key: str
     candidate_root_event_id: str
     event_ids: tuple[str, ...]
-    raw_edit_mass: int
     event_occurrence_count: int
+    raw_edit_mass: int
     ctsf_edit_mass: int
     cause_values: tuple[str, ...]
     agreement_families: tuple[str, ...]
@@ -66,8 +66,8 @@ class FiFiDossier:
             "section_key": self.section_key,
             "candidate_root_event_id": self.candidate_root_event_id,
             "event_ids": list(self.event_ids),
-            "raw_edit_mass": self.raw_edit_mass,
             "event_occurrence_count": self.event_occurrence_count,
+            "raw_edit_mass": self.raw_edit_mass,
             "ctsf_edit_mass": self.ctsf_edit_mass,
             "cause_values": list(self.cause_values),
             "agreement_families": list(self.agreement_families),

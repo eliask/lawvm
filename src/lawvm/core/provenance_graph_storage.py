@@ -22,9 +22,10 @@ root path.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from lawvm.core.build_consumption import (
     BuildRecord,
@@ -64,11 +65,37 @@ PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID = (
     "provenance_graph.attestation_signature_shape"
 )
 PROVENANCE_EDGE_PAYLOAD_SHAPE_RULE_ID = "provenance_graph.edge_payload_shape"
+PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID = "provenance_graph.json_mapping_shape"
 
 
 # ---------------------------------------------------------------------------
 # JSON serialization helpers
 # ---------------------------------------------------------------------------
+
+
+def _required_json_mapping(value: object, *, owner: str) -> dict[str, Any]:
+    """Admit one persisted JSON object with string keys at a storage waist."""
+
+    if not isinstance(value, Mapping):
+        raise TypeError(
+            f"{owner} must be a JSON object; got {type(value).__name__}; "
+            f"rule_id={PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID}"
+        )
+    if any(not isinstance(key, str) for key in value):
+        raise TypeError(
+            f"{owner} must use string keys; "
+            f"rule_id={PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID}"
+        )
+    return dict(cast(Mapping[str, Any], value))
+
+
+def _required_json_mapping_entry(
+    value: object,
+    *,
+    owner: str,
+    index: int,
+) -> dict[str, Any]:
+    return _required_json_mapping(value, owner=f"{owner}[{index}]")
 
 
 def _serialize_assertion(a: ProvenanceAssertion) -> dict[str, Any]:
@@ -211,6 +238,7 @@ def _required_attestation_list(
 
 
 def _deserialize_assertion(d: dict[str, Any]) -> ProvenanceAssertion:
+    d = _required_json_mapping(d, owner="ProvenanceAssertion payload")
     valid_at_d = _required_assertion_mapping(d, "valid_at")
     raw_end = valid_at_d.get("end")
     if raw_end is not None and not isinstance(raw_end, str):
@@ -231,7 +259,14 @@ def _deserialize_assertion(d: dict[str, Any]) -> ProvenanceAssertion:
             normalization_policy_id=r["normalization_policy_id"],
             byte_range=(r["byte_range"][0], r["byte_range"][1]),
         )
-        for r in _required_assertion_list(d, "source_refs")
+        for index, raw_ref in enumerate(_required_assertion_list(d, "source_refs"))
+        for r in (
+            _required_json_mapping_entry(
+                raw_ref,
+                owner="ProvenanceAssertion.source_refs",
+                index=index,
+            ),
+        )
     )
     dependency_refs = tuple(
         ArtifactRef(
@@ -239,7 +274,14 @@ def _deserialize_assertion(d: dict[str, Any]) -> ProvenanceAssertion:
             artifact_id=r["artifact_id"],
             content_hash=r["content_hash"],
         )
-        for r in _required_assertion_list(d, "dependency_refs")
+        for index, raw_ref in enumerate(_required_assertion_list(d, "dependency_refs"))
+        for r in (
+            _required_json_mapping_entry(
+                raw_ref,
+                owner="ProvenanceAssertion.dependency_refs",
+                index=index,
+            ),
+        )
     )
     return ProvenanceAssertion(
         assertion_id=d["assertion_id"],
@@ -307,6 +349,7 @@ def _serialize_attestation(a: ProvenanceAttestation) -> dict[str, Any]:
 
 
 def _deserialize_attestation(d: dict[str, Any]) -> ProvenanceAttestation:
+    d = _required_json_mapping(d, owner="ProvenanceAttestation payload")
     def _deser_material(m: dict[str, Any]) -> ArtifactRef | SourceRef:
         if not isinstance(m, dict):
             raise TypeError(
@@ -334,7 +377,7 @@ def _deserialize_attestation(d: dict[str, Any]) -> ProvenanceAttestation:
             f"rule_id={PROVENANCE_MATERIAL_DISCRIMINATOR_RULE_ID}"
         )
 
-    producer_d = d["producer"]
+    producer_d = _required_json_mapping(d["producer"], owner="ProvenanceAttestation.producer")
     producer = Producer(
         producer_id=producer_d["producer_id"],
         producer_kind=producer_d["producer_kind"],
@@ -380,7 +423,7 @@ def _deserialize_attestation(d: dict[str, Any]) -> ProvenanceAttestation:
             signature_bytes=signature_bytes,
         )
 
-    subject_d = d["subject"]
+    subject_d = _required_json_mapping(d["subject"], owner="ProvenanceAttestation.subject")
     subject = ArtifactRef(
         artifact_type=subject_d["artifact_type"],
         artifact_id=subject_d["artifact_id"],
@@ -413,7 +456,8 @@ def _serialize_node(n: GraphNode) -> dict[str, Any]:
 
 
 def _deserialize_node(d: dict[str, Any]) -> GraphNode:
-    ref_d = d["artifact_ref"]
+    d = _required_json_mapping(d, owner="GraphNode payload")
+    ref_d = _required_json_mapping(d["artifact_ref"], owner="GraphNode.artifact_ref")
     return GraphNode(
         node_id=d["node_id"],
         node_type=d["node_type"],
@@ -437,13 +481,15 @@ def _serialize_edge(e: GraphEdge) -> dict[str, Any]:
 
 
 def _deserialize_edge(d: dict[str, Any]) -> GraphEdge:
+    d = _required_json_mapping(d, owner="GraphEdge payload")
     payload = d.get("payload", {})
-    if not isinstance(payload, dict):
+    if not isinstance(payload, Mapping):
         raise TypeError(
             "GraphEdge.payload must be a JSON object; "
             f"got {type(payload).__name__}; "
             f"rule_id={PROVENANCE_EDGE_PAYLOAD_SHAPE_RULE_ID}"
         )
+    payload = _required_json_mapping(payload, owner="GraphEdge.payload")
     return GraphEdge(
         edge_id=d["edge_id"],
         edge_type=d["edge_type"],

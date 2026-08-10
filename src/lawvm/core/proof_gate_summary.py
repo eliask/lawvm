@@ -31,6 +31,7 @@ _BLOCKED_RECOVERY_AUTHORIZATION_STATUSES = frozenset(
         "strict_recovery_blocked",
     }
 )
+PROOF_GATE_SUMMARY_COUNT_MAPPING_RULE_ID = "proof_gate_summary.count_mapping"
 
 
 @dataclass(frozen=True, slots=True)
@@ -351,7 +352,10 @@ def proof_gate_summary_from_surfaces(
     """Build passive proof-gate accounting from shared report rows."""
 
     failed_gate_rows = _failed_gate_sequence(failed_gates)
-    unowned = _nonzero_count_mapping(unowned_counts or {})
+    unowned = _nonzero_count_mapping(
+        unowned_counts if unowned_counts is not None else {},
+        strict_keys=True,
+    )
     coverage_frontiers = _mapping_rows(
         coverage_frontier_work_items,
         field_name="coverage_frontier_work_items",
@@ -606,7 +610,7 @@ def _summary_count_mapping(evidence: Mapping[str, Any], field_name: str) -> dict
     if not isinstance(value, Mapping):
         raise ValueError(f"ProofGateSummary.{field_name} must be a mapping")
     try:
-        return _count_mapping(value)
+        return _count_mapping(value, strict_keys=True)
     except ValueError as exc:
         raise ValueError(f"ProofGateSummary.{field_name}: {exc}") from exc
 
@@ -629,14 +633,23 @@ def _nonzero_count_mapping(
     counts: dict[str, int] = {}
     for key, count in value.items():
         if strict_keys and not isinstance(key, str):
-            raise TypeError("ProofGateSummary count keys must be strings")
+            raise TypeError(
+                "ProofGateSummary count keys must be strings; "
+                f"rule_id={PROOF_GATE_SUMMARY_COUNT_MAPPING_RULE_ID}"
+            )
         key_text = key if isinstance(key, str) else str(key)
         if not key_text:
             continue
         if not isinstance(count, int) or isinstance(count, bool):
-            raise ValueError("ProofGateSummary count values must be non-negative integers")
+            raise ValueError(
+                "ProofGateSummary count values must be non-negative integers; "
+                f"rule_id={PROOF_GATE_SUMMARY_COUNT_MAPPING_RULE_ID}"
+            )
         if count < 0:
-            raise ValueError("ProofGateSummary count values must be non-negative integers")
+            raise ValueError(
+                "ProofGateSummary count values must be non-negative integers; "
+                f"rule_id={PROOF_GATE_SUMMARY_COUNT_MAPPING_RULE_ID}"
+            )
         if count:
             counts[key_text] = count
     return counts

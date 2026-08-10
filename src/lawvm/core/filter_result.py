@@ -8,6 +8,7 @@ frontend-local rejection policy.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable as IterableABC
 from dataclasses import dataclass
 from typing import Callable, Iterable, Literal, Optional, Sequence
 
@@ -33,6 +34,13 @@ GROUP_ATOMIC_MEMBER_REJECTED_CODE: str = "core.group_atomic_member_rejected"
 #:   * ``external_event`` — deferred to an event never groundable in-corpus
 #:     (e.g. "when the Secretary determines").
 PENDING_CONDITIONS: frozenset[str] = frozenset({"later_instrument", "computed", "external_event"})
+
+
+# Stable diagnostic for malformed phase-boundary carriers.  Filter lanes may
+# intentionally normalize lists/generators to tuples, but a scalar string or a
+# non-iterable is not a lane: accepting one would split text into individual
+# characters (or fail later with an opaque ``tuple(...)`` error).
+FILTER_RESULT_CARRIER_SHAPE_RULE_ID: str = "filter_result.carrier_shape"
 
 FilterConservationStatus = Literal["proved", "violated"]
 
@@ -100,10 +108,26 @@ class RejectedItem[T]:
     blocking: bool = True
 
     def __post_init__(self) -> None:
-        if not str(self.reason or "").strip():
-            raise ValueError("RejectedItem.reason must be non-empty")
+        if not isinstance(self.reason, str):
+            raise TypeError(
+                "RejectedItem.reason must be a string; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
+        if not self.reason.strip():
+            raise ValueError(
+                "RejectedItem.reason must be non-empty; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
+        if not isinstance(self.reason_code, str):
+            raise TypeError(
+                "RejectedItem.reason_code must be a string; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
         if not isinstance(self.blocking, bool):
-            raise ValueError("RejectedItem.blocking must be a boolean")
+            raise ValueError(
+                "RejectedItem.blocking must be a boolean; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,12 +148,43 @@ class PendingItem[T]:
     condition: str = ""
 
     def __post_init__(self) -> None:
-        if not str(self.reason or "").strip():
-            raise ValueError("PendingItem.reason must be non-empty")
+        if not isinstance(self.reason, str):
+            raise TypeError(
+                "PendingItem.reason must be a string; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
+        if not self.reason.strip():
+            raise ValueError(
+                "PendingItem.reason must be non-empty; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
+        if not isinstance(self.reason_code, str):
+            raise TypeError(
+                "PendingItem.reason_code must be a string; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
+        if not isinstance(self.condition, str):
+            raise TypeError(
+                "PendingItem.condition must be a string; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+            )
         if self.condition not in PENDING_CONDITIONS:
             raise ValueError(
-                f"PendingItem.condition must be one of {sorted(PENDING_CONDITIONS)}, got {self.condition!r}"
+                "PendingItem.condition must be one of "
+                f"{sorted(PENDING_CONDITIONS)}, got {self.condition!r}; "
+                f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
             )
+
+
+def _coerce_lane[T](value: Iterable[T], *, field_name: str) -> tuple[T, ...]:
+    """Normalize a lane while rejecting scalar values at the carrier seam."""
+
+    if isinstance(value, (str, bytes, bytearray)) or not isinstance(value, IterableABC):
+        raise TypeError(
+            f"{field_name} must be an iterable of typed carriers; "
+            f"rule_id={FILTER_RESULT_CARRIER_SHAPE_RULE_ID}"
+        )
+    return tuple(value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,12 +194,22 @@ class FilterResult[T]:
     pending_items: tuple[PendingItem[T], ...] = ()
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "accepted_items", tuple(self.accepted_items))
-        rejected_items = tuple(self.rejected_items)
+        object.__setattr__(
+            self,
+            "accepted_items",
+            _coerce_lane(self.accepted_items, field_name="FilterResult.accepted_items"),
+        )
+        rejected_items = _coerce_lane(
+            self.rejected_items,
+            field_name="FilterResult.rejected_items",
+        )
         if not all(isinstance(rejected, RejectedItem) for rejected in rejected_items):
             raise ValueError("FilterResult.rejected_items must contain RejectedItem records")
         object.__setattr__(self, "rejected_items", rejected_items)
-        pending_items = tuple(self.pending_items)
+        pending_items = _coerce_lane(
+            self.pending_items,
+            field_name="FilterResult.pending_items",
+        )
         if not all(isinstance(pending, PendingItem) for pending in pending_items):
             raise ValueError("FilterResult.pending_items must contain PendingItem records")
         object.__setattr__(self, "pending_items", pending_items)
@@ -257,9 +322,9 @@ def filter_result_from_parts[T](
     """Build a normalized immutable filter result from iterable parts."""
 
     return FilterResult(
-        accepted_items=tuple(accepted_items),
-        rejected_items=tuple(rejected_items),
-        pending_items=tuple(pending_items),
+        accepted_items=_coerce_lane(accepted_items, field_name="filter_result_from_parts.accepted_items"),
+        rejected_items=_coerce_lane(rejected_items, field_name="filter_result_from_parts.rejected_items"),
+        pending_items=_coerce_lane(pending_items, field_name="filter_result_from_parts.pending_items"),
     )
 
 
