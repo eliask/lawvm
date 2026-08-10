@@ -95,6 +95,7 @@ from lawvm.norway.totalization_table import NO_TOTALIZATION_TABLE
 NO_PARSE_REPLACE_PROMOTED_TO_INSERT_FOR_RENUMBER = "no_parse_replace_promoted_to_insert_for_same_target_renumber"
 NO_PARSE_STRUCTURED_TARGET_REBOUND_FROM_LEAD = "no_parse_structured_target_rebound_from_lead"
 NO_PARSE_ACTION_RECOVERED_FROM_STRUCTURED_LEAD = "no_parse_action_recovered_from_structured_lead"
+NO_FALLBACK_PAYLOAD_UNMAPPED_TARGET_KIND = "no_fallback_payload_unmapped_target_kind"
 
 
 def _no_action_value(action: StructuralAction | str) -> str:
@@ -116,6 +117,26 @@ def _no_action_value(action: StructuralAction | str) -> str:
 def _no_kind_value(kind: IRNodeKind | str) -> str:
     """Normalize IR node kinds to string values for comparisons."""
     return kind.value if isinstance(kind, IRNodeKind) else kind
+
+
+def _no_fallback_payload_kind(target_kind: str, source_text: str) -> IRNodeKind:
+    """Resolve a fallback payload kind at the typed IR boundary.
+
+    Norway's target addresses are string-valued by design, but a fallback
+    payload must still carry an enum before it reaches replay. An unmapped
+    target kind is a source/parser contract failure, not permission to smuggle
+    the raw string through ``IRNode.kind``.
+    """
+
+    candidate = target_kind or IRNodeKind.CONTENT.value
+    try:
+        return IRNodeKind(candidate)
+    except ValueError as exc:
+        raise ValueError(
+            f"{NO_FALLBACK_PAYLOAD_UNMAPPED_TARGET_KIND}: target leaf kind "
+            f"{candidate!r} has no IRNodeKind mapping; add the mapping before "
+            f"fallback lowering (source_text={source_text[:400]!r})"
+        ) from exc
 
 
 _FILENAME_RE = re.compile(r"^(?:nl/)?nl-(\d{4})(\d{2})(\d{2})-(\d+)(?:-(nn))?\.xml$")
@@ -1311,7 +1332,11 @@ def _fallback_payload(
         flags=re.IGNORECASE,
     )
     text = _normalize_space(text)
-    return IRNode(kind=cast(IRNodeKind, target.leaf_kind() or "content"), label=target.leaf_label() or None, text=text)
+    return IRNode(
+        kind=_no_fallback_payload_kind(target.leaf_kind(), text),
+        label=target.leaf_label() or None,
+        text=text,
+    )
 
 
 def parse_no_heading_groups(html_bytes: bytes, base_id: str) -> list[NOHeadingGroup]:
