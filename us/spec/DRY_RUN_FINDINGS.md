@@ -1164,6 +1164,20 @@ not infer a range across the gaps. A mismatched list remains residual.
 Synthetic positive/mismatch and archive-backed PL 114-328 witnesses pin the
 title-10 scope and migration mapping.
 
+## F63 — relative placement descriptors stay provenance, not new targets — RESOLVED
+
+PL 114-255 §2038(f)(1) says `redesignating subsection (h), relating to
+interagency coordination, that follows subsection (j) as subsection (k)`. The
+relative clause disambiguates the source in the publication, while the typed
+target resolver has already proved `title:42/section:285t/subsection:h`.
+
+The existing operand-descriptor seam now recognizes this exact bounded,
+unparenthesized `relating to …, that follows <kind> (label)` form, strips only
+the descriptive text, and carries `us_amend_redesignate_operand_descriptor` on
+the resulting `RENUMBER` (`h→k`). A nearby `that is before` clause remains the
+unrecognized redesignation residual. Synthetic positive/negative and
+archive-backed PL 114-255 witnesses pin the address and provenance.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

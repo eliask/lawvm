@@ -8513,6 +8513,76 @@ def test_redesignate_singular_relating_descriptor_lowers_to_renumber():
     assert RULE_REDESIGNATE_OPERAND_DESCRIPTOR in instr.operation.provenance_tags
 
 
+def test_redesignate_singular_following_descriptor_lowers_to_renumber():
+    # PL 114-255 §2038(f)(1): the relative placement clause identifies which
+    # subsection (h) is intended, but the explicit target path already owns its
+    # legal address. Preserve the descriptor as provenance while lowering h→k.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s285t/h">Subsection (h) of section 285t '
+        'of title 42, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsection (h), relating to interagency coordination, that follows '
+        'subsection (j) as subsection (k); and</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.witness_rule_id == us_amendatory.RULE_REDESIGNATE
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "42"), ("section", "285t"), ("subsection", "h"))
+    )
+    assert instr.operation.destination == LegalAddress(
+        path=(("title", "42"), ("section", "285t"), ("subsection", "k"))
+    )
+    assert RULE_REDESIGNATE_OPERAND_DESCRIPTOR in instr.operation.provenance_tags
+
+
+def test_redesignate_unrecognized_following_descriptor_stays_residual():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s285t/h">Subsection (h) of section 285t '
+        'of title 42, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsection (h), relating to interagency coordination, that is before '
+        'subsection (j) as subsection (k); and</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_255_following_descriptor_redesignate_lowers():
+    # Canonical witness: PL 114-255 §2038(f)(1), 42 U.S.C. §285t(h)→(k).
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 255)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, proof_title="42")
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s2038/f/1")
+    )
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.destination is not None
+    assert str(instr.operation.target) == "title:42/section:285t/subsection:h"
+    assert str(instr.operation.destination) == "title:42/section:285t/subsection:k"
+    assert RULE_REDESIGNATE_OPERAND_DESCRIPTOR in instr.operation.provenance_tags
+
+
 def test_redesignate_unrecognized_parenthetical_descriptor_stays_residual():
     # Only the witnessed ``relating to`` descriptor family is normalized; a
     # nearby parenthetical with different semantics must not be erased to make

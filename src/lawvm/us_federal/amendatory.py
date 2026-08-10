@@ -6506,6 +6506,17 @@ _REDESIGNATE_OPERAND_DESCRIPTOR_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.redesignate_operand_descriptor",
 )
+# A singular source unit may carry an unparenthesized OLRC descriptor plus a
+# relative placement clause: ``subsection (h), relating to ..., that follows
+# subsection (j) as subsection (k)``.  The target resolver already owns the
+# explicit source label; strip only this bounded descriptor so the canonical
+# destination parser can consume the typed ``as`` connector. Source witness:
+# PL 114-255 §2038(f)(1).
+_REDESIGNATE_FOLLOWING_DESCRIPTOR_RE = re.compile(
+    rf"\s*,\s*relating\s+to\s+[^,;]{{1,240}},\s+that\s+follows\s+"
+    rf"(?:{_KIND_WORDS})s?\s+\([0-9A-Za-z]+\)",
+    re.IGNORECASE,
+)
 _REDESIGNATE_COMPOUND_CHAIN_SPLIT_RE = compile_classifier_regex(
     r",\s+redesignating\s+",
     re.IGNORECASE,
@@ -8591,9 +8602,10 @@ def _redesignate_each_parent_context(
 
 
 def _strip_redesignate_operand_descriptors(raw_text: str) -> str:
-    """Remove bounded ``(relating to ...)`` labels from redesignation operands."""
+    """Remove bounded, source-witnessed descriptors from redesignation operands."""
 
-    return _REDESIGNATE_OPERAND_DESCRIPTOR_RE.sub(" ", raw_text)
+    normalized = _REDESIGNATE_OPERAND_DESCRIPTOR_RE.sub(" ", raw_text)
+    return _REDESIGNATE_FOLLOWING_DESCRIPTOR_RE.sub(" ", normalized)
 
 
 def _redesignate_nested_compound(
