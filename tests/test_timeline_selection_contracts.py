@@ -71,6 +71,24 @@ def test_version_selection_coverage_normalizes_required_dimensions() -> None:
     assert cert.required_dimensions == ("territory",)
 
 
+def test_version_selection_coverage_rejects_scalar_string_dimensions() -> None:
+    with pytest.raises(TypeError, match="required_dimensions must be an iterable of strings, not a string"):
+        VersionSelectionCoverage(
+            address=_address(),
+            as_of="2024-06-01",
+            query_type="governing",
+            required_dimensions=cast(Any, "territory"),
+        )
+
+
+def test_version_selection_result_rejects_scalar_string_dimensions() -> None:
+    with pytest.raises(TypeError, match="required_dimensions must be an iterable of strings, not a string"):
+        VersionSelectionResult(
+            selection_status="ambiguous_missing_scope",
+            required_dimensions=cast(Any, "territory"),
+        )
+
+
 def test_version_selection_coverage_rejects_invalid_rail() -> None:
     with pytest.raises(ValueError, match="selected_rail"):
         VersionSelectionCoverage(

@@ -333,6 +333,11 @@ class MaterializationCoverage:
             raise ValueError("MaterializationCoverage.selected_address_count must be non-negative")
         if self.ambiguous_address_count < 0:
             raise ValueError("MaterializationCoverage.ambiguous_address_count must be non-negative")
+        if isinstance(self.required_dimensions, str):
+            raise TypeError(
+                "MaterializationCoverage.required_dimensions must be an iterable of strings, "
+                "not a string"
+            )
         object.__setattr__(self, "required_dimensions", tuple(self.required_dimensions))
         if any(not isinstance(dimension, str) or not dimension for dimension in self.required_dimensions):
             raise ValueError("MaterializationCoverage.required_dimensions must contain strings")
@@ -599,6 +604,11 @@ class MaterializationResult:
             raise ValueError("MaterializationResult.materialization_status is not supported")
         if not isinstance(self.statute, IRStatute):
             raise TypeError("MaterializationResult.statute must be IRStatute")
+        if isinstance(self.required_dimensions, str):
+            raise TypeError(
+                "MaterializationResult.required_dimensions must be an iterable of strings, "
+                "not a string"
+            )
         object.__setattr__(self, "required_dimensions", tuple(self.required_dimensions))
         if any(not isinstance(dimension, str) or not dimension for dimension in self.required_dimensions):
             raise ValueError("MaterializationResult.required_dimensions must contain strings")

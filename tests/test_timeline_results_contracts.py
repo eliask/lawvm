@@ -44,6 +44,24 @@ def test_materialization_coverage_normalizes_required_dimensions() -> None:
     assert certificate.required_dimensions == ("territory",)
 
 
+def test_materialization_coverage_rejects_scalar_string_dimensions() -> None:
+    with pytest.raises(TypeError, match="required_dimensions must be an iterable of strings, not a string"):
+        MaterializationCoverage(
+            as_of="2024-01-01",
+            query_type="governing",
+            required_dimensions=cast(Any, "territory"),
+        )
+
+
+def test_materialization_result_rejects_scalar_string_dimensions() -> None:
+    with pytest.raises(TypeError, match="required_dimensions must be an iterable of strings, not a string"):
+        MaterializationResult(
+            materialization_status="degraded_missing_scope",
+            statute=_statute(),
+            required_dimensions=cast(Any, "territory"),
+        )
+
+
 def test_materialization_result_rejects_materialized_with_blocking_issue() -> None:
     issue = TimelineIssue(kind="missing_replace_target", message="target missing")
 

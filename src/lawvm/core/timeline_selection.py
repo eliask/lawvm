@@ -116,6 +116,11 @@ class VersionSelectionCoverage:
             raise TypeError("VersionSelectionCoverage.selected_effective must be a string")
         if not isinstance(self.selected_enacted, str):
             raise TypeError("VersionSelectionCoverage.selected_enacted must be a string")
+        if isinstance(self.required_dimensions, str):
+            raise TypeError(
+                "VersionSelectionCoverage.required_dimensions must be an iterable of strings, "
+                "not a string"
+            )
         object.__setattr__(self, "required_dimensions", tuple(self.required_dimensions))
         if any(not isinstance(dimension, str) or not dimension for dimension in self.required_dimensions):
             raise ValueError(
@@ -145,6 +150,11 @@ class VersionSelectionResult:
             )
         if self.version is not None and not isinstance(self.version, ProvisionVersion):
             raise TypeError("VersionSelectionResult.version must be ProvisionVersion or None")
+        if isinstance(self.required_dimensions, str):
+            raise TypeError(
+                "VersionSelectionResult.required_dimensions must be an iterable of strings, "
+                "not a string"
+            )
         object.__setattr__(self, "required_dimensions", tuple(self.required_dimensions))
         object.__setattr__(self, "precedence_conflicts", tuple(self.precedence_conflicts))
         if any(not isinstance(dimension, str) or not dimension for dimension in self.required_dimensions):
