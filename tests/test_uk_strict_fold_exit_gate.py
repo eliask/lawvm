@@ -32,6 +32,9 @@ def _statute() -> IRStatute:
             children=(IRNode(kind=IRNodeKind.SECTION, label="1", children=()),),
         ),
         supplements=(),
+        # The materialization universe carries PIT identity as a required
+        # typed field.  Keep the synthetic strict-fold witness explicit so
+        # the probe can run rather than being downgraded to a skip.
         metadata={"pit_date": "2020-01-01"},
     )
 

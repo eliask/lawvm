@@ -102,12 +102,21 @@ class ExecutionAuthorization:
             "forbidden_shortcuts",
             _string_tuple("forbidden_shortcuts", self.forbidden_shortcuts),
         )
-        detail = require_string_key_mapping(
-            self.detail,
-            owner="ExecutionAuthorization",
-            field_name="detail",
-            rule_id=EXECUTION_AUTHORIZATION_DETAIL_RULE_ID,
-        )
+        try:
+            detail = require_string_key_mapping(
+                self.detail,
+                owner="ExecutionAuthorization",
+                field_name="detail",
+                rule_id=EXECUTION_AUTHORIZATION_DETAIL_RULE_ID,
+            )
+        except TypeError as exc:
+            # This carrier's public boundary promises one diagnostic family for
+            # every non-canonical witness shape.  Preserve the typed helper's
+            # concrete rule-id message as the cause, but expose the stable
+            # ``ValueError`` contract callers use to reject hostile evidence.
+            raise ValueError(
+                "ExecutionAuthorization.detail must be canonical JSON evidence"
+            ) from exc
         try:
             canonical_json_bytes(cast(JsonValue, detail))
         except CanonicalJsonError as exc:

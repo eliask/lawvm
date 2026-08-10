@@ -3153,6 +3153,8 @@ def test_landed_exact_export_rejects_forged_or_incomplete_proof() -> None:
             write_audit=dc_replace(
                 evidence.write_audit,
                 observed_changed_paths=(extra_path,),
+                undeclared_paths=(extra_path,),
+                audit_status="violation",
             ),
         ),
         dc_replace(
@@ -3163,6 +3165,7 @@ def test_landed_exact_export_rejects_forged_or_incomplete_proof() -> None:
                 unobserved_declared_paths=(
                     evidence.write_receipt.created_paths
                 ),
+                audit_status="violation",
             ),
         ),
         dc_replace(
@@ -9154,6 +9157,7 @@ def test_sparse_omission_merge_projection_rejects_nonexact_audit() -> None:
                 fixture.evidence,
                 write_audit=dc_replace(
                     audit,
+                    audit_status="qualified",
                     matched_rule_ids=(
                         RecoveryKind
                         .SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE.value,
@@ -9161,5 +9165,5 @@ def test_sparse_omission_merge_projection_rejects_nonexact_audit() -> None:
                 ),
             ),
         ),
-        "exact_landed_write_audit_rule_account_invalid",
+        "exact_sparse_omission_item_merge_audit_not_exact",
     )

@@ -87,6 +87,7 @@ def test_timeline_invariants_env_sets_replay_meta_flag(monkeypatch) -> None:
     class _Plan:
         ctx = type("Ctx", (), {"base_xml_bytes": b"<root/>"})()
         amendment_records = []
+        amendment_selection_residuals = ()
         cutoff_date = None
         oracle_version_amendment_id = ""
         oracle_suspect = ""

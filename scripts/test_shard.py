@@ -82,6 +82,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_api_domain.py",
         "test_api_service.py",
         "test_api_http.py",
+        "test_api_regime_artifacts.py",
     ),
     # Distributable-substrate tests (tests/substrate/).
     # These live under the tests/substrate/ subdirectory; their shard patterns
@@ -771,6 +772,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_source_unit_coverage.py",
         "test_source_witness.py",
         "test_proof_surface_metadata.py",
+        "test_evidence_support.py",
     ),
     "evidence_reports": (
         "test_fi_explain_facade.py",
@@ -1116,6 +1118,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_target_selector_consistency.py",
         "test_target_selector_facades.py",
         "test_w6_target_column_census.py",
+        "test_resolver_binding_contract.py",
+        "test_verification_contracts_typed_detail.py",
         "test_unicode_folds.py",
         "test_fi_unit_registry.py",
     ),
@@ -1203,6 +1207,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # observations lane (its STAGED strict twin APPLY.RECEIPT_TOTALITY_REQUIRED
         # registered but unrouted). Synthetic-profile mechanism coverage.
         "test_receipt_totality.py",
+        "test_write_receipt_hash_contract.py",
         # XP-06 cross-jurisdiction invariant-parity audit: the read-mostly
         # analysis that builds the invariant x frontend parity matrix from the
         # real ApplyProfile registrations (AST-scanned) + the FI reference upper
@@ -1258,6 +1263,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_export_emitters_compile_metadata.py",
         "test_build_index_db_compile_metadata.py",
         "test_payload_realization.py",
+        "test_projection_rows.py",
     ),
     "core_materialization_invariants": (
         "test_fi_materialization_invariants.py",

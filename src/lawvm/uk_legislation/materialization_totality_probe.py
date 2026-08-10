@@ -110,6 +110,12 @@ def probe_uk_materialization_totality(
     pit_date = str(
         (replayed.metadata or {}).get("materialize_as_of")
         or (replayed.metadata or {}).get("as_of")
+        # ``pit_date`` is the canonical IR identity field.  The two aliases
+        # above are retained for older materialization projections, but a
+        # strict-universe probe must also consume the typed base identity
+        # instead of downgrading a valid replay to an unexpected-error skip.
+        or (replayed.metadata or {}).get("pit_date")
+        or (base.metadata or {}).get("pit_date")
         or ""
     )
     try:

@@ -8318,7 +8318,16 @@ def _exact_ancestor_recovery_projection_state(
 
     if len(receipt.recovery_rule_ids) != 1:
         return None
-    recovery_kind = coerce_recovery_kind(receipt.recovery_rule_ids[0])
+    recovery_rule_id = receipt.recovery_rule_ids[0]
+    # ``recovery_rule_ids`` is the receipt's broader rule namespace, not only
+    # the closed ``RecoveryKind`` vocabulary.  The apply-owned part wrapper
+    # witness is a typed timeline rule and is handled by the dedicated
+    # part-rebind projection path; it must not be coerced as a recovery kind.
+    # Keep coercion fail-loud for every other unregistered value so a new
+    # producer still cannot silently bypass this exact-projection gate.
+    if recovery_rule_id == FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID:
+        return None
+    recovery_kind = coerce_recovery_kind(recovery_rule_id)
     if recovery_kind not in _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS:
         return None
     landed_path = receipt.landed_primary_path
