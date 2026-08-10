@@ -67,6 +67,7 @@ from lawvm.us_federal.amendatory import (
     SENTENCE_STRIKE_FINDING_RULE_ID,
     UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE,
     US_EACH_PLACE_STRIKE_EXCEPTION_DIMENSION,
+    USActSectionReferenceMapping,
     lower_plaw_amendatory,
 )
 from lawvm.us_federal.dry_run import (
@@ -86,6 +87,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_DEFERRED_OP_INFLATED_AS_MISSING_SOURCE_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID,
@@ -3888,6 +3890,40 @@ def test_real_title50_98h3_citation_suffix_is_oracle_projection() -> None:
     assert row.disposition == DISPOSITION_ORACLE_SUSPECT
     assert "section 4801 of title 10, United States Code" in row.materialized_text
     assert "section 4801 of title 10, United States Code" not in row.oracle_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
+def test_real_title50_98a_act_section_reference_is_oracle_projection() -> None:
+    """PL 118-31 §1411(a) retains an Act-relative section 6 citation."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        assert locators == {"PL 118-31": "us://plaw/118/publ31.xml"}
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:98a"]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "section 6(a)(5)" in row.materialized_text
+    assert "section 98e(a)(5) of this title" in row.oracle_text
 
 
 @pytest.mark.skipif(
@@ -11017,6 +11053,87 @@ def test_source_witnessed_subsection_heading_is_oracle_projection(
         before_htm=_htm("(a) Old subsection body."),
         after_htm=_htm(body_text + " Extra oracle text."),
         plaw_blobs={"PL 99-404": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_act_section_reference_rekey_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The parent chapeau proves Act section 6 -> 99 U.S.C. section 98e, while a
+    # typed inserted/replacement payload carries the Act-relative reference in a
+    # sibling section.  Dry-run may classify the OLRC rekey only after the typed
+    # mapping, payload witness, and complete comparison agree.
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->"
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></div></body></html>"
+        ).encode("utf-8")
+
+    operation = LegalOperation(
+        op_id="PL 99-405#act-reference",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old", occurrence=1),
+            replacement="section 6(a)(5)",
+        ),
+        source=OperationSource(statute_id="PL 99-405", enacted="2024-01-01"),
+    )
+    mapping = USActSectionReferenceMapping(
+        source_statute_id="PL 99-405",
+        source_instruction_id="PL 99-405#parent-chapeau",
+        source_text="Section 6 of such Act (99 U.S.C. 98e) is amended—",
+        act_section="6",
+        target=LegalAddress(path=(("title", "99"), ("section", "98e"))),
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        instructions = ()
+        reference_mappings = (mapping,)
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=_htm("The source carries old."),
+        after_htm=_htm("The source carries section 98e(a)(5) of this title."),
+        plaw_blobs={"PL 99-405": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "section 6(a)(5)" in row.materialized_text
+    assert "section 98e(a)(5) of this title" in row.oracle_text
+    assert report.act_section_reference_mappings == (mapping,)
+    assert report.summary()["act_section_reference_mapping_count"] == 1
+    assert report.to_jsonable()["act_section_reference_mappings"] == [
+        mapping.to_jsonable()
+    ]
+
+    negative = build_us_dry_run(
+        before_htm=_htm("The source carries old."),
+        after_htm=_htm("The source carries section 99e(a)(5) of this title."),
+        plaw_blobs={"PL 99-405": b"<uslm/>"},
         title=99,
         before_year="2023",
         after_year="2024",

@@ -46,6 +46,7 @@ from lawvm.us_federal.amendatory import (
     RULE_ADD_AT_END_PUNCT,
     RULE_ADD_AT_END_NEW_SECTIONS,
     RULE_AMEND_TO_READ_SOURCE_CATCHLINE,
+    RULE_ACT_SECTION_REFERENCE_MAPPING,
     RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_EXPLICIT_TEXT_OCCURRENCE,
@@ -2533,6 +2534,55 @@ def test_amend_to_read_catchline_projection_requires_matching_source_section():
     assert instr.operation.payload.text.startswith("SEC. 15. DEVELOPMENT")
     assert instr.finding is None
     assert RULE_AMEND_TO_READ_SOURCE_CATCHLINE not in instr.operation.provenance_tags
+
+
+def test_act_section_reference_mapping_comes_from_parent_chapeau_and_ref():
+    # The child operation's raw clause does not repeat the parent chapeau.  The
+    # mapping therefore has to be emitted from the typed parent unit and its own
+    # USC ref, not recovered by a later leaf-text scan.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/b"><num value="b">(b) </num>'
+        '<heading>Stockpile Management.—</heading><chapeau>Section 6 of such Act '
+        '(<ref href="/us/usc/t50/s98e">50 U.S.C. 98e</ref>) is amended—</chapeau>'
+        '<paragraph identifier="/us/pl/116/900/s1/b/1"><num value="1">(1) </num>'
+        '<content><amendingAction type="delete">striking</amendingAction> '
+        '<quotedText>old</quotedText> and <amendingAction type="insert">inserting'
+        '</amendingAction> <quotedText>new</quotedText>.</content></paragraph>'
+        '</subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="50")
+    assert len(report.reference_mappings) == 1
+    mapping = report.reference_mappings[0]
+    assert mapping.rule_id == RULE_ACT_SECTION_REFERENCE_MAPPING
+    assert mapping.source_instruction_id.endswith("/b")
+    assert mapping.source_text == (
+        "(b) Stockpile Management.—Section 6 of such Act "
+        "(50 U.S.C. 98e) is amended—"
+    )
+    assert mapping.act_section == "6"
+    assert mapping.target == LegalAddress(
+        path=(("title", "50"), ("section", "98e"))
+    )
+    assert report.coverage()["reference_mappings_total"] == 1
+    assert report.to_jsonable()["reference_mappings"] == [mapping.to_jsonable()]
+
+
+def test_act_section_reference_mapping_requires_typed_usc_ref():
+    # A prose-only ``Section 6 of such Act`` head is not enough: without the
+    # same-unit structural ref the codified destination remains unresolved.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/b"><num value="b">(b) </num>'
+        '<chapeau>Section 6 of such Act is amended—</chapeau>'
+        '<paragraph identifier="/us/pl/116/900/s1/b/1"><num value="1">(1) </num>'
+        '<content><amendingAction type="delete">striking</amendingAction> '
+        '<quotedText>old</quotedText> and <amendingAction type="insert">inserting'
+        '</amendingAction> <quotedText>new</quotedText>.</content></paragraph>'
+        '</subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="50")
+    assert report.reference_mappings == ()
 
 
 def test_cross_act_effective_date_requires_and_records_a_cited_title_witness():

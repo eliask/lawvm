@@ -99,6 +99,11 @@ RULE_AMEND_TO_READ = "us_amend_to_read"
 # project it off the payload before the legal-operation waist and retain the
 # proof as a named, strict-rejectable finding/provenance tag.
 RULE_AMEND_TO_READ_SOURCE_CATCHLINE = "us_amend_to_read_source_catchline_projection"
+# A source chapeau may identify a codified section by its Act-relative label
+# (``Section 6 of such Act (50 U.S.C. 98e)``).  The mapping is evidence for a
+# comparison-only codification projection; it never rewrites an inserted payload
+# or grants replay authority to a citation rekey.
+RULE_ACT_SECTION_REFERENCE_MAPPING = "us_amend_act_section_reference_mapping"
 RULE_REPEAL = "us_amend_repeal"
 # A bare "by striking section N" may lower to a whole-section REPEAL only
 # when the title is supplied by a typed source scope and the resolved target
@@ -2324,6 +2329,57 @@ class USAmendmentInstruction:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class USActSectionReferenceMapping:
+    """Typed source mapping from an Act section label to its USC section.
+
+    Public Law chapeaux sometimes say ``Section 6 of such Act`` while the
+    codification ref on that same chapeau proves ``50 U.S.C. 98e``.  The
+    lowerer carries this source-owned mapping to the dry-run comparison waist so
+    an OLRC codification projection can be proved without asking a later phase
+    to re-parse a leaf operation's raw text.
+    """
+
+    source_statute_id: str
+    source_instruction_id: str
+    source_text: str
+    act_section: str
+    target: LegalAddress
+    rule_id: str = RULE_ACT_SECTION_REFERENCE_MAPPING
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("source_statute_id", self.source_statute_id),
+            ("source_instruction_id", self.source_instruction_id),
+            ("source_text", self.source_text),
+            ("act_section", self.act_section),
+            ("rule_id", self.rule_id),
+        ):
+            if type(value) is not str or not value.strip() or value != value.strip():
+                raise TypeError(
+                    f"USActSectionReferenceMapping.{field_name} must be an exact "
+                    "non-blank str"
+                )
+        if type(self.target) is not LegalAddress:
+            raise TypeError(
+                "USActSectionReferenceMapping.target must be an exact LegalAddress"
+            )
+        if self.target.leaf_kind() != "section":
+            raise ValueError(
+                "USActSectionReferenceMapping.target must end at a USC section"
+            )
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "source_statute_id": self.source_statute_id,
+            "source_instruction_id": self.source_instruction_id,
+            "source_text": self.source_text,
+            "act_section": self.act_section,
+            "target": str(self.target),
+            "rule_id": self.rule_id,
+        }
+
+
 @dataclass(frozen=True)
 class USAmendatoryReport:
     """Lowered candidate ops + typed findings + witness-anchored coverage for one law."""
@@ -2333,6 +2389,7 @@ class USAmendatoryReport:
     title_targets: tuple[str, ...]
     instructions: tuple[USAmendmentInstruction, ...]
     findings: tuple[USAmendatoryFinding, ...] = ()
+    reference_mappings: tuple[USActSectionReferenceMapping, ...] = ()
 
     def operations(self) -> tuple[LegalOperation, ...]:
         out: list[LegalOperation] = []
@@ -2374,6 +2431,7 @@ class USAmendatoryReport:
             "witness_rule_counts": dict(sorted(witness_rule_counts.items())),
             "finding_rule_counts": dict(sorted(finding_rule_counts.items())),
             "findings_total": len(self.findings),
+            "reference_mappings_total": len(self.reference_mappings),
             "replay_claims": False,
             "candidate_claims": True,
         }
@@ -2388,6 +2446,9 @@ class USAmendatoryReport:
             "coverage": self.coverage(),
             "instructions": [i.to_jsonable() for i in self.instructions],
             "findings": [f.to_jsonable() for f in self.findings],
+            "reference_mappings": [
+                mapping.to_jsonable() for mapping in self.reference_mappings
+            ],
         }
 
 
@@ -11618,6 +11679,66 @@ def _first_usc_ref(
     return "", ""
 
 
+def _collect_act_section_reference_mappings(
+    section: ET.Element,
+    *,
+    statute_id: str,
+) -> tuple[USActSectionReferenceMapping, ...]:
+    """Collect source-owned Act-section → USC-section mappings in one section.
+
+    The mapping source is the *unit chapeau* and its own structural USC ref.  A
+    child payload is excluded from both scans, so a citation being inserted or
+    struck cannot become a mapping merely because it appears earlier in the XML
+    walk.  Only an exact one-label Act-relative head and a section-level USC ref
+    are admitted; all other shapes remain outside this comparison-only carrier.
+    """
+    if not _ACT_SECTION_REFERENCE_RE.search(_text_of(section)):
+        return ()
+
+    candidates: list[ET.Element] = [section]
+    candidates.extend(
+        elem
+        for elem in section.iter()
+        if elem is not section
+        and _localname(elem.tag) in _UNIT_TAGS
+        and _amending_actions(elem)
+    )
+    mappings: list[USActSectionReferenceMapping] = []
+    seen: set[tuple[str, str, str]] = set()
+    for unit in candidates:
+        exclusions = _amendatory_unit_children(unit)
+        source_text = _shallow_text(unit, exclude=exclusions)
+        matches = tuple(_ACT_SECTION_REFERENCE_RE.finditer(source_text))
+        if len(matches) != 1:
+            continue
+        phrase, href = _first_usc_ref(unit, exclude=exclusions)
+        target = parse_usc_target_href(href) if href else None
+        if target is None and phrase:
+            target = parse_usc_target_phrase(phrase)
+        if target is None or target.leaf_kind() != "section":
+            continue
+        act_section = matches[0].group("section")
+        source_instruction_id = (
+            unit.get("identifier")
+            or unit.get("id")
+            or f"{statute_id}#act-section-reference-{len(mappings) + 1}"
+        )
+        key = (source_instruction_id, act_section, str(target))
+        if key in seen:
+            continue
+        seen.add(key)
+        mappings.append(
+            USActSectionReferenceMapping(
+                source_statute_id=statute_id,
+                source_instruction_id=source_instruction_id,
+                source_text=source_text,
+                act_section=act_section,
+                target=target,
+            )
+        )
+    return tuple(mappings)
+
+
 def _iter_with_non_target_depth(
     root: ET.Element,
     *,
@@ -12350,6 +12471,19 @@ _RELATIVE_HEAD_SECTION_RE = re.compile(
     r"(?:\s*\([0-9A-Za-z]+\))*"
     r"(?:\s+of\s+such\s+title\b)?"
     r"(?:,[^.]*?)?(?:\s+is\s+amended\b|\s*[—–-])",
+)
+
+# A source chapeau's Act-relative target witness. This is one fixed source
+# construction, so a bounded classifier regex is the owning recognizer; the
+# typed USC ``<ref>`` on the same chapeau remains the authority for the mapping.
+_ACT_SECTION_REFERENCE_RE = compile_classifier_regex(
+    r"\bsection\s{1,3}(?P<section>"
+    r"(?:[0-9]{1,5}[A-Za-z]{0,4}|"
+    r"[0-9]{1,5}[A-Za-z]{0,4}[-‐‑‒–][0-9]{1,5}[A-Za-z]{0,4})"
+    r")"
+    r"\s{1,3}of\s{1,3}(?:such|the|that|this)\s{1,3}Act\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.act_section_reference_mapping",
 )
 
 
@@ -13195,6 +13329,7 @@ def _lower_plaw_amendatory_body(
     applicability_scopes: dict[ET.Element, _ApplicabilityAtEnactmentScope] = {}
     instructions: list[USAmendmentInstruction] = []
     findings: list[USAmendatoryFinding] = []
+    reference_mappings: list[USActSectionReferenceMapping] = []
     sequence = 0
 
     main = root.find(".//u:main", _NS)
@@ -13241,6 +13376,13 @@ def _lower_plaw_amendatory_body(
         # Skip pure short-title / non-amendatory sections.
         if not any(_localname(a.tag) == "amendingAction" for a in section.iter()):
             continue
+
+        reference_mappings.extend(
+            _collect_act_section_reference_mappings(
+                section,
+                statute_id=statute_id,
+            )
+        )
 
         for (
             unit_id,
@@ -13504,6 +13646,7 @@ def _lower_plaw_amendatory_body(
         title_targets=tuple(sorted(title_targets)),
         instructions=tuple(instructions),
         findings=tuple(findings),
+        reference_mappings=tuple(reference_mappings),
     )
 
 

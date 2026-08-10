@@ -93,6 +93,7 @@ from lawvm.us_federal.amendatory import (
     SENTENCE_STRIKE_FINDING_RULE_ID,
     UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE,
     US_EACH_PLACE_STRIKE_EXCEPTION_DIMENSION,
+    USActSectionReferenceMapping,
     USAmendatoryFinding,
     USAmendatoryReport,
     extract_cross_act_effective_date_references,
@@ -280,6 +281,13 @@ US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_TITLE_SCOPE_STRIKE_RULE_ID = (
 # materialized text or grants replay authority.
 US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID = (
     "us_dry_run_residual_oracle_cross_reference_rekey"
+)
+# A typed amendatory chapeau may map an Act-relative reference such as
+# ``section 6(a)(5)`` to a codified section such as ``section 98e(a)(5) of this
+# title``.  The mapping is source evidence carried by ``USAmendatoryReport``;
+# this rule classifies only a complete OLRC comparison projection.
+US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID = (
+    "us_dry_run_residual_oracle_act_section_reference_rekey"
 )
 # A typed inserted/replacement payload may carry the full prose citation
 # ``section N of title T, United States Code`` while the OLRC surface drops the
@@ -957,6 +965,22 @@ _SECTION_REFERENCE_REKEY_RE = re.compile(
     re.IGNORECASE,
 )
 
+# A bounded source/reference surface parser for Act-relative section citations.
+# It is only a candidate extractor; the typed lowerer mapping and full-text
+# equality proof below are required before a comparison residual is classified.
+_ACT_SECTION_REFERENCE_SURFACE_RE = compile_classifier_regex(
+    r"\bsection\s{1,3}(?P<section>"
+    r"(?:[0-9]{1,5}[A-Za-z]{0,4}|"
+    r"[0-9]{1,5}[A-Za-z]{0,4}[-‐‑‒–][0-9]{1,5}[A-Za-z]{0,4})"
+    r")"
+    r"(?![A-Za-z0-9])",
+    re.IGNORECASE,
+    classifier_id="us.dry_run.act_section_reference_projection",
+)
+_ACT_SECTION_REFERENCE_SEGMENT_RE = re.compile(
+    r"\s{0,3}\([A-Za-z0-9]{1,8}\)"
+)
+
 
 # A complete U.S.C. citation is a source-language object here, not a raw
 # substring predicate.  The bounded grammar deliberately excludes prose such
@@ -1010,6 +1034,44 @@ class _USCReferenceRekey:
 
     old: _USCReference
     new: _USCReference
+
+
+@dataclass(frozen=True, slots=True)
+class _ActSectionReferenceSurfaceMatch:
+    """One bounded Act-relative citation surface extracted from typed text."""
+
+    section: str
+    segments: str
+    surface: str
+    start: int
+    end: int
+
+
+def _act_section_reference_surface_matches(
+    text: str,
+) -> tuple[_ActSectionReferenceSurfaceMatch, ...]:
+    """Extract complete bounded section-label surfaces from one typed string."""
+    matches: list[_ActSectionReferenceSurfaceMatch] = []
+    for match in _ACT_SECTION_REFERENCE_SURFACE_RE.finditer(text):
+        cursor = match.end()
+        segment_parts: list[str] = []
+        for _ in range(8):
+            segment = _ACT_SECTION_REFERENCE_SEGMENT_RE.match(text, cursor)
+            if segment is None:
+                break
+            segment_parts.append(segment.group(0))
+            cursor = segment.end()
+        surface = text[match.start() : cursor].strip()
+        matches.append(
+            _ActSectionReferenceSurfaceMatch(
+                section=match.group("section"),
+                segments="".join(segment_parts),
+                surface=surface,
+                start=match.start(),
+                end=cursor,
+            )
+        )
+    return tuple(matches)
 
 
 def _usc_reference_from_match(match: re.Match[str]) -> _USCReference:
@@ -1537,6 +1599,87 @@ def _cross_reference_rekey_pairs(
         if pair not in pairs:
             pairs.append(pair)
     return tuple(pairs)
+
+
+def _has_oracle_act_section_reference_rekey(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+    mappings: Sequence[USActSectionReferenceMapping],
+) -> bool:
+    """Prove an OLRC projection of a typed Act-relative section mapping.
+
+    The source mapping comes from an amendatory chapeau and its own USC ref;
+    the operation payload/replacement is a second typed witness that the mapped
+    Act label was actually introduced in this section.  The materialization is
+    never changed.  A candidate is admitted only when the exact one-reference
+    projection closes the complete oracle comparison and the old reference was
+    absent from the before edition.
+    """
+    if not before_text or not materialized or not oracle_text or not mappings:
+        return False
+    matching_projections = 0
+    source_statute_ids = {
+        operation.source.statute_id
+        for operation in operations
+        if operation.source is not None
+    }
+    for mapping in mappings:
+        if mapping.source_statute_id not in source_statute_ids:
+            continue
+        target_section = mapping.target.path[-1][1]
+        for operation in operations:
+            source = operation.source
+            if source is None or source.statute_id != mapping.source_statute_id:
+                continue
+            source_payloads: list[str] = []
+            if operation.payload is not None and operation.payload.text:
+                source_payloads.append(operation.payload.text)
+            if (
+                operation.text_patch is not None
+                and operation.text_patch.replacement
+                and operation.text_patch.replacement not in source_payloads
+            ):
+                source_payloads.append(operation.text_patch.replacement)
+            for source_payload in source_payloads:
+                for source_match in _act_section_reference_surface_matches(
+                    source_payload
+                ):
+                    if (
+                        source_match.section.casefold()
+                        != mapping.act_section.casefold()
+                    ):
+                        continue
+                    old_ref = source_match.surface
+                    segments = source_match.segments
+                    new_ref = f"section {target_section}{segments} of this title"
+                    before_matches = tuple(
+                        match
+                        for match in _act_section_reference_surface_matches(before_text)
+                        if match.surface.casefold() == old_ref.casefold()
+                    )
+                    if before_matches:
+                        continue
+                    materialized_matches = tuple(
+                        match
+                        for match in _act_section_reference_surface_matches(materialized)
+                        if match.surface.casefold() == old_ref.casefold()
+                    )
+                    if len(materialized_matches) != 1:
+                        continue
+                    if oracle_text.casefold().count(new_ref.casefold()) != 1:
+                        continue
+                    match = materialized_matches[0]
+                    projected = (
+                        materialized[: match.start]
+                        + new_ref
+                        + materialized[match.end :]
+                    )
+                    if _norm_editorial(projected) == _norm_editorial(oracle_text):
+                        matching_projections += 1
+    return matching_projections == 1
 
 
 def _replace_case_insensitive_section_reference(
@@ -2873,6 +3016,10 @@ class USDryRunReport:
     # not belong to one of the dry-run's specialized comparison lanes below.
     # This is evidence only; an ordinary finding never grants replay authority.
     lowering_findings: tuple[USAmendatoryFinding, ...] = ()
+    # Typed source chapeau mappings used by the Act-relative codification
+    # projection lane. Keep them at the dry-run waist so the row rule remains
+    # auditable without re-running lowering or consulting leaf raw text.
+    act_section_reference_mappings: tuple[USActSectionReferenceMapping, ...] = ()
     # F2: temporal sunset reclassification of otherwise-missing_source sections
     # and source-proven claimed temporary overlays.
     # ``sunset_reversions`` maps a section_key ("11:109") to its temporal witness;
@@ -3337,6 +3484,13 @@ class USDryRunReport:
             "lowering_finding_rule_counts": _counts(
                 finding.rule_id for finding in self.lowering_findings
             ),
+            "act_section_reference_mapping_count": len(
+                self.act_section_reference_mappings
+            ),
+            "act_section_reference_mappings": [
+                mapping.to_jsonable()
+                for mapping in self.act_section_reference_mappings
+            ],
             "sunset_reversion_count": len(self.sunset_reversions),
             "sunset_reversion_sections": [
                 f"{self.title}:{c.section}" for c in self.sunset_reversions
@@ -3389,6 +3543,10 @@ class USDryRunReport:
         payload["refusals"] = [refusal.to_jsonable() for refusal in self.refusals]
         payload["lowering_findings"] = [
             finding.to_jsonable() for finding in self.lowering_findings
+        ]
+        payload["act_section_reference_mappings"] = [
+            mapping.to_jsonable()
+            for mapping in self.act_section_reference_mappings
         ]
         payload["mutation_boundary_proof"] = self.boundary_proof.to_dict()
         payload["agreement_surface"] = self.agreement_surface()
@@ -3451,6 +3609,7 @@ class USDryRunConservedAccount:
     agreement_surface_residuals: tuple[Mapping[str, Any], ...]
     effect_execution_authorization: bool
     lowering_findings: tuple[USAmendatoryFinding, ...] = ()
+    act_section_reference_mappings: tuple[USActSectionReferenceMapping, ...] = ()
     sunset_findings: tuple[SunsetFinding, ...] = ()
     same_moment_findings: tuple[CompileAdjudication, ...] = ()
 
@@ -3495,6 +3654,7 @@ def build_us_dry_run_conserved_account(report: USDryRunReport) -> USDryRunConser
         agreement_surface_residuals=residuals,
         effect_execution_authorization=report.effect_execution_authorization,
         lowering_findings=report.lowering_findings,
+        act_section_reference_mappings=report.act_section_reference_mappings,
         sunset_findings=report.sunset_findings,
         same_moment_findings=report.same_moment_findings,
     )
@@ -7527,6 +7687,7 @@ def build_us_dry_run(
     lowering_sentence_strike_sections: set[str] = set()
     lowering_sentence_surgery_rule_by_section: dict[str, str] = {}
     lowered_reports: list[tuple[str, str, bytes, USAmendatoryReport]] = []
+    act_section_reference_mappings: list[USActSectionReferenceMapping] = []
     lowering_findings: list[USAmendatoryFinding] = []
     for statute_id, blob in plaw_blobs.items():
         if cross_act_effective_dates is None:
@@ -7551,6 +7712,11 @@ def build_us_dry_run(
             )
         report_enacted = report.enacted or statute_id
         lowered_reports.append((report_enacted, statute_id, blob, report))
+        # Minimal monkeypatched report doubles may omit this optional evidence
+        # carrier; a real lowerer always publishes the typed tuple.
+        act_section_reference_mappings.extend(
+            getattr(report, "reference_mappings", ()) or ()
+        )
         # Minimal test/adaptor reports may expose only ``operations()`` and
         # ``instructions``; a real USAmendatoryReport always owns this typed
         # tuple.  Preserve every ordinary finding at the dry-run waist rather
@@ -8421,6 +8587,34 @@ def build_us_dry_run(
                     oracle_changed=oracle_changed_here,
                 )
             )
+        elif _has_oracle_act_section_reference_rekey(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+            mappings=act_section_reference_mappings,
+        ):
+            # The amendatory lowerer carried an Act-relative section mapping from
+            # its source chapeau.  The OLRC projected that mapped label into this
+            # section's cross-reference; keep the enacted payload untouched and
+            # classify only the complete comparison projection.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
         elif _has_oracle_cross_reference_rekey(
             before_text=before_text,
             materialized=materialized,
@@ -8874,6 +9068,7 @@ def build_us_dry_run(
         claimed_sections=claimed_tuple,
         boundary_proof=boundary,
         lowering_findings=tuple(lowering_findings),
+        act_section_reference_mappings=tuple(act_section_reference_mappings),
         sunset_reversions=sunset_reversions,
         sunset_findings=sunset_findings,
         target_recoveries=tuple(target_recoveries),
