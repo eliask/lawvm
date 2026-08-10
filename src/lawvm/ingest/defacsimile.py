@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from typing_extensions import override
 
@@ -26,6 +26,76 @@ from lawvm.core.source_document.ir import (
 )
 from lawvm.ingest.metadata import decode_metadata
 from lawvm.ingest.simulacrum import PageSimulacrum, SpanRef
+
+
+DE_FACSIMILE_JSON_SEQUENCE_RULE_ID = "ingest.defacsimile_json.sequence_shape"
+
+
+def _json_sequence(
+    payload: Mapping[str, object],
+    field_name: str,
+    *,
+    required: bool = False,
+) -> tuple[object, ...]:
+    """Read a persisted array without splitting scalar evidence into characters."""
+    if field_name not in payload:
+        if required:
+            raise KeyError(
+                f"{field_name} is required; rule_id={DE_FACSIMILE_JSON_SEQUENCE_RULE_ID}"
+            )
+        return ()
+    value = payload[field_name]
+    if not isinstance(value, (list, tuple)):
+        raise TypeError(
+            f"{field_name} must be a JSON array; "
+            f"rule_id={DE_FACSIMILE_JSON_SEQUENCE_RULE_ID}"
+        )
+    return tuple(value)
+
+
+def _json_string_sequence(
+    payload: Mapping[str, object],
+    field_name: str,
+    *,
+    required: bool = False,
+) -> tuple[str, ...]:
+    values = _json_sequence(payload, field_name, required=required)
+    out: list[str] = []
+    for index, value in enumerate(values):
+        if not isinstance(value, str):
+            raise TypeError(
+                f"{field_name} entries must be strings; index={index}; "
+                f"rule_id={DE_FACSIMILE_JSON_SEQUENCE_RULE_ID}"
+            )
+        out.append(value)
+    return tuple(out)
+
+
+def _json_mapping(value: object, *, field_name: str) -> dict:
+    if not isinstance(value, Mapping) or any(not isinstance(key, str) for key in value):
+        raise TypeError(
+            f"{field_name} must be a string-key mapping; "
+            f"rule_id={DE_FACSIMILE_JSON_SEQUENCE_RULE_ID}"
+        )
+    return dict(value)
+
+
+def _json_int_sequence(
+    payload: Mapping[str, object],
+    field_name: str,
+    *,
+    required: bool = False,
+) -> tuple[int, ...]:
+    values = _json_sequence(payload, field_name, required=required)
+    out: list[int] = []
+    for index, value in enumerate(values):
+        if type(value) is not int or value < 0:
+            raise TypeError(
+                f"{field_name} entries must be non-negative exact ints; index={index}; "
+                f"rule_id={DE_FACSIMILE_JSON_SEQUENCE_RULE_ID}"
+            )
+        out.append(value)
+    return tuple(out)
 
 
 class DeFacsimileOp(Enum):
