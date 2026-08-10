@@ -48,7 +48,6 @@ is byte-identical).
 
 from __future__ import annotations
 
-from lawvm.core.cross_act_same_moment import same_moment_conflict_finding_kind
 from lawvm.core.ir import LegalOperation
 from lawvm.core.op_ordering import OrderedOps, OrderingProfile, order_ops
 
@@ -60,7 +59,12 @@ __all__ = [
     "order_us_ops",
 ]
 
-US_SAME_MOMENT_CONFLICT_KIND = same_moment_conflict_finding_kind("us")
+# Keep the frontend rule id explicit and catalog-discoverable.  The shared helper
+# currently derives this exact reason code, but the US ledger/evidence surfaces need a
+# stable named witness rather than an opaque dynamically minted string.
+US_SAME_MOMENT_CONFLICT_KIND = (
+    "us_same_moment_cross_act_incompatible_payload_ambiguous"
+)
 
 
 def us_temporal_key(op: LegalOperation) -> tuple[str, str, int]:

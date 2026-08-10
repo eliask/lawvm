@@ -24,6 +24,7 @@ Guard-liveness (AGENTS.md §2.9): drives synthesized ops through the production
 """
 from __future__ import annotations
 
+from lawvm.core.cross_act_same_moment import same_moment_conflict_finding_kind
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
@@ -42,6 +43,11 @@ from lawvm.us_federal.us_ordering import (
 
 
 # ── op builders (mirror the US lowered op shape) ─────────────────────────────
+
+
+def test_us_conflict_rule_id_matches_shared_reason_code() -> None:
+    """The catalog-visible US witness stays aligned with the shared detector kind."""
+    assert US_SAME_MOMENT_CONFLICT_KIND == same_moment_conflict_finding_kind("us")
 
 
 def _addr(section: str) -> LegalAddress:

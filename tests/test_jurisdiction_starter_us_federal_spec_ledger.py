@@ -341,6 +341,43 @@ def test_ordinary_lowering_findings_fire_without_double_counting_external_witnes
     assert with_external[0].rule_firings["us_amendatory_unlowered"] == 1
 
 
+def test_same_moment_findings_fire_without_inventing_oracle_divergence() -> None:
+    """Blocking precedence ambiguity is conserved as a firing-only ledger lane."""
+    from lawvm.replay_adjudication import CompileAdjudication
+    from lawvm.us_federal.us_ordering import US_SAME_MOMENT_CONFLICT_KIND
+
+    finding = CompileAdjudication(
+        kind=US_SAME_MOMENT_CONFLICT_KIND,
+        message="same-moment payload conflict",
+        source_statute="PL 99-100",
+        blocking=True,
+        phase="apply",
+        detail={
+            "rule_id": US_SAME_MOMENT_CONFLICT_KIND,
+            "detail": {
+                "effective_date": "2024-01-01",
+                "affected_target": "title:11/section:40",
+                "conflicting_affecting_acts": ("PL 99-100", "PL 99-101"),
+            },
+        },
+    )
+    report = replace(
+        _base_fixture_report(),
+        rows=(),
+        refusals=(),
+        oracle_changed_sections=(),
+        claimed_sections=(),
+        sunset_reversions=(),
+        sunset_findings=(),
+        same_moment_findings=(finding,),
+    )
+
+    inputs = us_ledger_inputs_from_reports([_result(report)])
+    assert len(inputs) == 1
+    assert inputs[0].rule_firings[US_SAME_MOMENT_CONFLICT_KIND] == 1
+    assert inputs[0].divergences == []
+
+
 def test_uncataloged_rule_is_a_loud_legacy_unknown_blind_spot() -> None:
     report = _synthetic_report()
     inputs = us_ledger_inputs_from_reports([_result(report)])

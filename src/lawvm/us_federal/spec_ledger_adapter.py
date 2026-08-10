@@ -200,6 +200,11 @@ def us_ledger_inputs_from_reports(
       When the optional ``amendatory_firings`` map contains this window, that map is
       authoritative and already includes the same lowerer's findings, so the report
       lane is not counted a second time.
+    - **Same-moment findings** (``report.same_moment_findings``): a typed ordering
+      ambiguity with no single oracle section outcome -> a firing only. The finding
+      remains blocking evidence in its own carrier; this ledger does not invent a
+      ``lawvm_wrong``/``oracle_suspect`` divergence for an unresolved precedence
+      question.
 
     ``amendatory_firings`` (optional) maps a window key to its compiled-op witness
     firings (``us_amend_*`` / ``us_amendatory_*``), as produced by
@@ -287,6 +292,15 @@ def us_ledger_inputs_from_reports(
                     blame_source="sunset_finding",
                 )
             )
+
+        # Same-moment cross-act conflicts are blocking ordering evidence, not a
+        # section-text oracle comparison. Count the cataloged finding as a firing,
+        # but do not manufacture a divergence or pretend sequence order proved a
+        # legal winner (§1.7).
+        for finding in report.same_moment_findings:
+            rid = finding.kind
+            if rid:
+                firings[rid] += 1
 
         if not firings and not divergences:
             continue

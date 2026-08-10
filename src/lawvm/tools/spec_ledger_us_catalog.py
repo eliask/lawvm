@@ -947,6 +947,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "oracle-changed-section partition; shadowed lanes remain typed observations "
         "and never inflate coverage or source-present denominators."
     ),
+    "us_same_moment_cross_act_incompatible_payload_ambiguous": (
+        "Two affecting Public Laws change the same section at the same effective "
+        "moment with incompatible whole-target payloads; the ordering seam emits a "
+        "blocking ambiguity and the spec ledger records the finding without treating "
+        "sequence order as a proved legal precedence."
+    ),
     "us_dry_run_residual_match_text_not_found_in_before_section": (
         "Contradiction: an op's quoted match_text was not found in the before/running "
         "section text — the kernel refuses to fuzzy-match into a guess and surfaces a "
