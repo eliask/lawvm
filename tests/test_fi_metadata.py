@@ -19,6 +19,7 @@ from lawvm.finland.metadata import (
     get_johtolause_from_tree,
     separate_commencement_law_witness,
 )
+from lawvm.finland.source_formula import finlex_formula_has_operative_cue
 from lawvm.finland.corpus import get_corpus
 
 # ---------------------------------------------------------------------------
@@ -135,6 +136,33 @@ def test_get_johtolause_keeps_formula_text_outside_blocks_when_it_is_operative()
     assert "kumotaan 17 §" in result
     assert "muutetaan 6 §" in result
     assert "lisätään 18 §:ään uusi 2 momentti" in result
+
+
+def test_get_johtolause_keeps_swedish_operative_text_before_blocks() -> None:
+    """The shared formula seam recognizes Swedish action cues too."""
+
+    xml = _xml(
+        "<preamble>"
+        "  <formula name='enactingClause'>"
+        "    <p>På föredragning av ministern upphävs 4 §, ändras 6 § samt</p>"
+        "    <blockContainer>"
+        "      <block name='insertions'>fogas till 8 § en ny 1 mom., som följer:</block>"
+        "    </blockContainer>"
+        "  </formula>"
+        "</preamble>"
+    )
+
+    result = get_johtolause(xml)
+
+    assert "upphävs 4 §" in result
+    assert "ändras 6 §" in result
+    assert "fogas till 8 §" in result
+
+
+def test_finlex_formula_cue_is_a_surface_prefilter_not_generic_enactment() -> None:
+    assert finlex_formula_has_operative_cue("muutetaan 3 §")
+    assert finlex_formula_has_operative_cue("upphävs 3 §")
+    assert not finlex_formula_has_operative_cue("På föredragning stadgas:")
 
 
 def test_get_johtolause_keeps_as_amended_qualifier_citations() -> None:

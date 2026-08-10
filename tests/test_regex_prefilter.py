@@ -167,7 +167,8 @@ class TestSoundnessBattery:
         _soundness_check(pattern, 0, samples)
 
     # --- Pattern 2: Finnish operative keywords (IGNORECASE) ---
-    # _OPERATIVE_KEYWORD_PAT from finland/metadata.py
+    # Historical Finnish cue pattern; the production extraction seam now uses
+    # the language-neutral Finlex formula prefilter in finland/source_formula.py.
     def test_operative_keyword_pat_soundness(self) -> None:
         pattern = r"\b(?:kumotaan|muutetaan|lisätään|poistetaan|siirretään)\b"
         samples = [
