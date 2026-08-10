@@ -47,6 +47,7 @@ from lawvm.core.manual_claims.primitive import (
 
 
 MANUAL_CLAIM_STRING_SEQUENCE_RULE_ID = "manual_claims.string_sequence"
+MANUAL_CLAIM_DATE_SHAPE_RULE_ID = "manual_claims.date_shape"
 
 
 # ---------------------------------------------------------------------------
@@ -90,8 +91,48 @@ def _composition_to_dict(dec: ClaimCompositionDecision) -> Dict[str, object]:
 # ---------------------------------------------------------------------------
 
 
-def _parse_optional_date(v: Optional[str]) -> Optional[date]:
-    return date.fromisoformat(v) if v else None
+def _parse_optional_date(v: object, *, field_name: str) -> Optional[date]:
+    """Parse an optional date without truthiness-based absence coercion."""
+    if v is None:
+        return None
+    if type(v) is not str or not v:
+        raise TypeError(
+            f"{field_name} must be null or a non-empty ISO date string; "
+            f"got {type(v).__name__}; rule_id={MANUAL_CLAIM_DATE_SHAPE_RULE_ID}"
+        )
+    try:
+        return date.fromisoformat(v)
+    except ValueError as exc:
+        raise ValueError(
+            f"{field_name} must be a valid ISO date string; "
+            f"rule_id={MANUAL_CLAIM_DATE_SHAPE_RULE_ID}"
+        ) from exc
+
+
+def _parse_valid_at(v: object) -> Tuple[date, Optional[date]]:
+    """Parse the claim validity pair with an explicit two-slot shape."""
+    if isinstance(v, (str, bytes, bytearray)) or not isinstance(v, Sequence):
+        raise TypeError(
+            "ManualCompilationClaim.valid_at must be a two-item sequence; "
+            f"got {type(v).__name__}; rule_id={MANUAL_CLAIM_DATE_SHAPE_RULE_ID}"
+        )
+    if len(v) != 2:
+        raise ValueError(
+            "ManualCompilationClaim.valid_at must contain exactly two items; "
+            f"got {len(v)}; rule_id={MANUAL_CLAIM_DATE_SHAPE_RULE_ID}"
+        )
+    start = _parse_optional_date(
+        v[0], field_name="ManualCompilationClaim.valid_at.start"
+    )
+    if start is None:
+        raise ValueError(
+            "ManualCompilationClaim.valid_at.start must not be null; "
+            f"rule_id={MANUAL_CLAIM_DATE_SHAPE_RULE_ID}"
+        )
+    end = _parse_optional_date(
+        v[1], field_name="ManualCompilationClaim.valid_at.end"
+    )
+    return start, end
 
 
 def _parse_datetime(v: str) -> datetime:
@@ -121,8 +162,12 @@ def _parse_claim_scope(d: Dict) -> ClaimScope:
     return ClaimScope(
         statute_id=d["statute_id"],
         provision_ref=d.get("provision_ref"),
-        valid_at_start=_parse_optional_date(d.get("valid_at_start")),
-        valid_at_end=_parse_optional_date(d.get("valid_at_end")),
+        valid_at_start=_parse_optional_date(
+            d.get("valid_at_start"), field_name="ClaimScope.valid_at_start"
+        ),
+        valid_at_end=_parse_optional_date(
+            d.get("valid_at_end"), field_name="ClaimScope.valid_at_end"
+        ),
     )
 
 
@@ -187,12 +232,7 @@ def _parse_optional_string_tuple(d: Dict, field_name: str) -> Tuple[str, ...]:
 
 
 def _dict_to_claim(d: Dict) -> ManualCompilationClaim:
-    valid_at_raw = d["valid_at"]
-    # valid_at is [start, end_or_null]
-    valid_at: Tuple[date, Optional[date]] = (
-        date.fromisoformat(valid_at_raw[0]),
-        date.fromisoformat(valid_at_raw[1]) if valid_at_raw[1] else None,
-    )
+    valid_at = _parse_valid_at(d["valid_at"])
     return ManualCompilationClaim(
         claim_id=d["claim_id"],
         schema_version=d["schema_version"],
