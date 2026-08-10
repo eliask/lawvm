@@ -34,9 +34,11 @@ from lawvm.api.domain import (
     ProvisionTextResult,
     Readiness,
     RegimeAtDateResult,
+    RegimeComponentLineageResult,
     RegimeCorrespondenceResult,
     RegimeEffectsResult,
     RegimeSummary,
+    RegimeTransitionsResult,
     RegimesResult,
     ReleaseIdentity,
     ResolveQuery,
@@ -153,6 +155,9 @@ class _FakeService:
     def regime(self, regime_id: str) -> RegimeSummary:
         raise AssertionError(f"regime route is not exercised by fake: {regime_id}")
 
+    def regime_transitions(self, regime_id: str) -> RegimeTransitionsResult:
+        raise AssertionError(f"regime transitions route is not exercised by fake: {regime_id}")
+
     def regime_effects(self, regime_id: str) -> RegimeEffectsResult:
         raise AssertionError(f"regime effects route is not exercised by fake: {regime_id}")
 
@@ -163,6 +168,18 @@ class _FakeService:
 
     def regime_at_date(self, regime_id: str, as_of: str) -> RegimeAtDateResult:
         raise AssertionError(f"regime date route is not exercised by fake: {regime_id}/{as_of}")
+
+    def regime_component_lineage(
+        self,
+        regime_id: str,
+        *,
+        work_id: str | None,
+        address: str | None,
+        limit: int,
+    ) -> RegimeComponentLineageResult:
+        raise AssertionError(
+            f"regime component lineage route is not exercised by fake: {regime_id}/{work_id}/{address}/{limit}"
+        )
 
     def batch(self, items: tuple[BatchItem, ...]) -> BatchResult:
         return BatchResult(

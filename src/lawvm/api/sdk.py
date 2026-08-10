@@ -460,6 +460,9 @@ class RemoteService:
     def regime(self, regime_id: str) -> dict[str, Any]:
         return self._get(f"/v1/regimes/{regime_id}")["data"]
 
+    def regime_transitions(self, regime_id: str) -> dict[str, Any]:
+        return self._get(f"/v1/regimes/{regime_id}/transitions")["data"]
+
     def regime_effects(self, regime_id: str) -> dict[str, Any]:
         return self._get(f"/v1/regimes/{regime_id}/effects")["data"]
 
@@ -473,6 +476,21 @@ class RemoteService:
 
     def regime_at_date(self, regime_id: str, as_of: str) -> dict[str, Any]:
         return self._get(f"/v1/regimes/{regime_id}/at-date", params={"as_of": as_of})["data"]
+
+    def regime_component_lineage(
+        self,
+        regime_id: str,
+        *,
+        work_id: str | None = None,
+        address: str | None = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"limit": limit}
+        if work_id is not None:
+            params["work_id"] = work_id
+        if address is not None:
+            params["address"] = address
+        return self._get(f"/v1/regimes/{regime_id}/component-lineage", params=params)["data"]
 
     # -- jurisdiction-neutral multilingual document surface ------------------
 

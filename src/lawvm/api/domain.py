@@ -730,6 +730,11 @@ class ExportArtifact:
     size_bytes: int
     sha256: str
     download_path: str  # relative URL path
+    jurisdiction: str = ""
+    language: str = ""
+    aliases: tuple[str, ...] = ()
+    segment_ids: tuple[str, ...] = ()
+    default_segment_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -780,6 +785,19 @@ class RegimesResult:
 
 
 @dataclass(frozen=True, slots=True)
+class RegimeTransitionsResult:
+    regime_id: str
+    transitions: tuple[RegimeBoundarySummary, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RegimeSubjectSummary:
+    work_id: str
+    role: str
+    address: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class RegimeEffectSummary:
     regime_id: str
     transition_id: str
@@ -793,6 +811,12 @@ class RegimeEffectSummary:
     source_work_ids: tuple[str, ...]
     target_work_ids: tuple[str, ...]
     scope: str
+    source_subjects: tuple[RegimeSubjectSummary, ...] = ()
+    target_subjects: tuple[RegimeSubjectSummary, ...] = ()
+    claim_maximum_axis: str = ""
+    claim_excluded_axes: tuple[str, ...] = ()
+    witness_text: str = ""
+    evidence_refs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -814,6 +838,24 @@ class RegimeCorrespondenceSummary:
     token_overlap: float | None
     rule_id: str
     candidate_addresses: tuple[str, ...]
+    predecessor_components: tuple[RegimeSubjectSummary, ...] = ()
+    successor_components: tuple[RegimeSubjectSummary, ...] = ()
+    claim_axis: str = ""
+    claim_maximum_axis: str = ""
+    claim_excluded_axes: tuple[str, ...] = ()
+    evidence_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RegimeComparisonAccountSummary:
+    transition_id: str
+    comparison_profile: str
+    predecessor_snapshot_date: str | None
+    successor_snapshot_date: str | None
+    predecessor_total: int
+    predecessor_accounted: int
+    successor_total: int
+    successor_accounted: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -821,6 +863,7 @@ class RegimeCorrespondenceResult:
     regime_id: str
     boundary_id: str | None
     rows: tuple[RegimeCorrespondenceSummary, ...]
+    accounts: tuple[RegimeComparisonAccountSummary, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -831,6 +874,32 @@ class RegimeAtDateResult:
     legacy_relevant_work_ids: tuple[str, ...]
     active_effect_ids: tuple[str, ...]
     residuals: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RegimeComponentLineageSummary:
+    """One non-authorizing component relation carried by a witnessed effect."""
+
+    regime_id: str
+    transition_id: str
+    lineage_id: str
+    relation_kind: str
+    disposition: str
+    predecessor_components: tuple[RegimeSubjectSummary, ...]
+    successor_components: tuple[RegimeSubjectSummary, ...]
+    claim_maximum_axis: str
+    claim_excluded_axes: tuple[str, ...]
+    evidence_ids: tuple[str, ...]
+    rule_id: str
+    replay_authorized: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class RegimeComponentLineageResult:
+    regime_id: str
+    work_id: str | None
+    address: str | None
+    rows: tuple[RegimeComponentLineageSummary, ...]
 
 
 # ---------------------------------------------------------------------------

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import datetime as dt
+import json
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Iterator, Mapping
@@ -66,11 +67,16 @@ from lawvm.api.domain import (
     QueryValidationError,
     RegimeAtDateResult,
     RegimeBoundarySummary,
+    RegimeComponentLineageResult,
+    RegimeComponentLineageSummary,
+    RegimeComparisonAccountSummary,
     RegimeCorrespondenceResult,
     RegimeCorrespondenceSummary,
     RegimeEffectSummary,
     RegimeEffectsResult,
+    RegimeSubjectSummary,
     RegimeSummary,
+    RegimeTransitionsResult,
     RegimeWorkSummary,
     RegimesResult,
     Readiness,
@@ -101,6 +107,13 @@ from lawvm.api.domain import (
     normalize_language,
     to_jsonable,
 )
+from lawvm.api.regime_artifact import (
+    REGIME_GRAPH_SCHEMA,
+    ArtifactComponent,
+    ArtifactSubject,
+    RegimeArtifactGraph,
+    read_regime_artifact,
+)
 from lawvm.api.profiles import (
     JurisdictionAdapter,
     adapter_for,
@@ -119,6 +132,8 @@ from lawvm.core.akn_projection import (
     project_akn_statute,
 )
 from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.regime_history import RegimeValidationError
+from lawvm.core.statute_family import FamilyTransitionEffect
 from lawvm.core.timeline_results import MaterializationResult
 from lawvm.core.xml_parse import parse_corpus_xml
 
@@ -168,11 +183,20 @@ class LawVMService(Protocol):
     def exports(self) -> ExportsResult: ...
     def regimes(self) -> RegimesResult: ...
     def regime(self, regime_id: str) -> RegimeSummary: ...
+    def regime_transitions(self, regime_id: str) -> RegimeTransitionsResult: ...
     def regime_effects(self, regime_id: str) -> RegimeEffectsResult: ...
     def regime_correspondence(
         self, regime_id: str, *, boundary_id: str | None, limit: int
     ) -> RegimeCorrespondenceResult: ...
     def regime_at_date(self, regime_id: str, as_of: str) -> RegimeAtDateResult: ...
+    def regime_component_lineage(
+        self,
+        regime_id: str,
+        *,
+        work_id: str | None,
+        address: str | None,
+        limit: int,
+    ) -> RegimeComponentLineageResult: ...
     def export_file(self, export_id: str) -> Path: ...
     def stats(self) -> dict[str, object]: ...
     def document(
@@ -400,6 +424,15 @@ class _RegimeGraphArtifact:
     schema: str
     export_id: str
     path: Path
+    kind: str
+    media_type: str
+    aliases: tuple[str, ...]
+    segment_ids: tuple[str, ...]
+    default_segment_id: str | None
+    size_bytes: int
+    sha256: str
+    mtime_ns: int
+    graph: RegimeArtifactGraph | None = None
 
 
 def _transition_export_id(statute_id: str) -> str:
@@ -1300,20 +1333,24 @@ class _RegimeGraphReader:
         owners: dict[str, str] = {}
         export_owners: dict[str, str] = {}
         try:
-            candidates = sorted(
+            database_candidates = sorted(
                 (entry for entry in self._directory.iterdir() if entry.suffix == ".db"),
+                key=lambda entry: entry.name,
+            )
+            json_candidates = sorted(
+                (entry for entry in self._directory.iterdir() if entry.suffix == ".json"),
                 key=lambda entry: entry.name,
             )
         except OSError as exc:
             raise TransitionGraphCatalogError(
                 f"cannot enumerate regime artifacts: {self._directory}"
             ) from exc
-        for candidate in candidates:
+        for candidate in database_candidates:
             conn: Any | None = None
             try:
                 path = candidate.resolve(strict=True)
                 path.relative_to(self._directory)
-                conn = self._sqlite3.connect(path)
+                conn = self._connect_path(path)
                 conn.row_factory = self._sqlite3.Row
                 meta = {row["key"]: row["value"] for row in conn.execute("SELECT key, value FROM meta")}
                 schema = _json_meta(meta.get("schema_version") or meta.get("schema"))
@@ -1321,42 +1358,142 @@ class _RegimeGraphReader:
                 raise TransitionGraphCatalogError(
                     f"regime artifact escapes configured directory: {candidate.name}"
                 ) from exc
-            except (OSError, self._sqlite3.Error) as exc:
+            except OSError as exc:
+                if conn is not None:
+                    conn.close()
+                raise TransitionGraphCatalogError(
+                    f"regime artifact path is unavailable: {candidate.name}"
+                ) from exc
+            except self._sqlite3.Error as exc:
+                if conn is not None:
+                    conn.close()
                 raise TransitionGraphCatalogError(
                     f"regime artifact is not a readable SQLite database: {candidate.name}"
                 ) from exc
+            if schema != "statute-family-graph.v1":
+                if conn is not None:
+                    conn.close()
+                continue
+            try:
+                regime_id = self._meta_required(meta, "family_id", candidate.name)
+                title = self._meta_optional_text(meta, "title") or regime_id
+                jurisdiction = self._meta_required(meta, "jurisdiction", candidate.name)
+                language = self._meta_required(meta, "lang", candidate.name)
+                aliases, segment_ids = self._validate_family_db(
+                    conn, meta=meta, regime_id=regime_id, name=candidate.name
+                )
             finally:
                 if conn is not None:
                     conn.close()
-            if schema != "statute-family-graph.v1":
-                continue
-            regime_id = self._meta_required(meta, "family_id", candidate.name)
-            title = self._meta_optional_text(meta, "title") or regime_id
-            jurisdiction = self._meta_required(meta, "jurisdiction", candidate.name)
-            language = self._meta_required(meta, "lang", candidate.name)
-            export_id = _regime_export_id(regime_id)
-            if regime_id in owners:
-                raise TransitionGraphCatalogError(
-                    f"duplicate regime_id {regime_id!r} in {owners[regime_id]} and {candidate.name}"
-                )
-            if export_id in export_owners:
-                raise TransitionGraphCatalogError(
-                    f"duplicate regime export id {export_id!r} in {export_owners[export_id]} and {candidate.name}"
-                )
-            owners[regime_id] = candidate.name
-            export_owners[export_id] = candidate.name
-            artifacts.append(
+            size_bytes, sha256, mtime_ns = self._artifact_file_meta(path, candidate.name)
+            self._append_artifact(
+                artifacts,
+                owners,
+                export_owners,
                 _RegimeGraphArtifact(
-                    regime_id=regime_id,
-                    title=title,
-                    jurisdiction=jurisdiction,
-                    language=language,
+                    regime_id=regime_id, title=title,
+                    jurisdiction=jurisdiction, language=language,
                     schema="statute-family-graph.v1",
-                    export_id=export_id,
-                    path=path,
+                    export_id=_regime_export_id(regime_id), path=path,
+                    kind="statute_family_graph", media_type="application/x-sqlite3",
+                    aliases=aliases, segment_ids=segment_ids,
+                    default_segment_id=segment_ids[0],
+                    size_bytes=size_bytes, sha256=sha256, mtime_ns=mtime_ns,
+                ),
+                candidate.name,
+            )
+        for candidate in json_candidates:
+            try:
+                path = candidate.resolve(strict=True)
+                path.relative_to(self._directory)
+            except ValueError as exc:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact escapes configured directory: {candidate.name}"
+                ) from exc
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                # JSON manifests and unrelated sidecars share this directory.
+                # The exporter convention ``*.regime.json`` declares ownership
+                # even when bytes are malformed; fail that case loudly.
+                if candidate.name.endswith(".regime.json"):
+                    raise TransitionGraphCatalogError(
+                        f"declared regime JSON artifact is unreadable: {candidate.name}"
+                    ) from exc
+                continue
+            if not isinstance(raw, Mapping) or raw.get("schema") != REGIME_GRAPH_SCHEMA:
+                continue
+            try:
+                graph = read_regime_artifact(path)
+            except RegimeValidationError as exc:
+                raise TransitionGraphCatalogError(
+                    f"invalid regime graph {candidate.name}: {exc}"
+                ) from exc
+            jurisdictions = {work.jurisdiction for work in graph.works}
+            languages = {work.language for work in graph.works}
+            if len(jurisdictions) != 1 or len(languages) != 1:
+                raise TransitionGraphCatalogError(
+                    f"regime graph {candidate.name} must use one jurisdiction and language"
                 )
+            aliases = tuple(sorted({alias for work in graph.works for alias in work.aliases}))
+            segment_ids = tuple(work.work_id for work in graph.works)
+            size_bytes, sha256, mtime_ns = self._artifact_file_meta(path, candidate.name)
+            self._append_artifact(
+                artifacts,
+                owners,
+                export_owners,
+                _RegimeGraphArtifact(
+                    regime_id=graph.regime_id, title=graph.title,
+                    jurisdiction=next(iter(jurisdictions)), language=next(iter(languages)),
+                    schema=REGIME_GRAPH_SCHEMA,
+                    export_id=_regime_export_id(graph.regime_id), path=path,
+                    kind="regime_graph", media_type="application/json",
+                    aliases=aliases, segment_ids=segment_ids,
+                    default_segment_id=segment_ids[0],
+                    size_bytes=size_bytes, sha256=sha256, mtime_ns=mtime_ns,
+                    graph=graph,
+                ),
+                candidate.name,
             )
         return artifacts
+
+    @staticmethod
+    def _append_artifact(
+        artifacts: list[_RegimeGraphArtifact],
+        owners: dict[str, str],
+        export_owners: dict[str, str],
+        artifact: _RegimeGraphArtifact,
+        name: str,
+    ) -> None:
+        if artifact.regime_id in owners:
+            raise TransitionGraphCatalogError(
+                f"duplicate regime_id {artifact.regime_id!r} in {owners[artifact.regime_id]} and {name}"
+            )
+        if artifact.export_id in export_owners:
+            raise TransitionGraphCatalogError(
+                f"duplicate regime export id {artifact.export_id!r} in "
+                f"{export_owners[artifact.export_id]} and {name}"
+            )
+        owners[artifact.regime_id] = name
+        export_owners[artifact.export_id] = name
+        artifacts.append(artifact)
+
+    def _connect_path(self, path: Path) -> Any:
+        return self._sqlite3.connect(f"{path.as_uri()}?mode=ro&immutable=1", uri=True)
+
+    @staticmethod
+    def _artifact_file_meta(path: Path, name: str) -> tuple[int, str, int]:
+        try:
+            stat = path.stat()
+            digest = hashlib.sha256()
+            with path.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(chunk)
+        except OSError as exc:
+            raise TransitionGraphCatalogError(
+                f"regime artifact is unreadable: {name}"
+            ) from exc
+        return stat.st_size, digest.hexdigest(), stat.st_mtime_ns
 
     @staticmethod
     def _meta_optional_text(meta: Mapping[str, object], key: str) -> str | None:
@@ -1369,6 +1506,222 @@ class _RegimeGraphReader:
             raise TransitionGraphCatalogError(f"regime artifact {name} missing meta.{key}")
         return value
 
+    def _validate_family_db(
+        self,
+        conn: Any,
+        *,
+        meta: Mapping[str, object],
+        regime_id: str,
+        name: str,
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        required_tables = {
+            "family_segments",
+            "family_boundaries",
+            "family_boundary_effects",
+            "family_matches",
+        }
+        tables = {
+            row["name"]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        missing = sorted(required_tables - tables)
+        if missing:
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} missing required tables: {', '.join(missing)}"
+            )
+        statute_id = self._meta_optional_text(meta, "statute_id")
+        if statute_id != regime_id:
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} meta.statute_id must equal meta.family_id"
+            )
+        aliases_raw = _json_meta(meta.get("family_aliases"))
+        if not isinstance(aliases_raw, list) or any(
+            not isinstance(alias, str) or not alias.strip() for alias in aliases_raw
+        ):
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} meta.family_aliases must be a text array"
+            )
+        if len(set(aliases_raw)) != len(aliases_raw):
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} meta.family_aliases contains duplicates"
+            )
+        segment_rows = conn.execute(
+            "SELECT segment_id, ordinal, work_id, effective_from, effective_to "
+            "FROM family_segments ORDER BY ordinal, segment_id"
+        ).fetchall()
+        if not segment_rows:
+            raise TransitionGraphCatalogError(f"regime artifact {name} family_segments is empty")
+        segment_ids = tuple(row["segment_id"] for row in segment_rows)
+        work_ids = tuple(row["work_id"] for row in segment_rows)
+        if any(not isinstance(value, str) or not value.strip() for value in (*segment_ids, *work_ids)):
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} has an empty segment_id or work_id"
+            )
+        if len(set(segment_ids)) != len(segment_ids) or len(set(work_ids)) != len(work_ids):
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} segment and work ids must be unique"
+            )
+        if tuple(row["ordinal"] for row in segment_rows) != tuple(range(len(segment_rows))):
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} segment ordinals must be contiguous from zero"
+            )
+        declared_segments = _json_meta(meta.get("family_segments"))
+        if not isinstance(declared_segments, list) or tuple(declared_segments) != segment_ids:
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} meta.family_segments does not match family_segments"
+            )
+        for row in segment_rows:
+            self._validate_optional_iso_date(row["effective_from"], name, "segment effective_from")
+            self._validate_optional_iso_date(row["effective_to"], name, "segment effective_to")
+
+        boundary_rows = conn.execute(
+            "SELECT boundary_id, predecessor_segment_id, successor_segment_id, effective_from, "
+            "witness_id, rule_id, relation_status, effects_json FROM family_boundaries"
+        ).fetchall()
+        segment_set = set(segment_ids)
+        boundary_ids: set[str] = set()
+        boundary_by_id: dict[str, Any] = {}
+        for row in boundary_rows:
+            boundary_id = row["boundary_id"]
+            if not isinstance(boundary_id, str) or not boundary_id.strip():
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} has an empty boundary_id"
+                )
+            if boundary_id in boundary_ids:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} has duplicate boundary {boundary_id!r}"
+                )
+            boundary_ids.add(boundary_id)
+            boundary_by_id[boundary_id] = row
+            if row["predecessor_segment_id"] not in segment_set or row["successor_segment_id"] not in segment_set:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} references an unknown segment"
+                )
+            self._validate_required_iso_date(row["effective_from"], name, "boundary effective_from")
+            if row["relation_status"] != "accepted":
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} is not accepted"
+                )
+            if not row["witness_id"] or not row["rule_id"]:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} lacks witness/rule evidence"
+                )
+            declared = _json_meta(row["effects_json"])
+            if not isinstance(declared, list) or any(
+                not isinstance(effect, str) or effect not in {item.value for item in FamilyTransitionEffect}
+                for effect in declared
+            ):
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} has invalid effects_json"
+                )
+            if len(set(declared)) != len(declared):
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} declares duplicate effects"
+                )
+
+        effect_rows = conn.execute(
+            "SELECT boundary_id, effect, witness_id, rule_id, scope, effective_until "
+            "FROM family_boundary_effects"
+        ).fetchall()
+        observed: dict[str, set[str]] = {boundary_id: set() for boundary_id in boundary_ids}
+        for row in effect_rows:
+            boundary_id = row["boundary_id"]
+            if boundary_id not in boundary_ids:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} effect references unknown boundary {boundary_id!r}"
+                )
+            effect = row["effect"]
+            if not isinstance(effect, str) or effect not in {item.value for item in FamilyTransitionEffect}:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} has unknown effect {effect!r}"
+                )
+            if not row["witness_id"] or not row["rule_id"] or not isinstance(row["scope"], str):
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} effect lacks evidence or scope"
+                )
+            until = self._validate_optional_iso_date(
+                row["effective_until"], name, "effect effective_until"
+            )
+            boundary_date = dt.date.fromisoformat(boundary_by_id[boundary_id]["effective_from"])
+            if until is not None and until <= boundary_date:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} effect interval is not increasing"
+                )
+            observed[boundary_id].add(effect)
+        for boundary_id, row in boundary_by_id.items():
+            declared = set(cast(list[str], _json_meta(row["effects_json"])))
+            if observed[boundary_id] != declared:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} boundary {boundary_id!r} effect evidence does not match effects_json"
+                )
+
+        for row in conn.execute(
+            "SELECT boundary_id, evidence_json, candidates_json FROM family_matches"
+        ):
+            if row["boundary_id"] not in boundary_ids:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} correspondence references unknown boundary {row['boundary_id']!r}"
+                )
+            evidence = _json_meta(row["evidence_json"])
+            candidates = _json_meta(row["candidates_json"])
+            if not isinstance(evidence, Mapping) or not isinstance(candidates, list) or any(
+                not isinstance(address, str) or not address.strip() for address in candidates
+            ):
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} correspondence evidence/candidates JSON is invalid"
+                )
+        if "family_correspondence_candidates" in tables:
+            for row in conn.execute(
+                "SELECT boundary_id, score, text_similarity, token_overlap, evidence_json "
+                "FROM family_correspondence_candidates"
+            ):
+                if row["boundary_id"] not in boundary_ids:
+                    raise TransitionGraphCatalogError(
+                        f"regime artifact {name} candidate references unknown boundary {row['boundary_id']!r}"
+                    )
+                scores = (row["score"], row["text_similarity"], row["token_overlap"])
+                if any(not isinstance(score, (int, float)) or not 0.0 <= score <= 1.0 for score in scores):
+                    raise TransitionGraphCatalogError(
+                        f"regime artifact {name} candidate score is outside [0, 1]"
+                    )
+                if not isinstance(_json_meta(row["evidence_json"]), Mapping):
+                    raise TransitionGraphCatalogError(
+                        f"regime artifact {name} candidate evidence_json is invalid"
+                    )
+        for segment in segment_rows:
+            end = segment["effective_to"]
+            if not end:
+                continue
+            matching = [
+                boundary
+                for boundary in boundary_rows
+                if boundary["predecessor_segment_id"] == segment["segment_id"]
+                and boundary["effective_from"] == end
+                and "work_repeal" in observed[boundary["boundary_id"]]
+            ]
+            if not matching:
+                raise TransitionGraphCatalogError(
+                    f"regime artifact {name} segment {segment['segment_id']!r} closes without witnessed work_repeal"
+                )
+        return tuple(aliases_raw), segment_ids
+
+    @staticmethod
+    def _validate_required_iso_date(value: object, name: str, label: str) -> dt.date:
+        if not isinstance(value, str) or not value:
+            raise TransitionGraphCatalogError(f"regime artifact {name} {label} must be an ISO date")
+        try:
+            return dt.date.fromisoformat(value)
+        except ValueError as exc:
+            raise TransitionGraphCatalogError(
+                f"regime artifact {name} {label} must be an ISO date"
+            ) from exc
+
+    @classmethod
+    def _validate_optional_iso_date(cls, value: object, name: str, label: str) -> dt.date | None:
+        if value in (None, ""):
+            return None
+        return cls._validate_required_iso_date(value, name, label)
+
     def _artifact(self, regime_id: str) -> _RegimeGraphArtifact:
         artifact = self._by_id.get(regime_id) or self._by_export_id.get(regime_id)
         if artifact is None:
@@ -1377,7 +1730,19 @@ class _RegimeGraphReader:
 
     def _connect(self, regime_id: str) -> Any:
         artifact = self._artifact(regime_id)
-        conn = self._sqlite3.connect(artifact.path)
+        if artifact.graph is not None:
+            raise TransitionGraphCatalogError("JSON regime artifacts do not expose a SQLite connection")
+        try:
+            stat = artifact.path.stat()
+        except OSError as exc:
+            raise TransitionGraphCatalogError(
+                f"regime artifact disappeared after cataloging: {artifact.path.name}"
+            ) from exc
+        if stat.st_size != artifact.size_bytes or stat.st_mtime_ns != artifact.mtime_ns:
+            raise TransitionGraphCatalogError(
+                f"regime artifact changed after release cataloging: {artifact.path.name}"
+            )
+        conn = self._connect_path(artifact.path)
         conn.row_factory = self._sqlite3.Row
         return conn
 
@@ -1386,6 +1751,41 @@ class _RegimeGraphReader:
 
     def summary(self, regime_id: str) -> RegimeSummary:
         artifact = self._artifact(regime_id)
+        if artifact.graph is not None:
+            graph = artifact.graph
+            return RegimeSummary(
+                regime_id=graph.regime_id,
+                title=graph.title,
+                jurisdiction=artifact.jurisdiction,
+                language=artifact.language,
+                schema=artifact.schema,
+                export_id=artifact.export_id,
+                works=tuple(
+                    RegimeWorkSummary(
+                        work_id=work.work_id,
+                        title=work.title,
+                        jurisdiction=work.jurisdiction,
+                        language=work.language,
+                        artifact=work.artifact,
+                        effective_from=work.effective_from.isoformat() if work.effective_from else None,
+                        effective_until=work.effective_until.isoformat() if work.effective_until else None,
+                        segment_id=work.work_id,
+                    )
+                    for work in graph.works
+                ),
+                boundaries=tuple(
+                    RegimeBoundarySummary(
+                        transition_id=transition.transition_id,
+                        predecessor_work_ids=transition.predecessor_work_ids,
+                        successor_work_ids=transition.successor_work_ids,
+                        effective_from=transition.effective_from.isoformat(),
+                        disposition=transition.disposition.value,
+                        witness_ids=transition.witness_ids,
+                        rule_id=transition.rule_id,
+                    )
+                    for transition in graph.transitions
+                ),
+            )
         conn = self._connect(artifact.regime_id)
         try:
             rows = conn.execute(
@@ -1436,8 +1836,51 @@ class _RegimeGraphReader:
         finally:
             conn.close()
 
+    def transitions(self, regime_id: str) -> RegimeTransitionsResult:
+        summary = self.summary(regime_id)
+        return RegimeTransitionsResult(
+            regime_id=summary.regime_id, transitions=summary.boundaries
+        )
+
     def effects(self, regime_id: str) -> RegimeEffectsResult:
         artifact = self._artifact(regime_id)
+        if artifact.graph is not None:
+            return RegimeEffectsResult(
+                regime_id=artifact.regime_id,
+                effects=tuple(
+                    RegimeEffectSummary(
+                        regime_id=artifact.regime_id,
+                        transition_id=transition.transition_id,
+                        effect_id=effect.effect_id,
+                        effect=effect.effect.value,
+                        valid_from=effect.valid_from.isoformat(),
+                        effective_until=(
+                            effect.effective_until.isoformat() if effect.effective_until else None
+                        ),
+                        disposition=effect.disposition.value,
+                        rule_id=effect.rule_id,
+                        witness_ids=effect.witness_ids,
+                        source_work_ids=tuple(
+                            dict.fromkeys(subject.work_id for subject in effect.source_subjects)
+                        ),
+                        target_work_ids=tuple(
+                            dict.fromkeys(subject.work_id for subject in effect.target_subjects)
+                        ),
+                        scope=effect.scope,
+                        source_subjects=tuple(
+                            self._subject_summary(subject) for subject in effect.source_subjects
+                        ),
+                        target_subjects=tuple(
+                            self._subject_summary(subject) for subject in effect.target_subjects
+                        ),
+                        claim_maximum_axis=effect.claim.maximum_axis.value,
+                        claim_excluded_axes=tuple(axis.value for axis in effect.claim.excluded_axes),
+                        evidence_refs=effect.witness_ids,
+                    )
+                    for transition in artifact.graph.transitions
+                    for effect in transition.effects
+                ),
+            )
         conn = self._connect(artifact.regime_id)
         try:
             segment_work = {
@@ -1455,7 +1898,7 @@ class _RegimeGraphReader:
             }
             rows = conn.execute(
                 "SELECT boundary_id, effect_ordinal, effect, effective_until, rule_id, "
-                "witness_id, scope FROM family_boundary_effects "
+                "witness_id, witness_text, source_locator, scope FROM family_boundary_effects "
                 "ORDER BY boundary_id, effect_ordinal"
             ).fetchall()
             effects = tuple(
@@ -1472,6 +1915,12 @@ class _RegimeGraphReader:
             conn.close()
 
     @staticmethod
+    def _subject_summary(subject: ArtifactSubject) -> RegimeSubjectSummary:
+        return RegimeSubjectSummary(
+            work_id=subject.work_id, role=subject.role, address=subject.address
+        )
+
+    @staticmethod
     def _effect_summary(
         regime_id: str,
         row: Any,
@@ -1479,9 +1928,9 @@ class _RegimeGraphReader:
         valid_from: str,
     ) -> RegimeEffectSummary:
         predecessor, successor = endpoints
+        source = (predecessor,) if row["scope"] == "predecessor_work" else ()
+        target = (successor,) if row["scope"] == "successor_work" else ()
         effect = row["effect"]
-        source = () if effect == "work_commencement" else (predecessor,)
-        target = () if effect in {"work_repeal", "partial_repeal"} else (successor,)
         return RegimeEffectSummary(
             regime_id=regime_id,
             transition_id=row["boundary_id"],
@@ -1489,12 +1938,17 @@ class _RegimeGraphReader:
             effect=effect,
             valid_from=valid_from,
             effective_until=row["effective_until"],
-            disposition="source_explicit",
+            disposition="accepted_projection",
             rule_id=row["rule_id"],
             witness_ids=(row["witness_id"],),
+            # The compact family schema stores endpoint segments and a free
+            # text scope, not typed effect subjects.  Do not infer subjects
+            # from the effect name; the richer JSON schema exposes those.
             source_work_ids=source,
             target_work_ids=target,
             scope=row["scope"],
+            witness_text=row["witness_text"],
+            evidence_refs=(row["witness_id"], row["source_locator"]),
         )
 
     @staticmethod
@@ -1512,6 +1966,110 @@ class _RegimeGraphReader:
         if limit < 1 or limit > 1000:
             raise QueryValidationError("regime correspondence limit must be between 1 and 1000")
         artifact = self._artifact(regime_id)
+        if artifact.graph is not None:
+            if boundary_id and all(
+                transition.transition_id != boundary_id for transition in artifact.graph.transitions
+            ):
+                raise WorkNotFoundError(boundary_id, "no such regime transition")
+            rows: list[RegimeCorrespondenceSummary] = []
+            accounts: list[RegimeComparisonAccountSummary] = []
+            for transition in artifact.graph.transitions:
+                if boundary_id is not None and transition.transition_id != boundary_id:
+                    continue
+                comparison = transition.comparison
+                if comparison is None:
+                    continue
+                predecessor_accounted = (
+                    comparison.predecessor_account.observed
+                    + comparison.predecessor_account.accepted
+                    + comparison.predecessor_account.candidate
+                    + comparison.predecessor_account.ambiguous
+                    + comparison.predecessor_account.unmapped
+                    + comparison.predecessor_account.blocked
+                    + comparison.predecessor_account.out_of_scope
+                )
+                successor_accounted = (
+                    comparison.successor_account.observed
+                    + comparison.successor_account.accepted
+                    + comparison.successor_account.candidate
+                    + comparison.successor_account.ambiguous
+                    + comparison.successor_account.unmapped
+                    + comparison.successor_account.blocked
+                    + comparison.successor_account.out_of_scope
+                )
+                accounts.append(
+                    RegimeComparisonAccountSummary(
+                        transition_id=transition.transition_id,
+                        comparison_profile=comparison.comparison_profile,
+                        predecessor_snapshot_date=(
+                            comparison.predecessor_snapshot_date.isoformat()
+                            if comparison.predecessor_snapshot_date else None
+                        ),
+                        successor_snapshot_date=(
+                            comparison.successor_snapshot_date.isoformat()
+                            if comparison.successor_snapshot_date else None
+                        ),
+                        predecessor_total=comparison.predecessor_account.total,
+                        predecessor_accounted=predecessor_accounted,
+                        successor_total=comparison.successor_account.total,
+                        successor_accounted=successor_accounted,
+                    )
+                )
+                for assertion in comparison.assertions:
+                    predecessors = tuple(
+                        self._component_subject(component, "predecessor")
+                        for component in assertion.predecessor_components
+                    )
+                    successors = tuple(
+                        self._component_subject(component, "successor")
+                        for component in assertion.successor_components
+                    )
+                    basis_scores = {
+                        basis.kind: basis.score
+                        for basis in assertion.basis_records
+                        if basis.score is not None
+                    }
+                    claim = assertion.claim
+                    rows.append(
+                        RegimeCorrespondenceSummary(
+                            regime_id=artifact.regime_id,
+                            boundary_id=transition.transition_id,
+                            predecessor_address=(
+                                predecessors[0].address if len(predecessors) == 1 else None
+                            ),
+                            successor_address=(
+                                successors[0].address if len(successors) == 1 else None
+                            ),
+                            status=assertion.disposition,
+                            raw_status=assertion.relation_kind,
+                            score=assertion.ranking_score,
+                            text_similarity=basis_scores.get("text_similarity"),
+                            token_overlap=basis_scores.get("token_overlap"),
+                            rule_id="",
+                            candidate_addresses=tuple(
+                                component.address for component in successors
+                                if component.address is not None
+                            ),
+                            predecessor_components=predecessors,
+                            successor_components=successors,
+                            claim_axis=assertion.claim_axis.value,
+                            claim_maximum_axis=(
+                                claim.maximum_axis.value if claim is not None else assertion.claim_axis.value
+                            ),
+                            claim_excluded_axes=(
+                                tuple(axis.value for axis in claim.excluded_axes)
+                                if claim is not None else ()
+                            ),
+                            evidence_ids=assertion.evidence_refs,
+                        )
+                    )
+            rows.sort(key=lambda row: (row.boundary_id, row.predecessor_address or "", row.successor_address or ""))
+            return RegimeCorrespondenceResult(
+                regime_id=artifact.regime_id,
+                boundary_id=boundary_id,
+                rows=tuple(rows[:limit]),
+                accounts=tuple(accounts),
+            )
         conn = self._connect(artifact.regime_id)
         try:
             params: list[object] = []
@@ -1591,6 +2149,120 @@ class _RegimeGraphReader:
         finally:
             conn.close()
 
+    def component_lineage(
+        self,
+        regime_id: str,
+        *,
+        work_id: str | None,
+        address: str | None,
+        limit: int,
+    ) -> RegimeComponentLineageResult:
+        if limit < 1 or limit > 1000:
+            raise QueryValidationError("regime component lineage limit must be between 1 and 1000")
+        if address is not None and not address.strip():
+            raise QueryValidationError("regime component lineage address must be non-empty")
+        if work_id is not None and not work_id.strip():
+            raise QueryValidationError("regime component lineage work_id must be non-empty")
+        artifact = self._artifact(regime_id)
+        if artifact.graph is None:
+            # Family matches remain available from /correspondence.  They do
+            # not carry typed claim axes, so promoting them to lineage here
+            # would overstate what the compact SQLite artifact proves.
+            return RegimeComponentLineageResult(
+                regime_id=artifact.regime_id, work_id=work_id, address=address, rows=()
+            )
+        rows: list[RegimeComponentLineageSummary] = []
+        for transition in artifact.graph.transitions:
+            comparison = transition.comparison
+            if comparison is not None:
+                for assertion in comparison.assertions:
+                    predecessors = tuple(
+                        self._component_subject(component, "predecessor")
+                        for component in assertion.predecessor_components
+                    )
+                    successors = tuple(
+                        self._component_subject(component, "successor")
+                        for component in assertion.successor_components
+                    )
+                    subjects = (*predecessors, *successors)
+                    if work_id is not None and all(subject.work_id != work_id for subject in subjects):
+                        continue
+                    if address is not None and all(subject.address != address for subject in subjects):
+                        continue
+                    claim = assertion.claim
+                    rows.append(
+                        RegimeComponentLineageSummary(
+                            regime_id=artifact.regime_id,
+                            transition_id=transition.transition_id,
+                            lineage_id=assertion.assertion_id,
+                            relation_kind=assertion.relation_kind,
+                            disposition=assertion.disposition,
+                            predecessor_components=predecessors,
+                            successor_components=successors,
+                            claim_maximum_axis=(
+                                claim.maximum_axis.value if claim is not None else assertion.claim_axis.value
+                            ),
+                            claim_excluded_axes=(
+                                tuple(axis.value for axis in claim.excluded_axes)
+                                if claim is not None else ()
+                            ),
+                            evidence_ids=assertion.evidence_refs,
+                            rule_id="",
+                            replay_authorized=False,
+                        )
+                    )
+            for effect in transition.effects:
+                predecessors = tuple(
+                    self._subject_summary(subject)
+                    for subject in effect.source_subjects
+                    if subject.address is not None
+                )
+                successors = tuple(
+                    self._subject_summary(subject)
+                    for subject in effect.target_subjects
+                    if subject.address is not None
+                )
+                if not predecessors and not successors:
+                    continue
+                subjects = (*predecessors, *successors)
+                if work_id is not None and all(subject.work_id != work_id for subject in subjects):
+                    continue
+                if address is not None and all(subject.address != address for subject in subjects):
+                    continue
+                rows.append(
+                    RegimeComponentLineageSummary(
+                        regime_id=artifact.regime_id,
+                        transition_id=transition.transition_id,
+                        lineage_id=effect.effect_id,
+                        relation_kind=effect.effect.value,
+                        disposition=effect.disposition.value,
+                        predecessor_components=predecessors,
+                        successor_components=successors,
+                        claim_maximum_axis=effect.claim.maximum_axis.value,
+                        claim_excluded_axes=tuple(
+                            axis.value for axis in effect.claim.excluded_axes
+                        ),
+                        evidence_ids=effect.witness_ids,
+                        rule_id=effect.rule_id,
+                        replay_authorized=False,
+                    )
+                )
+        rows.sort(key=lambda row: (row.transition_id, row.lineage_id))
+        return RegimeComponentLineageResult(
+            regime_id=artifact.regime_id,
+            work_id=work_id,
+            address=address,
+            rows=tuple(rows[:limit]),
+        )
+
+    @staticmethod
+    def _component_subject(
+        component: ArtifactComponent, role: str
+    ) -> RegimeSubjectSummary:
+        return RegimeSubjectSummary(
+            work_id=component.work_id, role=role, address=component.address
+        )
+
     def at_date(self, regime_id: str, as_of: str) -> RegimeAtDateResult:
         try:
             date_value = dt.date.fromisoformat(as_of)
@@ -1598,6 +2270,8 @@ class _RegimeGraphReader:
             raise QueryValidationError("regime as_of must be an ISO date") from exc
         as_of = date_value.isoformat()
         artifact = self._artifact(regime_id)
+        if artifact.graph is not None:
+            return self._json_at_date(artifact, date_value)
         summary = self.summary(artifact.regime_id)
         primary = tuple(
             work.work_id for work in summary.works
@@ -1626,37 +2300,126 @@ class _RegimeGraphReader:
             residuals=residuals,
         )
 
+    def _json_at_date(
+        self, artifact: _RegimeGraphArtifact, as_of: dt.date
+    ) -> RegimeAtDateResult:
+        graph = artifact.graph
+        if graph is None:
+            raise TransitionGraphCatalogError("expected a JSON regime graph")
+        primary: list[str] = []
+        legacy: set[str] = set()
+        active_effect_ids: list[str] = []
+        residuals = [f"{row.code}: {row.detail}" for row in graph.residuals]
+        for work in graph.works:
+            all_incoming = tuple(
+                transition
+                for transition in graph.transitions
+                if work.work_id in transition.successor_work_ids
+            )
+            incoming = tuple(
+                transition
+                for transition in all_incoming if transition.disposition.authoritative
+            )
+            start = work.effective_from
+            if all_incoming and not incoming:
+                residuals.append(
+                    f"successor_not_admitted: work {work.work_id} has no authoritative incoming transition"
+                )
+                continue
+            if incoming:
+                # Exporters may carry a candidate-derived work effective_from.
+                # The witnessed transition is the admissible source for a
+                # successor's regime-axis start.
+                start = min(transition.effective_from for transition in incoming)
+            end = work.effective_until
+            repeal_dates = tuple(
+                transition.effective_from
+                for transition in graph.transitions
+                if work.work_id in transition.predecessor_work_ids
+                and transition.disposition.authoritative
+                and transition.effective_from > (start or dt.date.min)
+                and any(
+                    effect.effect is FamilyTransitionEffect.WORK_REPEAL
+                    and effect.disposition.authoritative
+                    and any(subject.work_id == work.work_id for subject in effect.source_subjects)
+                    for effect in transition.effects
+                )
+            )
+            if repeal_dates:
+                repeal_date = min(repeal_dates)
+                end = repeal_date if end is None else min(end, repeal_date)
+            if (start is None or start <= as_of) and (end is None or as_of < end):
+                primary.append(work.work_id)
+        for transition in graph.transitions:
+            if not transition.disposition.authoritative:
+                residuals.append(
+                    f"transition_not_authoritative: transition {transition.transition_id} "
+                    f"has disposition {transition.disposition.value}"
+                )
+                continue
+            if transition.effective_from > as_of:
+                continue
+            for effect in transition.effects:
+                if not effect.disposition.authoritative:
+                    continue
+                if effect.valid_from <= as_of and (
+                    effect.effective_until is None or as_of < effect.effective_until
+                ):
+                    active_effect_ids.append(effect.effect_id)
+                    if effect.effect.value in self._LEGACY_EFFECTS:
+                        legacy.update(subject.work_id for subject in effect.source_subjects)
+                        legacy.update(subject.work_id for subject in effect.target_subjects)
+            if transition.disposition.value != "source_explicit":
+                residuals.append(
+                    f"transition_reviewed_projection: transition {transition.transition_id} "
+                    "admitted as reviewed, not source-explicit"
+                )
+        legacy.difference_update(primary)
+        return RegimeAtDateResult(
+            regime_id=artifact.regime_id,
+            as_of=as_of.isoformat(),
+            primary_work_ids=tuple(primary),
+            legacy_relevant_work_ids=tuple(sorted(legacy)),
+            active_effect_ids=tuple(sorted(active_effect_ids)),
+            residuals=tuple(residuals),
+        )
+
     def exports(self) -> tuple[ExportArtifact, ...]:
         artifacts: list[ExportArtifact] = []
         for artifact in self._artifacts:
-            try:
-                size = artifact.path.stat().st_size
-            except OSError:
-                continue
-            digest = hashlib.sha256()
-            try:
-                with artifact.path.open("rb") as handle:
-                    for chunk in iter(lambda: handle.read(1 << 20), b""):
-                        digest.update(chunk)
-            except OSError:
-                continue
             artifacts.append(
                 ExportArtifact(
                     export_id=artifact.export_id,
-                    kind="statute_family_graph",
+                    kind=artifact.kind,
                     work_id=artifact.regime_id,
                     title=artifact.title,
                     schema=artifact.schema,
-                    media_type="application/x-sqlite3",
-                    size_bytes=size,
-                    sha256=digest.hexdigest(),
+                    media_type=artifact.media_type,
+                    size_bytes=artifact.size_bytes,
+                    sha256=artifact.sha256,
                     download_path=f"/v1/exports/{artifact.export_id}/download",
+                    jurisdiction=artifact.jurisdiction,
+                    language=artifact.language,
+                    aliases=artifact.aliases,
+                    segment_ids=artifact.segment_ids,
+                    default_segment_id=artifact.default_segment_id,
                 )
             )
         return tuple(artifacts)
 
     def export_path(self, export_id: str) -> Path:
-        return self._artifact(export_id).path
+        artifact = self._artifact(export_id)
+        try:
+            stat = artifact.path.stat()
+        except OSError as exc:
+            raise TransitionGraphCatalogError(
+                f"regime artifact disappeared after cataloging: {artifact.path.name}"
+            ) from exc
+        if stat.st_size != artifact.size_bytes or stat.st_mtime_ns != artifact.mtime_ns:
+            raise TransitionGraphCatalogError(
+                f"regime artifact changed after release cataloging: {artifact.path.name}"
+            )
+        return artifact.path
 
 
 # ---------------------------------------------------------------------------
@@ -3147,6 +3910,11 @@ class LocalService:
             raise WorkNotFoundError(regime_id, "transition_dir not configured")
         return self._regime_reader.summary(regime_id)
 
+    def regime_transitions(self, regime_id: str) -> RegimeTransitionsResult:
+        if self._regime_reader is None:
+            raise WorkNotFoundError(regime_id, "transition_dir not configured")
+        return self._regime_reader.transitions(regime_id)
+
     def regime_effects(self, regime_id: str) -> RegimeEffectsResult:
         if self._regime_reader is None:
             raise WorkNotFoundError(regime_id, "transition_dir not configured")
@@ -3165,6 +3933,20 @@ class LocalService:
         if self._regime_reader is None:
             raise WorkNotFoundError(regime_id, "transition_dir not configured")
         return self._regime_reader.at_date(regime_id, as_of)
+
+    def regime_component_lineage(
+        self,
+        regime_id: str,
+        *,
+        work_id: str | None,
+        address: str | None,
+        limit: int,
+    ) -> RegimeComponentLineageResult:
+        if self._regime_reader is None:
+            raise WorkNotFoundError(regime_id, "transition_dir not configured")
+        return self._regime_reader.component_lineage(
+            regime_id, work_id=work_id, address=address, limit=limit
+        )
 
     def stats(self) -> dict[str, object]:
         cache_stats = self._runtime_cache.stats_snapshot()

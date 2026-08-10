@@ -255,9 +255,12 @@ def make_synthetic_family_db(path: Path, *, family_id: str = "fi:test-family") -
         "schema": "statute-family-graph.v1",
         "schema_version": "statute-family-graph.v1",
         "family_id": family_id,
+        "statute_id": family_id,
         "title": "Synthetic regime",
         "jurisdiction": "fi",
         "lang": "fi",
+        "family_aliases": ["1/2000", "2/2020"],
+        "family_segments": ["segment:1/2000", "segment:2/2020"],
     }
     con.executemany(
         "INSERT INTO meta VALUES (?, ?)",
