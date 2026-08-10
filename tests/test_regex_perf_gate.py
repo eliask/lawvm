@@ -1685,6 +1685,21 @@ class TestAdversarialTimingUSAmendatoryFamily:
             f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
         )
 
+    def test_unquoted_item_strike_classifier_is_fast(self) -> None:
+        from lawvm.us_federal.amendatory import _STRIKE_UNQUOTED_ITEM_RE
+
+        # The action-family prefix is present but the relational ``to`` token is
+        # missing after a long near-miss.  The classifier is only a router; the
+        # typed parser owns the terminal boundary and operand proof.
+        text = "striking the item relating " + "x" * 5000
+        t0 = time.perf_counter()
+        assert list(_STRIKE_UNQUOTED_ITEM_RE.finditer(text)) == []
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert elapsed_ms < _CEILING_MS, (
+            "US unquoted-item strike classifier adversarial: "
+            f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
+        )
+
     def test_sentence_relative_insert_classifier_is_fast(self) -> None:
         from lawvm.us_federal.amendatory import _sentence_anchor_insert_match
 
