@@ -397,6 +397,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'amend ... to read as follows' instruction replaces the whole target "
         "section subtree with the quoted replacement block."
     ),
+    "us_amend_as_follows": (
+        "An 'is amended as follows' instruction replaces one target node only "
+        "when typed quotedContent exposes exactly one structural child whose "
+        "kind and label match the resolved target; missing or mismatched payloads "
+        "remain residual rather than widening scope."
+    ),
     "us_amend_to_read_source_catchline_projection": (
         "A typed amend-to-read payload may carry the matching Statutes-at-Large "
         "SEC. catchline before the codified replacement body; when the source "
@@ -1722,6 +1728,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_add_at_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_add_at_end_new_sections": US_CONFIDENCE_HEURISTIC,
     "us_amend_to_read": US_CONFIDENCE_HEURISTIC,
+    "us_amend_as_follows": US_CONFIDENCE_HEURISTIC,
     "us_amend_to_read_source_catchline_projection": US_CONFIDENCE_HEURISTIC,
     "us_amend_act_section_reference_mapping": US_CONFIDENCE_HEURISTIC,
     "us_amend_repeal": US_CONFIDENCE_HEURISTIC,

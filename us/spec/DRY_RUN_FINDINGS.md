@@ -1178,6 +1178,71 @@ the resulting `RENUMBER` (`h→k`). A nearby `that is before` clause remains the
 unrecognized redesignation residual. Synthetic positive/negative and
 archive-backed PL 114-255 witnesses pin the address and provenance.
 
+## F64 — large shared-lineage section lists stay bounded — RESOLVED
+
+PL 114-328 §1241(a)(2) says `redesignating sections 261, 311, ...,
+and 384 (as added by section 1011 of this Act) as sections 241, ...,
+and 284, respectively`. The existing section-list parser capped the
+operand list at nine labels, leaving this explicit 23-member mapping residual.
+
+The section lane now accepts at most 32 bounded bare labels, with equal
+source/destination cardinality and the existing `respectively` proof. The
+balanced lineage normalizer removes only the source's `(as added by …)`
+parenthetical; it is not an operand. The canonical witness emits 23
+title-10 `RENUMBER`s in source order. Mismatched or unrecognized lineage
+remains residual. Synthetic positive/negative and archive-backed PL
+114-328 witnesses pin the scope and mapping.
+
+## F65 — ordinal child scope refines `such` redesignation — RESOLVED
+
+PL 114-42 §2(3)(A) says `in the second subparagraph (W)—by redesignating
+such subparagraph as subparagraph (X)`. The inherited target previously stopped
+at `title:42/section:1395cc/subsection:a/paragraph:1`, so the exact `such
+subparagraph` source kind could not be proven and the operation stayed a generic
+redesignation residual.
+
+The typed sub-unit anchor grammar now accepts the bounded source ordinal
+(`first`–`tenth`) before a labeled child. It refines the target to
+`…/subparagraph:W` and lowers the `W→X` `RENUMBER`; because the duplicate-label
+position is not representable in this address waist, the existing
+`us_amend_redesignate_ordinal_dropped` finding and provenance tag remain on the
+candidate. A sentence-ordinal near miss stays residual. Synthetic positive/
+negative and archive-backed PL 114-42 witnesses pin the target and uncertainty.
+
+## F66 — typed `amended as follows` subsection replacements stay bounded — RESOLVED
+
+PL 114-329 §315(a) says `Section 7033(a) ... is amended as follows` and carries
+one typed `quotedContent` subsection `(a)`. The action classifier previously
+recognized only `to read as follows`, so this source remained a generic
+`us_amendatory_unrecognized_form` residual even though both the cited target and
+the replacement node were explicit.
+
+The lowering seam now admits this distinct source family only when the unit has
+the sole typed `amend` action, the unquoted chapeau contains `amended as follows`,
+and `quotedContent` exposes exactly one structural child whose kind and label
+match the resolved target leaf. It reuses the typed whole-node `REPLACE` path
+under the witness `us_amend_as_follows`; a missing, multi-child, or mismatched
+payload remains residual rather than widening the target. Synthetic positive /
+mismatch-negative and archive-backed PL 114-329 witnesses pin the mutation
+boundary and preserve strict rejection for unproved shapes.
+
+## F67 — direct-quote structural inserts retain the sibling label — RESOLVED
+
+PL 114-94 §1411(a)(4) says `inserting after paragraph (8) (as so
+redesignated)—“(9) Equal access ...”`; this USLM lane omits the usual `the
+following` connector even though the payload is a typed quotedContent paragraph.
+The node-insert recognizer therefore missed the anchor and the instruction
+fell into `us_amendatory_insert_after_missing_operands`.
+
+The structural anchor grammar now admits the bounded direct-quote spelling. The
+node-insert branch still requires the payload's typed leading label for
+child-level anchors, then emits an anchored `INSERT` with paragraph (8) as the
+predecessor and paragraph (9) as the created target. A direct quote without a
+leading structural label remains a typed missing-operands residual; section
+catchline inserts retain their existing catchline proof. Synthetic
+positive/negative and archive-backed PL 114-94 witnesses pin the placement and
+mutation boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

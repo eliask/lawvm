@@ -109,6 +109,12 @@ RULE_INSERT_BEFORE_QUOTED_CONTENT = "us_amend_insert_before_quoted_content"
 RULE_ADD_AT_END = "us_amend_add_at_end"
 RULE_ADD_AT_END_NEW_SECTIONS = "us_amend_add_at_end_new_sections"
 RULE_AMEND_TO_READ = "us_amend_to_read"
+# A narrow whole-node replacement form whose source chapeau says
+# ``is amended as follows`` (without ``to read``) and whose typed
+# ``quotedContent`` exposes exactly one structural child matching the resolved
+# target.  The structural child is the proof; the surface phrase only routes
+# into this recognizer.  Source witness: PL 114-329 §315(a).
+RULE_AMEND_AS_FOLLOWS = "us_amend_as_follows"
 # A Public Law amend-to-read payload may carry the Statutes-at-Large catchline
 # (``SEC. 15. ...``) immediately before the opening quote of the enacted USC
 # body.  The source chapeau's ``Section 15 of such Act`` witness proves that
@@ -2625,6 +2631,20 @@ _PROSE_TARGET_RE = re.compile(
     r"\s+of\s+title\s+(?P<title>\d+)",
 )
 _SEGMENT_RE = re.compile(r"\(([0-9A-Za-z]+)\)")
+# Source chapeaux sometimes disambiguate duplicate child labels with a bounded
+# ordinal: ``in the second subparagraph (W)—``.  The ordinal is a source witness
+# for target selection, not another LegalAddress level; the redesignation lane
+# carries the existing strict-rejectable ordinal-dropped finding when it cannot
+# preserve that positional discriminator in the operation address.
+_SUBUNIT_ORDINAL_WORDS = (
+    r"first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth"
+)
+_SUBUNIT_ORDINAL_SCOPE_RE = re.compile(
+    rf"\bin\s+(?:the\s+)?(?:{_SUBUNIT_ORDINAL_WORDS})\s+"
+    rf"(?:subsection|paragraph|subparagraph|clause|subclause)\s+"
+    r"\([0-9A-Za-z]+\)",
+    re.IGNORECASE,
+)
 # ref href: /us/usc/t11/s101/10A  or  /us/usc/t11/s362/c/1
 _HREF_TARGET_RE = re.compile(
     r"^/us/usc/t(?P<title>\d+)/s(?P<section>\d+[A-Za-z]*(?:[-‐‑‒–]\d+)?)"
@@ -2659,6 +2679,7 @@ _RELATIVE_PROSE_TARGET_RE = re.compile(
 _LEADING_SUBUNIT_ANCHOR_RE = re.compile(
     r"^\s*(?:\([0-9A-Za-z]+\)\s*)?"
     r"in\s+(?:(?:the\s+)?heading\s+(?:of|for)\s+)?"
+    rf"(?:(?:the\s+)?(?:{_SUBUNIT_ORDINAL_WORDS})\s+)?"
     r"(?P<kind>subsection|paragraph|subparagraph|clause|subclause)\s+"
     r"\((?P<label>[0-9A-Za-z]+)\)"
     r"(?P<more>(?:\s*\([0-9A-Za-z]+\))*)"
@@ -2749,6 +2770,7 @@ _ADD_AT_END_PUNCT_SUBUNIT_SCOPE_RE = compile_classifier_regex(
 # applied to typed source chapeau text, not arbitrary mid-prose.
 _ANY_SUBUNIT_ANCHOR_RE = re.compile(
     r"(?P<verb>in|amending|redesignating)\s+(?:(?:the\s+)?heading\s+(?:of|for)\s+)?"
+    rf"(?:(?:the\s+)?(?:{_SUBUNIT_ORDINAL_WORDS})\s+)?"
     r"(?P<kind>subsection|paragraph|subparagraph|clause|subclause)\s+"
     r"\((?P<label>[0-9A-Za-z]+)\)"
     r"(?P<more>(?:\s*\([0-9A-Za-z]+\))*)"
@@ -3900,6 +3922,44 @@ def _quoted_content_node(elem: ET.Element) -> IRNode | None:
                 )
             return IRNode(kind=IRNodeKind.CONTENT, text=text, children=children)
     return None
+
+
+def _structural_amend_as_follows_witness(
+    *,
+    actions: list[str],
+    raw_text: str,
+    address: LegalAddress,
+    payload_node: IRNode | None,
+) -> bool:
+    """Prove the narrow ``amended as follows`` whole-node replacement shape.
+
+    ``as follows`` is used for both whole-node replacements and multi-step
+    amendatory lists.  Only the former is executable at this waist.  Require
+    all three source-owned witnesses before routing the unit into the existing
+    replacement branch:
+
+    * the unit carries only the typed ``amend`` action;
+    * the unquoted chapeau contains ``amended as follows``; and
+    * ``quotedContent`` exposes exactly one direct structural child whose kind
+      and label match the resolved target leaf.
+
+    A surface match without that structural agreement remains the generic
+    residual; no raw payload scan or live-tree lookup may widen the target.
+    """
+    if set(actions) != {"amend"} or payload_node is None:
+        return False
+    action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+    if _AMENDED_AS_FOLLOWS_RE.search(action_prefix) is None:
+        return False
+    if len(payload_node.children) != 1 or not address.path:
+        return False
+    child = payload_node.children[0]
+    if child.label is None:
+        return False
+    return (
+        child.kind.value.casefold() == address.leaf_kind().casefold()
+        and child.label.casefold() == address.leaf_label().casefold()
+    )
 
 
 def _project_statutes_at_large_amend_to_read_payload(
@@ -5289,6 +5349,15 @@ _AMENDED_TO_READ_RE = compile_classifier_regex(
     r"\bamended[ ]+to[ ]+read\b",
     re.IGNORECASE,
     classifier_id="us.amendatory.amended_to_read_source_catchline",
+)
+# ``is amended as follows`` is a distinct source grammar from ``to read as
+# follows``.  This prefilter never authorizes a replacement: the lowerer admits
+# it only after the typed quotedContent child and resolved target agree exactly
+# (see ``_structural_amend_as_follows_witness`` below).
+_AMENDED_AS_FOLLOWS_RE = compile_classifier_regex(
+    r"\bamended[ ]+as[ ]+follows\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.amended_as_follows",
 )
 # A heading-only ``amended by inserting`` clause carries a section target for
 # placement, but its insertion subject is the heading surface rather than the
@@ -6682,13 +6751,16 @@ _INSERT_REDESIGNATE_PARENT_RE = compile_classifier_regex(
 # 626, and 627, respectively``) — section labels are BARE numerals, never
 # parenthesised like the lower-rung kind labels. The optional ``(N U.S.C. M)``
 # parenthetical carries govinfo's OLRC classification for each section but is
-# NOT a redesignation operand. Source witness: PL 108-177 §302 "(A) by
+# NOT a redesignation operand. Source witnesses: PL 108-177 §302 "(A) by
 # redesignating section 311 as section 312; and" / PL 109-58 §1 "(1) by
-# redesignating section 514 (42 U.S.C. 13264) as section 515; and". Includes the
-# single-pair and multiple-pair forms (the latter zipped ``respectively``).
+# redesignating section 514 (42 U.S.C. 13264) as section 515; and" / PL 114-328
+# §1241(a)(2), which has 23 source/destination labels plus one shared lineage
+# parenthetical. Includes the single-pair and multiple-pair forms (the latter
+# zipped ``respectively``).
 # Quantifiers bounded: ``[0-9]{1,5}`` covers real USC section numbers (max
-# 5 digits); U.S.C. cite is bounded to 80 chars; to-section list bounded to 600
-# chars so the regex cannot run away on a malformed tail.
+# 5 digits); U.S.C. cite is bounded to 80 chars; each section list is capped at
+# 32 labels (the largest source-witnessed list is 23) so the regex cannot run
+# away on a malformed tail.
 _SECTION_LABEL_NUM = r"\d{1,5}[A-Za-z]?"
 # A source list may carry one shared citation after the final bare label, e.g.
 # ``sections 432 and 433 (42 U.S.C. 11387, 11388)``. Keep the citation token
@@ -6702,9 +6774,9 @@ _USC_CITE = (
 _REDESIGNATE_SECTION_RENUMBER_RE = re.compile(
     rf"redesignating\s+sections?\s+"
     rf"(?P<from_list>{_SECTION_LABEL_NUM}(?:\s+{_USC_CITE})?"
-    rf"(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+){_SECTION_LABEL_NUM}(?:\s+{_USC_CITE})?){{0,8}})"
+    rf"(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+){_SECTION_LABEL_NUM}(?:\s+{_USC_CITE})?){{0,31}})"
     rf"\s+as\s+sections?\s+"
-    rf"(?P<to_list>{_SECTION_LABEL_NUM}(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+){_SECTION_LABEL_NUM}){{0,8}})"
+    rf"(?P<to_list>{_SECTION_LABEL_NUM}(?:\s*(?:,\s*and\s+|,\s*|\s+and\s+){_SECTION_LABEL_NUM}){{0,31}})"
     r"(?:,\s*respectively)?" + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )
@@ -6792,7 +6864,13 @@ _INSERT_NODE_AFTER_RE = re.compile(
     # optional "(as so redesignated)" mark is the bare-non-parens form (PL 108-36
     # §508: "... (as so redesignated), the following:"); the paren-bounded form
     # above already covers it when the parens are present.
-    r"[\s,\u2014]+(?:\(as\s+so\s+redesignated\)\s+)?the\s+following",
+    # Some USLM publishers omit the words ``the following`` when the new
+    # structural payload is the next quotedContent child (``... paragraph (8)
+    # (as so redesignated)—“(9) ...”``).  The lookahead admits only that direct
+    # quote form; the lowerer still requires the payload's leading label before
+    # minting a node INSERT.
+    r"[\s,\u2014]+(?:\(as\s+so\s+redesignated\)\s+)?"
+    r"(?:the\s+following|(?=[\"“]))",
     re.IGNORECASE,
 )
 # ``inserting after the heading the following new subsection`` is a section-body
@@ -9726,6 +9804,18 @@ def _lower_instruction(
         else ()
     )
     family = _classify_action(actions, raw_text)
+    # ``is amended as follows`` is not the same classifier family as the
+    # established ``to read as follows`` chapeau.  Route it only when the
+    # typed payload/target recognizer proves a single matching structural child;
+    # otherwise keep the generic residual (a list or an untyped payload cannot
+    # authorize a whole-node REPLACE).
+    if family == "unknown" and address is not None and _structural_amend_as_follows_witness(
+        actions=actions,
+        raw_text=raw_text,
+        address=address,
+        payload_node=payload_node,
+    ):
+        family = "amend_as_follows"
 
     def _finding(rule_id: str, message: str) -> USAmendatoryFinding:
         return USAmendatoryFinding(
@@ -9777,6 +9867,8 @@ def _lower_instruction(
             parse_witness=ParseWitness(rule_id=unresolved_rule),
             raw_text=raw_text,
         )
+
+    assert address is not None
 
     # Off-proof-title targets are resolvable but out of this surface's scope; record
     # them as needs_review rather than emit a candidate into the wrong corpus. The
@@ -12217,7 +12309,14 @@ def _lower_instruction(
                     extra_provenance_tags=_selector_provenance(),
                 )
                 witness_rule_id = rule_id
-        elif node_anchor is not None and payload_node is not None:
+        elif (
+            node_anchor is not None
+            and payload_node is not None
+            and (
+                node_anchor.group("kind").lower() == "section"
+                or _leading_payload_label(payload_node.text or "") is not None
+            )
+        ):
             # "inserting [after|before] section/paragraph/subsection (N) the
             # following: <block>" — splice the quoted block as a NEW node positioned
             # relative to the named anchor unit. Both drafting directions are
@@ -12294,6 +12393,16 @@ def _lower_instruction(
                         target=LegalAddress(path=(("title", insert_title), ("section", new_section_number))),
                     )
             witness_rule_id = rule_id
+        elif node_anchor is not None and payload_node is not None:
+            # A child-level node anchor must carry a typed leading label in the
+            # quoted payload.  Without that identity witness, the direct-quote
+            # ``... paragraph (8)—“text”`` shape cannot prove a new sibling and
+            # remains a visible missing-operands residual.
+            finding = _finding(
+                INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                "structural insert payload omitted its typed leading label; held "
+                "out rather than inventing a sibling identity",
+            )
         elif _sentence_anchor_insert_match(raw_text) is not None:
             finding = _finding(
                 SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
@@ -12711,7 +12820,12 @@ def _lower_instruction(
                     ADD_AT_END_MISSING_PAYLOAD_FINDING_RULE_ID,
                     "add-at-end without a quoted payload",
                 )
-    elif family == "amend_to_read":
+    elif family in {"amend_to_read", "amend_as_follows"}:
+        replacement_rule_id = (
+            RULE_AMEND_AS_FOLLOWS
+            if family == "amend_as_follows"
+            else RULE_AMEND_TO_READ
+        )
         # Future-effective amend-to-read: prefer the TYPED temporal path (the op
         # lowers normally; ``source.effective`` / PENDING_CONDITION make the
         # dry-run temporal guard defer it) over a lowering-time finding. The
@@ -12767,7 +12881,7 @@ def _lower_instruction(
                 )
             op = _make_op(
                 StructuralAction.REPLACE,
-                rule_id=RULE_AMEND_TO_READ,
+                rule_id=replacement_rule_id,
                 payload=payload_node,
                 extra_provenance_tags=(
                     *(
@@ -12782,7 +12896,7 @@ def _lower_instruction(
                     ),
                 ),
             )
-            witness_rule_id = RULE_AMEND_TO_READ
+            witness_rule_id = replacement_rule_id
         else:
             finding = _finding(
                 AMEND_TO_READ_MISSING_PAYLOAD_FINDING_RULE_ID,
@@ -12824,7 +12938,10 @@ def _lower_instruction(
         #    secondary action connector and lower only the redesignate prefix.
         #    The held-out portion becomes RULE_REDESIGNATE_COMPOUND_HELD_OUT
         #    so it doesn't silently disappear (§1.8).
-        ordinal_present = _ORDINAL_TIEBREAKER_DETECT_RE.search(raw_text) is not None
+        ordinal_present = (
+            _ORDINAL_TIEBREAKER_DETECT_RE.search(raw_text) is not None
+            or _SUBUNIT_ORDINAL_SCOPE_RE.search(scope_text) is not None
+        )
         ordering_suffix_present = (
             _REDESIGNATE_ORDERING_SUFFIX_RE.search(raw_text) is not None
         )
@@ -14934,6 +15051,13 @@ def _iter_instruction_units(
                         inherited = _refine_with_subunit_scope_anchor(
                             inherited, ancestor_scope_text
                         )
+                    if _SUBUNIT_ORDINAL_SCOPE_RE.search(ancestor_scope_text) is not None:
+                        # Carry the ordinal-bearing chapeau into the lowering waist
+                        # even when the ancestor already supplied the target.  The
+                        # address carries the typed label; the scope witness lets a
+                        # redesignation emit the strict-rejectable ordinal-dropped
+                        # finding instead of silently erasing the discriminator.
+                        intermediate_scope_texts.append(ancestor_scope_text)
                 ancestor = parent_of.get(ancestor)
             if inherited is None:
                 # Top-level amendatory branches have no amendatory parent in the
