@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 from lawvm.core.ir import (
     IRNode,
@@ -468,6 +469,72 @@ def _schedule_partition_parent_text_patch_op() -> LegalOperation:
     )
 
 
+def _schedule_part_label_normalized_repeal_op() -> LegalOperation:
+    return LegalOperation(
+        op_id="uk-target-physical-schedule-part-label-normalized",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(("schedule", "1"), ("part", "1")),
+            root="supplements",
+        ),
+        source=OperationSource(statute_id="uksi/2000/8", title="Amending Regulations"),
+    )
+
+
+def _schedule_direct_text_patch_op() -> LegalOperation:
+    return LegalOperation(
+        op_id="uk-target-physical-schedule-direct-text",
+        sequence=0,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(("schedule", "1"), ("paragraph", "5")),
+            root="supplements",
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old"),
+            replacement="new",
+        ),
+        source=OperationSource(statute_id="uksi/2000/9", title="Amending Regulations"),
+    )
+
+
+def _schedule_partition_repeal_op() -> LegalOperation:
+    return LegalOperation(
+        op_id="uk-target-physical-schedule-partition-repeal",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(("schedule", "6"), ("paragraph", "43a")),
+            root="supplements",
+        ),
+        source=OperationSource(statute_id="uksi/2000/10", title="Amending Regulations"),
+    )
+
+
+def _schedule_partition_insert_op() -> LegalOperation:
+    return LegalOperation(
+        op_id="uk-target-physical-schedule-partition-insert",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(
+                ("schedule", "6"),
+                ("paragraph", "43a"),
+                ("subparagraph", "3"),
+            ),
+            root="supplements",
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.SUBPARAGRAPH,
+            label="3",
+            text="Inserted third subparagraph.",
+        ),
+        source=OperationSource(statute_id="uksi/2000/11", title="Amending Regulations"),
+    )
+
+
 def _schedule_part_structured_tail_statute() -> IRStatute:
     return IRStatute(
         statute_id="uksi/2000/5-structured-tail",
@@ -655,6 +722,33 @@ def _table_alias_op() -> LegalOperation:
         ),
         provenance_tags=(NOTE_TABLE_CELL_SELECTOR + json.dumps(selector),),
         witness_rule_id="uk_effect_source_parent_table_column_entry_omission_text_patch",
+    )
+
+
+def _table_heading_selector_op() -> LegalOperation:
+    base = _table_alias_op()
+    return replace(
+        base,
+        op_id="uk-target-physical-table-heading-cell",
+        target=LegalAddress(
+            path=(("section", "98"),),
+            special=FacetKind.HEADING,
+        ),
+    )
+
+
+def _part_wrapped_table_heading_statute() -> IRStatute:
+    base = _part_wrapped_table_statute(stable_ids=True)
+    part = base.body.children[0]
+    p1group = part.children[1]
+    headed_p1group = replace(p1group, text="Old heading")
+    headed_part = replace(
+        part,
+        children=(part.children[0], headed_p1group),
+    )
+    return replace(
+        base,
+        body=replace(base.body, children=(headed_part,)),
     )
 
 
@@ -870,6 +964,52 @@ def test_schedule_direct_child_insert_normalizes_only_root_label(monkeypatch) ->
     assert len(binding) == 1
     assert binding[0].detail["source_shape"] == (
         "explicit_insert_parent_schedule_label_normalized"
+    )
+    assert binding[0].detail["physical_target_path"] == (
+        "schedule:SCHEDULE 1/paragraph:5"
+    )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_schedule_part_repeal_normalizes_presentation_label_in_typed_binding(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _schedule_part_wrapped_statute(),
+        [_schedule_part_label_normalized_repeal_op()],
+        adjudications_out=adjudications,
+    )
+
+    assert result.supplements[0].children == ()
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["source_shape"] == (
+        "explicit_target_schedule_part_label_normalized"
+    )
+    assert binding[0].detail["physical_target_path"] == (
+        "schedule:1/part:PART I"
+    )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_direct_schedule_text_patch_binds_root_label_normalization(monkeypatch) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _schedule_root_statute(),
+        [_schedule_direct_text_patch_op()],
+        adjudications_out=adjudications,
+    )
+
+    assert result.supplements[0].children[0].text == "new"
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["source_shape"] == (
+        "explicit_target_schedule_label_normalized_text_path"
     )
     assert binding[0].detail["physical_target_path"] == (
         "schedule:SCHEDULE 1/paragraph:5"
@@ -1233,6 +1373,58 @@ def test_schedule_partition_parent_text_recovery_declares_paragraph_boundary(
     assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
 
 
+def test_schedule_partition_repeal_binds_selected_paragraph_storage_parent(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _schedule_partition_heading_statute(),
+        [_schedule_partition_repeal_op()],
+        adjudications_out=adjudications,
+    )
+
+    assert result.supplements[0].children[0].children == ()
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["source_shape"] == (
+        "explicit_target_schedule_partition_paragraph_storage_parent"
+    )
+    assert binding[0].detail["physical_target_path"] == (
+        "schedule:SCHEDULE 6/crossheading:/paragraph:43A"
+    )
+    assert binding[0].detail["declared_boundary_path"] == (
+        "schedule:SCHEDULE 6/crossheading:"
+    )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_schedule_partition_insert_binds_selected_paragraph_parent(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _schedule_partition_heading_statute(),
+        [_schedule_partition_insert_op()],
+        adjudications_out=adjudications,
+    )
+
+    paragraph = result.supplements[0].children[0].children[0]
+    assert [child.label for child in paragraph.children] == ["2", "3"]
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["source_shape"] == (
+        "explicit_insert_parent_schedule_partition_paragraph_storage_parent"
+    )
+    assert binding[0].detail["physical_target_path"] == (
+        "schedule:SCHEDULE 6/crossheading:/paragraph:43A"
+    )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
 def test_schedule_partition_path_helpers_reject_unrelated_shapes() -> None:
     from lawvm.uk_legislation.replay_target_lookup import (
         uk_schedule_partition_heading_path_matches_target,
@@ -1430,6 +1622,38 @@ def test_table_cell_mutation_descends_through_id_bound_anonymous_part_wrappers(
     assert len(binding) == 1
     assert binding[0].detail["physical_target_path"] == (
         "part:PART X/p1group:/section:98"
+    )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_table_heading_selector_binds_table_storage_and_not_heading_wrapper(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _part_wrapped_table_heading_statute(),
+        [_table_heading_selector_op()],
+        adjudications_out=adjudications,
+    )
+
+    cell = (
+        result.body.children[0]
+        .children[1]
+        .children[0]
+        .children[0]
+        .children[0]
+        .children[0]
+    )
+    assert cell.text == ""
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["source_shape"] == (
+        "explicit_table_selector_storage_table"
+    )
+    assert binding[0].detail["physical_target_path"] == (
+        "part:PART X/p1group:/section:98/subsection:table/table:"
     )
     assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
 

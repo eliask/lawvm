@@ -538,7 +538,7 @@ def uk_schedule_partition_paragraph_path_matches_target(
     if (
         not isinstance(target, LegalAddress)
         or target.root not in (None, "supplements")
-        or len(target.path) < 3
+        or len(target.path) < 2
         or str(target.path[0][0]).casefold() != "schedule"
         or str(target.path[1][0]).casefold() != "paragraph"
         or len(path) < 3
