@@ -34,6 +34,7 @@ from lawvm.uk_legislation.replay_table_geometry import (
     resolve_uk_table_entry_inline_cell,
     resolve_unique_uk_table_relating_cells,
     resolve_unique_uk_table_entry_cells,
+    uk_table_selector_tables,
 )
 from lawvm.uk_legislation.replay_target_diagnostics import (
     _UK_REPLAY_SOURCE_CARRIED_LABELED_CHILD_TEXT_SUBSTITUTION_RULE_ID,
@@ -41,6 +42,7 @@ from lawvm.uk_legislation.replay_target_diagnostics import (
 from lawvm.uk_legislation.replay_target_lookup import (
     UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
     uk_body_pgroup_heading_path_matches_target,
+    uk_schedule_direct_path_matches_target,
     uk_schedule_p1group_wrapper_path_matches_target,
     uk_schedule_partition_heading_path_matches_target,
     uk_schedule_part_p1group_heading_path_matches_target,
@@ -681,6 +683,15 @@ class UKReplayTextActionApplyMixin:
                 else None
             )
             target_carrier_path = self._cached_node_tree_path(node)
+            schedule_direct_target_path = (
+                target.special is None
+                and target_carrier_path is not None
+                and uk_schedule_direct_path_matches_target(
+                    target_carrier_path,
+                    target,
+                    parent=False,
+                )
+            )
             if target.special is FacetKind.HEADING and heading_carrier is None:
                 _append_uk_replay_adjudication(
                     self.adjudications_out,
@@ -996,6 +1007,15 @@ class UKReplayTextActionApplyMixin:
                     )
                     return
                 table_cell = table_cell_result.cell
+                table_selector_tables = uk_table_selector_tables(
+                    node,
+                    table_cell_selector,
+                )
+                physical_table_path = (
+                    self._cached_node_tree_path(table_selector_tables.tables[0])
+                    if len(table_selector_tables.tables) == 1
+                    else None
+                )
                 resolved_match_text = str(
                     table_cell_result.detail.get("resolved_match_text")
                     or text_patch.selector.match_text
@@ -1070,6 +1090,40 @@ class UKReplayTextActionApplyMixin:
                         text_patch.selector.end_occurrence,
                     )
                 if applied:
+                    if (
+                        target.special is FacetKind.HEADING
+                        and physical_table_path is not None
+                        and self._declare_uk_recovery_path(
+                            physical_table_path,
+                            rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                            address=target,
+                        )
+                    ):
+                        _append_uk_replay_adjudication(
+                            self.adjudications_out,
+                            kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                            message=(
+                                "UK replay bound a typed table-cell text patch to "
+                                "its exact physical table before the mutation-"
+                                "boundary audit."
+                            ),
+                            op=op,
+                            detail=uk_replay_recovery_action_target_detail(
+                                op,
+                                target,
+                                family="target_resolution_recovery",
+                                recovery_target=str(target),
+                                source_shape="explicit_table_selector_storage_table",
+                                physical_target_path="/".join(
+                                    f"{kind}:{label}"
+                                    for kind, label in physical_table_path
+                                ),
+                                declared_boundary_path="/".join(
+                                    f"{kind}:{label}"
+                                    for kind, label in physical_table_path
+                                ),
+                            ),
+                        )
                     if symbolic_detail:
                         _append_uk_replay_adjudication(
                             self.adjudications_out,
@@ -1524,7 +1578,43 @@ class UKReplayTextActionApplyMixin:
                         ),
                     )
                 if (
+                    schedule_direct_target_path
+                    and target_carrier_path is not None
+                    and target_carrier_path
+                    != tuple((str(kind), str(label)) for kind, label in target.path)
+                    and self._declare_uk_recovery_path(
+                        target_carrier_path,
+                        rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                        address=target,
+                    )
+                ):
+                    _append_uk_replay_adjudication(
+                        self.adjudications_out,
+                        kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                        message=(
+                            "UK replay bound a direct schedule target whose "
+                            "presentation labels differ from the typed address."
+                        ),
+                        op=op,
+                        detail=uk_replay_recovery_action_target_detail(
+                            op,
+                            target,
+                            family="target_resolution_recovery",
+                            recovery_target=str(target),
+                            source_shape=(
+                                "explicit_target_schedule_label_normalized_text_path"
+                            ),
+                            physical_target_path="/".join(
+                                f"{kind}:{label}" for kind, label in target_carrier_path
+                            ),
+                            declared_boundary_path="/".join(
+                                f"{kind}:{label}" for kind, label in target_carrier_path
+                            ),
+                        ),
+                    )
+                if (
                     target.special is FacetKind.HEADING
+                    and table_cell_selector is None
                     and heading_carrier_path is not None
                 ):
                     physical_root_kind = str(heading_carrier_path[0][0]).casefold()
