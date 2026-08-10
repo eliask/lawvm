@@ -10,33 +10,20 @@ there is no ordinal or text-similarity fallback.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, cast
-import re
+from typing import Literal
 
 from lawvm.core.ir import LegalAddress
-from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.helpers import (
-    FINLEX_SECTION_RANGE_DASHES,
     _norm_num_token,
     canonical_structural_label,
+)
+from lawvm.finland.source_coordinate_lexer import (
+    FinlexSourceToken,
+    lex_finlex_source_coordinates,
 )
 
 
 SWEDISH_SOURCE_REFERENCE_RULE_ID = "fi.sv.source_reference.recognizer.v1"
-
-_FINLEX_RANGE_CLASS = re.escape("".join(FINLEX_SECTION_RANGE_DASHES))
-
-_SWEDISH_SOURCE_TOKEN_RE = compile_classifier_regex(
-    # Finlex historical XML uses all of ASCII hyphen, en/em dash, and the
-    # horizontal-bar character (U+2015) for one source span (for example
-    # ``1―7 §``).  These are one lexical range marker here; expansion remains
-    # bounded and source-selector-only below.
-    rf"(?P<number>\d+[a-z]?)|(?P<section>§)|(?P<range>[{_FINLEX_RANGE_CLASS}])|"
-    r"(?P<word>[^\W\d_]+)|(?P<slash>/)|(?P<punct>[.,:;()])",
-    flags=re.IGNORECASE | re.UNICODE,
-    classifier_id="fi.sv.source_reference.tokenizer",
-)
-
 
 @dataclass(frozen=True, slots=True)
 class SwedishSourceReference:
@@ -97,27 +84,11 @@ class SwedishSourceReferenceParse:
         }
 
 
-@dataclass(frozen=True, slots=True)
-class _Token:
-    kind: Literal["number", "section", "word", "slash", "range", "punct"]
-    text: str
-    start: int
-    end: int
+_Token = FinlexSourceToken
 
 
 def _tokens(text: str) -> tuple[_Token, ...]:
-    return tuple(
-        _Token(
-            kind=cast(
-                Literal["number", "section", "word", "slash", "range", "punct"],
-                match.lastgroup or "punct",
-            ),
-            text=match.group(0),
-            start=match.start(),
-            end=match.end(),
-        )
-        for match in _SWEDISH_SOURCE_TOKEN_RE.finditer(text)
-    )
+    return lex_finlex_source_coordinates(text)
 
 
 def _next_meaningful(tokens: tuple[_Token, ...], index: int) -> int | None:

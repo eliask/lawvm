@@ -161,6 +161,29 @@ class _PayloadBindingCandidate:
 
 
 @dataclass(frozen=True, slots=True)
+class _FIEffectTargetProof:
+    """Typed proof that the FI ClauseAST owns one payload lookup target."""
+
+    status: Literal["exact", "scope_reconciled", "missing"]
+    matched_targets: tuple[LegalAddress, ...] = ()
+
+    @property
+    def proved(self) -> bool:
+        return self.status != "missing"
+
+    @property
+    def proof_refs(self) -> tuple[str, ...]:
+        if self.status == "exact":
+            return ("fi_clause_ast_target",)
+        if self.status == "scope_reconciled":
+            return (
+                "fi_clause_ast_target",
+                "fi_clause_ast_target_scope_reconciled",
+            )
+        return ()
+
+
+@dataclass(frozen=True, slots=True)
 class ExpressionRowAnchorAlias:
     """One source-proven row-anchor correspondence across paired expressions.
 
@@ -1448,6 +1471,66 @@ class AmendmentSourceModel:
 
         return self._fi_effect_targets()
 
+    @staticmethod
+    def _unscoped_target_leaf(
+        target: LegalAddress,
+        leaf: tuple[str, str],
+    ) -> LegalAddress | None:
+        """Return one unscoped FI leaf when *target* contains ``leaf``.
+
+        A body wrapper may carry an explicit chapter/part while the FI
+        ClauseAST deliberately represents the same section reference as an
+        unscoped leaf.  Only a source AST path whose prefix contains no
+        enclosing part/chapter is eligible for the named reconciliation; a
+        different explicit scope remains a contradiction.
+        """
+
+        for index, pair in enumerate(target.path):
+            if pair != leaf:
+                continue
+            prefix = target.path[: index + 1]
+            if any(kind in {"part", "chapter"} for kind, _label in prefix):
+                return None
+            return LegalAddress(path=prefix)
+        return None
+
+    def _fi_effect_target_proof(
+        self,
+        legal_target: LegalAddress,
+    ) -> _FIEffectTargetProof:
+        """Prove an FI target, with one explicit mixed-wrapper reconciliation.
+
+        The normal path is exact/prefix matching against the FI ClauseAST.
+        Historical Finlex payload XML sometimes derives a chapter-scoped
+        operation group from its body wrapper even though the FI clause parser
+        owns only the section leaf (``27 §``).  When exactly one unscoped FI
+        leaf has that label, the body scope may be reconciled here as evidence;
+        no Swedish coordinate or live-text search participates in the proof.
+        """
+
+        fi_targets = self._fi_effect_targets()
+        if any(
+            target.has_path_prefix(legal_target) or legal_target.has_path_prefix(target)
+            for target in fi_targets
+        ):
+            return _FIEffectTargetProof(status="exact", matched_targets=fi_targets)
+
+        if not any(kind in {"part", "chapter"} for kind, _label in legal_target.path):
+            return _FIEffectTargetProof(status="missing")
+
+        leaf = legal_target.path[-1]
+        unscoped: dict[LegalAddress, None] = {}
+        for target in fi_targets:
+            candidate = self._unscoped_target_leaf(target, leaf)
+            if candidate is not None:
+                unscoped[candidate] = None
+        if len(unscoped) == 1:
+            return _FIEffectTargetProof(
+                status="scope_reconciled",
+                matched_targets=tuple(unscoped),
+            )
+        return _FIEffectTargetProof(status="missing")
+
     def payload_realization_bindings(
         self,
     ) -> tuple[PayloadRealizationBinding, ...]:
@@ -1759,11 +1842,8 @@ class AmendmentSourceModel:
             for candidate in candidates
             if candidate.base_address == legal_target
         )
-        fi_targets = self._fi_effect_targets()
-        fi_target_proved = any(
-            target.has_path_prefix(legal_target) or legal_target.has_path_prefix(target)
-            for target in fi_targets
-        )
+        fi_target_proof = self._fi_effect_target_proof(legal_target)
+        fi_target_proved = fi_target_proof.proved
 
         selected: tuple[_PayloadBindingCandidate, ...]
         relation: PayloadRealizationRelation
@@ -1815,7 +1895,7 @@ class AmendmentSourceModel:
                         source_unit_id=requested_body.unique_unit.unit_id,
                         digest=exact_digest,
                         proof_refs=(
-                            "fi_clause_ast_target",
+                            *fi_target_proof.proof_refs,
                             "sv_payload_inventory_exact_target",
                             "sv_source_reference_partial_nonblocking",
                         ),
@@ -1879,7 +1959,7 @@ class AmendmentSourceModel:
             source_unit_id=candidate.source_unit.unit_id,
             digest=self._payload_subtree_digest(candidate.source_unit.unit_id),
             proof_refs=(
-                "fi_clause_ast_target",
+                *fi_target_proof.proof_refs,
                 "sv_source_reference_unique",
                 "sv_payload_inventory_unique",
             ),

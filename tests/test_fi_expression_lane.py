@@ -28,6 +28,7 @@ from lawvm.finland.process_findings import ProcessFindingRecorder
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.source_coordinate_lexer import lex_finlex_source_coordinates
 from lawvm.finland.swedish_source_reference import parse_swedish_source_references
 from lawvm.finland.transparent_store import TransparentCorpusStore
 
@@ -79,6 +80,27 @@ def test_swedish_source_reference_parser_is_typed_and_coordinate_only() -> None:
     assert str(parsed.references[0].address) == "section:8/item:8"
     assert "360/68" not in parsed.references[0].source_span
     assert parsed.references[0].source_span == "8 § 8 punkten"
+
+
+def test_finlex_source_coordinate_lexer_is_language_neutral() -> None:
+    """The coordinate substrate is shared; Swedish parsing owns the grammar."""
+
+    tokens = lex_finlex_source_coordinates("ändras 1–7 § / 360/68")
+
+    assert [token.kind for token in tokens] == [
+        "word",
+        "number",
+        "range",
+        "number",
+        "section",
+        "slash",
+        "number",
+        "slash",
+        "number",
+    ]
+    assert tokens[1].text == "1"
+    assert tokens[4].text == "§"
+    assert tokens[1].end == 8
 
 
 def test_swedish_source_reference_parser_expands_ranges_and_coordinate_lists() -> None:
@@ -205,6 +227,87 @@ def test_partial_sv_johtolause_uses_exact_fi_target_body_inventory() -> None:
         and "sv_payload_inventory_exact_target" in projected.proof_refs
         for projected in projected_bindings
     )
+
+
+def test_chapter_scoped_payload_reconciles_unscoped_fi_clause_leaf() -> None:
+    """A mixed historical wrapper may supply scope; FI still owns the leaf."""
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = """
+    <akomaNtoso><act><preamble><formula>
+      <p>muutetaan 27 §:n 1 momentti näin kuuluvaksi:</p>
+    </formula></preamble><body>
+      <chapter><num>5 luku</num><section><num>27 §</num>
+        <subsection><num>1 mom.</num><content><p>finsk target</p></content></subsection>
+      </section></chapter>
+    </body></act></akomaNtoso>
+    """.encode()
+    sv = """
+    <akomaNtoso><act><preamble><formula name="enactingClause"><p>
+      ändras 27 § som följer:
+    </p></formula></preamble><body>
+      <chapter><num>5 kap.</num><section><num>27 §</num>
+        <subsection><num>1 mom.</num><content><p>svensk target</p></content></subsection>
+      </section></chapter>
+    </body></act></akomaNtoso>
+    """.encode()
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2014/502",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+    )
+
+    binding = model.payload_realization_binding(
+        "section",
+        "27",
+        target_chapter="5",
+    )
+
+    assert binding.binding_status is PayloadRealizationBindingStatus.PROVED
+    assert binding.relation is PayloadRealizationRelation.IDENTICAL_ADDRESS
+    assert binding.payload_source_unit_id == "section:5/27"
+    assert "fi_clause_ast_target_scope_reconciled" in binding.proof_refs
+    assert binding.replay_authorized is False
+
+
+def test_chapter_scoped_payload_does_not_cross_reconcile_explicit_fi_scope() -> None:
+    """An explicit FI chapter remains authoritative over a same-label body."""
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = """
+    <akomaNtoso><act><preamble><formula>
+      <p>muutetaan 5 luvun 27 §:n 1 momentti näin kuuluvaksi:</p>
+    </formula></preamble><body/>
+    </act></akomaNtoso>
+    """.encode()
+    sv = """
+    <akomaNtoso><act><preamble><formula name="enactingClause"><p>
+      ändras 27 § som följer:
+    </p></formula></preamble><body>
+      <chapter><num>6 kap.</num><section><num>27 §</num>
+        <content><p>fel svensk target</p></content>
+      </section></chapter>
+    </body></act></akomaNtoso>
+    """.encode()
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2014/503",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+    )
+
+    binding = model.payload_realization_binding(
+        "section",
+        "27",
+        target_chapter="6",
+    )
+
+    assert binding.binding_status is PayloadRealizationBindingStatus.CONTRADICTION
+    assert "cannot retarget" in binding.blocking_residual
+    assert binding.replay_authorized is False
 
 
 def test_payload_binding_rejects_two_distinct_swedish_source_units() -> None:
@@ -363,6 +466,43 @@ def test_real_2018_936_binds_swedish_range_payloads_to_all_fi_sections() -> None
             "section:3/6",
             "section:3/7",
         ]
+    finally:
+        store.close()
+
+
+def test_real_2014_502_reconciles_historical_chapter_wrappers() -> None:
+    """Real FI/SV source pair: chapter-wrapped sections 27 and 28 are proved."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            pair = lane.source_pair(store, "2014/502")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2014/502 expression pair")
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="2014/502",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+        )
+        bindings = tuple(
+            model.payload_realization_binding("section", label, target_chapter="5")
+            for label in ("27", "28")
+        )
+        assert all(
+            binding.binding_status is PayloadRealizationBindingStatus.PROVED
+            for binding in bindings
+        )
+        assert all(
+            "fi_clause_ast_target_scope_reconciled" in binding.proof_refs
+            for binding in bindings
+        )
     finally:
         store.close()
 
