@@ -6,6 +6,7 @@ import pytest
 from typing import cast
 
 from lawvm.core.ir import (
+    PROVISION_TIMELINE_CARRIER_RULE_ID,
     PROVISION_VERSION_DATE_RULE_ID,
     IRNode,
     LegalAddress,
@@ -76,6 +77,34 @@ def test_optional_enacted_and_expiry_dates_may_remain_unknown() -> None:
 
     assert version.enacted == ""
     assert version.expires == ""
+
+
+@pytest.mark.parametrize(
+    "address",
+    (cast(LegalAddress, "section:1"), cast(LegalAddress, None)),
+)
+def test_provision_timeline_rejects_non_address_carriers(address: LegalAddress) -> None:
+    with pytest.raises(TypeError, match=PROVISION_TIMELINE_CARRIER_RULE_ID):
+        ProvisionTimeline(address=address)
+
+
+@pytest.mark.parametrize(
+    "version",
+    (cast(ProvisionVersion, "not-a-version"), cast(ProvisionVersion, None)),
+)
+def test_provision_timeline_rejects_non_version_members(version: ProvisionVersion) -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    with pytest.raises(TypeError, match=PROVISION_TIMELINE_CARRIER_RULE_ID):
+        ProvisionTimeline(address=address, versions=(version,))
+
+
+def test_provision_timeline_rejects_missing_versions_collection() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    with pytest.raises(TypeError, match=PROVISION_TIMELINE_CARRIER_RULE_ID):
+        ProvisionTimeline(
+            address=address,
+            versions=cast(tuple[ProvisionVersion, ...], None),
+        )
 
 
 def test_invalid_version_cannot_reach_selector_as_absent_state() -> None:

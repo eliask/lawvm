@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 
 PROVISION_VERSION_DATE_RULE_ID = "core.provision_version.date_shape_v1"
+PROVISION_TIMELINE_CARRIER_RULE_ID = "core.provision_timeline.carrier_shape_v1"
 _PROVISION_VERSION_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _BASE_DATE_SENTINEL = "0000-00-00"
 
@@ -717,11 +718,30 @@ class ProvisionTimeline:
     versions: Sequence[ProvisionVersion] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
+        if not isinstance(self.address, LegalAddress):
+            raise TypeError(
+                f"{PROVISION_TIMELINE_CARRIER_RULE_ID}: "
+                "ProvisionTimeline.address must be a LegalAddress, got "
+                f"{type(self.address).__name__}"
+            )
         # Coerce any iterable passed at construction (list/tuple) to a tuple
         # so callers may write ``versions=[v1, v2]`` ergonomically while the
         # stored value remains immutable and the declared ``Sequence``
         # contract is satisfied.
-        object.__setattr__(self, "versions", tuple(self.versions))
+        if self.versions is None:
+            raise TypeError(
+                f"{PROVISION_TIMELINE_CARRIER_RULE_ID}: "
+                "ProvisionTimeline.versions must be an iterable of ProvisionVersion"
+            )
+        versions = tuple(self.versions)
+        for index, version in enumerate(versions):
+            if not isinstance(version, ProvisionVersion):
+                raise TypeError(
+                    f"{PROVISION_TIMELINE_CARRIER_RULE_ID}: "
+                    f"ProvisionTimeline.versions[{index}] must be ProvisionVersion, "
+                    f"got {type(version).__name__}"
+                )
+        object.__setattr__(self, "versions", versions)
 
 
 @dataclass(frozen=True, slots=True)
