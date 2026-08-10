@@ -676,11 +676,11 @@ def test_op_local_divergence_reuses_similarity_caches(
     monkeypatch.setattr(chain_replay_module, "section_similarity_cleaned", count_ratio)
     cleaned_text_cache: dict[tuple[str, str, str], str] = {}
     ratio_cache: dict[tuple[str, str], float] = {}
-    kwargs = {
-        "materialized_index": {("prov:1",): materialized.nodes[0]},
-        "oracle_index_cache": {"o": {("prov:1",): oracle.nodes[0]}},
-        "cleaned_text_cache": cleaned_text_cache,
-        "ratio_cache": ratio_cache,
+    materialized_index: dict[tuple[str, ...], NZSourceNode] = {
+        ("prov:1",): materialized.nodes[0]
+    }
+    oracle_index_cache: dict[str, dict[tuple[str, ...], NZSourceNode]] = {
+        "o": {("prov:1",): oracle.nodes[0]}
     }
 
     first = _op_local_divergence(
@@ -689,7 +689,10 @@ def test_op_local_divergence_reuses_similarity_caches(
         (version,),
         archive=object(),
         parsed_cache={},
-        **kwargs,
+        materialized_index=materialized_index,
+        oracle_index_cache=oracle_index_cache,
+        cleaned_text_cache=cleaned_text_cache,
+        ratio_cache=ratio_cache,
     )
     second = _op_local_divergence(
         materialized,
@@ -697,7 +700,10 @@ def test_op_local_divergence_reuses_similarity_caches(
         (version,),
         archive=object(),
         parsed_cache={},
-        **kwargs,
+        materialized_index=materialized_index,
+        oracle_index_cache=oracle_index_cache,
+        cleaned_text_cache=cleaned_text_cache,
+        ratio_cache=ratio_cache,
     )
 
     assert first is not None
