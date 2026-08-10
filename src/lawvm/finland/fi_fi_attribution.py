@@ -134,6 +134,10 @@ class FiFiEventRow:
     intentionally not presented as a per-event legal edit: CTSF v0 owns the
     whole structural section, while event attribution remains a diagnostic
     witness.  ``cause`` is descriptive only and cannot authorize replay.
+    Identical semantic events produced by duplicate source labels are carried
+    once with ``occurrence_count`` rather than being assigned positional IDs;
+    the multiplicity keeps the input-event account total without pretending
+    that indistinguishable duplicate nodes have intrinsic identity.
     """
 
     event_id: str
@@ -184,6 +188,7 @@ class FiFiEventRow:
     exact_text_relayout: bool = False
     amb_alternate_match: bool = False
     seg_displacement_match: bool = False
+    occurrence_count: int = 1
     witness_rule_id: str = FI_FI_ATTRIBUTION_RULE_ID
 
     def __post_init__(self) -> None:
@@ -193,6 +198,8 @@ class FiFiEventRow:
             self.ctsf_edit_mass is not None and self.ctsf_edit_mass < 0
         ):
             raise ValueError("FI-FI edit masses must be non-negative")
+        if self.occurrence_count < 1:
+            raise ValueError("FI-FI event occurrence_count must be positive")
         if not isinstance(self.cause, FiFiCause):
             raise TypeError("cause must be FiFiCause")
         if not isinstance(self.coordinate, FiFiStateCoordinate):
@@ -251,6 +258,7 @@ class FiFiEventRow:
             "exact_text_relayout": self.exact_text_relayout,
             "amb_alternate_match": self.amb_alternate_match,
             "seg_displacement_match": self.seg_displacement_match,
+            "occurrence_count": self.occurrence_count,
         }
 
 
@@ -342,7 +350,9 @@ class FiFiCorpusLedger:
                 "FI-FI event identity conservation failure: duplicate event ids "
                 f"{duplicate_event_ids[:5]}"
             )
-        count_by_statute = Counter(row.statute_id for row in self.event_rows)
+        count_by_statute = Counter()
+        for row in self.event_rows:
+            count_by_statute[row.statute_id] += row.occurrence_count
         for row in self.statute_rows:
             if count_by_statute[row.statute_id] != row.event_count:
                 raise ValueError(
@@ -360,7 +370,8 @@ class FiFiCorpusLedger:
             "export_version": self.export_version,
             "source": self.source,
             "statute_count": len(self.statute_rows),
-            "event_count": len(self.event_rows),
+            "event_count": sum(row.occurrence_count for row in self.event_rows),
+            "event_row_count": len(self.event_rows),
             "statute_status_counts": dict(
                 Counter(row.status.value for row in self.statute_rows)
             ),
@@ -573,12 +584,24 @@ def attribute_fi_fi_comparisons(
         )
         ctsf_mass = _ctsf_serialized_mass(replay_ctsf, oracle_ctsf)
         verdict = tuple(sorted(report.verdict.items()))
+        # Duplicate labels can make the structural comparator emit the same
+        # typed event twice.  Keep the event's semantic fingerprint stable and
+        # carry the duplicate multiplicity explicitly instead of minting an
+        # ordinal/positional identity for indistinguishable nodes.
+        event_groups: dict[str, tuple[SemanticDiffEvent, int]] = {}
         for event in comparison.events:
+            fingerprint = _event_id(statute_id, section_key, event)
+            prior = event_groups.get(fingerprint)
+            if prior is None:
+                event_groups[fingerprint] = (event, 1)
+            else:
+                event_groups[fingerprint] = (prior[0], prior[1] + 1)
+        for fingerprint, (event, occurrence_count) in event_groups.items():
             left_text = _event_value(event, "left_text")
             right_text = _event_value(event, "right_text")
             events.append(
                 FiFiEventRow(
-                    event_id=_event_id(statute_id, section_key, event),
+                    event_id=fingerprint,
                     statute_id=statute_id,
                     section_key=section_key,
                     event_kind=_event_value(event, "kind") or "unknown",
@@ -611,6 +634,7 @@ def attribute_fi_fi_comparisons(
                     amb_alternate_match=comparison.amb_alternate_match,
                     seg_displacement_match=comparison.seg_displacement_match,
                     legal_salience_flags=_surface_salience_flags(left_text, right_text),
+                    occurrence_count=occurrence_count,
                 )
             )
     status = FiFiStatuteStatus.DIVERGENCE if events else FiFiStatuteStatus.AGREEMENT
@@ -619,7 +643,7 @@ def attribute_fi_fi_comparisons(
             statute_id=statute_id,
             status=status,
             section_count=len(comparisons),
-            event_count=len(events),
+            event_count=sum(event.occurrence_count for event in events),
             coordinate=coordinate,
         ),
         tuple(events),

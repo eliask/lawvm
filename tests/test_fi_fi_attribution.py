@@ -163,6 +163,24 @@ def test_parallel_fi_fi_export_preserves_deterministic_records() -> None:
     parallel.validate()
 
 
+def test_duplicate_structural_event_is_accounted_by_typed_multiplicity() -> None:
+    ledger = build_fi_fi_ledger(
+        ("2015/549",),
+        mode="official_consolidation",
+        workers=1,
+    )
+
+    statute = ledger.statute_rows[0]
+    duplicate_rows = [
+        row for row in ledger.event_rows if row.occurrence_count > 1
+    ]
+
+    assert statute.event_count == 12
+    assert len(ledger.event_rows) == 11
+    assert [row.occurrence_count for row in duplicate_rows] == [2]
+    ledger.validate()
+
+
 def test_first_divergence_dossier_links_cascade_without_claiming_transition() -> None:
     left = _section("one")
     right = _section("two")
