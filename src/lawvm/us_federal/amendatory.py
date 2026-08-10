@@ -101,6 +101,11 @@ RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR = "us_amend_insert_before_unquoted_item_
 # it separate from the before-form because the enacted join direction and
 # source witness differ.
 RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR = "us_amend_insert_after_unquoted_item_anchor"
+# A source-order phrase insert whose new text is the only typed quotedText
+# operand and whose old anchor is a plain quoted source span (``inserting
+# “NEW” after “OLD”``). The typed payload owns NEW; the bounded recognizer only
+# routes the quoted-anchor spelling for exact-payload validation.
+RULE_INSERT_AFTER_QUOTED_ANCHOR = "us_amend_insert_after_quoted_anchor"
 # A phrase insertion whose anchor is one quotedText operand and whose inserted
 # text is carried by a typed quotedContent block. The exact quoted anchor and
 # payload are both required before replay authority is emitted.
@@ -5773,6 +5778,12 @@ _INSERT_AFTER_UNQUOTED_ANCHOR_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.insert_after_unquoted_anchor",
 )
+_INSERT_AFTER_QUOTED_ANCHOR_RE = compile_classifier_regex(
+    r"\binserting[ \t]{1,20}[\"“](?P<new>[^\"”]{1,1200})[\"”]"
+    r"[ \t]{1,20}after[ \t]{1,20}[\"“](?P<anchor>[^\"”]{1,500})[\"”]",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_after_quoted_anchor",
+)
 # A statutory list-item insert-before leaves the item description unquoted but
 # carries the new item in one typed quotedText operand. This classifier is a
 # bounded router only; the typed parser below proves anchor/operand equality,
@@ -5814,6 +5825,14 @@ class _UnquotedItemInsertBefore:
 @dataclass(frozen=True, slots=True)
 class _UnquotedItemInsertAfter:
     """Typed operands for the source-owned unquoted statutory-list after form."""
+
+    anchor: str
+    replacement: str
+
+
+@dataclass(frozen=True, slots=True)
+class _QuotedInsertAfterQuotedAnchor:
+    """Typed operands for one quoted payload followed by a quoted anchor."""
 
     anchor: str
     replacement: str
@@ -5957,6 +5976,45 @@ def _parse_insert_after_unquoted_item(
     if not anchor or not replacement or replacement != captured:
         return None
     return _UnquotedItemInsertAfter(anchor=anchor, replacement=replacement)
+
+
+def _parse_insert_after_quoted_anchor(
+    raw_text: str,
+    target: LegalAddress,
+    quoted: list[str],
+    payload_node: IRNode | None,
+) -> _QuotedInsertAfterQuotedAnchor | None:
+    """Admit one typed inserted quote after one plain quoted source anchor."""
+    match = _INSERT_AFTER_QUOTED_ANCHOR_RE.search(raw_text)
+    suffix = raw_text[match.end() :].strip() if match is not None else ""
+    if (
+        match is None
+        or len(quoted) != 1
+        or payload_node is not None
+        or not target.path
+        or target.leaf_kind() not in {"section", *_USC_LEVELS}
+        or suffix
+        not in {
+            "",
+            ".",
+            ",",
+            ";",
+            "and",
+            "and.",
+            "and,",
+            "and;",
+            ". and",
+            ", and",
+            "; and",
+        }
+    ):
+        return None
+    replacement = _collapse_inner_ws(match.group("new") or "")
+    typed_replacement = _collapse_inner_ws(quoted[0])
+    anchor = _collapse_inner_ws(match.group("anchor") or "")
+    if not anchor or not replacement or replacement != typed_replacement:
+        return None
+    return _QuotedInsertAfterQuotedAnchor(anchor=anchor, replacement=replacement)
 
 
 _UNDESIGNATED_PARAGRAPH_SCOPE_RE = re.compile(
@@ -12262,6 +12320,14 @@ def _lower_instruction(
             re.split(r'["“]', raw_text, maxsplit=1)[0]
         )
         explicit_target_list = _parse_explicit_subunit_target_list(raw_text)
+        quoted_anchor_match = _INSERT_AFTER_QUOTED_ANCHOR_RE.search(raw_text)
+        quoted_anchor_typed_pair = (
+            quoted_anchor_match is not None
+            and len(quoted) == 2
+            and payload_node is None
+            and _collapse_inner_ws(quoted[1])
+            == _collapse_inner_ws(quoted_anchor_match.group("anchor") or "")
+        )
         consisting_span_ok = (
             consisting_head is not None
             and consisting_tail is not None
@@ -12704,6 +12770,41 @@ def _lower_instruction(
                     extra_provenance_tags=(RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR,),
                 )
                 witness_rule_id = RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR
+        elif (
+            quoted_anchor_match is not None
+            and not quoted_anchor_typed_pair
+        ):
+            # ``inserting “NEW” after “OLD”`` carries only NEW in typed
+            # quotedText; the OLD span is a bounded quoted source anchor. Both
+            # channels must agree before the phrase patch is authorized.
+            quoted_anchor_insert = _parse_insert_after_quoted_anchor(
+                raw_text,
+                address,
+                quoted,
+                payload_node,
+            )
+            if quoted_anchor_insert is None:
+                finding = _finding(
+                    INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                    "quoted-anchor insert matched the surface form but its typed "
+                    "replacement, target scope, or compound suffix was not proven; "
+                    "held out rather than granting raw-text authority",
+                )
+            else:
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_INSERT_AFTER_QUOTED_ANCHOR,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(quoted_anchor_insert.anchor),
+                        replacement=_join_insert_after(
+                            quoted_anchor_insert.anchor,
+                            quoted_anchor_insert.replacement,
+                        ),
+                    ),
+                    extra_provenance_tags=(RULE_INSERT_AFTER_QUOTED_ANCHOR,),
+                )
+                witness_rule_id = RULE_INSERT_AFTER_QUOTED_ANCHOR
         elif _INSERT_BEFORE_UNQUOTED_ITEM_RE.search(raw_text) is not None:
             # ``inserting before the item relating to <description> the
             # following new item: “...”`` carries one unquoted statutory-list

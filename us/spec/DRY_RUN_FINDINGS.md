@@ -1365,6 +1365,21 @@ missing payloads, and mismatches remain typed residuals. Synthetic
 positive/negative and archive-backed PL 114-113 witnesses pin the phrase
 selector and mutation boundary.
 
+## F75 — quoted inserted text retains its plain quoted anchor — RESOLVED
+
+PL 114-113 §322(b)(2) / 26 U.S.C. §897(h)(4)(A)(ii) says `inserting “NEW” after
+“real estate investment trust”`. USLM exposes the inserted phrase as the sole
+typed `quotedText` operand while the old anchor remains a plain quoted source
+span, so the ordinary two-typed-quote lane could not prove both operands.
+
+The lowerer now recognizes this bounded source order and admits a `TEXT_PATCH`
+only when the quoted source capture, sole typed replacement, resolved USC
+section/sub-unit scope, and compound suffix agree. The operation carries
+`us_amend_insert_after_quoted_anchor`; a missing/mismatched typed operand or
+trailing action remains the generic strict-rejectable insert residual. Synthetic
+positive/negative and the archive-backed PL 114-113 witness pin the anchor and
+payload ownership.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

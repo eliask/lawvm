@@ -74,6 +74,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NODE_AFTER_SUCH,
     RULE_INSERT_NODE_AFTER_CONSISTING,
     RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR,
+    RULE_INSERT_AFTER_QUOTED_ANCHOR,
     RULE_TARGET_TITLE_SCOPE_INSERT_NODE_AFTER,
     RULE_INSERT_AT_END_SUBUNIT,
     RULE_INSERT_AT_END_NEW_SUBUNIT,
@@ -12587,6 +12588,64 @@ def test_insert_after_unquoted_item_anchor_mismatched_payload_stays_held_out():
     assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
 
 
+def test_insert_after_quoted_anchor_lowers_to_typed_phrase_patch():
+    # The inserted phrase is the only typed quotedText operand; the source
+    # anchor is a plain quoted span. Exact capture/payload agreement is required.
+    anchor = "real estate investment trust"
+    replacement = (
+        "and for purposes of determining whether a real estate investment trust "
+        "is a domestically controlled qualified investment entity under this subsection"
+    )
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t26/s897/h/4/A">Subparagraph (A) of paragraph (4) '
+        'of subsection (h) of section 897 of title 26, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> “<quotedText>'
+        f"{replacement}"
+        '</quotedText>” after “real estate investment trust”.</content></section>'
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="26"))
+    assert instr.action == "insert_after"
+    assert instr.witness_rule_id == RULE_INSERT_AFTER_QUOTED_ANCHOR
+    assert instr.finding is None
+    op = instr.operation
+    assert op is not None
+    assert op.target == LegalAddress(
+        path=(
+            ("title", "26"),
+            ("section", "897"),
+            ("subsection", "h"),
+            ("paragraph", "4"),
+            ("subparagraph", "A"),
+        )
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == anchor
+    assert patch.replacement == f"{anchor} {replacement}"
+    assert RULE_INSERT_AFTER_QUOTED_ANCHOR in op.provenance_tags
+
+
+def test_insert_after_quoted_anchor_compound_tail_stays_held_out():
+    # NEGATIVE: a trailing action cannot be silently dropped after the first
+    # quoted phrase pair.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t26/s897/h/4/A">Subparagraph (A) of paragraph (4) '
+        'of subsection (h) of section 897 of title 26, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> “<quotedText>New text.</quotedText>” '
+        'after “real estate investment trust” and inserting “<quotedText>tail</quotedText>”.'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="26").instructions[0]
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.operation is None
+    assert instr.witness_rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+    assert instr.finding is not None
+    assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
 @pytest.mark.skipif(
     not _canonical_archive_available(),
     reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
@@ -12668,6 +12727,40 @@ def test_real_pl114_113_unquoted_item_insert_after_lowers():
         assert patch.selector.match_text == anchor
         assert patch.replacement.startswith(f"{anchor} ")
         assert RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR in op.provenance_tags
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_113_quoted_insert_after_plain_anchor_lowers():
+    # Canonical witness: PL 114-113 §322(b)(2) / 26 U.S.C. §897(h)(4)(A)(ii).
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 113)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-113",
+        enacted="2015-12-18",
+        proof_title="26",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s322/b/2")
+    )
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_INSERT_AFTER_QUOTED_ANCHOR
+    op = instr.operation
+    assert op is not None
+    patch = _patch(instr)
+    assert patch.selector.match_text == "real estate investment trust"
+    assert patch.replacement.startswith("real estate investment trust ")
+    assert RULE_INSERT_AFTER_QUOTED_ANCHOR in op.provenance_tags
 
 
 def test_insert_after_qualified_quoted_content_payload_checks_leading_label():
