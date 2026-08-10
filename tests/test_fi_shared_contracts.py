@@ -17,6 +17,7 @@ from lawvm.core.candidate_set_coverage import (
     candidate_set_evidence_report,
 )
 from lawvm.core.evidence_contracts import (
+    CORPUS_EVIDENCE_REQUIRED_STRING_RULE_ID,
     CORPUS_EVIDENCE_STRING_SEQUENCE_RULE_ID,
     CorpusFindingEvidenceRow,
     CorpusOperationEvidenceRow,
@@ -4967,6 +4968,36 @@ def test_evidence_contracts_reject_present_blank_sequence_entries() -> None:
     assert any(CORPUS_EVIDENCE_STRING_SEQUENCE_RULE_ID in issue for issue in issues)
     assert any("finding_ids[0] must be a string" in issue for issue in issues)
     assert any("finding_ids[1] must be a non-empty string" in issue for issue in issues)
+
+
+def test_evidence_contracts_reject_whitespace_only_required_strings() -> None:
+    operation_issues = validate_corpus_operation_evidence_row(
+        {
+            "row_id": " \t",
+            "frontend_id": "\n",
+            "source_artifact_id": "  ",
+            "evidence_status": "accepted",
+            "strict_disposition": " \t",
+            "quirks_disposition": "record",
+        }
+    )
+    assert sum(CORPUS_EVIDENCE_REQUIRED_STRING_RULE_ID in issue for issue in operation_issues) == 4
+
+    finding_issues = validate_corpus_finding_evidence_row(
+        {
+            "finding_id": " \t",
+            "frontend_id": "starter",
+            "rule_id": "\n",
+            "phase": "  ",
+            "message": " \t",
+            "strict_disposition": "record",
+            "quirks_disposition": "record",
+        }
+    )
+    assert sum(CORPUS_EVIDENCE_REQUIRED_STRING_RULE_ID in issue for issue in finding_issues) == 4
+
+    with pytest.raises(ValueError, match=CORPUS_EVIDENCE_REQUIRED_STRING_RULE_ID):
+        EvidenceSummary(jurisdiction=" \t", base_id="1991/1707")
 
 
 def test_evidence_rule_ids_never_stringifies_malformed_sequence_values() -> None:

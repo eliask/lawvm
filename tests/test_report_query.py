@@ -3,6 +3,7 @@ from argparse import Namespace
 
 import pytest
 
+from lawvm.core.evidence_contracts import CORPUS_EVIDENCE_REQUIRED_STRING_RULE_ID
 from lawvm.tools.report_query import (
     ReportQueryFilters,
     filter_report_query_records,
@@ -198,6 +199,34 @@ def test_report_query_validation_reports_malformed_rows(tmp_path) -> None:
 
     assert "unsupported row must carry finding_ids or reason-bearing detail" in records[0].validation_issues
     assert "blocking row must have blocking strict_disposition" in records[0].validation_issues
+
+
+def test_report_query_production_path_reports_whitespace_required_fields(tmp_path) -> None:
+    path = tmp_path / "whitespace-required.jsonl"
+    path.write_text(
+        json.dumps({
+            "evidence_row": {
+                "row_id": " \t",
+                "frontend_id": "starter",
+                "source_artifact_id": "act.xml",
+                "evidence_status": "accepted",
+                "blocking": False,
+                "strict_disposition": "record",
+                "quirks_disposition": "record",
+            }
+        })
+        + "\n",
+        encoding="utf-8",
+    )
+
+    records = load_report_query_records((path,), validate=True)
+
+    assert len(records) == 1
+    assert any(
+        CORPUS_EVIDENCE_REQUIRED_STRING_RULE_ID in issue
+        for issue in records[0].validation_issues
+    )
+    assert "invalid=" in format_report_query_rows(records)
 
 
 def test_report_query_main_exits_nonzero_on_selected_validation_failure(tmp_path, capsys) -> None:
