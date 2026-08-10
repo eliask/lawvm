@@ -61,6 +61,11 @@ from lawvm.us_federal.sources import (
     list_plaw_identities,
     read_plaw_locator,
 )
+from lawvm.us_federal.table3 import (
+    Table3LoadDiagnostic,
+    Table3LoadStatus,
+    default_table3_load_diagnostic,
+)
 
 _USLM_NS = {"u": "http://schemas.gpo.gov/xml/uslm"}
 
@@ -224,6 +229,7 @@ class NonPositiveTargetWitness:
     target_phrase: str = ""
     table3_usckey: str = ""
     table3_status: str = ""
+    table3_load_diagnostic: Table3LoadDiagnostic | None = None
     act_name: str = ""
     act_name_key: str = ""
 
@@ -251,6 +257,11 @@ class NonPositiveTargetWitness:
             "target_phrase": self.target_phrase,
             "table3_usckey": self.table3_usckey,
             "table3_status": self.table3_status,
+            "table3_load_diagnostic": (
+                self.table3_load_diagnostic.to_jsonable()
+                if self.table3_load_diagnostic is not None
+                else None
+            ),
             "act_name": self.act_name,
             "act_name_key": self.act_name_key,
         }
@@ -534,6 +545,24 @@ def _resolve_table3(table3: Any, act_key: str, act_section: str) -> Any:
     return None
 
 
+def _default_table3_load_diagnostic(
+    *, table3: Any, attempted: bool
+) -> Table3LoadDiagnostic | None:
+    """Carry a failed optional default load into the target witness.
+
+    Explicit resolver instances own their own source footing and therefore do
+    not consult the process-wide diagnostic.  The default loader is consulted
+    only when a Table III lookup was actually attempted; a successful load is
+    capability evidence, not a residual to attach to every target.
+    """
+    if table3 is not None or not attempted:
+        return None
+    diagnostic = default_table3_load_diagnostic()
+    if diagnostic is None or diagnostic.status is Table3LoadStatus.LOADED:
+        return None
+    return diagnostic
+
+
 def _annotate_with_table3(
     witness: NonPositiveTargetWitness,
     *,
@@ -642,10 +671,15 @@ def resolve_nonpositive_target(
     # lookup yields a *codified* address (uncodified ``nt`` rows stay held out).
     # An explicit named-Act note citation is a stronger source witness than a
     # classification row that happens to land on a nearby codified section.
+    t3_attempted = bool(not note_named_target and act_key and act_section)
     t3 = None if note_named_target else _resolve_table3(table3, act_key, act_section)
     t3_addr = t3.address if t3 is not None else None
     t3_usckey = t3.usckey if t3 is not None else ""
     t3_status = t3.usc_status if t3 is not None else ""
+    t3_load_diagnostic = _default_table3_load_diagnostic(
+        table3=table3,
+        attempted=t3_attempted,
+    )
 
     # Both existing channels resolved structurally.
     if paren_addr is not None and href_addr is not None:
@@ -751,6 +785,11 @@ def resolve_nonpositive_target(
         target_phrase=target_phrase,
         raw_text=act_name_source or raw_text,
     )
+    if t3_load_diagnostic is None and named_citation is not None and not note_named_target:
+        t3_load_diagnostic = _default_table3_load_diagnostic(
+            table3=table3,
+            attempted=True,
+        )
     if an.address is not None:
         return NonPositiveTargetWitness(
             resolve_status=NonPositiveResolveStatus.ACT_NAME_TABLE3,
@@ -772,6 +811,7 @@ def resolve_nonpositive_target(
             rule_id=ACT_NAME_AMBIGUOUS_FINDING_RULE_ID,
             address=None,
             target_phrase=target_phrase,
+            table3_load_diagnostic=t3_load_diagnostic,
             act_name=an.act_name,
         )
 
@@ -787,12 +827,14 @@ def resolve_nonpositive_target(
             note_href=target_href,
             href_title=href_t,
             target_phrase=target_phrase,
+            table3_load_diagnostic=t3_load_diagnostic,
         )
     return NonPositiveTargetWitness(
         resolve_status=NonPositiveResolveStatus.UNMAPPED,
         rule_id=UNMAPPED_FINDING_RULE_ID,
         address=None,
         target_phrase=target_phrase,
+        table3_load_diagnostic=t3_load_diagnostic,
     )
 
 

@@ -310,6 +310,29 @@ def test_default_table3_loader_surfaces_missing_member(monkeypatch) -> None:
     assert "absent or empty" in diagnostic.message
 
 
+def test_nonpositive_witness_carries_default_table3_load_failure(monkeypatch) -> None:
+    """An unresolved target keeps the loader boundary evidence in its witness."""
+    import lawvm.us_federal.sources as sources
+
+    def _raise_archive(*_args, **_kwargs):
+        raise OSError("synthetic witness-path failure")
+
+    monkeypatch.setattr(sources, "open_us_federal_farchive", _raise_archive)
+    reset_default_table3_resolver()
+
+    witness = resolve_nonpositive_target(
+        target_phrase="Section 5 of the Securities Act of 1933",
+        act_key="117-2",
+        act_section="1",
+    )
+    assert witness.address is None
+    assert witness.table3_load_diagnostic is not None
+    assert witness.table3_load_diagnostic.rule_id == TABLE3_LOAD_FAILED_RULE_ID
+    projected = witness.to_jsonable()["table3_load_diagnostic"]
+    assert isinstance(projected, dict)
+    assert projected["exception_type"] == "OSError"
+
+
 # --- corpus assertion (real Table III over the farchive) --------------------
 
 
