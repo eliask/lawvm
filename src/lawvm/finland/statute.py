@@ -14,9 +14,10 @@ from typing import TYPE_CHECKING, Any, FrozenSet, Mapping, Optional, Set
 
 import lxml.etree as etree
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import LabelIndex, Path, build_label_index, normalized_label_key
+from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot, SnapshotEntry, SnapshotLookup
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.xml_ir import fi_xml_to_ir_node, detect_unnumbered_paragraph_peers, detect_label_eid_divergence
 from lawvm.xml_ingest import _IngestSink
@@ -475,6 +476,10 @@ class ReplayState:
         default=None,
         repr=False,
     )
+    _indexed_snapshot: Optional[IndexedTreeSnapshot] = field(
+        default=None,
+        repr=False,
+    )
 
     def with_ir(
         self,
@@ -497,6 +502,7 @@ class ReplayState:
             _section_path_cache=(
                 self._section_path_cache if preserve_provision_index else None
             ),
+            _indexed_snapshot=None,
         )
 
     def with_replaced_provision_subtree_index(
@@ -531,6 +537,7 @@ class ReplayState:
             _provision_index=next_index,
             _duplicate_section_labels=None,
             _section_path_cache=None,
+            _indexed_snapshot=None,
         )
 
     @property
@@ -554,6 +561,36 @@ class ReplayState:
                 indexed_kinds=_PROVISION_INDEXED_KINDS,
             )
         return self._provision_index
+
+    @property
+    def indexed_snapshot(self) -> IndexedTreeSnapshot:
+        """Return the opt-in indexed shadow for this immutable state.
+
+        The ordinary replay path continues to use its established sparse
+        provision index.  This shadow is a rebuildable acceleration surface for
+        measured experiments and parity checks; it is invalidated on every new
+        IR root and never carries replay authority.
+        """
+
+        if self._indexed_snapshot is None:
+            self._indexed_snapshot = IndexedTreeSnapshot.build(self.ir)
+        return self._indexed_snapshot
+
+    def indexed_lookup(self, address: LegalAddress) -> SnapshotLookup:
+        """Resolve one exact address through the duplicate-aware snapshot."""
+
+        return self.indexed_snapshot.lookup(address)
+
+    def indexed_find_all(
+        self,
+        kind: str,
+        label: str,
+        *,
+        parent: LegalAddress | None = None,
+    ) -> tuple[SnapshotEntry, ...]:
+        """Return duplicate-preserving indexed candidates in source order."""
+
+        return self.indexed_snapshot.find_all(kind, label, parent=parent)
 
     def _drop_provision_lookup_caches(self) -> None:
         self._provision_index = None
