@@ -247,6 +247,7 @@ from lawvm.finland.frontend_compile import (
     _restore_heading_facet_for_mixed_scope_section_replaces,
     _enrich_ops_from_amendment_tree,
     _lift_explicit_scopes_from_cited_version_ops,
+    _renumbered_section_labels_away,
     _retime_ops_from_cited_version_effective_dates,
     _retarget_stale_body_scope_for_section_op,
     _extract_enacting_formula_body_replace_ops_fallback,
@@ -13728,6 +13729,24 @@ def test_enrich_ops_uses_vacated_live_scope_for_recodification_insert_under_mixe
     assert got_insert.scope_confidence is not None
     assert got_insert.scope_confidence.source == "carry_forward"
     assert got_insert.scope_confidence.resolved_chapter == "6a"
+
+
+def test_renumbered_section_label_index_excludes_identity_destination() -> None:
+    identity_renumber = AmendmentOp(
+        op_id="identity_renumber_27f",
+        op_type=OpType.RENUMBER,
+        target_unit_kind="section",
+        target_section="27f",
+        lo=LegalOperation(
+            op_id="identity_renumber_27f",
+            sequence=1,
+            action=StructuralAction.RENUMBER,
+            target=LegalAddress(path=(("section", "27f"),)),
+            destination=LegalAddress(path=(("section", "27f"),)),
+        ),
+    )
+
+    assert _renumbered_section_labels_away([identity_renumber]) == frozenset()
 
 
 def test_restructure_destination_payload_replaces_hcontainer_fold_node() -> None:

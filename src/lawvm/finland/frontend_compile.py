@@ -4634,12 +4634,43 @@ def _renumbers_same_section_label_away(
     return False
 
 
+def _renumbered_section_labels_away(
+    ops: Sequence[AmendmentOp],
+) -> frozenset[str]:
+    """Precompute section labels vacated by same-wave renumber operations.
+
+    ``_infer_recodification_vacated_insert_scope`` asks this question once for
+    every source operation.  The old implementation rescanned the complete
+    operation list for each insert, making large recodification waves
+    quadratic in the number of operations.  This detached label set contains
+    only the structural fact the query owns; it carries no target authority
+    and is scoped to one enrichment call.
+    """
+
+    vacated: set[str] = set()
+    for candidate in ops:
+        if (
+            candidate.op_type != "RENUMBER"
+            or candidate.target_cols.target_unit_kind != "section"
+            or not candidate.target_cols.target_section
+            or candidate.lo is None
+            or candidate.lo.destination is None
+        ):
+            continue
+        section_label = _norm_num_token(candidate.target_cols.target_section)
+        destination_label = _norm_num_token(candidate.lo.destination.leaf_label())
+        if section_label and destination_label != section_label:
+            vacated.add(section_label)
+    return frozenset(vacated)
+
+
 def _infer_recodification_vacated_insert_scope(
     *,
     op: AmendmentOp,
     ops: List[AmendmentOp],
     master: "ReplayState",
     source_model: "AmendmentSourceModel | None",
+    renumbered_section_labels: frozenset[str] | None = None,
 ) -> tuple[str | None, str | None] | None:
     """Bind a same-wave new section insert to the label vacated by a relabel.
 
@@ -4652,7 +4683,12 @@ def _infer_recodification_vacated_insert_scope(
     if source_model is None or not _is_whole_section_insert(op):
         return None
     section_label = _norm_num_token(op.target_cols.target_section or "")
-    if not _renumbers_same_section_label_away(op, ops):
+    if renumbered_section_labels is None:
+        # Preserve the helper's standalone-call semantics for tests and
+        # diagnostics that do not provide the enrichment-local index.
+        if not _renumbers_same_section_label_away(op, ops):
+            return None
+    elif section_label not in renumbered_section_labels:
         return None
     body_scope = source_model.body_section_scope(section_label)
     if body_scope is None:
@@ -5822,6 +5858,7 @@ def _enrich_ops_from_amendment_tree(
         return dc_replace(op_source, source_anchor=anchor)
 
     enriched = []
+    renumbered_section_labels_away = _renumbered_section_labels_away(ops)
     last_inferred_section_norm: str | None = None
     last_inferred_section_chapter: str | None = None
     last_inferred_section_part: str | None = None
@@ -5982,6 +6019,7 @@ def _enrich_ops_from_amendment_tree(
                         ops=ops,
                         master=master,
                         source_model=source_model,
+                        renumbered_section_labels=renumbered_section_labels_away,
                     )
                     if recodification_vacated_scope is not None:
                         inferred_part, inferred_chapter = recodification_vacated_scope
