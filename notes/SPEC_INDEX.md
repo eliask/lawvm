@@ -96,6 +96,7 @@ the architecture, keep it explanatory.
 - [CORPUS_REPLAY_EVIDENCE_CONTRACT.md](CORPUS_REPLAY_EVIDENCE_CONTRACT.md)
 - [JURISDICTION_CLI_TOOLING_CONTRACT.md](JURISDICTION_CLI_TOOLING_CONTRACT.md)
 - [ACCIDENTAL_COMPLEXITY_TEST_EVIDENCE_CENSUS_2026-08-11.md](ACCIDENTAL_COMPLEXITY_TEST_EVIDENCE_CENSUS_2026-08-11.md) — descriptive E1 test-evidence census; observation-only and retains unclassified residuals
+- [ACCIDENTAL_COMPLEXITY_E2_FI_MUTATION_MATRIX_2026-08-11.md](ACCIDENTAL_COMPLEXITY_E2_FI_MUTATION_MATRIX_2026-08-11.md) — descriptive E2 FI mutation matrix; witness-linked and retains manual frontiers
 
 ## Theory and Long-Term Design
 
