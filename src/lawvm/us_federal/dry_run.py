@@ -92,6 +92,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT,
     RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
     RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
+    RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END_MULTI_CHILD,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
     SENTENCE_STRIKE_FINDING_RULE_ID,
     UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE,
@@ -719,6 +720,28 @@ def _structured_section_payload_body(
     if len(matches) != 1:
         return None
     return matches[0].text
+
+
+def _typed_payload_section_number(payload: IRNode | None) -> str | None:
+    """Return a unique section label carried by a structured INSERT payload.
+
+    The flattened USLM catchline is not always punctuation-complete (for
+    example ``§ 2350n`` without a period), while the quoted ``<num>`` child is
+    typed and stable.  This helper is only used by synthetic-before seeding;
+    it never scans prose or broadens a target beyond the operation's own
+    section address.
+    """
+    if payload is None or len(payload.children) != 1:
+        return None
+    candidate = payload.text.lstrip()
+    if candidate[:1] in {'"', "“"}:
+        candidate = candidate[1:].lstrip()
+    if not candidate.startswith("§"):
+        return None
+    child = payload.children[0]
+    if child.kind is not IRNodeKind.SECTION or not child.label:
+        return None
+    return child.label
 
 
 # Statutes-at-Large-style section catchline: ``SEC. <num>. <heading>`` (no ``§``).
@@ -5976,8 +5999,12 @@ def _materialize_structural_end_tail_replace(
     paragraph (1)`` while its payload carries the *new subsection* (heading plus
     paragraph (1)).  A generic subsection REPLACE would delete paragraph (2) and
     violate the mutation boundary.  This seam therefore uses the typed payload's
-    sole direct paragraph as the endpoint, replaces the existing parent prefix
-    through that child, and leaves every later sibling span untouched.
+    first direct paragraph as the endpoint, replaces the existing parent prefix
+    through that child, and leaves every later sibling span untouched.  A narrow
+    contiguous multi-paragraph payload is also admitted when the source supplies
+    a new paragraph immediately after the endpoint; during that transient
+    duplicate-label state the parent text remains authoritative and child-level
+    indexing is deferred until a later typed operation restores unique labels.
     """
     payload = operation.payload
     target = operation.target
@@ -6007,13 +6034,20 @@ def _materialize_structural_end_tail_replace(
         for child in payload.children
         if child.kind is IRNodeKind.PARAGRAPH and child.label
     )
-    if len(direct_paragraphs) != 1:
+    multi_child_payload = (
+        RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END_MULTI_CHILD
+        in operation.provenance_tags
+    )
+    if (not multi_child_payload and len(direct_paragraphs) != 1) or (
+        multi_child_payload and len(direct_paragraphs) < 2
+    ):
         return USDryRunRefusal(
             op_id=operation.op_id,
             rule_id=US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
             message=(
-                "structural-end tail replacement payload must carry exactly one "
-                "typed direct paragraph endpoint"
+                "structural-end tail replacement payload must carry one typed "
+                "direct paragraph endpoint (or a proven contiguous multi-child "
+                "prefix)"
             ),
             target_address=str(target),
             detail={"payload_preview": payload.text[:400]},
@@ -6084,6 +6118,27 @@ def _materialize_structural_end_tail_replace(
     materialized = before_text[:parent_start] + new_parent_text + before_text[parent_end:]
 
     if node_overrides is not None:
+        if multi_child_payload:
+            # The payload and preserved tail can temporarily carry the same
+            # paragraph label (PL 116-31: new (2) plus old (2), before the next
+            # source-owned patch renumbers the old paragraph).  A path-keyed map
+            # cannot represent both identities without overwriting one.  Keep the
+            # complete parent span authoritative and defer descendants; the next
+            # typed renumber operation re-indexes the now-unique live labels.
+            parent_key = _node_override_key(node_overrides, parent_segments) or parent_segments
+            for key in list(node_overrides):
+                if key != parent_key and _subsection_segments_prefix(key, parent_segments):
+                    del node_overrides[key]
+            node_overrides[parent_key] = _normalize_text(new_parent_text)
+            _refresh_ancestor_overrides(
+                node_overrides,
+                parent_key,
+                old_text=parent_text,
+                new_text=new_parent_text,
+                running=materialized,
+            )
+            _refresh_sibling_overrides(node_overrides, parent_key, running=materialized)
+            return (materialized, "", "")
         payload_overrides: NodeOverrides = {}
         indexed_root = _index_typed_payload_nodes(
             payload,
@@ -8193,6 +8248,8 @@ def build_us_dry_run(
             if op.payload is None or not op.payload.text:
                 continue
             section_number = _payload_section_number(op.payload.text)
+            if section_number is None:
+                section_number = _typed_payload_section_number(op.payload)
             if section_number is None:
                 continue
             if section_number in before_section_by_number:

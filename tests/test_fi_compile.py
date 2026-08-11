@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+from collections import OrderedDict
 from dataclasses import dataclass, replace
 from lxml import etree
 from types import SimpleNamespace
@@ -6568,6 +6569,44 @@ def test_cited_scope_cache_is_lru_bounded(monkeypatch: pytest.MonkeyPatch) -> No
         frontend_compile._cited_scope_cache.clear()
         frontend_compile._cited_scope_cache.update(old_cache)
         monkeypatch.setattr(frontend_compile, "_CITED_SCOPE_CACHE_MAX", old_cap)
+
+
+def test_cited_scope_topology_cache_reuses_current_immutable_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One replay snapshot's topology is built once, then replaced on state change."""
+    from lawvm.finland import frontend_compile
+
+    cache = frontend_compile._CitedScopeTopologyCache(entries=OrderedDict())
+    first_master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", children=()),),
+        )
+    )
+    second_master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="2", children=()),),
+        )
+    )
+    calls = 0
+    original = frontend_compile._master_provision_topology
+
+    def counted(master: ReplayState) -> frontend_compile._ProvisionTopology:
+        nonlocal calls
+        calls += 1
+        return original(master)
+
+    monkeypatch.setattr(frontend_compile, "_master_provision_topology", counted)
+
+    first_topology = cache.topology_for(first_master)
+    assert cache.topology_for(first_master) is first_topology
+    assert calls == 1
+
+    second_topology = cache.topology_for(second_master)
+    assert second_topology is not first_topology
+    assert calls == 2
 
 
 def test_cited_scope_direct_parse_witness_skips_recursive_compiler(

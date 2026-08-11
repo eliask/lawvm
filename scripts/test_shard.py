@@ -168,6 +168,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_new_zealand_dates.py",
         "test_new_zealand_dependencies.py",
         "test_new_zealand_html_source.py",
+        "test_new_zealand_source_artifact.py",
         "test_new_zealand_source_tree.py",
         "test_new_zealand_version_diff.py",
         "test_nz_legal_text_compose.py",
@@ -218,6 +219,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     "sweden_misc": (
         "test_sweden_grafter.py",
         "test_sweden_tools.py",
+        # Swedish inline-repeal stub is the small source/replay contract that
+        # does not match the broader ``test_sweden_*`` family globs.
+        "test_sv_inline_repeal_stub.py",
         # iter4 W1 C2: applies-raise scan-lane bucketing integration test (drives
         # apply_raise through scan_se_official_replay_act → asserts
         # BenchStatus.CRASH, not SOURCE_UNAVAILABLE).
@@ -593,6 +597,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     "finland_replay_products_support": (
         "test_fi_replay_fold_timeline_audit.py",
         "test_fi_replay_pipeline.py",
+        "test_fi_replay_horizon_coordinate.py",
+        "test_replay_state_indexed_snapshot.py",
         "test_fi_process_temporal_postprocessing.py",
         "test_fi_replay_revision.py",
         "test_fi_session_regressions_2026_04.py",
@@ -1151,6 +1157,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_observed_write_audit.py",
         "test_fi_apply.py",
         "test_fi_recovery_kind_enum.py",
+        "test_indexed_tree_snapshot.py",
         # Totality predicate + per-site guard-liveness for
         # lawvm.core.named_swallow (§1.10 no-silent-default +
         # §2.6 rule-of-three crystallisation).
@@ -1282,6 +1289,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_export_emitters_compile_metadata.py",
         "test_build_index_db_compile_metadata.py",
         "test_payload_realization.py",
+        "test_stage_artifact_store.py",
     ),
     "core_materialization_invariants": (
         "test_fi_materialization_invariants.py",

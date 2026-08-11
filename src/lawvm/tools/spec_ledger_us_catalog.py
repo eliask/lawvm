@@ -180,6 +180,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "structural child deletes only through that child boundary and carries the "
         "replacement as a typed payload; an absent or ambiguous child remains held out."
     ),
+    "us_amend_strike_insert_through_structural_end_multi_child": (
+        "A structural-end replacement payload may carry a source-owned contiguous "
+        "numeric direct-child prefix beginning at the named endpoint. The dry-run "
+        "keeps the parent span authoritative while duplicate labels are transient "
+        "and defers child indexing until a following typed operation restores unique "
+        "labels; gapped or mixed payload children remain held out."
+    ),
     "us_amend_strike_redesignate_compound": (
         "A compound strike-and-redesignate instruction lowers the independently "
         "parsed strike members before the paired redesignations, preserving source "
@@ -298,6 +305,23 @@ _US_RULE_SPECS: Dict[str, str] = {
         "exact typed quotedContent replacement on a resolved USC section/subunit; "
         "compound or mismatched forms remain typed residuals."
     ),
+    "us_amend_strike_unquoted_item_anchor": (
+        "A pure 'strike the item relating to <description>' instruction admits "
+        "one terminal-bounded source-captured list-item anchor on a resolved USC "
+        "section/subunit and deletes only that item text plus its punctuation; "
+        "compound, quoted, and editorial-table forms remain typed residuals."
+    ),
+    "us_amend_item_relating_determiner_normalized": (
+        "The drafting determiner in 'item relating to the X' is not part of the "
+        "codified statutory-list description; unquoted item patches strip only "
+        "that leading determiner and carry the normalization as provenance."
+    ),
+    "us_amend_insert_after_quoted_item_anchor": (
+        "A narrow 'insert after the item relating to OLD the following new item' "
+        "form admits one exact typed quoted anchor and one childless quotedContent "
+        "replacement on a resolved USC section/subunit; editorial table forms, "
+        "compound tails, and mismatches remain typed residuals."
+    ),
     "us_amend_insert_after_quoted_anchor": (
         "A narrow 'inserting NEW after OLD' form with one typed quotedText NEW "
         "operand and one plain quoted OLD anchor emits an after-phrase patch only "
@@ -415,6 +439,11 @@ _US_RULE_SPECS: Dict[str, str] = {
     "us_amend_to_read": (
         "An 'amend ... to read as follows' instruction replaces the whole target "
         "section subtree with the quoted replacement block."
+    ),
+    "us_amend_to_read_quoted_target_prefix": (
+        "When a quoted Act title precedes the typed amend action, the parsed "
+        "unquoted chapeau may recover 'amended to read' without scanning payload "
+        "text; the existing typed target and quotedContent proof remain required."
     ),
     "us_amend_as_follows": (
         "An 'is amended as follows' instruction replaces one target node only "
@@ -709,6 +738,21 @@ _US_RULE_SPECS: Dict[str, str] = {
         "continuation whose exact child boundary is not proven by the current "
         "operation waist; hold it out rather than widening or deleting a sibling."
     ),
+    "us_amendatory_flush_matter_not_section_representable": (
+        "A strike of 'flush matter' names an unlabeled USLM continuation without "
+        "a typed child identity or exact text selector; hold it out rather than "
+        "widening the paragraph target or deleting a sibling."
+    ),
+    "us_amendatory_terminal_punctuation_strike_not_section_representable": (
+        "A pure strike of the period/semicolon/comma/colon at the end names a "
+        "rendered-text endpoint without an exact old literal or typed child "
+        "scope; hold it out rather than guessing the terminal character."
+    ),
+    "us_amendatory_positional_word_strike_not_section_representable": (
+        "A strike of the first/last or numbered words (including a heading/table "
+        "qualifier) names a rendered-text offset without a typed old literal; "
+        "hold it out rather than guessing a TEXT_PATCH selector."
+    ),
     "us_amendatory_strike_following": (
         "Classifier id for recognizing 'striking <quoted> and all that follows' "
         "open-ended tail shapes that cannot be represented at section granularity."
@@ -847,6 +891,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "(2) the following: <block>') is a positional compound a single 2-operand "
         "text_replace cannot represent; held out as a typed residual rather than "
         "lowered to a corrupt phrase swap."
+    ),
+    "us_amend_strike_insert_structural_compound": (
+        "A narrow source-owned compound with one exact typed child-level strike, an "
+        "optional terminal-punctuation replacement or redesignation, and one typed "
+        "sibling insertion. Members are emitted in source order and admitted only "
+        "as one atomic group; paragraph-level or otherwise unproved variants remain "
+        "on the compound residual lane."
     ),
     "us_amendatory_contextual_strike_insert_unparsed": (
         "A contextual strike-and-insert surface shape whose extracted quoted operands "
@@ -1024,6 +1075,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "case/applicability metadata, not a later text-effective date; covered "
         "amendatory operations remain commenced at enactment and carry an "
         "auditable observation."
+    ),
+    "us_amendatory_conditional_no_force_or_effect_scope": (
+        "A sibling paragraph note saying this paragraph has no force or effect "
+        "until a future confirmation is a typed pending-condition scope for its "
+        "amendatory children; the condition is carried as provenance/finding "
+        "evidence and never converted into an invented effective date."
     ),
     "us_amendatory_insert_after_missing_operands": (
         "An 'inserting after <anchor>' instruction matched the insert_after family but "
@@ -1741,6 +1798,7 @@ _US_RULE_SPECS: Dict[str, str] = {
 # differently); the structural/refusal/import/skip facts are certain.
 _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_structural_compound": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_unquoted_reference": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_contextual_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_reconstituted_target_label": US_CONFIDENCE_HEURISTIC,
@@ -1750,6 +1808,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert_through_tail_payload": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_structural_end": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_through_structural_end_multi_child": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_redesignate_compound": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_quoted_content": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_before_quoted_content": US_CONFIDENCE_HEURISTIC,
@@ -1759,6 +1818,8 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_after_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_unquoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_before_unquoted_item_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_unquoted_item_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_item_relating_determiner_normalized": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_structural_unit_list_partial_payload": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_structural_unit_range_partial_payload": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_tail_subsection_end_payload": US_CONFIDENCE_HEURISTIC,
@@ -1783,6 +1844,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_add_at_end_new_sections": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_at_end_new_subunit": US_CONFIDENCE_HEURISTIC,
     "us_amend_to_read": US_CONFIDENCE_HEURISTIC,
+    "us_amend_to_read_quoted_target_prefix": US_CONFIDENCE_HEURISTIC,
     "us_amend_as_follows": US_CONFIDENCE_HEURISTIC,
     "us_amend_to_read_source_catchline_projection": US_CONFIDENCE_HEURISTIC,
     "us_amend_act_section_reference_mapping": US_CONFIDENCE_HEURISTIC,
@@ -1818,6 +1880,8 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_node_after_such": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_node_after_consisting": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_unquoted_item_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_conditional_no_force_or_effect_scope": US_CONFIDENCE_HEURISTIC,
+    "us_amend_insert_after_quoted_item_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_quoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_end_punctuation_prefix": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_end_punctuation_structural": US_CONFIDENCE_HEURISTIC,
@@ -1848,6 +1912,9 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_designation_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_sentence_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_flush_sentence_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_flush_matter_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_terminal_punctuation_strike_not_section_representable": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_positional_word_strike_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_sentence_redesignate_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_heading_capitalization_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_following": US_CONFIDENCE_HEURISTIC,

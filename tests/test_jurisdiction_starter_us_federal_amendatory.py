@@ -19,10 +19,11 @@ import pytest
 
 from lawvm.us_federal import amendatory as us_amendatory
 from lawvm.core.ir import LegalAddress, TextPatchSpec, TextSelector
-from lawvm.core.branch_authority import PENDING_CONDITION_STATUS
+from lawvm.core.branch_authority import COMMENCED_STATUS, PENDING_CONDITION_STATUS
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
     CHAPTER_ANALYSIS_STRIKE_FINDING_RULE_ID,
+    CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID,
     CHAPTER_ANALYSIS_REDESIGNATE_FINDING_RULE_ID,
     UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID,
     CHAPTER_TABLE_INSERT_FINDING_RULE_ID,
@@ -30,10 +31,12 @@ from lawvm.us_federal.amendatory import (
     COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
     CROSS_ACT_EFFECTIVE_DATE_RESOLUTION_FINDING_RULE_ID,
     APPLICABILITY_AT_ENACTMENT_RULE_ID,
+    CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID,
     LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID,
     CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID,
     RULE_COMPOUND_GROUP_ATOMIC,
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
+    EACH_PLACE_APPLIES_RULE_ID,
     EXPLICIT_TEXT_OCCURRENCE_PROVENANCE,
     DESIGNATION_STRIKE_FINDING_RULE_ID,
     HEADING_STRIKE_FINDING_RULE_ID,
@@ -51,7 +54,9 @@ from lawvm.us_federal.amendatory import (
     RULE_ADD_AT_END_PUNCT,
     RULE_ADD_AT_END_NEW_SECTIONS,
     RULE_AMEND_AS_FOLLOWS,
+    RULE_AMEND_TO_READ,
     RULE_AMEND_TO_READ_SOURCE_CATCHLINE,
+    RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX,
     RULE_ACT_SECTION_REFERENCE_MAPPING,
     RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
@@ -74,6 +79,8 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NODE_AFTER_SUCH,
     RULE_INSERT_NODE_AFTER_CONSISTING,
     RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR,
+    RULE_ITEM_RELATING_DETERMINER_NORMALIZED,
+    RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR,
     RULE_INSERT_AFTER_QUOTED_ANCHOR,
     RULE_TARGET_TITLE_SCOPE_INSERT_NODE_AFTER,
     RULE_INSERT_AT_END_SUBUNIT,
@@ -89,11 +96,15 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_PUNCT_WORD_ANCHOR,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
     FLUSH_SENTENCE_FINDING_RULE_ID,
+    FLUSH_MATTER_FINDING_RULE_ID,
+    TERMINAL_PUNCTUATION_STRIKE_FINDING_RULE_ID,
+    POSITIONAL_WORD_STRIKE_FINDING_RULE_ID,
     SENTENCE_REDESIGNATE_FINDING_RULE_ID,
     STRIKE_AFTER_PUNCTUATION_TAIL_FINDING_RULE_ID,
     SUBCHAPTER_INSERT_FINDING_RULE_ID,
     SUBPART_INSERT_FINDING_RULE_ID,
     SUBSECTION_RANGE_INSERT_FINDING_RULE_ID,
+    NEW_SECTION_INSERT_FINDING_RULE_ID,
     NESTED_SECTION_INSERT_FINDING_RULE_ID,
     DESIGNATION_ANCHOR_INSERT_FINDING_RULE_ID,
     RULE_REDESIGNATE_PAIRS,
@@ -122,7 +133,10 @@ from lawvm.us_federal.amendatory import (
     RULE_REDESIGNATE_SUCH,
     RULE_RECONSTITUTED_TARGET_LABEL,
     RULE_STRIKE_INSERT,
+    RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
+    RULE_STRIKE,
     RULE_STRIKE_INSERT_UNQUOTED_REFERENCE,
+    RULE_STRIKE_UNQUOTED_ITEM_ANCHOR,
     RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_DUPLICATE_PUNCT,
     RULE_STRIKE_SECOND_PERIOD_AT_END,
@@ -141,6 +155,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT,
     RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
     RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
+    RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END_MULTI_CHILD,
     RULE_STRIKE_QUOTED_AT_END,
     RULE_STRIKE_UNIT,
     RULE_STRIKE_UNIT_ORDINAL_DROPPED,
@@ -1944,6 +1959,191 @@ def test_compound_strike_insert_with_block_node_is_held_out_not_corrupted():
     assert instr.finding.rule_id == COMPOUND_STRIKE_INSERT_FINDING_RULE_ID
 
 
+def test_structural_compound_subparagraph_strike_and_insert_is_atomic():
+    # PL 116-25 §1205(a) is the narrow positive family: a quoted child-level
+    # strike, followed by a typed sibling splice.  The enclosing paragraph must
+    # remain the host; only subparagraph (C) is patched and the new (E)/(F)
+    # payload is inserted after (D), all under one atomic group.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t26/s6306/d/3">Section 6306(d)(3) of title 26, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>or</quotedText>” at the end of subparagraph (C) and by '
+        '<amendingAction type="insert">inserting</amendingAction> after subparagraph (D) '
+        'the following new subparagraphs:<quotedContent>'
+        '<subparagraph><num value="E">“(E) </num><content>New E.</content></subparagraph>'
+        '<subparagraph><num value="F">“(F) </num><content>New F.</content></subparagraph>'
+        '</quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="26")
+    instr = report.instructions[0]
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND
+    assert instr.finding is None
+    ops = tuple(op for op in (instr.operation, *instr.extra_operations) if op is not None)
+    assert [op.action for op in ops] == [StructuralAction.TEXT_PATCH, StructuralAction.INSERT]
+    assert ops[0].target == LegalAddress(
+        path=(
+            ("title", "26"),
+            ("section", "6306"),
+            ("subsection", "d"),
+            ("paragraph", "3"),
+            ("subparagraph", "C"),
+        )
+    )
+    assert ops[0].text_patch is not None
+    assert ops[0].text_patch.selector.match_text == "or"
+    assert ops[1].target.path[-1] == ("subparagraph", "E")
+    assert ops[1].anchor is not None
+    assert ops[1].anchor.path[-1] == ("subparagraph", "D")
+    assert ops[0].group_id == ops[1].group_id
+    assert ops[1].payload is not None
+    assert [child.label for child in ops[1].payload.children] == ["E", "F"]
+
+
+def test_structural_compound_nested_subclause_period_and_insert_is_atomic():
+    # The nested labels in PL 116-94 §103 arrive as ``clause (ii)(I)`` with no
+    # space before the child label.  The typed recognizer must retain both
+    # subclause targets, replace only the terminal period, and insert (III);
+    # paragraph-level compounds remain on the residual lane above.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t30/s1232/h/2/C">Section 1232(h)(2)(C) of title 30, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>and</quotedText>” at the end of clause (ii)(I), by '
+        '<amendingAction type="delete">striking</amendingAction> the period at the end of '
+        'clause (ii)(II) and <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>; and</quotedText>”, and by '
+        '<amendingAction type="insert">inserting</amendingAction> after clause (ii)(II) '
+        'the following new subclause:<quotedContent><subclause>'
+        '<num value="III">“(III) </num><content>New III.</content></subclause>'
+        '</quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="30")
+    instr = report.instructions[0]
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND
+    assert instr.finding is None
+    ops = tuple(op for op in (instr.operation, *instr.extra_operations) if op is not None)
+    assert [op.action for op in ops] == [
+        StructuralAction.TEXT_PATCH,
+        StructuralAction.TEXT_PATCH,
+        StructuralAction.INSERT,
+    ]
+    assert ops[0].target.path[-1] == ("subclause", "I")
+    assert ops[1].target.path[-1] == ("subclause", "II")
+    assert ops[1].text_patch is not None
+    assert ops[1].text_patch.selector.occurrence_mode == "Last"
+    assert ops[1].text_patch.replacement == "; and"
+    assert ops[2].target.path[-1] == ("subclause", "III")
+    assert ops[2].anchor is not None
+    assert ops[2].anchor.path[-1] == ("subclause", "II")
+    assert len({op.group_id for op in ops}) == 1
+
+
+def test_structural_compound_subclause_redesignation_is_grouped_in_source_order():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t26/s7803/c/2/B/ii">Section 7803(c)(2)(B)(ii) '
+        'of title 26, United States Code</ref>, <amendingAction type="amend">is '
+        'amended</amendingAction> by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>and</quotedText>” at the end of subclause (XI), by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> subclause '
+        '(XII) as subclause (XIII), and by <amendingAction type="insert">inserting'
+        '</amendingAction> after subclause (XI) the following new subclause:'
+        '<quotedContent><subclause><num value="XII">“(XII) </num>'
+        '<content>New XII.</content></subclause></quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="26")
+    instr = report.instructions[0]
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND
+    assert instr.finding is None
+    ops = tuple(op for op in (instr.operation, *instr.extra_operations) if op is not None)
+    assert [op.action for op in ops] == [
+        StructuralAction.TEXT_PATCH,
+        StructuralAction.RENUMBER,
+        StructuralAction.INSERT,
+    ]
+    assert ops[0].target.path[-1] == ("subclause", "XI")
+    assert ops[1].target.path[-1] == ("subclause", "XII")
+    assert ops[1].destination is not None
+    assert ops[1].destination.path[-1] == ("subclause", "XIII")
+    assert ops[2].target.path[-1] == ("subclause", "XII")
+    assert len({op.group_id for op in ops}) == 1
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_structural_compound_witnesses_lower_as_typed_atomic_groups():
+    # Canonical witnesses: PL 116-25 §§1205(a) and 1301(b)(3)(B) exercise the
+    # subparagraph/subclause quoted-child and redesignation variants; PL 116-94
+    # §103/3 exercises the no-space nested labels plus terminal-period patch.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl25 = read_plaw(archive, 116, 25)
+        pl94 = read_plaw(archive, 116, 94)
+    finally:
+        archive.close()
+    assert pl25 is not None and pl94 is not None
+    report25 = lower_plaw_amendatory(pl25, statute_id="PL 116-25", proof_title="26")
+    report94 = lower_plaw_amendatory(pl94, statute_id="PL 116-94", proof_title="30")
+
+    first = next(item for item in report25.instructions if item.instruction_id.endswith("/s1205/a"))
+    first_ops = tuple(op for op in (first.operation, *first.extra_operations) if op is not None)
+    assert first.witness_rule_id == RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND
+    assert first.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert first.finding is not None
+    assert first.finding.rule_id == APPLICABILITY_AT_ENACTMENT_RULE_ID
+    assert [op.action for op in first_ops] == [StructuralAction.TEXT_PATCH, StructuralAction.INSERT]
+    assert first_ops[0].target.path[-1] == ("subparagraph", "C")
+    assert first_ops[1].target.path[-1] == ("subparagraph", "E")
+    assert first_ops[1].payload is not None
+    assert [child.label for child in first_ops[1].payload.children] == ["E", "F"]
+
+    redesignated = next(
+        item for item in report25.instructions if item.instruction_id.endswith("/s1301/b/3/B")
+    )
+    redesignated_ops = tuple(
+        op for op in (redesignated.operation, *redesignated.extra_operations) if op is not None
+    )
+    assert redesignated.witness_rule_id == RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND
+    assert redesignated.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert [op.action for op in redesignated_ops] == [
+        StructuralAction.TEXT_PATCH,
+        StructuralAction.RENUMBER,
+        StructuralAction.INSERT,
+    ]
+    assert redesignated_ops[0].target.path[-1] == ("subclause", "XI")
+    assert redesignated_ops[1].target.path[-1] == ("subclause", "XII")
+    assert redesignated_ops[1].destination is not None
+    assert redesignated_ops[1].destination.path[-1] == ("subclause", "XIII")
+    assert redesignated_ops[2].target.path[-1] == ("subclause", "XII")
+    assert len({op.group_id for op in redesignated_ops}) == 1
+
+    nested = next(item for item in report94.instructions if item.instruction_id.endswith("/s103/3"))
+    nested_ops = tuple(op for op in (nested.operation, *nested.extra_operations) if op is not None)
+    assert nested.witness_rule_id == RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND
+    assert nested.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert nested.finding is None
+    assert [op.action for op in nested_ops] == [
+        StructuralAction.TEXT_PATCH,
+        StructuralAction.TEXT_PATCH,
+        StructuralAction.INSERT,
+    ]
+    assert [op.target.path[-1] for op in nested_ops] == [
+        ("subclause", "I"),
+        ("subclause", "II"),
+        ("subclause", "III"),
+    ]
+    assert nested_ops[1].text_patch is not None
+    assert nested_ops[1].text_patch.replacement == "; and"
+    assert len({op.group_id for op in nested_ops}) == 1
+
+
 def _patch(instr):
     op = instr.operation
     assert op is not None and op.text_patch is not None
@@ -2213,6 +2413,56 @@ def test_add_at_end_payload_prunes_editorial_sidenotes_and_page_stamps():
     assert "Time period." not in payload.text
     assert "134 STAT." not in payload.text
     assert "(2) A plan modified under paragraph (1) may not provide for payments." in payload.text
+
+
+def test_add_at_end_payload_prunes_unclassified_sidenote_container():
+    """The typed ``sidenote`` container is editorial even without a CSS class."""
+    body = (
+        '<section identifier="/us/pl/118/78/s2/b/1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t18/s1352">Chapter 63 of title 18, United '
+        'States Code</ref> <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="add">adding</amendingAction> at the end the following:'
+        '<quotedContent><section><num value="1352">“§ 1352. </num>'
+        '<heading>Demands by foreign officials for bribes</heading>'
+        '<content><subsection><num value="a">“(a) </num>'
+        '<content>Definitions.—In this section:'
+        '<sidenote><p>Evaluation.</p></sidenote></content>'
+        '<paragraph><num value="1">“(1) </num>'
+        '<content>Foreign official.—The term “foreign official” means—</content>'
+        '</paragraph></subsection></content></section></quotedContent>.</content>'
+        '</section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18")
+    instr = report.instructions[0]
+    assert instr.operation is not None
+    payload = instr.operation.payload
+    assert payload is not None
+    assert "Evaluation." not in payload.text
+    assert "Definitions.—In this section:" in payload.text
+
+
+def test_add_at_end_payload_keeps_nonterminal_unclassified_sidenote_witness():
+    """A nonterminal unclassified sidenote is not silently reclassified."""
+    body = (
+        '<section identifier="/us/pl/118/78/s2/b/1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t18/s1352">Chapter 63 of title 18, United '
+        'States Code</ref> <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="add">adding</amendingAction> at the end the following:'
+        '<quotedContent><section><num value="1352">“§ 1352. </num>'
+        '<heading>Demands by foreign officials for bribes</heading>'
+        '<content><subsection><num value="a">“(a) </num>'
+        '<content>Definitions.—In this section:'
+        '<sidenote><p>Evaluation.</p></sidenote>Tail text.</content>'
+        '</subsection></content></section></quotedContent>.</content>'
+        '</section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18")
+    instr = report.instructions[0]
+    assert instr.operation is not None
+    payload = instr.operation.payload
+    assert payload is not None
+    assert "Evaluation." in payload.text
+    assert "Tail text." in payload.text
 
 
 def test_quoted_subsection_payload_preserves_typed_descendant_paragraphs() -> None:
@@ -2492,7 +2742,7 @@ def test_unqualified_structural_strike_has_no_ordinal_position_finding():
 
 def test_ordinal_word_before_heading_is_not_structural_unit_strike():
     # Nearby source shape from PL 116-283 §1822(k): ``striking the first word of
-    # the subsection heading`` is a heading/text residual, not paragraph (1).
+    # the subsection heading`` is a positional word residual, not paragraph (1).
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
         '<content><ref href="/us/usc/t11/s101">Section 101 of title 11, United '
@@ -2503,7 +2753,7 @@ def test_ordinal_word_before_heading_is_not_structural_unit_strike():
     instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
     assert instr.operation is None
     assert instr.finding is not None
-    assert instr.finding.rule_id == STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+    assert instr.finding.rule_id == POSITIONAL_WORD_STRIKE_FINDING_RULE_ID
     assert instr.finding.rule_id != RULE_STRIKE_UNIT_ORDINAL_DROPPED
 
 
@@ -2588,6 +2838,86 @@ def test_amend_to_read_without_sunset_language_lowers_immediately():
     instr = report.instructions[0]
     assert instr.operation is not None
     assert instr.operation.action is StructuralAction.REPLACE
+
+
+def test_amend_to_read_recovers_chapeau_after_quoted_act_title():
+    # A quoted Act title before the typed action used to truncate the classifier's
+    # action prefix at the title quote, leaving this otherwise ordinary
+    # amend-to-read as ``unrecognized_form``.  The parsed source boundary now
+    # drops only quoted operands before re-running the family recognizer.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t2/s1802">The first section of the Act entitled '
+        '“An Act to fix the annual rates of pay” (2 U.S.C. 1802)</ref> '
+        '<amendingAction type="amend">is amended</amendingAction> '
+        'to read as follows:<quotedContent>SECTION 1. COMPENSATION. '
+        '“The compensation is fixed by this Act.”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="2").instructions[0]
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.action == "amend_to_read"
+    assert instr.witness_rule_id == RULE_AMEND_TO_READ
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.payload is not None
+    assert RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX in instr.operation.provenance_tags
+
+
+def test_amend_to_read_classifier_does_not_scan_quoted_payload():
+    # NEGATIVE: payload prose may mention ``amended to read`` without owning the
+    # source chapeau.  The typed quoted-content boundary must keep this unit on
+    # the visible unrecognized residual rather than minting a replacement.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t2/s1802">Section 1802 of title 2</ref> is amended '
+        '<amendingAction type="amend">is amended</amendingAction> with the '
+        'following note:<quotedContent>The phrase “amended to read as '
+        'follows” is not an operative instruction.</quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="2").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == UNRECOGNIZED_AMENDATORY_FORM_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_94_quoted_act_title_amend_to_read_lowers():
+    # Canonical witness: PL 116-94 §212(a)(3)(D) places the Act title in quoted
+    # prose before ``is amended to read as follows``.  Its typed quotedContent
+    # payload and explicit 2 U.S.C. target provide the execution proof; the
+    # pending effective-condition status is handled later by the temporal lane.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-94",
+        enacted="2019-12-20",
+        proof_title="2",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s212/a/3/D")
+    )
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.witness_rule_id == RULE_AMEND_TO_READ
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "2"), ("section", "1802"))
+    )
+    assert RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX in instr.operation.provenance_tags
 
 
 def test_amend_as_follows_single_matching_payload_lowers_to_replace():
@@ -6195,6 +6525,141 @@ def test_add_at_end_new_section_block_lowers_to_insert_not_appended_to_sibling()
     assert instr.finding.rule_id == NON_TITLE_TARGET_RULE_ID
 
 
+def test_add_at_end_structured_section_without_period_uses_typed_catchline():
+    # USLM witness shape: the quoted <section><num value="2350n"> child owns
+    # the created section even though its flattened ``§ 2350n`` catchline has no
+    # terminal period.  The lowerer must consume that typed identity and retain
+    # the structural body carrier rather than guessing a prose split.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/ch138/schII">Subchapter II of chapter '
+        '138 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="add">adding</amendingAction> at the end the '
+        'following new section:<quotedContent><section>'
+        '<num value="2350n">“§ 2350n</num><heading>North Atlantic Treaty '
+        'Organization Joint Force Command</heading><subsection>'
+        '<num value="a">“(a) </num><content>Authorization.</content>'
+        '</subsection></section></quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(
+        _synthetic_plaw(body), proof_title="10"
+    ).instructions[0]
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_ADD_AT_END_NEW_SECTIONS
+    op = instr.operation
+    assert op is not None
+    assert op.action is StructuralAction.INSERT
+    assert op.target == LegalAddress(
+        path=(("title", "10"), ("section", "2350n"))
+    )
+    assert op.payload is not None
+    assert len(op.payload.children) == 1
+    child = op.payload.children[0]
+    assert child.kind is IRNodeKind.SECTION
+    assert child.label == "2350n"
+    assert child.text.lstrip("“").startswith("(a) Authorization.")
+
+
+def test_add_at_end_untyped_section_without_period_stays_new_section_residual():
+    # NEGATIVE: without a typed section child, the punctuation-incomplete
+    # catchline cannot authorize a destination or body boundary.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/ch138/schII">Subchapter II of chapter '
+        '138 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="add">adding</amendingAction> at the end the '
+        'following new section:<quotedContent>“§ 2350n North Atlantic Treaty '
+        'Organization Joint Force Command “(a) Authorization.”</quotedContent>.'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(
+        _synthetic_plaw(body), proof_title="10"
+    ).instructions[0]
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == NEW_SECTION_INSERT_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_s1249_structured_new_section_uses_typed_catchline():
+    # Canonical witness: PL 116-92 §1249(a) / 10 U.S.C. §2350n.  Govinfo's
+    # quoted section has ``<num value="2350n">“§ 2350n</num>`` (no period),
+    # while the source tree still exposes the exact section/body structure.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-92",
+        enacted="2019-12-20",
+        proof_title="10",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s1249/a")
+    )
+    assert instr.action == "add_at_end"
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_ADD_AT_END_NEW_SECTIONS
+    op = instr.operation
+    assert op is not None
+    assert op.target == LegalAddress(
+        path=(("title", "10"), ("section", "2350n"))
+    )
+    assert op.payload is not None
+    assert len(op.payload.children) == 1
+    child = op.payload.children[0]
+    assert child.kind is IRNodeKind.SECTION
+    assert child.label == "2350n"
+    assert child.text.lstrip("“").startswith("(a) Authorization.")
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_22_nested_sec_catchline_stays_new_section_residual():
+    # NEGATIVE canonical witness: PL 116-22 §204 adds a new PART whose nested
+    # payload section is still numbered ``SEC. 1291`` in the Public Law.  That
+    # Statutes-at-Large number is not the codified USC section (the source
+    # sidenote maps it to 42 U.S.C. §300d–91), so the §-only fallback must not
+    # mint title:42/section:1291.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 22)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-22",
+        enacted="2019-06-24",
+        proof_title="42",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s204")
+    )
+    assert instr.action == "add_at_end"
+    assert instr.operation is None
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.finding is not None
+    assert instr.finding.rule_id == NEW_SECTION_INSERT_FINDING_RULE_ID
+
+
 def test_add_at_end_subsection_content_still_lowers_guard_is_precise():
     # The new-section guard must NOT reject a legitimate add-at-end of subsection
     # content: a payload that opens with a bare "(d)" enumerator is a body append, not
@@ -7867,6 +8332,37 @@ def test_cross_kind_alpha_to_roman_redesignate_range_lowers_to_renumber():
         assert op.destination.path[-1][0] == "clause"
 
 
+def test_cross_kind_alpha_to_single_letter_roman_range_lowers_to_renumber():
+    # ``(i)`` and ``(v)`` are single-letter surface tokens, but in a
+    # clause-labelled destination they are canonical Roman endpoints.  The
+    # generic alpha→alpha recognizer must defer to the typed alpha→Roman
+    # mapping instead of treating A→E and i→v as an equal alphabetic span.
+    # Source witness: PL 116-22 §205(a)(4)(C)(i).
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s247d-4/c/3">Paragraph (3) of '
+        'subsection (c) of section 247d-4 of title 42, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> '
+        'subparagraphs (A) through (E) as clauses (i) through (v), respectively, '
+        'and adjusting the margins accordingly;'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.action == "redesignate"
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 5
+    assert [
+        (str(op.target.leaf_label()), str(op.destination.leaf_label() if op.destination else ""))
+        for op in ops
+    ] == [("E", "v"), ("D", "iv"), ("C", "iii"), ("B", "ii"), ("A", "i")]
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND for op in ops)
+    assert all(op.target.path[-1][0] == "subparagraph" for op in ops)
+    assert all(op.destination is not None and op.destination.path[-1][0] == "clause" for op in ops)
+
+
 def test_cross_kind_alpha_to_roman_range_refuses_mismatched_span():
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
@@ -8177,6 +8673,45 @@ def test_real_pl114_74_alpha_to_roman_redesignation_lowers():
         )
         for op in ops
     ) == [("A", "i"), ("B", "ii"), ("C", "iii")]
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND for op in ops)
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_22_single_letter_roman_redesignation_lowers():
+    # Canonical witness: PL 116-22 §205(a)(4)(C)(i) / 42 U.S.C. §247d-4(c)(3).
+    # The source uses the single-letter Roman endpoint ``(v)``; this catches
+    # the recognizer ordering bug that the shorter A→C / i→iii witness cannot.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 22)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-22",
+        enacted="2019-06-24",
+        proof_title="42",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s205/a/4/C/i")
+    )
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 5
+    assert [
+        (str(op.target.leaf_label()), str(op.destination.leaf_label() if op.destination else ""))
+        for op in ops
+    ] == [("E", "v"), ("D", "iv"), ("C", "iii"), ("B", "ii"), ("A", "i")]
     assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND for op in ops)
 
 
@@ -12470,7 +13005,7 @@ def test_insert_before_unquoted_item_anchor_lowers_to_typed_phrase_patch():
     # PL 116-92 §902(93)(A) / 5 U.S.C. §5314 leaves the statutory list-item
     # description unquoted while carrying the new item in one quotedText value.
     replacement = "Under Secretary of Defense for Research and Engineering."
-    anchor = "the Under Secretary of Defense for Acquisition and Sustainment"
+    anchor = "Under Secretary of Defense for Acquisition and Sustainment"
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
         "<content>"
@@ -12493,6 +13028,7 @@ def test_insert_before_unquoted_item_anchor_lowers_to_typed_phrase_patch():
     assert patch.selector.match_text == anchor
     assert patch.replacement == f"{replacement} {anchor}"
     assert RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR in op.provenance_tags
+    assert RULE_ITEM_RELATING_DETERMINER_NORMALIZED in op.provenance_tags
 
     section = synthetic_usc_section(
         title=5,
@@ -12532,7 +13068,7 @@ def test_insert_after_unquoted_item_anchor_lowers_to_typed_phrase_patch():
     # PL 114-113 §403(a)(1) / 2 U.S.C. §905(g)(1)(B) leaves the statutory
     # list-item description unquoted while carrying the new item in one typed
     # quotedContent value.
-    anchor = "the Retirement Pay and Medical Benefits for Commissioned Officers, Public Health Service"
+    anchor = "Retirement Pay and Medical Benefits for Commissioned Officers, Public Health Service"
     replacement = "September 11th Victim Compensation Fund (15–0340–0–1–754)."
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
@@ -12565,6 +13101,7 @@ def test_insert_after_unquoted_item_anchor_lowers_to_typed_phrase_patch():
     assert patch.selector.match_text == anchor
     assert patch.replacement == f"{anchor} {replacement}"
     assert RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR in op.provenance_tags
+    assert RULE_ITEM_RELATING_DETERMINER_NORMALIZED in op.provenance_tags
 
 
 def test_insert_after_unquoted_item_anchor_mismatched_payload_stays_held_out():
@@ -12587,6 +13124,251 @@ def test_insert_after_unquoted_item_anchor_mismatched_payload_stays_held_out():
     assert instr.witness_rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
     assert instr.finding is not None
     assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_strike_unquoted_item_anchor_lowers_to_bounded_text_delete():
+    # PL 116-92 §902(93)(B) uses the same prose-described statutory-list item
+    # family in the strike direction.  The terminal punctuation is part of the
+    # item boundary; an adjacent item must survive the delete.
+    anchor = "Under Secretary of Defense for Research and Engineering"
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t5/s5313">Section 5313 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the item relating to '
+        f"{anchor}."
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="5"))
+    assert instr.action == "strike"
+    assert instr.witness_rule_id == RULE_STRIKE_UNQUOTED_ITEM_ANCHOR
+    assert instr.finding is None
+    op = instr.operation
+    assert op is not None
+    patch = _patch(instr)
+    assert patch.kind is TextPatchKindEnum.DELETE
+    assert patch.selector.match_text == f"{anchor}."
+    assert patch.replacement is None
+    assert RULE_STRIKE_UNQUOTED_ITEM_ANCHOR in op.provenance_tags
+
+    section = synthetic_usc_section(
+        title=5,
+        section="5313",
+        text=(
+            "Chief Management Officer of the Department of Defense. "
+            f"{anchor}. Deputy Secretary of Labor."
+        ),
+    )
+    outcome = _materialize_one(op, section.statutory_text, before_section=section)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert anchor not in materialized
+    assert "Chief Management Officer of the Department of Defense." in materialized
+    assert "Deputy Secretary of Labor." in materialized
+
+
+def test_strike_unquoted_item_anchor_compound_tail_stays_held_out():
+    # NEGATIVE: the bounded pure-strike grammar must not consume a first action
+    # from a compound clause and silently discard the trailing insertion.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t5/s5313">Section 5313 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the item relating to '
+        'Under Secretary of Defense for Research and Engineering and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>unowned tail</quotedText>”.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="5").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id != RULE_STRIKE_UNQUOTED_ITEM_ANCHOR
+
+
+def test_strike_unquoted_item_phrase_inside_quote_uses_ordinary_quoted_strike():
+    # NEGATIVE / no payload smuggling: the words ``item relating to`` inside a
+    # typed quoted operand are legal text, not the unquoted source construction.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t5/s5313">Section 5313 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>item relating to Under Secretary of Defense for Research and Engineering.</quotedText>”.'
+        '</content></section>'
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="5"))
+    assert instr.witness_rule_id == RULE_STRIKE
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert _patch(instr).selector.match_text == (
+        "item relating to Under Secretary of Defense for Research and Engineering."
+    )
+
+
+def test_conditional_no_force_scope_defers_sibling_item_mutations():
+    # PL 116-92 §902(93)(A)–(C): the non-amendatory C sibling scopes both
+    # amendatory leaves through the enclosing paragraph, not unrelated units.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<paragraph identifier="/us/pl/116/900/s1/p93"><num value="93">(93)</num>'
+        '<subparagraph identifier="/us/pl/116/900/s1/p93/A" role="instruction">'
+        '<num value="A">(A) </num><content>'
+        '<ref href="/us/usc/t5/s5314">Section 5314 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> before the item '
+        'relating to the Under Secretary of Defense for Acquisition and Sustainment '
+        'the following new item: “<quotedText>Under Secretary of Defense for Research and Engineering.'
+        '</quotedText>”.</content></subparagraph>'
+        '<subparagraph identifier="/us/pl/116/900/s1/p93/B" role="instruction">'
+        '<num value="B">(B) </num><content>'
+        '<ref href="/us/usc/t5/s5313">Section 5313 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the item relating to '
+        'the Under Secretary of Defense for Research and Engineering.'
+        '</content></subparagraph>'
+        '<subparagraph identifier="/us/pl/116/900/s1/p93/C">'
+        '<num value="C">(C) </num><content>This paragraph shall have no force or effect '
+        'until the next date on which the Congress confirms an individual to serve as '
+        'the Under Secretary of Defense for Research and Engineering after the date '
+        'of enactment of this Act.</content></subparagraph>'
+        '</paragraph>'
+        '<paragraph identifier="/us/pl/116/900/s1/p94"><num value="94">(94)</num>'
+        '<subparagraph identifier="/us/pl/116/900/s1/p94/D" role="instruction">'
+        '<num value="D">(D) </num><content>'
+        '<ref href="/us/usc/t5/s5314">Section 5314 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>unrelated phrase</quotedText>”.</content></subparagraph>'
+        '</paragraph></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="5")
+    for suffix, witness in (
+        ("/p93/A", RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR),
+        ("/p93/B", RULE_STRIKE_UNQUOTED_ITEM_ANCHOR),
+    ):
+        instr = next(item for item in report.instructions if item.instruction_id.endswith(suffix))
+        assert instr.witness_rule_id == witness
+        assert instr.operation is not None
+        assert instr.operation.source is not None
+        assert instr.operation.source.effective == ""
+        assert instr.operation.source.legal_status is PENDING_CONDITION_STATUS
+        assert CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID in instr.operation.provenance_tags
+        assert instr.finding is not None
+        assert instr.finding.rule_id == CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID
+    unrelated = next(
+        item for item in report.instructions if item.instruction_id.endswith("/p94/D")
+    )
+    assert unrelated.operation is not None
+    assert unrelated.operation.source is not None
+    assert unrelated.operation.source.legal_status is COMMENCED_STATUS
+    assert CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID not in unrelated.operation.provenance_tags
+
+
+def test_insert_after_quoted_item_anchor_lowers_to_typed_phrase_patch():
+    # PL 116-12 §1(a)(2) / 38 U.S.C. §7404(b) carries the old statutory-list
+    # item in one typed quotedText and the new phrase in a childless
+    # quotedContent block.  Both operands are source-owned; the phrase patch
+    # must not fall into the generic two-quoted or missing-operands lanes.
+    anchor = "Physician and surgeon grade."
+    replacement = "Podiatrist grade."
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t38/s7404/b">Section 7404(b) of title 38, United States '
+        "Code</ref> is amended by "
+        '<amendingAction type="insert">inserting</amendingAction> after the item '
+        'relating to “<quotedText>Physician and surgeon grade.</quotedText>” the '
+        'following new item:<quotedContent>“Podiatrist grade.”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="38"))
+    assert instr.action == "insert_after"
+    assert instr.witness_rule_id == RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR
+    assert instr.finding is None
+    op = instr.operation
+    assert op is not None
+    assert op.target == LegalAddress(
+        path=(("title", "38"), ("section", "7404"), ("subsection", "b"))
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == anchor
+    assert patch.replacement == f"{anchor} {replacement}"
+    assert RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR in op.provenance_tags
+
+    before = synthetic_usc_section(
+        title=38,
+        section="7404",
+        text="(b) Existing list: Physician and surgeon grade. Existing sibling.",
+    )
+    outcome = _materialize_one(op, before.statutory_text, before_section=before)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert "Physician and surgeon grade. Podiatrist grade." in materialized
+    assert "Existing sibling." in materialized
+
+
+def test_insert_after_quoted_item_anchor_mismatched_payload_stays_held_out():
+    # NEGATIVE / guard-liveness: the typed quotedContent text must agree with
+    # its visible source capture; no phrase-only fallback may authorize it.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t38/s7404/b">Section 7404(b) of title 38, '
+        'United States Code</ref> is amended by '
+        '<amendingAction type="insert">inserting</amendingAction> after the item '
+        'relating to “<quotedText>Physician and surgeon grade.</quotedText>” the '
+        'following new item: “Expected item.” '
+        '<quotedContent>“Different item.”</quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="38").instructions[0]
+    assert instr.operation is None
+    assert instr.witness_rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+    assert instr.finding is not None
+    assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_12_s1a2_quoted_item_anchor_lowers():
+    # Corpus witness: PL 116-12 §1(a)(2) / 38 U.S.C. §7404(b) is the source
+    # shape that motivated this rule.  Keep the archive-backed assertion at the
+    # lowering seam so later replay changes cannot silently erase provenance.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 12)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-12",
+        enacted="2019-03-15",
+        proof_title="38",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s1/a/2")
+    )
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.action == "insert_after"
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(
+            ("title", "38"),
+            ("section", "7404"),
+            ("subsection", "b"),
+        )
+    )
+    patch = _patch(instr)
+    assert patch.selector.match_text == "Physician and surgeon grade."
+    assert patch.replacement == "Physician and surgeon grade. Podiatrist grade."
 
 
 def test_insert_after_quoted_anchor_lowers_to_typed_phrase_patch():
@@ -12653,14 +13435,21 @@ def test_insert_after_quoted_anchor_compound_tail_stays_held_out():
 )
 def test_real_pl116_92_s902_unquoted_item_insert_before_lowers():
     # Real-corpus witness: PL 116-92 §902(93)(A) / 5 U.S.C. §5314.
-    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        read_plaw,
+        read_usc_annual,
+    )
+    from lawvm.us_federal.source_tree import parse_usc_title_document
 
     archive = open_us_federal_farchive(readonly=True)
     try:
         blob = read_plaw(archive, 116, 92)
+        before_blob = read_usc_annual(archive, 2018, 5)
     finally:
         archive.close()
     assert blob is not None
+    assert before_blob is not None
     report = lower_plaw_amendatory(
         blob,
         statute_id="PL 116-92",
@@ -12674,18 +13463,102 @@ def test_real_pl116_92_s902_unquoted_item_insert_before_lowers():
     )
     assert instr.action == "insert_after"
     assert instr.witness_rule_id == RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR
-    assert instr.finding is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID
+    assert instr.operation is not None
+    assert instr.operation.source is not None
+    assert instr.operation.source.legal_status is PENDING_CONDITION_STATUS
+    assert CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID in instr.operation.provenance_tags
     assert instr.target_address == LegalAddress(
         path=(("title", "5"), ("section", "5314"))
     )
     patch = _patch(instr)
     assert patch.selector.match_text == (
-        "the Under Secretary of Defense for Acquisition and Sustainment"
+        "Under Secretary of Defense for Acquisition and Sustainment"
     )
     assert patch.replacement == (
         "Under Secretary of Defense for Research and Engineering. "
-        "the Under Secretary of Defense for Acquisition and Sustainment"
+        "Under Secretary of Defense for Acquisition and Sustainment"
     )
+    assert RULE_ITEM_RELATING_DETERMINER_NORMALIZED in instr.operation.provenance_tags
+
+    before_doc = parse_usc_title_document(before_blob, title=5, year="2018")
+    before_section = before_doc.section_by_number("5314")
+    assert before_section is not None
+    outcome = _materialize_one(
+        instr.operation,
+        before_section.statutory_text,
+        before_section=before_section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert (
+        "Under Secretary of Defense for Research and Engineering. "
+        "Under Secretary of Defense for Acquisition and Sustainment."
+        in materialized
+    )
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_s902_unquoted_item_strike_is_conditional_and_bounded():
+    # Real-corpus witness: PL 116-92 §902(93)(B) / 5 U.S.C. §5313.  The
+    # sibling (C) no-force note must defer the operation, while the text patch
+    # itself remains an exact item-plus-punctuation deletion.
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        read_plaw,
+        read_usc_annual,
+    )
+    from lawvm.us_federal.source_tree import parse_usc_title_document
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+        before_blob = read_usc_annual(archive, 2018, 5)
+    finally:
+        archive.close()
+    assert blob is not None
+    assert before_blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-92",
+        enacted="2019-12-20",
+        proof_title="5",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s902/93/B")
+    )
+    assert instr.action == "strike"
+    assert instr.witness_rule_id == RULE_STRIKE_UNQUOTED_ITEM_ANCHOR
+    assert instr.finding is not None
+    assert instr.finding.rule_id == CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID
+    op = instr.operation
+    assert op is not None
+    assert op.source is not None
+    assert op.source.effective == ""
+    assert op.source.legal_status is PENDING_CONDITION_STATUS
+    assert CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID in op.provenance_tags
+    assert RULE_ITEM_RELATING_DETERMINER_NORMALIZED in op.provenance_tags
+    patch = _patch(instr)
+    assert patch.selector.match_text == (
+        "Under Secretary of Defense for Research and Engineering."
+    )
+
+    before_doc = parse_usc_title_document(before_blob, title=5, year="2018")
+    before_section = before_doc.section_by_number("5313")
+    assert before_section is not None
+    outcome = _materialize_one(op, before_section.statutory_text, before_section=before_section)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert "Under Secretary of Defense for Research and Engineering." not in materialized
+    assert "Chief Management Officer of the Department of Defense." in materialized
 
 
 @pytest.mark.skipif(
@@ -12710,11 +13583,15 @@ def test_real_pl114_113_unquoted_item_insert_after_lowers():
         proof_title="2",
     )
     cases = (
-        ("/s403/a/1", "Retirement Pay and Medical Benefits for Commissioned Officers, Public Health Service"),
-        ("/s403/a/2", "United States Secret Service, DC Annuity"),
-        ("/s403/a/3", "the Voluntary Separation Incentive Fund"),
+        (
+            "/s403/a/1",
+            "Retirement Pay and Medical Benefits for Commissioned Officers, Public Health Service",
+            False,
+        ),
+        ("/s403/a/2", "United States Secret Service, DC Annuity", False),
+        ("/s403/a/3", "Voluntary Separation Incentive Fund", True),
     )
-    for suffix, anchor in cases:
+    for suffix, anchor, normalized in cases:
         instr = next(
             item for item in report.instructions if item.instruction_id.endswith(suffix)
         )
@@ -12728,6 +13605,7 @@ def test_real_pl114_113_unquoted_item_insert_after_lowers():
         assert patch.selector.match_text == anchor
         assert patch.replacement.startswith(f"{anchor} ")
         assert RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR in op.provenance_tags
+        assert (RULE_ITEM_RELATING_DETERMINER_NORMALIZED in op.provenance_tags) is normalized
 
 
 @pytest.mark.skipif(
@@ -12998,6 +13876,73 @@ def test_chapter_analysis_insert_the_following_after_form_lowers_to_typed_findin
     assert instr.instruction_status != "accepted"
     assert instr.finding is not None
     assert instr.finding.rule_id == "us_amendatory_chapter_analysis_insert"
+
+
+def test_chapter_analysis_insert_related_to_variant_lowers_to_typed_finding():
+    # The enacted table-of-sections spelling in PL 116-30 §2(b) is past tense:
+    # ``the item related to section 3316``. It is still the same editorial
+    # chapter-analysis object, so it must retain the dedicated residual rather
+    # than eroding into generic insert-after missing-operands accounting.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t40/c33">The table of sections at the beginning of '
+        'chapter 33 of title 40, United States Code</ref> is '
+        '<amendingAction type="amend">amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after the item '
+        'related to section 3316 the following new item: '
+        '“<quotedText>3318. Lactation room in public buildings.</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="40").instructions[0]
+    assert instr.instruction_status != "accepted"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID
+    assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_chapter_analysis_related_to_classifier_does_not_fire_inside_payload():
+    # NEGATIVE: the same words inside an inserted statutory phrase are not an
+    # editorial table anchor. The router must not let payload prose manufacture
+    # a chapter-analysis residual.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s547">Section 547 of title 11, United States Code</ref> '
+        'is amended by <amendingAction type="insert">inserting</amendingAction> '
+        '“item related to section 3316” after “existing anchor”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
+    assert instr.finding is None or (
+        instr.finding.rule_id != CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID
+    )
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_30_related_to_chapter_analysis_insert_lowers_to_typed_finding():
+    # Canonical source witness: PL 116-30 §2(b), the exact past-tense spelling
+    # that previously fell into us_amendatory_insert_after_missing_operands.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 30)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, statute_id="PL 116-30", proof_title="40")
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s2/b")
+    )
+    assert instr.instruction_status == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID
 
 
 def test_chapter_analysis_redesignate_item_lowers_to_typed_finding():
@@ -14203,6 +15148,103 @@ def test_noncanonical_sentence_anchor_insert_forms_stay_typed_findings():
         assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
 
 
+def test_sentence_relative_insert_forms_stay_typed_findings():
+    # Archive witnesses place the sentence relation after the quoted insertion
+    # (``before the period of the first/second sentence``) or omit quote marks
+    # around a plain-word anchor (``in the third sentence ... after physician``).
+    # All three remain sentence-position residuals rather than section-level
+    # phrase patches.
+    forms = (
+        (
+            '<ref href="/us/usc/t42/s254c/e/1">Section 254c(e)(1) of title 42, '
+            'United States Code</ref> is amended by '
+            '<amendingAction type="insert">inserting</amendingAction> '
+            '“<quotedText>, through community engagement and evidence-based models'
+            '</quotedText>” before the period of the first sentence.',
+        ),
+        (
+            '<ref href="/us/usc/t42/s254c/g/1">Section 254c(g)(1) of title 42, '
+            'United States Code</ref> is amended by '
+            '<amendingAction type="insert">inserting</amendingAction> '
+            '“<quotedText>, including activities related to care coordination'
+            '</quotedText>” before the period in the second sentence.',
+        ),
+        (
+            '<ref href="/us/usc/t42/s1395n/a">Section 1395n(a) of title 42, '
+            'United States Code</ref> is amended, in the third sentence, by '
+            '<amendingAction type="insert">inserting</amendingAction> a comma after '
+            'physician.',
+        ),
+    )
+    for (clause,) in forms:
+        body = (
+            '<section identifier="/us/pl/116/900/s1"><num>1.</num><content>'
+            f"{clause}</content></section>"
+        )
+        instr = lower_plaw_amendatory(
+            _synthetic_plaw(body), proof_title="42"
+        ).instructions[0]
+        assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+        assert instr.operation is None
+        assert instr.finding is not None
+        assert instr.finding.rule_id == SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID
+        assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_sentence_relative_phrase_payload_does_not_hijack_quoted_insert():
+    # A sentence-relative phrase inside the inserted payload is not an action
+    # descriptor. The quote-aware suffix scan must leave this ordinary swap
+    # executable.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num>1.</num><content>'
+        '<ref href="/us/usc/t11/s101">Section 101 of title 11, United States Code</ref> '
+        'is amended by <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>before the period of the first sentence</quotedText>” after '
+        '“<quotedText>anchor</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
+    assert instr.action == "insert_after"
+    assert instr.operation is not None
+    assert instr.finding is None
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_136_sentence_relative_inserts_stay_typed_findings():
+    # Canonical witnesses: PL 116-136 §§3213(2)(A)(ii), 3213(4)(A)(i), and
+    # 3708(b)(2), whose sentence-relative insert forms previously fell into the
+    # generic insert-after missing-operands bucket.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 136)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-136",
+        enacted="2020-03-27",
+        proof_title="42",
+    )
+    for suffix in (
+        "/dA/tIII/stA/ptII/sptB/s3213/2/A/ii",
+        "/dA/tIII/stA/ptII/sptB/s3213/4/A/i",
+        "/dA/tIII/stD/s3708/b/2",
+    ):
+        instr = next(
+            item for item in report.instructions if item.instruction_id.endswith(suffix)
+        )
+        assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+        assert instr.operation is None
+        assert instr.finding is not None
+        assert instr.finding.rule_id == SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID
+
+
 def test_flush_sentence_insert_after_stays_typed_finding():
     # ``flush sentence`` names an unlabeled source-tree continuation rather than
     # a typed sibling. Do not turn ``after clause (ii)`` into a child INSERT
@@ -14311,6 +15353,248 @@ def test_real_pl116_260_flush_sentence_shapes_stay_typed_findings():
     assert struck.operation is None
     assert struck.finding is not None
     assert struck.finding.rule_id == TARGET_UNRESOLVED_FINDING_RULE_ID
+
+
+def test_flush_matter_strike_stays_typed_finding():
+    # ``striking the flush matter following paragraph (7)`` names an unlabeled
+    # source-tree continuation rather than a typed child or exact text span.
+    # Preserve that boundary instead of letting the generic no-quoted strike
+    # lane widen the paragraph target or delete a neighboring sibling.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t32/s105/a">Section 105(a) of title 32, United States '
+        "Code</ref> is amended by "
+        '<amendingAction type="delete">striking</amendingAction> the flush matter '
+        "following paragraph (7)."
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="32").instructions[0]
+    assert instr.action == "strike"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == FLUSH_MATTER_FINDING_RULE_ID
+    assert instr.finding.rule_id != STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+
+
+def test_flush_matter_context_does_not_hijack_quoted_swap():
+    # ``flush matter`` can describe the location of an ordinary quoted swap.
+    # Requiring ``striking`` immediately before the descriptor keeps that
+    # contextual mention on the typed quote lane.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s101">Section 101 of title 11, United States Code</ref> '
+        "is amended by, in the flush matter following paragraph (7), by "
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old phrase</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new phrase</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
+    assert instr.action == "strike_insert"
+    assert instr.operation is not None
+    assert instr.finding is None
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_flush_matter_strike_stays_typed_finding():
+    # Canonical witness: PL 116-92 §517(a)(3) / 32 U.S.C. §105(a).
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-92",
+        enacted="2019-12-20",
+        proof_title="32",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/dA/tV/stB/s517/a/3")
+    )
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == FLUSH_MATTER_FINDING_RULE_ID
+    assert instr.finding.rule_id != STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+
+
+def test_terminal_punctuation_strike_stays_typed_finding():
+    # A pure ``striking the period at the end`` clause names a rendered-text
+    # endpoint but supplies no exact old literal or typed child scope.  It must
+    # remain a residual rather than deleting whichever period happens to be
+    # last in the enclosing section.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s1043">Section 1043 of title 10, United States '
+        "Code</ref> is amended by "
+        '<amendingAction type="delete">striking</amendingAction> the period at '
+        "the end."
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.action == "strike"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == TERMINAL_PUNCTUATION_STRIKE_FINDING_RULE_ID
+    assert instr.finding.rule_id != STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+
+
+def test_terminal_punctuation_phrase_payload_does_not_hijack_quoted_swap():
+    # The words ``period at the end`` are enacted text when they are inside the
+    # quoted old operand; only the action-prefix descriptor is a residual.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s101">Section 101 of title 11, United States Code</ref> '
+        'is amended by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>period at the end</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>period in the middle</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
+    assert instr.action == "strike_insert"
+    assert instr.operation is not None
+    assert instr.finding is None
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_terminal_punctuation_strikes_stay_typed_findings():
+    # Canonical witnesses: PL 116-92 §§1665(c)(1)(D)(ii)(I) and 1731(a)(35).
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-92",
+        enacted="2019-12-20",
+        proof_title="10",
+    )
+    for suffix in (
+        "/dA/tXVI/stD/s1665/c/1/D/ii/I",
+        "/dA/tXVII/stB/s1731/a/35",
+    ):
+        instr = next(
+            item for item in report.instructions if item.instruction_id.endswith(suffix)
+        )
+        assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+        assert instr.operation is None
+        assert instr.finding is not None
+        assert instr.finding.rule_id == TERMINAL_PUNCTUATION_STRIKE_FINDING_RULE_ID
+
+
+def test_positional_word_strike_insert_stays_typed_finding():
+    # PL 116-283 §1812(g)(2)(D)(i): the source supplies only a rendered-text
+    # ordinal (the first three words), not a typed old literal. Do not replace
+    # an arbitrary first phrase in the resolved section.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s3226/a/ii/3">Section 3226(a)(ii)(3) of title 10, '
+        'United States Code</ref> is amended by '
+        '<amendingAction type="delete">striking</amendingAction> the first three words '
+        'and <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>Program Manager and Contracting Officer.</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.action == "strike_insert"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == POSITIONAL_WORD_STRIKE_FINDING_RULE_ID
+    assert instr.finding.rule_id != STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_positional_word_heading_strike_stays_typed_finding():
+    # Heading/table wording does not provide a body-text selector either. The
+    # source-owned ordinal remains a strict-rejectable residual.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s8702">Section 8702 of title 10, United States Code</ref> '
+        'is amended by <amendingAction type="delete">striking</amendingAction> '
+        'the last two words of the subsection heading.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10").instructions[0]
+    assert instr.action == "strike"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == POSITIONAL_WORD_STRIKE_FINDING_RULE_ID
+    assert instr.finding.rule_id != STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID
+
+
+def test_positional_word_payload_text_does_not_hijack_quoted_swap():
+    # The ordinal words are enacted text here, not an action-prefix descriptor.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s101">Section 101 of title 11, United States Code</ref> '
+        'is amended by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>the first three words</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>the replacement</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
+    assert instr.operation is not None
+    assert instr.finding is None
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_283_positional_word_strikes_stay_typed_findings():
+    # Canonical PL 116-283 witnesses cover a strike-insert phrase and two
+    # heading/table positional strikes; all retain the same residual family.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 283)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-283",
+        enacted="2021-01-01",
+        proof_title="10",
+    )
+    for suffix in (
+        "/dA/tXVIII/stB/s1812/g/2/D/i",
+        "/dA/tXVIII/stA/s1807/b/2/B",
+        "/dA/tXVIII/stJ/s1876/c/1",
+    ):
+        instr = next(
+            item for item in report.instructions if item.instruction_id.endswith(suffix)
+        )
+        assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+        assert instr.operation is None
+        assert instr.finding is not None
+        assert instr.finding.rule_id == POSITIONAL_WORD_STRIKE_FINDING_RULE_ID
 
 
 def test_dashed_section_anchor_insert_stays_held_out_without_placement_proof():
@@ -14649,6 +15933,76 @@ def test_strike_insert_punctuation_word_honors_explicit_occurrence():
     assert signal_rule_id == ""
     assert disposition == ""
     assert materialized == "(d) , one; or two."
+
+
+def test_strike_insert_punctuation_word_honors_each_place_scope():
+    # PL 118-159 §1701(a)(23)(A) / 10 U.S.C. §1558 says to replace the doubled
+    # comma at *each* occurrence.  The punctuation-word family must carry that
+    # source-owned mutation scope into the typed selector rather than retaining
+    # only one occurrence.
+    body = (
+        '<section identifier="/us/pl/118/159/dA/tXVII/s1701/a/23/A">'
+        '<num value="A">(A) </num><content>'
+        '<ref href="/us/usc/t10/s1558">Section 1558 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>,,</quotedText>” each place it appears and '
+        '<amendingAction type="insert">inserting</amendingAction> a comma; and'
+        '</content></section>'
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(
+            _synthetic_plaw_with_title(
+                "To amend title 10, United States Code, and for other purposes.",
+                body,
+            ),
+            proof_title="10",
+        )
+    )
+    assert instr.action == "strike_insert_punct_word"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_PUNCT_WORD
+    patch = _patch(instr)
+    assert patch.selector.match_text == ",,"
+    assert patch.selector.occurrence == -1
+    assert patch.selector.occurrence_mode == "Auto"
+    assert EACH_PLACE_APPLIES_RULE_ID in instr.operation.provenance_tags
+    assert patch.replacement == ","
+
+    section = synthetic_usc_section(
+        title=10,
+        section="1558",
+        text="(a) One,, two,, and three.",
+    )
+    outcome = _materialize_one(
+        instr.operation,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "(a) One, two, and three."
+
+
+def test_strike_insert_punctuation_word_rejects_unbounded_each_place_tail():
+    # A nearby prose extension is not owned by the bounded recognizer.  Do not
+    # accept the punctuation prefix and silently drop the trailing condition.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num>1.</num><content>'
+        '<ref href="/us/usc/t11/s547/b">Section 547(b) of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>,,</quotedText>” each place it appears in the following sentence and '
+        '<amendingAction type="insert">inserting</amendingAction> a comma.'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.operation is None
+    assert instr.action == "strike_insert"
+    assert instr.witness_rule_id == STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
 
 
 def test_strike_insert_punctuation_word_malformed_occurrence_stays_residual():
@@ -16233,6 +17587,67 @@ def test_structural_end_tail_strike_insert_replaces_parent_prefix_through_typed_
     assert instr.finding is None
 
 
+def test_structural_end_tail_admits_contiguous_multi_child_payload():
+    # A source-owned replacement prefix may carry the new endpoint paragraph and
+    # the immediately following paragraph.  PL 116-31 §2(1)(A) uses this shape:
+    # the old paragraph (2) remains in the preserved tail until its following
+    # typed renumber operation changes it to paragraph (3).
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t23/s210/a">Subsection (a) of section 210 of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>(a)(1) Old authorization.</quotedText>” and all that follows through '
+        'the end of paragraph (1) and '
+        '<amendingAction type="insert">inserting</amendingAction> the following: '
+        '<quotedContent>“<subsection><num value="a">“(a) </num>'
+        '<paragraph><num value="1">“(1) </num><content>New authorization.</content></paragraph>'
+        '<paragraph><num value="2">“(2) New definitions.</num><content>Definitions.</content></paragraph>'
+        '</subsection>”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23")
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END
+    op = instr.operation
+    assert op is not None
+    assert op.payload is not None
+    assert tuple(
+        child.label
+        for child in op.payload.children
+        if child.kind is IRNodeKind.PARAGRAPH
+    ) == ("1", "2")
+    assert RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END_MULTI_CHILD in op.provenance_tags
+    assert instr.finding is None
+
+
+def test_structural_end_tail_rejects_gapped_multi_child_payload():
+    # NEGATIVE: a non-contiguous payload (paragraphs (1) and (3)) does not prove
+    # that the extra child belongs to the replacement prefix. Keep the operation
+    # out of replay rather than smuggling a sibling through the endpoint.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t23/s210/a">Subsection (a) of section 210 of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>(a)(1) Old authorization.</quotedText>” and all that follows through '
+        'the end of paragraph (1) and '
+        '<amendingAction type="insert">inserting</amendingAction> the following: '
+        '<quotedContent>“<subsection><num value="a">“(a) </num>'
+        '<paragraph><num value="1">“(1) </num><content>New authorization.</content></paragraph>'
+        '<paragraph><num value="3">“(3) Unproved sibling.</num><content>Do not infer.</content></paragraph>'
+        '</subsection>”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == TAIL_STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
+
+
 def test_structural_end_tail_materializer_preserves_following_paragraph() -> None:
     body = (
         '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
@@ -16266,6 +17681,92 @@ def test_structural_end_tail_materializer_preserves_following_paragraph() -> Non
     assert disposition == ""
     assert materialized.startswith("(a) Authorization.— (1) New authorization.")
     assert "(2) Following paragraph survives." in materialized
+
+
+def test_structural_end_multi_child_composes_with_following_renumber():
+    # The multi-child payload temporarily leaves two paragraph-(2) spans: the
+    # newly supplied paragraph and the preserved old paragraph.  A following
+    # source-owned text patch renumbers the old one; the live parent span must
+    # retain both until that patch lands, with no child-index overwrite.
+    replacement_body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t23/s210/a">Subsection (a) of section 210 of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>(a)(1) Old authorization.</quotedText>” and all that follows through '
+        'the end of paragraph (1) and '
+        '<amendingAction type="insert">inserting</amendingAction> the following: '
+        '<quotedContent>“<subsection><num value="a">“(a) </num>'
+        '<paragraph><num value="1">“(1) </num><content>New authorization.</content></paragraph>'
+        '<paragraph><num value="2">“(2) New definitions.</num><content>Definitions.</content></paragraph>'
+        '</subsection>”</quotedContent>.'
+        "</content></section>"
+    )
+    renumber_body = (
+        '<section identifier="/us/pl/116/900/s2"><num>2.</num><content>'
+        '<ref href="/us/usc/t23/s210/a">Subsection (a) of section 210 of title 23, United '
+        'States Code</ref> is amended by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>(2) Old tail.</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>(3) Renumbered tail.</quotedText>”.</content></section>'
+    )
+    first = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(replacement_body), proof_title="23")
+    )
+    second = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(renumber_body), proof_title="23")
+    )
+    before = synthetic_usc_section(
+        title=23,
+        section="210",
+        text="(a)(1) Old authorization. (2) Old tail.",
+    )
+    first_outcome = _materialize_one(
+        first.operation, before.statutory_text, before_section=before
+    )
+    assert not isinstance(first_outcome, USDryRunRefusal)
+    first_text = first_outcome[0]
+    assert "(2) New definitions." in first_text
+    assert "(2) Old tail." in first_text
+    second_outcome = _materialize_one(
+        second.operation, first_text, before_section=before
+    )
+    assert not isinstance(second_outcome, USDryRunRefusal)
+    materialized = second_outcome[0]
+    assert "(2) New definitions." in materialized
+    assert "(3) Renumbered tail." in materialized
+    assert "(2) Old tail." not in materialized
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_31_multi_child_structural_end_lowers_with_typed_provenance():
+    # Canonical source witness: PL 116-31 §2(1)(A), where the replacement
+    # subsection carries paragraphs (1) and (2) before §2(1)(B) renumbers the
+    # preserved old paragraph (2) to paragraph (3).
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 31)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, statute_id="PL 116-31", proof_title="18")
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s2/1/A")
+    )
+    assert instr.operation is not None
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END
+    assert (
+        RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END_MULTI_CHILD
+        in instr.operation.provenance_tags
+    )
+    assert instr.finding is None
 
 
 def test_subsection_end_tail_strike_insert_with_typed_payload_lowers_and_replays():

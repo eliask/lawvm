@@ -1262,6 +1262,11 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "audit", "warn", "timeline",
                 "timeline contains a zero-length same-day effective/expiry interval",
                 ("temporal_selection",), role="observation"),
+    FindingSpec("TIME.MATERIALIZATION_BASE_IDENTITY_MISSING", "timeline",
+                "audit", "warn", "timeline",
+                "base-less PIT materialization used the compatibility statute-id "
+                "placeholder because no authoritative base statute identity was provided",
+                ("provenance", "preservation"), role="observation"),
     FindingSpec("TIME.SAME_WAVE_MIGRATION_DESTINATION_BOUND", "timeline",
                 "recovery", "warn", "timeline",
                 "an absent exact replacement target was bound to a uniquely witnessed same-wave migration destination",

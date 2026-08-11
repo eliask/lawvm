@@ -1953,6 +1953,25 @@ class _CitedScopeTopologyCache:
     # not evict one another, while still bounding memory and clearing it at
     # the replay boundary.
     max_entries: int = 1024
+    _topology_ir: IRNode | None = field(default=None, repr=False)
+    _topology: _ProvisionTopology | None = field(default=None, repr=False)
+
+    def topology_for(self, master: "ReplayState") -> _ProvisionTopology:
+        """Return the topology for one immutable state, building it once.
+
+        Cited-scope queries commonly ask several section questions against the
+        same replay snapshot.  The topology is a pure function of that exact
+        ``IRNode``; retain only the current snapshot reference so a later
+        state transition replaces it rather than accumulating historical
+        trees in the replay-local cache.
+        """
+        if self._topology_ir is not master.ir:
+            self._topology_ir = master.ir
+            self._topology = _master_provision_topology(master)
+        topology = self._topology
+        if topology is None:
+            raise RuntimeError("cited-scope topology cache failed to build")
+        return topology
 
     def get(self, key: _CitedScopeTopologyCacheKey) -> _CitedScopeMap | None:
         cached = self.entries.get(key)
@@ -2389,7 +2408,7 @@ def _compiled_cited_section_scopes(
         topology_key = _CitedScopeTopologyCacheKey(
             parent_id=parent_id,
             cited_id=cited_id,
-            topology=_master_provision_topology(master),
+            topology=topology_cache.topology_for(master),
             parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
         )
         cached = topology_cache.get(topology_key)

@@ -71,6 +71,14 @@ _NS = {"u": USLM_NS}
 # finding id flags anything left unlowered.
 # ---------------------------------------------------------------------------
 RULE_STRIKE_INSERT = "us_amend_strike_insert"
+# A source-owned compound whose typed members are one exact structural strike,
+# optional terminal-punctuation replacement/redesignation, and a sibling node
+# insertion.  The lowerer emits every member in source order and stamps one
+# atomic group id; malformed or paragraph-level variants remain on the existing
+# held-out residual lane.
+RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND = (
+    "us_amend_strike_insert_structural_compound"
+)
 # A narrow strike/insert form whose OLD operand is quoted but whose NEW operand
 # is an unquoted, bounded section reference (for example, ``striking
 # “section 5338(i)” and inserting section 5338(f)``). The parser requires the
@@ -101,6 +109,23 @@ RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR = "us_amend_insert_before_unquoted_item_
 # it separate from the before-form because the enacted join direction and
 # source witness differ.
 RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR = "us_amend_insert_after_unquoted_item_anchor"
+# The pure statutory-list strike form (``striking the item relating to X``)
+# carries the old item as an unquoted source description.  Its parser proves a
+# terminal item boundary and lowers only the exact item text plus punctuation;
+# it never treats a bare ``item`` word or an editorial table row as a node.
+RULE_STRIKE_UNQUOTED_ITEM_ANCHOR = "us_amend_strike_unquoted_item_anchor"
+# In ``item relating to the X`` drafting, ``the`` is the relational determiner,
+# not part of the codified list-item text.  Keep its removal explicit and
+# provenance-bearing so a text patch cannot silently inherit the surface span.
+RULE_ITEM_RELATING_DETERMINER_NORMALIZED = (
+    "us_amend_item_relating_determiner_normalized"
+)
+# A statutory-list item may carry its old anchor in one typed quotedText while
+# the new item is a childless quotedContent phrase (``after the item relating to
+# “OLD” the following new item: <quotedContent>NEW</quotedContent>``).  Keep this
+# source shape distinct from the unquoted-anchor lane so typed anchor ownership
+# and the phrase-join direction remain explicit.
+RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR = "us_amend_insert_after_quoted_item_anchor"
 # A source-order phrase insert whose new text is the only typed quotedText
 # operand and whose old anchor is a plain quoted source span (``inserting
 # “NEW” after “OLD”``). The typed payload owns NEW; the bounded recognizer only
@@ -132,6 +157,15 @@ RULE_AMEND_AS_FOLLOWS = "us_amend_as_follows"
 # project it off the payload before the legal-operation waist and retain the
 # proof as a named, strict-rejectable finding/provenance tag.
 RULE_AMEND_TO_READ_SOURCE_CATCHLINE = "us_amend_to_read_source_catchline_projection"
+# Some USLM chapeaux place a quoted Act title before the typed ``amend`` action
+# (for example PL 116-94 §212(a)(3)(D)).  The ordinary action-prefix classifier
+# stops at the first quote, so the source-owned ``amended to read`` phrase would
+# otherwise be lost even though the typed action and quotedContent payload are
+# present.  This tag records the narrow unquoted-source recovery; it never grants
+# replay authority without the existing amend-to-read target/payload proof.
+RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX = (
+    "us_amend_to_read_quoted_target_prefix"
+)
 # A source chapeau may identify a codified section by its Act-relative label
 # (``Section 6 of such Act (50 U.S.C. 98e)``).  The mapping is evidence for a
 # comparison-only codification projection; it never rewrites an inserted payload
@@ -573,10 +607,21 @@ RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT = (
 )
 # A structurally bounded tail strike whose right boundary is the typed end of a
 # named child (``... through the end of paragraph (1) ... inserting ...``). The
-# source-owned quotedContent tree must expose exactly that child; this is distinct
-# from the open-ended tail and from a quoted-text through-tail bound.
+# source-owned quotedContent tree must expose that child as the first member of
+# a one-child payload or a contiguous numeric replacement prefix; this is
+# distinct from the open-ended tail and from a quoted-text through-tail bound.
 RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END = (
     "us_amend_strike_insert_through_structural_end"
+)
+# A structural-end payload may carry a contiguous replacement prefix that starts
+# at the named endpoint and continues through additional direct paragraphs.  The
+# source witness is PL 116-31 §2(1)(A): its paragraph (1) replacement also carries
+# the newly introduced paragraph (2), while a following typed patch renumbers the
+# preserved old paragraph (2) to paragraph (3).  Keep this provenance explicit so
+# the dry-run index can defer child-level indexing during the transient duplicate
+# label state rather than silently overwriting a sibling address.
+RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END_MULTI_CHILD = (
+    "us_amend_strike_insert_through_structural_end_multi_child"
 )
 
 UNLOWERED_FINDING_RULE_ID = "us_amendatory_unlowered"
@@ -700,6 +745,25 @@ SENTENCE_STRIKE_FINDING_RULE_ID = "us_amendatory_sentence_strike_not_section_rep
 FLUSH_SENTENCE_FINDING_RULE_ID = (
     "us_amendatory_flush_sentence_not_section_representable"
 )
+# ``flush matter`` is an unlabeled continuation in the USLM source tree.  A
+# strike that names only that continuation has no typed child identity or exact
+# text selector at this waist, so retain it as a strict-rejectable residual
+# instead of widening the paragraph target or deleting an adjacent sibling.
+FLUSH_MATTER_FINDING_RULE_ID = "us_amendatory_flush_matter_not_section_representable"
+# A pure terminal-punctuation strike names a rendered-text endpoint without an
+# exact old literal or a typed child boundary.  Keep it out of the generic
+# no-quoted lane; the strike-and-insert terminal-punctuation family is handled
+# separately and is intentionally not routed through this residual.
+TERMINAL_PUNCTUATION_STRIKE_FINDING_RULE_ID = (
+    "us_amendatory_terminal_punctuation_strike_not_section_representable"
+)
+# Positional word strikes (``striking the first three words`` / ``the third
+# word and the comma following``) name a rendered-text offset without carrying
+# the old literal. The source may further qualify a heading or table item, but
+# neither form proves a safe TEXT_PATCH selector at this waist.
+POSITIONAL_WORD_STRIKE_FINDING_RULE_ID = (
+    "us_amendatory_positional_word_strike_not_section_representable"
+)
 # A sentence-to-subparagraph redesignation names ordinal sentence positions,
 # not stable legal-address labels. Keep the structural conversion held out until
 # a source-span/identity carrier can prove each sentence without positional
@@ -779,6 +843,13 @@ CROSS_ACT_EFFECTIVE_DATE_RESOLUTION_FINDING_RULE_ID = (
 # applicability conditions pending.
 APPLICABILITY_AT_ENACTMENT_RULE_ID = (
     "us_amendatory_applicability_at_enactment"
+)
+# A non-amendatory sibling may state that the enclosing paragraph has no force
+# or effect until a future confirmation.  This is a typed temporal scope, not a
+# guessed effective date; affected operations remain pending and carry the
+# source condition as provenance/finding evidence.
+CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID = (
+    "us_amendatory_conditional_no_force_or_effect_scope"
 )
 
 
@@ -2017,6 +2088,15 @@ _SECTION_EFFECTIVE_SCOPE_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.section_effective_scope_re",
 )
+# A paragraph-level conditional note can defer otherwise ordinary amendatory
+# leaves without using the ``Effective Date`` heading vocabulary.  The phrase
+# is admitted only as a structural scope witness; the operation remains pending
+# until a later temporal phase proves commencement.
+_NO_FORCE_EFFECT_SCOPE_RE = compile_classifier_regex(
+    r"\bthis\s+paragraph\s+shall\s+have\s+no\s+force\s+or\s+effect\s+until\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.no_force_or_effect_scope",
+)
 
 # USLM tags that wrap statutory text being inserted/amended by an amendatory
 # instruction.  A ``<subsection>`` inside one of these is the new law's text,
@@ -2082,7 +2162,8 @@ def _collect_sibling_effective_scopes(
             continue
         shallow = _shallow_text(sibling, exclude=_amendatory_unit_children(sibling))
         lowered = shallow.lower()
-        if "effective date" not in lowered:
+        no_force_match = _NO_FORCE_EFFECT_SCOPE_RE.search(shallow)
+        if "effective date" not in lowered and no_force_match is None:
             continue
         # ``Effective Date`` can be an applicability heading rather than a
         # delayed commencement rule.  When the typed source says the section's
@@ -2094,6 +2175,19 @@ def _collect_sibling_effective_scopes(
         # Only consider units that themselves contain no amendingAction — true
         # temporal/meta paragraphs like "(f)(1) Effective date".
         if any(_localname(a.tag) == "amendingAction" for a in sibling.iter()):
+            continue
+        if no_force_match is not None:
+            scope_ancestor = _ancestor_of_kind(sibling, "paragraph", xml_parent_of)
+            if scope_ancestor is None:
+                continue
+            for leaf, _ in list(parent_of.items()):
+                if leaf in scopes:
+                    continue
+                if (
+                    _ancestor_of_kind(leaf, "paragraph", xml_parent_of)
+                    is scope_ancestor
+                ):
+                    scopes[leaf] = shallow
             continue
         range_match = _SIBLING_SCOPE_RANGE_RE.search(shallow)
         if range_match is not None:
@@ -3514,6 +3608,39 @@ def _text_of(elem: ET.Element) -> str:
     return text
 
 
+def _unquoted_instruction_text(
+    elem: ET.Element | None, fallback: str
+) -> str:
+    """Return source prose with typed quoted operands omitted.
+
+    Action-family classification needs the unquoted chapeau even when a source
+    places a quoted Act title before the action verb.  Reconstruct that chapeau
+    from the parsed XML boundary (dropping ``quotedText``/``quotedContent`` and
+    retaining their tails) rather than rescanning a flattened payload for legal
+    meaning.  The fallback is used only for malformed/direct callers with no
+    source element.
+    """
+    if elem is None:
+        return fallback
+    parts: list[str] = []
+
+    def walk(node: ET.Element) -> None:
+        if node.text:
+            parts.append(node.text)
+        for child in node:
+            if _localname(child.tag) in _NON_TARGET_REF_CONTAINER_TAGS:
+                if child.tail:
+                    parts.append(child.tail)
+                continue
+            walk(child)
+            if child.tail:
+                parts.append(child.tail)
+
+    walk(elem)
+    prose = _collapse_ws_strip("".join(parts))
+    return prose or fallback
+
+
 # Curly/straight quote marks the USLM wraps around an inline literal in the
 # *prose* (siblings of <quotedText>, never inside it). Only an enclosing matched
 # pair is peeled — never edge punctuation that is part of the literal.
@@ -3797,12 +3924,17 @@ def _amending_actions(elem: ET.Element) -> list[str]:
 # (the topical/effective-date markers "Time period.", "Definitions.", "Deadline.",
 # "Effective date.", page-break "134 STAT. ..." stamps) as small-font ``<p>``
 # elements inside ``<quotedContent>``. These are EDITORIAL marginalia, not enacted
-# statutory text — the OLRC consolidated USC body never renders them. They are
-# distinguished by their ``fontsize8`` paragraph class (the small marginal-note
-# font; real enacted body is ``fontsize10``/``fontsize12``). Excluding them from
-# the materialized payload is a faithfulness fix, not a comparison hack: a quoted
-# block that pulls "(2) Time period.A plan ..." into the body is materializing
-# sidenote text the statute does not contain.
+# statutory text — the OLRC consolidated USC body never renders them. Most records
+# expose a ``fontsize8`` paragraph class (the small marginal-note font; real
+# enacted body is ``fontsize10``/``fontsize12``), while some records wrap the same
+# material in an unclassified ``<sidenote>`` container directly under a payload
+# ``<content>`` at the end of the payload (PL 118-78 §2(b)(1)'s terminal
+# ``Evaluation.`` marker). Excluding both source-owned forms from the materialized
+# payload is a faithfulness fix, not a comparison hack: a quoted block that pulls
+# ``(2) Time period.A plan ...`` or ``section.Evaluation.`` into the body is
+# materializing sidenote text the statute does not contain. Other unclassified
+# sidenotes remain available as source structure; their shape is not yet proven
+# editorial.
 _EDITORIAL_SIDENOTE_CLASS = "fontsize8"
 # USLM ``<page>`` elements are the Statutes-at-Large page-break stamps
 # ("134 STAT. 3219") govinfo injects between body runs. Like the sidenotes they
@@ -3810,42 +3942,90 @@ _EDITORIAL_SIDENOTE_CLASS = "fontsize8"
 _EDITORIAL_PRUNE_TAGS = frozenset({"page"})
 
 
-def _is_editorial_sidenote(elem: ET.Element) -> bool:
-    if _localname(elem.tag) in _EDITORIAL_PRUNE_TAGS:
+def _is_editorial_sidenote(
+    elem: ET.Element,
+    *,
+    inside_quoted_content: bool = False,
+    parent_localname: str | None = None,
+    prune_unclassified_sidenotes: bool = False,
+) -> bool:
+    local = _localname(elem.tag)
+    if local in _EDITORIAL_PRUNE_TAGS:
         return True
+    if local == "sidenote":
+        cls = elem.get("class", "")
+        if _EDITORIAL_SIDENOTE_CLASS in cls.split():
+            return True
+        # A small source lane exposes the marginal marker as an unclassified
+        # container (PL 118-78 §2(b)(1)'s terminal ``Evaluation.``). It is
+        # admissible only inside a single-section quoted payload, directly under
+        # its body ``content`` node, with no reference or following tail. Other
+        # unclassified sidenotes remain parser/source witnesses.
+        return (
+            prune_unclassified_sidenotes
+            and inside_quoted_content
+            and parent_localname == "content"
+            and not any(
+                _localname(descendant.tag) == "ref" for descendant in elem.iter()
+            )
+            and _collapse_ws_strip("".join(elem.itertext())) == "Evaluation."
+            and not (elem.tail or "").strip()
+        )
     cls = elem.get("class", "")
     if not cls or _EDITORIAL_SIDENOTE_CLASS not in cls:
         return False
     return _EDITORIAL_SIDENOTE_CLASS in cls.split()
 
 
-def _itertext_excluding_sidenotes(elem: ET.Element) -> str:
+def _itertext_excluding_sidenotes(
+    elem: ET.Element, *, prune_unclassified_sidenotes: bool = False
+) -> str:
     """Concatenated descendant text of ``elem`` with editorial sidenotes pruned.
 
     Mirrors :meth:`Element.itertext` but skips the subtree of any element that is a
     legislative-counsel marginal sidenote (``fontsize8`` ``<p>``), and skips that
     element's *text* while keeping its *tail* (the tail belongs to the parent's
-    text flow, not the sidenote). The statutory body text is preserved verbatim.
+    text flow, not the sidenote). When ``prune_unclassified_sidenotes`` is true,
+    the single-section quoted-payload guard also admits the terminal unclassified
+    marker lane; parser callers leave that flag false so routing witnesses remain
+    visible. The statutory body text is preserved verbatim.
     """
     if len(elem) == 0:
         return elem.text or ""
     parts: list[str] = []
 
-    def _walk(node: ET.Element, *, emit_own_text: bool) -> None:
+    def _walk(
+        node: ET.Element,
+        *,
+        emit_own_text: bool,
+        inside_quoted_content: bool,
+    ) -> None:
         if emit_own_text and node.text:
             parts.append(node.text)
+        node_inside_quoted_content = inside_quoted_content or (
+            _localname(node.tag) == "quotedContent"
+        )
         for child in node:
-            if _is_editorial_sidenote(child):
+            if _is_editorial_sidenote(
+                child,
+                inside_quoted_content=node_inside_quoted_content,
+                parent_localname=_localname(node.tag),
+                prune_unclassified_sidenotes=prune_unclassified_sidenotes,
+            ):
                 # Drop the sidenote subtree entirely, but keep its tail text (which
                 # is the surrounding statutory flow that follows the marginal note).
                 if child.tail:
                     parts.append(child.tail)
                 continue
-            _walk(child, emit_own_text=True)
+            _walk(
+                child,
+                emit_own_text=True,
+                inside_quoted_content=node_inside_quoted_content,
+            )
             if child.tail:
                 parts.append(child.tail)
 
-    _walk(elem, emit_own_text=True)
+    _walk(elem, emit_own_text=True, inside_quoted_content=False)
     return "".join(parts)
 
 
@@ -3862,7 +4042,10 @@ _QUOTED_STRUCTURAL_PAYLOAD_KINDS: dict[str, IRNodeKind] = {
 
 
 def _quoted_structural_payload_node(
-    elem: ET.Element, *, text_override: str | None = None
+    elem: ET.Element,
+    *,
+    text_override: str | None = None,
+    prune_unclassified_sidenotes: bool = False,
 ) -> IRNode | None:
     """Carry one quoted USLM structural node and its typed descendants.
 
@@ -3888,12 +4071,20 @@ def _quoted_structural_payload_node(
     for child in elem:
         if _localname(child.tag).casefold() not in _QUOTED_STRUCTURAL_PAYLOAD_KINDS:
             continue
-        nested = _quoted_structural_payload_node(child)
+        nested = _quoted_structural_payload_node(
+            child,
+            prune_unclassified_sidenotes=prune_unclassified_sidenotes,
+        )
         if nested is None:
             return None
         children.append(nested)
     text = (
-        _collapse_ws_strip(_itertext_excluding_sidenotes(elem))
+        _collapse_ws_strip(
+            _itertext_excluding_sidenotes(
+                elem,
+                prune_unclassified_sidenotes=prune_unclassified_sidenotes,
+            )
+        )
         if text_override is None
         else text_override
     )
@@ -3911,7 +4102,9 @@ def _quoted_structural_payload_node(
     )
 
 
-def _quoted_section_body_text(elem: ET.Element) -> str | None:
+def _quoted_section_body_text(
+    elem: ET.Element, *, prune_unclassified_sidenotes: bool = False
+) -> str | None:
     """Return a structured section's body, excluding its num/catchline.
 
     New-section quotedContent commonly carries nested subsections directly under
@@ -3921,7 +4114,10 @@ def _quoted_section_body_text(elem: ET.Element) -> str | None:
     projection, not a scan of rendered prose.
     """
     parts = [
-        _itertext_excluding_sidenotes(child)
+        _itertext_excluding_sidenotes(
+            child,
+            prune_unclassified_sidenotes=prune_unclassified_sidenotes,
+        )
         for child in elem
         if _localname(child.tag).casefold() not in {"num", "heading", "sidenote"}
     ]
@@ -3933,6 +4129,9 @@ def _quoted_content_node(elem: ET.Element) -> IRNode | None:
     """Build an IRNode payload from the first ``<quotedContent>`` block, if any."""
     for q in elem.iter():
         if _localname(q.tag) == "quotedContent":
+            single_section_payload = sum(
+                _localname(child.tag) == "section" for child in q
+            ) == 1
             # Collapse internal formatting whitespace and trim the block's outer
             # serialization whitespace (newlines/indent around <quotedContent> are
             # NOT significant), then peel ONLY the enclosing curly-quote pair. The
@@ -3940,7 +4139,12 @@ def _quoted_content_node(elem: ET.Element) -> IRNode | None:
             # (F4: "…becomes due." not "…becomes due"). Editorial marginal sidenotes
             # (fontsize8 ``<p>``: "Time period.", "Definitions.", page stamps) are
             # pruned — they are not enacted statutory text.
-            collapsed = _collapse_ws_strip(_itertext_excluding_sidenotes(q))
+            collapsed = _collapse_ws_strip(
+                _itertext_excluding_sidenotes(
+                    q,
+                    prune_unclassified_sidenotes=single_section_payload,
+                )
+            )
             text = _peel_enclosing_quotes(collapsed)
             # We carry the quoted block verbatim as the content-node text. When
             # the block contains exactly one structured section, also retain its
@@ -3966,11 +4170,15 @@ def _quoted_content_node(elem: ET.Element) -> IRNode | None:
                     None,
                 )
                 section_label = (num_elem.get("value") or "").strip() if num_elem is not None else ""
-                section_body = _quoted_section_body_text(section_elem)
+                section_body = _quoted_section_body_text(
+                    section_elem,
+                    prune_unclassified_sidenotes=single_section_payload,
+                )
                 if section_label and section_body is not None:
                     section_child = _quoted_structural_payload_node(
                         section_elem,
                         text_override=section_body,
+                        prune_unclassified_sidenotes=single_section_payload,
                     )
             if section_child is not None:
                 children = (section_child,)
@@ -4011,7 +4219,7 @@ def _structural_amend_as_follows_witness(
     """
     if set(actions) != {"amend"} or payload_node is None:
         return False
-    action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+    action_prefix = re.split(r'["“‘]', raw_text, maxsplit=1)[0]
     if _AMENDED_AS_FOLLOWS_RE.search(action_prefix) is None:
         return False
     if len(payload_node.children) != 1 or not address.path:
@@ -5244,8 +5452,11 @@ _PUNCT_WORD_RE = re.compile(
     # below; this bounded suffix only routes the complete source shape into the
     # existing punctuation-word family.  Without it, forms such as PL 116-92
     # §7122's ``the first place it appears`` fall through to a generic residual.
-    r"(?:\s*,?\s+(?:the\s+)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
-    r"\s+place(?:\s+where)?\s+(?:it|they)\s+(?:appears?|occurs?)(?:\s*,)?)?"
+    r"(?:"
+    r"\s*,?\s+(?:the\s+)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
+    r"\s+place(?:\s+where)?\s+(?:it|they)\s+(?:appears?|occurs?)(?:\s*,)?"
+    r"|\s*,?\s+(?:each|both)\s+places?\s+(?:where\s+)?(?:it|they|such\s+term)\s+(?:appears?|occurs?)(?:\s*,)?"
+    r")?"
     r"\s+and\s+inserting\s+(?:a\s+)?(?P<ins_word>semicolon|comma|period)\b"
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
@@ -5487,6 +5698,64 @@ def _flush_sentence_match(raw_text: str) -> re.Match[str] | None:
     return _FLUSH_SENTENCE_RE.search(action_prefix)
 
 
+# Unlike ``flush sentence`` (which appears in both insert and strike prose),
+# this classifier deliberately requires ``striking`` immediately before the
+# descriptor.  Corpus witnesses also use ``in the flush matter ... by striking
+# “OLD”`` as context for an ordinary quoted swap; that form must not be
+# misclassified merely because the target prose mentions a flush continuation.
+_FLUSH_MATTER_STRIKE_RE = compile_classifier_regex(
+    r"\bstriking[ \t](?:the[ \t])?flush[ \t]matter\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.flush_matter_strike",
+)
+
+
+def _flush_matter_strike_match(raw_text: str) -> re.Match[str] | None:
+    """Return a flush-matter strike descriptor from the action prefix."""
+
+    action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+    return _FLUSH_MATTER_STRIKE_RE.search(action_prefix)
+
+
+# This is a classifier prefilter only.  The lowerer admits no operation from
+# it: the source names the punctuation endpoint but supplies neither an exact
+# old literal nor a typed child scope.  Fixed separators keep the hot path
+# outside the regex-safety gate's nested-backtracking class.
+_TERMINAL_PUNCTUATION_STRIKE_RE = compile_classifier_regex(
+    r"\bstriking[ \t](?:the[ \t])?(?:period|semicolon|comma|colon)"
+    r"[ \t]+at[ \t]+the[ \t]+end\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.terminal_punctuation_strike",
+)
+
+
+def _terminal_punctuation_strike_match(raw_text: str) -> re.Match[str] | None:
+    """Return a pure terminal-punctuation strike from the action prefix."""
+
+    action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+    return _TERMINAL_PUNCTUATION_STRIKE_RE.search(action_prefix)
+
+
+_POSITIONAL_WORD_STRIKE_RE = compile_classifier_regex(
+    r"\bstriking[ \t]+(?:the[ \t])?(?:"
+    r"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
+    r"[ \t]+(?:two|three|four|five|six|seven|eight|nine|ten)[ \t]+words?"
+    r"|(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
+    r"[ \t]+word"
+    r"|(?:two|three|four|five|six|seven|eight|nine|ten)[ \t]+words?"
+    r")\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.positional_word_strike",
+)
+
+
+def _positional_word_strike_match(raw_text: str) -> re.Match[str] | None:
+    """Return a positional word-strike descriptor from the action prefix."""
+
+    action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+    return _POSITIONAL_WORD_STRIKE_RE.search(action_prefix)
+
+
 _HEADING_STRIKE_RE = re.compile(
     r"striking\s+(?:the\s+)?(?:section|subsection|paragraph|subparagraph|clause|subclause)\s+(?:heading|(?:designation\s+and\s+)?heading)\b",
     re.IGNORECASE,
@@ -5569,6 +5838,9 @@ _DESIGNATION_STRIKE_RE = re.compile(
 # orders appear in the corpus:
 #   (A) "inserting after the item relating to section N the following [new item]:"
 #   (B) "inserting the following after the item relating to section N:"
+#   (C) a source-published past-tense variant, "item related to section N".
+#       The latter is a clerical table spelling (PL 116-30 §2(b)); it remains
+#       the same typed editorial residual, not a statutory-list body anchor.
 # LawVM's IR has no chapter-analysis entity, so the instruction is held out as a
 # typed ``CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID`` finding rather than absorbed
 # into the generic ``insert_after_missing_operands`` fallback (which would erase
@@ -5578,9 +5850,9 @@ _DESIGNATION_STRIKE_RE = re.compile(
 _CHAPTER_ANALYSIS_INSERT_RE = compile_classifier_regex(
     r"\binserting\s+"
     r"(?:"
-    r"(?:after|before)\s+the\s+item\s+relating\s+to\s+section\s+[0-9A-Za-z]+"
+    r"(?:after|before)\s+the\s+item\s+relat(?:ing|ed)\s+to\s+section\s+[0-9A-Za-z]+"
     r"|"
-    r"the\s+following\s+(?:after|before)\s+the\s+item\s+relating\s+to\s+section\s+[0-9A-Za-z]+"
+    r"the\s+following\s+(?:after|before)\s+the\s+item\s+relat(?:ing|ed)\s+to\s+section\s+[0-9A-Za-z]+"
     r")",
     re.IGNORECASE,
     classifier_id="us_amendatory_chapter_analysis_insert",
@@ -5696,6 +5968,25 @@ _SENTENCE_POSITIONAL_INSERT_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.sentence_anchor_insert_positional",
 )
+# Additional archive spellings place the terminal punctuation relation before
+# the sentence ordinal (``before the period of the first sentence`` / ``in the
+# second sentence``), or omit quotation marks around a plain-word anchor
+# (``in the third sentence, by inserting ... after physician``).  They still
+# name a rendered sentence position, so route them to the same typed residual.
+_SENTENCE_RELATIVE_INSERT_RE = compile_classifier_regex(
+    r"(?:"
+    r"\bbefore[ \t]+(?:the[ \t])?(?:period|semicolon|comma|colon)[ \t]+"
+    r"(?:of|in)[ \t]+the[ \t]+"
+    r"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
+    r"[ \t]+sentence\b"
+    r"|"
+    r"\bin[ \t]+the[ \t]+"
+    r"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
+    r"[ \t]+sentence,[ \t]+by[ \t]+inserting\b"
+    r")",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.sentence_anchor_insert_relative",
+)
 
 
 def _sentence_anchor_insert_match(raw_text: str) -> re.Match[str] | None:
@@ -5709,7 +6000,20 @@ def _sentence_anchor_insert_match(raw_text: str) -> re.Match[str] | None:
     match = _SENTENCE_ANCHOR_INSERT_RE.search(raw_text)
     if match is not None:
         return match
-    return _SENTENCE_POSITIONAL_INSERT_RE.search(raw_text)
+    action_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
+    match = _SENTENCE_POSITIONAL_INSERT_RE.search(action_prefix)
+    if match is not None:
+        return match
+    # A common order puts the quoted insertion before the sentence relation
+    # (``inserting “TEXT” before the period of the first sentence``).  Search
+    # the full source text for that suffix, but reject a match that is itself
+    # inside a quoted payload so payload prose cannot manufacture a residual.
+    for match in _SENTENCE_RELATIVE_INSERT_RE.finditer(raw_text):
+        prefix = raw_text[: match.start()]
+        if prefix.rfind("“") > prefix.rfind("”") or prefix.count('"') % 2:
+            continue
+        return match
+    return None
 
 
 # ``inserting after section 2799A–2 the following new section``.  Dashed
@@ -5833,6 +6137,21 @@ _INSERT_AFTER_UNQUOTED_ITEM_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.insert_after_unquoted_item",
 )
+# A pure item strike routes through the exact action-family prefix. The typed
+# parser below owns the terminal-boundary and operand checks; the classifier
+# deliberately carries no capture that could masquerade as replay authority.
+_STRIKE_UNQUOTED_ITEM_RE = compile_classifier_regex(
+    r"\bstriking[ \t]+(?:the[ \t]+item|item)[ \t]+relating[ \t]+to\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.strike_unquoted_item",
+)
+_INSERT_AFTER_QUOTED_ITEM_RE = compile_classifier_regex(
+    r"\binserting[ \t]+after[ \t]+(?:the[ \t])?item[ \t]+relating[ \t]+to[ \t]+"
+    r"[\"“](?P<anchor>[^\"”]{1,400})[\"”][ \t]+the[ \t]+following[ \t]+"
+    r"new[ \t]+item[ \t]*:[ \t]*[\"“](?P<new>[^\"”]{1,1200})[\"”]",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.insert_after_quoted_item",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -5849,11 +6168,30 @@ class _UnquotedItemInsertBefore:
 
     anchor: str
     replacement: str
+    normalization_rule_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class _UnquotedItemInsertAfter:
     """Typed operands for the source-owned unquoted statutory-list after form."""
+
+    anchor: str
+    replacement: str
+    normalization_rule_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class _UnquotedItemStrike:
+    """Typed operands for a pure unquoted statutory-list item strike."""
+
+    anchor: str
+    terminal: str
+    normalization_rule_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class _QuotedItemInsertAfter:
+    """Typed operands for a quoted statutory-list item anchor and payload."""
 
     anchor: str
     replacement: str
@@ -5865,6 +6203,56 @@ class _QuotedInsertAfterQuotedAnchor:
 
     anchor: str
     replacement: str
+
+
+def _normalize_item_relation_anchor(anchor: str) -> tuple[str, str]:
+    """Normalize the relational determiner in an unquoted item description.
+
+    In enacted prose, ``the item relating to the X`` uses ``the`` to
+    introduce the referenced item; the codified list entry itself is ``X``.
+    This narrow grammar normalization is carried as provenance on the emitted
+    patch.  Anchors without that determiner remain byte-faithful after the
+    ordinary whitespace collapse.
+    """
+    collapsed = _collapse_inner_ws(anchor)
+    if collapsed.startswith("the "):
+        normalized = collapsed[4:].lstrip()
+        if normalized:
+            return normalized, RULE_ITEM_RELATING_DETERMINER_NORMALIZED
+    return collapsed, ""
+
+
+def _parse_strike_unquoted_item(
+    raw_text: str,
+    target: LegalAddress,
+    quoted: list[str],
+    payload_node: IRNode | None,
+) -> _UnquotedItemStrike | None:
+    """Admit one terminal-bounded unquoted statutory-list item strike."""
+    action_prefix = re.split(r'["“‘]', raw_text, maxsplit=1)[0]
+    match = _STRIKE_UNQUOTED_ITEM_RE.search(action_prefix)
+    if (
+        match is None
+        or quoted
+        or payload_node is not None
+        or not target.path
+        or target.leaf_kind() not in {"section", *_USC_LEVELS}
+    ):
+        return None
+    remainder = action_prefix[match.end() :].strip()
+    if not remainder or remainder[-1] not in {".", ",", ";"}:
+        return None
+    anchor, normalization_rule_id = _normalize_item_relation_anchor(
+        remainder[:-1].rstrip()
+    )
+    terminal = remainder[-1]
+    if not anchor or terminal not in {".", ",", ";"}:
+        return None
+    return _UnquotedItemStrike(
+        anchor=anchor,
+        terminal=terminal,
+        normalization_rule_id=normalization_rule_id,
+    )
 
 
 def _parse_insert_after_unquoted_anchor(
@@ -5951,11 +6339,17 @@ def _parse_insert_before_unquoted_item(
         or suffix not in {"", ".", ",", ";"}
     ):
         return None
-    anchor = _collapse_inner_ws(match.group("anchor") or "")
+    anchor, normalization_rule_id = _normalize_item_relation_anchor(
+        match.group("anchor") or ""
+    )
     replacement = _collapse_inner_ws(match.group("new") or "")
     if not anchor or not replacement or replacement != _collapse_inner_ws(quoted[0]):
         return None
-    return _UnquotedItemInsertBefore(anchor=anchor, replacement=replacement)
+    return _UnquotedItemInsertBefore(
+        anchor=anchor,
+        replacement=replacement,
+        normalization_rule_id=normalization_rule_id,
+    )
 
 
 def _parse_insert_after_unquoted_item(
@@ -5999,12 +6393,67 @@ def _parse_insert_after_unquoted_item(
         }
     ):
         return None
-    anchor = _collapse_inner_ws(match.group("anchor") or "")
+    anchor, normalization_rule_id = _normalize_item_relation_anchor(
+        match.group("anchor") or ""
+    )
     replacement = _collapse_inner_ws(payload_node.text)
     captured = _collapse_inner_ws(match.group("new") or "")
     if not anchor or not replacement or replacement != captured:
         return None
-    return _UnquotedItemInsertAfter(anchor=anchor, replacement=replacement)
+    return _UnquotedItemInsertAfter(
+        anchor=anchor,
+        replacement=replacement,
+        normalization_rule_id=normalization_rule_id,
+    )
+
+
+def _parse_insert_after_quoted_item(
+    raw_text: str,
+    target: LegalAddress,
+    quoted: list[str],
+    payload_node: IRNode | None,
+) -> _QuotedItemInsertAfter | None:
+    """Admit one typed quoted list-item anchor plus a phrase payload.
+
+    The classifier only routes the ``item relating to`` order.  Admission
+    requires one typed quoted anchor, one childless CONTENT payload, a resolved
+    USC target, and a terminal-only suffix.  Editorial chapter/table analyses
+    use the same words but have no statutory list node, so they stay on their
+    existing typed residual lanes.
+    """
+
+    match = _INSERT_AFTER_QUOTED_ITEM_RE.search(raw_text)
+    suffix = raw_text[match.end() :].strip() if match is not None else ""
+    if (
+        _CHAPTER_ANALYSIS_INSERT_RE.search(raw_text) is not None
+        or _CHAPTER_TABLE_INSERT_RE.search(raw_text) is not None
+    ):
+        return None
+    if (
+        match is None
+        or len(quoted) != 1
+        or payload_node is None
+        or payload_node.kind is not IRNodeKind.CONTENT
+        or bool(payload_node.children)
+        or not payload_node.text
+        or not target.path
+        or target.leaf_kind() not in {"section", *_USC_LEVELS}
+        or suffix not in {"", ".", ",", ";", "and", "and.", "and,", "and;"}
+    ):
+        return None
+    anchor = _collapse_inner_ws(match.group("anchor") or "")
+    typed_anchor = _collapse_inner_ws(quoted[0])
+    replacement = _collapse_inner_ws(payload_node.text)
+    captured = _collapse_inner_ws(match.group("new") or "")
+    if (
+        not anchor
+        or not replacement
+        or not captured
+        or anchor != typed_anchor
+        or replacement != captured
+    ):
+        return None
+    return _QuotedItemInsertAfter(anchor=anchor, replacement=replacement)
 
 
 def _parse_insert_after_quoted_anchor(
@@ -6616,6 +7065,44 @@ class _StructuralEndTailStrikeInsert:
     target: LegalAddress
     payload: IRNode
     normalized_quote_markers: bool
+    multi_child_payload: bool = False
+
+
+def _structural_end_payload_paragraphs(
+    payload_parent: IRNode, endpoint_label: str
+) -> tuple[tuple[IRNode, ...], bool] | None:
+    """Validate a direct paragraph prefix beginning at the named endpoint.
+
+    A one-paragraph payload is the established lane.  The only broader form we
+    admit is a source-owned contiguous numeric run ``(N), (N+1), ...`` whose
+    first child is exactly the endpoint.  This proves that the extra children
+    are part of the replacement prefix rather than an unrelated sibling smuggled
+    through the payload; non-numeric, gapped, or mixed direct children remain a
+    residual.  The boolean marks the transient multi-child case for the dry-run
+    index, where duplicate labels may coexist until a following renumber op.
+    """
+    if any(child.kind is not IRNodeKind.PARAGRAPH for child in payload_parent.children):
+        return None
+    paragraphs = tuple(
+        child
+        for child in payload_parent.children
+        if child.kind is IRNodeKind.PARAGRAPH and child.label is not None
+    )
+    if not paragraphs or paragraphs[0].label is None:
+        return None
+    if paragraphs[0].label.casefold() != endpoint_label.casefold():
+        return None
+    if len(paragraphs) == 1:
+        return paragraphs, False
+    labels = tuple(child.label or "" for child in paragraphs)
+    if not endpoint_label.isdecimal() or not all(label.isdecimal() for label in labels):
+        return None
+    start = int(endpoint_label)
+    if tuple(int(label) for label in labels) != tuple(
+        start + offset for offset in range(len(labels))
+    ):
+        return None
+    return paragraphs, True
 
 
 def _parse_structural_end_tail_strike_insert(
@@ -6628,8 +7115,9 @@ def _parse_structural_end_tail_strike_insert(
 
     The surface endpoint is only a prefilter. Admission requires one quoted old
     anchor whose explicit ``(parent)(child)`` labels agree with the target, one
-    typed payload subsection carrying exactly one matching paragraph child, and
-    a normalized payload marker run. No live-tree search or raw-text endpoint
+    typed payload subsection carrying the matching paragraph as the first member
+    of either a one-child payload or a contiguous numeric direct-child prefix,
+    and a normalized payload marker run. No live-tree search or raw-text endpoint
     inference is used.
     """
     match = _STRUCTURAL_END_TAIL_STRIKE_RE.search(raw_text)
@@ -6660,13 +7148,12 @@ def _parse_structural_end_tail_strike_insert(
         and child.label is not None
         and child.label.casefold() == child_label.casefold()
     )
-    direct_paragraphs = tuple(
-        child
-        for child in payload_parents[0].children
-        if child.kind is IRNodeKind.PARAGRAPH and child.label is not None
+    paragraph_result = _structural_end_payload_paragraphs(
+        payload_parents[0], child_label
     )
-    if len(payload_children) != 1 or len(direct_paragraphs) != 1:
+    if len(payload_children) != 1 or paragraph_result is None:
         return None
+    _direct_paragraphs, multi_child_payload = paragraph_result
     child_payload = payload_children[0]
     child_text = _peel_enclosing_quotes(_collapse_ws_strip(child_payload.text))
     normalized_child_text, normalized_child_markers = (
@@ -6705,6 +7192,7 @@ def _parse_structural_end_tail_strike_insert(
         target=target,
         payload=payload,
         normalized_quote_markers=normalized_child_markers or normalized_parent_markers,
+        multi_child_payload=multi_child_payload,
     )
 
 
@@ -7352,6 +7840,505 @@ _STRIKE_UNIT_INSERT_NODE_RE = re.compile(
     rf"(?:\s+new)?\s+(?:{_KIND_WORDS})s?\b",
     re.IGNORECASE,
 )
+# A narrow typed compound lane for the three witnessed forms where a structural
+# sibling insertion is accompanied by one exact child-level edit.  The scanner
+# below is the single source-language recognizer: it proves the target ladder,
+# quoted operands, and direct typed payload children before minting ops.
+@dataclass(frozen=True, slots=True)
+class _StructuralCompoundAnchor:
+    """One source-owned insertion anchor and its typed payload family."""
+
+    chain: tuple[tuple[str, str], ...]
+    payload_kind: str
+    prefix_end: int
+
+
+@dataclass(frozen=True, slots=True)
+class _StructuralCompoundStrike:
+    """One parsed child strike in source order."""
+
+    chain: tuple[tuple[str, str], ...]
+    old: str | None
+    period: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _StructuralCompoundRedesignate:
+    """One parsed child redesignation in source order."""
+
+    source_chain: tuple[tuple[str, str], ...]
+    destination_chain: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _StructuralStrikeInsertCompound:
+    """Typed members of one narrow strike/insert structural compound."""
+
+    patches: tuple[tuple[LegalAddress, TextPatchSpec], ...]
+    renumber_pairs: tuple[tuple[LegalAddress, LegalAddress], ...]
+    anchor: LegalAddress
+    target: LegalAddress
+    payload: IRNode
+    payload_kind: str
+
+
+def _structural_compound_skip_space(text: str, cursor: int) -> int:
+    while cursor < len(text) and text[cursor].isspace():
+        cursor += 1
+    return cursor
+
+
+def _structural_compound_word_at(
+    text: str,
+    cursor: int,
+    word: str,
+) -> int | None:
+    """Consume one case-insensitive grammar word at ``cursor``."""
+
+    start = _structural_compound_skip_space(text, cursor)
+    end = start + len(word)
+    if text[start:end].casefold() != word.casefold():
+        return None
+    if end < len(text) and text[end].isalnum():
+        return None
+    return end
+
+
+def _structural_compound_words(
+    text: str,
+    cursor: int,
+    words: tuple[str, ...],
+) -> int | None:
+    for word in words:
+        next_cursor = _structural_compound_word_at(text, cursor, word)
+        if next_cursor is None:
+            return None
+        cursor = next_cursor
+    return cursor
+
+
+def _structural_compound_plural_kind_at(
+    text: str,
+    cursor: int,
+    kind: str,
+) -> int | None:
+    """Consume a singular/plural structural kind (``subclause(s)``)."""
+
+    start = _structural_compound_skip_space(text, cursor)
+    end = start + len(kind)
+    if text[start:end].casefold() != kind.casefold():
+        return None
+    if end < len(text) and text[end].casefold() == "s":
+        end += 1
+    if end < len(text) and text[end].isalnum():
+        return None
+    return end
+
+
+def _structural_compound_next_word(
+    text: str,
+    word: str,
+    cursor: int,
+) -> int | None:
+    """Find the next whole grammar word without rescanning through regex variants."""
+
+    folded = text.casefold()
+    needle = word.casefold()
+    while True:
+        position = folded.find(needle, cursor)
+        if position < 0:
+            return None
+        before_ok = position == 0 or not folded[position - 1].isalnum()
+        end = position + len(needle)
+        after_ok = end == len(folded) or not folded[end].isalnum()
+        if before_ok and after_ok:
+            return position
+        cursor = position + 1
+
+
+def _structural_compound_reference_at(
+    text: str,
+    cursor: int,
+) -> tuple[tuple[tuple[str, str], ...], int] | None:
+    """Parse ``subparagraph (D)`` / ``clause (ii)(II)`` as one typed ladder."""
+
+    start = _structural_compound_skip_space(text, cursor)
+    for kind in ("subparagraph", "subclause", "clause"):
+        kind_end = _structural_compound_word_at(text, start, kind)
+        if kind_end is None:
+            continue
+        cursor = _structural_compound_skip_space(text, kind_end)
+        labels: list[str] = []
+        while cursor < len(text) and text[cursor] == "(":
+            close = text.find(")", cursor + 1)
+            if close < 0:
+                return None
+            label = text[cursor + 1 : close]
+            if not label or any(
+                not (character.isascii() and character.isalnum())
+                for character in label
+            ):
+                return None
+            labels.append(label)
+            cursor = _structural_compound_skip_space(text, close + 1)
+        if not labels:
+            return None
+        first_level = _USC_LEVELS.index(kind)
+        if first_level + len(labels) > len(_USC_LEVELS):
+            return None
+        chain = tuple(
+            (_USC_LEVELS[first_level + offset], label)
+            for offset, label in enumerate(labels)
+        )
+        return chain, cursor
+    return None
+
+
+def _structural_compound_anchor(raw_text: str) -> _StructuralCompoundAnchor | None:
+    """Parse the one source anchor before the typed quoted-content payload."""
+
+    cursor = 0
+    while True:
+        candidates = tuple(
+            (position, word)
+            for word in ("inserting", "adding")
+            if (position := _structural_compound_next_word(raw_text, word, cursor))
+            is not None
+        )
+        if not candidates:
+            return None
+        action_start, action_word = min(candidates)
+        action_end = _structural_compound_word_at(raw_text, action_start, action_word)
+        if action_end is None:
+            return None
+        after_end = _structural_compound_words(raw_text, action_end, ("after",))
+        reference = (
+            _structural_compound_reference_at(raw_text, after_end)
+            if after_end is not None
+            else None
+        )
+        if reference is not None:
+            chain, reference_end = reference
+            marker_end = _structural_compound_words(
+                raw_text,
+                reference_end,
+                ("the", "following", "new"),
+            )
+            if marker_end is not None:
+                for payload_kind in ("subparagraph", "subclause"):
+                    payload_end = _structural_compound_plural_kind_at(
+                        raw_text,
+                        marker_end,
+                        payload_kind,
+                    )
+                    if payload_end is None:
+                        continue
+                    if payload_end == len(raw_text) or not raw_text[
+                        payload_end
+                    ].isalnum():
+                        return _StructuralCompoundAnchor(
+                            chain=chain,
+                            payload_kind=payload_kind,
+                            prefix_end=action_start,
+                        )
+        cursor = action_end
+
+
+def _structural_compound_strike_at(
+    text: str,
+    cursor: int,
+) -> tuple[_StructuralCompoundStrike, int] | None:
+    action_end = _structural_compound_word_at(text, cursor, "striking")
+    if action_end is None:
+        return None
+    cursor = _structural_compound_skip_space(text, action_end)
+    old: str | None
+    period = False
+    if cursor < len(text) and text[cursor] in {'"', "“"}:
+        opening = text[cursor]
+        closing = '"' if opening == '"' else "”"
+        close = text.find(closing, cursor + 1)
+        if close < 0:
+            return None
+        old = text[cursor + 1 : close]
+        phrase_end = _structural_compound_words(
+            text,
+            close + 1,
+            ("at", "the", "end", "of"),
+        )
+        if phrase_end is None:
+            return None
+        cursor = phrase_end
+    else:
+        old = None
+        period = True
+        phrase_end = _structural_compound_words(
+            text,
+            cursor,
+            ("the", "period", "at", "the", "end", "of"),
+        )
+        if phrase_end is None:
+            return None
+        cursor = phrase_end
+    reference = _structural_compound_reference_at(text, cursor)
+    if reference is None:
+        return None
+    chain, reference_end = reference
+    return _StructuralCompoundStrike(chain=chain, old=old, period=period), reference_end
+
+
+def _structural_compound_redesignate_at(
+    text: str,
+    cursor: int,
+) -> tuple[_StructuralCompoundRedesignate, int] | None:
+    action_end = _structural_compound_word_at(text, cursor, "redesignating")
+    if action_end is None:
+        return None
+    source = _structural_compound_reference_at(text, action_end)
+    if source is None:
+        return None
+    source_chain, source_end = source
+    as_end = _structural_compound_words(text, source_end, ("as",))
+    if as_end is None:
+        return None
+    destination = _structural_compound_reference_at(text, as_end)
+    if destination is None:
+        return None
+    destination_chain, destination_end = destination
+    return (
+        _StructuralCompoundRedesignate(
+            source_chain=source_chain,
+            destination_chain=destination_chain,
+        ),
+        destination_end,
+    )
+
+
+def _structural_compound_actions(
+    prefix: str,
+) -> tuple[_StructuralCompoundStrike | _StructuralCompoundRedesignate, ...] | None:
+    """Scan one compound prefix once, preserving each typed action in source order."""
+
+    cursor = 0
+    parsed: list[_StructuralCompoundStrike | _StructuralCompoundRedesignate] = []
+    while True:
+        candidates = tuple(
+            position
+            for word in ("striking", "redesignating")
+            if (position := _structural_compound_next_word(prefix, word, cursor))
+            is not None
+        )
+        if not candidates:
+            break
+        position = min(candidates)
+        if (
+            _structural_compound_next_word(prefix, "striking", position)
+            == position
+        ):
+            parsed_strike = _structural_compound_strike_at(prefix, position)
+            if parsed_strike is None:
+                return None
+            action, cursor = parsed_strike
+        else:
+            parsed_redesignate = _structural_compound_redesignate_at(prefix, position)
+            if parsed_redesignate is None:
+                return None
+            action, cursor = parsed_redesignate
+        parsed.append(action)
+    return tuple(parsed)
+
+
+def _structural_compound_address(
+    base: LegalAddress,
+    chain: tuple[tuple[str, str], ...],
+) -> LegalAddress | None:
+    """Attach a source-named child chain to the resolved typed host."""
+
+    if not chain or not base.path:
+        return None
+    first_kind, first_label = chain[0]
+    first_level = _USC_LEVELS.index(first_kind)
+    base_kind = base.leaf_kind()
+    base_level = _USC_LEVELS.index(base_kind) if base_kind in _USC_LEVELS else -1
+    if base_level > first_level:
+        return None
+    if base_level == first_level:
+        if base.leaf_label().casefold() != first_label.casefold():
+            return None
+        suffix = chain[1:]
+        prefix = base.path
+    else:
+        suffix = chain
+        prefix = base.path
+    for offset, (kind, _label) in enumerate(suffix, start=(1 if base_level == first_level else 0)):
+        expected_level = first_level + offset
+        if expected_level >= len(_USC_LEVELS) or kind != _USC_LEVELS[expected_level]:
+            return None
+    return LegalAddress(path=(*prefix, *suffix))
+
+
+def _parse_structural_strike_insert_compound(
+    *,
+    raw_text: str,
+    quoted: list[str],
+    actions: list[str],
+    payload_node: IRNode | None,
+    source_unit: ET.Element | None,
+    address: LegalAddress,
+) -> _StructuralStrikeInsertCompound | None:
+    """Prove the narrow structural compound before it receives replay authority.
+
+    The parser is deliberately limited to the witnessed subparagraph/subclause
+    family.  Paragraph-level compounds (including the existing negative fixture)
+    remain typed residuals until they have the same exact child-boundary proof.
+    """
+
+    if payload_node is None or not payload_node.text or source_unit is None:
+        return None
+    anchor_witness = _structural_compound_anchor(raw_text)
+    if anchor_witness is None:
+        return None
+    payload_kind = anchor_witness.payload_kind
+    anchor = _structural_compound_address(address, anchor_witness.chain)
+    if anchor is None or anchor.leaf_kind() not in _USC_LEVELS:
+        return None
+    prefix = raw_text[: anchor_witness.prefix_end]
+    parsed_actions = _structural_compound_actions(prefix)
+    if parsed_actions is None:
+        return None
+    strikes = tuple(
+        action
+        for action in parsed_actions
+        if isinstance(action, _StructuralCompoundStrike)
+    )
+    redesignates = tuple(
+        action
+        for action in parsed_actions
+        if isinstance(action, _StructuralCompoundRedesignate)
+    )
+    if len(strikes) != actions.count("delete"):
+        return None
+    insert_count = actions.count("insert")
+    # The structural splice owns one insert action.  A period strike may also
+    # carry a second, typed insert action for the replacement punctuation (as in
+    # ``striking the period ... and inserting \"; and\"``); no other compound
+    # may smuggle an additional insertion through this lane.
+    period_strikes = tuple(strike for strike in strikes if strike.period)
+    quoted_strikes = tuple(strike for strike in strikes if not strike.period)
+    if insert_count not in {1, 2} or (insert_count == 2 and not period_strikes):
+        return None
+    if len(redesignates) != actions.count("redesignate"):
+        return None
+    if len(redesignates) > 1:
+        return None
+    if len(quoted) != (2 if period_strikes else 1):
+        return None
+    if period_strikes and len(period_strikes) != 1:
+        return None
+    if not period_strikes and len(quoted_strikes) != 1:
+        return None
+
+    payload_members = _quoted_content_structural_members_for_kind(
+        source_unit,
+        kind=payload_kind,
+    )
+    if payload_members is None or len(payload_members) != len(payload_node.children):
+        return None
+    payload_labels: list[str] = []
+    for child, member in zip(payload_node.children, payload_members, strict=True):
+        child_kind = str(child.attrs.get("source_kind", child.kind.value)).casefold()
+        member_label = member.label or ""
+        if (
+            child_kind != payload_kind
+            or not child.label
+            or child.label.casefold() != member_label.casefold()
+            or not member_label
+        ):
+            return None
+        payload_labels.append(member_label)
+    if len(set(label.casefold() for label in payload_labels)) != len(payload_labels):
+        return None
+    if any(
+        label.casefold() == anchor.leaf_label().casefold()
+        for label in payload_labels
+    ):
+        return None
+
+    anchor_parent = anchor.parent()
+    if anchor_parent is None:
+        return None
+    patches: list[tuple[LegalAddress, TextPatchSpec]] = []
+    for strike in strikes:
+        target = _structural_compound_address(
+            address,
+            strike.chain,
+        )
+        if target is None or target.parent() != anchor_parent:
+            return None
+        if strike.period:
+            patches.append(
+                (
+                    target,
+                    TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=TextSelector(
+                            match_text=".",
+                            occurrence=0,
+                            occurrence_mode="Last",
+                        ),
+                        replacement=quoted[1],
+                    ),
+                )
+            )
+        else:
+            if not quoted or (strike.old or "").strip() != quoted[0].strip():
+                return None
+            patches.append(
+                (
+                    target,
+                    TextPatchSpec(
+                        kind=TextPatchKindEnum.DELETE,
+                        selector=TextSelector(match_text=quoted[0]),
+                    ),
+                )
+            )
+    if not patches:
+        return None
+
+    renumber_pairs: list[tuple[LegalAddress, LegalAddress]] = []
+    if redesignates:
+        redesignate = redesignates[0]
+        source = _structural_compound_address(
+            address,
+            redesignate.source_chain,
+        )
+        destination = _structural_compound_address(
+            address,
+            redesignate.destination_chain,
+        )
+        if source is None or destination is None:
+            return None
+        if (
+            source == destination
+            or source.parent() != anchor_parent
+            or destination.parent() != anchor_parent
+            or source.leaf_kind() != payload_kind
+            or destination.leaf_kind() != payload_kind
+        ):
+            return None
+        renumber_pairs.append((source, destination))
+
+    target = LegalAddress(
+        path=(*anchor_parent.path, (payload_kind, payload_labels[0]))
+    )
+    return _StructuralStrikeInsertCompound(
+        patches=tuple(patches),
+        renumber_pairs=tuple(renumber_pairs),
+        anchor=anchor,
+        target=target,
+        payload=payload_node,
+        payload_kind=payload_kind,
+    )
 # "striking paragraph (3) and inserting the following: '(3) ...'" — a single named
 # structural sub-unit is removed and one new unit spliced in its place.  The new unit
 # is not separately named in the prose (it is the quotedContent payload), so this is
@@ -8139,6 +9126,19 @@ def _redesignate_range(raw_text: str, target: LegalAddress) -> tuple[tuple[Legal
         and to_lo.isalpha()
         and len(to_hi) == 1
         and to_hi.isalpha()
+        # Single-letter Roman endpoints (``(i)`` ... ``(v)``) are still
+        # alphabetic surface tokens, but for clause/subclause destinations
+        # they belong to the typed alpha→Roman branch below.  Keep this
+        # generic alpha→alpha recognizer from pre-empting that branch when
+        # both destination endpoints are canonical Roman numerals; otherwise
+        # ``(A)`` ... ``(E)`` → ``(i)`` ... ``(v)`` would be measured as an
+        # alphabetic span (A→r, ...), fail its cardinality check, and become
+        # an unrecognized redesignation despite an explicit source mapping.
+        and not (
+            to_kind in {"clause", "subclause"}
+            and _roman_to_int(to_lo) is not None
+            and _roman_to_int(to_hi) is not None
+        )
     ):
         span = ord(hi.lower()) - ord(lo.lower())
         if span < 0 or (ord(to_hi.lower()) - ord(to_lo.lower())) != span:
@@ -8168,6 +9168,7 @@ def _redesignate_range(raw_text: str, target: LegalAddress) -> tuple[tuple[Legal
         and len(hi) == 1
         and hi.isalpha()
         and to_kind in {"clause", "subclause"}
+        and from_kind != to_kind
         and to_lo_roman is not None
         and to_hi_roman is not None
     ):
@@ -9988,6 +10989,42 @@ def _split_new_section_payload(payload_text: str) -> list[tuple[str, str]]:
     return slices
 
 
+def _single_typed_new_section_payload(
+    payload_node: IRNode | None,
+) -> tuple[str, IRNode] | None:
+    """Return one source-owned section payload when its catchline is typed.
+
+    Some USLM quoted sections carry a ``<section><num value=...>`` child whose
+    flattened ``§ <num>`` catchline has no terminal period.  The text splitter
+    intentionally does not guess that boundary.  When the quoted-content
+    carrier exposes exactly one structural section child, that child owns the
+    identity and body boundary, so the lowerer may create the section INSERT
+    without re-deriving either fact from prose (AGENTS.md §1.11/§1.12).
+
+    Heterogeneous or multi-child payloads return ``None``; they remain on the
+    existing residual lane until a family-specific structural proof exists.
+    """
+    if payload_node is None or len(payload_node.children) != 1:
+        return None
+    candidate = payload_node.text.lstrip()
+    if candidate[:1] in {'"', "“"}:
+        candidate = candidate[1:].lstrip()
+    # A nested Statutes-at-Large ``SEC. N`` child can be structurally typed too,
+    # but its number is not the codified USC section identity.  Only a payload
+    # whose own head is the USC ``§`` form may cross this section-creation seam;
+    # part/chapter/table containers stay on their registered residual lanes.
+    if not candidate.startswith("§"):
+        return None
+    child = payload_node.children[0]
+    if (
+        child.kind is not IRNodeKind.SECTION
+        or not child.label
+        or not child.text
+    ):
+        return None
+    return child.label, payload_node
+
+
 def _payload_opens_new_section(payload_text: str) -> bool:
     """True when an add-at-end payload opens with a new section/chapter/part head."""
     return _NEW_SECTION_PAYLOAD_HEAD_RE.match(payload_text or "") is not None
@@ -10080,6 +11117,9 @@ def _lower_instruction(
     # effective date was found on the leaf itself.
     applicability_scope_applied = applicability_scope is not None and not effective_text
     effective_scope_text = raw_text if applicability_scope_applied else effective_text or raw_text
+    has_conditional_no_force_scope = (
+        _NO_FORCE_EFFECT_SCOPE_RE.search(effective_scope_text) is not None
+    )
     effective = _parse_effective_date(
         effective_scope_text,
         enacted,
@@ -10106,6 +11146,7 @@ def _lower_instruction(
         PENDING_CONDITION_STATUS
         if (
             effective_text
+            or has_conditional_no_force_scope
             or has_cross_act_effective_condition
             or has_local_effective_date_reference
         )
@@ -10169,6 +11210,27 @@ def _lower_instruction(
         else ()
     )
     family = _classify_action(actions, raw_text)
+    amend_to_read_classifier_provenance: tuple[str, ...] = ()
+    # ``_classify_action`` normally uses the prose before the first quote as its
+    # action prefix.  A quoted Act title can precede the action verb, however,
+    # so that prefix ends too early (PL 116-94 §212(a)(3)(D): ``Act entitled
+    # “...” ... is amended to read ...``).  Re-run only this one family against
+    # the parsed source prose with typed quoted operands removed; a sole typed
+    # ``amend`` action plus the unquoted ``amended to read`` chapeau is enough to
+    # route into the existing payload/target proof.  Payload text cannot trigger
+    # this lane because ``_unquoted_instruction_text`` drops its container.
+    if (
+        family == "unknown"
+        and set(actions) == {"amend"}
+        and _AMENDED_TO_READ_RE.search(
+            _unquoted_instruction_text(source_unit, raw_text)
+        )
+        is not None
+    ):
+        family = "amend_to_read"
+        amend_to_read_classifier_provenance = (
+            RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX,
+        )
     # ``is amended as follows`` is not the same classifier family as the
     # established ``to read as follows`` chapeau.  Route it only when the
     # typed payload/target recognizer proves a single matching structural child;
@@ -10301,6 +11363,8 @@ def _lower_instruction(
             provenance = (*provenance, UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE)
         if explicit_text_occurrence is not None:
             provenance = (*provenance, EXPLICIT_TEXT_OCCURRENCE_PROVENANCE)
+        if _is_each_place_instruction(raw_text):
+            provenance = (*provenance, EACH_PLACE_APPLIES_RULE_ID)
         return provenance
 
     def _make_op(
@@ -10333,6 +11397,8 @@ def _lower_instruction(
             provenance.append(RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED)
         if applicability_scope_applied:
             provenance.append(APPLICABILITY_AT_ENACTMENT_RULE_ID)
+        if has_conditional_no_force_scope:
+            provenance.append(CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID)
         if relative_plural_target:
             provenance.append(RULE_RELATIVE_PLURAL_SECTION_TARGET)
         return LegalOperation(
@@ -10431,6 +11497,36 @@ def _lower_instruction(
                 )
                 witness_rule_id = RULE_STRIKE_PUNCT_WORD_ANCHOR
     elif (
+        family in {"strike_insert", "strike"}
+        and _flush_matter_strike_match(raw_text) is not None
+        and _FUTURE_EFFECTIVE_RE.search(raw_text) is None
+    ):
+        finding = _finding(
+            FLUSH_MATTER_FINDING_RULE_ID,
+            "strike names flush matter, an unlabeled source-tree continuation "
+            "whose exact child boundary is not proven; held out rather than "
+            "deleting a sibling or widening the target",
+        )
+    elif (
+        family == "strike"
+        and _terminal_punctuation_strike_match(raw_text) is not None
+        and _FUTURE_EFFECTIVE_RE.search(raw_text) is None
+        and _IN_HEADING_STRIKE_RE.search(
+            re.split(r'["“‘]', raw_text, maxsplit=1)[0]
+        )
+        is None
+        and _HEADING_STRIKE_RE.search(
+            re.split(r'["“]', raw_text, maxsplit=1)[0]
+        )
+        is None
+    ):
+        finding = _finding(
+            TERMINAL_PUNCTUATION_STRIKE_FINDING_RULE_ID,
+            "pure strike names a terminal punctuation endpoint without a typed "
+            "old literal or child scope; held out rather than guessing the last "
+            "period-like character in the target",
+        )
+    elif (
         family == "strike_insert"
         and _flush_sentence_match(raw_text) is not None
         and _FUTURE_EFFECTIVE_RE.search(raw_text) is None
@@ -10440,6 +11536,16 @@ def _lower_instruction(
             "strike-and-insert names a flush sentence, an unlabeled source-tree "
             "continuation whose exact child boundary is not proven; held out "
             "rather than widening the target or deleting a sibling",
+        )
+    elif (
+        family == "strike_insert"
+        and _positional_word_strike_match(raw_text) is not None
+        and _FUTURE_EFFECTIVE_RE.search(raw_text) is None
+    ):
+        finding = _finding(
+            POSITIONAL_WORD_STRIKE_FINDING_RULE_ID,
+            "strike-and-insert names a positional word span without a typed old "
+            "literal; held out rather than guessing a rendered-text selector",
         )
     elif family == "strike_insert":
         # A strike-and-insert unit that ALSO splices a whole new structural node
@@ -10907,6 +12013,85 @@ def _lower_instruction(
                         extra_ops.extend(lowered_group[1:])
                         address = strike_insert_list.targets[0]
                         witness_rule_id = RULE_STRIKE_INSERT_UNIT_LIST
+        elif (
+            _INSERT_NODE_AFTER_RE.search(raw_text) is not None
+            and (
+                structural_compound := _parse_structural_strike_insert_compound(
+                    raw_text=raw_text,
+                    quoted=quoted,
+                    actions=actions,
+                    payload_node=payload_node,
+                    source_unit=source_unit,
+                    address=address,
+                )
+            )
+            is not None
+        ):
+            # The source owns an ordered compound: exact child-level strike(s),
+            # an optional redesignation, and one typed sibling insertion.  Keep
+            # every member in the source order and pass the complete group
+            # through the shared atomicity transform so no partial compound can
+            # reach replay.
+            members: list[LegalOperation] = []
+            for index, (patch_target, patch) in enumerate(
+                structural_compound.patches
+            ):
+                members.append(
+                    _make_op(
+                        StructuralAction.TEXT_PATCH,
+                        rule_id=RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
+                        operation_id=f"{instruction_id}#p{index}",
+                        text_patch=patch,
+                        target=patch_target,
+                        extra_provenance_tags=(
+                            RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
+                        ),
+                    )
+                )
+            for index, (from_address, to_address) in enumerate(
+                structural_compound.renumber_pairs
+            ):
+                members.append(
+                    _make_op(
+                        StructuralAction.RENUMBER,
+                        rule_id=RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
+                        operation_id=f"{instruction_id}#r{index}",
+                        target=from_address,
+                        destination=to_address,
+                        extra_provenance_tags=(
+                            RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
+                        ),
+                    )
+                )
+            members.append(
+                _make_op(
+                    StructuralAction.INSERT,
+                    rule_id=RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
+                    operation_id=f"{instruction_id}#i0",
+                    payload=structural_compound.payload,
+                    anchor=structural_compound.anchor,
+                    target=structural_compound.target,
+                    extra_provenance_tags=(
+                        RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
+                        RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE,
+                    ),
+                )
+            )
+            lowered_group = _lower_atomic_group(
+                instruction_id,
+                accepted_members=tuple(members),
+            )
+            if lowered_group is None:
+                finding = _finding(
+                    COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
+                    "typed structural strike/insert compound failed atomic "
+                    "member adjudication; the whole group is held",
+                )
+            else:
+                op = lowered_group[0]
+                extra_ops.extend(lowered_group[1:])
+                address = structural_compound.patches[0][0]
+                witness_rule_id = RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND
         elif _INSERT_NODE_AFTER_RE.search(raw_text) is not None:
             finding = _finding(
                 COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
@@ -11167,6 +12352,11 @@ def _lower_instruction(
                         target=structural_end.target,
                         extra_provenance_tags=(
                             RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
+                            *(
+                                (RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END_MULTI_CHILD,)
+                                if structural_end.multi_child_payload
+                                else ()
+                            ),
                             *(
                                 (RULE_NORMALIZE_STRUCTURAL_QUOTE_MARKERS,)
                                 if structural_end.normalized_quote_markers
@@ -11649,15 +12839,20 @@ def _lower_instruction(
             old = m.group("old")
             new_char = _punctuation_word_to_char(m.group("ins_word"))
             if new_char is not None:
+                apply_each_place = _is_each_place_instruction(raw_text)
                 op = _make_op(
                     StructuralAction.TEXT_PATCH,
                     rule_id=RULE_STRIKE_INSERT_PUNCT_WORD,
                     text_patch=TextPatchSpec(
                         kind=TextPatchKindEnum.REPLACE,
                         selector=(
-                            _text_selector(old, each_place=False)
+                            _text_selector(old, each_place=apply_each_place)
                             if explicit_text_occurrence is not None
-                            else _text_selector(old, each_place=False, occurrence=-1)
+                            else _text_selector(
+                                old,
+                                each_place=apply_each_place,
+                                occurrence=-1,
+                            )
                         ),
                         replacement=new_char,
                     ),
@@ -11932,6 +13127,61 @@ def _lower_instruction(
             "whose exact child boundary is not proven; held out rather than "
             "deleting a sibling",
         )
+    elif (
+        family == "strike"
+        and _positional_word_strike_match(raw_text) is not None
+        and _FUTURE_EFFECTIVE_RE.search(raw_text) is None
+    ):
+        finding = _finding(
+            POSITIONAL_WORD_STRIKE_FINDING_RULE_ID,
+            "strike names a positional word span without a typed old literal; "
+            "held out rather than guessing a rendered-text selector",
+        )
+    elif (
+        family == "strike"
+        and _STRIKE_UNQUOTED_ITEM_RE.search(
+            re.split(r'["“‘]', raw_text, maxsplit=1)[0]
+        )
+        is not None
+        and _CHAPTER_ANALYSIS_STRIKE_RE.search(raw_text) is None
+        and _CHAPTER_ANALYSIS_ORDINAL_STRIKE_RE.search(raw_text) is None
+        and _FUTURE_EFFECTIVE_RE.search(raw_text) is None
+    ):
+        unquoted_item_strike = _parse_strike_unquoted_item(
+            raw_text,
+            address,
+            quoted,
+            payload_node,
+        )
+        if unquoted_item_strike is None:
+            finding = _finding(
+                STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID,
+                "unquoted statutory-list item strike matched the bounded source "
+                "form but its typed target, terminal boundary, or operand channel "
+                "was not proven; held out rather than granting raw-text authority",
+            )
+        else:
+            anchor = unquoted_item_strike.anchor + unquoted_item_strike.terminal
+            op = _make_op(
+                StructuralAction.TEXT_PATCH,
+                rule_id=RULE_STRIKE_UNQUOTED_ITEM_ANCHOR,
+                text_patch=TextPatchSpec(
+                    kind=TextPatchKindEnum.DELETE,
+                    selector=_text_selector(anchor),
+                ),
+                target=_text_strike_target,
+                extra_provenance_tags=_selector_provenance(
+                    (
+                        RULE_STRIKE_UNQUOTED_ITEM_ANCHOR,
+                        *(
+                            (unquoted_item_strike.normalization_rule_id,)
+                            if unquoted_item_strike.normalization_rule_id
+                            else ()
+                        ),
+                    )
+                ),
+            )
+            witness_rule_id = RULE_STRIKE_UNQUOTED_ITEM_ANCHOR
     elif family == "strike":
         # Tail / through-tail strikes name a quoted anchor but DELETE MORE than that
         # exact literal (everything after, or a bounded span). The BOUNDED "through"
@@ -12779,6 +14029,54 @@ def _lower_instruction(
                     ),
                 )
                 witness_rule_id = RULE_INSERT_NODE_AFTER_SUCH
+        elif _INSERT_AFTER_QUOTED_ITEM_RE.search(raw_text) is not None:
+            # ``inserting after the item relating to “OLD” the following new
+            # item: <quotedContent>NEW</quotedContent>`` carries a typed quoted
+            # anchor and a childless phrase payload.  Require both channels to
+            # agree before minting the text patch; editorial table forms and
+            # payload mismatches stay visible as residuals.
+            quoted_item_insert = _parse_insert_after_quoted_item(
+                raw_text,
+                address,
+                quoted,
+                payload_node,
+            )
+            if quoted_item_insert is None:
+                if _CHAPTER_ANALYSIS_INSERT_RE.search(raw_text) is not None:
+                    finding = _finding(
+                        CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID,
+                        "table-of-sections / chapter-analysis insert (LawVM has no "
+                        "chapter-analysis node); held out as a typed residual",
+                    )
+                elif _CHAPTER_TABLE_INSERT_RE.search(raw_text) is not None:
+                    finding = _finding(
+                        CHAPTER_TABLE_INSERT_FINDING_RULE_ID,
+                        "table-of-chapters insert targets the USC editorial chapter-list "
+                        "apparatus, not a statutory node; LawVM has no table node and "
+                        "holds it out as a typed residual",
+                    )
+                else:
+                    finding = _finding(
+                        INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
+                        "quoted item insert-after matched the surface form but its "
+                        "typed anchor, replacement, target scope, or suffix was not "
+                        "proven; held out rather than granting raw-text authority",
+                    )
+            else:
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(quoted_item_insert.anchor),
+                        replacement=_join_insert_after(
+                            quoted_item_insert.anchor,
+                            quoted_item_insert.replacement,
+                        ),
+                    ),
+                    extra_provenance_tags=(RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR,),
+                )
+                witness_rule_id = RULE_INSERT_AFTER_QUOTED_ITEM_ANCHOR
         elif _INSERT_AFTER_UNQUOTED_ITEM_RE.search(raw_text) is not None:
             # ``inserting after the item relating to <description> the
             # following: <quotedContent>...</quotedContent>`` carries one
@@ -12829,7 +14127,14 @@ def _lower_instruction(
                             unquoted_item_insert.replacement,
                         ),
                     ),
-                    extra_provenance_tags=(RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR,),
+                    extra_provenance_tags=tuple(
+                        tag
+                        for tag in (
+                            RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR,
+                            unquoted_item_insert.normalization_rule_id,
+                        )
+                        if tag
+                    ),
                 )
                 witness_rule_id = RULE_INSERT_AFTER_UNQUOTED_ITEM_ANCHOR
         elif (
@@ -12918,7 +14223,14 @@ def _lower_instruction(
                             unquoted_item_insert.replacement,
                         ),
                     ),
-                    extra_provenance_tags=(RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR,),
+                    extra_provenance_tags=tuple(
+                        tag
+                        for tag in (
+                            RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR,
+                            unquoted_item_insert.normalization_rule_id,
+                        )
+                        if tag
+                    ),
                 )
                 witness_rule_id = RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR
         elif _INSERT_AFTER_UNQUOTED_ANCHOR_RE.search(raw_text) is not None:
@@ -13679,6 +14991,36 @@ def _lower_instruction(
                             # Each additional section is emitted as part of the same
                             # source instruction but as its own LegalOperation.
                             extra_ops.append(insert_op)
+                elif (
+                    typed_section := _single_typed_new_section_payload(payload_node)
+                ) is not None:
+                    # A structured USLM section child is authoritative even when
+                    # its flattened catchline omits the customary period (for
+                    # example ``§ 2350n North Atlantic ...``).  Preserve the full
+                    # typed payload so replay can consume its body carrier while
+                    # addressing the created section by the child label.
+                    section_number, typed_payload = typed_section
+                    insert_title = _address_title(address)
+                    if not insert_title:
+                        insert_title = _address_title(inherited_address)
+                    if insert_title:
+                        op = _make_op(
+                            StructuralAction.INSERT,
+                            rule_id=RULE_ADD_AT_END_NEW_SECTIONS,
+                            payload=typed_payload,
+                            target=LegalAddress(
+                                path=(
+                                    ("title", insert_title),
+                                    ("section", section_number),
+                                )
+                            ),
+                        )
+                        witness_rule_id = RULE_ADD_AT_END_NEW_SECTIONS
+                    else:
+                        finding = _finding(
+                            NEW_SECTION_INSERT_FINDING_RULE_ID,
+                            "typed new-section payload has no resolved title scope",
+                        )
                 else:
                     finding = _finding(
                         NEW_SECTION_INSERT_FINDING_RULE_ID,
@@ -13770,6 +15112,7 @@ def _lower_instruction(
                 rule_id=replacement_rule_id,
                 payload=payload_node,
                 extra_provenance_tags=(
+                    *amend_to_read_classifier_provenance,
                     *(
                         (RULE_AMEND_TO_READ_SOURCE_CATCHLINE,)
                         if projected_source_catchline
@@ -14628,6 +15971,14 @@ def _lower_instruction(
                 "the sibling Effective Date clause governs case applicability at "
                 "enactment; it does not defer the amendatory text's in-force status; "
                 f"witness={applicability_scope.source_text[:400]!r}",
+            )
+        elif has_conditional_no_force_scope and finding is None:
+            finding = _finding(
+                CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID,
+                "the enclosing paragraph carries a typed no-force-or-effect "
+                "condition; amendatory text remains pending until the source's "
+                "future confirmation condition is resolved; "
+                f"witness={effective_scope_text[:400]!r}",
             )
         elif inherited_via_prior_sibling and finding is None:
             finding = _finding(

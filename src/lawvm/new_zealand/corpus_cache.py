@@ -30,12 +30,14 @@ randomness, no ordering dependence.
 from __future__ import annotations
 
 import contextvars
+import hashlib
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterator
+from typing import TYPE_CHECKING, Any, Callable, Iterator
 
 if TYPE_CHECKING:
     from lawvm.new_zealand.dependencies import NZLatestXMLLocatorSelection
+    from lawvm.new_zealand.source_artifact import NZSourceArtifactV0
     from lawvm.new_zealand.source_tree import NZSourceDocument
 
 
@@ -103,9 +105,16 @@ class _SharedArchive:
 
 
 class CorpusRunCache:
-    """Holds run-scoped shared archives and memoized parsed documents."""
+    """Holds run-scoped archives and complete, pure parsed-source products.
 
-    __slots__ = ("_archives", "_latest_selections", "_parsed")
+    ``_parsed`` is the incumbent in-memory document memo.  ``_source_artifacts``
+    is a separate shadow lane for the detached byte-boundary product: its key
+    includes the source digest, and its value contains no source bytes or lxml
+    handles.  Keeping the lanes distinct lets parity and lifecycle tests prove
+    the artifact contract before any parser caller promotes it to authority.
+    """
+
+    __slots__ = ("_archives", "_latest_selections", "_parsed", "_source_artifacts")
 
     def __init__(self) -> None:
         # (resolved archive path, readonly) -> (real archive, shared wrapper).
@@ -114,6 +123,12 @@ class CorpusRunCache:
         self._latest_selections: dict[tuple[object, str], NZLatestXMLLocatorSelection] = {}
         # (xml_locator, version_id) -> parsed document (pure, input-addressed).
         self._parsed: dict[tuple[str, str], NZSourceDocument] = {}
+        # (xml_locator, version_id, source_sha256, parser_schema) -> detached
+        # artifact.  The source digest prevents a changed byte payload from
+        # being hidden behind a reused locator/version pair.
+        self._source_artifacts: dict[
+            tuple[str, str, str, str], NZSourceArtifactV0
+        ] = {}
 
     def open_archive(self, path: Path, opener: Any, *, readonly: bool = True) -> Any:
         key = (self._archive_key(path), readonly)
@@ -169,6 +184,50 @@ class CorpusRunCache:
         self._parsed[key] = document
         return document
 
+    def parse_source_artifact(
+        self,
+        xml_bytes: bytes,
+        *,
+        xml_locator: str,
+        version_id: str,
+        parser: Callable[..., NZSourceDocument],
+        parser_schema: str,
+    ) -> "NZSourceArtifactV0":
+        """Build/reuse one complete detached source artifact in a shadow lane.
+
+        The caller supplies the uncached pure parser explicitly.  This avoids
+        recursively routing an active ``parse_nz_source_document`` call back
+        through the incumbent document hook, and makes the authority boundary
+        visible at the call site.  Empty locators are not cache identities; the
+        returned artifact is still fully verified and can be compared by the
+        caller.
+        """
+
+        if type(xml_bytes) is not bytes:
+            raise TypeError("CorpusRunCache.parse_source_artifact expects bytes")
+        if type(xml_locator) is not str or type(version_id) is not str:
+            raise TypeError("CorpusRunCache.parse_source_artifact identity fields must be strings")
+        if type(parser_schema) is not str or not parser_schema:
+            raise ValueError("CorpusRunCache.parse_source_artifact.parser_schema is required")
+        from lawvm.new_zealand.source_artifact import NZSourceArtifactV0
+
+        source_sha256 = f"sha256:{hashlib.sha256(xml_bytes).hexdigest()}"
+        key = (xml_locator, version_id, source_sha256, parser_schema)
+        if xml_locator:
+            cached = self._source_artifacts.get(key)
+            if cached is not None:
+                cached.verify_source_bytes(xml_bytes)
+                return cached
+        document = parser(xml_bytes, xml_locator=xml_locator, version_id=version_id)
+        artifact = NZSourceArtifactV0.from_document(
+            xml_bytes,
+            document,
+            parser_schema=parser_schema,
+        )
+        if xml_locator:
+            self._source_artifacts[key] = artifact
+        return artifact
+
     def reset_parsed(self) -> None:
         """Drop memoized parsed documents, keeping shared archive handles.
 
@@ -183,6 +242,7 @@ class CorpusRunCache:
         """
 
         self._parsed.clear()
+        self._source_artifacts.clear()
         self._latest_selections.clear()
         for _real, shared in self._archives.values():
             shared._clear_per_work()
@@ -193,6 +253,7 @@ class CorpusRunCache:
         self._archives.clear()
         self._latest_selections.clear()
         self._parsed.clear()
+        self._source_artifacts.clear()
 
     @staticmethod
     def _archive_key(path: Path) -> str:

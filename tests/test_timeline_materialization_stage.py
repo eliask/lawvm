@@ -422,8 +422,11 @@ def test_materialize_pit_ex_surfaces_lineage_branch_without_abort() -> None:
 
     assert result.materialization_status == "degraded_timeline_issues"
     assert address in result.ambiguous_addresses
-    assert [issue.kind for issue in result.issues] == [
+    assert [issue.kind for issue in result.issues if issue.blocking] == [
         "ambiguous_migration_branch"
+    ]
+    assert [issue.kind for issue in result.issues if not issue.blocking] == [
+        "missing_materialization_base_identity"
     ]
 
 

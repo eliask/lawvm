@@ -1656,6 +1656,82 @@ class TestAdversarialTimingUSAmendatoryFamily:
             f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
         )
 
+    def test_flush_matter_strike_classifier_is_fast(self) -> None:
+        from lawvm.us_federal.amendatory import _flush_matter_strike_match
+
+        # The required action-prefix literal is present, but the terminal
+        # ``matter`` word is absent after a long near-miss body.  This drives the
+        # classifier through its failing path without allowing an unbounded scan.
+        text = "striking the flush " + "x" * 5000
+        t0 = time.perf_counter()
+        assert _flush_matter_strike_match(text) is None
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert elapsed_ms < _CEILING_MS, (
+            f"US flush-matter strike classifier adversarial: {elapsed_ms:.1f} ms "
+            f"(ceiling {_CEILING_MS} ms)"
+        )
+
+    def test_terminal_punctuation_strike_classifier_is_fast(self) -> None:
+        from lawvm.us_federal.amendatory import _terminal_punctuation_strike_match
+
+        # A long near-miss after the positional endpoint must stay linear and
+        # must not turn a surface predicate into replay authority.
+        text = "striking the period at the " + "x" * 5000
+        t0 = time.perf_counter()
+        assert _terminal_punctuation_strike_match(text) is None
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert elapsed_ms < _CEILING_MS, (
+            "US terminal-punctuation strike classifier adversarial: "
+            f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
+        )
+
+    def test_unquoted_item_strike_classifier_is_fast(self) -> None:
+        from lawvm.us_federal.amendatory import _STRIKE_UNQUOTED_ITEM_RE
+
+        # The action-family prefix is present but the relational ``to`` token is
+        # missing after a long near-miss.  The classifier is only a router; the
+        # typed parser owns the terminal boundary and operand proof.
+        text = "striking the item relating " + "x" * 5000
+        t0 = time.perf_counter()
+        assert list(_STRIKE_UNQUOTED_ITEM_RE.finditer(text)) == []
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert elapsed_ms < _CEILING_MS, (
+            "US unquoted-item strike classifier adversarial: "
+            f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
+        )
+
+    def test_sentence_relative_insert_classifier_is_fast(self) -> None:
+        from lawvm.us_federal.amendatory import _sentence_anchor_insert_match
+
+        # The relation prefix is present but its sentence ordinal is incomplete;
+        # the quote-aware suffix scan must reject the long near miss quickly.
+        text = "inserting the following before the period of the first " + "x" * 5000
+        t0 = time.perf_counter()
+        assert _sentence_anchor_insert_match(text) is None
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert elapsed_ms < _CEILING_MS, (
+            "US sentence-relative insert classifier adversarial: "
+            f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
+        )
+
+    def test_quoted_item_insert_classifier_is_fast(self) -> None:
+        from lawvm.us_federal.amendatory import _INSERT_AFTER_QUOTED_ITEM_RE
+
+        # The item-relating prefix and opening quote are present, but the
+        # bounded anchor never closes.  This is the classifier's longest
+        # failing path and must stay within the shared hot-path budget.
+        text = (
+            "inserting after the item relating to \u201c"
+            + "x" * 5000
+        )
+        t0 = time.perf_counter()
+        assert _INSERT_AFTER_QUOTED_ITEM_RE.search(text) is None
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        assert elapsed_ms < _CEILING_MS, (
+            "US quoted-item insert classifier adversarial: "
+            f"{elapsed_ms:.1f} ms (ceiling {_CEILING_MS} ms)"
+        )
+
 
 class TestAdversarialTimingUSFederalSiblingAndWordBoundary:
     """Covers the three functional-recognizer sites named in the Wave 5 task:

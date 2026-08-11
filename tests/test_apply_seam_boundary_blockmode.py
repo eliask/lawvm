@@ -73,10 +73,6 @@ from lawvm.core.ir import (
     OperationSource,
     StructuralAction,
 )
-from lawvm.norway.grafter import apply_no_ops
-from lawvm.sweden.grafter import apply_se_ops
-from lawvm.estonia.grafter import apply_ee_ops
-from lawvm.uk_legislation.replay_executor import replay_uk_ops
 
 
 # ── shared helpers ────────────────────────────────────────────────────────────
@@ -100,6 +96,7 @@ def _count_boundary_escapes(observations: list[Finding]) -> int:
 
 def _measure_no() -> int:
     from tests.test_no_apply_seam_parallel_run import _op_sets, _statute
+    from lawvm.norway.grafter import apply_no_ops
 
     total = 0
     for _name, ops in _op_sets():
@@ -111,6 +108,7 @@ def _measure_no() -> int:
 
 def _measure_se() -> int:
     from tests.test_se_apply_seam_parallel_run import _op_sets, _statute
+    from lawvm.sweden.grafter import apply_se_ops
 
     total = 0
     for _name, ops in _op_sets():
@@ -122,6 +120,7 @@ def _measure_se() -> int:
 
 def _measure_ee() -> int:
     from tests.test_ee_apply_seam_parallel_run import _op_sets, _statute
+    from lawvm.estonia.grafter import apply_ee_ops
 
     total = 0
     for _name, ops in _op_sets():
@@ -133,6 +132,7 @@ def _measure_ee() -> int:
 
 def _measure_uk() -> tuple[int, list[Finding]]:
     from tests.test_uk_apply_seam_parallel_run import _op_sets, _statute
+    from lawvm.uk_legislation.replay_executor import replay_uk_ops
 
     total = 0
     escapes: list[Finding] = []
@@ -308,6 +308,8 @@ def test_seam_observations_drain_is_byte_identical_to_no_drain() -> None:
     apply lane returns the identical materialized statute (the §2.7
     grounding-neutral invariant — observation never becomes authority, EV-04).
     """
+    from lawvm.estonia.grafter import apply_ee_ops
+
     statute = _ee_body(
         IRNode(kind=IRNodeKind.SECTION, label="1", text="Original"),
     )

@@ -4201,7 +4201,7 @@ def _event_ctsf_equality_witness(
     right_text = account.right_text
     if not left_text or not right_text or left_text == right_text:
         return None
-    heading = event_kind == "heading_text_changed" or event.facet_kind == "heading"
+    heading = event.is_heading
     label = event.unit_label
     left_normalized = account.left_ctsf_text
     right_normalized = account.right_ctsf_text
