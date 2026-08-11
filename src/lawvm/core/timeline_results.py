@@ -370,6 +370,10 @@ class MaterializationCoverage:
         object.__setattr__(self, "required_dimensions", tuple(self.required_dimensions))
         if any(not isinstance(dimension, str) or not dimension for dimension in self.required_dimensions):
             raise ValueError("MaterializationCoverage.required_dimensions must contain strings")
+        if len(set(self.required_dimensions)) != len(self.required_dimensions):
+            raise ValueError(
+                "MaterializationCoverage.required_dimensions must have unique dimensions"
+            )
 
 
 def _address_wire_path(address: Optional[LegalAddress]) -> tuple[dict[str, str], ...]:
@@ -673,9 +677,17 @@ class MaterializationResult:
         object.__setattr__(self, "required_dimensions", tuple(self.required_dimensions))
         if any(not isinstance(dimension, str) or not dimension for dimension in self.required_dimensions):
             raise ValueError("MaterializationResult.required_dimensions must contain strings")
+        if len(set(self.required_dimensions)) != len(self.required_dimensions):
+            raise ValueError(
+                "MaterializationResult.required_dimensions must have unique dimensions"
+            )
         object.__setattr__(self, "ambiguous_addresses", tuple(self.ambiguous_addresses))
         if any(not isinstance(address, LegalAddress) for address in self.ambiguous_addresses):
             raise TypeError("MaterializationResult.ambiguous_addresses must contain LegalAddress")
+        if len(set(self.ambiguous_addresses)) != len(self.ambiguous_addresses):
+            raise ValueError(
+                "MaterializationResult.ambiguous_addresses must have unique addresses"
+            )
         object.__setattr__(self, "issues", tuple(self.issues))
         if any(not isinstance(issue, TimelineIssue) for issue in self.issues):
             raise TypeError("MaterializationResult.issues must contain TimelineIssue")

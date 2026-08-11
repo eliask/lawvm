@@ -82,6 +82,15 @@ def test_materialization_coverage_rejects_scalar_string_dimensions() -> None:
         )
 
 
+def test_materialization_coverage_rejects_duplicate_dimensions() -> None:
+    with pytest.raises(ValueError, match="required_dimensions must have unique dimensions"):
+        MaterializationCoverage(
+            as_of="2024-01-01",
+            query_type="governing",
+            required_dimensions=("territory", "territory"),
+        )
+
+
 @pytest.mark.parametrize(
     ("as_of", "query_type", "match"),
     [
@@ -111,6 +120,26 @@ def test_materialization_result_rejects_scalar_string_dimensions() -> None:
             materialization_status="degraded_missing_scope",
             statute=_statute(),
             required_dimensions=cast(Any, "territory"),
+        )
+
+
+def test_materialization_result_rejects_duplicate_dimensions() -> None:
+    with pytest.raises(ValueError, match="required_dimensions must have unique dimensions"):
+        MaterializationResult(
+            materialization_status="degraded_missing_scope",
+            statute=_statute(),
+            required_dimensions=("territory", "territory"),
+        )
+
+
+def test_materialization_result_rejects_duplicate_ambiguous_addresses() -> None:
+    address = _address()
+    with pytest.raises(ValueError, match="ambiguous_addresses must have unique addresses"):
+        MaterializationResult(
+            materialization_status="degraded_missing_scope",
+            statute=_statute(),
+            required_dimensions=("territory",),
+            ambiguous_addresses=(address, address),
         )
 
 
