@@ -4208,6 +4208,40 @@ def _retarget_letter_suffix_inserts_from_same_amendment_stem_scope(
         }:
             retargeted.append(op)
             continue
+        # The suffix's own source wrapper is a stronger witness than a
+        # same-amendment stem fallback.  A single amendment may edit the same
+        # numeric stem in several chapters (for example 1 § in chapters 7, 8,
+        # and 16) while introducing 1 a § in exactly one of those wrappers.
+        # After ordinary enrichment, the stem owners that survived as
+        # ``EXPLICIT_SCOPE_REWRITE`` can otherwise make this late recovery
+        # rehome an already-correct suffix target into the wrong chapter.  Keep
+        # the typed suffix scope when the source model proves that exact
+        # (part, chapter) pair; this is not a raw-text fallback and does not
+        # broaden an unresolved target.
+        source_body_scope = source_model.body_section_wrapper_scope(section_label)
+        if (
+            source_body_scope is not None
+            and current_witness is not None
+            and current_witness.source is ScopeResolutionSource.CARRY_FORWARD
+        ):
+            source_body_part, source_body_chapter = source_body_scope
+            current_scope = (
+                _norm_num_token(op.target_cols.target_part)
+                if op.target_cols.target_part
+                else None,
+                _norm_num_token(op.target_cols.target_chapter)
+                if op.target_cols.target_chapter
+                else None,
+            )
+            source_scope = (
+                _norm_num_token(source_body_part) if source_body_part else None,
+                _norm_num_token(source_body_chapter)
+                if source_body_chapter
+                else None,
+            )
+            if current_scope == source_scope:
+                retargeted.append(op)
+                continue
         if (
             op.target_cols.target_part == stem_part
             and op.target_cols.target_chapter == stem_chapter
