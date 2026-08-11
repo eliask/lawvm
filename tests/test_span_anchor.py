@@ -134,6 +134,11 @@ def test_empty_section_produces_no_anchors() -> None:
     assert result.section_address == _addr(("section", "99"))
 
 
+def test_annex_is_explicitly_non_anchorable() -> None:
+    assert _span_kind_for(IRNodeKind.ANNEX) is None
+    assert IRNodeKind.ANNEX in _NON_ANCHORABLE_KINDS
+
+
 # ---------------------------------------------------------------------------
 # Test 4: anchor_id is deterministic
 # ---------------------------------------------------------------------------
