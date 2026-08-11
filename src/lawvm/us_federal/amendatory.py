@@ -144,6 +144,11 @@ RULE_INSERT_BEFORE_QUOTED_CONTENT = "us_amend_insert_before_quoted_content"
 RULE_ADD_AT_END = "us_amend_add_at_end"
 RULE_ADD_AT_END_NEW_SECTIONS = "us_amend_add_at_end_new_sections"
 RULE_AMEND_TO_READ = "us_amend_to_read"
+# A malformed/converted source may reuse one instruction path for multiple
+# typed operations (for example, two distinct payloads under the same section
+# label).  The lowerer keeps the operations and adds a content-addressed witness
+# suffix rather than letting one op identity overwrite another downstream.
+OPERATION_ID_COLLISION_WITNESS_RULE_ID = "us_amend_operation_id_collision_witness"
 # A narrow whole-node replacement form whose source chapeau says
 # ``is amended as follows`` (without ``to read``) and whose typed
 # ``quotedContent`` exposes exactly one structural child matching the resolved
@@ -17804,6 +17809,136 @@ def _anchor_instructions(
     return rewritten
 
 
+def _operation_identity_material(op: LegalOperation) -> tuple[object, ...]:
+    """Return typed, source-owned fields that distinguish a reused operation id."""
+
+    payload = op.payload
+    payload_material: tuple[object, ...] | None = None
+    if payload is not None:
+        payload_material = (
+            str(payload.kind),
+            payload.label or "",
+            payload.text,
+            tuple(_operation_identity_material_from_node(child) for child in payload.children),
+        )
+    patch = op.text_patch
+    patch_material: tuple[object, ...] | None = None
+    if patch is not None:
+        selector = patch.selector
+        patch_material = (
+            str(patch.kind),
+            selector.match_text,
+            selector.occurrence,
+            selector.end_occurrence,
+            selector.end_match_text or "",
+            selector.occurrence_mode,
+            patch.replacement or "",
+        )
+    source = op.source
+    source_material: tuple[object, ...] | None = None
+    if source is not None:
+        anchor = source.source_anchor
+        source_material = (
+            source.statute_id,
+            source.raw_text,
+            (
+                (anchor.source_artifact_id, anchor.byte_offset, anchor.byte_len, anchor.quote_hash)
+                if anchor is not None
+                else None
+            ),
+        )
+    return (
+        op.action.value,
+        op.target.path,
+        op.anchor.path if op.anchor is not None else None,
+        op.destination.path if op.destination is not None else None,
+        payload_material,
+        patch_material,
+        source_material,
+        op.raw_text,
+    )
+
+
+def _operation_identity_material_from_node(node: IRNode) -> tuple[object, ...]:
+    return (
+        str(node.kind),
+        node.label or "",
+        node.text,
+        tuple(_operation_identity_material_from_node(child) for child in node.children),
+    )
+
+
+def _operation_identity_digest(op: LegalOperation) -> str:
+    material = repr(_operation_identity_material(op)).encode("utf-8")
+    return hashlib.sha256(material).hexdigest()
+
+
+def _normalize_operation_id_collisions(
+    instructions: list[USAmendmentInstruction],
+    *,
+    statute_id: str,
+) -> tuple[list[USAmendmentInstruction], list[USAmendatoryFinding]]:
+    """Give reused instruction paths typed content-addressed op identities.
+
+    The operation path remains the primary identity.  When the source emits the
+    same path for multiple *different* typed operations, a witness digest makes
+    each operation addressable without using an ordinal or dropping a member.
+    Exact duplicate typed operations remain visible under the shared path and
+    receive a finding because no source discriminator proves they are distinct.
+    """
+
+    all_ops = [
+        op
+        for instruction in instructions
+        for op in ((instruction.operation,) + instruction.extra_operations)
+        if op is not None
+    ]
+    by_id: dict[str, list[LegalOperation]] = {}
+    for op in all_ops:
+        by_id.setdefault(op.op_id, []).append(op)
+    collision_ids = {
+        op_id
+        for op_id, members in by_id.items()
+        if len(members) > 1
+        and len({_operation_identity_digest(member) for member in members}) > 1
+    }
+    if not collision_ids:
+        return instructions, []
+
+    findings = [
+        USAmendatoryFinding(
+            rule_id=OPERATION_ID_COLLISION_WITNESS_RULE_ID,
+            message=(
+                f"source operation path {op_id!r} is reused for distinct typed "
+                "operations; content-addressed witness suffixes preserve each "
+                "member without ordinal identity"
+            ),
+            statute_id=statute_id,
+            instruction_id=op_id,
+        )
+        for op_id in sorted(collision_ids)
+    ]
+
+    def rewrite(op: LegalOperation | None) -> LegalOperation | None:
+        if op is None or op.op_id not in collision_ids:
+            return op
+        digest = _operation_identity_digest(op)
+        return _dc_replace(
+            op,
+            op_id=f"{op.op_id}:witness-{digest}",
+            provenance_tags=(*op.provenance_tags, OPERATION_ID_COLLISION_WITNESS_RULE_ID),
+        )
+
+    return [
+        _dc_replace(
+            instruction,
+            operation=rewrite(instruction.operation),
+            extra_operations=tuple(rewrite(op) for op in instruction.extra_operations),
+        )
+        for instruction in instructions
+    ], findings
+
+
 def lower_plaw_amendatory(
     data: bytes, *, statute_id: str = "", enacted: str = "", proof_title: str = "11",
     classification_index: Any = None,
@@ -18179,6 +18314,11 @@ def _lower_plaw_amendatory_body(
     # only (``source.source_anchor``); the materialized text and AGREE/RESIDUAL rows
     # the US dry-run produces are byte-identical.
     instructions = _anchor_instructions(instructions, root=root)
+    instructions, operation_identity_findings = _normalize_operation_id_collisions(
+        instructions,
+        statute_id=statute_id,
+    )
+    findings.extend(operation_identity_findings)
     return USAmendatoryReport(
         statute_id=statute_id,
         enacted=enacted,

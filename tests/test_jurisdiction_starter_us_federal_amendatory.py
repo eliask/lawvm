@@ -53,6 +53,7 @@ from lawvm.us_federal.amendatory import (
     RULE_ADD_AT_END,
     RULE_ADD_AT_END_PUNCT,
     RULE_ADD_AT_END_NEW_SECTIONS,
+    OPERATION_ID_COLLISION_WITNESS_RULE_ID,
     RULE_AMEND_AS_FOLLOWS,
     RULE_AMEND_TO_READ,
     RULE_AMEND_TO_READ_SOURCE_CATCHLINE,
@@ -7529,6 +7530,37 @@ def test_add_at_end_multisection_payload_splits_into_per_section_inserts():
     assert instr.operation is not None
     targets = {str(op.target) for op in (instr.operation, *instr.extra_operations)}
     assert targets == {"title:11/section:1100A", "title:11/section:1100B"}
+
+
+def test_add_at_end_duplicate_section_labels_keep_typed_operation_identity():
+    """A reused source label keeps both distinct payloads addressable."""
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t11/c11">Chapter 11 of title 11, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="insert">adding</amendingAction> at the end the '
+        'following:<quotedContent>“§ 1100A. First declaration “(a) First body.” '
+        '“§ 1100A. Second declaration “(a) Second body.”</quotedContent>.'
+        '</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    instruction = report.instructions[0]
+    operations = (instruction.operation, *instruction.extra_operations)
+    selected = tuple(
+        operation
+        for operation in operations
+        if operation is not None and str(operation.target) == "title:11/section:1100A"
+    )
+    assert len(selected) == 2
+    assert len({operation.op_id for operation in selected}) == 2
+    assert all(
+        OPERATION_ID_COLLISION_WITNESS_RULE_ID in operation.provenance_tags
+        for operation in selected
+    )
+    assert any(
+        finding.rule_id == OPERATION_ID_COLLISION_WITNESS_RULE_ID
+        for finding in report.findings
+    )
 
 
 def test_following_sections_list_after_operands_fans_out_explicit_targets():

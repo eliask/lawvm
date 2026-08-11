@@ -1956,6 +1956,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "window and row identities, and compact/full parity; a partial union stays "
         "marked incomplete until every corpus key is witnessed."
     ),
+    "us_amend_operation_id_collision_witness": (
+        "When one source instruction path emits distinct typed operations, each "
+        "operation keeps its legal payload and receives a content-addressed witness "
+        "suffix; no ordinal identity or silent member drop chooses between them."
+    ),
     # --- Release-point state coordinate ----------------------------------------------
     "us_release_point_coordinate_parse": (
         "A U.S. release-point label is parsed into a congress/number pin plus an "
