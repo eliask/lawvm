@@ -19,6 +19,9 @@ from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.source_history_qualification import (
+    FI_2026_87_AFFECTED_WORK_ID,
+    FI_2026_87_AFFECTING_WORK_ID,
+    FI_2026_87_SOURCE_RULE_ID,
     FI_HISTORICAL_AFFECTED_WORK_ID,
     FI_HISTORICAL_AFFECTING_WORK_ID,
     FiHistoricalCorrectionStatus,
@@ -27,9 +30,11 @@ from lawvm.finland.source_history_qualification import (
     FiHistoricalSourceBundleStatus,
     FiHistoricalSourceInput,
     FiHistoricalSourceOccurrence,
+    FiHistoricalSourcePopulationQualification,
     FiHistoricalSourceResidualCode,
     build_fi_historical_source_bundle,
     build_fi_historical_source_bundle_from_operation,
+    build_fi_2026_87_source_history_population,
 )
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.substrate.source import Availability, SourceRole
@@ -239,7 +244,12 @@ def test_fi_historical_bundle_forged_head_is_blocked() -> None:
 
 def _farchive_available() -> bool:
     configured = os.environ.get("LAWVM_FARCHIVE_DB")
-    return Path(configured).exists() if configured else Path("data/finlex.farchive").exists()
+    if configured:
+        return Path(configured).exists()
+    configured_root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
+    if configured_root:
+        return Path(configured_root, "data/finlex.farchive").exists()
+    return Path("data/finlex.farchive").exists()
 
 
 @pytest.mark.skipif(
@@ -310,3 +320,237 @@ def test_real_fi_source_anchor_path_binds_historical_bundle() -> None:
     assert quoted
     assert crosswalk.quote_hash == _sha256(quoted)
     assert crosswalk.quote_hash == crosswalk.source_anchor.quote_hash
+
+
+@pytest.mark.skipif(
+    not _farchive_available(),
+    reason="data/finlex.farchive not present; skipping real FI 2026 source population",
+)
+def test_real_fi_2026_source_population_uses_one_account_for_both_occurrences() -> None:
+    """The fixed CO-R1 source profile is total, unordered, and non-authorizing."""
+
+    corpus = get_corpus()
+    parent_xml = corpus.read_source(FI_2026_87_AFFECTED_WORK_ID)
+    amendment_xml = corpus.read_source(FI_2026_87_AFFECTING_WORK_ID)
+    assert parent_xml is not None
+    assert amendment_xml is not None
+
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    operations: list[LegalOperation] = []
+    process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id=FI_2026_87_AFFECTING_WORK_ID,
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id=FI_2026_87_AFFECTED_WORK_ID,
+            corpus=corpus,
+        ),
+        ProcessAmendmentSinks(lo_ops_out=operations),
+    )
+    source_operations = tuple(
+        item
+        for item in operations
+        if item.source is not None
+        and item.source.statute_id == FI_2026_87_AFFECTING_WORK_ID
+    )
+    assert len(source_operations) == 2
+
+    base = build_fi_2026_87_source_history_population(
+        affecting_bytes=amendment_xml,
+        affected_bytes=parent_xml,
+        operations=source_operations,
+        affecting_locator="finlex://sd/2026/87/fin/main.xml",
+        affected_locator="finlex://sd/2023/127/fin/main.xml",
+        affecting_fetched_at="2026-08-12T00:00:00Z",
+        affected_fetched_at="2026-08-12T00:00:00Z",
+    )
+    assert isinstance(base, FiHistoricalSourcePopulationQualification)
+    assert base.valid
+    assert base.profile_rule_id == FI_2026_87_SOURCE_RULE_ID
+    assert len(base.occurrences) == 2
+    assert len(base.bundles) == 2
+    assert base.source_account is not None
+    assert base.source_account_head is not None
+    assert all(bundle.valid for bundle in base.bundles)
+    assert all(bundle.source_account is base.source_account for bundle in base.bundles)
+    assert all(
+        bundle.source_account_head == base.source_account_head
+        for bundle in base.bundles
+    )
+    assert {
+        bundle.occurrence_crosswalk.occurrence_id
+        for bundle in base.bundles
+        if bundle.occurrence_crosswalk is not None
+    } == {item.occurrence_id for item in base.occurrences}
+    assert not base.authorizes_mutation
+    assert not base.replay_authorized
+    assert not base.grants_execution_permit
+    assert all(
+        bundle.currentness is FiHistoricalCurrentnessStatus.NOT_COMPUTED
+        and bundle.correction_semantics is FiHistoricalCorrectionStatus.NOT_COMPUTED
+        for bundle in base.bundles
+    )
+
+    permuted = build_fi_2026_87_source_history_population(
+        affecting_bytes=amendment_xml,
+        affected_bytes=parent_xml,
+        operations=tuple(reversed(source_operations)),
+        affecting_locator="finlex://sd/2026/87/fin/main.xml",
+        affected_locator="finlex://sd/2023/127/fin/main.xml",
+        affecting_fetched_at="2026-08-12T00:00:00Z",
+        affected_fetched_at="2026-08-12T00:00:00Z",
+    )
+    assert permuted.valid
+    assert permuted.population_id == base.population_id
+
+    assert base.source_account_expected is not None
+    assert base.source_account_head is not None
+
+    wrong_pair_operation = replace(
+        source_operations[0],
+        source=replace(source_operations[0].source, statute_id="2022/526")
+        if source_operations[0].source is not None
+        else None,
+    )
+    wrong_pair = build_fi_2026_87_source_history_population(
+        affecting_bytes=amendment_xml,
+        affected_bytes=parent_xml,
+        operations=(wrong_pair_operation, source_operations[1]),
+        affecting_locator="finlex://sd/2026/87/fin/main.xml",
+        affected_locator="finlex://sd/2023/127/fin/main.xml",
+        affecting_fetched_at="2026-08-12T00:00:00Z",
+        affected_fetched_at="2026-08-12T00:00:00Z",
+    )
+    assert not wrong_pair.valid
+    assert FiHistoricalSourceResidualCode.WORK_ID_MISMATCH in {
+        item.code for item in wrong_pair.residuals
+    }
+
+    duplicate = build_fi_2026_87_source_history_population(
+        affecting_bytes=amendment_xml,
+        affected_bytes=parent_xml,
+        operations=(source_operations[0], source_operations[0]),
+        affecting_locator="finlex://sd/2026/87/fin/main.xml",
+        affected_locator="finlex://sd/2023/127/fin/main.xml",
+        affecting_fetched_at="2026-08-12T00:00:00Z",
+        affected_fetched_at="2026-08-12T00:00:00Z",
+    )
+    assert not duplicate.valid
+    assert FiHistoricalSourceResidualCode.DUPLICATE_OBSERVATION in {
+        item.code for item in duplicate.residuals
+    }
+
+    wrong_role = build_fi_2026_87_source_history_population(
+        affecting_bytes=amendment_xml,
+        affected_bytes=parent_xml,
+        operations=source_operations,
+        affecting_locator="finlex://sd/2026/87/fin/main.xml",
+        affected_locator="finlex://sd/2023/127/fin/main.xml",
+        affecting_fetched_at="2026-08-12T00:00:00Z",
+        affected_fetched_at="2026-08-12T00:00:00Z",
+        affecting_source_role=SourceRole.ENACTED,
+    )
+    assert not wrong_role.valid
+    assert FiHistoricalSourceResidualCode.ROLE_MISMATCH in {
+        item.code for item in wrong_role.residuals
+    }
+
+    wrong_locator = build_fi_2026_87_source_history_population(
+        affecting_bytes=amendment_xml,
+        affected_bytes=parent_xml,
+        operations=source_operations,
+        affecting_locator="finlex://sd/2022/526/fin/main.xml",
+        affected_locator="finlex://sd/2023/127/fin/main.xml",
+        affecting_fetched_at="2026-08-12T00:00:00Z",
+        affected_fetched_at="2026-08-12T00:00:00Z",
+    )
+    assert not wrong_locator.valid
+    assert FiHistoricalSourceResidualCode.SOURCE_METADATA_MISSING in {
+        item.code for item in wrong_locator.residuals
+    }
+
+    wrong_bytes = build_fi_2026_87_source_history_population(
+        affecting_bytes=amendment_xml.replace(b"2026", b"2027", 1),
+        affected_bytes=parent_xml,
+        operations=source_operations,
+        affecting_locator="finlex://sd/2026/87/fin/main.xml",
+        affected_locator="finlex://sd/2023/127/fin/main.xml",
+        affecting_fetched_at="2026-08-12T00:00:00Z",
+        affected_fetched_at="2026-08-12T00:00:00Z",
+        declared_source_account_head=base.source_account_head,
+        declared_source_account_expected=base.source_account_expected,
+    )
+    assert not wrong_bytes.valid
+    assert FiHistoricalSourceResidualCode.EXPECTED_UNIVERSE_MISMATCH in {
+        item.code for item in wrong_bytes.residuals
+    }
+
+    first_anchor = source_operations[0].source.source_anchor
+    assert first_anchor is not None
+    wrong_anchor_operation = replace(
+        source_operations[0],
+        source=replace(
+            source_operations[0].source,
+            source_anchor=replace(first_anchor, source_artifact_id="2022/526"),
+        ),
+    )
+    wrong_anchor = build_fi_2026_87_source_history_population(
+        affecting_bytes=amendment_xml,
+        affected_bytes=parent_xml,
+        operations=(wrong_anchor_operation, source_operations[1]),
+        affecting_locator="finlex://sd/2026/87/fin/main.xml",
+        affected_locator="finlex://sd/2023/127/fin/main.xml",
+        affecting_fetched_at="2026-08-12T00:00:00Z",
+        affected_fetched_at="2026-08-12T00:00:00Z",
+    )
+    assert not wrong_anchor.valid
+    assert FiHistoricalSourceResidualCode.ANCHOR_ARTIFACT_MISMATCH in {
+        item.code for item in wrong_anchor.residuals
+    }
+
+    wrong_quote_operation = replace(
+        source_operations[0],
+        source=replace(
+            source_operations[0].source,
+            source_anchor=replace(first_anchor, quote_hash=_sha256(b"not-the-quote")),
+        ),
+    )
+    wrong_quote = build_fi_2026_87_source_history_population(
+        affecting_bytes=amendment_xml,
+        affected_bytes=parent_xml,
+        operations=(wrong_quote_operation, source_operations[1]),
+        affecting_locator="finlex://sd/2026/87/fin/main.xml",
+        affected_locator="finlex://sd/2023/127/fin/main.xml",
+        affecting_fetched_at="2026-08-12T00:00:00Z",
+        affected_fetched_at="2026-08-12T00:00:00Z",
+    )
+    assert not wrong_quote.valid
+    assert FiHistoricalSourceResidualCode.ANCHOR_QUOTE_MISMATCH in {
+        item.code for item in wrong_quote.residuals
+    }
+
+    wrong_head = replace(
+        base.source_account_head,
+        source_account_root=_sha256(b"forged-head"),
+    )
+    wrong_expected = replace(
+        base.source_account_expected,
+        source_record_ids=base.source_account_expected.source_record_ids + ("foreign",),
+    )
+    wrong_declarations = build_fi_2026_87_source_history_population(
+        affecting_bytes=amendment_xml,
+        affected_bytes=parent_xml,
+        operations=tuple(reversed(source_operations)),
+        affecting_locator="finlex://sd/2026/87/fin/main.xml",
+        affected_locator="finlex://sd/2023/127/fin/main.xml",
+        affecting_fetched_at="2026-08-12T00:00:00Z",
+        affected_fetched_at="2026-08-12T00:00:00Z",
+        declared_source_account_head=wrong_head,
+        declared_source_account_expected=wrong_expected,
+    )
+    assert not wrong_declarations.valid
+    assert {
+        FiHistoricalSourceResidualCode.FORGED_HEAD,
+        FiHistoricalSourceResidualCode.EXPECTED_UNIVERSE_MISMATCH,
+    } <= {item.code for item in wrong_declarations.residuals}
