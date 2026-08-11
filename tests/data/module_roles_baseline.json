@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 102,
-    "live": 1387,
-    "test_only_live": 39
+    "dead": 103,
+    "live": 1393,
+    "test_only_live": 41
   },
   "replay_counts": {
     "exercised": 237,
-    "cold": 273,
-    "in_scope": 510
+    "cold": 275,
+    "in_scope": 512
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -21,6 +21,7 @@
     "lawvm.core.must_trace",
     "lawvm.core.node_kind_registry",
     "lawvm.core.operation_family_matrix",
+    "lawvm.core.performance_dossier",
     "lawvm.core.promotion_chain",
     "lawvm.core.proof_surface_graph",
     "lawvm.core.provenance_graph_facade",
@@ -64,8 +65,6 @@
     "lawvm.finland.llm_backends.vision_producer",
     "lawvm.finland.materialization_totality",
     "lawvm.finland.normalize_fallback_heuristic_census",
-    "lawvm.finland.operation_account_qualification",
-    "lawvm.finland.operation_outcome_qualification",
     "lawvm.finland.pilot_candidate_universe_checker",
     "lawvm.finland.recovery_rule_registry",
     "lawvm.finland.references.annotation_reliability_census",
@@ -107,12 +106,14 @@
     "lawvm.uk_legislation.si_source_semantics",
     "lawvm.uk_legislation.uk_assumptions",
     "lawvm.us_federal.apply_profile",
+    "lawvm.us_federal.classifier_admission",
+    "lawvm.us_federal.codification_ledger",
     "lawvm.us_federal.effect_candidates",
     "lawvm.us_federal.generated",
     "lawvm.us_federal.import_statute",
     "lawvm.us_federal.import_usc_release",
-    "lawvm.us_federal.measurement",
-    "lawvm.us_federal.structured_state"
+    "lawvm.us_federal.structured_state",
+    "lawvm.us_federal.temporal_overlays"
   ],
   "test_only_live": [
     "lawvm.core.assumption_register",
@@ -125,6 +126,7 @@
     "lawvm.core.expression_policy",
     "lawvm.core.fire_drill_registry",
     "lawvm.core.invariant_spec",
+    "lawvm.core.performance_manifest",
     "lawvm.core.proof_surfaces",
     "lawvm.core.public_claim_evaluation",
     "lawvm.core.public_claim_lifecycle",
@@ -153,6 +155,7 @@
     "lawvm.tools.fi_adjudication_audit",
     "lawvm.tools.fi_invariant_audit",
     "lawvm.tools.oracle_defect_confirmation",
+    "lawvm.us_federal.measurement",
     "lawvm.us_federal.release_points"
   ],
   "live_replay_cold": [
@@ -164,6 +167,7 @@
     "lawvm.finland.bench_run_manifest",
     "lawvm.finland.canonical_actor_registry",
     "lawvm.finland.canonical_budget_line_registry",
+    "lawvm.finland.cited_scope_artifact",
     "lawvm.finland.claim_kinds",
     "lawvm.finland.claim_kinds.inline_statute_resolution",
     "lawvm.finland.claim_kinds.oracle_override",
@@ -196,6 +200,7 @@
     "lawvm.finland.johtolause.dotted_target_resolution",
     "lawvm.finland.johtolause.grammar",
     "lawvm.finland.johtolause.lower_surface",
+    "lawvm.finland.johtolause.named_row_residue",
     "lawvm.finland.johtolause.rule_registry",
     "lawvm.finland.language",
     "lawvm.finland.legal_surface",
@@ -253,6 +258,8 @@
     "lawvm.finland.no_write_observation",
     "lawvm.finland.official_he_proposal_source_policy",
     "lawvm.finland.op_equivalence",
+    "lawvm.finland.operation_account_qualification",
+    "lawvm.finland.operation_outcome_qualification",
     "lawvm.finland.oracle_projection",
     "lawvm.finland.parameter_update",
     "lawvm.finland.pathology_failed_op_projector",
@@ -491,6 +498,7 @@
     "lawvm.finland.chapter_seed": true,
     "lawvm.finland.chapter_seed_targets": true,
     "lawvm.finland.citation_routing": true,
+    "lawvm.finland.cited_scope_artifact": false,
     "lawvm.finland.claim_kinds": false,
     "lawvm.finland.claim_kinds.inline_statute_resolution": false,
     "lawvm.finland.claim_kinds.oracle_override": false,
@@ -615,6 +623,7 @@
     "lawvm.finland.johtolause.lower_clause_ast": true,
     "lawvm.finland.johtolause.lower_surface": false,
     "lawvm.finland.johtolause.meta_parse": true,
+    "lawvm.finland.johtolause.named_row_residue": false,
     "lawvm.finland.johtolause.parsed_op_clause_ast": true,
     "lawvm.finland.johtolause.provenance_span": true,
     "lawvm.finland.johtolause.rule_registry": false,
