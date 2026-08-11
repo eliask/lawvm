@@ -223,19 +223,22 @@ schema is guessed.
 The bounded FI actual-operation report
 ``finland.operation_account_qualification.qualify_fi_operation_accounts`` now
 feeds applied closed-occurrence rows (typed operation, immutable before/after
-IR snapshots, and landed receipt) to the independent operation checker. Its
-real production-path fixture remains blocked by the typed
+IR snapshots, and landed receipt) to the independent operation checker and
+retains a root-bound crosswalk to the production FI terminal-outcome report.
+Its real production-path fixture remains blocked by the typed
 ``IDENTITY_UNRESOLVED`` residual because the FI source anchor is absent; the
-report preserves that gap and does not invent identity or no-op/outcome
-authority. UK ``UKEffectRecord`` rows and NZ ``NZSourceDocument``/
+report preserves that gap and does not invent identity, account facts, or
+no-op/outcome authority. Non-landed rows distinguish an outcome-owner gap,
+blocked outcome witness, and the still-missing independent account-facts
+owner. UK ``UKEffectRecord`` rows and NZ ``NZSourceDocument``/
 ``NZVersionDiff`` rows remain source/effect or source-version evidence only:
 both lack an independently owned actual before/after state plus receipt/audit
 account, so their actual-operation rows remain explicitly blocked.
 The CO7 owner-frontier audit deliberately adds no aggregate carrier: it would
 restate evidence without supplying an independent owner. The exact blockers
 are now recorded as a stop condition in the CO plan: FI needs stable
-source-unit/occurrence identity plus a typed non-landed-outcome owner and full
-family coverage; UK and NZ each need canonical operation binding, an
+source-unit/occurrence identity, independent non-landed account facts, and
+full family coverage; UK and NZ each need canonical operation binding, an
 independently supplied before/after state pair, a receipt/audit relation, and
 a total applied/no-op/rejected outcome owner. Until one frontend supplies all
 four facts from an independent source path, the existing FI checker residual
