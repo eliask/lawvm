@@ -504,6 +504,49 @@ def test_closed_operation_dependency_evidence_reproduces_group_rows() -> None:
     assert evidence.replay_authorized is False
 
 
+def test_dependency_evidence_conserves_duplicate_group_occurrence_as_blocker() -> None:
+    """Malformed grouped identity stays typed evidence instead of crashing."""
+
+    first = _replace("1", "same", group_id="duplicate-group")
+    second = replace(first, op_id="different-legacy-id")
+    closed_first = close_operation(first).closed
+    closed_second = close_operation(second).closed
+    assert closed_first is not None and closed_second is not None
+    assert closed_first.occurrence_id == closed_second.occurrence_id
+
+    evidence = OperationDependencyEvidence.from_closed_operations(
+        (
+            ClosedOperationDependencyInput(
+                closed_operation=closed_first,
+                ordinal=0,
+                footprint=DeclaredFootprint.from_operation(first),
+            ),
+            ClosedOperationDependencyInput(
+                closed_operation=closed_second,
+                ordinal=1,
+                footprint=DeclaredFootprint.from_operation(second),
+            ),
+        )
+    )
+
+    assert not evidence.qualified
+    assert len(evidence.graph.records) == 2
+    assert any(
+        issue.code is DependencyIssueCode.DUPLICATE_OCCURRENCE
+        for issue in evidence.graph.issues
+    )
+    assert any(
+        issue.code is DependencyIssueCode.GROUP_MEMBER_MISMATCH
+        for issue in evidence.graph.issues
+    )
+    assert not any(
+        issue.code is DependencyIssueCode.DEPENDENCY_CYCLE
+        for issue in evidence.graph.issues
+    )
+    assert evidence.graph.groups[0].qualified_membership is False
+    assert evidence.replay_authorized is False
+
+
 def test_same_moment_overlapping_operations_block_without_precedence() -> None:
     left = _replace("1", "new one", clause="replace section 1 with one")
     right = _replace("1", "new two", clause="replace section 1 with two")

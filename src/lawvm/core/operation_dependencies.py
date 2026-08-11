@@ -524,19 +524,68 @@ def _group_assessments(
     assessments: list[AtomicGroupAssessment] = []
     for group_id in sorted(grouped):
         source_members = tuple(grouped[group_id])
-        members = (
-            tuple(sorted(source_members, key=lambda member: member.ordinal or 0))
-            if all(member.ordinal is not None for member in source_members)
-            else tuple(sorted(source_members, key=lambda member: member.occurrence_id))
-        )
+        # A duplicate intrinsic occurrence is already retained as a graph
+        # issue by ``build_dependency_graph``.  Do not let the malformed input
+        # escape conservation by constructing an invalid group row whose
+        # member_ids repeat (the carrier correctly rejects duplicate member
+        # identities).  Keep one deterministic representative for the
+        # diagnostic group projection, mark membership unqualified, and retain
+        # every original row in ``DependencyGraphResult.records``.
+        unique_members: dict[str, OperationOrderRecord] = {}
+        duplicate_ids: set[str] = set()
+        for member in source_members:
+            if member.occurrence_id in unique_members:
+                duplicate_ids.add(member.occurrence_id)
+            else:
+                unique_members[member.occurrence_id] = member
+        if duplicate_ids:
+            members = tuple(
+                sorted(
+                    unique_members.values(),
+                    key=lambda member: (
+                        member.ordinal
+                        if member.ordinal is not None
+                        else -1,
+                        member.occurrence_id,
+                    ),
+                )
+            )
+        elif all(member.ordinal is not None for member in source_members):
+            members = tuple(
+                sorted(
+                    source_members,
+                    key=lambda member: (
+                        member.ordinal
+                        if member.ordinal is not None
+                        else -1,
+                        member.occurrence_id,
+                    ),
+                )
+            )
+        else:
+            members = tuple(
+                sorted(source_members, key=lambda member: member.occurrence_id)
+            )
         same_effective = len({member.effective for member in members}) == 1
         ordinals = tuple(member.ordinal for member in members)
         dense = (
-            all(ordinal is not None for ordinal in ordinals)
+            not duplicate_ids
+            and all(ordinal is not None for ordinal in ordinals)
             and tuple(sorted(ordinal for ordinal in ordinals if ordinal is not None))
             == tuple(range(len(members)))
         )
         issues: list[DependencyIssue] = []
+        if duplicate_ids:
+            issues.append(
+                DependencyIssue(
+                    code=DependencyIssueCode.GROUP_MEMBER_MISMATCH,
+                    subject=group_id,
+                    detail=(
+                        "atomic-group membership contains duplicate intrinsic "
+                        "occurrence identities; membership remains unqualified"
+                    ),
+                )
+            )
         if not same_effective:
             issues.append(
                 DependencyIssue(
@@ -704,7 +753,10 @@ def build_dependency_graph(
             if indegree[destination] == 0:
                 ready.append(destination)
                 ready.sort()
-    if len(topological) != len(records):
+    # ``indegree`` is keyed by intrinsic occurrence identity.  Compare against
+    # the number of unique nodes so a duplicate-identity diagnostic does not
+    # masquerade as a dependency cycle in the retained graph account.
+    if len(topological) != len(indegree):
         issues.append(
             DependencyIssue(
                 code=DependencyIssueCode.DEPENDENCY_CYCLE,
