@@ -1127,7 +1127,30 @@ def _collect_child_flow_text(
         piece = _normalize_text(node_text)
         if piece:
             pieces.append(piece)
-    _append_child_flow_pieces(node, pieces, cache)
+    # Keep the recursive child loop local to this dominant non-root path. The
+    # root path still shares ``_append_child_flow_pieces`` below, but structural
+    # nodes account for nearly every call here; avoiding one helper frame per
+    # child subtree preserves the exact cache/exclusion/tail order while
+    # reducing Python dispatch overhead in long NZ source trees.
+    append = pieces.append
+    for child in node:
+        child_tag = child.tag
+        if not isinstance(child_tag, str):
+            continue
+        if _localname_of_tag(child_tag) in _TEXT_EXCLUDE_TAGS:
+            continue
+        child_text = (
+            _normalize_text(child.text or "")
+            if len(child) == 0
+            else _collect_child_flow_text(child, cache)
+        )
+        if child_text:
+            append(child_text)
+        tail = child.tail
+        if tail:
+            tail = _normalize_text(tail)
+            if tail:
+                append(tail)
     text = " ".join(pieces)
     if cache is not None:
         cache[key] = text
