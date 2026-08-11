@@ -3677,6 +3677,46 @@ def test_real_title11_pl118_42_window_507d_insert_after_anchor_materializes_in_a
     not _canonical_archive_available(),
     reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
 )
+def test_real_title18_pl116_31_multi_child_structural_end_materializes_in_agreement() -> None:
+    """PL 116-31 §2(1)(A) composes with §2(1)(B)'s following renumber.
+
+    The replacement payload carries new paragraphs (1) and (2), while the
+    preserved old paragraph (2) is changed to paragraph (3) by the next typed
+    operation.  The section-level dry-run must retain both transient spans and
+    reach the 2020 USC text exactly.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=18, before_year=2018, after_year=2020
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=18,
+            before_year=2018,
+            after_year=2020,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["18:175b"]
+    assert row.row_status == "agree"
+    assert row.disposition == ""
+    assert row.materialized_text == row.oracle_text
+    assert "(2) Agents and toxins covered." in row.materialized_text
+    assert "(3) Penalty.—Whoever" in row.materialized_text
+    assert "/us/pl/116/31/s2/1/A" in row.op_id
+    assert "/us/pl/116/31/s2/1/B" in row.op_id
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
 def test_shared_mid_chain_resolver_does_not_tank_compound_chain_sections() -> None:
     """F2 shared mid-chain resolver (DEFERRED_ROADMAP §F, title23:2020->2022, IIJA).
 
