@@ -38,7 +38,6 @@ def _future_repeal_request(*, as_of: str) -> ReplayHorizonRequest:
         ],
         oracle_version_amendment_id="2005/886",
         compiled_ops=(compiled_op,),
-        compiled_ops=(compiled_op,),
         legal_operations=(legal_operation,),
         oracle_reflected_section_original_versions=(),
         oracle_single_future_repeal_overlay_versions=(),
@@ -55,8 +54,8 @@ def test_explicit_pit_coordinate_constrains_expiry_horizon() -> None:
     assert decision.expires_as_of == "2005-11-11"
 
 
-def test_detached_official_horizon_is_preserved_without_explicit_coordinate() -> None:
+def test_detached_official_materialization_uses_oracle_cutoff_for_expiry() -> None:
     decision = choose_replay_horizon(_future_repeal_request(as_of=""))
 
     assert decision.materialize_as_of == "2006-01-01"
-    assert decision.expires_as_of == "2006-01-01"
+    assert decision.expires_as_of == "2005-11-11"
