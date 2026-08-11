@@ -666,6 +666,36 @@ def _check_references(account: SourceAccount) -> list[SourceAccountCheckIssue]:
     for item in account.manifestations:
         if item.source_record_id not in records:
             issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, item.manifestation_id, "manifestation source record is absent", item.source_record_id))
+        superseded_id = item.supersedes_manifestation_id
+        if superseded_id is not None:
+            superseded = manifestations.get(superseded_id)
+            if superseded is None:
+                issues.append(
+                    _issue(
+                        SourceAccountCheckCode.REFERENCE_CLOSURE,
+                        item.manifestation_id,
+                        "manifestation supersedes an absent manifestation",
+                        superseded_id,
+                    )
+                )
+            elif superseded_id == item.manifestation_id:
+                issues.append(
+                    _issue(
+                        SourceAccountCheckCode.REFERENCE_CLOSURE,
+                        item.manifestation_id,
+                        "manifestation cannot supersede itself",
+                    )
+                )
+            elif superseded.source_record_id != item.source_record_id:
+                issues.append(
+                    _issue(
+                        SourceAccountCheckCode.REFERENCE_CLOSURE,
+                        item.manifestation_id,
+                        "manifestation supersession crosses source records",
+                        item.source_record_id,
+                        superseded.source_record_id,
+                    )
+                )
     for item in account.coordinates:
         if item.source_record_id not in records:
             issues.append(_issue(SourceAccountCheckCode.REFERENCE_CLOSURE, item.coordinate_id, "coordinate source record is absent", item.source_record_id))
@@ -712,6 +742,69 @@ def _check_references(account: SourceAccount) -> list[SourceAccountCheckIssue]:
             or delta.to_manifestation_id != correction.to_manifestation_id
         ):
             issues.append(_issue(SourceAccountCheckCode.CORRECTION_CLOSURE, correction.correction_event_id, "correction does not close over its delta account", correction.delta_account_id))
+        linked_events = [
+            event
+            for event in account.events
+            if isinstance(event, SourceCorrectionEvent)
+            and event.correction_event_id == correction.correction_event_id
+        ]
+        if not linked_events:
+            issues.append(
+                _issue(
+                    SourceAccountCheckCode.CORRECTION_CLOSURE,
+                    correction.correction_event_id,
+                    "correction record has no linked correction event",
+                )
+            )
+        elif len(linked_events) > 1:
+            issues.append(
+                _issue(
+                    SourceAccountCheckCode.CORRECTION_CLOSURE,
+                    correction.correction_event_id,
+                    "correction record has multiple linked correction events",
+                )
+            )
+        else:
+            event = linked_events[0]
+            if (
+                event.source_record_id != correction.source_record_id
+                or event.from_manifestation_id != correction.from_manifestation_id
+                or event.to_manifestation_id != correction.to_manifestation_id
+                or event.delta_account_id != correction.delta_account_id
+            ):
+                issues.append(
+                    _issue(
+                        SourceAccountCheckCode.CORRECTION_CLOSURE,
+                        event.event_id,
+                        "correction event endpoints do not match its retained correction record",
+                        correction.correction_event_id,
+                    )
+                )
+            if event.account_seq != correction.account_seq:
+                issues.append(
+                    _issue(
+                        SourceAccountCheckCode.CORRECTION_CLOSURE,
+                        event.event_id,
+                        "correction event sequence does not match its retained correction record",
+                        str(correction.account_seq),
+                        str(event.account_seq),
+                    )
+                )
+            if (
+                event.legal_effect != correction.legal_effect
+                or event.correction_kind != correction.correction_kind
+                or event.instrument_ref != correction.instrument_ref
+                or event.effect_from != correction.effect_from
+                or event.reviewed != correction.reviewed
+            ):
+                issues.append(
+                    _issue(
+                        SourceAccountCheckCode.CORRECTION_CLOSURE,
+                        event.event_id,
+                        "correction event semantic fields do not match its retained correction record",
+                        correction.correction_event_id,
+                    )
+                )
 
     for event in account.events:
         if type(event) not in {

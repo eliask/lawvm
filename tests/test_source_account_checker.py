@@ -124,6 +124,63 @@ def test_checker_result_commitment_rejects_post_construction_status_tamper() -> 
     assert result.valid is False
 
 
+def test_checker_closes_manifestation_supersession_reference() -> None:
+    account, expected = _fixture()
+    tampered_manifestation = replace(
+        account.manifestations[0],
+        supersedes_manifestation_id=_hash("missing-superseded"),
+    )
+    tampered = replace(account, manifestations=(tampered_manifestation,))
+
+    result = check_source_account(SourceAccountCheckInput(tampered, expected))
+
+    assert result.status is SourceAccountCheckStatus.MISMATCH
+    assert result.has_code(SourceAccountCheckCode.REFERENCE_CLOSURE)
+    assert any("supersedes an absent" in issue.detail for issue in result.issues)
+
+
+def test_checker_closes_correction_event_against_record_fields() -> None:
+    from tests.test_source_history import _correction_vertical_fixture
+
+    account, _policy, _delta, _correction = _correction_vertical_fixture()
+    correction_event = next(
+        event for event in account.events if event.kind.value == "correction"
+    )
+    tampered_event = replace(
+        correction_event,
+        source_record_id=_hash("foreign-correction-record"),
+    )
+    tampered = replace(
+        account,
+        events=tuple(
+            tampered_event if event is correction_event else event
+            for event in account.events
+        ),
+    )
+    expected = SourceAccountExpectedUniverse(
+        source_record_ids=tuple(item.source_record_id for item in tampered.records),
+        manifestation_ids=tuple(item.manifestation_id for item in tampered.manifestations),
+        coordinate_ids=tuple(item.coordinate_id for item in tampered.coordinates),
+        revision_ids=tuple(item.revision_id for item in tampered.revisions),
+        delta_account_ids=tuple(item.delta_account_id for item in tampered.delta_accounts),
+        correction_event_ids=tuple(
+            item.correction_event_id for item in tampered.corrections
+        ),
+        events=tuple(
+            SourceAccountExpectedEvent(event.account_seq, event.event_id)
+            for event in tampered.events
+        ),
+    )
+
+    result = check_source_account(SourceAccountCheckInput(tampered, expected))
+
+    assert result.status is SourceAccountCheckStatus.MISMATCH
+    assert result.has_code(SourceAccountCheckCode.CORRECTION_CLOSURE)
+    assert any(
+        "endpoints do not match" in issue.detail for issue in result.issues
+    )
+
+
 def test_checker_retains_missing_population_and_root_mismatch() -> None:
     account, expected = _fixture()
     missing = replace(expected, revision_ids=())
