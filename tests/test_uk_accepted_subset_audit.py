@@ -13,8 +13,10 @@ from lawvm.tools.uk_accepted_subset_audit import (
     UK_ACCEPTED_SUBSET_MISSING_EVIDENCE_RULE_ID,
     UK_ACCEPTED_SUBSET_RECEIPT_RULE_ID,
     UK_ACCEPTED_SUBSET_MUTATION_RULE_ID,
+    UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID,
     UK_ACCEPTED_SUBSET_WRITE_AUDIT_RULE_ID,
     UKAcceptedOperationEvidence,
+    UKAcceptedSubsetFinding,
     UKAcceptedSubsetStatus,
     build_uk_accepted_subset_audit,
 )
@@ -70,6 +72,7 @@ def _evidence(
         action="replace",
         bound_target_path=_ROOTED_PATH,
         landed_primary_path=_ROOTED_PATH,
+        replaced_paths=(_ROOTED_PATH,),
         divergence_kind=DivergenceKind.EXACT_MATCH,
     )
     observed_paths = (_ROOTED_PATH,)
@@ -322,3 +325,78 @@ def test_accepted_subset_rejects_unrooted_receipt_or_event_target() -> None:
     assert UK_ACCEPTED_SUBSET_MUTATION_RULE_ID in {
         finding.rule_id for finding in audit.findings
     }
+
+
+def test_accepted_subset_rejects_receipt_audit_footprint_mismatch() -> None:
+    evidence = _evidence()
+    mismatched_audit = replace(
+        evidence.write_audit,
+        receipt_declared_paths=(),
+        observed_changed_paths=(),
+    )
+    audit = build_uk_accepted_subset_audit(
+        ("op-1",),
+        accepted_operation_ids=("op-1",),
+        rejected_operation_ids=(),
+        evidence=(replace(evidence, write_audit=mismatched_audit),),
+        source_account=_account(),
+        commensurability=_coordinate(),
+    )
+
+    assert audit.status is UKAcceptedSubsetStatus.BLOCKED
+    assert any(
+        finding.rule_id == UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID
+        and "declared footprint" in finding.reason
+        for finding in audit.findings
+    )
+
+
+def test_accepted_subset_rejects_mutation_event_outside_receipt_footprint() -> None:
+    evidence = _evidence()
+    mismatched_event = replace(
+        evidence.mutation_event,
+        replaced_paths=(
+            _ROOTED_PATH,
+            (("lawvm_root", "body"), ("section", "2")),
+        ),
+    )
+    audit = build_uk_accepted_subset_audit(
+        ("op-1",),
+        accepted_operation_ids=("op-1",),
+        rejected_operation_ids=(),
+        evidence=(replace(evidence, mutation_event=mismatched_event),),
+        source_account=_account(),
+        commensurability=_coordinate(),
+    )
+
+    assert audit.status is UKAcceptedSubsetStatus.BLOCKED
+    assert any(
+        finding.rule_id == UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID
+        and "touched paths" in finding.reason
+        for finding in audit.findings
+    )
+
+
+def test_accepted_subset_conserves_orphan_side_channel_findings() -> None:
+    audit = build_uk_accepted_subset_audit(
+        ("op-1",),
+        accepted_operation_ids=("op-1",),
+        rejected_operation_ids=(),
+        evidence=(_evidence(),),
+        source_account=_account(),
+        commensurability=_coordinate(),
+        side_channel_findings=(
+            UKAcceptedSubsetFinding(
+                operation_id="op-orphan",
+                rule_id=UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID,
+                reason="orphan mutation event",
+            ),
+        ),
+    )
+
+    assert audit.status is UKAcceptedSubsetStatus.BLOCKED
+    assert any(
+        finding.operation_id == "op-orphan"
+        and finding.rule_id == UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID
+        for finding in audit.findings
+    )

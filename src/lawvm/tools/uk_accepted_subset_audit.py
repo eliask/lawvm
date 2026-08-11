@@ -17,7 +17,8 @@ import hashlib
 import json
 
 from lawvm.core.ir import LegalAddress
-from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.mutation_events import MutationEvent, mutation_event_touched_paths
+from lawvm.core.mutation_boundary import dedupe_tree_paths, paths_related
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.statute_tree_paths import rooted_tree_path_from_legal_address
 from lawvm.core.write_receipt import WriteReceipt
@@ -57,6 +58,9 @@ UK_ACCEPTED_SUBSET_CONSERVATION_RULE_ID = (
 )
 UK_ACCEPTED_SUBSET_EVIDENCE_KEY_RULE_ID = (
     "uk_accepted_subset_audit.evidence_key_invalid"
+)
+UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID = (
+    "uk_accepted_subset_audit.side_channel_conservation"
 )
 
 
@@ -428,6 +432,7 @@ def build_uk_accepted_subset_audit(
     commensurability: UKCheckpointCommensurability | None,
     accepted_operation_indices: Sequence[int] | None = None,
     rejected_operation_indices: Sequence[int] | None = None,
+    side_channel_findings: Sequence[UKAcceptedSubsetFinding] = (),
 ) -> UKAcceptedSubsetAudit:
     """Check the accepted subset without making any execution decision."""
 
@@ -440,6 +445,13 @@ def build_uk_accepted_subset_audit(
     accepted_ids = tuple(sorted(accepted_input, key=str))
     rejected_ids = tuple(sorted(rejected_input, key=str))
     findings: list[UKAcceptedSubsetFinding] = []
+
+    for finding in tuple(side_channel_findings):
+        if type(finding) is not UKAcceptedSubsetFinding:
+            raise TypeError(
+                "side_channel_findings must contain UKAcceptedSubsetFinding rows"
+            )
+        findings.append(finding)
 
     if any(
         type(value) is not str or not value.strip()
@@ -768,6 +780,53 @@ def build_uk_accepted_subset_audit(
                     "write receipt bound target path does not match the rooted typed target",
                 )
             )
+        receipt_declared_paths = dedupe_tree_paths(item.receipt.declared_footprint)
+        audited_declared_paths = dedupe_tree_paths(
+            item.write_audit.receipt_declared_paths
+        )
+        if audited_declared_paths != receipt_declared_paths:
+            findings.append(
+                _finding(
+                    operation_id,
+                    UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID,
+                    "independent write audit does not bind the receipt's declared footprint",
+                )
+            )
+        landed_path = item.receipt.landed_primary_path
+        if landed_path is None or (
+            receipt_declared_paths
+            and not any(
+                paths_related(landed_path, declared_path)
+                for declared_path in receipt_declared_paths
+            )
+        ):
+            findings.append(
+                _finding(
+                    operation_id,
+                    UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID,
+                    "write receipt has no landed primary path covered by its declared footprint",
+                )
+            )
+        event_paths = mutation_event_touched_paths(item.mutation_event)
+        if not event_paths:
+            findings.append(
+                _finding(
+                    operation_id,
+                    UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID,
+                    "successful mutation event has no touched path for the landed receipt",
+                )
+            )
+        elif not receipt_declared_paths or any(
+            not any(paths_related(event_path, declared_path) for declared_path in receipt_declared_paths)
+            for event_path in event_paths
+        ):
+            findings.append(
+                _finding(
+                    operation_id,
+                    UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID,
+                    "mutation event touched paths are not covered by the receipt footprint",
+                )
+            )
         if (
             item.write_audit.op_id != operation_id
             or item.write_audit.audit_status not in {"clean", "qualified"}
@@ -849,6 +908,7 @@ __all__ = [
     "UK_ACCEPTED_SUBSET_MUTATION_RULE_ID",
     "UK_ACCEPTED_SUBSET_OCCURRENCE_RULE_ID",
     "UK_ACCEPTED_SUBSET_RECEIPT_RULE_ID",
+    "UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID",
     "UK_ACCEPTED_SUBSET_SOURCE_ACCOUNT_RULE_ID",
     "UK_ACCEPTED_SUBSET_WRITE_AUDIT_RULE_ID",
     "UKAcceptedOperationEvidence",

@@ -37,6 +37,8 @@ from lawvm.tools.uk_divergence_account import (
 )
 from lawvm.tools.uk_accepted_subset_audit import (
     UKAcceptedOperationEvidence,
+    UKAcceptedSubsetFinding,
+    UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID,
     UKAcceptedSubsetAudit,
     build_uk_accepted_subset_audit,
 )
@@ -866,6 +868,7 @@ def dump_uk_statute(
         audit_queues: dict[str, list[ObservedWriteAudit]] = {}
         for audit in write_audits:
             audit_queues.setdefault(audit.op_id, []).append(audit)
+        side_channel_findings: list[UKAcceptedSubsetFinding] = []
         evidence_rows: list[UKAcceptedOperationEvidence] = []
         for receipt, operation_index in receipt_bindings:
             # Structural review does not yet receive a legal-state coordinate;
@@ -913,6 +916,30 @@ def dump_uk_statute(
                     operation_index=operation_index,
                 )
             )
+        for orphan_event_rows in event_queues.values():
+            for event in orphan_event_rows:
+                side_channel_findings.append(
+                    UKAcceptedSubsetFinding(
+                        operation_id=event.op_id,
+                        rule_id=UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID,
+                        reason=(
+                            "mutation event has no one-to-one accepted receipt/evidence "
+                            "binding"
+                        ),
+                    )
+                )
+        for orphan_audit_rows in audit_queues.values():
+            for audit in orphan_audit_rows:
+                side_channel_findings.append(
+                    UKAcceptedSubsetFinding(
+                        operation_id=audit.op_id,
+                        rule_id=UK_ACCEPTED_SUBSET_SIDE_CHANNEL_RULE_ID,
+                        reason=(
+                            "independent write audit has no one-to-one accepted "
+                            "receipt/evidence binding"
+                        ),
+                    )
+                )
         accepted_subset_audit_out.append(
             build_uk_accepted_subset_audit(
                 tuple(op.op_id for op in operation_sequence),
@@ -923,6 +950,7 @@ def dump_uk_statute(
                 commensurability=coordinate_commensurability,
                 accepted_operation_indices=accepted_indices,
                 rejected_operation_indices=rejected_indices,
+                side_channel_findings=tuple(side_channel_findings),
             )
         )
 

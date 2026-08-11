@@ -851,3 +851,31 @@ The frozen baseline and its source comments now carry those exact counts, and
 The predict-then-compare run was captured at ``/tmp/uk_ctsf_live_v292.json``;
 the scorer is deterministic for the frozen archive and no source operation,
 target resolver, or mutation seam was changed.
+
+### v297 UK accepted write-side-channel conservation (2026-08-11)
+
+The accepted-subset checker now closes the write-side proof join instead of
+checking receipt, independent audit, and mutation event as unrelated rows.  An
+accepted row must bind the audit's declared footprint exactly to the receipt's
+declared footprint, carry a landed primary path covered by that footprint, and
+show mutation-event touched paths covered by the same physical write.  Missing
+or out-of-footprint paths emit the typed
+``uk_accepted_subset_audit.side_channel_conservation`` finding and block the
+checker-derived status.
+
+The UK structural-review production lane also conserves orphan mutation-event
+and independent-write-audit rows as the same typed finding rather than
+dropping them after queue matching.  These findings remain inside the
+certificate root and cannot grant replay authority.
+
+Evidence and gates:
+
+- receipt/audit footprint mismatch, mutation-event escape, and orphan finding
+  witnesses in ``tests/test_uk_accepted_subset_audit.py``;
+- accepted-subset audit plus structural review, rooted comparison, divergence
+  account, and write-receipt tests: 78 passed, 4 skipped;
+- targeted Ruff and Ty checks clean.
+
+This closes a proof-plane accounting seam only.  It does not promote any
+receipt, audit, or event into replay authority, and archive-backed structural
+review remains skipped where the local farchive is unavailable.
