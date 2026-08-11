@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import List
 
 from lawvm.core.ir import IRNode
+from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.profile.normalize import (
     SECTION_RULES,
@@ -36,6 +37,7 @@ from lawvm.finland.profile.normalize import (
     _apply_nest_repeated_digit_subparagraphs,
     _apply_recover_embedded_numbered_paragraphs,
     _apply_recover_intro_labeled_paragraphs,
+    _split_embedded_numbered_paragraph,
     _apply_split_trailing_content_only_paragraphs_into_subsections,
     apply_all,
 )
@@ -106,6 +108,7 @@ def test_subsection_post_rules_order():
     """SUBSECTION_POST_RULES (flat view) must cover all post-counter Finland rules in order."""
     expected_names = [
         "fi.recover_embedded_numbered_paragraphs",  # segment A
+        "fi.split_embedded_numbered_paragraph_continuation",  # segment A
         "fi.hoist_trailing_wrapup_paragraph",        # segment B
         "fi.nest_lettered_subparagraphs",            # segment B
         "fi.nest_repeated_alpha_subparagraphs_under_alpha_parents",  # segment C
@@ -140,8 +143,8 @@ def test_all_rules_have_family_tags():
     Item 7 of the post-wave-5 follow-up batch.
     """
     all_rules = SECTION_RULES + SUBSECTION_PRE_RULES + SUBSECTION_POST_RULES
-    assert len(all_rules) == 16, (
-        f"Expected 16 rules, got {len(all_rules)}. Update this test if rules are added."
+    assert len(all_rules) == 17, (
+        f"Expected 17 rules, got {len(all_rules)}. Update this test if rules are added."
     )
     for rule in all_rules:
         assert isinstance(rule.family, str) and rule.family, (
@@ -219,6 +222,79 @@ def test_recover_embedded_numbered_paragraphs_no_change_on_labeled():
     para = _para(children=(_num("2)"), _content("text")))
     result = _apply_recover_embedded_numbered_paragraphs([para])
     assert result[0] is para
+
+
+def test_split_embedded_numbered_paragraph_continuation_fires():
+    """A sequence-proved inline point becomes its own paragraph sibling."""
+    paragraph_three = _para(
+        label="3",
+        children=(
+            _num("3)"),
+            _content("hakemuksen tutkittavaksi ottamiseen; 4) hakemuksen käsittelyyn;"),
+        ),
+    )
+    paragraph_five = _para(
+        label="5",
+        children=(_num("5)"), _content("hakemuksen käsittelyn keskeyttämiseen;")),
+    )
+
+    result = _split_embedded_numbered_paragraph([paragraph_three, paragraph_five])
+
+    assert [paragraph.label for paragraph in result] == ["3", "4", "5"]
+    assert [irnode_to_text(paragraph) for paragraph in result] == [
+        "3) hakemuksen tutkittavaksi ottamiseen;",
+        "4) hakemuksen käsittelyyn;",
+        "5) hakemuksen käsittelyn keskeyttämiseen;",
+    ]
+    assert result[1].attrs == {}
+
+
+def test_split_embedded_numbered_paragraph_continuation_emits_rule_observation():
+    paragraph_three = _para(
+        label="3",
+        children=(_num("3)"), _content("first; 4) second;")),
+    )
+    paragraph_five = _para(label="5", children=(_num("5)"), _content("fifth;")))
+    observations: List[dict[str, object]] = []
+
+    result = apply_all(
+        [paragraph_three, paragraph_five],
+        SUBSECTION_POST_RULES_A,
+        observations_out=observations,
+    )
+
+    assert [paragraph.label for paragraph in result] == ["3", "4", "5"]
+    fired_rules = {
+        str(observation["rule"])
+        for observation in observations
+        if observation.get("fired")
+    }
+    assert "fi.split_embedded_numbered_paragraph_continuation" in fired_rules
+
+
+def test_split_embedded_numbered_paragraph_continuation_rejects_citation():
+    """A marker not following a list terminator remains ordinary prose."""
+    paragraph_three = _para(
+        label="3",
+        children=(_num("3)"), _content("asetuksen 4) kohdassa;")),
+    )
+    paragraph_five = _para(label="5", children=(_num("5)"), _content("fifth;")))
+
+    result = _split_embedded_numbered_paragraph([paragraph_three, paragraph_five])
+
+    assert result == [paragraph_three, paragraph_five]
+
+
+def test_split_embedded_numbered_paragraph_continuation_rejects_nonsequential_sibling():
+    paragraph_three = _para(
+        label="3",
+        children=(_num("3)"), _content("first; 4) second;")),
+    )
+    paragraph_six = _para(label="6", children=(_num("6)"), _content("sixth;")))
+
+    result = _split_embedded_numbered_paragraph([paragraph_three, paragraph_six])
+
+    assert result == [paragraph_three, paragraph_six]
 
 
 def test_recover_intro_labeled_paragraphs_fires():

@@ -138,6 +138,36 @@ def test_fi_xml_to_ir_node_splits_paragraph_wrapped_numbered_table_items() -> No
     ]
 
 
+def test_fi_real_2011_266_splits_inline_paragraph_continuation() -> None:
+    """The Finlex snapshot that exposed the Explorer FI/SV shape is repaired."""
+    xml = get_corpus_store().read_source("2011/266")
+    assert xml is not None
+    root = etree.fromstring(xml)
+    candidate = next(
+        paragraph
+        for paragraph in root.xpath("//*[local-name()='paragraph']")
+        if "hakemuksen tutkittavaksi" in " ".join("".join(paragraph.itertext()).split())
+        and paragraph.xpath(
+            "following-sibling::*[local-name()='paragraph'][1]"
+            "/*[local-name()='num'][starts-with(normalize-space(.), '5')]"
+        )
+    )
+    subsection_el = candidate.xpath("ancestor::*[local-name()='subsection'][1]")[0]
+
+    subsection = fi_xml_to_ir_node(subsection_el, _fi_label_postprocessor)
+    paragraphs = [child for child in subsection.children if child.kind == IRNodeKind.PARAGRAPH]
+    by_label = {paragraph.label: paragraph for paragraph in paragraphs}
+
+    labels = [paragraph.label for paragraph in paragraphs]
+    start = labels.index("3")
+    stop = labels.index("5", start) + 1
+    assert labels[start:stop] == ["3", "4", "5"]
+    assert irnode_to_text(by_label["3"]) == "3) hakemuksen tutkittavaksi ottamiseen;"
+    assert irnode_to_text(by_label["4"]) == "4) hakemuksen käsittelyyn;"
+    assert irnode_to_text(by_label["5"]) == "5) hakemuksen käsittelyn keskeyttämiseen;"
+    assert by_label["4"].attrs == {}
+
+
 def test_fi_xml_to_ir_node_preserves_terminal_omission_inside_content_wrapper() -> None:
     xml = etree.fromstring(
         """
