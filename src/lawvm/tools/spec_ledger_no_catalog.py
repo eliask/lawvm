@@ -146,6 +146,11 @@ _NO_RULE_SPECS: Dict[str, str] = {
         "the recovered action-family is recorded as a finding so the original "
         "intent stays traceable."
     ),
+    "no_fallback_payload_unmapped_target_kind": (
+        "A Norway fallback payload named a target leaf kind that has no typed "
+        "IRNodeKind mapping; lowering fails with a source/parser contract finding "
+        "instead of smuggling the unmapped string into replay."
+    ),
     "no_parse_cross_base_structured_renumber_skipped": (
         "A Norway structured renumber crossed base-act boundaries (source or "
         "destination on a different statute); it is skipped, never applied across "
