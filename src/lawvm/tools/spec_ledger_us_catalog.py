@@ -1791,6 +1791,31 @@ _US_RULE_SPECS: Dict[str, str] = {
         "source-occurrence grouping is retained as an incomplete evidence residual "
         "rather than being assigned a positional or object-identity surrogate."
     ),
+    # --- Release-point state coordinate ----------------------------------------------
+    "us_release_point_coordinate_parse": (
+        "A U.S. release-point label is parsed into a congress/number pin plus an "
+        "explicit Public-Law exclusion set; an invalid label remains a named source "
+        "diagnostic rather than becoming a scalar maximum."
+    ),
+    "us_release_point_source_unavailable": (
+        "A requested USLM release-point title is absent from the archive; the exact "
+        "locator is retained as an acquisition residual and no after tree is used as "
+        "a substitute base."
+    ),
+    "us_release_point_oracle_cannot_be_replay_base": (
+        "A release-point coordinate carrying an oracle/after role cannot be admitted "
+        "as a replay base; source role is checked before any structured comparison."
+    ),
+    "us_release_point_straddle_resolution": (
+        "A structured release-point comparison is admitted only for one same-title "
+        "base coordinate that excludes every required law and one after coordinate "
+        "that incorporates them; zero, multiple, or incommensurate candidates stay "
+        "typed blocked outcomes."
+    ),
+    "us_release_point_exclusion_account": (
+        "A release-point incorporation account rejects overlap between included and "
+        "excluded Public Laws and preserves exclusions as first-class source evidence."
+    ),
     # --- Apply receipt contract (§2.3 / §4 WriteReceipt divergence-naming) -------------
     "us_section_redesignate_relabel": (
         "A US RENUMBER (redesignation) op's per-op WriteReceipt bound_target_path "
