@@ -1816,6 +1816,35 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A release-point incorporation account rejects overlap between included and "
         "excluded Public Laws and preserves exclusions as first-class source evidence."
     ),
+    # --- Structured-state vertical seam ---------------------------------------------
+    "us_structured_state_ir_conversion": (
+        "Typed USC/USLM source nodes convert into the shared immutable IR tree while "
+        "preserving source labels, hierarchy, locators, and conversion findings."
+    ),
+    "us_structured_state_source_digest_mismatch": (
+        "Structured-state admission rejects source bytes whose exact digest differs "
+        "from the release-point coordinate instead of substituting another edition."
+    ),
+    "us_structured_state_source_unavailable": (
+        "A missing coordinate locator remains a typed source-unavailable residual and "
+        "does not create an empty or oracle-derived structured state."
+    ),
+    "us_structured_state_target_title_mismatch": (
+        "A structured operation must carry an explicit title coordinate matching the "
+        "loaded state; a different or absent title is refused with a named finding."
+    ),
+    "us_structured_state_target_missing": (
+        "A structured operation whose exact section or child path is absent is refused "
+        "with the unresolved target path preserved rather than broadened."
+    ),
+    "us_structured_state_action_not_supported": (
+        "An operation outside the Stage 2 typed replace/repeal/text-patch pilot stays "
+        "a visible refusal and cannot acquire replay authority through a fallback."
+    ),
+    "us_structured_state_text_selector_unresolved": (
+        "A text patch applies only when its typed selector resolves within the named "
+        "node; absent, ambiguous, or unsupported bounds remain a selector residual."
+    ),
     # --- Apply receipt contract (§2.3 / §4 WriteReceipt divergence-naming) -------------
     "us_section_redesignate_relabel": (
         "A US RENUMBER (redesignation) op's per-op WriteReceipt bound_target_path "
