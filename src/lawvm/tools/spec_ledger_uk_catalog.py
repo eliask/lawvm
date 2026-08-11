@@ -1447,6 +1447,14 @@ _UK_RULE_SPECS.update(
         # -- Table source selectors / geometry ---------------------------------
         "uk_appropriate_place_claim_rejected_numeric_witness":
             "An appropriate-place claim carrying only a numeric position witness is rejected because a number does not identify an owned sibling or source-defined insertion slot.",
+        "uk_appropriate_place_claim_rejected_target_carrier":
+            "An appropriate-place table-row claim is rejected when its typed target LegalAddress is missing, malformed, or disagrees with the source/list witness; the display EID cannot authorize replay.",
+        "uk_appropriate_place_insert_withheld_target_carrier":
+            "An appropriate-place table-row insert is withheld when the validated typed target carrier is absent or stale, preserving the claim as a conserved blocking residual.",
+        "uk_effect_trailing_repeal_typed_target_carrier_missing":
+            "A replacement's source-owned trailing repeal tail is withheld when no canonical typed target carrier reaches the tail lowerer; a path-only display reference cannot authorize replay.",
+        "uk_effect_trailing_repeal_typed_target_carrier_mismatch":
+            "A replacement's trailing repeal tail is withheld when its typed target carrier disagrees with the canonical affected target root/path/ordinal frame.",
         "uk_effect_malformed_table_geometry":
             "A table mutation with malformed row/cell geometry is refused before replay, retaining the offending geometry as a typed source residual rather than guessing a table shape.",
         "uk_effect_repeal_table_column_words_text_repeal":
