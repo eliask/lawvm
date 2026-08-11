@@ -45,6 +45,12 @@ _SOURCE_COMPLETENESS_OBL_KINDS: frozenset[str] = frozenset({
     "APPLY.SOURCE_PATHOLOGY_DETECTED",
 })
 
+_SOURCE_PATHOLOGY_KINDS: frozenset[str] = frozenset({
+    "ELAB.SOURCE_PATHOLOGY",
+    "ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY",
+    "APPLY.SOURCE_PATHOLOGY_DETECTED",
+})
+
 _FINDING_ROLE_ORDER: dict[str, int] = {
     OBSERVATION_ROLE: 0,
     OBLIGATION_ROLE: 1,
@@ -85,13 +91,21 @@ def source_pathology_rows_from_findings(
         projected_kind = _projected_kind(finding)
         detail = dict(finding.detail)
         nested_detail = detail.get("detail")
-        pathology_detail = _detail_mapping(nested_detail)
         code = require_mapping_string(
             detail.get("code"),
             owner="CompileViews",
             field_name="code",
             required=False,
         ).strip()
+        # Generic findings may carry a scalar ``detail`` witness (for example
+        # ``meta_kind=commencement`` on an unsupported Clause AST node).  They
+        # are not source-pathology rows, so do not interpret that witness as
+        # the nested mapping owned by this projection.  Code-bearing findings
+        # still take the strict mapping path below; malformed pathology rows
+        # remain rejectable rather than being silently flattened.
+        if not code and kind not in _SOURCE_PATHOLOGY_KINDS and projected_kind not in _SOURCE_PATHOLOGY_KINDS:
+            continue
+        pathology_detail = _detail_mapping(nested_detail)
         if not code:
             code = require_mapping_string(
                 pathology_detail.get("code"),
@@ -99,11 +113,7 @@ def source_pathology_rows_from_findings(
                 field_name="code",
                 required=False,
             ).strip()
-        if not code and kind not in {
-            "ELAB.SOURCE_PATHOLOGY",
-            "ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY",
-            "APPLY.SOURCE_PATHOLOGY_DETECTED",
-        }:
+        if not code and kind not in _SOURCE_PATHOLOGY_KINDS:
             continue
         source_statute_detail = require_mapping_string(
             detail.get("source_statute"),
