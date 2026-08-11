@@ -1594,6 +1594,70 @@ _US_RULE_SPECS: Dict[str, str] = {
         "Temporal coordinate dates are accepted only as exact real YYYY-MM-DD values; "
         "malformed dates remain a named source-shape failure."
     ),
+    "us_originating_work_identity": (
+        "An originating Act/Public-Law work identity is content-addressed from its "
+        "official source artifact and digest, never from a row ordinal or rendered text."
+    ),
+    "us_underlying_act_coordinate": (
+        "A Public-Law effect retains the source-owned originating-work, Act key, and "
+        "Act-section coordinate before any codification projection is consulted."
+    ),
+    "us_underlying_act_effect": (
+        "Each source-complete underlying-Act effect carries its typed action and source "
+        "witness in the Act coordinate plane without acquiring replay authority here."
+    ),
+    "us_underlying_act_replay_totality": (
+        "Underlying-Act replay accounting preserves one complete or unresolved effect "
+        "row for every input operation; a missing coordinate is not silently dropped."
+    ),
+    "us_codification_relation": (
+        "A codification relation is a validity-dated, source-witnessed projection record "
+        "separate from the enacted underlying-Act state."
+    ),
+    "us_codification_relation_unique": (
+        "A source relation with one proved codified target is classified unique and keeps "
+        "the target address plus its source witness."
+    ),
+    "us_codification_relation_ambiguous": (
+        "Conflicting or one-to-many codification targets remain ambiguous with every "
+        "candidate branch preserved rather than selected by iteration order."
+    ),
+    "us_codification_relation_unmapped": (
+        "No codification target is recorded as unmapped; an absent Table III/projection "
+        "row never becomes a guessed USC address."
+    ),
+    "us_codification_relation_uncodified": (
+        "An Act section mapped only to a Statutes-at-Large note remains uncodified and "
+        "does not mutate a codified USC section."
+    ),
+    "us_codification_relation_non_code": (
+        "A non-code classification such as an appendix/editorial destination is retained "
+        "as a distinct terminal relation instead of being forced into a section address."
+    ),
+    "us_codification_relation_validity": (
+        "Codification relations carry explicit validity bounds whose date shape and order "
+        "are checked before the relation enters the ledger."
+    ),
+    "us_codification_relation_branch_preserved": (
+        "The relation ledger preserves every one-to-many and many-to-one branch and emits "
+        "a complete terminal account for all source effects."
+    ),
+    "us_codification_usc_projection_not_authority": (
+        "A parenthetical, Table III, House compilation, or USC release projection remains "
+        "evidence and cannot authorize an underlying-Act mutation."
+    ),
+    "us_codification_checkpoint_role": (
+        "Authoritative source, underlying-Act replay, House compilation aid, and USC "
+        "release point are recorded as four distinct projection roles."
+    ),
+    "us_codification_projection_comparison": (
+        "Four role checkpoints are exact only when all four have the same projection "
+        "digest; equality never grants replay authority."
+    ),
+    "us_codification_projection_unresolved": (
+        "Missing roles or differing held-out projection digests remain typed unresolved "
+        "rather than rewriting underlying law to match an aid or oracle."
+    ),
     # --- PL import hygiene ------------------------------------------------------------
     "us_plaw_import_unrecognized_member": (
         "A Public Law USLM member element was not a recognized importable unit — "
@@ -2286,6 +2350,22 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_temporal_keeper_coordinate_missing": US_CONFIDENCE_HEURISTIC,
     "us_temporal_same_moment_conflict_blocked": US_CONFIDENCE_CERTAIN,
     "us_temporal_coordinate_date_shape": US_CONFIDENCE_CERTAIN,
+    "us_originating_work_identity": US_CONFIDENCE_CERTAIN,
+    "us_underlying_act_coordinate": US_CONFIDENCE_CERTAIN,
+    "us_underlying_act_effect": US_CONFIDENCE_CERTAIN,
+    "us_underlying_act_replay_totality": US_CONFIDENCE_CERTAIN,
+    "us_codification_relation": US_CONFIDENCE_CERTAIN,
+    "us_codification_relation_unique": US_CONFIDENCE_CERTAIN,
+    "us_codification_relation_ambiguous": US_CONFIDENCE_CERTAIN,
+    "us_codification_relation_unmapped": US_CONFIDENCE_CERTAIN,
+    "us_codification_relation_uncodified": US_CONFIDENCE_CERTAIN,
+    "us_codification_relation_non_code": US_CONFIDENCE_CERTAIN,
+    "us_codification_relation_validity": US_CONFIDENCE_CERTAIN,
+    "us_codification_relation_branch_preserved": US_CONFIDENCE_CERTAIN,
+    "us_codification_usc_projection_not_authority": US_CONFIDENCE_CERTAIN,
+    "us_codification_checkpoint_role": US_CONFIDENCE_CERTAIN,
+    "us_codification_projection_comparison": US_CONFIDENCE_CERTAIN,
+    "us_codification_projection_unresolved": US_CONFIDENCE_CERTAIN,
     "us_section_redesignate_relabel": US_CONFIDENCE_HEURISTIC,
 }
 
