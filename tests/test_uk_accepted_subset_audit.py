@@ -49,13 +49,18 @@ def _coordinate() -> UKCheckpointCommensurability:
     )
 
 
-def _evidence(*, audit_status: str = "clean") -> UKAcceptedOperationEvidence:
+def _evidence(
+    *,
+    audit_status: str = "clean",
+    operation_id: str = "op-1",
+    operation_index: int = -1,
+) -> UKAcceptedOperationEvidence:
     key = UKComparisonNodeKey(
         statute_id=_SID,
         address=LegalAddress(path=_PATH, root="body"),
     )
     receipt = WriteReceipt(
-        op_id="op-1",
+        op_id=operation_id,
         helper="test",
         action="replace",
         bound_target_path=_PATH,
@@ -69,7 +74,7 @@ def _evidence(*, audit_status: str = "clean") -> UKAcceptedOperationEvidence:
         observed_paths = (_PATH, extra_path)
         undeclared_paths = (extra_path,)
     audit = ObservedWriteAudit(
-        op_id="op-1",
+        op_id=operation_id,
         observed_changed_paths=observed_paths,
         receipt_declared_paths=(_PATH,),
         undeclared_paths=undeclared_paths,
@@ -80,7 +85,7 @@ def _evidence(*, audit_status: str = "clean") -> UKAcceptedOperationEvidence:
         matched_rule_ids=("qualified-rule",) if audit_status == "qualified" else (),
     )
     event = MutationEvent(
-        op_id="op-1",
+        op_id=operation_id,
         source_statute=_SID,
         action="replace",
         helper="test",
@@ -90,7 +95,7 @@ def _evidence(*, audit_status: str = "clean") -> UKAcceptedOperationEvidence:
     account = _account()
     occurrence = account.occurrences[0]
     return UKAcceptedOperationEvidence(
-        operation_id="op-1",
+        operation_id=operation_id,
         target=key,
         source_effect_id=occurrence.effect_id,
         source_occurrence_id=occurrence.occurrence_id,
@@ -99,6 +104,7 @@ def _evidence(*, audit_status: str = "clean") -> UKAcceptedOperationEvidence:
         receipt=receipt,
         write_audit=audit,
         mutation_event=event,
+        operation_index=operation_index,
     )
 
 
@@ -167,3 +173,39 @@ def test_empty_operation_universe_is_unsupported_not_proof_complete() -> None:
     assert audit.status is UKAcceptedSubsetStatus.UNSUPPORTED
     assert audit.accounting_complete is True
     assert audit.accepted_proof_complete is False
+
+
+def test_duplicate_operation_ids_are_conserved_by_explicit_positions() -> None:
+    audit = build_uk_accepted_subset_audit(
+        ("op-dup", "op-dup"),
+        accepted_operation_ids=("op-dup", "op-dup"),
+        rejected_operation_ids=(),
+        evidence=(
+            _evidence(operation_id="op-dup", operation_index=0),
+            _evidence(operation_id="op-dup", operation_index=1),
+        ),
+        source_account=_account(),
+        commensurability=_coordinate(),
+        accepted_operation_indices=(0, 1),
+        rejected_operation_indices=(),
+    )
+
+    assert audit.status is UKAcceptedSubsetStatus.EXACT
+    assert audit.accounting_complete is True
+    assert audit.accepted_proof_complete is True
+    assert audit.accepted_operation_indices == (0, 1)
+    assert audit.to_dict()["accepted_operation_indices"] == [0, 1]
+
+
+def test_duplicate_operation_ids_without_positions_remain_blocked() -> None:
+    audit = build_uk_accepted_subset_audit(
+        ("op-dup", "op-dup"),
+        accepted_operation_ids=("op-dup", "op-dup"),
+        rejected_operation_ids=(),
+        evidence=(_evidence(operation_id="op-dup"),),
+        source_account=_account(),
+        commensurability=_coordinate(),
+    )
+
+    assert audit.status is UKAcceptedSubsetStatus.BLOCKED
+    assert audit.accounting_complete is False

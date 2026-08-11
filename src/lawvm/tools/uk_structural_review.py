@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import re
 import hashlib
-from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -608,27 +607,58 @@ def dump_uk_statute(
             if account is not None
             else ()
         )
-        op_by_id: dict[str, list[Any]] = {}
-        for op in ops:
-            op_by_id.setdefault(op.op_id, []).append(op)
-        receipt_counts = Counter(receipt.op_id for receipt in write_receipts)
-        rejected_ids: list[str] = []
-        for op in ops:
-            if receipt_counts.get(op.op_id, 0):
-                receipt_counts[op.op_id] -= 1
-            else:
-                rejected_ids.append(op.op_id)
-        evidence_rows: list[UKAcceptedOperationEvidence] = []
+        operation_sequence = tuple(ops)
+        unused_indices_by_id: dict[str, list[int]] = {}
+        for index, op in enumerate(operation_sequence):
+            unused_indices_by_id.setdefault(op.op_id, []).append(index)
+        receipt_bindings: list[tuple[WriteReceipt, int | None]] = []
         for receipt in write_receipts:
+            candidates = unused_indices_by_id.get(receipt.op_id, [])
+            selected_index: int | None = None
+            # Prefer the still-unconsumed operation whose typed target matches
+            # the receipt's bound path.  The FIFO fallback is descriptive only
+            # and remains visible as an evidence mismatch if it cannot bind.
+            for candidate_index in candidates:
+                candidate = operation_sequence[candidate_index]
+                if candidate.target.path == receipt.bound_target_path:
+                    selected_index = candidate_index
+                    break
+            if selected_index is None and candidates:
+                selected_index = candidates[0]
+            if selected_index is not None:
+                candidates.remove(selected_index)
+            receipt_bindings.append((receipt, selected_index))
+        accepted_indices = tuple(
+            sorted(
+                index
+                for _, index in receipt_bindings
+                if index is not None
+            )
+        )
+        accepted_index_set = set(accepted_indices)
+        rejected_indices = tuple(
+            index
+            for index in range(len(operation_sequence))
+            if index not in accepted_index_set
+        )
+        rejected_ids = [operation_sequence[index].op_id for index in rejected_indices]
+
+        event_queues: dict[str, list[MutationEvent]] = {}
+        for event in mutation_events:
+            event_queues.setdefault(event.op_id, []).append(event)
+        audit_queues: dict[str, list[ObservedWriteAudit]] = {}
+        for audit in write_audits:
+            audit_queues.setdefault(audit.op_id, []).append(audit)
+        evidence_rows: list[UKAcceptedOperationEvidence] = []
+        for receipt, operation_index in receipt_bindings:
             # Structural review does not yet receive a legal-state coordinate;
             # keep the accepted lane visibly blocked instead of fabricating a
             # digest or widening the evidence carrier with an empty value.
-            if not effect_accounts:
+            if not effect_accounts or operation_index is None:
                 continue
-            candidates = op_by_id.get(receipt.op_id, [])
-            if len(candidates) != 1 or account is None:
+            op = operation_sequence[operation_index]
+            if account is None:
                 continue
-            op = candidates[0]
             effect_id = _effect_id_for_op(op, source_effect_ids)
             if effect_id is None:
                 continue
@@ -637,19 +667,11 @@ def dump_uk_statute(
                 for occurrence in account.occurrences
                 if occurrence.effect_id == effect_id
             )
-            matching_events = tuple(
-                event
-                for event in mutation_events
-                if event.op_id == receipt.op_id
-            )
-            matching_audits = tuple(
-                audit for audit in write_audits if audit.op_id == receipt.op_id
-            )
-            if (
-                len(occurrences) != 1
-                or len(matching_events) != 1
-                or len(matching_audits) != 1
-            ):
+            matching_events = event_queues.get(receipt.op_id, [])
+            matching_audits = audit_queues.get(receipt.op_id, [])
+            event = matching_events.pop(0) if matching_events else None
+            audit = matching_audits.pop(0) if matching_audits else None
+            if len(occurrences) != 1 or event is None or audit is None:
                 continue
             evidence_rows.append(
                 UKAcceptedOperationEvidence(
@@ -663,18 +685,21 @@ def dump_uk_statute(
                     source_account_root=account.account_root,
                     coordinate_digest="",
                     receipt=receipt,
-                    write_audit=matching_audits[0],
-                    mutation_event=matching_events[0],
+                    write_audit=audit,
+                    mutation_event=event,
+                    operation_index=operation_index,
                 )
             )
         accepted_subset_audit_out.append(
             build_uk_accepted_subset_audit(
-                tuple(op.op_id for op in ops),
+                tuple(op.op_id for op in operation_sequence),
                 accepted_operation_ids=tuple(receipt.op_id for receipt in write_receipts),
                 rejected_operation_ids=tuple(rejected_ids),
                 evidence=tuple(evidence_rows),
                 source_account=account,
                 commensurability=None,
+                accepted_operation_indices=accepted_indices,
+                rejected_operation_indices=rejected_indices,
             )
         )
 

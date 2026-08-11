@@ -103,6 +103,10 @@ class UKAcceptedOperationEvidence:
     receipt: WriteReceipt
     write_audit: ObservedWriteAudit
     mutation_event: MutationEvent
+    # ``operation_id`` is descriptive and may repeat.  Production callers
+    # should carry the input-position identity; ``-1`` preserves the legacy
+    # unique-ID compatibility lane for older projection callers.
+    operation_index: int = -1
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -129,6 +133,8 @@ class UKAcceptedOperationEvidence:
             raise TypeError("write_audit must be ObservedWriteAudit")
         if type(self.mutation_event) is not MutationEvent:
             raise TypeError("mutation_event must be MutationEvent")
+        if type(self.operation_index) is not int or self.operation_index < -1:
+            raise ValueError("operation_index must be an integer >= -1")
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,9 +148,22 @@ class UKAcceptedSubsetAudit:
     findings: tuple[UKAcceptedSubsetFinding, ...]
     status: UKAcceptedSubsetStatus
     certificate_root: str
+    accepted_operation_indices: tuple[int, ...] = ()
+    rejected_operation_indices: tuple[int, ...] = ()
 
     @property
     def accounting_complete(self) -> bool:
+        if self.accepted_operation_indices or self.rejected_operation_indices:
+            universe = set(range(len(self.operation_ids)))
+            accepted = self.accepted_operation_indices
+            rejected = self.rejected_operation_indices
+            return (
+                all(type(index) is int and index >= 0 for index in (*accepted, *rejected))
+                and len(set(accepted)) == len(accepted)
+                and len(set(rejected)) == len(rejected)
+                and not set(accepted) & set(rejected)
+                and set(accepted) | set(rejected) == universe
+            )
         input_ids = Counter(self.operation_ids)
         classified = Counter(
             (*self.accepted_operation_ids, *self.rejected_operation_ids)
@@ -188,6 +207,7 @@ class UKAcceptedSubsetAudit:
                     "receipt_op_id": item.receipt.op_id,
                     "write_audit_op_id": item.write_audit.op_id,
                     "mutation_event_op_id": item.mutation_event.op_id,
+                    "operation_index": item.operation_index,
                 }
                 for item in self.evidence
             ],
@@ -195,6 +215,8 @@ class UKAcceptedSubsetAudit:
             "accounting_complete": self.accounting_complete,
             "accepted_proof_complete": self.accepted_proof_complete,
             "certificate_root": self.certificate_root,
+            "accepted_operation_indices": list(self.accepted_operation_indices),
+            "rejected_operation_indices": list(self.rejected_operation_indices),
         }
 
 
@@ -223,15 +245,25 @@ def build_uk_accepted_subset_audit(
     evidence: Sequence[UKAcceptedOperationEvidence],
     source_account: UKEffectFeedAccountHead | None,
     commensurability: UKCheckpointCommensurability | None,
+    accepted_operation_indices: Sequence[int] | None = None,
+    rejected_operation_indices: Sequence[int] | None = None,
 ) -> UKAcceptedSubsetAudit:
     """Check the accepted subset without making any execution decision."""
 
-    input_ids = tuple(sorted(operation_ids))
-    accepted_ids = tuple(sorted(accepted_operation_ids))
-    rejected_ids = tuple(sorted(rejected_operation_ids))
+    operation_sequence = tuple(operation_ids)
+    accepted_input = tuple(accepted_operation_ids)
+    rejected_input = tuple(rejected_operation_ids)
+    # The sorted forms are a stable projection; positional accounting below
+    # always uses the original input sequence because operation IDs may repeat.
+    input_ids = tuple(sorted(operation_sequence, key=str))
+    accepted_ids = tuple(sorted(accepted_input, key=str))
+    rejected_ids = tuple(sorted(rejected_input, key=str))
     findings: list[UKAcceptedSubsetFinding] = []
 
-    if any(type(value) is not str or not value.strip() for value in (*input_ids, *accepted_ids, *rejected_ids)):
+    if any(
+        type(value) is not str or not value.strip()
+        for value in (*operation_sequence, *accepted_input, *rejected_input)
+    ):
         findings.append(
             _finding(
                 "<unidentified>",
@@ -239,40 +271,168 @@ def build_uk_accepted_subset_audit(
                 "operation universe contains a blank or non-text identifier",
             )
         )
-    input_counts = Counter(input_ids)
-    if any(count != 1 for count in input_counts.values()):
-        findings.append(
-            _finding(
-                "<operation-universe>",
-                UK_ACCEPTED_SUBSET_CONSERVATION_RULE_ID,
-                "operation universe contains duplicate operation identities",
-            )
+
+    input_counts = Counter(operation_sequence)
+    explicit_indices = (
+        accepted_operation_indices is not None
+        or rejected_operation_indices is not None
+    )
+
+    def _normalise_indices(
+        values: Sequence[int] | None,
+        lane: str,
+    ) -> tuple[int, ...]:
+        normalised: list[int] = []
+        for value in tuple(values or ()):
+            if type(value) is not int or value < 0:
+                findings.append(
+                    _finding(
+                        "<operation-universe>",
+                        UK_ACCEPTED_SUBSET_CONSERVATION_RULE_ID,
+                        f"{lane} operation index is not a non-negative integer",
+                    )
+                )
+                continue
+            if value >= len(operation_sequence):
+                findings.append(
+                    _finding(
+                        "<operation-universe>",
+                        UK_ACCEPTED_SUBSET_CONSERVATION_RULE_ID,
+                        f"{lane} operation index is outside the input universe",
+                    )
+                )
+                continue
+            if value in normalised:
+                findings.append(
+                    _finding(
+                        "<operation-universe>",
+                        UK_ACCEPTED_SUBSET_CONSERVATION_RULE_ID,
+                        f"{lane} operation index is duplicated",
+                    )
+                )
+                continue
+            normalised.append(value)
+        return tuple(normalised)
+
+    if explicit_indices:
+        accepted_indices = _normalise_indices(
+            accepted_operation_indices, "accepted"
         )
-    if set(accepted_ids) & set(rejected_ids):
-        findings.append(
-            _finding(
-                "<operation-universe>",
-                UK_ACCEPTED_SUBSET_CONSERVATION_RULE_ID,
-                "an operation is listed as both accepted and rejected",
-            )
+        rejected_indices = _normalise_indices(
+            rejected_operation_indices, "rejected"
         )
-    if Counter((*accepted_ids, *rejected_ids)) != input_counts:
-        findings.append(
-            _finding(
-                "<operation-universe>",
-                UK_ACCEPTED_SUBSET_CONSERVATION_RULE_ID,
-                "accepted and rejected lanes do not conserve the input operation universe",
+        if accepted_operation_indices is None or rejected_operation_indices is None:
+            findings.append(
+                _finding(
+                    "<operation-universe>",
+                    UK_ACCEPTED_SUBSET_CONSERVATION_RULE_ID,
+                    "explicit positional accounting must provide both accepted and rejected index lanes",
+                )
             )
-        )
+        if set(accepted_indices) & set(rejected_indices):
+            findings.append(
+                _finding(
+                    "<operation-universe>",
+                    UK_ACCEPTED_SUBSET_CONSERVATION_RULE_ID,
+                    "an operation index is listed as both accepted and rejected",
+                )
+            )
+        if set(accepted_indices) | set(rejected_indices) != set(
+            range(len(operation_sequence))
+        ):
+            findings.append(
+                _finding(
+                    "<operation-universe>",
+                    UK_ACCEPTED_SUBSET_CONSERVATION_RULE_ID,
+                    "accepted and rejected index lanes do not conserve the input operation universe",
+                )
+            )
+        derived_accepted_ids = tuple(operation_sequence[index] for index in accepted_indices)
+        derived_rejected_ids = tuple(operation_sequence[index] for index in rejected_indices)
+        if Counter(accepted_input) != Counter(derived_accepted_ids):
+            findings.append(
+                _finding(
+                    "<operation-universe>",
+                    UK_ACCEPTED_SUBSET_CONSERVATION_RULE_ID,
+                    "accepted operation IDs disagree with their positional lane",
+                )
+            )
+        if Counter(rejected_input) != Counter(derived_rejected_ids):
+            findings.append(
+                _finding(
+                    "<operation-universe>",
+                    UK_ACCEPTED_SUBSET_CONSERVATION_RULE_ID,
+                    "rejected operation IDs disagree with their positional lane",
+                )
+            )
+        accepted_ids = tuple(sorted(derived_accepted_ids, key=str))
+        rejected_ids = tuple(sorted(derived_rejected_ids, key=str))
+    else:
+        accepted_indices = ()
+        rejected_indices = ()
+        if any(count != 1 for count in input_counts.values()):
+            findings.append(
+                _finding(
+                    "<operation-universe>",
+                    UK_ACCEPTED_SUBSET_CONSERVATION_RULE_ID,
+                    "operation universe contains duplicate operation identities; provide positional indices",
+                )
+            )
+        if set(accepted_ids) & set(rejected_ids):
+            findings.append(
+                _finding(
+                    "<operation-universe>",
+                    UK_ACCEPTED_SUBSET_CONSERVATION_RULE_ID,
+                    "an operation is listed as both accepted and rejected",
+                )
+            )
+        if Counter((*accepted_ids, *rejected_ids)) != Counter(input_ids):
+            findings.append(
+                _finding(
+                    "<operation-universe>",
+                    UK_ACCEPTED_SUBSET_CONSERVATION_RULE_ID,
+                    "accepted and rejected lanes do not conserve the input operation universe",
+                )
+            )
 
     evidence_by_id: dict[str, UKAcceptedOperationEvidence] = {}
+    evidence_by_index: dict[int, UKAcceptedOperationEvidence] = {}
     for item in evidence:
+        if item.operation_index >= 0:
+            if item.operation_index >= len(operation_sequence):
+                findings.append(
+                    _finding(
+                        item.operation_id,
+                        UK_ACCEPTED_SUBSET_EVIDENCE_KEY_RULE_ID,
+                        "accepted-evidence row has an out-of-range operation index",
+                    )
+                )
+                continue
+            if operation_sequence[item.operation_index] != item.operation_id:
+                findings.append(
+                    _finding(
+                        item.operation_id,
+                        UK_ACCEPTED_SUBSET_EVIDENCE_KEY_RULE_ID,
+                        "evidence operation ID disagrees with its positional input identity",
+                    )
+                )
+            if item.operation_index in evidence_by_index:
+                findings.append(
+                    _finding(
+                        item.operation_id,
+                        UK_ACCEPTED_SUBSET_EVIDENCE_KEY_RULE_ID,
+                        "multiple accepted-evidence rows claim one operation index",
+                    )
+                )
+                continue
+            evidence_by_index[item.operation_index] = item
+            continue
         if item.operation_id in evidence_by_id:
             findings.append(
                 _finding(
                     item.operation_id,
                     UK_ACCEPTED_SUBSET_EVIDENCE_KEY_RULE_ID,
-                    "multiple accepted-evidence rows claim one operation identity",
+                    "multiple legacy accepted-evidence rows claim one operation identity",
                 )
             )
             continue
@@ -286,8 +446,15 @@ def build_uk_accepted_subset_audit(
                 )
             )
 
+    if explicit_indices:
+        accepted_entries = tuple(
+            (index, operation_sequence[index]) for index in sorted(accepted_indices)
+        )
+    else:
+        accepted_entries = tuple((None, operation_id) for operation_id in accepted_ids)
+
     if source_account is None or not source_account.complete:
-        for operation_id in accepted_ids:
+        for _, operation_id in accepted_entries:
             findings.append(
                 _finding(
                     operation_id,
@@ -299,7 +466,7 @@ def build_uk_accepted_subset_audit(
         commensurability is None
         or commensurability.status is not UKCheckpointCommensurabilityStatus.EXACT
     ):
-        for operation_id in accepted_ids:
+        for _, operation_id in accepted_entries:
             findings.append(
                 _finding(
                     operation_id,
@@ -308,8 +475,15 @@ def build_uk_accepted_subset_audit(
                 )
             )
 
-    for operation_id in accepted_ids:
-        item = evidence_by_id.get(operation_id)
+    accepted_evidence: list[UKAcceptedOperationEvidence] = []
+    for operation_index, operation_id in accepted_entries:
+        item = (
+            evidence_by_index.get(operation_index)
+            if operation_index is not None
+            else None
+        )
+        if item is None and input_counts[operation_id] == 1:
+            item = evidence_by_id.get(operation_id)
         if item is None:
             findings.append(
                 _finding(
@@ -319,6 +493,7 @@ def build_uk_accepted_subset_audit(
                 )
             )
             continue
+        accepted_evidence.append(item)
         if source_account is not None and source_account.complete:
             if (
                 item.target.statute_id != source_account.statute_id
@@ -413,7 +588,7 @@ def build_uk_accepted_subset_audit(
     elif any(finding.blocking for finding in findings):
         status = UKAcceptedSubsetStatus.BLOCKED
     elif any(
-        item.write_audit.audit_status == "qualified" for item in evidence
+        item.write_audit.audit_status == "qualified" for item in accepted_evidence
     ):
         status = UKAcceptedSubsetStatus.QUALIFIED
     else:
@@ -421,10 +596,14 @@ def build_uk_accepted_subset_audit(
 
     canonical = {
         "rule_id": UK_ACCEPTED_SUBSET_CHECKER_RULE_ID,
+        "operation_sequence": list(operation_sequence),
         "operation_ids": list(input_ids),
         "accepted_operation_ids": list(accepted_ids),
         "rejected_operation_ids": list(rejected_ids),
+        "accepted_operation_indices": list(sorted(accepted_indices)),
+        "rejected_operation_indices": list(sorted(rejected_indices)),
         "evidence_operation_ids": sorted(evidence_by_id),
+        "evidence_operation_indices": sorted(evidence_by_index),
         "findings": [finding.to_dict() for finding in findings],
         "status": status.value,
         "source_account_root": source_account.account_root
@@ -442,6 +621,8 @@ def build_uk_accepted_subset_audit(
         findings=tuple(findings),
         status=status,
         certificate_root=_digest_payload(canonical),
+        accepted_operation_indices=tuple(sorted(accepted_indices)),
+        rejected_operation_indices=tuple(sorted(rejected_indices)),
     )
 
 
