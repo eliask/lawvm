@@ -50,9 +50,10 @@ into any apply lane. Mirrors the D7 (``commencement_totality_audit``) and D10
 
 JURISDICTION-NEUTRAL. The op stream and ``OperationSource`` carriers are core
 IR; the audit reuses them verbatim with no parallel provenance scheme, so it is
-usable by any frontend. The offline diagnostic
-(:mod:`lawvm.tools.provenance_totality_report`) runs it over a sample of each
-jurisdiction's corpus to surface the per-jurisdiction orphan rate (the real gap).
+usable by any frontend. Any offline diagnostic that consumes this audit must
+remain an evidence-plane projection: it must preserve typed observations and
+attempted/failed population accounting rather than turning a rate into replay
+authority. Corpus selection and reporting are not owned here.
 """
 
 from __future__ import annotations

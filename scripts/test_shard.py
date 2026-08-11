@@ -2456,7 +2456,6 @@ _GENERAL_TOOL_SOURCE_PATHS = (
     "src/lawvm/tools/product_debug.py",
     "src/lawvm/tools/profile.py",
     "src/lawvm/tools/provenance.py",
-    "src/lawvm/tools/provenance_totality_report.py",
     "src/lawvm/tools/provision_state.py",
     "src/lawvm/tools/query.py",
     "src/lawvm/tools/read_provision.py",
