@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -11,6 +12,7 @@ from lawvm.finland.cited_scope_artifact import (
     project_cited_scope_artifact,
 )
 from lawvm.finland.ops import AmendmentOp, OpType
+from lawvm.finland.johtolause.api import ClauseParseResult
 from lawvm.finland.statute import ReplayState
 
 
@@ -203,6 +205,47 @@ def test_cited_scope_artifact_declines_whole_insert_without_body_scope() -> None
 
     assert not artifact.complete
     assert artifact.declined_reason == "whole-section insert scope lacks source-body witness"
+
+
+def test_direct_cited_scope_lane_reads_typed_address_without_shell_conversion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+    )
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("part", "1"),
+                ("chapter", "2"),
+                ("section", "9"),
+                ("subsection", "1"),
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result: (legal_op,),
+    )
+    monkeypatch.setattr(
+        frontend_compile.AmendmentOp,
+        "from_lo",
+        lambda *_args, **_kwargs: pytest.fail(
+            "direct cited scope must not construct an AmendmentOp shell"
+        ),
+    )
+
+    assert frontend_compile._direct_cited_section_scopes_from_parse_result(
+        cast(ClauseParseResult, parse_result)
+    ) == {"9": ("1", "2")}
 
 
 def test_production_cited_scope_lane_uses_artifact_before_recursive_compiler(

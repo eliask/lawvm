@@ -93,6 +93,7 @@ from lawvm.finland.ops import FailedOp
 from lawvm.finland.ops import ScopeConfidence
 from lawvm.finland.ops import ScopeResolutionConfidence, ScopeResolutionSource
 from lawvm.finland.ops import classify_legal_operation_conversion_skip
+from lawvm.finland.ops import validate_fi_repeal_payload
 from lawvm.finland.ops import (
     normalize_scope_confidence,
     projection_scope_confidence,
@@ -2361,33 +2362,67 @@ def _direct_cited_section_scopes_from_parse_result(
     legal_ops = extract_johtolause_legal_ops_from_parse_result(parse_result)
     if not legal_ops:
         return None
-    converted: list[AmendmentOp] = []
-    for index, legal_op in enumerate(legal_ops):
-        converted.extend(AmendmentOp.from_lo(legal_op, index))
-    if not converted or any(
-        op.target_cols.target_unit_kind != "section"
-        or not op.target_cols.target_section
-        or not (op.target_cols.target_chapter or op.target_cols.target_part)
-        for op in converted
-    ):
-        return None
+    supported_actions = {
+        StructuralAction.REPLACE,
+        StructuralAction.REPEAL,
+        StructuralAction.INSERT,
+        StructuralAction.RENUMBER,
+        StructuralAction.HEADING_REPLACE,
+        StructuralAction.META,
+        StructuralAction.TEXT_PATCH,
+    }
     section_scopes: dict[str, tuple[str | None, str | None]] = {}
-    for op in converted:
-        section_norm = _norm_num_token(op.target_cols.target_section or "")
-        if not section_norm:
+    for legal_op in legal_ops:
+        # Preserve the conversion boundary's fail-loud repeal-payload check
+        # even though this read-only scope query no longer constructs an
+        # AmendmentOp shell.  Unknown actions decline to the incumbent
+        # conversion path, where the exhaustive action map remains authoritative.
+        if legal_op.action not in supported_actions:
             return None
+        validate_fi_repeal_payload(legal_op)
+        if classify_legal_operation_conversion_skip(legal_op) is not None:
+            continue
+        by_kind: dict[str, list[str]] = {}
+        for kind, label in legal_op.target.path:
+            by_kind.setdefault(kind, []).append(label)
+        sections = tuple(by_kind.get("section", ()))
+        if (
+            len(sections) != 1
+            or not sections[0]
+            or any(len(values) > 1 for values in by_kind.values())
+            or not (by_kind.get("chapter") or by_kind.get("part"))
+        ):
+            return None
+        path_kinds = tuple(kind for kind, _label in legal_op.target.path)
+        section_index = path_kinds.index("section")
+        if path_kinds[:section_index] not in {
+            (),
+            ("part",),
+            ("chapter",),
+            ("part", "chapter"),
+        }:
+            return None
+        if path_kinds[section_index + 1 :] not in {
+            (),
+            ("subsection",),
+            ("subsection", "item"),
+            ("subsection", "item", "subitem"),
+        }:
+            return None
+        part = by_kind.get("part", [None])[0]
+        chapter = by_kind.get("chapter", [None])[0]
         scope = (
-            _norm_num_token(op.target_cols.target_part)
-            if op.target_cols.target_part
-            else None,
-            _norm_num_token(op.target_cols.target_chapter)
-            if op.target_cols.target_chapter
-            else None,
+            _norm_num_token(part) if part else None,
+            _norm_num_token(chapter) if chapter else None,
         )
-        previous = section_scopes.get(section_norm)
-        if previous is not None and previous != scope:
-            return None
-        section_scopes[section_norm] = scope
+        for section in _expand_section_range(sections[0]):
+            section_norm = _norm_num_token(section)
+            if not section_norm:
+                return None
+            previous = section_scopes.get(section_norm)
+            if previous is not None and previous != scope:
+                return None
+            section_scopes[section_norm] = scope
     return section_scopes or None
 
 
