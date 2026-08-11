@@ -1422,6 +1422,14 @@ def evaluate_cnf_projection_fact(
     replay, authority, or legal-equivalence proof.
     """
 
+    if type(context) is not ClaimContext:
+        raise PublicClaimEvaluationError(
+            "CNF projection context must be exactly ClaimContext"
+        )
+    if type(evaluator) is not EvaluatorPolicyBinding:
+        raise PublicClaimEvaluationError(
+            "CNF projection evaluator must be exactly EvaluatorPolicyBinding"
+        )
     if evaluator.atom is not AtomicClaimKind.PROJECTION_DERIVATION_VERIFIED:
         raise PublicClaimEvaluationError(
             "CNF projection evaluator must bind PROJECTION_DERIVATION_VERIFIED"
@@ -1498,6 +1506,14 @@ def evaluate_cnf_replay_dossier_fact(
     substitutes for a selected-state root or a checker account.
     """
 
+    if type(context) is not ClaimContext:
+        raise PublicClaimEvaluationError(
+            "CNF replay-dossier context must be exactly ClaimContext"
+        )
+    if type(evaluator) is not EvaluatorPolicyBinding:
+        raise PublicClaimEvaluationError(
+            "CNF replay-dossier evaluator must be exactly EvaluatorPolicyBinding"
+        )
     if evaluator.atom is not AtomicClaimKind.PROJECTION_DERIVATION_VERIFIED:
         raise PublicClaimEvaluationError(
             "CNF replay-dossier evaluator must bind PROJECTION_DERIVATION_VERIFIED"

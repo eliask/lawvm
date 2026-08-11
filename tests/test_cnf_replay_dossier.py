@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -28,6 +30,7 @@ from lawvm.core.public_claim_evaluation import (
     ContextKind,
     EvaluationVerdict,
     EvaluatorPolicyBinding,
+    PublicClaimEvaluationError,
     PublicClaimPolicy,
     PublicClaimRule,
     evaluate_cnf_replay_dossier_fact,
@@ -155,6 +158,47 @@ def test_public_dossier_adapter_rejects_stale_dossier_root() -> None:
     result = evaluate_cnf_replay_dossier_fact(context, evaluator, qualified)
     assert result.verdict is EvaluationVerdict.INVALID
     assert "cnf_dossier_root_mismatch" in result.reason_codes
+
+
+def test_public_dossier_adapter_enforces_exact_context_and_evaluator_waists() -> None:
+    dossier = CNFReplayDossier(
+        owner=_owner(),
+        context_evidence=_complete_context(),
+        selected_state_root=_hash("selected-state"),
+    )
+    qualified = qualify_replay_dossier(dossier)
+    context = ClaimContext(
+        ContextKind.WORK_TEXT_STATE,
+        (
+            ContextBinding("jurisdiction", "zz"),
+            ContextBinding("work_id", "zz:work:1"),
+            ContextBinding("projection_root", dossier.dossier_root),
+        ),
+    )
+    evaluator = EvaluatorPolicyBinding(
+        AtomicClaimKind.PROJECTION_DERIVATION_VERIFIED,
+        "lawvm.test.cnf-dossier-evaluator:v0",
+        _hash("cnf-dossier-evaluator"),
+    )
+
+    with pytest.raises(PublicClaimEvaluationError, match="exactly ClaimContext"):
+        evaluate_cnf_replay_dossier_fact(
+            cast(ClaimContext, SimpleNamespace(context_id=context.context_id)),
+            evaluator,
+            qualified,
+        )
+    with pytest.raises(
+        PublicClaimEvaluationError,
+        match="exactly EvaluatorPolicyBinding",
+    ):
+        evaluate_cnf_replay_dossier_fact(
+            context,
+            cast(
+                EvaluatorPolicyBinding,
+                SimpleNamespace(atom=evaluator.atom),
+            ),
+            qualified,
+        )
 
 
 @pytest.mark.skipif(

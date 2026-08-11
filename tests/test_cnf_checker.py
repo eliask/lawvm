@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
+from typing import cast
+
+import pytest
 
 from lawvm.core.cnf_checker import (
     CNFExpectedUniverse,
@@ -25,6 +29,7 @@ from lawvm.core.public_claim_evaluation import (
     ContextKind,
     EvaluationVerdict,
     EvaluatorPolicyBinding,
+    PublicClaimEvaluationError,
     evaluate_cnf_projection_fact,
 )
 from lawvm.substrate.roots import leaf_hash
@@ -153,3 +158,36 @@ def test_public_adapter_rejects_stale_independent_check_result_root() -> None:
     result = evaluate_cnf_projection_fact(context, evaluator, check)
     assert result.verdict is EvaluationVerdict.INVALID
     assert result.reason_codes == ("cnf_check_result_root_mismatch",)
+
+
+def test_public_cnf_adapter_enforces_exact_context_and_evaluator_waists() -> None:
+    projection, _profile = _projection()
+    check = check_cnf_projection_against_expected(projection, _expected(projection))
+    context = ClaimContext(
+        ContextKind.WORK_TEXT_STATE,
+        (ContextBinding("subject_root", _root("subject")),),
+    )
+    evaluator = EvaluatorPolicyBinding(
+        AtomicClaimKind.PROJECTION_DERIVATION_VERIFIED,
+        "lawvm.test.cnf-checker:v1",
+        _root("cnf-checker-contract"),
+    )
+
+    with pytest.raises(PublicClaimEvaluationError, match="exactly ClaimContext"):
+        evaluate_cnf_projection_fact(
+            cast(ClaimContext, SimpleNamespace(context_id=context.context_id)),
+            evaluator,
+            check,
+        )
+    with pytest.raises(
+        PublicClaimEvaluationError,
+        match="exactly EvaluatorPolicyBinding",
+    ):
+        evaluate_cnf_projection_fact(
+            context,
+            cast(
+                EvaluatorPolicyBinding,
+                SimpleNamespace(atom=evaluator.atom),
+            ),
+            check,
+        )
