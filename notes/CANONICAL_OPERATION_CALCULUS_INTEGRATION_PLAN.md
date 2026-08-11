@@ -582,6 +582,17 @@ non-landed outcome/account facts, and complete family coverage.  The separate
 `2025/368` repeated/tag-split fixture remains unresolved by design and retains
 its typed residual.
 
+**Anchored-to-apply crosswalk audit (2026-08-11):** The anchored replay path
+does not yet close the apply-owner seam.  Its normal receipts/audits are
+producer evidence only: `promotion_apply_occurrences_out` is empty, no
+per-operation immutable before/after IR pair is retained, and no anchored
+terminal-outcome owner is present.  Receipt subtree hashes cannot stand in for
+those snapshots, and receipt ids differ from the intrinsic operation ids, so
+order or legacy-id joins are forbidden.  The 2022/526 execution-subject
+candidate/resolver owner is likewise absent; the pinned 2000/1021 producer
+account cannot be reused.  This is the exact crosswalk frontier for the next
+CO7 tranche.
+
 The current actual-operation matrix is:
 
 | Subject | Typed actual facts | Independent result | Blocking owner gap |
