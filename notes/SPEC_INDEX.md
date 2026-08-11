@@ -114,6 +114,7 @@ the architecture, keep it explanatory.
 - [ACCIDENTAL_COMPLEXITY_F9_FI_COMMENCEMENT_TEMPORARY_ACCOUNT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_F9_FI_COMMENCEMENT_TEMPORARY_ACCOUNT_2026-08-11.md) — descriptive F9 reconnaissance; bounds typed FI commencement, deferred dates, temporary overlays, expiry windows, VTS accounting, and PIT absence while retaining temporal and compatibility frontiers
 - [ACCIDENTAL_COMPLEXITY_F10_FI_CROSS_ACT_MANUAL_FRONTIER_ACCOUNT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_F10_FI_CROSS_ACT_MANUAL_FRONTIER_ACCOUNT_2026-08-11.md) — descriptive F10 reconnaissance; bounds typed FI cross-act commencement residuals and final proof admission while retaining unresolved, legacy, and non-authorizing frontiers
 - [ACCIDENTAL_COMPLEXITY_TCA_FI_WRITE_RECEIPT_BOUNDARY_ACCOUNT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_TCA_FI_WRITE_RECEIPT_BOUNDARY_ACCOUNT_2026-08-11.md) — descriptive TCA reconnaissance; bounds FI/core write receipts, independent mutation-boundary and totality proofs, neutral transition accounting, and the no-authority owner split without a cross-plane cutover
+- [ACCIDENTAL_COMPLEXITY_S1_FI_NAMESPACE_BOUNDARY_ACCOUNT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_S1_FI_NAMESPACE_BOUNDARY_ACCOUNT_2026-08-11.md) — descriptive S1 reconnaissance; maps FI/core product and namespace owners, confirms typed XML/apply boundaries, and retains no-cutover/refactor parity frontiers
 
 ## Theory and Long-Term Design
 
