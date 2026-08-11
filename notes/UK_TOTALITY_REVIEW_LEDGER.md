@@ -1664,3 +1664,36 @@ This closes the audited secondary source-evidence projection tranche under
 UK-TOT-001/019/024/025.  It does not reinterpret source text, widen a target,
 or turn an evidence token into replay authority; remaining path-only tooling
 and projection sites stay visible in the inventory for later classification.
+
+### v327 UK keeper/state commensurability separation (2026-08-12)
+
+The legal-state comparison waist previously required the replay and keeper
+coordinates to have byte-identical ``UKKeeperManifestation`` carriers.  That
+made locator, digest, source-status, and original/latest-revised metadata act
+as legal-state dimensions even though they are independent evidence-plane
+facts; a normal replay-versus-keeper comparison could therefore never be
+commensurate.  Coordinate comparison now uses semantic dimension status/value
+and the typed effect checkpoint, records matched dimensions, and exposes a
+derived ``comparable`` flag plus blocking finding ids.  Keeper manifestation
+identity remains descriptive, while any outstanding unapplied effect is a
+named blocking residual.
+
+The structural-review PIT loader now reads the keeper manifestation's own
+typed PIT date and requires it to agree with the legal-state ``legal_as_of``
+dimension.  Missing, invalid, or mismatched keeper dates block the comparison
+instead of silently reusing the replay date.
+
+Evidence and gates:
+
+- independent evidence refs and different keeper locator/digest/kind remain
+  exactly commensurate when legal-state values match;
+- outstanding unapplied keeper effects emit the typed blocking finding;
+- keeper PIT date mismatch is rejected by the production structural-review
+  helper;
+- coordinate, structural-review, and rooted-comparison tests: 40 passed,
+  4 skipped; targeted Ruff/Ty clean;
+- committed as ``a3177ba7a``.
+
+This closes a W2 comparison-accounting seam only.  It does not make keeper
+text authoritative, resolve unknown legal dimensions, or promote manifestation
+metadata into replay state.
