@@ -230,6 +230,23 @@ def test_certificate_clean_when_no_violation() -> None:
     assert not cert.violations
 
 
+def test_incomplete_token_partition_is_not_clean() -> None:
+    """A zero violation count cannot hide an unaccounted token denominator."""
+    cert = TokenPartitionCoverage(
+        graph_id="forest-incomplete",
+        statute_id="1/2024",
+        total_tokens=10,
+        owned=8,
+        benign_uninterpreted=1,
+        typed_residual=0,
+        unowned_violation=0,
+        violations=(),
+        parse_status="parsed",
+    )
+    assert cert.is_partition() is False
+    assert cert.is_clean is False
+
+
 def test_certificate_violations_are_self_evidencing() -> None:
     cov = SyntaxCoverage(
         total_tokens=12,
