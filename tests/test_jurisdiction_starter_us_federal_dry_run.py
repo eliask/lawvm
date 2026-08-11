@@ -3713,6 +3713,39 @@ def test_real_title18_pl116_31_multi_child_structural_end_materializes_in_agreem
     assert "(3) Penalty.—Whoever" in row.materialized_text
     assert "/us/pl/116/31/s2/1/A" in row.op_id
     assert "/us/pl/116/31/s2/1/B" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_title18_pl118_78_sidenote_container_is_pruned_and_classified() -> None:
+    """PL 118-78 §2(b)(1)'s unclassified sidenote is not statutory text."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=18,
+            before_year=2023,
+            after_year=2024,
+            plaw_locators={"PL 118-78": plaw_locator(118, 78)},
+            enacted="2024-03-23",
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["18:1352"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "Evaluation." not in row.materialized_text
+    # The remaining difference is only the already-owned OLRC quote/spacing
+    # projection; no source text is rewritten to manufacture agreement.
+    from lawvm.us_federal.dry_run import _norm_editorial
+
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
 @pytest.mark.skipif(
     not _canonical_archive_available(),
     reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",

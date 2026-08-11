@@ -2414,6 +2414,56 @@ def test_add_at_end_payload_prunes_editorial_sidenotes_and_page_stamps():
     assert "(2) A plan modified under paragraph (1) may not provide for payments." in payload.text
 
 
+def test_add_at_end_payload_prunes_unclassified_sidenote_container():
+    """The typed ``sidenote`` container is editorial even without a CSS class."""
+    body = (
+        '<section identifier="/us/pl/118/78/s2/b/1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t18/s1352">Chapter 63 of title 18, United '
+        'States Code</ref> <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="add">adding</amendingAction> at the end the following:'
+        '<quotedContent><section><num value="1352">“§ 1352. </num>'
+        '<heading>Demands by foreign officials for bribes</heading>'
+        '<content><subsection><num value="a">“(a) </num>'
+        '<content>Definitions.—In this section:'
+        '<sidenote><p>Evaluation.</p></sidenote></content>'
+        '<paragraph><num value="1">“(1) </num>'
+        '<content>Foreign official.—The term “foreign official” means—</content>'
+        '</paragraph></subsection></content></section></quotedContent>.</content>'
+        '</section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18")
+    instr = report.instructions[0]
+    assert instr.operation is not None
+    payload = instr.operation.payload
+    assert payload is not None
+    assert "Evaluation." not in payload.text
+    assert "Definitions.—In this section:" in payload.text
+
+
+def test_add_at_end_payload_keeps_nonterminal_unclassified_sidenote_witness():
+    """A nonterminal unclassified sidenote is not silently reclassified."""
+    body = (
+        '<section identifier="/us/pl/118/78/s2/b/1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t18/s1352">Chapter 63 of title 18, United '
+        'States Code</ref> <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="add">adding</amendingAction> at the end the following:'
+        '<quotedContent><section><num value="1352">“§ 1352. </num>'
+        '<heading>Demands by foreign officials for bribes</heading>'
+        '<content><subsection><num value="a">“(a) </num>'
+        '<content>Definitions.—In this section:'
+        '<sidenote><p>Evaluation.</p></sidenote>Tail text.</content>'
+        '</subsection></content></section></quotedContent>.</content>'
+        '</section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18")
+    instr = report.instructions[0]
+    assert instr.operation is not None
+    payload = instr.operation.payload
+    assert payload is not None
+    assert "Evaluation." in payload.text
+    assert "Tail text." in payload.text
+
+
 def test_quoted_subsection_payload_preserves_typed_descendant_paragraphs() -> None:
     # The flattened quoted text remains the section-text witness, but the USLM
     # paragraph children are the authoritative payload structure for follow-on

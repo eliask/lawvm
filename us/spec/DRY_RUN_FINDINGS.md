@@ -263,12 +263,21 @@ These are editorial pagination/marginalia, NOT enacted statutory text — the OL
 consolidated USC body never renders them. The old `_quoted_content_node` flattened
 them into the materialized payload (`(2) Time period.A plan …`), which the published
 Code lacks. Resolution (in `amendatory.py`): `_itertext_excluding_sidenotes` prunes
-the `fontsize8` sidenote and `<page>` subtrees while preserving their tail text and
-the full statutory body verbatim. This is a FAITHFULNESS fix (we were materializing
-sidenote text the statute does not contain), not a comparison hack. It demotes
-§1329 to `oracle_suspect` (the sole divergence was the "Time period." marginal note)
-and removes the inline-heading divergence from §501. Pinned by
-`test_add_at_end_payload_prunes_editorial_sidenotes_and_page_stamps`.
+the classed `fontsize8` paragraph and `<page>` subtrees everywhere, plus the
+source-owned `<sidenote>` container only for the proven single-section payload
+shape (terminal marker, direct under the payload `content`, no ref or tail), while
+preserving their tail text and the full statutory body verbatim. PL 118-78 §2(b)(1)
+is the real witness: its unclassified
+`<sidenote><p>Evaluation.</p></sidenote>` used to leak `Evaluation.` into 18 U.S.C.
+§1352. Other unclassified sidenotes remain source witnesses until their shape is
+proven; this narrow guard avoids hiding routing/classification evidence. This is a
+FAITHFULNESS fix (we were materializing sidenote text the statute does not contain),
+not a comparison hack. It demotes §1329 and §1352 to `oracle_suspect` (the remaining
+differences are the already-owned OLRC quote/space projection) and removes the
+inline-heading divergence from §501. Pinned by
+`test_add_at_end_payload_prunes_editorial_sidenotes_and_page_stamps`,
+`test_add_at_end_payload_prunes_unclassified_sidenote_container`, and the
+archive-backed `test_real_title18_pl118_78_sidenote_container_is_pruned_and_classified`.
 
 ## F8 — sub-section-granularity materialization — RESOLVED (dry-run-side)
 A REPLACE/INSERT/TEXT_REPLACE/TEXT_REPEAL whose target is deeper than `section`
