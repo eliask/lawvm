@@ -1187,8 +1187,13 @@ def _strip_appropriate_place_definition_entry_instruction(text: str) -> Optional
 
 
 _UK_APPROPRIATE_PLACE_DEFINITION_FORMULA_RE = re.compile(
-    r"\b(?:at|in)\s+(?:an?\s+)?the\s+appropriate\s+place\s+"
-    r"insert(?:ed|ion)?\s*[—–-]\s*",
+    r"\b(?:at|in)\s+(?:an?\s+)?the\s+appropriate\s+place\s*"
+    # UK drafting commonly places a comma between the placement phrase and
+    # ``insert`` (``at the appropriate place, insert—``).  The comma is
+    # formula punctuation, not a source-named anchor; keep it inside this
+    # canonical grammar so the typed definition-entry marker can reach the
+    # existing source-marked alphabetical-list replay carrier.
+    r",?\s*insert(?:ed|ion)?\s*[—–-]\s*",
     flags=re.I,
 )
 

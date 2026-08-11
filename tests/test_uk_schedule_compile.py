@@ -16372,9 +16372,64 @@ def test_parse_appropriate_place_definition_entry_is_source_typed_and_bounded() 
     assert parsed["definition_term"] == "NRCGT return"
     assert parsed["original"] == "TEXT_APPROPRIATE_DEFINITION_ENTRY_NRCGT return"
     assert parsed["ordering_rule_id"] == "uk_definition_list_alphabetical_order_verified"
+    comma_parsed = parse_uk_appropriate_place_definition_entry(
+        "b at the appropriate place, insert— “ Windsor Framework ” means the part "
+        "of the withdrawal agreement known as the Windsor Framework; ."
+    )
+    assert comma_parsed is not None
+    assert comma_parsed["definition_term"] == "Windsor Framework"
     assert parse_uk_appropriate_place_definition_entry(
         "Before section 118, insert— “ not a definition ” means a marker."
     ) is None
+
+
+def test_compile_appropriate_place_definition_entry_with_formula_comma_lowers_marker() -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}">
+          <Pnumber>b</Pnumber>
+          <P3para>
+            <Text>b at the appropriate place, insert— “ Windsor Framework ” means
+            the part of the withdrawal agreement known as the Windsor Framework;</Text>
+          </P3para>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_appropriate_place_definition_entry_formula_comma",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2024-02-20",
+        affected_uri="/id/ukpga/2020/1",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="1",
+        affected_provisions="s. 39(1)",
+        affecting_uri="/id/uksi/2024/164",
+        affecting_class="UnitedKingdomStatutoryInstrument",
+        affecting_year="2024",
+        affecting_number="164",
+        affecting_provisions="reg. 2(4)(b)",
+        affecting_title="The Windsor Framework (Constitutional Status of Northern Ireland) Regulations 2024",
+        in_force_dates=[{"date": "2024-02-20", "prospective": "false"}],
+    )
+    observations: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=observations,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].text_patch is not None
+    assert ops[0].text_patch.selector.match_text == (
+        "TEXT_APPROPRIATE_DEFINITION_ENTRY_Windsor Framework"
+    )
+    assert ops[0].text_patch.replacement.startswith("“ Windsor Framework ” means")
+    assert not [row for row in observations if row.get("blocking")]
 
 
 def test_replay_appropriate_place_definition_entry_requires_source_list_and_proves_order() -> None:
@@ -16459,6 +16514,89 @@ def test_replay_appropriate_place_definition_entry_requires_source_list_and_prov
     blocked_replayed = replay_uk_ops(unmarked_base, [op], adjudications_out=blocked)
     assert blocked_replayed.body.children[0].children[0].text == base.body.children[0].children[0].text
     assert any(item.detail.get("blocking") is True for item in blocked)
+
+
+def test_replay_appropriate_place_definition_entry_inserts_structured_definition_child() -> None:
+    parsed = parse_uk_appropriate_place_definition_entry(
+        "b at the appropriate place, insert— “ Windsor Framework ” means the part "
+        "of the withdrawal agreement known as the Windsor Framework; ."
+    )
+    assert parsed is not None
+    op = LegalOperation(
+        op_id="uk_test_appropriate_place_definition_entry_structured",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "39"), ("subsection", "1"))),
+        provenance_tags=(f"{_NOTE_TEXT_REWRITE_RULE}{parsed['rule_id']}",),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text=parsed["original"], occurrence=0),
+            replacement=parsed["replacement"],
+        ),
+    )
+    terms = (
+        "devolved authority",
+        "subordinate legislation",
+        "withdrawal agreement",
+    )
+    subsection = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        attrs={
+            "source_definition_list_class": "Definition",
+            "source_definition_list_rule_id": "uk_definition_unordered_list_source_marker",
+        },
+        text="In this Act—",
+        children=tuple(
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                attrs={
+                    "source_rule_id": "uk_definition_unordered_list_item_preserved",
+                    "definition_term": term,
+                },
+                text=(
+                    f'“ {term} ” means a source-owned definition;'
+                    if term != "withdrawal agreement"
+                    else f'“ {term} ” means the final source-owned definition.'
+                ),
+            )
+            for term in terms
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/2020/1",
+        title="European Union (Withdrawal Agreement) Act 2020",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="39",
+                    children=(subsection,),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+    replayed_subsection = replayed.body.children[0].children[0]
+    assert [child.attrs.get("definition_term") for child in replayed_subsection.children] == [
+        "devolved authority",
+        "subordinate legislation",
+        "Windsor Framework",
+        "withdrawal agreement",
+    ]
+    inserted = replayed_subsection.children[2]
+    assert inserted.text == (
+        "“ Windsor Framework ” means the part of the withdrawal agreement "
+        "known as the Windsor Framework;"
+    )
+    assert any(
+        "uk_replay_appropriate_place_definition_entry_insert_resolved" in str(item.detail)
+        for item in adjudications
+    )
 
 
 def test_replay_appropriate_place_definition_entries_use_unique_live_boundaries_after_prior_insertions() -> None:

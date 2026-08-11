@@ -394,6 +394,94 @@ def _insert_uk_appropriate_place_definition_entry_text(
         "preimage_terms": tuple(entries),
     }
 
+
+def _insert_uk_appropriate_place_definition_entry_structured(
+    node: IRNode,
+    *,
+    term: str,
+    replacement: str,
+) -> tuple[IRNode, dict[str, Any]] | None:
+    """Insert an appropriate-place definition into a typed child list.
+
+    Enacted UK XML commonly preserves a ``Definition`` list as direct
+    ``paragraph`` children under the marked subsection.  The legacy helper
+    above owns the flat-text representation; this companion consumes only the
+    grafter-owned ``definition_term`` attributes and creates one new paragraph
+    at the unique alphabetical boundary.  It never flattens children or
+    derives a slot from rendered/oracle text.
+    """
+    if not term or not replacement or not node.children:
+        return None
+    entries: list[tuple[int, IRNode, str]] = []
+    for child_index, child in enumerate(node.children):
+        raw_term = str(child.attrs.get("definition_term") or "").strip()
+        if raw_term:
+            entries.append((child_index, child, " ".join(raw_term.split()).strip()))
+    if len(entries) < 2:
+        return None
+
+    normalized_term = " ".join(term.split()).strip()
+    new_key = _uk_definition_list_sort_key(normalized_term)
+    keys = [_uk_definition_list_sort_key(entry_term) for _, _, entry_term in entries]
+    if not new_key or normalized_term.casefold() in {
+        entry_term.casefold() for _, _, entry_term in entries
+    }:
+        return None
+
+    # Match the flat carrier's conservative local-boundary proof.  A prior
+    # source-authorized insertion may leave the entire list non-sorted, so
+    # require exactly one boundary rather than assuming global order.
+    boundary_candidates: list[int] = []
+    if new_key < min(keys):
+        boundary_candidates.append(0)
+    for index, (left, right) in enumerate(zip(keys, keys[1:], strict=False), start=1):
+        if left < new_key < right:
+            boundary_candidates.append(index)
+    if max(keys) < new_key:
+        boundary_candidates.append(len(entries))
+    if len(boundary_candidates) != 1:
+        return None
+
+    insertion_index = boundary_candidates[0]
+    if insertion_index < len(entries):
+        child_insert_index = entries[insertion_index][0]
+        terminal_punctuation = ";"
+        after_term = entries[insertion_index][2]
+    else:
+        child_insert_index = entries[-1][0] + 1
+        terminal_punctuation = "."
+        after_term = ""
+    entry_text = " ".join(replacement.split()).strip(" ,;.")
+    if not entry_text:
+        return None
+    entry_text = f"{entry_text}{terminal_punctuation}"
+    # Carry only the definition-item carrier facts owned by this insertion;
+    # copying a neighbouring child's attrs could smuggle its child label,
+    # ordinal, or post-child tail onto the new entry.
+    source_attrs = {
+        "source_rule_id": "uk_definition_unordered_list_item_preserved",
+        "source_tag": "ListItem",
+        "definition_term": normalized_term,
+    }
+    inserted = IRNode(
+        kind=entries[0][1].kind,
+        label=None,
+        text=entry_text,
+        attrs=source_attrs,
+    )
+    children = list(node.children)
+    children.insert(child_insert_index, inserted)
+    return dc_replace(node, children=tuple(children)), {
+        "definition_term": normalized_term,
+        "definition_entry_count": len(entries),
+        "insertion_index": insertion_index,
+        "before_term": entries[insertion_index - 1][2] if insertion_index else "",
+        "after_term": after_term,
+        "ordering_rule_id": UK_DEFINITION_LIST_ALPHABETICAL_ORDER_RULE_ID,
+        "preimage_terms": tuple(entry_term for _, _, entry_term in entries),
+        "carrier": "structured_definition_children",
+    }
+
 _UK_FEE_SUM_PATTERN = re.compile(
     r"£\d+(?:,\d{3})*(?:[\.·]\d{2})?\b"
     r"|\bNIL\b"
@@ -4336,6 +4424,19 @@ class UKReplayTextApplyMixin:
             term = match[len("TEXT_APPROPRIATE_DEFINITION_ENTRY_") :].strip()
             if not term:
                 return node, False
+            structured_insertion = _insert_uk_appropriate_place_definition_entry_structured(
+                node,
+                term=term,
+                replacement=replacement,
+            )
+            if structured_insertion is not None:
+                rebuilt, _detail = structured_insertion
+                self._replace_node_in_statute(node, rebuilt)
+                if recovery_rule_ids_out is not None:
+                    recovery_rule_ids_out.append(
+                        "uk_replay_appropriate_place_definition_entry_insert_resolved"
+                    )
+                return rebuilt, True
             insertion = _insert_uk_appropriate_place_definition_entry_text(
                 node.text or "",
                 term=term,

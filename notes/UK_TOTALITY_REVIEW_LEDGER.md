@@ -159,7 +159,7 @@ reproduction assigns one of these states:
 | UK-TOT-024 | high | in_progress | legal-state / source and table target carriers | Letter-suffix anchors, pseudo-definition parents/children, mixed repeal-table parents/children, and fee-table refinements were still rebuilding addresses from path-only fields, dropping compartment roots or surviving duplicate-label ordinal witnesses. These audited refiners now use typed replacement with prefix filtering and extension inheritance; the global constructor inventory remains open. | Partial closure: rooted/ordinal source/table witnesses, 606 focused schedule/replay tests, 450 metadata/replay-receipt tests, targeted ruff/ty, and commit `6b89ab860`. Continue from the remaining path-derived carriers before closing the broader invariant. |
 | UK-TOT-025 | high | in_progress | legal-state / replay and lowering target reductions | Schedule-parent retargets, schedule-part payload normalization, table-marker parent reductions, mixed repeal-table splits, table-cell text context, and source-carried sibling extensions still rebuilt derived addresses without the complete root/ordinal frame. These audited reductions now preserve the root and surviving ancestor ordinals through typed replacement; the global constructor inventory remains open. | Partial closure: rooted/ordinal source-sibling witness, full schedule compiler (1,436 passed), replay/adjudication/write-receipt shard (407 passed), metadata suite (10 passed), targeted ruff/ty, and commit `c8ad44b8f`. Continue from remaining path-derived carriers before closing the broader invariant. |
 | UK-TOT-026 | high | in_progress | evidence / replay recovery projections | Recursive descent, source-parent schedule-item recovery, and table ancestor-candidate diagnostics still rendered path-only addresses after selecting a rooted schedule node; nested-renumber child EID derivation also dropped destination ordinals. The audited paths now carry the target root and prefix frame; the global constructor inventory remains open. | Partial closure: 270 target-resolution tests, full replay/adjudication/write-receipt shard (407 passed), metadata suite (12 passed), targeted ruff/ty, and commit `8241e4fb3`. Continue from remaining diagnostic/projection carriers before closing the broader invariant. |
-| UK-TOT-027 | medium | in_progress | evidence → legal-state / manual claim lowering | A validated appropriate-place table-row claim could name a `schedule-*` container but still emitted a rootless target, deferring the compartment proof to replay's legacy stamp. The claim gate now emits an explicit supplements root for schedule containers while preserving body-section behavior; the broader manual-claim carrier inventory remains open. | Partial closure: appropriate-place claim/realization plus source-adjudication tests (58 passed), targeted ruff/ty, and commit `dc3e84c1c`. Continue auditing authored claim target carriers. |
+| UK-TOT-027 | medium | in_progress | evidence → legal-state / manual claim lowering | A validated appropriate-place table-row claim could name a `schedule-*` container but still emitted a rootless target, deferring the compartment proof to replay's legacy stamp. The claim gate now emits an explicit supplements root for schedule containers while preserving body-section behavior. A separate deterministic subfamily is now admitted: canonical definition-entry parsing accepts the corpus form `at the appropriate place, insert—`, lowers a typed alphabetical-list marker, and replay inserts only into a source-marked structured Definition list after proving one unique live boundary; generic/list claims and ambiguous or unmarked targets remain on the manual frontier. | Partial closure: appropriate-place claim/realization plus source-adjudication tests (58 passed); parser/structured replay/real-corpus Windsor Framework witnesses; full schedule compiler (1,482 passed); targeted Ruff/Ty. The broader manual-claim carrier inventory remains open. |
 | UK-TOT-028 | medium | in_progress | source → evidence / schedule-note target carrier | The explicit UK `Schedule + Group + Note` parser preserved a modeled note carrier but returned a rootless address, so its rejection projection could lose the schedules compartment even though executable schedule targets are rooted. The parser now stamps `root="supplements"` directly while preserving the non-executable `subparagraph` carrier; ordinary schedule canonicalization remains unchanged. | Partial closure: direct helper, `affected_provisions` production path, child-item, and multi-child negative witnesses; full schedule compiler (1,437 passed), targeted ruff/ty, and commit `0c816e5a2`. Continue the secondary source-target carrier inventory under UK-TOT-001. |
 | UK-TOT-029 | medium | in_progress | legal-state / replay preparation address carriers | UK point-alias preparation covered operation targets, anchors, and destinations but left the neutral `move_destination` address rider path-only, allowing a point-kind carrier to cross the replay waist unnormalized. The same typed alias normalization now covers `move_destination` and preserves its root/ordinal frame; no current UK producer emits the rider. | Partial closure: production prepare-path rooted/ordinal move-destination witness, full replay/adjudication shard (393 passed), targeted ruff/ty, and commit `9c959043c`. Continue the remaining secondary carrier inventory under UK-TOT-001. |
 | UK-TOT-030 | high | closed | legal-state / replay target resolution | UK target lookup cached only the path and resolver flags, then used an EID or first candidate even when a typed `LegalAddress.ordinals` frame selected a duplicate sibling. Explicit ordinal targets could therefore mutate the first same-labelled node, and rootless/rooted schedule carriers could share an under-specified cache identity. Lookup now bypasses EID for ordinal-bearing targets, selects ordinal schedule roots and child/recovery candidates, and keys the cache by root plus ordinals; out-of-range ordinals remain unresolved. | Closed by production-path duplicate body-section REPLACE, duplicate schedule-root rooted/rootless lookup, cache-separation assertions, full replay/adjudication shard (395 passed), full schedule compiler (1,437 passed), targeted ruff/ty, and commit `f9d4e2007`. The broader secondary address-carrier inventory remains open under UK-TOT-001. |
@@ -1071,3 +1071,34 @@ This is partial closure of UK-TOT-001/019/021/024/025/026: path comparisons
 and any carrier not represented by a direct constructor, dataclass path
 replacement, or narrow projection sink remain subject to the next inventory
 pass.
+
+### v306 UK appropriate-place definition-entry grammar and structured carrier (2026-08-11)
+
+The canonical UK appropriate-place definition parser now accepts the ordinary
+formula punctuation variant ``at the appropriate place, insert—``.  The parser
+still owns only the typed definition term/body marker; it does not infer a
+position from source prose.  The existing replay carrier now has a structured
+child-list lane: when the target carries the grafter's source-marked Definition
+list, replay consumes only typed ``definition_term`` attributes, proves exactly
+one local alphabetical boundary, and inserts one new definition paragraph with
+owned carrier metadata.  Flat definition text remains supported by the prior
+bounded helper.  Missing markers, duplicate terms, empty/ambiguous boundaries,
+and generic appropriate-place/list shapes remain conserved residuals.
+
+Evidence and gates:
+
+- comma-formula parser and typed-marker lowering witness;
+- structured child-list replay positive plus unmarked/ambiguous preservation
+  coverage from the existing replay tests;
+- archive-backed ``ukpga/2020/1`` effect
+  ``key-18f0789c3464299109b8a58d01edacee`` (``uksi/2024/164`` reg. 2(4)(b))
+  compile → replay witness: ``Windsor Framework`` lands between ``rights
+  agreement`` and ``withdrawal agreement`` with the nonblocking
+  ``uk_replay_appropriate_place_definition_entry_insert_resolved`` finding;
+- ``tests/test_uk_schedule_compile.py``: 1,482 passed; focused appropriate-place
+  claim/source-adjudication/effect-tooling set: 69 passed; real-corpus witness;
+  targeted Ruff/Ty and diff checks clean.
+
+This closes only the source-complete structured Definition-list subfamily of
+UK-TOT-027.  It does not promote generic appropriate-place claims, infer
+editorial ordering for unmarked/ambiguous lists, or remove the manual frontier.
