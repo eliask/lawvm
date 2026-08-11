@@ -444,8 +444,15 @@ def _refusal_finding(report: USDryRunReport, refusal: USDryRunRefusal) -> Corpus
         if refusal.op_id in occurrence.operation_ids
     )
     evidence.update(_source_occurrence_detail(refusal_occurrences))
+    # A fan-out operation keeps its source ``op_id`` while changing the target
+    # section.  The target is therefore part of the finding identity; omitting it
+    # collapses distinct refused members into a duplicate measurement row even
+    # though their typed target witnesses differ.
+    finding_identity = refusal.op_id
+    if refusal.target_address:
+        finding_identity = f"{finding_identity}:{refusal.target_address}"
     return CorpusFindingEvidenceRow(
-        finding_id=f"us-dry-run:{window['key']}:refusal:{refusal.op_id}:{refusal.rule_id}",
+        finding_id=f"us-dry-run:{window['key']}:refusal:{finding_identity}:{refusal.rule_id}",
         frontend_id=_FRONTEND_ID,
         family="refusal",
         rule_id=refusal.rule_id,
@@ -472,7 +479,16 @@ def _lowering_finding(
     """
     window = _window_dict(report)
     source_unit_id = finding.instruction_id or finding.target_phrase or finding.statute_id
-    finding_key = finding.instruction_id or finding.target_phrase or finding.rule_id
+    # Scope-less lowering findings (notably the metadata-title conflict) have no
+    # instruction id or target phrase.  Include the source statute in that
+    # fallback identity so one window's findings for distinct Public Laws cannot
+    # collide in the persisted measurement account.
+    finding_key = (
+        finding.instruction_id
+        or finding.target_phrase
+        or finding.statute_id
+        or finding.rule_id
+    )
     return CorpusFindingEvidenceRow(
         finding_id=f"us-dry-run:{window['key']}:lowering:{finding_key}:{finding.rule_id}",
         frontend_id=_FRONTEND_ID,

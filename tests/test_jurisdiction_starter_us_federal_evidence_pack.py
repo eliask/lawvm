@@ -32,6 +32,7 @@ from lawvm.us_federal.dry_run import (
     USDryRunMigrationObservation,
     USDryRunOracleEditorialFinding,
     USDryRunReport,
+    USDryRunRefusal,
     USDryRunSourceOccurrence,
     USDryRunSourceOccurrenceStatus,
     USDryRunStructuralProjection,
@@ -268,6 +269,59 @@ def test_typed_refusal_is_a_finding_row_not_counted_as_agreement() -> None:
     assert "agreement" not in summary["disposition_counts"]
     refusals = pack.filtered_evidence_rows(row_kind="finding")
     assert any(r.to_dict().get("family") == "refusal" for r in refusals)
+
+
+def test_fanout_refusal_and_scope_less_lowering_ids_keep_typed_identity() -> None:
+    # A source operation can fan out to several targets while retaining its
+    # source op_id.  The evidence projection must keep those refused members
+    # distinct without introducing a row ordinal; scope-less lowering findings
+    # likewise need their source statute in the identity fallback.
+    report = replace(
+        _build_report(),
+        refusals=(
+            USDryRunRefusal(
+                op_id="fanout-op",
+                rule_id="us_refused_target",
+                message="target outside proof title",
+                target_address="title:7/section:1",
+            ),
+            USDryRunRefusal(
+                op_id="fanout-op",
+                rule_id="us_refused_target",
+                message="target outside proof title",
+                target_address="title:7/section:2",
+            ),
+        ),
+        lowering_findings=(
+            USAmendatoryFinding(
+                rule_id="us_metadata_scope_conflict",
+                message="title metadata conflicts with explicit source title",
+                statute_id="PL 99-1",
+            ),
+            USAmendatoryFinding(
+                rule_id="us_metadata_scope_conflict",
+                message="title metadata conflicts with explicit source title",
+                statute_id="PL 99-2",
+            ),
+        ),
+    )
+    rows = build_single_window_evidence_pack(report).evidence_rows()
+    refusal_ids = {
+        row.to_dict()["finding_id"]
+        for row in rows
+        if row.to_dict().get("family") == "refusal"
+        and row.to_dict().get("source_artifact_id") == "fanout-op"
+    }
+    assert len(refusal_ids) == 2
+    assert any("title:7/section:1" in row_id for row_id in refusal_ids)
+    assert any("title:7/section:2" in row_id for row_id in refusal_ids)
+    lowering_ids = {
+        row.to_dict()["finding_id"]
+        for row in rows
+        if row.to_dict().get("family") == "lowering"
+        and row.to_dict().get("rule_id") == "us_metadata_scope_conflict"
+    }
+    assert len(lowering_ids) == 2
 
 
 def test_ordinary_lowering_finding_is_a_typed_evidence_row() -> None:
