@@ -241,10 +241,16 @@ def choose_replay_horizon(request: ReplayHorizonRequest) -> ReplayHorizonDecisio
             expires_as_of = request.as_of
         elif oracle_expiry_as_of is not None:
             expires_as_of = oracle_expiry_as_of
-        elif oracle_materialize_as_of is not None:
-            expires_as_of = oracle_materialize_as_of
+        # Detached official materialization may intentionally sit at a future
+        # effective date (for example, to expose an editorial repeal shell),
+        # while temporary source versions still need to be evaluated against
+        # the selected oracle's consolidation cutoff.  Keep those coordinates
+        # distinct: materialization follows the detached artifact, expiry
+        # follows the oracle snapshot.
         elif request.cutoff_date is not None:
             expires_as_of = request.cutoff_date.isoformat()
+        elif oracle_materialize_as_of is not None:
+            expires_as_of = oracle_materialize_as_of
         else:
             expires_as_of = dt.date.today().isoformat()
 
