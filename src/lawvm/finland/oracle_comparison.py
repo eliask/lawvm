@@ -964,11 +964,12 @@ def _is_numeric_subitem_owner_projection_direction(
 def _is_numeric_subitem_owner_projection_diff(events: list[dict[str, Any]]) -> bool:
     """Detect conserved numeric subitems projected as flat numeric items.
 
-    Provenance: 2006/1395 § 2.  The source/replay expression nests numbered
-    rows below numbered items, while the selected consolidated projection
-    emits the same rows as direct numbered items.  This is comparison-only;
-    exact typed paths and normalized text multisets are required, so a wording
-    change, reparenting, or unrelated event remains a scored divergence.
+    Provenance: 2006/1395 § 2 and 2002/15 § 2.  The source/replay expression
+    nests numbered rows below numbered items, while the selected consolidated
+    projection emits the same rows as direct numbered items.  This is
+    comparison-only; exact typed paths and normalized text multisets are
+    required, so a wording change, reparenting, or unrelated event remains a
+    scored divergence.
     """
 
     if not events or any(

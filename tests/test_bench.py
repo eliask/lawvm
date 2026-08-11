@@ -1875,11 +1875,18 @@ def test_semantic_section_score_can_export_typed_producer_events(monkeypatch) ->
     not os.path.exists("data/finlex.farchive"),
     reason="Finlex corpus is not available",
 )
-def test_sv_2006_1395_numeric_subitem_owner_projection_is_neutralized() -> None:
-    """The real shape witness is comparison-only and keeps replay nesting."""
+@pytest.mark.parametrize(
+    ("statute_id", "section_key"),
+    (("2006/1395", "section:2"), ("2002/15", "section:2")),
+)
+def test_sv_numeric_subitem_owner_projection_is_neutralized(
+    statute_id: str,
+    section_key: str,
+) -> None:
+    """Real shape witnesses are comparison-only and keep replay nesting."""
 
     master, _warnings = bench._run_replay_with_bench_warning_capture(
-        "2006/1395",
+        statute_id,
         mode="official_consolidation",
         diagnostic_replay=True,
         replay_kwargs={
@@ -1891,14 +1898,14 @@ def test_sv_2006_1395_numeric_subitem_owner_projection_is_neutralized() -> None:
         lang="sv",
     )
     score = bench._semantic_section_score(
-        "2006/1395",
+        statute_id,
         master,
         text_scores=False,
         lang="sv",
         collect_event_rows=True,
     )
     section_events = [
-        row for row in score.event_rows if row.section_key == "section:2"
+        row for row in score.event_rows if row.section_key == section_key
     ]
     assert section_events
     assert {row.unit_kind for row in section_events} == {"item", "subitem"}
@@ -1909,7 +1916,7 @@ def test_sv_2006_1395_numeric_subitem_owner_projection_is_neutralized() -> None:
     )
 
     penalized_keys, oracle_absent = bench.bench_penalized_section_keys(
-        "2006/1395", master, lang="sv"
+        statute_id, master, lang="sv"
     )
     assert oracle_absent is False
     assert "section:2" not in penalized_keys
