@@ -22,6 +22,7 @@ from lawvm.substrate.source_history import (
     SourceAccount,
     SourceUnitCoordinate,
     SourceUnitRevision,
+    UnitCorrespondence,
     UnitDeltaRelation,
     UnitRevisionDesignationEvent,
 )
@@ -228,6 +229,68 @@ def test_checker_rejects_sparse_event_ledger_even_when_expected_matches() -> Non
     assert not result.valid
     assert result.replay_authorized is False
     assert result.authorizes_mutation is False
+
+
+def test_checker_accepts_equivalent_delta_with_unchanged_revision_commitment() -> None:
+    from tests.test_source_history import _correction_vertical_fixture
+
+    account, _policy, delta, _correction = _correction_vertical_fixture(
+        include_correction=False
+    )
+    old_revision, new_revision = account.revisions
+    unchanged_revision = replace(
+        new_revision,
+        semantic_text_hash=old_revision.semantic_text_hash,
+        structure_root=old_revision.structure_root,
+        semantic_metadata_root=old_revision.semantic_metadata_root,
+    )
+    unchanged_delta = replace(
+        delta,
+        new_revision_ids=(unchanged_revision.revision_id,),
+        correspondences=(
+            UnitCorrespondence(
+                UnitDeltaRelation.EQUIVALENT,
+                (old_revision.revision_id,),
+                (unchanged_revision.revision_id,),
+                "unchanged-source-reading",
+            ),
+        ),
+    )
+    account_with_delta = replace(
+        account,
+        revisions=(old_revision, unchanged_revision),
+        delta_accounts=(unchanged_delta,),
+        events=tuple(
+            replace(event, revision_id=unchanged_revision.revision_id)
+            if isinstance(event, UnitRevisionDesignationEvent)
+            and event.revision_id == new_revision.revision_id
+            else event
+            for event in account.events
+        ),
+    )
+    expected_with_delta = SourceAccountExpectedUniverse(
+        source_record_ids=tuple(item.source_record_id for item in account_with_delta.records),
+        manifestation_ids=tuple(
+            item.manifestation_id for item in account_with_delta.manifestations
+        ),
+        coordinate_ids=tuple(item.coordinate_id for item in account_with_delta.coordinates),
+        revision_ids=tuple(item.revision_id for item in account_with_delta.revisions),
+        delta_account_ids=tuple(
+            item.delta_account_id for item in account_with_delta.delta_accounts
+        ),
+        correction_event_ids=(),
+        events=tuple(
+            SourceAccountExpectedEvent(event.account_seq, event.event_id)
+            for event in account_with_delta.events
+        ),
+    )
+
+    result = check_source_account(
+        SourceAccountCheckInput(account_with_delta, expected_with_delta)
+    )
+
+    assert result.status is SourceAccountCheckStatus.VERIFIED
+    assert result.valid
 
 
 def test_checker_retains_duplicate_expected_event_identity() -> None:
