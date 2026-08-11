@@ -1340,6 +1340,97 @@ def test_real_fi_sv_replay_exports_complete_section_before_heading_noop() -> Non
         store.close()
 
 
+def test_real_fi_sv_replay_exports_fragmentary_section_shells() -> None:
+    """FI 2023/216 shell writes remain export-authorized with an SV body.
+
+    The section root is intentionally fragmentary: the FI operation payload
+    owns the changed leading subsection and the apply fold preserves an
+    unstated live tail.  The exporter must retain that typed proof and account
+    the paired heading member instead of dropping the section from the FI
+    timeline.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            lane.source_pair(store, "2023/216")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2023/216 pair")
+
+        pathologies = []
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2004/301",
+                mode="legal_pit",
+                stop_before="2026/480",
+                as_of="2026-02-01",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(source_pathologies_out=pathologies),
+        )
+        timelines = result.timelines
+        assert timelines is not None
+        for section_label in ("70", "71", "76", "79"):
+            address = LegalAddress(
+                path=(("chapter", "5"), ("section", section_label))
+            )
+            timeline = timelines.get(address)
+            assert timeline is not None
+            versions = [
+                version
+                for version in timeline.versions
+                if version.effective == "2023-02-23"
+                and version.source is not None
+                and version.source.statute_id == "2023/216"
+            ]
+            assert len(versions) == 1
+            assert versions[0].content is not None
+
+        section_76 = timelines[
+            LegalAddress(path=(("chapter", "5"), ("section", "76")))
+        ]
+        version_76 = next(
+            version
+            for version in section_76.versions
+            if version.effective == "2023-02-23"
+            and version.source is not None
+            and version.source.statute_id == "2023/216"
+        )
+        assert version_76.content is not None
+        assert "arbetsgivaren är ekonomiskt solvent" in irnode_to_text(
+            version_76.content
+        )
+        assert not [
+            pathology
+            for pathology in pathologies
+            if pathology.source_statute == "2023/216"
+            and pathology.detail.get("reason_code")
+            in {
+                "landed_exact_payload_not_canonical_source",
+                "landed_exact_member_write_proof_missing",
+            }
+            and pathology.target_label in {
+                "chapter:5/section:70",
+                "chapter:5/section:71",
+                "chapter:5/section:76",
+                "chapter:5/section:79",
+            }
+        ]
+    finally:
+        store.close()
+
+
 def test_real_fi_sv_replay_exports_carried_heading_complete_section() -> None:
     """A Swedish complete section body retains its pre-existing heading.
 
