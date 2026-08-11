@@ -42,6 +42,7 @@ from lawvm.us_federal.bench import (
     run_bench_parallel,
 )
 from lawvm.us_federal.evidence_pack import USEvidencePackReport
+from lawvm.us_federal.source_account import USOfficialManifestationLadder
 from lawvm.us_federal.sources import UsArchiveReader, open_us_federal_farchive
 
 
@@ -820,14 +821,33 @@ def build_measurement_from_archive(
     commit: str,
     command: str,
     workers: int = 1,
+    manifestation_ladders_by_window: Mapping[
+        str, Sequence[USOfficialManifestationLadder]
+    ] | None = None,
 ) -> USMeasurementAccount:
-    """Run the current bench once and build its full/compact account."""
+    """Run the current bench once and build its full/compact account.
+
+    Optional official-manifestation ladders are forwarded to the same partial
+    source-account seam as the bench.  They remain hashed evidence and never
+    substitute for a missing Public Law, but accepting them here keeps the
+    persisted measurement path from silently dropping Stage 3 source roles.
+    """
 
     windows = load_corpus(corpus_path)
     if workers > 1:
-        bench = run_bench_parallel(windows, workers=workers, corpus_path=str(corpus_path))
+        bench = run_bench_parallel(
+            windows,
+            workers=workers,
+            corpus_path=str(corpus_path),
+            manifestation_ladders_by_window=manifestation_ladders_by_window,
+        )
     else:
-        bench = run_bench(archive, windows, corpus_path=str(corpus_path))
+        bench = run_bench(
+            archive,
+            windows,
+            corpus_path=str(corpus_path),
+            manifestation_ladders_by_window=manifestation_ladders_by_window,
+        )
     # Partial windows carry a real dry-run report over every available source.
     # Keep those reports in the evidence pack; excluding them would make a
     # missing source erase unrelated available operations from the measurement
