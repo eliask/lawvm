@@ -1946,6 +1946,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "source-occurrence grouping is retained as an incomplete evidence residual "
         "rather than being assigned a positional or object-identity surrogate."
     ),
+    "us_measurement_window_slice": (
+        "Measurement tranches persist strict corpus-keyed half-open selections; "
+        "invalid bounds or a selection whose keys do not match typed windows are "
+        "blocked rather than silently clamped or reassigned."
+    ),
+    "us_measurement_account_merge": (
+        "Measurement-account merges require matching source digests, disjoint "
+        "window and row identities, and compact/full parity; a partial union stays "
+        "marked incomplete until every corpus key is witnessed."
+    ),
     # --- Release-point state coordinate ----------------------------------------------
     "us_release_point_coordinate_parse": (
         "A U.S. release-point label is parsed into a congress/number pin plus an "
