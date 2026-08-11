@@ -40,7 +40,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence, cast
 
 from lawvm.core.evidence_kernel import BuildTaintFinding, query_retraction_taint
 from lawvm.core.frozen_values import freeze_mapping
@@ -75,6 +75,9 @@ _BUILD_KINDS: frozenset[str] = frozenset({"cert", "bench", "export", "response"}
 ConsumptionRole = Literal[
     "direct_assertion", "dependency_assertion", "authorization_evidence"
 ]
+_CONSUMPTION_ROLE_VALUES: frozenset[str] = frozenset(
+    {"direct_assertion", "dependency_assertion", "authorization_evidence"}
+)
 
 
 class BuildConsumptionError(RuntimeError):
@@ -358,6 +361,45 @@ class BuildConsumptionEdgePayload:
     time_scope: Mapping[str, object] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        for field_name, value in (
+            ("schema", self.schema),
+            ("build_id", self.build_id),
+            ("build_kind", self.build_kind),
+            ("build_schema", self.build_schema),
+            ("build_artifact_id", self.build_artifact_id),
+            ("build_content_hash", self.build_content_hash),
+            ("consumption_role", self.consumption_role),
+        ):
+            if type(value) is not str or not value:
+                raise BuildConsumptionError(
+                    "BuildConsumptionEdgePayload."
+                    f"{field_name} must be an exact non-empty string; "
+                    f"got {type(value).__name__}; "
+                    f"rule_id={BUILD_CONSUMPTION_EDGE_PAYLOAD_RULE_ID}"
+                )
+        for field_name, value in (
+            ("profile_fingerprint", self.profile_fingerprint),
+            ("source_bundle_hash", self.source_bundle_hash),
+        ):
+            if type(value) is not str:
+                raise BuildConsumptionError(
+                    f"BuildConsumptionEdgePayload.{field_name} must be an exact string; "
+                    f"got {type(value).__name__}; "
+                    f"rule_id={BUILD_CONSUMPTION_EDGE_PAYLOAD_RULE_ID}"
+                )
+        if self.schema != BUILD_CONSUMPTION_EDGE_SCHEMA:
+            raise BuildConsumptionError(
+                "BuildConsumptionEdgePayload.schema must be "
+                f"{BUILD_CONSUMPTION_EDGE_SCHEMA!r}; got {self.schema!r}; "
+                f"rule_id={BUILD_CONSUMPTION_EDGE_PAYLOAD_RULE_ID}"
+            )
+        if self.consumption_role not in _CONSUMPTION_ROLE_VALUES:
+            raise BuildConsumptionError(
+                "BuildConsumptionEdgePayload.consumption_role must be one of "
+                f"{sorted(_CONSUMPTION_ROLE_VALUES)!r}; "
+                f"got {self.consumption_role!r}; "
+                f"rule_id={BUILD_CONSUMPTION_EDGE_PAYLOAD_RULE_ID}"
+            )
         for field_name, values in (
             ("composition_decision_ids", self.composition_decision_ids),
             ("authorization_result_ids", self.authorization_result_ids),
@@ -645,6 +687,15 @@ def _consumption_edges_by_build(graph: ProvenanceGraph) -> dict[str, list[GraphE
                 f"{payload_build_id!r} but dst_node_id={edge.dst_node_id!r}; "
                 "invalid consumption graph (refusing to query)"
             )
+        payload_role = edge.payload.get("consumption_role")
+        if type(payload_role) is not str or payload_role not in _CONSUMPTION_ROLE_VALUES:
+            raise BuildConsumptionError(
+                f"consumed_by_build edge {edge.edge_id} payload.consumption_role "
+                "must be one of "
+                f"{sorted(_CONSUMPTION_ROLE_VALUES)!r}; "
+                f"got {payload_role!r}; "
+                f"rule_id={BUILD_CONSUMPTION_EDGE_PAYLOAD_RULE_ID}"
+            )
         by_build.setdefault(edge.dst_node_id, []).append(edge)
     return by_build
 
@@ -832,7 +883,7 @@ def validate_build_consumption(
     for subject_id, edge in edge_subjects.items():
         if subject_id in declared:
             continue
-        role = str(edge.payload.get("consumption_role", ""))
+        role = cast(str, edge.payload["consumption_role"])
         if allows_expansion and role == "dependency_assertion":
             continue
         raise BuildConsumptionError(

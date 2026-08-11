@@ -762,6 +762,47 @@ def test_edge_payload_scalar_build_id_refuses_query() -> None:
         project_retraction_taint(graph, ("some-assertion",), {}, {})
 
 
+def test_edge_payload_invalid_consumption_role_refuses_projection() -> None:
+    """Malformed roles must not be string-coerced into taint evidence."""
+    from lawvm.core.provenance_graph import GraphEdge, _sha256
+
+    builder = GraphBuilder(
+        attestation_kind_registry_hash_val=attestation_kind_registry_hash()
+    )
+    builder.add_edge(
+        GraphEdge(
+            edge_id=_sha256("invalid-consumption-role-edge"),
+            edge_type="consumed_by_build",
+            src_node_id="some-assertion",
+            dst_node_id="export:s:sha256:build",
+            payload={
+                "build_id": "export:s:sha256:build",
+                "consumption_role": 7,
+            },
+        )
+    )
+    graph = builder.finalize()
+    with pytest.raises(BuildConsumptionError, match="edge_payload_shape"):
+        project_retraction_taint(graph, ("some-assertion",), {}, {})
+
+
+@pytest.mark.parametrize("field", ["build_id", "consumption_role"])
+def test_edge_payload_constructor_rejects_non_string_identity_fields(field: str) -> None:
+    """The typed edge carrier must reject values that JSON coercion could hide."""
+    values = {
+        "schema": "lawvm.consumed_by_build.v0",
+        "build_id": "export:s:sha256:build",
+        "build_kind": "export",
+        "build_schema": "lawvm.test_export.v0",
+        "build_artifact_id": "artifact",
+        "build_content_hash": "sha256:content",
+        "consumption_role": "direct_assertion",
+    }
+    values[field] = 7  # type: ignore[assignment]
+    with pytest.raises(BuildConsumptionError, match="edge_payload_shape"):
+        BuildConsumptionEdgePayload(**values)
+
+
 def test_record_content_hash_commits_to_count(tmp_path: Path) -> None:
     """Tampering the stored record (count) is caught against the node hash."""
     artifact = _artifact_ref("tamper")
