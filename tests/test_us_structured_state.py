@@ -425,6 +425,58 @@ def test_structured_insert_rejects_malformed_child_payload_without_widening() ->
     assert sibling_result.finding.rule_id == STRUCTURED_PAYLOAD_PROJECTION_RULE_ID
 
 
+def test_structured_replace_projects_typed_child_without_escalating_granularity() -> None:
+    state = source_document_to_ir(_source_document()).root
+    target = LegalAddress(
+        path=(("title", "10"), ("section", "1"), ("subsection", "a"))
+    )
+    replacement_child = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="a",
+        text="(a) Replaced text.",
+        attrs={"source_kind": "subsection"},
+    )
+    operation = LegalOperation(
+        op_id="us-structured-replace-quoted-content",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text="(a) Replaced text.",
+            children=(replacement_child,),
+        ),
+    )
+    result = apply_us_structured_operation(state, operation)
+    assert result.status is StructuredApplyStatus.APPLIED
+    assert result.receipt is not None
+    assert result.receipt.replaced_paths == (
+        (("section", "1"), ("subsection", "a")),
+    )
+    assert result.state.children[0].children[0].text == "(a) Replaced text."
+    assert [child.label for child in result.state.children[0].children] == ["a", "b"]
+
+    malformed = replace(
+        operation,
+        op_id="us-structured-replace-wrong-level",
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PARAGRAPH,
+                    label="a",
+                    text="(a) wrong level",
+                    attrs={"source_kind": "paragraph"},
+                ),
+            ),
+        ),
+    )
+    refused = apply_us_structured_operation(state, malformed)
+    assert refused.status is StructuredApplyStatus.REFUSED
+    assert refused.finding is not None
+    assert refused.finding.rule_id == STRUCTURED_PAYLOAD_PROJECTION_RULE_ID
+
+
 def test_structured_renumber_and_move_emit_migration_receipts() -> None:
     first = synthetic_usc_section(
         title=10, section="1", text="(a) A. (b) B."

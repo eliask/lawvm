@@ -2134,8 +2134,9 @@ _US_RULE_SPECS: Dict[str, str] = {
         "order is not proved remains a typed refusal instead of widening to the host."
     ),
     "us_structured_state_payload_projection": (
-        "A structural quotedContent carrier is projected to its one typed child only "
-        "when the child source kind exactly matches the named destination kind."
+        "A structural quotedContent carrier is projected to its one typed child for "
+        "INSERT or REPLACE only when the child source kind exactly matches the "
+        "named destination kind."
     ),
     "us_structured_state_apply_seam_rejected": (
         "A structured candidate rejected by the universal apply seam remains a "

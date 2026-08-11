@@ -1516,11 +1516,24 @@ def _apply_us_structured_operation_direct(
                 "replace operation has no typed payload",
                 section_key=str(operation.target),
             )
+        projected_payload = _project_insert_payload(
+            operation.payload,
+            target_kind=path[-1][0],
+        )
+        if projected_payload is None:
+            return _refused(
+                state,
+                STRUCTURED_PAYLOAD_PROJECTION_RULE_ID,
+                f"{STRUCTURED_PAYLOAD_PROJECTION_RULE_ID}: replacement payload "
+                f"kind {_payload_source_kind(operation.payload)!r} does not match "
+                f"target kind {path[-1][0]!r}",
+                section_key=str(operation.target),
+            )
         return _outcome_result(
             replace_at_witnessed(
                 state,
                 path,
-                operation.payload,
+                projected_payload,
                 op_id=operation.op_id,
                 helper="us_structured_state.apply.replace",
             )
