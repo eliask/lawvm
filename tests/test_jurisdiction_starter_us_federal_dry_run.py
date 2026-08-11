@@ -3713,6 +3713,39 @@ def test_real_title18_pl116_31_multi_child_structural_end_materializes_in_agreem
     assert "(3) Penalty.—Whoever" in row.materialized_text
     assert "/us/pl/116/31/s2/1/A" in row.op_id
     assert "/us/pl/116/31/s2/1/B" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_title18_pl118_78_sidenote_container_is_pruned_and_classified() -> None:
+    """PL 118-78 §2(b)(1)'s unclassified sidenote is not statutory text."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=18,
+            before_year=2023,
+            after_year=2024,
+            plaw_locators={"PL 118-78": plaw_locator(118, 78)},
+            enacted="2024-03-23",
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["18:1352"]
+    assert row.row_status == USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "Evaluation." not in row.materialized_text
+    # The remaining difference is only the already-owned OLRC quote/spacing
+    # projection; no source text is rewritten to manufacture agreement.
+    from lawvm.us_federal.dry_run import _norm_editorial
+
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
 @pytest.mark.skipif(
     not _canonical_archive_available(),
     reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
@@ -3814,7 +3847,10 @@ def test_real_title42_11319_inverted_tail_strike_insert_replays() -> None:
     """
     from lawvm.us_federal.bench import derive_window_law_locators
     from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
-    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        read_plaw,
+    )
 
     archive = open_us_federal_farchive(readonly=True)
     try:
@@ -5104,6 +5140,60 @@ def test_real_title10_2330a_section_terminal_payload_replays_in_window() -> None
     )
     assert "Logistics management services." in row.materialized_text
     assert row.oracle_changed is True
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2023, 2024), 10),
+    reason="USC 2023/2024 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_1558_each_place_punctuation_replays() -> None:
+    """PL 118-159 §1701(a)(23)(A) replaces every doubled comma in §1558."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2023,
+            after_year=2024,
+            plaw_locators={"PL 118-159": plaw_locator(118, 159)},
+            enacted="2024-12-23",
+        )
+        blob = read_plaw(archive, 118, 159)
+    finally:
+        archive.close()
+
+    assert blob is not None
+    lowered = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 118-159",
+        enacted="2024-12-23",
+        proof_title="10",
+    )
+    instruction = next(
+        item
+        for item in lowered.instructions
+        if item.instruction_id.endswith("/s1701/a/23/A")
+    )
+    assert instruction.operation is not None
+    assert instruction.operation.text_patch is not None
+    selector = instruction.operation.text_patch.selector
+    assert selector.match_text == ",,"
+    assert selector.occurrence == -1
+    assert selector.occurrence_mode == "Auto"
+
+    row = {item.section_key: item for item in report.rows}["10:1558"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert ",," not in row.materialized_text
+    assert ",," not in row.oracle_text
+    assert "/us/pl/118/159/dA/tXVII/s1701/a/23/A" in row.op_id
 
 
 @pytest.mark.skipif(

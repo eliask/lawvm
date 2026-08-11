@@ -440,6 +440,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'amend ... to read as follows' instruction replaces the whole target "
         "section subtree with the quoted replacement block."
     ),
+    "us_amend_to_read_quoted_target_prefix": (
+        "When a quoted Act title precedes the typed amend action, the parsed "
+        "unquoted chapeau may recover 'amended to read' without scanning payload "
+        "text; the existing typed target and quotedContent proof remain required."
+    ),
     "us_amend_as_follows": (
         "An 'is amended as follows' instruction replaces one target node only "
         "when typed quotedContent exposes exactly one structural child whose "
@@ -1839,6 +1844,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_add_at_end_new_sections": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_at_end_new_subunit": US_CONFIDENCE_HEURISTIC,
     "us_amend_to_read": US_CONFIDENCE_HEURISTIC,
+    "us_amend_to_read_quoted_target_prefix": US_CONFIDENCE_HEURISTIC,
     "us_amend_as_follows": US_CONFIDENCE_HEURISTIC,
     "us_amend_to_read_source_catchline_projection": US_CONFIDENCE_HEURISTIC,
     "us_amend_act_section_reference_mapping": US_CONFIDENCE_HEURISTIC,
