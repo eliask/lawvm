@@ -438,14 +438,9 @@ def test_uk_apply_seam_conserved_emit_receipts_surfaces_explained_receipts() -> 
     assert [audit.op_id for audit in conserved.write_audits] == [
         receipt.op_id for receipt in conserved.write_receipts
     ]
-    # The independent lane must preserve a physical-parent mismatch as a typed
-    # violation rather than silently upgrading it to an accepted proof.  The
-    # ordinary top-level INSERT in this fixture currently demonstrates that
-    # conservative boundary residue.
     assert {audit.audit_status for audit in conserved.write_audits} == {
         "clean",
         "qualified",
-        "violation",
     }
     # The RENUMBER receipt carries the named migration rule owning its relabel.
     renumber_receipts = [r for r in conserved.write_receipts if r.action == "renumber"]

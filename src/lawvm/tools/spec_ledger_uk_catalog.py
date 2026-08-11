@@ -59,6 +59,22 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A UK transition-graph bundle without one unique valid enacted XML date records a source-pathology residual and withholds the commencement axis instead of deriving a date from the statute id.",
     "uk_transition_graph_undated_operation_withheld":
         "UK operations without a resolved effective date remain conserved in the transition-graph bundle but are withheld from point-in-time materialization rather than assigned to every date.",
+    "uk_amendment_program.typed_ordering_v1":
+        "The UK amendment-program projection retains source order, dependency edges, conflicts, and cycles as typed evidence; it never grants replay precedence by list or dictionary order.",
+    "uk_effect_feed_account.immutable_head_v1":
+        "A UK effect-feed account head hashes page witnesses, occurrences, canonical records, generation evidence, and residuals into one immutable source-account root without authorizing replay.",
+    "uk_effect_feed_account.occurrence_id_missing":
+        "An effect-feed occurrence without a stable source effect identity remains conserved but blocks a complete account rather than being matched by row position.",
+    "uk_effect_feed_account.occurrence_unparsed":
+        "An effect-feed occurrence whose identity has no canonical parsed record remains conserved and blocks account completeness rather than disappearing during semantic deduplication.",
+    "uk_oracle_suspect_proof_validated":
+        "An oracle-suspect claim is reportable only after exact rooted subject, source/account, coordinate, landed receipt, independent write audit, and mutation-event proof validate together.",
+    "uk_oracle_suspect_proof_rejected":
+        "An oracle-suspect claim with any missing or mismatched rooted source, coordinate, receipt, audit, or mutation proof remains explicitly rejected and cannot change replay state.",
+    "uk_replay_ordering_cycle_blocked":
+        "A cyclic UK amendment dependency graph is conserved as a blocking ordering finding; replay never falls back to input iteration order.",
+    "uk_state_coordinate.typed_commensurability_v1":
+        "UK replay and keeper states are comparable only when every explicit legal-state dimension and source checkpoint is terminal and equal; unknown or mismatched dimensions remain blocking evidence.",
     "uk_effect_feed_generation_page_count_missing_rejected":
         "An archived UK effect feed page set without a page-one nonnegative totalPages witness is withheld because completeness cannot be proved.",
     "uk_effect_feed_generation_ambiguous_rejected":
@@ -1175,6 +1191,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "divergence), not a `violation`, in core.observed_write_audit; mirrors "
         "SE's single `se_renumber_relabel` and NO's `no_section_renumber_relabel` "
         "(one id per family, the broad RENUMBER owner).",
+    "uk_write_receipt.insert_copy_on_write_parent":
+        "A top-level UK INSERT whose immutable IR diff is rooted at the containing body or supplements parent retains its semantic created target and records this named physical-parent evidence rule; only a path-related copy-on-write footprint is qualified, while unrelated paths remain a violation.",
 
     # -- Post-catalog UK source/replay hardening ------------------------------
     "uk_appropriate_place_claim_rejected_numeric_witness":
