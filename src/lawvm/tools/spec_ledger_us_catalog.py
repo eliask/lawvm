@@ -2070,9 +2070,10 @@ _US_RULE_SPECS: Dict[str, str] = {
         "authorizing replay before parity and held-out gates are deliberately promoted."
     ),
     "us_clause_ast_source_identity_collision": (
-        "Two source occurrences that lack explicit identity and have identical owned "
-        "source/typed evidence are rejected as an identity collision rather than "
-        "receiving a positional suffix or silently merging in the ClauseAST."
+        "Two source occurrences without a unique declared identity that have identical "
+        "owned source/typed evidence are rejected as an identity collision; distinct "
+        "typed ancestor context may disambiguate reused XML IDs, never a positional "
+        "suffix or silent ClauseAST merge."
     ),
     "us_clause_ast_source_tree_parser": (
         "The U.S. source-tree ClauseAST parser carries parent scope, payload, temporal "

@@ -864,17 +864,36 @@ def _source_tree_node_key(
     *,
     source_span: ClauseASTSourceSpan,
     source_artifact_id: str,
+    parent_context: tuple[tuple[str, str, str], ...] = (),
+    prefer_explicit: bool = True,
 ) -> str:
-    """Return a content-addressed source identity when XML gives no unique id."""
+    """Return a content-addressed source identity for one source occurrence.
+
+    A duplicate USLM ``identifier`` is not an identity: the same label can be
+    reused in separate amendatory parent clauses.  In that case the key is
+    derived from the owned source span, surface, and typed ancestor context.
+    The ancestor context is a semantic discriminator (kind + identifier/text),
+    never a list ordinal, so repeated ``(1)``/``(A)`` clauses under distinct
+    parent declarations remain separately accountable without inventing a
+    positional identity.
+    """
 
     explicit = (element.get("identifier") or element.get("id") or "").strip()
-    if explicit:
+    if explicit and prefer_explicit:
         return explicit
     material = {
         "source_artifact_id": source_artifact_id,
         "kind": _localname(element.tag),
         "source_span": source_span.to_jsonable(),
         "surface": " ".join(source_span.raw_text.split()),
+        "parent_context": [
+            {
+                "kind": kind,
+                "identifier": identifier,
+                "surface": surface,
+            }
+            for kind, identifier, surface in parent_context
+        ],
     }
     digest = hashlib.sha256(canonical_json_bytes(material)).hexdigest()
     return f"source-occurrence-{digest}"
@@ -950,6 +969,25 @@ def build_clause_ast_source_tree(
             explicit_counts[explicit] = explicit_counts.get(explicit, 0) + 1
 
     source_ids: dict[ET.Element, str] = {}
+
+    def parent_context(element: ET.Element) -> tuple[tuple[str, str, str], ...]:
+        """Return stable typed ancestor evidence for an unidentifiable node."""
+
+        context: list[tuple[str, str, str]] = []
+        parent = parent_of.get(element)
+        while parent is not None:
+            kind = _localname(parent.tag)
+            if kind in source_kinds:
+                context.append(
+                    (
+                        kind,
+                        (parent.get("identifier") or parent.get("id") or "").strip(),
+                        " ".join(_text_of(parent).split()),
+                    )
+                )
+            parent = parent_of.get(parent)
+        return tuple(reversed(context))
+
     for element in source_elements:
         explicit = (element.get("identifier") or element.get("id") or "").strip()
         source_id = (
@@ -959,6 +997,8 @@ def build_clause_ast_source_tree(
                 element,
                 source_span=spans[element],
                 source_artifact_id=source_artifact_id,
+                parent_context=parent_context(element),
+                prefer_explicit=False,
             )
         )
         if source_id in source_ids.values():
