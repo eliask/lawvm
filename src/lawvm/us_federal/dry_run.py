@@ -1613,6 +1613,8 @@ def _has_oracle_enacted_date_expansion_after_source_patch(
 
 def _cross_reference_rekey_pairs(
     operations: Iterable[LegalOperation],
+    *,
+    proof_title: int,
 ) -> tuple[tuple[str, str], ...]:
     """Collect exact source-witnessed ``section N`` -> ``section M`` rekeys.
 
@@ -1622,6 +1624,12 @@ def _cross_reference_rekey_pairs(
     """
     pairs: list[tuple[str, str]] = []
     for operation in operations:
+        target_title = next(
+            (label for kind, label in operation.target.path if kind == "title"),
+            None,
+        )
+        if target_title is None or target_title != str(proof_title):
+            continue
         patch = operation.text_patch
         if patch is None or patch.replacement is None:
             continue
@@ -8101,7 +8109,10 @@ def build_us_dry_run(
     # Source-owned conforming rekeys are comparison witnesses only.  Keep the
     # map limited to active operations so a future-effective mapping cannot
     # explain an earlier after-edition oracle.
-    cross_reference_rekeys = _cross_reference_rekey_pairs(active_ops)
+    cross_reference_rekeys = _cross_reference_rekey_pairs(
+        active_ops,
+        proof_title=title,
+    )
     usc_reference_rekeys = _usc_reference_rekey_pairs(active_ops)
     conflicting_insert_groups = _conflicting_whole_section_insert_groups(
         active_ops, title=title
