@@ -22,8 +22,15 @@ from collections.abc import Sequence
 
 from lawvm.core.ir import IRStatute
 from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
+from lawvm.uk_legislation.oracle_suspect_claim import (
+    ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID,
+    OracleSuspectProofClaim,
+    OracleSuspectProofValidation,
+    validate_oracle_suspect_proof,
+)
 from lawvm.uk_legislation.source_state import UKStatuteLegalTreeStatus
 from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
@@ -141,6 +148,7 @@ class UKDivergenceNodeEvidence:
     source_effect_ids: tuple[str, ...] = ()
     operation_ids: tuple[str, ...] = ()
     receipts: tuple[WriteReceipt, ...] = ()
+    write_audits: tuple[ObservedWriteAudit, ...] = ()
     mutation_events: tuple[MutationEvent, ...] = ()
     finding_ids: tuple[str, ...] = ()
 
@@ -155,6 +163,8 @@ class UKDivergenceNodeEvidence:
                 raise ValueError(f"{field_name} must contain non-empty text")
         if any(type(receipt) is not WriteReceipt for receipt in self.receipts):
             raise TypeError("receipts must contain WriteReceipt values")
+        if any(type(audit) is not ObservedWriteAudit for audit in self.write_audits):
+            raise TypeError("write_audits must contain ObservedWriteAudit values")
         if any(type(event) is not MutationEvent for event in self.mutation_events):
             raise TypeError("mutation_events must contain MutationEvent values")
         receipt_ids = tuple(receipt.op_id for receipt in self.receipts)
@@ -191,9 +201,11 @@ class UKDivergenceRow:
     source_effect_ids: tuple[str, ...] = ()
     operation_ids: tuple[str, ...] = ()
     receipt_op_ids: tuple[str, ...] = ()
+    write_audit_op_ids: tuple[str, ...] = ()
     mutation_event_ids: tuple[str, ...] = ()
     finding_ids: tuple[str, ...] = ()
     reason: str = ""
+    oracle_suspect_proof_validation: OracleSuspectProofValidation | None = None
 
     def __post_init__(self) -> None:
         if type(self.disposition) is not UKComparisonDisposition:
@@ -204,12 +216,20 @@ class UKDivergenceRow:
             "source_effect_ids",
             "operation_ids",
             "receipt_op_ids",
+            "write_audit_op_ids",
             "mutation_event_ids",
             "finding_ids",
         ):
             values = getattr(self, field_name)
             if any(type(value) is not str or not value.strip() for value in values):
                 raise ValueError(f"{field_name} must contain non-empty text")
+        if self.oracle_suspect_proof_validation is not None and not isinstance(
+            self.oracle_suspect_proof_validation, OracleSuspectProofValidation
+        ):
+            raise TypeError(
+                "oracle_suspect_proof_validation must be an "
+                "OracleSuspectProofValidation"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -286,9 +306,15 @@ class UKDivergenceAccount:
                     "source_effect_ids": list(row.source_effect_ids),
                     "operation_ids": list(row.operation_ids),
                     "receipt_op_ids": list(row.receipt_op_ids),
+                    "write_audit_op_ids": list(row.write_audit_op_ids),
                     "mutation_event_ids": list(row.mutation_event_ids),
                     "finding_ids": list(row.finding_ids),
                     "reason": row.reason,
+                    "oracle_suspect_proof_validation": (
+                        row.oracle_suspect_proof_validation.to_dict()
+                        if row.oracle_suspect_proof_validation is not None
+                        else None
+                    ),
                 }
                 for row in self.rows
             ],
@@ -349,12 +375,59 @@ def _effect_terminal(account: UKEffectFeedAccountHead | None) -> UKDivergenceTer
     return None
 
 
-def _oracle_proof(evidence: UKDivergenceNodeEvidence | None) -> bool:
-    if evidence is None or not evidence.receipts or not evidence.mutation_events:
-        return False
-    if any(not receipt.divergence_explained for receipt in evidence.receipts):
-        return False
-    return all(not event.failure_reason for event in evidence.mutation_events)
+def _rejected_proof(
+    claim: OracleSuspectProofClaim,
+    reason: str,
+) -> OracleSuspectProofValidation:
+    return OracleSuspectProofValidation(
+        claim_id=claim.claim_id,
+        statute_id=claim.statute_id,
+        validated=False,
+        rule_id=ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID,
+        reason=reason,
+    )
+
+
+def _validate_oracle_suspect_proof_for_row(
+    claim: OracleSuspectProofClaim | None,
+    *,
+    row: UKComparisonRow,
+    source: UKDivergenceSourceWitness,
+    effect_account: UKEffectFeedAccountHead | None,
+    commensurability: UKCheckpointCommensurability,
+    evidence: UKDivergenceNodeEvidence | None,
+    keeper_manifestation_digest: str,
+) -> OracleSuspectProofValidation | None:
+    """Run the exact claim validator against already-keyed node evidence."""
+
+    if claim is None:
+        return None
+    if evidence is None:
+        return _rejected_proof(claim, "oracle-suspect proof has no keyed node evidence")
+    if effect_account is None:
+        return _rejected_proof(claim, "oracle-suspect proof has no source effect account")
+    if claim.effect_id not in evidence.source_effect_ids:
+        return _rejected_proof(
+            claim,
+            "oracle-suspect proof effect is not admitted for the rooted node",
+        )
+    receipt_ids = {receipt.op_id for receipt in evidence.receipts}
+    if any(op_id not in evidence.operation_ids for op_id in receipt_ids):
+        return _rejected_proof(
+            claim,
+            "oracle-suspect proof receipt is not linked to an admitted operation",
+        )
+    return validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=commensurability,
+        effect_account=effect_account,
+        source_manifestation_digest=source.body_sha256,
+        keeper_manifestation_digest=keeper_manifestation_digest,
+        receipts=evidence.receipts,
+        write_audits=evidence.write_audits,
+        mutation_events=evidence.mutation_events,
+    )
 
 
 def _row_terminal(
@@ -365,6 +438,7 @@ def _row_terminal(
     commensurability: UKCheckpointCommensurability,
     evidence: UKDivergenceNodeEvidence | None,
     evidence_conflict: bool,
+    proof_validation: OracleSuspectProofValidation | None,
 ) -> tuple[UKDivergenceTerminal, str]:
     if commensurability.blocking:
         return (
@@ -402,14 +476,22 @@ def _row_terminal(
             "complete source/effect account has no replay node",
         )
     if row.disposition is UKComparisonDisposition.ONLY_REPLAY:
-        if _oracle_proof(evidence):
+        source_terminal = _source_terminal(source.status)
+        if source_terminal is not None:
+            return source_terminal, f"source manifestation status is {source.status.value}"
+        effect_terminal = _effect_terminal(effect_account)
+        if effect_terminal is not None:
+            return effect_terminal, "effect-feed account is not complete"
+        if proof_validation is not None and proof_validation.validated:
             return (
                 UKDivergenceTerminal.ORACLE_SUSPECT_PROVED,
-                "landed receipt and independent mutation event are present",
+                proof_validation.reason,
             )
+        if proof_validation is not None:
+            return UKDivergenceTerminal.ORACLE_SUSPECT_UNPROVED, proof_validation.reason
         return (
             UKDivergenceTerminal.ORACLE_SUSPECT_UNPROVED,
-            "replay-only node lacks a complete landed-write proof",
+            "replay-only node has no authored exact oracle-suspect proof",
         )
     raise ValueError(f"{UK_DIVERGENCE_ACCOUNT_RULE_ID}: unsupported comparison disposition")
 
@@ -434,6 +516,8 @@ def build_uk_divergence_account(
     effect_account: UKEffectFeedAccountHead | None,
     commensurability: UKCheckpointCommensurability | None,
     node_evidence: Sequence[UKDivergenceNodeEvidence] = (),
+    oracle_suspect_claims: Sequence[OracleSuspectProofClaim] = (),
+    keeper_manifestation_digest: str = "",
 ) -> UKDivergenceAccount:
     """Join canonical UK artifacts into one total causal account.
 
@@ -476,6 +560,21 @@ def build_uk_divergence_account(
             continue
         evidence_by_key[evidence.key] = evidence
 
+    proof_by_key: dict[UKComparisonNodeKey, OracleSuspectProofClaim] = {}
+    duplicate_proof_keys: set[UKComparisonNodeKey] = set()
+    seen_proof_ids: set[str] = set()
+    duplicate_proof_ids: set[str] = set()
+    for claim in oracle_suspect_claims:
+        if claim.statute_id != source.statute_id:
+            raise ValueError("oracle-suspect claim and source witness must name one statute")
+        if claim.claim_id in seen_proof_ids:
+            duplicate_proof_ids.add(claim.claim_id)
+        seen_proof_ids.add(claim.claim_id)
+        if claim.subject in proof_by_key:
+            duplicate_proof_keys.add(claim.subject)
+            continue
+        proof_by_key[claim.subject] = claim
+
     row_key_counts = Counter(row.key for row in row_tuple)
     duplicate_rows = tuple(
         sorted(str(key.address) for key, count in row_key_counts.items() if count > 1)
@@ -483,6 +582,15 @@ def build_uk_divergence_account(
     entries: list[UKDivergenceRow] = []
     for row in row_tuple:
         evidence = evidence_by_key.get(row.key)
+        proof_validation = _validate_oracle_suspect_proof_for_row(
+            proof_by_key.get(row.key),
+            row=row,
+            source=source,
+            effect_account=effect_account,
+            commensurability=coordinate,
+            evidence=evidence,
+            keeper_manifestation_digest=keeper_manifestation_digest,
+        )
         terminal, reason = _row_terminal(
             row,
             source=source,
@@ -490,6 +598,7 @@ def build_uk_divergence_account(
             commensurability=coordinate,
             evidence=evidence,
             evidence_conflict=row.key in duplicate_evidence,
+            proof_validation=proof_validation,
         )
         receipt_ids = (
             tuple(receipt.op_id for receipt in evidence.receipts)
@@ -501,6 +610,11 @@ def build_uk_divergence_account(
                 event.intrinsic_operation_id or event.op_id
                 for event in evidence.mutation_events
             )
+            if evidence is not None
+            else ()
+        )
+        audit_ids = (
+            tuple(audit.op_id for audit in evidence.write_audits)
             if evidence is not None
             else ()
         )
@@ -518,9 +632,11 @@ def build_uk_divergence_account(
                 source_effect_ids=evidence.source_effect_ids if evidence is not None else (),
                 operation_ids=evidence.operation_ids if evidence is not None else (),
                 receipt_op_ids=receipt_ids,
+                write_audit_op_ids=audit_ids,
                 mutation_event_ids=event_ids,
                 finding_ids=(evidence.finding_ids if evidence is not None else ()),
                 reason=reason,
+                oracle_suspect_proof_validation=proof_validation,
             )
         )
 
@@ -531,6 +647,20 @@ def build_uk_divergence_account(
         violations.append("uk_divergence_account_duplicate_comparison_key")
     if duplicate_evidence:
         violations.append("uk_divergence_account_duplicate_evidence_key")
+    if duplicate_proof_keys:
+        violations.append("uk_divergence_account_duplicate_oracle_suspect_proof_key")
+    if duplicate_proof_ids:
+        violations.append("uk_divergence_account_duplicate_oracle_suspect_claim_id")
+    row_keys = {row.key for row in row_tuple}
+    orphan_proof_claims = tuple(
+        sorted(
+            claim.claim_id
+            for key, claim in proof_by_key.items()
+            if key not in row_keys
+        )
+    )
+    if orphan_proof_claims:
+        violations.append("uk_divergence_account_unmatched_oracle_suspect_claim")
     conservation = UKDivergenceConservation(
         input_row_count=len(row_tuple),
         accounted_row_count=len(entries),
@@ -553,6 +683,7 @@ def build_uk_divergence_account(
         },
         "effect_account_root": effect_account.account_root if effect_account is not None else "",
         "effect_account_complete": effect_account.complete if effect_account is not None else False,
+        "keeper_manifestation_digest": keeper_manifestation_digest,
         "commensurability": coordinate.to_dict(),
         "rows": [
             {
@@ -564,9 +695,15 @@ def build_uk_divergence_account(
                 "source_effect_ids": list(row.source_effect_ids),
                 "operation_ids": list(row.operation_ids),
                 "receipt_op_ids": list(row.receipt_op_ids),
+                "write_audit_op_ids": list(row.write_audit_op_ids),
                 "mutation_event_ids": list(row.mutation_event_ids),
                 "finding_ids": list(row.finding_ids),
                 "reason": row.reason,
+                "oracle_suspect_proof_validation": (
+                    row.oracle_suspect_proof_validation.to_dict()
+                    if row.oracle_suspect_proof_validation is not None
+                    else None
+                ),
             }
             for row in entries
         ],
@@ -584,9 +721,11 @@ def build_uk_divergence_account(
                 for item in conservation.terminal_counts
             ],
             "duplicate_row_keys": list(conservation.duplicate_row_keys),
-            "duplicate_evidence_keys": list(conservation.duplicate_evidence_keys),
-            "violations": list(conservation.violations),
-        },
+                "duplicate_evidence_keys": list(conservation.duplicate_evidence_keys),
+                "violations": list(conservation.violations),
+                "orphan_oracle_suspect_claim_ids": list(orphan_proof_claims),
+                "duplicate_oracle_suspect_claim_ids": sorted(duplicate_proof_ids),
+            },
     }
     return UKDivergenceAccount(
         statute_id=source.statute_id,
@@ -608,6 +747,8 @@ def build_uk_divergence_account_for_snapshots(
     effect_account: UKEffectFeedAccountHead | None,
     commensurability: UKCheckpointCommensurability | None,
     node_evidence: Sequence[UKDivergenceNodeEvidence] = (),
+    oracle_suspect_claims: Sequence[OracleSuspectProofClaim] = (),
+    keeper_manifestation_digest: str = "",
 ) -> UKDivergenceAccount:
     """Build an account from the canonical rooted IR comparison seam.
 
@@ -626,6 +767,8 @@ def build_uk_divergence_account_for_snapshots(
         effect_account=effect_account,
         commensurability=commensurability,
         node_evidence=node_evidence,
+        oracle_suspect_claims=oracle_suspect_claims,
+        keeper_manifestation_digest=keeper_manifestation_digest,
     )
 
 

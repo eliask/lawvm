@@ -41,6 +41,7 @@ from collections.abc import Mapping
 from typing import Any, Iterable, Optional
 
 from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
@@ -228,6 +229,7 @@ def validate_oracle_suspect_proof(
     source_manifestation_digest: str,
     keeper_manifestation_digest: str,
     receipts: Iterable[WriteReceipt],
+    write_audits: Iterable[ObservedWriteAudit],
     mutation_events: Iterable[MutationEvent],
 ) -> OracleSuspectProofValidation:
     """Validate the proof chain without changing replay or comparison state."""
@@ -268,22 +270,38 @@ def validate_oracle_suspect_proof(
     )
     if len(occurrences) != 1:
         return reject("claim effect occurrence is absent or ambiguous in the account")
-    if not any(
-        record.effect_id == claim.effect_id for record in effect_account.records
-    ):
-        return reject("claim effect has no canonical record in the source account")
+    records = tuple(
+        record
+        for record in effect_account.records
+        if record.effect_id == claim.effect_id
+    )
+    if len(records) != 1:
+        return reject("claim effect has no unique canonical record in the source account")
+    if not records[0].applied:
+        return reject("claim effect is not marked applied in the source account")
     receipt_map = {receipt.op_id: receipt for receipt in receipts}
     if any(op_id not in receipt_map for op_id in claim.receipt_op_ids):
         return reject("claim is missing one or more named landed write receipts")
     if any(not receipt_map[op_id].divergence_explained for op_id in claim.receipt_op_ids):
         return reject("a named write receipt carries an unexplained bound-to-landed divergence")
-    event_ids = {
-        event.intrinsic_operation_id or event.op_id
+    audit_map = {audit.op_id: audit for audit in write_audits}
+    if any(op_id not in audit_map for op_id in claim.receipt_op_ids):
+        return reject("claim is missing one or more independent write audits")
+    if any(
+        audit_map[op_id].audit_status not in {"clean", "qualified"}
+        for op_id in claim.receipt_op_ids
+    ):
+        return reject("a named write audit reports an undeclared mutation")
+    event_map = {
+        event.intrinsic_operation_id or event.op_id: event
         for event in mutation_events
         if not event.failure_reason
     }
+    event_ids = set(event_map)
     if any(event_id not in event_ids for event_id in claim.mutation_event_ids):
         return reject("claim is missing one or more independent mutation events")
+    if any(event_map[event_id].op_id not in receipt_map for event_id in claim.mutation_event_ids):
+        return reject("a named mutation event is not linked to a landed receipt")
     return OracleSuspectProofValidation(
         claim_id=claim.claim_id,
         statute_id=claim.statute_id,

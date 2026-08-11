@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
 from lawvm.tools.uk_divergence_account import (
@@ -17,6 +18,7 @@ from lawvm.tools.uk_structural_comparison_v2 import (
     snapshot_from_ir,
 )
 from lawvm.uk_legislation.effect_feed_account import build_effect_feed_account
+from lawvm.uk_legislation.oracle_suspect_claim import OracleSuspectProofClaim
 from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
     UKCheckpointCommensurabilityStatus,
@@ -188,8 +190,87 @@ def test_only_replay_requires_receipt_and_independent_mutation_proof() -> None:
 
     proved_section = next(row for row in proved.rows if row.key.address.leaf_kind() == "section")
     unproved_section = next(row for row in unproved.rows if row.key.address.leaf_kind() == "section")
-    assert proved_section.terminal is UKDivergenceTerminal.ORACLE_SUSPECT_PROVED
+    assert proved_section.terminal is UKDivergenceTerminal.ORACLE_SUSPECT_UNPROVED
     assert unproved_section.terminal is UKDivergenceTerminal.ORACLE_SUSPECT_UNPROVED
+
+
+def test_only_replay_proof_claim_requires_full_exact_chain() -> None:
+    replay = snapshot_from_ir(_statute(_section("1", "replay")))
+    oracle = snapshot_from_ir(_statute())
+    rows = compare_snapshots(replay, oracle)
+    key = next(row.key for row in rows if row.key.address.leaf_kind() == "section")
+    path = (("section", "1"),)
+    receipt = WriteReceipt(
+        op_id="op-1",
+        helper="test",
+        action="replace",
+        bound_target_path=path,
+        landed_primary_path=path,
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    audit = ObservedWriteAudit(
+        op_id="op-1",
+        observed_changed_paths=(path,),
+        receipt_declared_paths=(path,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+    event = MutationEvent(
+        op_id="op-1",
+        source_statute="ukpga/test/causal",
+        action="replace",
+        helper="test",
+        outcome="replaced_node",
+        replaced_paths=(path,),
+    )
+    account = _account()
+    occurrence = account.occurrences[0]
+    coordinate = UKCheckpointCommensurability(
+        left_digest="d" * 64,
+        right_digest="d" * 64,
+        status=UKCheckpointCommensurabilityStatus.EXACT,
+        reason="test coordinate is exact",
+    )
+    claim = OracleSuspectProofClaim(
+        claim_id="proof-1",
+        statute_id="ukpga/test/causal",
+        subject=key,
+        effect_id=occurrence.effect_id,
+        source_occurrence_id=occurrence.occurrence_id,
+        source_account_root=account.account_root,
+        source_manifestation_digest="a" * 64,
+        coordinate_digest="d" * 64,
+        keeper_manifestation_digest="e" * 64,
+        receipt_op_ids=("op-1",),
+        mutation_event_ids=("op-1",),
+    )
+    evidence = UKDivergenceNodeEvidence(
+        key=key,
+        source_effect_ids=(occurrence.effect_id,),
+        operation_ids=("op-1",),
+        receipts=(receipt,),
+        write_audits=(audit,),
+        mutation_events=(event,),
+    )
+
+    account_result = build_uk_divergence_account(
+        rows,
+        source=_source(),
+        effect_account=account,
+        commensurability=coordinate,
+        node_evidence=(evidence,),
+        oracle_suspect_claims=(claim,),
+        keeper_manifestation_digest="e" * 64,
+    )
+
+    section_row = next(
+        row for row in account_result.rows if row.key.address.leaf_kind() == "section"
+    )
+    assert section_row.terminal is UKDivergenceTerminal.ORACLE_SUSPECT_PROVED
+    assert section_row.oracle_suspect_proof_validation is not None
+    assert section_row.oracle_suspect_proof_validation.validated is True
+    assert section_row.write_audit_op_ids == ("op-1",)
 
 
 def test_source_frontier_precedes_effect_gap() -> None:

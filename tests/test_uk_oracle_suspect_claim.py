@@ -20,6 +20,7 @@ import pytest
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
 from lawvm.tools import uk_bench
@@ -292,11 +293,12 @@ def test_no_claim_is_empty_union() -> None:
     ) == set()
 
 
-def _proof_fixture() -> tuple[
+def _proof_fixture(*, applied: bool = True) -> tuple[
     OracleSuspectProofClaim,
     UKComparisonRow,
     UKEffectFeedAccountHead,
     tuple[WriteReceipt, ...],
+    tuple[ObservedWriteAudit, ...],
     tuple[MutationEvent, ...],
 ]:
     body = IRNode(
@@ -316,12 +318,13 @@ def _proof_fixture() -> tuple[
         replay=node,
         oracle=None,
     )
+    applied_text = "true" if applied else "false"
     feed = (
         '<feed xmlns="http://www.w3.org/2005/Atom" '
         'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation" '
         'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
         '<leg:totalPages>1</leg:totalPages>'
-        '<entry><ukm:Effect EffectId="effect-1" Type="repealed" Applied="true"/>'
+        f'<entry><ukm:Effect EffectId="effect-1" Type="repealed" Applied="{applied_text}"/>'
         "</entry></feed>"
     ).encode()
     account = build_effect_feed_account(
@@ -352,6 +355,16 @@ def _proof_fixture() -> tuple[
             divergence_kind=DivergenceKind.EXACT_MATCH,
         ),
     )
+    audits = (
+        ObservedWriteAudit(
+            op_id="op-1",
+            observed_changed_paths=(path,),
+            receipt_declared_paths=(path,),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="clean",
+        ),
+    )
     events = (
         MutationEvent(
             op_id="op-1",
@@ -362,11 +375,11 @@ def _proof_fixture() -> tuple[
             outcome="repealed_node",
         ),
     )
-    return claim, row, account, receipts, events
+    return claim, row, account, receipts, audits, events
 
 
 def test_oracle_suspect_proof_requires_exact_landed_chain() -> None:
-    claim, row, account, receipts, events = _proof_fixture()
+    claim, row, account, receipts, audits, events = _proof_fixture()
     validation = validate_oracle_suspect_proof(
         claim,
         comparison_row=row,
@@ -379,6 +392,7 @@ def test_oracle_suspect_proof_requires_exact_landed_chain() -> None:
         source_manifestation_digest="a" * 64,
         keeper_manifestation_digest="b" * 64,
         receipts=receipts,
+        write_audits=audits,
         mutation_events=events,
     )
     assert validation.validated is True
@@ -386,7 +400,7 @@ def test_oracle_suspect_proof_requires_exact_landed_chain() -> None:
 
 
 def test_oracle_suspect_proof_rejects_keeper_or_receipt_mismatch() -> None:
-    claim, row, account, receipts, events = _proof_fixture()
+    claim, row, account, receipts, audits, events = _proof_fixture()
     coordinate = UKCheckpointCommensurability(
         left_digest=claim.coordinate_digest,
         right_digest=claim.coordinate_digest,
@@ -400,6 +414,7 @@ def test_oracle_suspect_proof_rejects_keeper_or_receipt_mismatch() -> None:
         source_manifestation_digest="a" * 64,
         keeper_manifestation_digest="wrong".ljust(64, "0"),
         receipts=(),
+        write_audits=audits,
         mutation_events=events,
     )
     assert missing_receipt.validated is False
@@ -414,7 +429,29 @@ def test_oracle_suspect_proof_rejects_keeper_or_receipt_mismatch() -> None:
         source_manifestation_digest="a" * 64,
         keeper_manifestation_digest="b" * 64,
         receipts=(),
+        write_audits=audits,
         mutation_events=events,
     )
     assert missing_receipt.validated is False
     assert "landed write receipts" in missing_receipt.reason
+
+
+def test_oracle_suspect_proof_rejects_unapplied_effect() -> None:
+    claim, row, account, receipts, audits, events = _proof_fixture(applied=False)
+    validation = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=UKCheckpointCommensurability(
+            left_digest=claim.coordinate_digest,
+            right_digest=claim.coordinate_digest,
+            status=UKCheckpointCommensurabilityStatus.EXACT,
+        ),
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="b" * 64,
+        receipts=receipts,
+        write_audits=audits,
+        mutation_events=events,
+    )
+    assert validation.validated is False
+    assert "not marked applied" in validation.reason
