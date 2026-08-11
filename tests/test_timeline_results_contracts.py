@@ -9,6 +9,7 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline import materialize_pit_ex
 from lawvm.core.timeline_results import (
+    MATERIALIZATION_MISSING_COVERAGE_CERTIFICATE_RESIDUAL_REASON,
     MaterializationLineageDecision,
     MaterializationLineagePlan,
     MaterializationCoverage,
@@ -272,11 +273,28 @@ def test_materialization_wire_artifact_marks_missing_scope_as_partial() -> None:
         materialization_status="degraded_missing_scope",
         statute=_statute(),
         required_dimensions=("territory",),
+        certificate=MaterializationCoverage(
+            as_of="2024-01-01",
+            query_type="governing",
+            required_dimensions=("territory",),
+        ),
     ).to_wire_artifact()
 
     assert artifact.processing_status.kind == "partial"
     assert artifact.processing_status.blockers == (
         "materialization_degraded_missing_scope",
+    )
+
+
+def test_materialization_wire_artifact_marks_missing_certificate_as_partial() -> None:
+    artifact = MaterializationResult(
+        materialization_status="materialized",
+        statute=_statute(),
+    ).to_wire_artifact()
+
+    assert artifact.processing_status.kind == "partial"
+    assert artifact.processing_status.blockers == (
+        MATERIALIZATION_MISSING_COVERAGE_CERTIFICATE_RESIDUAL_REASON,
     )
 
 
