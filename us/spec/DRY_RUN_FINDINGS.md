@@ -1480,6 +1480,21 @@ is allowed to authorize a patch. Synthetic lowering/materialization tests, a
 mismatch negative, and the archive-backed PL 116-12 witness pin the provenance,
 sibling preservation, and absence of silent payload widening.
 
+## F83 — single-letter Roman range endpoints reach the cross-kind parser — RESOLVED (lowering)
+
+PL 116-22 §205(a)(4)(C)(i) redesignates subparagraphs `(A)` through `(E)` as
+clauses `(i)` through `(v)`, respectively, and adjusts the margins. The
+destination endpoints `(i)` and `(v)` are each one alphabetic character, so
+the generic alpha-range recognizer previously claimed the shape, measured an
+invalid alphabetic span, and left the complete typed migration on the
+`us_amendatory_unrecognized_redesignate_shape` residual. The parser now
+defers when both clause/subclause endpoints are canonical Roman numerals, so
+the existing source-owned alpha-to-Roman branch emits five high-end-first
+`RENUMBER` operations under `us_amend_redesignate_range_cross_kind`. The
+formatting tail remains source evidence only. A synthetic production-path
+regression and the canonical PL 116-22 witness pin the five mappings; unequal
+spans remain the existing strict-rejectable residual.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

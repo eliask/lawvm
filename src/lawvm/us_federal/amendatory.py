@@ -8947,6 +8947,19 @@ def _redesignate_range(raw_text: str, target: LegalAddress) -> tuple[tuple[Legal
         and to_lo.isalpha()
         and len(to_hi) == 1
         and to_hi.isalpha()
+        # Single-letter Roman endpoints (``(i)`` ... ``(v)``) are still
+        # alphabetic surface tokens, but for clause/subclause destinations
+        # they belong to the typed alpha→Roman branch below.  Keep this
+        # generic alpha→alpha recognizer from pre-empting that branch when
+        # both destination endpoints are canonical Roman numerals; otherwise
+        # ``(A)`` ... ``(E)`` → ``(i)`` ... ``(v)`` would be measured as an
+        # alphabetic span (A→r, ...), fail its cardinality check, and become
+        # an unrecognized redesignation despite an explicit source mapping.
+        and not (
+            to_kind in {"clause", "subclause"}
+            and _roman_to_int(to_lo) is not None
+            and _roman_to_int(to_hi) is not None
+        )
     ):
         span = ord(hi.lower()) - ord(lo.lower())
         if span < 0 or (ord(to_hi.lower()) - ord(to_lo.lower())) != span:
@@ -8976,6 +8989,7 @@ def _redesignate_range(raw_text: str, target: LegalAddress) -> tuple[tuple[Legal
         and len(hi) == 1
         and hi.isalpha()
         and to_kind in {"clause", "subclause"}
+        and from_kind != to_kind
         and to_lo_roman is not None
         and to_hi_roman is not None
     ):
