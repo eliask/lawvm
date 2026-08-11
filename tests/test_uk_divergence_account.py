@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
@@ -108,6 +110,32 @@ def test_snapshot_entry_point_reuses_rooted_comparison_owner() -> None:
 
     assert account.accounting_complete is True
     assert account.rows[0].terminal is UKDivergenceTerminal.AGREEMENT_EXACT
+
+
+def test_divergence_account_preserves_sparse_duplicate_address_identity() -> None:
+    replay = snapshot_from_ir(
+        _statute(_section("1", "same"), _section("1", "same"))
+    )
+    oracle = snapshot_from_ir(_statute())
+    rows = compare_snapshots(replay, oracle)
+
+    account = build_uk_divergence_account(
+        rows,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+    )
+
+    section_rows = [
+        row for row in account.rows if row.key.address.leaf_kind() == "section"
+    ]
+    assert {row.key.address.ordinals for row in section_rows} == {
+        ((0, 1),),
+        ((0, 2),),
+    }
+    serialized = json.dumps(account.to_dict(), sort_keys=True)
+    assert '"address_typed"' in serialized
+    assert '"ordinal": 2' in serialized
 
 
 def test_coordinate_block_is_preserved_for_every_row() -> None:

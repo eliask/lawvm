@@ -20,7 +20,7 @@ import hashlib
 import json
 from collections.abc import Sequence
 
-from lawvm.core.ir import IRStatute
+from lawvm.core.ir import IRStatute, LegalAddress
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.write_receipt import WriteReceipt
@@ -298,6 +298,7 @@ class UKDivergenceAccount:
             "rows": [
                 {
                     "address": str(row.key.address),
+                    "address_typed": _address_payload(row.key.address),
                     "root": row.key.root,
                     "disposition": row.disposition.value,
                     "terminal": row.terminal.value,
@@ -501,6 +502,27 @@ def _digest_payload(value: object) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _address_payload(address: LegalAddress) -> dict[str, object]:
+    """Project full rooted address identity into the divergence account."""
+
+    return {
+        "path": [
+            {"kind": kind, "label": label}
+            for kind, label in address.path
+        ],
+        "ordinals": [
+            {"path_index": path_index, "ordinal": ordinal}
+            for path_index, ordinal in address.ordinals
+        ],
+        "root": address.root,
+        "special": address.special.value if address.special is not None else None,
+    }
+
+
+def _address_identity_text(address: LegalAddress) -> str:
+    return json.dumps(_address_payload(address), sort_keys=True, separators=(",", ":"))
+
+
 def _count_rows(values: Sequence[str]) -> tuple[UKDivergenceCount, ...]:
     counts = Counter(values)
     return tuple(
@@ -537,7 +559,7 @@ def build_uk_divergence_account(
         sorted(
             rows,
             key=lambda row: (
-                str(row.key.address),
+                _address_identity_text(row.key.address),
                 row.disposition.value,
                 row.replay.structural_digest if row.replay is not None else "",
                 row.oracle.structural_digest if row.oracle is not None else "",
@@ -577,7 +599,11 @@ def build_uk_divergence_account(
 
     row_key_counts = Counter(row.key for row in row_tuple)
     duplicate_rows = tuple(
-        sorted(str(key.address) for key, count in row_key_counts.items() if count > 1)
+        sorted(
+            _address_identity_text(key.address)
+            for key, count in row_key_counts.items()
+            if count > 1
+        )
     )
     entries: list[UKDivergenceRow] = []
     for row in row_tuple:
@@ -669,7 +695,9 @@ def build_uk_divergence_account(
         disposition_counts=_count_rows(disposition_values),
         terminal_counts=_count_rows(terminal_values),
         duplicate_row_keys=duplicate_rows,
-        duplicate_evidence_keys=tuple(sorted(str(key.address) for key in duplicate_evidence)),
+        duplicate_evidence_keys=tuple(
+            sorted(_address_identity_text(key.address) for key in duplicate_evidence)
+        ),
         violations=tuple(violations),
     )
     root_payload = {
@@ -688,6 +716,7 @@ def build_uk_divergence_account(
         "rows": [
             {
                 "address": str(row.key.address),
+                "address_typed": _address_payload(row.key.address),
                 "disposition": row.disposition.value,
                 "terminal": row.terminal.value,
                 "replay_structural_digest": row.replay_structural_digest,
