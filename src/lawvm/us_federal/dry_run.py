@@ -135,6 +135,7 @@ from lawvm.us_federal.source_tree import (
     synthetic_usc_section,
 )
 from lawvm.us_federal.source_account import (
+    USOfficialManifestationLadder,
     USSourceAccount,
     USSourceRequest,
     USSourceRole,
@@ -9827,6 +9828,7 @@ def _archive_source_requests(
     after_year: int,
     plaw_locators: Mapping[str, str],
     additional_manifestations: Iterable[USSourceRequest] = (),
+    manifestation_ladders: Iterable[USOfficialManifestationLadder] = (),
 ) -> tuple[USSourceRequest, ...]:
     requests: list[USSourceRequest] = [
         USSourceRequest(
@@ -9856,6 +9858,12 @@ def _archive_source_requests(
     # typed requests.  Their locator/role relationship is evidence only; this
     # seam never invents a namespace or treats similar bytes as equivalent.
     requests.extend(additional_manifestations)
+    for ladder in manifestation_ladders:
+        if not isinstance(ladder, USOfficialManifestationLadder):
+            raise TypeError(
+                "manifestation_ladders must contain USOfficialManifestationLadder values"
+            )
+        requests.extend(ladder.requests)
     return tuple(requests)
 
 
@@ -9870,6 +9878,7 @@ def build_us_dry_run_partial_from_archive(
     prior_edition_years: tuple[int, ...] = (),
     classification_index: Any = None,
     additional_manifestations: Iterable[USSourceRequest] = (),
+    manifestation_ladders: Iterable[USOfficialManifestationLadder] = (),
 ) -> USDryRunArchiveAssembly:
     """Assemble a window without erasing unavailable Public Law rows.
 
@@ -9891,6 +9900,7 @@ def build_us_dry_run_partial_from_archive(
         after_year=after_year,
         plaw_locators=plaw_locators,
         additional_manifestations=additional_manifestations,
+        manifestation_ladders=manifestation_ladders,
     )
     account, available = build_source_account(requests, archive.get)
     if account.status is USSourceWindowStatus.BLOCKED:

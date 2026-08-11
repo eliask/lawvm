@@ -92,6 +92,59 @@ class USSourceRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class USOfficialManifestationLadder:
+    """One primary official source plus explicitly related manifestations.
+
+    The ladder is an acquisition account, not a fallback selector.  Every
+    alternate is optional and must name the exact primary source identity; the
+    caller still decides which typed source lane, if any, can feed parsing.
+    """
+
+    primary: USSourceRequest
+    alternates: tuple[USSourceRequest, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.primary, USSourceRequest):
+            raise TypeError("USOfficialManifestationLadder.primary must be USSourceRequest")
+        if self.primary.relation_to:
+            raise ValueError(
+                f"{SOURCE_MANIFESTATION_RELATIONSHIP_RULE_ID}: primary manifestation "
+                "cannot name an alternate source"
+            )
+        alternates = tuple(self.alternates)
+        if any(not isinstance(row, USSourceRequest) for row in alternates):
+            raise TypeError(
+                "USOfficialManifestationLadder.alternates must contain USSourceRequest values"
+            )
+        ids = (self.primary.source_id, *(row.source_id for row in alternates))
+        if len(ids) != len(set(ids)):
+            raise ValueError("USOfficialManifestationLadder contains duplicate source ids")
+        for alternate in alternates:
+            if alternate.required:
+                raise ValueError(
+                    f"{SOURCE_MANIFESTATION_RELATIONSHIP_RULE_ID}: alternate "
+                    "manifestations must be optional"
+                )
+            if alternate.relation_to != self.primary.source_id:
+                raise ValueError(
+                    f"{SOURCE_MANIFESTATION_RELATIONSHIP_RULE_ID}: alternate "
+                    "manifestation must relate to the primary source"
+                )
+        object.__setattr__(self, "alternates", alternates)
+
+    @property
+    def requests(self) -> tuple[USSourceRequest, ...]:
+        return (self.primary, *self.alternates)
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "primary": self.primary.to_jsonable(),
+            "alternates": [row.to_jsonable() for row in self.alternates],
+            "truth_claim": "official_manifestation_relationship_not_semantic_equivalence",
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class USSourceManifestation:
     """The terminal account row for one requested source."""
 

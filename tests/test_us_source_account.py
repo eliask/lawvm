@@ -10,6 +10,7 @@ from lawvm.us_federal.source_account import (
     SOURCE_ACCOUNT_PARTIAL_RULE_ID,
     SOURCE_MANIFESTATION_RELATIONSHIP_RULE_ID,
     SOURCE_MANIFESTATION_RELATIONSHIP_TARGET_RULE_ID,
+    USOfficialManifestationLadder,
     USSourceRequest,
     USSourceRole,
     USSourceStatus,
@@ -195,3 +196,42 @@ def test_partial_assembly_accounts_explicit_official_manifestation_ladder() -> N
     assert slip.status is USSourceStatus.AVAILABLE
     assert slip.request.relation_to == "plaw:PL 99-2"
     assert slip.digest.startswith("sha256:")
+
+
+def test_official_manifestation_ladder_keeps_alternates_optional_and_related() -> None:
+    ladder = USOfficialManifestationLadder(
+        primary=USSourceRequest(
+            source_id="plaw:PL 99-2",
+            locator="us://plaw/99/publ2.xml",
+            role=USSourceRole.PUBLIC_LAW_USLM,
+            required=False,
+        ),
+        alternates=(
+            USSourceRequest(
+                source_id="slip:PL 99-2",
+                locator="us://slip/99-2.html",
+                role=USSourceRole.SLIP_LAW_HTML,
+                required=False,
+                relation_to="plaw:PL 99-2",
+            ),
+        ),
+    )
+    assert tuple(row.source_id for row in ladder.requests) == (
+        "plaw:PL 99-2",
+        "slip:PL 99-2",
+    )
+    assert ladder.to_jsonable()["truth_claim"] == (
+        "official_manifestation_relationship_not_semantic_equivalence"
+    )
+    with pytest.raises(ValueError, match="must relate to the primary source"):
+        USOfficialManifestationLadder(
+            primary=ladder.primary,
+            alternates=(
+                USSourceRequest(
+                    source_id="bad-slip",
+                    locator="us://slip/bad",
+                    role=USSourceRole.SLIP_LAW_HTML,
+                    required=False,
+                ),
+            ),
+        )
