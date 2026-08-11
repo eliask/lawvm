@@ -56,6 +56,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REPEAL_SECTION_NUMBER,
     RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
     RULE_STRIKE_INSERT,
+    RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_END_PUNCT,
     RULE_STRIKE_INSERT_CONTEXTUAL,
@@ -564,6 +565,89 @@ def test_contextual_strike_insert_lowers_and_replays_against_running_section():
     assert signal_rule_id == ""
     assert disposition == ""
     assert materialized == "Army, the Navy, the Marine Corps, Air Force, or the Space Force."
+
+
+def test_structural_compound_group_composes_child_patches_and_insert():
+    # Downstream dry-run proof for the typed lowerer: patch subparagraph (C),
+    # then splice the owned (E)/(F) payload after (D) against a source-tree
+    # carrier whose parent paths are explicit.  The paragraph-level negative
+    # remains held out in the amendatory shard; this exercises the real
+    # TEXT_PATCH/INSERT materializer seam for the admitted family.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t26/s6306/d/3">Section 6306(d)(3) of title 26, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>or</quotedText>” at the end of subparagraph (C) and by '
+        '<amendingAction type="insert">inserting</amendingAction> after subparagraph (D) '
+        'the following new subparagraphs:<quotedContent>'
+        '<subparagraph><num value="E">“(E) </num><content>New E.</content></subparagraph>'
+        '<subparagraph><num value="F">“(F) </num><content>New F.</content></subparagraph>'
+        '</quotedContent>.</content></section>'
+    )
+    lowered = lower_plaw_amendatory(
+        (
+            '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm">'
+            '<meta><congress>116</congress><docNumber>900</docNumber>'
+            '<approvedDate>2020-01-01</approvedDate></meta>'
+            f"<main>{body}</main></lawDoc>"
+        ).encode(),
+        proof_title="26",
+    )
+    instruction = lowered.instructions[0]
+    assert instruction.witness_rule_id == RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND
+    assert instruction.operation is not None
+    parent = (("subsection", "d"), ("paragraph", "3"))
+    paragraphs = (
+        UscStatutoryParagraph(
+            indent_depth=0,
+            css_class="",
+            text="existing or;",
+            source_parent_path=(*parent, ("subparagraph", "C")),
+        ),
+        UscStatutoryParagraph(
+            indent_depth=0,
+            css_class="",
+            text="existing D.",
+            source_parent_path=(*parent, ("subparagraph", "D")),
+        ),
+    )
+    section = UscSection(
+        title=26,
+        section="6306",
+        heading="",
+        address=LegalAddress(path=(("title", "26"), ("section", "6306"))),
+        statutory_text=" ".join(paragraph.text for paragraph in paragraphs),
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=paragraphs,
+    )
+    running = section.statutory_text
+    node_overrides: dict[tuple[tuple[str, str], ...], str] = {}
+    operations = tuple(
+        operation
+        for operation in (instruction.operation, *instruction.extra_operations)
+        if operation is not None
+    )
+    assert [operation.action for operation in operations] == [
+        StructuralAction.TEXT_PATCH,
+        StructuralAction.INSERT,
+    ]
+    for operation in operations:
+        outcome = _materialize_one(
+            operation,
+            running,
+            before_section=section,
+            node_overrides=node_overrides,
+        )
+        assert not isinstance(outcome, USDryRunRefusal), outcome
+        running, signal_rule_id, disposition = outcome
+        assert signal_rule_id == ""
+        assert disposition == ""
+    assert "existing or" not in running
+    assert "existing" in running
+    assert "(E) New E." in running
+    assert "(F) New F." in running
 
 
 def test_terminal_semicolon_insert_lowers_and_replays_word_boundary():

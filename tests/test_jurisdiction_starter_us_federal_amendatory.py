@@ -129,6 +129,7 @@ from lawvm.us_federal.amendatory import (
     RULE_REDESIGNATE_SUCH,
     RULE_RECONSTITUTED_TARGET_LABEL,
     RULE_STRIKE_INSERT,
+    RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
     RULE_STRIKE,
     RULE_STRIKE_INSERT_UNQUOTED_REFERENCE,
     RULE_STRIKE_UNQUOTED_ITEM_ANCHOR,
@@ -1951,6 +1952,191 @@ def test_compound_strike_insert_with_block_node_is_held_out_not_corrupted():
     assert instr.operation is None  # no corrupt phrase swap emitted
     assert instr.finding is not None
     assert instr.finding.rule_id == COMPOUND_STRIKE_INSERT_FINDING_RULE_ID
+
+
+def test_structural_compound_subparagraph_strike_and_insert_is_atomic():
+    # PL 116-25 §1205(a) is the narrow positive family: a quoted child-level
+    # strike, followed by a typed sibling splice.  The enclosing paragraph must
+    # remain the host; only subparagraph (C) is patched and the new (E)/(F)
+    # payload is inserted after (D), all under one atomic group.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t26/s6306/d/3">Section 6306(d)(3) of title 26, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>or</quotedText>” at the end of subparagraph (C) and by '
+        '<amendingAction type="insert">inserting</amendingAction> after subparagraph (D) '
+        'the following new subparagraphs:<quotedContent>'
+        '<subparagraph><num value="E">“(E) </num><content>New E.</content></subparagraph>'
+        '<subparagraph><num value="F">“(F) </num><content>New F.</content></subparagraph>'
+        '</quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="26")
+    instr = report.instructions[0]
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND
+    assert instr.finding is None
+    ops = tuple(op for op in (instr.operation, *instr.extra_operations) if op is not None)
+    assert [op.action for op in ops] == [StructuralAction.TEXT_PATCH, StructuralAction.INSERT]
+    assert ops[0].target == LegalAddress(
+        path=(
+            ("title", "26"),
+            ("section", "6306"),
+            ("subsection", "d"),
+            ("paragraph", "3"),
+            ("subparagraph", "C"),
+        )
+    )
+    assert ops[0].text_patch is not None
+    assert ops[0].text_patch.selector.match_text == "or"
+    assert ops[1].target.path[-1] == ("subparagraph", "E")
+    assert ops[1].anchor is not None
+    assert ops[1].anchor.path[-1] == ("subparagraph", "D")
+    assert ops[0].group_id == ops[1].group_id
+    assert ops[1].payload is not None
+    assert [child.label for child in ops[1].payload.children] == ["E", "F"]
+
+
+def test_structural_compound_nested_subclause_period_and_insert_is_atomic():
+    # The nested labels in PL 116-94 §103 arrive as ``clause (ii)(I)`` with no
+    # space before the child label.  The typed recognizer must retain both
+    # subclause targets, replace only the terminal period, and insert (III);
+    # paragraph-level compounds remain on the residual lane above.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t30/s1232/h/2/C">Section 1232(h)(2)(C) of title 30, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>and</quotedText>” at the end of clause (ii)(I), by '
+        '<amendingAction type="delete">striking</amendingAction> the period at the end of '
+        'clause (ii)(II) and <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>; and</quotedText>”, and by '
+        '<amendingAction type="insert">inserting</amendingAction> after clause (ii)(II) '
+        'the following new subclause:<quotedContent><subclause>'
+        '<num value="III">“(III) </num><content>New III.</content></subclause>'
+        '</quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="30")
+    instr = report.instructions[0]
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND
+    assert instr.finding is None
+    ops = tuple(op for op in (instr.operation, *instr.extra_operations) if op is not None)
+    assert [op.action for op in ops] == [
+        StructuralAction.TEXT_PATCH,
+        StructuralAction.TEXT_PATCH,
+        StructuralAction.INSERT,
+    ]
+    assert ops[0].target.path[-1] == ("subclause", "I")
+    assert ops[1].target.path[-1] == ("subclause", "II")
+    assert ops[1].text_patch is not None
+    assert ops[1].text_patch.selector.occurrence_mode == "Last"
+    assert ops[1].text_patch.replacement == "; and"
+    assert ops[2].target.path[-1] == ("subclause", "III")
+    assert ops[2].anchor is not None
+    assert ops[2].anchor.path[-1] == ("subclause", "II")
+    assert len({op.group_id for op in ops}) == 1
+
+
+def test_structural_compound_subclause_redesignation_is_grouped_in_source_order():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t26/s7803/c/2/B/ii">Section 7803(c)(2)(B)(ii) '
+        'of title 26, United States Code</ref>, <amendingAction type="amend">is '
+        'amended</amendingAction> by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>and</quotedText>” at the end of subclause (XI), by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> subclause '
+        '(XII) as subclause (XIII), and by <amendingAction type="insert">inserting'
+        '</amendingAction> after subclause (XI) the following new subclause:'
+        '<quotedContent><subclause><num value="XII">“(XII) </num>'
+        '<content>New XII.</content></subclause></quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="26")
+    instr = report.instructions[0]
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND
+    assert instr.finding is None
+    ops = tuple(op for op in (instr.operation, *instr.extra_operations) if op is not None)
+    assert [op.action for op in ops] == [
+        StructuralAction.TEXT_PATCH,
+        StructuralAction.RENUMBER,
+        StructuralAction.INSERT,
+    ]
+    assert ops[0].target.path[-1] == ("subclause", "XI")
+    assert ops[1].target.path[-1] == ("subclause", "XII")
+    assert ops[1].destination is not None
+    assert ops[1].destination.path[-1] == ("subclause", "XIII")
+    assert ops[2].target.path[-1] == ("subclause", "XII")
+    assert len({op.group_id for op in ops}) == 1
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_structural_compound_witnesses_lower_as_typed_atomic_groups():
+    # Canonical witnesses: PL 116-25 §§1205(a) and 1301(b)(3)(B) exercise the
+    # subparagraph/subclause quoted-child and redesignation variants; PL 116-94
+    # §103/3 exercises the no-space nested labels plus terminal-period patch.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        pl25 = read_plaw(archive, 116, 25)
+        pl94 = read_plaw(archive, 116, 94)
+    finally:
+        archive.close()
+    assert pl25 is not None and pl94 is not None
+    report25 = lower_plaw_amendatory(pl25, statute_id="PL 116-25", proof_title="26")
+    report94 = lower_plaw_amendatory(pl94, statute_id="PL 116-94", proof_title="30")
+
+    first = next(item for item in report25.instructions if item.instruction_id.endswith("/s1205/a"))
+    first_ops = tuple(op for op in (first.operation, *first.extra_operations) if op is not None)
+    assert first.witness_rule_id == RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND
+    assert first.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert first.finding is not None
+    assert first.finding.rule_id == APPLICABILITY_AT_ENACTMENT_RULE_ID
+    assert [op.action for op in first_ops] == [StructuralAction.TEXT_PATCH, StructuralAction.INSERT]
+    assert first_ops[0].target.path[-1] == ("subparagraph", "C")
+    assert first_ops[1].target.path[-1] == ("subparagraph", "E")
+    assert first_ops[1].payload is not None
+    assert [child.label for child in first_ops[1].payload.children] == ["E", "F"]
+
+    redesignated = next(
+        item for item in report25.instructions if item.instruction_id.endswith("/s1301/b/3/B")
+    )
+    redesignated_ops = tuple(
+        op for op in (redesignated.operation, *redesignated.extra_operations) if op is not None
+    )
+    assert redesignated.witness_rule_id == RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND
+    assert redesignated.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert [op.action for op in redesignated_ops] == [
+        StructuralAction.TEXT_PATCH,
+        StructuralAction.RENUMBER,
+        StructuralAction.INSERT,
+    ]
+    assert redesignated_ops[0].target.path[-1] == ("subclause", "XI")
+    assert redesignated_ops[1].target.path[-1] == ("subclause", "XII")
+    assert redesignated_ops[1].destination is not None
+    assert redesignated_ops[1].destination.path[-1] == ("subclause", "XIII")
+    assert redesignated_ops[2].target.path[-1] == ("subclause", "XII")
+    assert len({op.group_id for op in redesignated_ops}) == 1
+
+    nested = next(item for item in report94.instructions if item.instruction_id.endswith("/s103/3"))
+    nested_ops = tuple(op for op in (nested.operation, *nested.extra_operations) if op is not None)
+    assert nested.witness_rule_id == RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND
+    assert nested.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert nested.finding is None
+    assert [op.action for op in nested_ops] == [
+        StructuralAction.TEXT_PATCH,
+        StructuralAction.TEXT_PATCH,
+        StructuralAction.INSERT,
+    ]
+    assert [op.target.path[-1] for op in nested_ops] == [
+        ("subclause", "I"),
+        ("subclause", "II"),
+        ("subclause", "III"),
+    ]
+    assert nested_ops[1].text_patch is not None
+    assert nested_ops[1].text_patch.replacement == "; and"
+    assert len({op.group_id for op in nested_ops}) == 1
 
 
 def _patch(instr):
