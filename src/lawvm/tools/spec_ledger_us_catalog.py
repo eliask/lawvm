@@ -2049,6 +2049,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A structured successor presented before its proved source predecessor is "
         "refused with a dependency finding instead of being reordered by iteration."
     ),
+    "us_structured_state_apply_seam_rejected": (
+        "A structured candidate rejected by the universal apply seam remains a "
+        "typed refusal with its invariant rejection codes instead of being returned "
+        "as a bare state or silently dropped."
+    ),
+    "us_structured_state_apply_noop": (
+        "A content-identical structured materialization is recorded as an explicit "
+        "idempotent no-op through the universal apply outcome carrier, without "
+        "inventing a landed write or coverage claim."
+    ),
     # --- Classifier admission and source-manifestation adjudication ---------------
     "us_classifier_admission_matrix": (
         "The U.S. oracle/codification projection inventory is an explicit evidence "

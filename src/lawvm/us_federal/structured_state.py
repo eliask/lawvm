@@ -1,10 +1,11 @@
-"""Structured U.S. source state and the first tree-ops execution seam.
+"""Structured U.S. source state and the universal apply execution seam.
 
 This module is the Stage 2 vertical slice.  It converts the existing typed
 ``UscSourceDocument``/USLM parser output into the shared immutable ``IRNode``
 tree, then applies a deliberately small set of already-typed operations through
-core ``tree_ops``.  It does not mutate XML, re-parse raw amendment prose, or
-create a second U.S.-local tree kernel.
+the universal core ``apply_op`` seam, whose frontend materializer uses witnessed
+``tree_ops``.  It does not mutate XML, re-parse raw amendment prose, or create
+a second U.S.-local tree kernel.
 
 The annual/string dry-run remains available as an observation-only comparator;
 this structured seam is the only owner of the structured pilot state.
@@ -17,8 +18,19 @@ from dataclasses import dataclass, field, replace as dataclass_replace
 from enum import StrEnum
 from typing import Mapping, Sequence
 
+from lawvm.core.apply_seam import (
+    ApplyInvariantAccount,
+    ApplyOutcome,
+    ApplyProfile,
+    AppliedOp,
+    CoverageDelta,
+    MaterializeResult,
+    NoOpRecord,
+    apply_op,
+)
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
-from lawvm.core.mutation_boundary import TreePath
+from lawvm.core.mutation_boundary import TreePath, diff_ir_paths_identity_pruned
+from lawvm.core.phase_result import Finding
 from lawvm.core.tree_ops import (
     MissingPathError,
     WriteOutcome,
@@ -57,6 +69,8 @@ STRUCTURED_OCCUPIED_DESTINATION_RULE_ID = "us_structured_state_occupied_destinat
 STRUCTURED_MIGRATION_RULE_ID = "us_structured_state_relabel_migration"
 STRUCTURED_MOVE_RULE_ID = "us_structured_state_move_destination"
 STRUCTURED_DEPENDENCY_RULE_ID = "us_structured_state_dependency_unresolved"
+STRUCTURED_APPLY_SEAM_REJECTED_RULE_ID = "us_structured_state_apply_seam_rejected"
+STRUCTURED_APPLY_NOOP_RULE_ID = "us_structured_state_apply_noop"
 
 
 class StructuredApplyStatus(StrEnum):
@@ -64,6 +78,7 @@ class StructuredApplyStatus(StrEnum):
 
     APPLIED = "applied"
     REFUSED = "refused"
+    NO_OP = "no_op"
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,10 +129,18 @@ class StructuredApplyResult:
     receipt: WriteReceipt | None = None
     audit_status: str = ""
     finding: StructuredFinding | None = None
+    invariant_account: ApplyInvariantAccount | None = None
+    coverage_delta: CoverageDelta = field(default_factory=CoverageDelta)
+    observations: tuple[Finding, ...] = ()
+    outcome: ApplyOutcome = field(default_factory=ApplyOutcome)
 
     @property
     def applied(self) -> bool:
         return self.status is StructuredApplyStatus.APPLIED
+
+    @property
+    def no_op(self) -> bool:
+        return self.status is StructuredApplyStatus.NO_OP
 
     def to_jsonable(self) -> dict[str, JsonValue]:
         return {
@@ -125,6 +148,14 @@ class StructuredApplyResult:
             "receipt": _receipt_to_jsonable(self.receipt),
             "audit_status": self.audit_status,
             "finding": self.finding.to_jsonable() if self.finding is not None else None,
+            "invariant_account": (
+                _invariant_account_to_jsonable(self.invariant_account)
+                if self.invariant_account is not None
+                else None
+            ),
+            "coverage_delta": _coverage_delta_to_jsonable(self.coverage_delta),
+            "observations": [_finding_to_jsonable(observation) for observation in self.observations],
+            "outcome": _apply_outcome_to_jsonable(self.outcome),
         }
 
 
@@ -219,6 +250,85 @@ def _receipt_to_jsonable(receipt: WriteReceipt | None) -> dict[str, JsonValue] |
         "pre_hashes": dict(receipt.pre_hashes),
         "post_hashes": dict(receipt.post_hashes),
         "named_rule_ids": list(receipt.named_rule_ids),
+    }
+
+
+def _finding_to_jsonable(finding: Finding) -> dict[str, JsonValue]:
+    """Project a core seam observation without leaking dynamic detail shape."""
+
+    return {
+        "kind": finding.kind,
+        "role": finding.role,
+        "stage": finding.stage,
+        "blocking": finding.blocking,
+        "source_statute": finding.source_statute,
+        "detail": {key: str(value) for key, value in finding.detail.items()},
+    }
+
+
+def _invariant_account_to_jsonable(
+    account: ApplyInvariantAccount,
+) -> dict[str, JsonValue]:
+    """Expose the universal account's closed status fields in the seam dump."""
+
+    report = account.receipt_totality_report
+    return {
+        "materializer_claimed_applied": account.materializer_claimed_applied,
+        "materializer_claim_status": account.materializer_claim_status,
+        "candidate_write": account.candidate_write,
+        "failed_candidate_write": account.failed_candidate_write,
+        "landed_write": account.landed_write,
+        "invariant_rejection_codes": list(account.invariant_rejection_codes),
+        "recovery_disposition": account.recovery_disposition,
+        "recovery_reason_code": account.recovery_reason_code,
+        "recovery_declaration_status": account.recovery_declaration_status,
+        "recovery_declaration_issues": list(account.recovery_declaration_issues),
+        "mutation_boundary_status": account.mutation_boundary_status,
+        "receipts_expected": account.receipts_expected,
+        "receipt_totality_status": account.receipt_totality_status,
+        "receipt_totality": {
+            "landed_writes": report.landed_writes,
+            "receipts": report.receipts,
+            "missing_receipt_op_ids": list(report.missing_receipt_op_ids),
+            "spurious_receipt_op_ids": list(report.spurious_receipt_op_ids),
+        },
+        "authorization_assessment_status": account.authorization_assessment_status,
+        "phase_local_admission_mode": account.phase_local_admission_mode,
+        "phase_local_admission_status": account.phase_local_admission_status,
+        "phase_local_admission_rule_id": account.phase_local_admission_rule_id,
+        "phase_local_admission_reason_code": account.phase_local_admission_reason_code,
+        "occupancy_status": account.occupancy_status,
+        "provenance_status": account.provenance_status,
+        "coverage_status": account.coverage_status,
+    }
+
+
+def _coverage_delta_to_jsonable(delta: CoverageDelta) -> dict[str, JsonValue]:
+    return {
+        "claims": [
+            {
+                "claim_kind": claim.claim_kind,
+                "target": str(claim.target),
+                "covered_unit_ids": sorted(claim.covered_unit_ids),
+                "evidence": list(claim.evidence),
+            }
+            for claim in delta.claims
+        ]
+    }
+
+
+def _apply_outcome_to_jsonable(outcome: ApplyOutcome) -> dict[str, JsonValue]:
+    no_op = outcome.no_op_record
+    return {
+        "no_op": (
+            {
+                "rule_id": no_op.rule_id,
+                "reason_code": no_op.reason_code,
+                "idempotent": no_op.idempotent,
+            }
+            if no_op is not None
+            else None
+        )
     }
 
 
@@ -814,12 +924,17 @@ def _move_operation(
     )
 
 
-def apply_us_structured_operation(state: IRNode, operation: LegalOperation) -> StructuredApplyResult:
-    """Apply one supported operation through core ``tree_ops``.
+def _apply_us_structured_operation_direct(
+    state: IRNode,
+    operation: LegalOperation,
+) -> StructuredApplyResult:
+    """Materialize one supported operation through witnessed core ``tree_ops``.
 
     The pilot supports typed replace, repeal, insert, renumber, move, and text-patch operations.  Every
-    mutation returns the core receipt/audit pair; unsupported or unresolved
-    operations remain visible as typed refusals.
+    mutation returns a local receipt/audit pair for the materializer boundary;
+    the public wrapper below routes the resulting candidate through the
+    universal apply seam, which owns the returned receipt and invariant account.
+    Unsupported or unresolved operations remain visible as typed refusals.
     """
 
     try:
@@ -907,6 +1022,204 @@ def apply_us_structured_operation(state: IRNode, operation: LegalOperation) -> S
         f"{STRUCTURED_UNSUPPORTED_ACTION_RULE_ID}: action {operation.action.value!r} "
         "is outside the Stage 2 pilot",
         section_key=str(operation.target),
+    )
+
+
+def _structured_relative_address(
+    address: LegalAddress,
+    state: IRNode,
+) -> LegalAddress:
+    """Project an explicit title address into the body-root IR coordinate."""
+
+    _tree_path_for_address(state, address)
+    return dataclass_replace(
+        address,
+        path=address.path[1:],
+        ordinals=tuple((index - 1, ordinal) for index, ordinal in address.ordinals if index > 0),
+    )
+
+
+def _structured_body_operation(
+    state: IRNode,
+    operation: LegalOperation,
+) -> LegalOperation:
+    """Build the seam's body-relative operation without dropping source proof."""
+
+    return dataclass_replace(
+        operation,
+        target=_structured_relative_address(operation.target, state),
+        anchor=(
+            _structured_relative_address(operation.anchor, state)
+            if operation.anchor is not None
+            else None
+        ),
+        destination=(
+            _structured_relative_address(operation.destination, state)
+            if operation.destination is not None
+            else None
+        ),
+    )
+
+
+def _structured_source_operation(
+    state: IRNode,
+    operation: LegalOperation,
+) -> LegalOperation:
+    """Restore the title coordinate before frontend materialization."""
+
+    title = state.label or ""
+
+    def restore(address: LegalAddress | None) -> LegalAddress | None:
+        if address is None:
+            return None
+        return dataclass_replace(
+            address,
+            path=(("title", title), *address.path),
+            ordinals=tuple((index + 1, ordinal) for index, ordinal in address.ordinals),
+        )
+
+    return dataclass_replace(
+        operation,
+        target=restore(operation.target),
+        anchor=restore(operation.anchor),
+        destination=restore(operation.destination),
+    )
+
+
+def _structured_materializer(
+    state: IRNode,
+    operation: LegalOperation,
+) -> MaterializeResult[IRNode]:
+    """Adapt the typed structured materializer to the universal seam waist."""
+
+    source_operation = _structured_source_operation(state, operation)
+    direct = _apply_us_structured_operation_direct(state, source_operation)
+    findings: tuple[object, ...] = (
+        (direct.finding,) if direct.finding is not None else ()
+    )
+    if not direct.applied:
+        return MaterializeResult(
+            new_state=state,
+            findings=findings,
+            applied=False,
+        )
+    changed = tuple(
+        path
+        for path in _changed_paths(state, direct.state)
+    )
+    if not changed:
+        return MaterializeResult(
+            new_state=state,
+            findings=findings,
+            applied=False,
+            no_op=NoOpRecord(
+                rule_id=STRUCTURED_APPLY_NOOP_RULE_ID,
+                reason_code="content_identical_materialization",
+            ),
+        )
+    return MaterializeResult(
+        new_state=direct.state,
+        findings=findings,
+        applied=True,
+    )
+
+
+def _changed_paths(before: IRNode, after: IRNode) -> tuple[TreePath, ...]:
+    return diff_ir_paths_identity_pruned(before, after)
+
+
+def _structured_apply_profile() -> ApplyProfile[IRNode]:
+    return ApplyProfile(
+        jurisdiction="us_federal",
+        materializer=_structured_materializer,
+        boundary_mode="block",
+        renumber_migration_rule_ids=(STRUCTURED_MIGRATION_RULE_ID,),
+        receipt_helper_prefix="us_structured_state.apply",
+    )
+
+
+def _structured_apply_result(
+    applied: AppliedOp[IRNode],
+    operation: LegalOperation,
+    *,
+    receipt_operation: LegalOperation,
+) -> StructuredApplyResult:
+    finding = next(
+        (candidate for candidate in applied.findings if isinstance(candidate, StructuredFinding)),
+        None,
+    )
+    if not applied.applied and finding is None and applied.outcome.no_op_record is None:
+        rejection_codes = ",".join(
+            applied.invariant_account.invariant_rejection_codes
+        ) or "materializer_refused"
+        finding = StructuredFinding(
+            rule_id=STRUCTURED_APPLY_SEAM_REJECTED_RULE_ID,
+            message=(
+                f"{STRUCTURED_APPLY_SEAM_REJECTED_RULE_ID}: universal apply seam "
+                f"did not admit operation ({rejection_codes})"
+            ),
+            section_key=str(operation.target),
+            detail={"rejection_codes": rejection_codes},
+        )
+    receipt = applied.write_receipt
+    if receipt is not None and receipt_operation.action is StructuralAction.MOVE:
+        destination = receipt_operation.destination
+        if destination is not None:
+            receipt = dataclass_replace(
+                receipt,
+                landed_primary_path=destination.path,
+                migration_rule_ids=(*receipt.migration_rule_ids, STRUCTURED_MOVE_RULE_ID),
+            )
+    status = (
+        StructuredApplyStatus.APPLIED
+        if applied.applied
+        else StructuredApplyStatus.NO_OP
+        if applied.outcome.no_op_record is not None
+        else StructuredApplyStatus.REFUSED
+    )
+    return StructuredApplyResult(
+        state=applied.new_state,
+        status=status,
+        receipt=receipt,
+        audit_status=applied.invariant_account.mutation_boundary_status,
+        finding=finding,
+        invariant_account=applied.invariant_account,
+        coverage_delta=applied.coverage_delta,
+        observations=applied.observations,
+        outcome=applied.outcome,
+    )
+
+
+def apply_us_structured_operation(
+    state: IRNode,
+    operation: LegalOperation,
+) -> StructuredApplyResult:
+    """Apply one typed operation through the universal core apply seam."""
+
+    try:
+        body_operation = _structured_body_operation(state, operation)
+    except ValueError as exc:
+        rule_id = (
+            STRUCTURED_TARGET_TITLE_RULE_ID
+            if STRUCTURED_TARGET_TITLE_RULE_ID in str(exc)
+            else STRUCTURED_TARGET_MISSING_RULE_ID
+        )
+        return _refused(state, rule_id, str(exc), section_key=str(operation.target))
+    applied = apply_op(
+        state,
+        body_operation,
+        provenance=body_operation.source,
+        profile=_structured_apply_profile(),
+        source_statute=(
+            body_operation.source.statute_id
+            if body_operation.source is not None
+            else ""
+        ),
+    )
+    return _structured_apply_result(
+        applied,
+        operation,
+        receipt_operation=body_operation,
     )
 
 

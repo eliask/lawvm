@@ -92,7 +92,12 @@ def test_structured_text_patch_uses_core_tree_ops_and_real_subtree_receipt() -> 
     assert result.receipt.post_hashes
     assert result.receipt.pre_hashes != result.receipt.post_hashes
     assert result.state.children[0].children[0].text.startswith("(a) New text")
-    assert result.receipt.helper == "us_structured_state.apply.text_patch"
+    assert result.receipt.helper == "us_structured_state.apply::text_replace::subsection"
+    assert result.audit_status == "proved"
+    assert result.invariant_account is not None
+    assert result.invariant_account.receipt_totality_status == "proved"
+    assert result.invariant_account.coverage_status == "emitted"
+    assert result.observations
 
 
 def test_structured_repeal_is_copy_on_write_and_receipted() -> None:
@@ -108,6 +113,35 @@ def test_structured_repeal_is_copy_on_write_and_receipted() -> None:
     assert result.receipt is not None
     assert result.state.children == ()
     assert state.children
+
+
+def test_structured_content_identical_apply_is_typed_no_op() -> None:
+    state = source_document_to_ir(_source_document()).root
+    operation = LegalOperation(
+        op_id="us-structured-noop",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(("title", "10"), ("section", "1"), ("subsection", "a"))
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Old text", occurrence=0),
+            replacement="Old text",
+        ),
+    )
+
+    result = apply_us_structured_operation(state, operation)
+
+    assert result.status is StructuredApplyStatus.NO_OP
+    assert not result.applied
+    assert result.no_op
+    assert result.receipt is None
+    assert result.outcome.no_op_record is not None
+    assert result.outcome.no_op_record.rule_id == "us_structured_state_apply_noop"
+    assert result.invariant_account is not None
+    assert not result.invariant_account.candidate_write
+    assert result.invariant_account.coverage_status == "not_applicable"
 
 
 def test_structured_target_title_and_missing_paths_are_blocked() -> None:
@@ -212,6 +246,8 @@ def test_structured_renumber_and_move_emit_migration_receipts() -> None:
     renamed_receipt = renamed.receipt
     assert renamed_receipt is not None
     assert "us_structured_state_relabel_migration" in renamed_receipt.migration_rule_ids
+    assert renamed.invariant_account is not None
+    assert renamed.invariant_account.mutation_boundary_status == "proved"
     renamed_path = renamed_receipt.landed_primary_path
     assert renamed_path is not None
     assert renamed_path[-1] == ("subsection", "c")
@@ -227,6 +263,8 @@ def test_structured_renumber_and_move_emit_migration_receipts() -> None:
     assert moved.applied
     assert moved.receipt is not None
     assert "us_structured_state_move_destination" in moved.receipt.migration_rule_ids
+    assert moved.invariant_account is not None
+    assert moved.invariant_account.mutation_boundary_status == "proved"
     assert [child.label for child in moved.state.children[0].children] == ["a"]
     assert moved.state.children[1].children[-1].label == "d"
 
