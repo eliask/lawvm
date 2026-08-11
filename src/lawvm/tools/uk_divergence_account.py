@@ -358,6 +358,9 @@ def _source_terminal(status: UKDivergenceSourceStatus) -> UKDivergenceTerminal |
         UKDivergenceSourceStatus.AMBIGUOUS_CHOICE: UKDivergenceTerminal.SOURCE_AMBIGUOUS_CHOICE,
         UKDivergenceSourceStatus.TOO_SMALL: UKDivergenceTerminal.SOURCE_ABSENT,
         UKDivergenceSourceStatus.MULTIPLE_CHOICES: UKDivergenceTerminal.SOURCE_AMBIGUOUS_CHOICE,
+        UKDivergenceSourceStatus.PARSED_EMPTY_TYPED_LEGAL_STATE: (
+            UKDivergenceTerminal.SOURCE_TYPED_EMPTY_STATE
+        ),
         UKDivergenceSourceStatus.METADATA_ONLY: UKDivergenceTerminal.SOURCE_METADATA_ONLY,
         UKDivergenceSourceStatus.SCHEMA_UNSUPPORTED: UKDivergenceTerminal.SOURCE_SCHEMA_UNSUPPORTED,
         UKDivergenceSourceStatus.MALFORMED: UKDivergenceTerminal.SOURCE_MALFORMED,

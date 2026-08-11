@@ -319,6 +319,26 @@ def test_source_frontier_precedes_effect_gap() -> None:
     assert section_row.terminal is UKDivergenceTerminal.SOURCE_METADATA_ONLY
 
 
+def test_typed_empty_source_manifestation_has_its_own_terminal() -> None:
+    """An explicitly repealed current tree is not ordinary exact agreement."""
+
+    snapshot = snapshot_from_ir(_statute())
+    rows = compare_snapshots(snapshot, snapshot)
+
+    account = build_uk_divergence_account(
+        rows,
+        source=_source(UKDivergenceSourceStatus.PARSED_EMPTY_TYPED_LEGAL_STATE),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+    )
+
+    assert account.rows
+    assert all(
+        row.terminal is UKDivergenceTerminal.SOURCE_TYPED_EMPTY_STATE
+        for row in account.rows
+    )
+
+
 def test_duplicate_keyed_evidence_is_a_visible_partition_violation() -> None:
     snapshot = snapshot_from_ir(_statute(_section("1", "same")))
     rows = compare_snapshots(snapshot, snapshot)
