@@ -6,7 +6,7 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 459,
+    "module_count": 460,
     "post_snapshot_cold_additions": {
       "lawvm.finland.pilot_candidate_population_qualification": {
         "reason": "Added after the pinned full replay artifact; reachable only through an opt-in evidence sink that replay-all does not request.",
@@ -17,6 +17,11 @@
         "reason": "Added after the pinned full replay artifact as an ingest-phase surface carrier; the replay-all snapshot is unchanged and this module has no replay authority.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-08-10"
+      },
+      "lawvm.finland.ordinary_candidate_population": {
+        "reason": "Added after the pinned full replay artifact as the isolated A3a evidence-only scaffold; it is intentionally not wired to replay or apply authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-12"
       }
     },
     "post_snapshot_targeted_additions": {
@@ -1325,6 +1330,11 @@
       "stmts": 133,
       "exec": 22,
       "pct": 16.5
+    },
+    "lawvm.finland.ordinary_candidate_population": {
+      "stmts": 937,
+      "exec": 0,
+      "pct": 0.0
     },
     "lawvm.finland.parser_facade": {
       "stmts": 77,

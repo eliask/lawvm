@@ -365,6 +365,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # crosswalk qualification belongs with the existing source-history
         # owner rather than falling into the unassigned-test residual.
         "test_fi_source_history_adapter.py",
+        # A3a banked ordinary-candidate population scaffold; evidence-only and
+        # intentionally not wired to replay/apply authority.
+        "test_fi_ordinary_candidate_population.py",
         # D2+D3 e2e: native-PDF SourceDocumentIR ingest + determinism firewall
         # (plan .claude/plans/calm-kindling-wand.md).
         "test_fi_source_document_pdf.py",

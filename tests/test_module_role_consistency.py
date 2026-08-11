@@ -215,6 +215,27 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         deletion_trigger="Wire the adapter through the canonical NZ acquisition path or delete it with its archive-history tests before expiry.",
     ),
     FrontierOwnership(
+        module="lawvm.finland.ordinary_candidate_population",
+        classification="dead",
+        owner="fi/a3a-ordinary-candidate-scaffold",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Bank only the isolated A3a observation/evidence scaffold; stop before "
+            "production wiring, resolver authority, or apply integration."
+        ),
+        banked_artifact="notes/SIX_ALGEBRA_UNBLOCK_EXECUTION_PLAN_2026-08-12.md",
+        parity_or_replacement=(
+            "The existing FiSourceGroupBinding remains the sole production owner; "
+            "A3b must provide an observation-only sink, exact parity, and deletion "
+            "crosswalk before this scaffold can replace it."
+        ),
+        deletion_trigger=(
+            "Wire the exact production observation seam with parity and guard-liveness "
+            "evidence, or delete the scaffold before expiry; never promote it merely "
+            "to satisfy import reach."
+        ),
+    ),
+    FrontierOwnership(
         module="lawvm.tools.fi_pipeline_gold_batch",
         classification="dead",
         owner="complexity-reduction/fi-batch-accounting",

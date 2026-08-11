@@ -7,8 +7,8 @@
   },
   "replay_counts": {
     "exercised": 237,
-    "cold": 267,
-    "in_scope": 504
+    "cold": 268,
+    "in_scope": 505
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -728,6 +728,7 @@
     "lawvm.finland.oracle_comparison": true,
     "lawvm.finland.oracle_projection": false,
     "lawvm.finland.oracle_versioned_children": true,
+    "lawvm.finland.ordinary_candidate_population": false,
     "lawvm.finland.parameter_update": false,
     "lawvm.finland.parser_facade": true,
     "lawvm.finland.pathology_failed_op_projector": false,
