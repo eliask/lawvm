@@ -252,6 +252,11 @@ TimelineIssueKind = Literal[
     "ambiguous_migration_branch",
     "ambiguous_projection_collision",
     "empty_same_day_interval",
+    # Base-less PIT reconstruction can still produce a legal-state tree, but
+    # the resulting statute container has no source identity. Keep the
+    # compatibility placeholder visible as an observation rather than letting
+    # ``unknown/unknown`` masquerade as an authoritative statute id.
+    "missing_materialization_base_identity",
     "missing_operation_date",
     "missing_renumber_destination",
     "missing_renumber_source",
@@ -436,6 +441,7 @@ class TimelineIssue:
             "same_wave_migration_destination_bound",
             "same_wave_renumber_transit_lineage_selected",
             "same_wave_renumber_vacated_destination_selected",
+            "missing_materialization_base_identity",
         }:
             return False
         return True
@@ -476,6 +482,9 @@ def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
 
     if issue.kind == "empty_same_day_interval":
         kind = "TIME.EMPTY_SAME_DAY_INTERVAL"
+        role = OBSERVATION_ROLE
+    elif issue.kind == "missing_materialization_base_identity":
+        kind = "TIME.MATERIALIZATION_BASE_IDENTITY_MISSING"
         role = OBSERVATION_ROLE
     elif issue.kind == "same_wave_migration_destination_bound":
         kind = "TIME.SAME_WAVE_MIGRATION_DESTINATION_BOUND"

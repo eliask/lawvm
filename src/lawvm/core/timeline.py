@@ -2961,6 +2961,34 @@ def materialize_pit_ex(
         title = title_content.text
     ambiguous_addresses = list(ambiguous_address_tuple)
     issues: List[TimelineIssue] = selection_issues
+    if base is None:
+        # A base-less materialization is a supported reconstruction mode, but
+        # it cannot prove the identity of the resulting statute container. The
+        # historical ``unknown/unknown`` placeholder remains for compatibility;
+        # account for it as an observation with the source statutes that were
+        # actually available on the timeline versions, so projections never
+        # mistake the placeholder for authoritative identity.
+        witness_source_statutes = tuple(
+            sorted(
+                {
+                    version.source.statute_id
+                    for timeline in timelines.values()
+                    for version in timeline.versions
+                    if version.source is not None and version.source.statute_id
+                }
+            )
+        )
+        issues.append(
+            TimelineIssue(
+                kind="missing_materialization_base_identity",
+                message=(
+                    "materialize_pit_ex reconstructed a PIT tree without a base "
+                    "statute identity; statute_id='unknown/unknown' is a compatibility "
+                    "placeholder and is not source authority"
+                ),
+                witness_source_statutes=witness_source_statutes,
+            )
+        )
     owned_selection_ambiguities = {
         issue.address
         for issue in selection_issues
