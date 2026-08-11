@@ -13,6 +13,7 @@ import pytest
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
 from lawvm.core.ir import LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import PhaseResult
 from lawvm.core.source_witness import DigestWitness
@@ -1278,6 +1279,58 @@ def test_real_fi_sv_replay_exports_carried_heading_complete_section() -> None:
         section = result.materialized_state.find_section("9", None, None)
         assert section is not None
         assert "Upphörandet med jordbruksproduktionen" in irnode_to_text(section)
+    finally:
+        store.close()
+
+
+def test_real_fi_sv_replay_keeps_paired_johd_payload_facet() -> None:
+    """A Swedish paired payload must realize its typed johtolause intro op.
+
+    2004/1317 carries a Finnish ``5 mom johd`` operation alongside a sparse
+    item operation for 4 luku 22 §.  The Swedish source body owns the exact
+    intro text; treating that facet as a language-variant shadow leaves the
+    stale singular base wording in the replay.
+    """
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            lane.source_pair(store, "2004/1317")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2004/1317 expression pair")
+
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2000/1259",
+                mode="official_consolidation",
+                as_of="2026-08-10",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            )
+        )
+        section = replay.materialized_state.find_section("22", "4")
+        assert section is not None
+        subsection = next(
+            child
+            for child in section.children
+            if child.kind is IRNodeKind.SUBSECTION and child.label == "5"
+        )
+        intro = next(child for child in subsection.children if child.kind is IRNodeKind.INTRO)
+        assert irnode_to_text(intro) == (
+            "Upplysningar som avses i 1 mom. behöver inte lämnas, om"
+        )
+        assert not any(
+            finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+            and finding.source_statute == "2004/1317"
+            and "4 luku 22 § johd" in str(finding.detail.get("description", ""))
+            for finding in replay.findings
+        )
     finally:
         store.close()
 
