@@ -11,6 +11,7 @@ import pytest
 import lawvm.uk_legislation.commencement as commencement_mod
 import lawvm.uk_legislation.effect_compiler as effect_compiler_mod
 import lawvm.uk_legislation.effect_schedule_lowering as effect_schedule_lowering_mod
+import lawvm.uk_legislation.effect_target_prelude as effect_target_prelude_mod
 import lawvm.uk_legislation.effect_table_lowering as effect_table_lowering_mod
 import lawvm.uk_legislation.replay_target_lookup as replay_target_lookup_mod
 import lawvm.uk_legislation.table_selectors as table_selectors_mod
@@ -2877,6 +2878,132 @@ def test_compile_inserted_schedule_paragraph_p1group_title_becomes_crossheading_
         and record["reason_code"] == "inserted_schedule_paragraph_p1group_wrapper_lowered_to_crossheading"
         and record["blocking"] is False
         for record in lowering_records
+    )
+
+
+def test_compile_crossheading_preserves_typed_target_root_and_duplicate_ordinal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The cross-heading tail consumes the canonical target carrier, not a path string."""
+    extracted_el = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}">
+          <Pnumber>1</Pnumber>
+          <Text>Before section 9, insert— “Electronic monitoring: duplicate occurrence”.</Text>
+        </P1>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_crossheading_typed_target_identity",
+        effect_type="inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2025-04-25",
+        affected_uri="/id/ukpga/2020/17/section/9",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="17",
+        affected_provisions="Section 9",
+        affecting_uri="/id/ukpga/2022/32",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2022",
+        affecting_number="32",
+        affecting_title="Police, Crime, Sentencing and Courts Act 2022",
+        affecting_provisions="Sch. 17 para. 1",
+        comments="",
+        in_force_dates=[{"date": "2022-06-28", "prospective": "false"}],
+    )
+
+    original_prelude_parser = effect_target_prelude_mod._parse_affected_target
+    original_compiler_parser = effect_compiler_mod._parse_affected_target
+
+    def _with_duplicate_section_ordinal(ref: str) -> LegalAddress:
+        address = original_prelude_parser(ref)
+        if "section 9" in ref.lower():
+            return dc_replace(address, root="body", ordinals=((0, 2),))
+        return address
+
+    def _with_duplicate_section_ordinal_compiler(ref: str) -> LegalAddress:
+        address = original_compiler_parser(ref)
+        if "section 9" in ref.lower():
+            return dc_replace(address, root="body", ordinals=((0, 2),))
+        return address
+
+    monkeypatch.setattr(
+        effect_target_prelude_mod,
+        "_parse_affected_target",
+        _with_duplicate_section_ordinal,
+    )
+    monkeypatch.setattr(
+        effect_compiler_mod,
+        "_parse_affected_target",
+        _with_duplicate_section_ordinal_compiler,
+    )
+
+    ops = compile_effect_to_ir_ops(effect, extracted_el, sequence=0)
+
+    assert len(ops) == 1
+    assert ops[0].target.root == "body"
+    assert ops[0].target.ordinals == ((0, 2),)
+
+
+def test_compile_crossheading_missing_typed_target_carrier_is_blocking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A production-path carrier loss must not fall back to reparsing the target."""
+    extracted_el = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}">
+          <Pnumber>1</Pnumber>
+          <Text>Before section 9, insert— “Carrier loss witness”.</Text>
+        </P1>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_crossheading_missing_typed_target",
+        effect_type="inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2025-04-25",
+        affected_uri="/id/ukpga/2020/17/section/9",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="17",
+        affected_provisions="Section 9",
+        affecting_uri="/id/ukpga/2022/32",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2022",
+        affecting_number="32",
+        affecting_title="Test Act",
+        affecting_provisions="Sch. 17 para. 1",
+        comments="",
+        in_force_dates=[{"date": "2022-06-28", "prospective": "false"}],
+    )
+    original_expand = effect_compiler_mod.expand_single_target_prelude
+
+    def _drop_typed_carrier(**kwargs: Any) -> Any:
+        result = original_expand(**kwargs)
+        return dc_replace(result, typed_targets=())
+
+    monkeypatch.setattr(effect_compiler_mod, "expand_single_target_prelude", _drop_typed_carrier)
+    observations: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=observations,
+    )
+
+    assert ops == []
+    assert any(
+        record["rule_id"]
+        in {
+            "uk_effect_crossheading_typed_target_carrier_missing",
+            "uk_effect_crossheading_typed_target_carrier_mismatch",
+        }
+        and record["blocking"] is True
+        for record in observations
     )
 
 

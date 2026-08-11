@@ -90,6 +90,11 @@ _UK_EFFECT_SOURCE_CHILD_AT_END_INSERT_TARGET_RULE_ID = (
 @dataclass(frozen=True)
 class UKTargetPrelude:
     targets_str: list[str]
+    # Canonical target carriers produced at the same waist as ``targets_str``.
+    # Later lowering may use the strings as bounded source/display witnesses,
+    # but must not re-derive compartment or duplicate-occurrence identity from
+    # them after this typed target waist has been crossed.
+    typed_targets: tuple[LegalAddress, ...]
     mixed_heading_source_ref_by_target: dict[str, str]
 
 
@@ -186,8 +191,17 @@ def expand_single_target_prelude(
     targets = list(targets_str)
     mixed_heading_source_ref_by_target: dict[str, str] = {}
     if len(targets) != 1:
+        typed_targets: tuple[LegalAddress, ...] = ()
+        try:
+            typed_targets = tuple(
+                canonicalize_uk_address(_parse_affected_target(target_ref))
+                for target_ref in targets
+            )
+        except ValueError:
+            typed_targets = ()
         return UKTargetPrelude(
             targets_str=targets,
+            typed_targets=typed_targets,
             mixed_heading_source_ref_by_target=mixed_heading_source_ref_by_target,
         )
 
@@ -326,8 +340,22 @@ def expand_single_target_prelude(
             },
         )
 
+    typed_targets: tuple[LegalAddress, ...] = ()
+    try:
+        typed_targets = tuple(
+            canonicalize_uk_address(_parse_affected_target(target_ref))
+            for target_ref in targets
+        )
+    except ValueError:
+        # The canonical target parser owns malformed-reference diagnostics in
+        # the per-target lowering lane.  Do not create a partial positional
+        # carrier list that could pair one valid address with the wrong source
+        # reference; callers that require this carrier must fail closed.
+        typed_targets = ()
+
     return UKTargetPrelude(
         targets_str=targets,
+        typed_targets=typed_targets,
         mixed_heading_source_ref_by_target=mixed_heading_source_ref_by_target,
     )
 

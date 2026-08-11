@@ -122,6 +122,7 @@ UK_EFFECT_SAVINGS_REFERENCES_QUALIFIED_REPEAL_BLOCKED_RULE_ID = (
 class _EffectTargetPrelude:
     targets_str: list[str]
     original_targets_str: list[str]
+    typed_targets: tuple[LegalAddress, ...]
     mixed_heading_source_ref_by_target: dict[str, str]
     trailing_repeal_refs: list[str]
     replacement_leaf_override: Optional[str]
@@ -406,6 +407,7 @@ def _prepare_effect_target_prelude(
     return _EffectTargetPrelude(
         targets_str=targets_str,
         original_targets_str=original_targets_str,
+        typed_targets=target_prelude.typed_targets,
         mixed_heading_source_ref_by_target=mixed_heading_source_ref_by_target,
         trailing_repeal_refs=trailing_repeal_refs,
         replacement_leaf_override=replacement_leaf_override,
@@ -1193,15 +1195,28 @@ def _compile_effect_to_ir_ops_impl(
     if target_prelude is None:
         return []
     targets_str = target_prelude.targets_str
+    pre_refinement_targets_str = list(targets_str)
     refined_targets_str = []
-    for t_str in targets_str:
+    refined_typed_targets: list[LegalAddress] = []
+    refined_typed_targets_complete = True
+    typed_target_carriers = target_prelude.typed_targets
+    typed_target_carriers_complete = len(typed_target_carriers) == len(targets_str)
+    target_carrier_pairs = (
+        list(zip(targets_str, typed_target_carriers, strict=True))
+        if typed_target_carriers_complete
+        else [(t_str, None) for t_str in targets_str]
+    )
+    for t_str, typed_target in target_carrier_pairs:
         _fee_refinement_failed_helper: str = ""
         _fee_refinement_exc: ValueError | None = None
         try:
-            _fee_refinement_failed_helper = "parse_affected_target"
-            parsed_target = _parse_affected_target(t_str)
-            _fee_refinement_failed_helper = "canonicalize"
-            target = canonicalize_uk_address(parsed_target)
+            if typed_target is None:
+                _fee_refinement_failed_helper = "typed_target_carrier"
+                raise ValueError(
+                    "typed_target_carrier_missing: target prelude did not produce "
+                    "a complete canonical target list"
+                )
+            target = typed_target
             _fee_refinement_failed_helper = "table_driven_refinement"
             refinement_addresses = _uk_table_driven_fee_target_refinements(
                 effect=effect,
@@ -1212,11 +1227,14 @@ def _compile_effect_to_ir_ops_impl(
             if refinement_addresses:
                 for ref_target in refinement_addresses:
                     refined_targets_str.append(address_to_citation(ref_target))
+                    refined_typed_targets.append(ref_target)
             else:
                 refined_targets_str.append(t_str)
+                refined_typed_targets.append(target)
         except ValueError as exc:
             _fee_refinement_exc = exc
             refined_targets_str.append(t_str)
+            refined_typed_targets_complete = False
         if _fee_refinement_exc is not None:
             _append_uk_effect_lowering_observation(
                 lowering_rejections_out,
@@ -1239,6 +1257,14 @@ def _compile_effect_to_ir_ops_impl(
                 },
             )
     targets_str = refined_targets_str
+    typed_targets = (
+        target_prelude.typed_targets
+        if refined_targets_str == pre_refinement_targets_str
+        and len(target_prelude.typed_targets) == len(refined_targets_str)
+        else tuple(refined_typed_targets)
+        if refined_typed_targets_complete
+        else ()
+    )
     original_targets_str = list(targets_str)
     mixed_heading_source_ref_by_target = target_prelude.mixed_heading_source_ref_by_target
     trailing_repeal_refs = target_prelude.trailing_repeal_refs
@@ -1298,18 +1324,31 @@ def _compile_effect_to_ir_ops_impl(
     chained_insert_anchor = _ChainedInsertAnchorState()
     structured_crossheading_op_built = False
     if action == "insert":
+        crossheading_carrier_failure: list[bool] = []
         crossheading_insert_ops = build_crossheading_insert_ops(
             effect=effect,
             extracted_el=extracted_el,
             extracted_text=lowering_extracted_text,
             target_refs=targets_str,
+            typed_targets=typed_targets,
             sequence=sequence,
             effect_witness=effect_witness,
             extraction_witness=extraction_witness,
             lowering_rejections_out=lowering_rejections_out,
+            carrier_failure_out=crossheading_carrier_failure,
         )
         structured_crossheading_op_built = bool(crossheading_insert_ops)
         ops.extend(crossheading_insert_ops)
+        # A typed-target carrier failure is a phase-boundary failure, not a
+        # signal to let the ordinary per-target lowering path reparse the same
+        # display reference.  The tail has already emitted the blocking
+        # residual; stop this effect before a generic insert can smuggle the
+        # cross-heading payload into a guessed body/schedule location.
+        if (
+            crossheading_carrier_failure
+        ):
+            _mark_lower_phase("compile_lower_crossheading_carrier_blocked")
+            return []
     source_replaced_sibling_count = (
         _source_replaced_sibling_count_from_substitution_text(
             extracted_text=lowering_extracted_text,

@@ -1362,3 +1362,30 @@ Evidence and gates:
 This closes one definition-entry range source → evidence/legal-state carrier
 under UK-TOT-019/024/025.  It does not widen child selectors, infer a range
 from raw prose, or let a display target authorize replay.
+
+### v317 UK cross-heading structural target carrier (2026-08-12)
+
+The cross-heading structural insert tail previously re-parsed the preprocessed
+target reference while selecting the section/article anchor.  That late parse
+could lose an explicit compartment or sparse duplicate-occurrence coordinate,
+and a carrier loss could fall through to the ordinary insert lowerer and still
+mutate a guessed target.  Target preprocessing now carries a complete typed
+``LegalAddress`` tuple through the compiler.  The cross-heading tail consumes
+that tuple; source target strings remain bounded display/evidence witnesses.
+Fee-target refinement also consumes the same typed list rather than reparsing
+the strings.  A missing or cardinality-mismatched carrier emits a blocking
+``uk_effect_crossheading_typed_target_carrier_{missing|mismatch}`` residual and
+the effect stops before generic per-target lowering can smuggle the payload
+into replay.
+
+Evidence and gates:
+
+- production-shaped cross-heading witness retains ``root="supplements"`` and
+  a sparse duplicate schedule ordinal on the emitted target;
+- production-path carrier-loss witness emits a blocking carrier residual and
+  zero operations (the previous generic fallback is unreachable);
+- existing cross-heading compiler family: 25 passed; targeted Ruff/Ty clean.
+
+This closes one target-prelude → cross-heading legal-state identity seam under
+UK-TOT-019/024/025.  It does not infer a heading anchor from live tree order,
+broaden a target list, or turn a serialized reference into replay authority.

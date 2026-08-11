@@ -38,6 +38,7 @@ from lawvm.uk_legislation.source_payload_elaboration import (
 from lawvm.uk_legislation.heading_facets import (
     UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
     _crossheading_structural_insert_fragment,
+    _is_crossheading_ref,
     _is_crossheading_only_ref,
 )
 from lawvm.uk_legislation.specified_provisions import (
@@ -912,25 +913,101 @@ def build_crossheading_insert_ops(
     extracted_el: Optional[ET._Element],
     extracted_text: Optional[str] = None,
     target_refs: Optional[list[str]] = None,
+    typed_targets: Optional[tuple[LegalAddress, ...]] = None,
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]] = None,
+    carrier_failure_out: Optional[list[bool]] = None,
 ) -> list[LegalOperation]:
     crossheading_payload = _extract_crossheading_payload_from_extracted(
         effect.affected_provisions,
         extracted_el,
     )
-    crossheading_target: LegalAddress | None = None
     structural_fragment = None
-    structural_target_ref = None
     if crossheading_payload is None:
         structural_fragment = _crossheading_structural_insert_fragment(extracted_text)
-        if structural_fragment is None:
+        crossheading_ref_hint = any(
+            _is_crossheading_ref(candidate_ref) for candidate_ref in (target_refs or [])
+        )
+        if structural_fragment is None and not crossheading_ref_hint:
             return []
-        for candidate_ref in target_refs or []:
+
+    candidate_refs = target_refs or []
+    if typed_targets is not None and len(typed_targets) != len(candidate_refs):
+        if carrier_failure_out is not None:
+            carrier_failure_out.append(True)
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id="uk_effect_crossheading_typed_target_carrier_mismatch",
+            family="target_resolution_recovery",
+            reason_code="typed_target_carrier_count_mismatch",
+            reason=(
+                "UK cross-heading lowering received a typed target carrier list "
+                "whose cardinality does not match the preprocessed target list; "
+                "the structural insert is withheld rather than pairing a target "
+                "with the wrong source reference."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "target_ref_count": len(candidate_refs),
+                "typed_target_count": len(typed_targets),
+            },
+        )
+        return []
+
+    if typed_targets is not None:
+        if candidate_refs and not typed_targets:
+            if carrier_failure_out is not None:
+                carrier_failure_out.append(True)
+            _append_uk_effect_lowering_rejection(
+                lowering_rejections_out,
+                rule_id="uk_effect_crossheading_typed_target_carrier_missing",
+                family="target_resolution_recovery",
+                reason_code="typed_target_carrier_unavailable",
+                reason=(
+                    "UK cross-heading lowering could not obtain a complete typed "
+                    "target carrier from target preprocessing; the structural "
+                    "insert is withheld rather than re-parsing a display target."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={"target_ref_count": len(candidate_refs)},
+            )
+            return []
+        typed_candidate_pairs = list(zip(candidate_refs, typed_targets, strict=True))
+    else:
+        # Direct callers from the source-lowering test waist predate the typed
+        # target-prelude carrier.  Parsing here remains a typed parser operation
+        # (never a raw path constructor), but production compilation always
+        # supplies ``typed_targets`` and therefore cannot silently re-derive
+        # identity in this tail.
+        typed_candidate_pairs = []
+        for candidate_ref in candidate_refs:
+            try:
+                typed_candidate_pairs.append(
+                    (
+                        candidate_ref,
+                        canonicalize_uk_address(_parse_affected_target(candidate_ref)),
+                    )
+                )
+            except ValueError:
+                continue
+
+    crossheading_target: LegalAddress | None = None
+    structural_target_ref = None
+    if crossheading_payload is None:
+        if structural_fragment is None:
+            # A target may carry the cross-heading facet while its source
+            # payload belongs to another normalizer (for example a schedule
+            # P1group wrapper).  That lane remains the source-owned residual;
+            # the carrier checks above have already run when applicable.
+            return []
+        for candidate_ref, parsed_candidate in typed_candidate_pairs:
             if _is_crossheading_only_ref(candidate_ref):
-                parsed_candidate = canonicalize_uk_address(_parse_affected_target(candidate_ref))
                 candidate_path = tuple(parsed_candidate.path)
                 if (
                     candidate_path
@@ -971,10 +1048,7 @@ def build_crossheading_insert_ops(
         # could never materialize the source payload (and could not safely pick
         # a compartment when body and schedule headings shared labels).
         candidate_targets: list[tuple[str, LegalAddress]] = []
-        for candidate_ref in target_refs or ():
-            parsed_candidate = canonicalize_uk_address(
-                _parse_affected_target(candidate_ref)
-            )
+        for candidate_ref, parsed_candidate in typed_candidate_pairs:
             candidate_path = tuple(parsed_candidate.path)
             if not candidate_path or candidate_path[-1][0] not in {"section", "article"}:
                 continue
