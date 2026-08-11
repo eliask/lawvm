@@ -86,6 +86,20 @@ def test_secondary_manifestation_without_relationship_stays_residual() -> None:
     assert relationship_finding(related) is None
 
 
+def test_source_account_carries_relationship_finding_on_manifestation_and_account() -> None:
+    request = USSourceRequest("slip", "us://slip/1", USSourceRole.SLIP_LAW_HTML)
+    account, _ = build_source_account((request,), lambda _locator: b"slip")
+    manifestation = account.manifestations[0]
+    assert manifestation.relationship_rule_id == SOURCE_MANIFESTATION_RELATIONSHIP_RULE_ID
+    assert manifestation.relationship_message
+    assert any(
+        finding.startswith(SOURCE_MANIFESTATION_RELATIONSHIP_RULE_ID + ":")
+        for finding in account.findings
+    )
+    payload = manifestation.to_jsonable()
+    assert payload["relationship_rule_id"] == SOURCE_MANIFESTATION_RELATIONSHIP_RULE_ID
+
+
 def test_available_manifestation_digest_is_exact_and_empty_bytes_fail() -> None:
     request = USSourceRequest("x", "us://x", USSourceRole.PUBLIC_LAW_USLM)
     account, _ = build_source_account((request,), lambda _locator: b"x")

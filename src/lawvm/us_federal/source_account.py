@@ -97,6 +97,8 @@ class USSourceManifestation:
     byte_length: int = 0
     finding_rule_id: str = ""
     finding_message: str = ""
+    relationship_rule_id: str = ""
+    relationship_message: str = ""
 
     def __post_init__(self) -> None:
         if self.status is USSourceStatus.AVAILABLE:
@@ -111,6 +113,22 @@ class USSourceManifestation:
                 raise ValueError("unavailable manifestation cannot carry bytes")
         else:
             raise TypeError("status must be USSourceStatus")
+        expected_relationship = relationship_finding(self.request)
+        if expected_relationship is None:
+            if self.relationship_rule_id or self.relationship_message:
+                raise ValueError(
+                    "relationship finding is not allowed for a related/primary manifestation"
+                )
+        else:
+            if self.relationship_rule_id and self.relationship_rule_id != expected_relationship:
+                raise ValueError("relationship_rule_id does not match the source role")
+            object.__setattr__(self, "relationship_rule_id", expected_relationship)
+            if not self.relationship_message:
+                object.__setattr__(
+                    self,
+                    "relationship_message",
+                    "secondary manifestation has no typed relation to a primary source",
+                )
 
     @property
     def available(self) -> bool:
@@ -124,6 +142,8 @@ class USSourceManifestation:
             "byte_length": self.byte_length,
             "finding_rule_id": self.finding_rule_id,
             "finding_message": self.finding_message,
+            "relationship_rule_id": self.relationship_rule_id,
+            "relationship_message": self.relationship_message,
         }
 
 
@@ -213,7 +233,14 @@ def build_source_account(
 
     manifestations: list[USSourceManifestation] = []
     available: dict[str, bytes] = {}
+    findings: list[str] = []
     for request in requests:
+        relationship_rule = relationship_finding(request)
+        if relationship_rule is not None:
+            findings.append(
+                f"{relationship_rule}:source {request.source_id} has no typed "
+                f"relationship to a primary manifestation ({request.role.value})"
+            )
         data = reader(request.locator)
         if data is None:
             manifestations.append(
@@ -225,6 +252,7 @@ def build_source_account(
                         f"source locator {request.locator} was unavailable for "
                         f"role {request.role.value}"
                     ),
+                    relationship_rule_id=relationship_rule or "",
                 )
             )
             continue
@@ -239,11 +267,11 @@ def build_source_account(
                 status=USSourceStatus.AVAILABLE,
                 digest="sha256:" + hashlib.sha256(data).hexdigest(),
                 byte_length=len(data),
+                relationship_rule_id=relationship_rule or "",
             )
         )
 
     unavailable = [row for row in manifestations if not row.available]
-    findings: list[str] = []
     if unavailable:
         findings.append(
             SOURCE_ACCOUNT_BLOCKED_RULE_ID
