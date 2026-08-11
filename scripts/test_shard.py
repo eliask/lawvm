@@ -876,6 +876,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_downgrade_witness_lint.py",
         "test_dual_registration_completeness.py",
         "test_authority_boundary_ratchet.py",
+        # Static complexity ledger for the accidental-complexity review.  This
+        # is a measurement/projection contract, not replay authority; keep its
+        # deterministic fixture tests beside the other architecture ratchets.
+        "test_inventory_complexity.py",
         "test_source_witness_liveness_ratchet.py",
         # iter2 W6 Fix 5 (guard-liveness review F3): meta-test asserting
         # ``tests/conftest.py``'s xfail-drift prefixes still XFAIL (catches
@@ -1993,6 +1997,8 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "core_discipline_gates",
         "core_ir_contracts",
     ),
+    "scripts/inventory_complexity.py": ("core_discipline_gates",),
+    "tests/data/frozen_residue_sensor_baseline.json": ("core_discipline_gates",),
     # The broad UK baseline is a UK replay diagnostic producer and its D10
     # classification audit is exercised by the shared Finland guard-liveness
     # consumer test. Keep both direct owners in the affected closure so a
