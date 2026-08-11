@@ -2304,6 +2304,15 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/export_regime_history.py",
         "src/lawvm/tools/rebuild_indexes.py",
     ),
+    # These typed UK comparison/account producers are exercised by the UK
+    # structural/accounting shard directly; keep their affected closure
+    # bounded to that owner rather than selecting the unrelated CLI catalog
+    # shard (which contains broad cross-jurisdiction catalog tests).
+    ("uk",): (
+        "src/lawvm/tools/uk_accepted_subset_audit.py",
+        "src/lawvm/tools/uk_structural_comparison_v2.py",
+        "src/lawvm/tools/uk_divergence_account.py",
+    ),
     ("uk", "tools_cli_debug"): (
         "src/lawvm/tools/uk_acquire.py",
         "src/lawvm/tools/uk_anchor_manifest.py",

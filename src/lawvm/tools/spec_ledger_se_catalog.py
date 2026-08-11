@@ -195,4 +195,18 @@ _SE_RULE_SPECS: Dict[str, str] = {
     # UK's ``uk_replay_mutation_boundary_per_op_violation_observed``.
     "se_replay_mutation_boundary_per_op_violation_observed": "A per-op Sweden write whose changed paths escape the op's declared section region is recorded as a boundary-escape observation (the in-fold twin of the apply-seam boundary witness), not silently absorbed.",
     "se_same_moment_cross_act_incompatible_payload_withheld": "When same-moment cross-act payloads for one Sweden provision are incompatible, the conflicting operation is withheld with a typed conservation finding instead of being selected by iteration order.",
+    # --- Source-history qualification / correction verticals ---------------------------
+    "se_source_history_multi_version_unrepresented": "A Sweden source record that names multiple historical versions without a typed version register is blocked as an incomplete source-history account, never collapsed to one version.",
+    "se_source_history_multi_version_register_incomplete": "A Sweden multi-version source register whose entries do not cover the declared history is retained as a blocking source-history residual, not silently treated as complete.",
+    "se_source_history_corrigendum_effect_unresolved": "A Sweden corrigendum whose legal effect cannot be resolved by the source-history adapter remains a typed blocker and is not lowered into replay authority.",
+    "se_source_history_revalidation_unresolved": "A Sweden source-history transition lacking a completed revalidation plan remains a typed blocker until its dependent claims are rechecked.",
+    "se_source_history_blocker": "A Sweden source-history blocker is content-addressed from its typed code, subject, detail, and evidence references so unresolved history remains an auditable non-authorizing finding.",
+    "se_source_correction_vertical_required_kind_missing": "A correction vertical missing one of its required transition kinds remains an explicit residual rather than being reported as a qualified vertical account.",
+    "se_source_correction_vertical_unknown_kind": "An unrecognized Sweden correction transition kind is retained as a typed vertical residual and cannot silently satisfy the required correction taxonomy.",
+    "se_source_correction_vertical_closure_missing": "A Sweden correction vertical without a closed delta/transition account remains unqualified and emits a typed closure residual.",
+    "se_source_correction_vertical_revalidation_plan_missing": "A Sweden correction vertical row without a source-owned revalidation plan remains unqualified and cannot authorize replay.",
+    "se_source_correction_vertical_residual": "A Sweden correction-vertical residual is content-addressed with its code, subject, detail, and evidence references and remains evidence-only.",
+    "se_source_correction_vertical_qualification": "A Sweden correction-vertical qualification report is a typed, non-authorizing account whose qualified status requires all required kinds, rows, plans, and residual sets to close.",
+    "se_official_pdf": "The Sweden source-history input records the reviewed official PDF lane as extraction evidence; the lane label does not itself authorize replay.",
+    "se_source_history_metadata": "A Sweden source-history metadata root commits the source record identity and amendment-register metadata without deriving legal state from the rendered surface.",
 }
