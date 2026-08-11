@@ -1779,6 +1779,18 @@ _US_RULE_SPECS: Dict[str, str] = {
         "credits no new public law) — a typed skip, never mistaken for 'ran and found "
         "nothing'."
     ),
+    # --- Measurement account ---------------------------------------------------------
+    "us_measurement_compact_full_parity": (
+        "The compact U.S. measurement projection preserves every full-artifact row "
+        "identity, row kind, source-occurrence key, and terminal disposition; any "
+        "difference blocks the measurement artifact rather than being corrected by "
+        "row order."
+    ),
+    "us_measurement_source_occurrence_span_unavailable": (
+        "A measurement row lacks an explicit canonical source span, so its stable "
+        "source-occurrence grouping is retained as an incomplete evidence residual "
+        "rather than being assigned a positional or object-identity surrogate."
+    ),
     # --- Apply receipt contract (§2.3 / §4 WriteReceipt divergence-naming) -------------
     "us_section_redesignate_relabel": (
         "A US RENUMBER (redesignation) op's per-op WriteReceipt bound_target_path "
