@@ -304,6 +304,7 @@ class ClauseASTSourceTree:
     statute_id: str
     source_artifact_id: str
     nodes: tuple[ClauseASTSourceNode, ...]
+    dependencies: tuple["ClauseASTDependency", ...] = ()
     residual_rule_ids: tuple[str, ...] = ()
     replay_authorized: bool = False
     mode: str = "source_tree_shadow"
@@ -340,6 +341,7 @@ class ClauseASTSourceTree:
             "mode": self.mode,
             "replay_authorized": False,
             "nodes": [node.to_jsonable() for node in self.nodes],
+            "dependencies": [edge.to_jsonable() for edge in self.dependencies],
             "residual_rule_ids": list(self.residual_rule_ids),
             "truth_claim": "clause_ast_source_tree_shadow_not_replay_authority",
         }
@@ -862,11 +864,28 @@ def build_clause_ast_source_tree(
         )
         for node in nodes
     ]
+    source_node_by_id = {node.source_id: node for node in nodes}
+    dependencies: list[ClauseASTDependency] = []
+    for node in nodes:
+        if node.target.origin is not ClauseASTScopeOrigin.INHERITED:
+            continue
+        parent = source_node_by_id.get(node.parent_id)
+        if parent is None:
+            continue
+        dependencies.append(
+            ClauseASTDependency(
+                predecessor_id=parent.node_id,
+                successor_id=node.node_id,
+                rule_id=CLAUSE_AST_SOURCE_TREE_PARENT_RULE_ID,
+                source_span=node.source_span.token_span,
+            )
+        )
     return ClauseASTSourceTree(
         root_id=root_id,
         statute_id=statute_id,
         source_artifact_id=source_artifact_id,
         nodes=tuple(nodes),
+        dependencies=tuple(dependencies),
         residual_rule_ids=tuple(dict.fromkeys(residuals)),
     )
 
@@ -1410,6 +1429,33 @@ def build_clause_ast_from_report(
             )
             for node in nodes
         ]
+    if source_tree is not None and source_tree.dependencies:
+        instruction_by_source_id = {
+            node.source_node_id: node
+            for node in nodes
+            if node.kind is ClauseASTNodeKind.INSTRUCTION and node.source_node_id
+        }
+        for source_edge in source_tree.dependencies:
+            predecessor = instruction_by_source_id.get(source_edge.predecessor_id)
+            successor = instruction_by_source_id.get(source_edge.successor_id)
+            if predecessor is None or successor is None:
+                continue
+            predecessor_id = predecessor.child_ids[-1] if predecessor.child_ids else predecessor.node_id
+            successor_id = successor.child_ids[0] if successor.child_ids else successor.node_id
+            if any(
+                edge.predecessor_id == predecessor_id
+                and edge.successor_id == successor_id
+                for edge in dependencies
+            ):
+                continue
+            dependencies.append(
+                ClauseASTDependency(
+                    predecessor_id=predecessor_id,
+                    successor_id=successor_id,
+                    rule_id=source_edge.rule_id,
+                    source_span=source_edge.source_span,
+                )
+            )
     # Attach children to the immutable root after all instruction IDs are known.
     root = nodes[0]
     nodes[0] = ClauseASTNode(
