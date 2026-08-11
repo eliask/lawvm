@@ -26,6 +26,7 @@ import hashlib
 from typing import ClassVar
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.occupancy import OccupancyClass
 from lawvm.core.provenance import MigrationEvent
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes, nfc
 
@@ -51,6 +52,35 @@ class IdentityEquivalenceStatus(StrEnum):
     MERGED = "merged"
     NOT_EQUIVALENT = "not_equivalent"
     UNRESOLVED = "unresolved"
+
+
+class IdentityComputationStatus(StrEnum):
+    """Whether a selected-state subject has an intrinsic identity owner."""
+
+    BOUND = "bound"
+    IDENTITY_NOT_COMPUTED = "identity_not_computed"
+
+
+class OccupancyBindingStatus(StrEnum):
+    """Independent status of the selected slot's occupancy owner."""
+
+    BOUND = "bound"
+    NOT_COMPUTED = "occupancy_not_computed"
+    UNRESOLVED = "occupancy_unresolved"
+
+
+class SelectionDisposition(StrEnum):
+    """Selection outcome carried separately from slot occupancy."""
+
+    SELECTED = "selected"
+    NOT_COMMENCED = "not_commenced"
+    EXPIRED = "expired"
+    OUT_OF_SCOPE = "out_of_scope"
+    SUPERSEDED = "superseded"
+    UNSUPPORTED = "unsupported"
+    AMBIGUOUS = "ambiguous"
+    ADDRESS_UNRESOLVED = "address_unresolved"
+    NOT_COMPUTED = "selection_not_computed"
 
 
 def _token(value: str, field_name: str, *, allow_empty: bool = False) -> str:
@@ -416,6 +446,126 @@ class IntrinsicIdentityResidual:
 
 
 @dataclass(frozen=True, slots=True)
+class IdentityNotComputedResidual:
+    """A selected-state subject with no owned entity/incarnation binding.
+
+    This residual is intentionally usable when a replay has no migration
+    events.  Address migration rows are useful lineage evidence, but their
+    absence does not prove that a materialized node has intrinsic identity.
+    ``target_locator`` is an evidence locator only; it is never included in
+    an entity, incarnation, version, or assignment identity.  Occupancy and
+    selection disposition are independent axes: a producer may eventually
+    supply one without silently supplying the other.
+    """
+
+    owner_name: str
+    subject: str
+    target_locator: LegalAddress | None
+    selection_disposition: SelectionDisposition
+    occupancy_status: OccupancyBindingStatus
+    occupancy: OccupancyClass | None = None
+    evidence_refs: tuple[str, ...] = ()
+    detail: str = (
+        "the selected-state owner supplied no source/lineage event that binds "
+        "an intrinsic provision entity and incarnation"
+    )
+    reason_code: ClassVar[str] = "identity_not_computed"
+    identity_status: ClassVar[IdentityComputationStatus] = (
+        IdentityComputationStatus.IDENTITY_NOT_COMPUTED
+    )
+    replay_authorized: ClassVar[bool] = False
+    residual_id: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        owner_name = _token(self.owner_name, "owner_name")
+        subject = _token(self.subject, "subject")
+        if self.target_locator is not None and type(self.target_locator) is not LegalAddress:
+            raise TypeError("target_locator must be exactly LegalAddress or None")
+        if type(self.selection_disposition) is not SelectionDisposition:
+            raise TypeError(
+                "selection_disposition must be exactly SelectionDisposition"
+            )
+        if type(self.occupancy_status) is not OccupancyBindingStatus:
+            raise TypeError(
+                "occupancy_status must be exactly OccupancyBindingStatus"
+            )
+        occupancy = self.occupancy
+        if occupancy is not None and type(occupancy) is not OccupancyClass:
+            raise TypeError("occupancy must be exactly OccupancyClass or None")
+        if self.occupancy_status is OccupancyBindingStatus.BOUND and occupancy is None:
+            raise ValueError(
+                "a bound occupancy status requires an owner-supplied occupancy"
+            )
+        if self.occupancy_status is not OccupancyBindingStatus.BOUND and occupancy is not None:
+            raise ValueError(
+                "an uncomputed or unresolved occupancy status cannot carry occupancy"
+            )
+        evidence_refs = tuple(self.evidence_refs)
+        if not evidence_refs or any(
+            type(value) is not str or not value or value != value.strip()
+            for value in evidence_refs
+        ):
+            raise ValueError(
+                "identity_not_computed residual requires non-empty evidence_refs"
+            )
+        if len(set(evidence_refs)) != len(evidence_refs):
+            raise ValueError("identity_not_computed residual evidence_refs must be unique")
+        detail = _token(self.detail, "detail")
+        object.__setattr__(self, "owner_name", owner_name)
+        object.__setattr__(self, "subject", subject)
+        object.__setattr__(self, "evidence_refs", tuple(sorted(evidence_refs)))
+        object.__setattr__(self, "detail", detail)
+        object.__setattr__(
+            self,
+            "residual_id",
+            _identity_hash(
+                "identity_not_computed",
+                {
+                    "reason_code": self.reason_code,
+                    "owner_name": self.owner_name,
+                    "subject": self.subject,
+                    "target_locator": (
+                        _address_projection(self.target_locator)
+                        if self.target_locator is not None
+                        else None
+                    ),
+                    "identity_status": self.identity_status.value,
+                    "selection_disposition": self.selection_disposition.value,
+                    "occupancy_status": self.occupancy_status.value,
+                    "occupancy": (
+                        self.occupancy.value if self.occupancy is not None else None
+                    ),
+                    "evidence_refs": list(self.evidence_refs),
+                    "detail": self.detail,
+                },
+            ),
+        )
+
+    def to_projection(self) -> dict[str, JsonValue]:
+        """Return an evidence projection with no synthetic identity key."""
+
+        return {
+            "schema": _IDENTITY_SCHEMA + ".identity_not_computed",
+            "reason_code": self.reason_code,
+            "residual_id": self.residual_id,
+            "owner_name": self.owner_name,
+            "subject": self.subject,
+            "target_locator": (
+                _address_projection(self.target_locator)
+                if self.target_locator is not None
+                else None
+            ),
+            "identity_status": self.identity_status.value,
+            "selection_disposition": self.selection_disposition.value,
+            "occupancy_status": self.occupancy_status.value,
+            "occupancy": self.occupancy.value if self.occupancy is not None else None,
+            "evidence_refs": list(self.evidence_refs),
+            "detail": self.detail,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class IdentityCrosswalkRow:
     """One total old-identity row; ``new_ids`` supports split and merge."""
 
@@ -574,10 +724,14 @@ __all__ = [
     "IdentityCrosswalk",
     "IdentityCrosswalkError",
     "IdentityCrosswalkRow",
+    "IdentityComputationStatus",
     "IdentityEquivalenceStatus",
+    "IdentityNotComputedResidual",
     "IntrinsicIdentityResidual",
+    "OccupancyBindingStatus",
     "ProvisionEntityId",
     "ProvisionIdentityError",
     "ProvisionIncarnationId",
     "ProvisionVersionId",
+    "SelectionDisposition",
 ]
