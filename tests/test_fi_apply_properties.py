@@ -18,10 +18,6 @@ from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import check_invariants
-from lawvm.finland.merge import (
-    _merge_sparse_alakohta_replace_ir,
-    _merge_subsection_with_omission_ir,
-)
 
 
 SHORT_TEXT = st.text(
@@ -119,6 +115,8 @@ def omission_subsection_case(draw) -> tuple[IRNode, IRNode, tuple[str, ...]]:
 
 def test_sparse_item_replacement_accepts_sibling_omission_marker() -> None:
     """A sibling omission marker witnesses sparse replacement of prefix letters."""
+    from lawvm.finland.merge import _merge_sparse_alakohta_replace_ir
+
     master = _para(
         "1",
         _num("1"),
@@ -152,6 +150,8 @@ def test_sparse_item_replacement_accepts_sibling_omission_marker() -> None:
 @settings(max_examples=100, deadline=None)
 def test_sparse_item_replacement_preserves_untouched_items(case: tuple[IRNode, IRNode, tuple[str, ...]]) -> None:
     """Sparse item replacement must keep untouched subparagraphs bit-for-bit."""
+    from lawvm.finland.merge import _merge_sparse_alakohta_replace_ir
+
     master, amend, touched = case
 
     result = _merge_sparse_alakohta_replace_ir(master, amend, "1")
@@ -203,6 +203,8 @@ def test_sparse_item_replacement_contiguous_prefix_with_extra_master_subparagrap
     OMISSION sibling: present → sparse merge (preserve extras); absent →
     wholesale replace (drop stale extras per the prior version's deprecation).
     """
+    from lawvm.finland.merge import _merge_sparse_alakohta_replace_ir
+
     master = _para(
         "1",
         _num("1"),
@@ -247,6 +249,8 @@ def test_omission_markers_do_not_authorize_undeclared_deletion(
     case: tuple[IRNode, IRNode, tuple[str, ...]],
 ) -> None:
     """Trailing omission may preserve or bridge, but it must not drop undeclared slots."""
+    from lawvm.finland.merge import _merge_subsection_with_omission_ir
+
     master, amend, touched = case
 
     result = _merge_subsection_with_omission_ir(master, amend)

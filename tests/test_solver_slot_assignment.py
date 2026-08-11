@@ -17,10 +17,23 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.tools.solver_slot_assignment import (
-    diagnose_assignment,
-    solve_slot_assignment,
-)
+
+def solve_slot_assignment(*args, **kwargs):
+    """Load the optional CP-SAT pilot only when a solver test executes."""
+    from lawvm.tools.solver_slot_assignment import (
+        solve_slot_assignment as _solve_slot_assignment,
+    )
+
+    return _solve_slot_assignment(*args, **kwargs)
+
+
+def diagnose_assignment(*args, **kwargs):
+    """Lazy companion for :func:`solve_slot_assignment`."""
+    from lawvm.tools.solver_slot_assignment import (
+        diagnose_assignment as _diagnose_assignment,
+    )
+
+    return _diagnose_assignment(*args, **kwargs)
 
 
 # ---------------------------------------------------------------------------
