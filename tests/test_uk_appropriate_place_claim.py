@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from lawvm.core.ir import LegalAddress
 from lawvm.tools.uk_semantic_claims import UK_OPERATION_FAMILY_PROOF_SEMANTICS
 from lawvm.uk_legislation.appropriate_place_claim import (
     APPROPRIATE_PLACE_CANDIDATE_RULE_ID,
@@ -167,6 +168,7 @@ def test_multi_row_table_claim_round_trips_as_json_lists() -> None:
         relating_column_index=1,
         preceding_sibling_eid="Public Order Act 2023",
         table_rows=_TABLE_ROWS,
+        target_address=LegalAddress(path=(("section", "379"),), root="body"),
     )
 
     encoded = claim.to_dict()
@@ -483,6 +485,7 @@ def test_gate_emits_source_owned_multi_row_table_payload() -> None:
         relating_column_index=1,
         preceding_sibling_eid="Public Order Act 2023",
         table_rows=_TABLE_ROWS,
+        target_address=LegalAddress(path=(("section", "379"),), root="body"),
     )
 
     validation = validate_appropriate_place_claim(claim, target_list=("Public Order Act 2023",))

@@ -49232,6 +49232,10 @@ def test_real_2020_17_manual_appropriate_place_table_rows_preserve_source_chain(
                 statute_id="ukpga/2020/17",
                 effect_id=ni_effect.effect_id,
                 target_list_eid="section-379",
+                target_address=LegalAddress(
+                    path=(("section", "379"),),
+                    root="body",
+                ),
                 entry_label=ni_rows[0][0],
                 entry_text=ni_rows[1][0],
                 source_snippet=(

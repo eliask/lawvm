@@ -4077,3 +4077,19 @@ prefix negative all pass. The full schedule compiler and UK effect/miss/source
 adjudication set remain green; the direct effect report now carries one typed
 operation, zero blocking lowering rejections, and deterministic execution
 authorization for this source row.
+
+### v296 appropriate-place table-row target carrier (2026-08-12)
+
+Validated appropriate-place table-row claims now carry a lossless typed
+``LegalAddress`` for the containing provision.  The persisted carrier retains
+path, root, and sparse duplicate-occurrence ordinals; ``target_list_eid`` is
+only a bounded display/source witness.  Validation proves the terminal typed
+coordinate agrees with that witness and rejects missing, special, wrong-root,
+or mismatched carriers.  The gate repeats the check for callers that bypass
+validation, and emitted table-row operations use the typed address verbatim.
+
+The checked-in s.276 and s.379 claims now carry explicit body-root addresses;
+schedule-root, parent/ordinal, missing-carrier, and mismatch witnesses cover
+the production seam.  Generic list/entry claims remain evidence-only.  This
+is a source/evidence → legal-state identity closure; it does not infer the
+editorial appropriate-place slot or widen table selection.

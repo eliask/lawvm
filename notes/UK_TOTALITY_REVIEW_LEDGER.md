@@ -1389,3 +1389,32 @@ Evidence and gates:
 This closes one target-prelude → cross-heading legal-state identity seam under
 UK-TOT-019/024/025.  It does not infer a heading anchor from live tree order,
 broaden a target list, or turn a serialized reference into replay authority.
+
+### v318 UK appropriate-place table-row target carrier (2026-08-12)
+
+The authored appropriate-place table-row claim previously rebuilt its replay
+target from ``target_list_eid`` (a display/source witness).  That lost explicit
+body/supplements selection, parent path context, and sparse duplicate-occurrence
+ordinals before the claim crossed into legal state.  Claims now carry a
+lossless typed ``target_address`` (path, root, ordinals); persisted rows decode
+and round-trip it.  The validator proves the terminal typed coordinate matches
+the legacy eid witness and rejects missing, special, wrong-scope, or
+wrong-compartment carriers.  The gate independently withholds a bypassed or
+stale claim, and table-row operations use the typed address verbatim.
+
+The two checked-in table-row claims were upgraded with explicit body carriers;
+old rows remain conserved as a named target-carrier residual rather than
+silently widening to a rootless section.
+
+Evidence and gates:
+
+- realized s.276 production-shaped claim preserves explicit ``body`` root;
+- schedule-root, parent-path, and duplicate-ordinal witnesses retain the full
+  typed coordinate;
+- missing-carrier and eid/scope-mismatch production gate witnesses block with
+  named diagnostics; 58 focused claim/realization/replay tests pass; targeted
+  Ruff/Ty and diff checks are clean.
+
+This closes one manual-claim evidence → legal-state carrier seam under
+UK-TOT-019/024/026.  It does not infer the editorial appropriate-place slot,
+turn ``target_list_eid`` into authority, or broaden a table-row selector.

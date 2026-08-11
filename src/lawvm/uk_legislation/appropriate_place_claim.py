@@ -128,6 +128,9 @@ CLAIM_REJECTED_POSITION_RULE_ID = "uk_appropriate_place_claim_rejected_position"
 CLAIM_REJECTED_NUMERIC_WITNESS_RULE_ID = (
     "uk_appropriate_place_claim_rejected_numeric_witness"
 )
+CLAIM_REJECTED_TARGET_CARRIER_RULE_ID = (
+    "uk_appropriate_place_claim_rejected_target_carrier"
+)
 
 # Gate rule ids.
 APPROPRIATE_PLACE_INSERT_EMITTED_RULE_ID = (
@@ -143,6 +146,9 @@ APPROPRIATE_PLACE_INSERT_WITHHELD_RULE_ID = (
 # named local-list carrier owns that shape.
 APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_CONTAINER_RULE_ID = (
     "uk_appropriate_place_insert_withheld_unsupported_container"
+)
+APPROPRIATE_PLACE_INSERT_WITHHELD_TARGET_CARRIER_RULE_ID = (
+    "uk_appropriate_place_insert_withheld_target_carrier"
 )
 
 # Position kinds. The claim owns exactly one.
@@ -272,6 +278,10 @@ class AppropriatePlaceInsertClaim:
       fields remain required as the claim's scalar entry witness; when
       ``table_rows`` is present the emitted payload is a TABLE containing these
       rows rather than a synthetic two-cell ROW.
+    - ``target_address``: the typed address of the owned containing provision.
+      It is required for replayable ``table_row`` claims; ``target_list_eid``
+      remains a bounded source/oracle display witness and never supplies legal
+      identity by itself.
     """
 
     claim_id: str
@@ -293,6 +303,7 @@ class AppropriatePlaceInsertClaim:
     claim_status: str = "proposed"
     relating_column_index_raw: str = ""
     table_rows: tuple[tuple[str, ...], ...] = ()
+    target_address: Optional[LegalAddress] = None
 
     def to_dict(self) -> dict[str, Any]:
         row: dict[str, Any] = {
@@ -321,6 +332,15 @@ class AppropriatePlaceInsertClaim:
             # JSON is the persisted carrier; do not leak tuples into a store
             # projection even though the in-memory claim is immutable/typed.
             row["table_rows"] = [list(cells) for cells in self.table_rows]
+        if self.target_address is not None:
+            row["target_address"] = {
+                "path": [[kind, label] for kind, label in self.target_address.path],
+                "ordinals": [
+                    [path_index, ordinal]
+                    for path_index, ordinal in self.target_address.ordinals
+                ],
+                "root": self.target_address.root,
+            }
         return row
 
 
@@ -439,6 +459,12 @@ def claim_from_dict(row: Any) -> AppropriatePlaceInsertClaim:
                 cells.append(raw_cell)
             parsed_rows.append(tuple(cells))
         table_rows = tuple(parsed_rows)
+    raw_target_address = row.get("target_address")
+    target_address = (
+        None
+        if raw_target_address is None
+        else _claim_target_address_from_data(raw_target_address)
+    )
     return AppropriatePlaceInsertClaim(
         claim_id=uk_claim_string_field(row, "claim_id"),
         claim_kind=uk_claim_string_field(row, "claim_kind"),
@@ -459,7 +485,46 @@ def claim_from_dict(row: Any) -> AppropriatePlaceInsertClaim:
         claimant=uk_claim_string_field(row, "claimant"),
         claim_status=uk_claim_string_field(row, "claim_status", default="proposed"),
         table_rows=table_rows,
+        target_address=target_address,
     )
+
+
+def _claim_target_address_from_data(value: Any) -> LegalAddress:
+    """Decode the lossless typed target carrier from a persisted claim row."""
+    if not isinstance(value, Mapping):
+        raise ValueError("manual claim field 'target_address' must be an object")
+    raw_path = value.get("path")
+    if not isinstance(raw_path, Sequence) or isinstance(raw_path, (str, bytes)):
+        raise ValueError("manual claim target_address.path must be a sequence")
+    path: list[tuple[str, str]] = []
+    for item in raw_path:
+        if not isinstance(item, Sequence) or isinstance(item, (str, bytes)) or len(item) != 2:
+            raise ValueError("manual claim target_address.path entries must be [kind, label]")
+        kind, label = item
+        if not isinstance(kind, str) or not isinstance(label, str) or not kind:
+            raise ValueError("manual claim target_address.path entries must contain non-empty strings")
+        path.append((kind, label))
+    if not path:
+        raise ValueError("manual claim target_address.path must be non-empty")
+    root = value.get("root")
+    if root is not None and (not isinstance(root, str) or not root):
+        raise ValueError("manual claim target_address.root must be a non-empty string")
+    raw_ordinals = value.get("ordinals", ())
+    if not isinstance(raw_ordinals, Sequence) or isinstance(raw_ordinals, (str, bytes)):
+        raise ValueError("manual claim target_address.ordinals must be a sequence")
+    ordinals: list[tuple[int, int]] = []
+    for item in raw_ordinals:
+        if not isinstance(item, Sequence) or isinstance(item, (str, bytes)) or len(item) != 2:
+            raise ValueError(
+                "manual claim target_address.ordinals entries must be [path_index, ordinal]"
+            )
+        path_index, ordinal = item
+        if type(path_index) is not int or type(ordinal) is not int:
+            raise ValueError(
+                "manual claim target_address.ordinals entries must contain integers"
+            )
+        ordinals.append((path_index, ordinal))
+    return LegalAddress(path=tuple(path), ordinals=tuple(ordinals), root=root)
 
 
 def _effect_appropriate_place_source_text(
@@ -564,7 +629,6 @@ def validate_appropriate_place_claim(
             detail={"claim_kind": claim.claim_kind, "position_kind": claim.position_kind},
             **base,
         )
-
     # 2. Source binding. The authored snippet binds via the SAME classifier-faithful
     # recognizer the extracted-source stage uses, so a reviewer may quote the real
     # affecting source (including the ``in the appropriate place insert—`` form the
@@ -618,6 +682,19 @@ def validate_appropriate_place_claim(
                 detail={"effect_source_preview": effect_source[:240]},
                 **base,
             )
+
+    target_address_error = _target_address_error(claim)
+    if target_address_error:
+        return AppropriatePlaceClaimValidation(
+            validated=False,
+            rule_id=CLAIM_REJECTED_TARGET_CARRIER_RULE_ID,
+            reason=target_address_error,
+            detail={
+                "target_list_eid": claim.target_list_eid,
+                "target_address": claim.to_dict().get("target_address"),
+            },
+            **base,
+        )
 
     # 3. Position consistency.
     position_error = _position_error(claim, target_list)
@@ -722,6 +799,36 @@ def _schema_error(claim: AppropriatePlaceInsertClaim) -> str:
             return "alphabetical_index position must not carry a named sibling"
         return ""
     return f"unsupported position_kind {claim.position_kind!r}"
+
+
+def _target_address_error(claim: AppropriatePlaceInsertClaim) -> str:
+    """Validate the typed table container against its eid display witness."""
+    if claim.container_kind != CONTAINER_TABLE_ROW:
+        return ""
+    target = claim.target_address
+    if target is None:
+        return (
+            "table_row container requires a typed target_address; target_list_eid "
+            "is retained only as a display/source witness"
+        )
+    if target.special is not None or not target.path:
+        return "table_row target_address must be an ordinary non-empty legal address"
+    expected_kind, expected_label = _table_container_path_part(claim)
+    actual_kind, actual_label = target.path[-1]
+    if (
+        actual_kind != expected_kind
+        or str(actual_label).strip().casefold() != str(expected_label).strip().casefold()
+    ):
+        return (
+            "table_row target_address terminal path does not match target_list_eid "
+            f"witness ({expected_kind}-{expected_label})"
+        )
+    if expected_kind == "schedule":
+        if target.root != UK_SUPPLEMENTS_ROOT:
+            return "schedule table_row target_address must carry root='supplements'"
+    elif target.root not in (None, "body"):
+        return "body table_row target_address must carry root=None or root='body'"
+    return ""
 
 
 def _position_error(
@@ -837,11 +944,12 @@ def _table_row_insert_operation(
     ``table_not_unique``) if the anchor is absent or ambiguous, so a stale or
     wrong anchor never over-applies.
     """
-    container_kind, container_label = _table_container_path_part(claim)
-    target = LegalAddress(
-        path=((container_kind, container_label),),
-        root=UK_SUPPLEMENTS_ROOT if container_kind == "schedule" else None,
-    )
+    target = claim.target_address
+    if target is None:
+        raise ValueError(
+            "uk_appropriate_place_insert_target_carrier_missing: validated "
+            "table_row claim has no typed target_address"
+        )
     selector = {
         "selector_mode": "column_entry",
         "column_index": claim.relating_column_index,
@@ -957,6 +1065,15 @@ def gate_appropriate_place_insert(
     # anchored AFTER the owned preceding-sibling cell. The schema guarantees a
     # named preceding sibling for this container, so the anchor is fully owned.
     if claim.container_kind == CONTAINER_TABLE_ROW:
+        target_address_error = _target_address_error(claim)
+        if target_address_error:
+            return AppropriatePlaceInsertGateResult(
+                claim_id=claim.claim_id,
+                effect_id=claim.effect_id,
+                emitted=False,
+                rule_id=APPROPRIATE_PLACE_INSERT_WITHHELD_TARGET_CARRIER_RULE_ID,
+                reason=target_address_error,
+            )
         operation = _table_row_insert_operation(
             claim, sequence=sequence, source=source
         )
