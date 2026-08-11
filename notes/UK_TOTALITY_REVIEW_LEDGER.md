@@ -757,6 +757,24 @@ Evidence and gates:
   tools shard (857 passed, 5 skipped, 2 xpassed), UK shard (5,701 passed,
   3 skipped), and release hygiene green (330.768s total).
 
+### v294 UK before-edge cycle refusal (2026-08-11)
+
+The low-level UK before-edge topological helper no longer returns the original
+input sequence when a dependency cycle or otherwise incomplete order survives.
+It raises the typed ``UKBeforeEdgeOrderingError`` carrying deterministic cycle
+members (or the unresolved operation ids), while the outer preparation path
+continues to reject known cycle members with the existing conserved
+``uk_replay_ordering_cycle_blocked`` adjudication.  This closes the remaining
+input-order fallback at the ordering seam without changing valid renumber →
+descendant-insert ordering.
+
+Evidence and gates:
+
+- direct cyclic helper witness asserts the typed cycle and serialized ids;
+- existing renumber-before-insert ordering plus the full replay-adjudication
+  module: 415 passed;
+- targeted Ruff and Ty checks clean.
+
 ### v293 UK effect-coordinate dimension ownership (2026-08-11)
 
 The effect-coordinate join no longer treats absent application, purpose, or

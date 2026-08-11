@@ -15520,6 +15520,40 @@ def test_order_ops_by_before_edges_respects_renumber_insert_edges() -> None:
     assert ordered_ids == ["renumber-section-262", "insert-subsection-2", "insert-subsection-3"]
 
 
+def test_order_ops_by_before_edges_rejects_cycle_instead_of_using_input_order() -> None:
+    """A cyclic dependency is a typed failure, never an input-order fallback."""
+    from lawvm.uk_legislation.replay_prepare_ordering import (
+        UKBeforeEdgeOrderingError,
+        _order_ops_by_before_edges,
+    )
+
+    first = LegalOperation(
+        op_id="cycle-first",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "1"),)),
+        source=_source(),
+        sequence=1,
+    )
+    second = LegalOperation(
+        op_id="cycle-second",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "2"),)),
+        source=_source(),
+        sequence=2,
+    )
+
+    with pytest.raises(UKBeforeEdgeOrderingError) as raised:
+        _order_ops_by_before_edges(
+            [first, second],
+            {"cycle-first": {"cycle-second"}, "cycle-second": {"cycle-first"}},
+        )
+
+    failure = raised.value
+    assert failure.cycles
+    assert failure.cycles[0].operation_ids == ("cycle-first", "cycle-second")
+    assert failure.to_dict()["operation_ids"] == ["cycle-first", "cycle-second"]
+
+
 def test_prepare_replay_orders_renumber_before_descendant_inserts() -> None:
     """Full prepare_replay_uk_ops reorders source-late renumber before descendant inserts."""
     statute = IRStatute(

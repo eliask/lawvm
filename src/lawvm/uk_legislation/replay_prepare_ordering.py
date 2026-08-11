@@ -22,6 +22,33 @@ class UKBeforeEdgeCycle:
             raise ValueError("before-edge cycle operation ids must be unique")
 
 
+class UKBeforeEdgeOrderingError(ValueError):
+    """Typed failure when before-edge ordering cannot produce a total order."""
+
+    def __init__(
+        self,
+        *,
+        cycles: tuple[UKBeforeEdgeCycle, ...],
+        operation_ids: tuple[str, ...],
+        reason: str,
+    ) -> None:
+        if not reason.strip():
+            raise ValueError("before-edge ordering failure requires a reason")
+        if any(not operation_id.strip() for operation_id in operation_ids):
+            raise ValueError("before-edge ordering operation ids must be non-empty")
+        self.cycles = cycles
+        self.operation_ids = operation_ids
+        self.reason = reason
+        super().__init__(reason)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "reason": self.reason,
+            "operation_ids": list(self.operation_ids),
+            "cycles": [list(cycle.operation_ids) for cycle in self.cycles],
+        }
+
+
 def _collect_renumber_before_insert_edges(
     ops: Sequence[LegalOperation],
 ) -> dict[str, set[str]]:
@@ -292,6 +319,13 @@ def _order_op_indices_by_before_edges(
 
     if not before_edges:
         return list(range(len(ops)))
+    cycles = _find_before_edge_cycles(ops, before_edges)
+    if cycles:
+        raise UKBeforeEdgeOrderingError(
+            cycles=cycles,
+            operation_ids=tuple(sorted(op.op_id for op in ops)),
+            reason="before-edge dependency cycle blocks deterministic ordering",
+        )
     op_indices_by_id: dict[str, list[int]] = {}
     for index, op in enumerate(ops):
         op_indices_by_id.setdefault(op.op_id, []).append(index)
@@ -323,5 +357,16 @@ def _order_op_indices_by_before_edges(
             if not predecessors[successor]:
                 ready.append(successor)
     if len(ordered_indices) != len(ops):
-        return list(range(len(ops)))
+        remaining = tuple(
+            sorted(
+                op.op_id
+                for index, op in enumerate(ops)
+                if index not in ordered_indices
+            )
+        )
+        raise UKBeforeEdgeOrderingError(
+            cycles=(),
+            operation_ids=remaining,
+            reason="before-edge dependency graph did not yield a total order",
+        )
     return ordered_indices
