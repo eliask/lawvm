@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools.uk_structural_review import (
     _CLASS_ONLY_ORACLE,
     _CLASS_ONLY_REPLAY,
@@ -24,11 +26,72 @@ from lawvm.tools.uk_structural_review import (
     _CLASS_TEXT_DIFF,
     _bucket_eid,
     _classify_eids,
+    _coordinate_guarded_comparison,
     _normalize_text,
     _render_diff,
 )
+from lawvm.tools.uk_structural_comparison_v2 import snapshot_from_ir
+from lawvm.uk_legislation.state_coordinate import (
+    UKCoordinateDimension,
+    UKCoordinateDimensionName,
+    UKCoordinateDimensionStatus,
+    UKEffectCheckpoint,
+    UKEffectCheckpointKind,
+    UKKeeperManifestation,
+    UKKeeperManifestationKind,
+    UKLegalStateCoordinate,
+)
 
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+
+
+def _review_coordinate() -> UKLegalStateCoordinate:
+    def dimension(name: UKCoordinateDimensionName, value: str = "") -> UKCoordinateDimension:
+        return UKCoordinateDimension(
+            name=name,
+            status=(
+                UKCoordinateDimensionStatus.RESOLVED
+                if name
+                in {
+                    UKCoordinateDimensionName.LEGAL_AS_OF,
+                    UKCoordinateDimensionName.SOURCE_CUTOFF,
+                }
+                else UKCoordinateDimensionStatus.NOT_APPLICABLE
+            ),
+            value=value
+            if name
+            in {
+                UKCoordinateDimensionName.LEGAL_AS_OF,
+                UKCoordinateDimensionName.SOURCE_CUTOFF,
+            }
+            else "",
+            evidence_refs=(f"test:{name.value}",),
+        )
+
+    return UKLegalStateCoordinate(
+        statute_id="ukpga/test/review",
+        legal_as_of=dimension(UKCoordinateDimensionName.LEGAL_AS_OF, "2026-01-01"),
+        extent=dimension(UKCoordinateDimensionName.EXTENT),
+        application=dimension(UKCoordinateDimensionName.APPLICATION),
+        purpose=dimension(UKCoordinateDimensionName.PURPOSE),
+        savings=dimension(UKCoordinateDimensionName.SAVINGS),
+        expiry=dimension(UKCoordinateDimensionName.EXPIRY),
+        prospective=dimension(UKCoordinateDimensionName.PROSPECTIVE),
+        source_cutoff=dimension(UKCoordinateDimensionName.SOURCE_CUTOFF, "2026-02-01"),
+        effect_checkpoint=UKEffectCheckpoint(
+            kind=UKEffectCheckpointKind.APPLIED_ONLY,
+            account_root="a" * 64,
+            source_cutoff="2026-02-01",
+        ),
+        keeper_manifestation=UKKeeperManifestation(
+            kind=UKKeeperManifestationKind.LATEST_REVISED,
+            locator="https://example.test/latest.xml",
+            digest="b" * 64,
+            legal_as_of="",
+            effect_checkpoint=UKEffectCheckpointKind.APPLIED_ONLY,
+            outstanding_unapplied_effects=False,
+        ),
+    )
 
 # ---------------------------------------------------------------------------
 # Unit: _normalize_text
@@ -43,6 +106,53 @@ def test_normalize_text_lowercases_and_strips_punctuation() -> None:
 
 def test_normalize_text_empty() -> None:
     assert _normalize_text("") == ""
+
+
+def test_coordinate_guard_blocks_rows_when_keeper_coordinate_is_missing() -> None:
+    statute = IRStatute(
+        statute_id="ukpga/test/review",
+        title="Review",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="same"),),
+        ),
+    )
+    snapshot = snapshot_from_ir(statute)
+    result = _coordinate_guarded_comparison(
+        snapshot,
+        snapshot,
+        replay_coordinate=_review_coordinate(),
+        oracle_coordinate=None,
+        commensurability=None,
+    )
+
+    assert result is not None
+    assert result.comparable is False
+    assert result.rows == ()
+
+
+def test_coordinate_guard_runs_rows_only_for_matching_exact_coordinates() -> None:
+    statute = IRStatute(
+        statute_id="ukpga/test/review",
+        title="Review",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="same"),),
+        ),
+    )
+    snapshot = snapshot_from_ir(statute)
+    coordinate = _review_coordinate()
+    result = _coordinate_guarded_comparison(
+        snapshot,
+        snapshot,
+        replay_coordinate=coordinate,
+        oracle_coordinate=coordinate,
+        commensurability=None,
+    )
+
+    assert result is not None
+    assert result.comparable is True
+    assert result.rows
 
 
 # ---------------------------------------------------------------------------

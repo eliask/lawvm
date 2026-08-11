@@ -44,7 +44,10 @@ from lawvm.tools.uk_structural_comparison_v2 import (
     UKComparisonDisposition,
     UKComparisonNodeKey,
     UKComparisonRow,
+    UKComparisonSnapshot,
+    UKCoordinateComparison,
     compare_snapshots,
+    compare_snapshots_at_coordinate,
     comparison_counts,
     snapshot_from_ir,
 )
@@ -54,6 +57,14 @@ from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.uk_legislation.source_state import classify_uk_statute_xml_content
+from lawvm.uk_legislation.state_coordinate import (
+    UKCheckpointCommensurability,
+    UKCheckpointCommensurabilityStatus,
+    UKCoordinateDimensionStatus,
+    UKKeeperManifestationKind,
+    UKLegalStateCoordinate,
+    compare_uk_state_coordinates,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
@@ -64,6 +75,7 @@ _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
 
 _NONWORD_RE = re.compile(r"[^\w\s]")
 _WS_RE = re.compile(r"\s+")
+_ISO_DATE_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}\Z")
 
 
 def _normalize_text(text: str) -> str:
@@ -447,6 +459,88 @@ def _render_v2_diff(
 # Public entry point
 # ---------------------------------------------------------------------------
 
+
+def _missing_coordinate_commensurability(
+    replay_coordinate: UKLegalStateCoordinate | None,
+    oracle_coordinate: UKLegalStateCoordinate | None,
+) -> UKCheckpointCommensurability:
+    """Return a blocking coordinate result when one side was not supplied."""
+
+    return UKCheckpointCommensurability(
+        left_digest=(
+            replay_coordinate.coordinate_digest if replay_coordinate is not None else ""
+        ),
+        right_digest=(
+            oracle_coordinate.coordinate_digest if oracle_coordinate is not None else ""
+        ),
+        status=UKCheckpointCommensurabilityStatus.UNKNOWN,
+        mismatched_dimensions=("coordinate",),
+        reason="both replay and keeper legal-state coordinates are required",
+    )
+
+
+def _coordinate_pit_date(coordinate: UKLegalStateCoordinate | None) -> str | None:
+    """Expose a PIT date only when the typed coordinate owns one."""
+
+    if coordinate is None:
+        return None
+    dimension = coordinate.legal_as_of
+    if dimension.status is not UKCoordinateDimensionStatus.RESOLVED:
+        return None
+    return dimension.value if _ISO_DATE_RE.fullmatch(dimension.value) else None
+
+
+def _block_coordinate(
+    current: UKCheckpointCommensurability,
+    *,
+    dimension: str,
+    reason: str,
+) -> UKCheckpointCommensurability:
+    """Preserve a coordinate mismatch while adding a verified source witness."""
+
+    mismatches = tuple(dict.fromkeys((*current.mismatched_dimensions, dimension)))
+    return UKCheckpointCommensurability(
+        left_digest=current.left_digest,
+        right_digest=current.right_digest,
+        status=UKCheckpointCommensurabilityStatus.NON_COMMENSURATE,
+        mismatched_dimensions=mismatches,
+        reason=reason,
+    )
+
+
+def _coordinate_guarded_comparison(
+    replay_snapshot: UKComparisonSnapshot,
+    oracle_snapshot: UKComparisonSnapshot,
+    *,
+    replay_coordinate: UKLegalStateCoordinate | None,
+    oracle_coordinate: UKLegalStateCoordinate | None,
+    commensurability: UKCheckpointCommensurability | None,
+) -> UKCoordinateComparison | None:
+    """Select the assurance comparison without ever running blocked rows."""
+
+    if replay_coordinate is None and oracle_coordinate is None:
+        return None
+    if replay_coordinate is None or oracle_coordinate is None:
+        return UKCoordinateComparison(
+            commensurability=(
+                commensurability
+                or _missing_coordinate_commensurability(
+                    replay_coordinate,
+                    oracle_coordinate,
+                )
+            ),
+            rows=(),
+        )
+    if commensurability is not None and commensurability.blocking:
+        return UKCoordinateComparison(commensurability=commensurability, rows=())
+    return compare_snapshots_at_coordinate(
+        replay_snapshot,
+        oracle_snapshot,
+        replay_coordinate=replay_coordinate,
+        oracle_coordinate=oracle_coordinate,
+    )
+
+
 def dump_uk_statute(
     statute_id: str,
     *,
@@ -456,6 +550,8 @@ def dump_uk_statute(
     comparison_version: str = "v2",
     divergence_account_out: list[UKDivergenceAccount] | None = None,
     accepted_subset_audit_out: list[UKAcceptedSubsetAudit] | None = None,
+    replay_coordinate: UKLegalStateCoordinate | None = None,
+    oracle_coordinate: UKLegalStateCoordinate | None = None,
 ) -> str:
     """Compute replay-vs-oracle EID+text diff for one UK statute.
 
@@ -473,6 +569,11 @@ def dump_uk_statute(
         accepted_subset_audit_out: optional evidence sink for the checker-derived
             accepted-operation certificate. A missing coordinate or source
             linkage is retained as a blocking audit result.
+        replay_coordinate/oracle_coordinate: optional exact legal-state
+            coordinates.  Supplying both activates the coordinate-gated
+            assurance comparison; supplying only one is a blocking unknown.
+            Omitting both preserves the v2 diagnostic comparison, which is not
+            an assurance claim and remains blocked in the accepted-subset audit.
     """
     from farchive import Farchive
     from lawvm.tools.uk_replay import _archive_url_for_statute
@@ -486,6 +587,18 @@ def dump_uk_statute(
     resolved_db = db_path if db_path is not None else _DEFAULT_DB
     if comparison_version not in {"v1", "v2"}:
         raise ValueError("comparison_version must be 'v1' or 'v2'")
+    if replay_coordinate is None and oracle_coordinate is None:
+        coordinate_commensurability: UKCheckpointCommensurability | None = None
+    elif replay_coordinate is None or oracle_coordinate is None:
+        coordinate_commensurability = _missing_coordinate_commensurability(
+            replay_coordinate,
+            oracle_coordinate,
+        )
+    else:
+        coordinate_commensurability = compare_uk_state_coordinates(
+            replay_coordinate,
+            oracle_coordinate,
+        )
     if not resolved_db.exists():
         return (
             f"=== {statute_id} — UK structural review ERROR ===\n"
@@ -502,6 +615,14 @@ def dump_uk_statute(
     write_audits: list[ObservedWriteAudit] = []
 
     with Farchive(resolved_db) as archive:
+        replay_pit_date = _coordinate_pit_date(replay_coordinate)
+        oracle_pit_date = (
+            replay_pit_date
+            if oracle_coordinate is not None
+            and oracle_coordinate.keeper_manifestation.kind
+            is UKKeeperManifestationKind.POINT_IN_TIME
+            else None
+        )
         # 1. Load enacted base
         enacted_url = _archive_url_for_statute(statute_id, pit_date=None, enacted=True)
         base_bytes = archive.get(enacted_url)
@@ -520,12 +641,29 @@ def dump_uk_statute(
         # 2. Load oracle and extract EID+text maps.  v1 retains this map-based
         # diagnostic; v2 parses the oracle into the same rooted IR waist as
         # replay and never uses a bare EID as identity.
-        oracle_url = _archive_url_for_statute(statute_id, pit_date=None, enacted=False)
+        oracle_url = _archive_url_for_statute(
+            statute_id,
+            pit_date=oracle_pit_date,
+            enacted=False,
+        )
         oracle_bytes = archive.get(oracle_url)
         if oracle_bytes is None:
             return (
                 f"=== {statute_id} — UK structural review ERROR ===\n"
                 f"Oracle XML missing from archive: {oracle_url}\n"
+            )
+        if (
+            oracle_coordinate is not None
+            and coordinate_commensurability is not None
+            and coordinate_commensurability.status
+            is UKCheckpointCommensurabilityStatus.EXACT
+            and hashlib.sha256(oracle_bytes).hexdigest()
+            != oracle_coordinate.keeper_manifestation.digest
+        ):
+            coordinate_commensurability = _block_coordinate(
+                coordinate_commensurability,
+                dimension="keeper_manifestation_digest",
+                reason="keeper manifestation digest does not match the archived oracle bytes",
             )
         oracle_ir = parse_uk_statute_ir_bytes(
             oracle_bytes,
@@ -533,7 +671,7 @@ def dump_uk_statute(
             version_label="oracle",
             source_path=oracle_url,
         )
-        oracle_data = extract_eid_map_bytes(oracle_bytes, pit_date=None)
+        oracle_data = extract_eid_map_bytes(oracle_bytes, pit_date=oracle_pit_date)
         eid_map: dict[str, str] = oracle_data.get("eid_map", {})
         text_map: dict[str, str] = oracle_data.get("text_map", {})
         oracle_physical_eid_aliases: dict[str, str] = oracle_data.get(
@@ -550,7 +688,7 @@ def dump_uk_statute(
         source_first = comparison_version == "v2"
         ops = pipeline.compile_ops_for_statute(
             statute_id,
-            pit_date=None,
+            pit_date=replay_pit_date,
             archive=archive,
             allow_metadata_backfill=not source_first,
             applicability_mode="effective_date_plus_feed_applied",
@@ -564,6 +702,8 @@ def dump_uk_statute(
                 effect_accounts
                 if divergence_account_out is not None
                 or accepted_subset_audit_out is not None
+                or replay_coordinate is not None
+                or oracle_coordinate is not None
                 else None
             ),
         )
@@ -579,6 +719,22 @@ def dump_uk_statute(
             write_receipts_out=write_receipts if accepted_subset_audit_out is not None else None,
             write_audits_out=write_audits if accepted_subset_audit_out is not None else None,
         )
+        if (
+            replay_coordinate is not None
+            and coordinate_commensurability is not None
+            and coordinate_commensurability.status
+            is UKCheckpointCommensurabilityStatus.EXACT
+            and (
+                not effect_accounts
+                or effect_accounts[0].account_root
+                != replay_coordinate.effect_checkpoint.account_root
+            )
+        ):
+            coordinate_commensurability = _block_coordinate(
+                coordinate_commensurability,
+                dimension="effect_account_root",
+                reason="replay effect account root does not match the supplied coordinate checkpoint",
+            )
 
     if divergence_account_out is not None:
         source_state = classify_uk_statute_xml_content(oracle_bytes)
@@ -596,7 +752,7 @@ def dump_uk_statute(
                 oracle_ir,
                 source=source,
                 effect_account=effect_accounts[0] if effect_accounts else None,
-                commensurability=None,
+                commensurability=coordinate_commensurability,
             )
         )
 
@@ -683,7 +839,13 @@ def dump_uk_statute(
                     source_effect_id=effect_id,
                     source_occurrence_id=occurrences[0].occurrence_id,
                     source_account_root=account.account_root,
-                    coordinate_digest="",
+                    coordinate_digest=(
+                        coordinate_commensurability.left_digest
+                        if coordinate_commensurability is not None
+                        and coordinate_commensurability.status
+                        is UKCheckpointCommensurabilityStatus.EXACT
+                        else ""
+                    ),
                     receipt=receipt,
                     write_audit=audit,
                     mutation_event=event,
@@ -697,7 +859,7 @@ def dump_uk_statute(
                 rejected_operation_ids=tuple(rejected_ids),
                 evidence=tuple(evidence_rows),
                 source_account=account,
-                commensurability=None,
+                commensurability=coordinate_commensurability,
                 accepted_operation_indices=accepted_indices,
                 rejected_operation_indices=rejected_indices,
             )
@@ -706,7 +868,18 @@ def dump_uk_statute(
     if comparison_version == "v2":
         replay_snapshot = snapshot_from_ir(replayed_ir)
         oracle_snapshot = snapshot_from_ir(oracle_ir)
-        rows = compare_snapshots(replay_snapshot, oracle_snapshot)
+        coordinate_comparison = _coordinate_guarded_comparison(
+            replay_snapshot,
+            oracle_snapshot,
+            replay_coordinate=replay_coordinate,
+            oracle_coordinate=oracle_coordinate,
+            commensurability=coordinate_commensurability,
+        )
+        rows = (
+            coordinate_comparison.rows
+            if coordinate_comparison is not None
+            else compare_snapshots(replay_snapshot, oracle_snapshot)
+        )
         counts = comparison_counts(rows)
         n_rejections = (
             len(effect_feed_parse_rejections)
@@ -717,15 +890,34 @@ def dump_uk_statute(
             f"=== {statute_id} — UK structural review ===",
             "Source-first: metadata_backfill=False oracle_alignment=False authority=source_text_only",
             (
+                "Assurance coordinate: "
+                + (
+                    (
+                        f"{coordinate_comparison.commensurability.status.value} "
+                        f"({coordinate_comparison.commensurability.reason})"
+                    )
+                    if coordinate_comparison is not None
+                    else "not supplied; v2 rows are diagnostic-only"
+                )
+            ),
+            (
                 f"Compile: ops={len(ops)}  rejections={n_rejections}  "
                 f"rows={len(rows)}  collisions={counts[UKComparisonDisposition.COLLISION]}"
             ),
             f"Archive: {resolved_db}",
             "",
         ]
-        lines.extend(
-            _render_v2_diff(rows, compact=compact, section_filter=section_filter)
-        )
+        if coordinate_comparison is not None and not coordinate_comparison.comparable:
+            lines.extend(
+                [
+                    "!COORDINATE_BLOCKED",
+                    "  no rooted comparison rows emitted until legal-state coordinates are commensurate",
+                ]
+            )
+        else:
+            lines.extend(
+                _render_v2_diff(rows, compact=compact, section_filter=section_filter)
+            )
         return "\n".join(lines) + "\n"
 
     # 5. Collect replay EID texts (raw EID -> raw text) + tree-leaf EIDs
