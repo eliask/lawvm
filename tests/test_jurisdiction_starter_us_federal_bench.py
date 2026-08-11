@@ -743,6 +743,14 @@ def test_parallel_bench_aggregate_is_byte_identical_to_serial() -> None:
     assert pagg["windows_evaluated"] == sagg["windows_evaluated"]
     assert pagg["windows_skipped"] == sagg["windows_skipped"]
 
+    # The partial-source worker contract retains the typed report and source
+    # account across the process boundary; measurement/evidence projection must
+    # not silently receive only the aggregate scalars.
+    for result in parallel.results:
+        if result.window_status is WindowStatus.PARTIAL:
+            assert result.report is not None
+            assert result.source_account is not None
+
     # Per-window order + agreement counts are stable (corpus order, not completion).
     assert [r.window.key for r in parallel.results] == [
         r.window.key for r in serial.results
