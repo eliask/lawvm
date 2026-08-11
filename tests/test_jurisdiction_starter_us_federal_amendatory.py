@@ -8197,6 +8197,37 @@ def test_cross_kind_alpha_to_roman_redesignate_range_lowers_to_renumber():
         assert op.destination.path[-1][0] == "clause"
 
 
+def test_cross_kind_alpha_to_single_letter_roman_range_lowers_to_renumber():
+    # ``(i)`` and ``(v)`` are single-letter surface tokens, but in a
+    # clause-labelled destination they are canonical Roman endpoints.  The
+    # generic alpha→alpha recognizer must defer to the typed alpha→Roman
+    # mapping instead of treating A→E and i→v as an equal alphabetic span.
+    # Source witness: PL 116-22 §205(a)(4)(C)(i).
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t42/s247d-4/c/3">Paragraph (3) of '
+        'subsection (c) of section 247d-4 of title 42, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="redesignate">redesignating</amendingAction> '
+        'subparagraphs (A) through (E) as clauses (i) through (v), respectively, '
+        'and adjusting the margins accordingly;'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.action == "redesignate"
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 5
+    assert [
+        (str(op.target.leaf_label()), str(op.destination.leaf_label() if op.destination else ""))
+        for op in ops
+    ] == [("E", "v"), ("D", "iv"), ("C", "iii"), ("B", "ii"), ("A", "i")]
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND for op in ops)
+    assert all(op.target.path[-1][0] == "subparagraph" for op in ops)
+    assert all(op.destination is not None and op.destination.path[-1][0] == "clause" for op in ops)
+
+
 def test_cross_kind_alpha_to_roman_range_refuses_mismatched_span():
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
@@ -8507,6 +8538,45 @@ def test_real_pl114_74_alpha_to_roman_redesignation_lowers():
         )
         for op in ops
     ) == [("A", "i"), ("B", "ii"), ("C", "iii")]
+    assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND for op in ops)
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_22_single_letter_roman_redesignation_lowers():
+    # Canonical witness: PL 116-22 §205(a)(4)(C)(i) / 42 U.S.C. §247d-4(c)(3).
+    # The source uses the single-letter Roman endpoint ``(v)``; this catches
+    # the recognizer ordering bug that the shorter A→C / i→iii witness cannot.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 22)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-22",
+        enacted="2019-06-24",
+        proof_title="42",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s205/a/4/C/i")
+    )
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.operation is not None
+    ops = (instr.operation, *instr.extra_operations)
+    assert len(ops) == 5
+    assert [
+        (str(op.target.leaf_label()), str(op.destination.leaf_label() if op.destination else ""))
+        for op in ops
+    ] == [("E", "v"), ("D", "iv"), ("C", "iii"), ("B", "ii"), ("A", "i")]
     assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE_CROSS_KIND for op in ops)
 
 
