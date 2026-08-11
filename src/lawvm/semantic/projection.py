@@ -47,6 +47,18 @@ _INLINE_REPEAL_STUB_DETECTORS: dict[str, Callable[[Any], dict[str, Any] | None]]
 # replay operation.
 _ORACLE_EDITORIAL_TEXT_DETECTORS: dict[str, Callable[[str, str], bool]] = {}
 
+# Some oracle frontends carry the same provision in a transport shape that is
+# not the frontend's structural IR (for example, repeated ``<num>`` labels with
+# the printed ordinal left in paragraph prose).  A frontend may register one
+# comparison-only structural projector for that shape.  The callback receives
+# the original XML node and the children that survived the shared inline
+# editorial filter; it returns a semantic node, never an IR node or replay op.
+# Keeping this seam here lets FI and SV use one FI structural projector without
+# making the shared semantic layer import a jurisdiction parser.
+_ORACLE_STRUCTURAL_PROJECTORS: dict[
+    str, Callable[[Any, tuple[Any, ...]], SemanticStructureNode | None]
+] = {}
+
 
 def register_inline_repeal_stub_detector(
     jurisdiction: str, fn: Callable[[Any], dict[str, Any] | None]
@@ -90,6 +102,21 @@ def register_oracle_editorial_text_detector(
 def _detect_oracle_editorial_text(text: str, kind: str, jurisdiction: str) -> bool:
     detector = _ORACLE_EDITORIAL_TEXT_DETECTORS.get(jurisdiction)
     return detector(text, kind) if detector is not None else False
+
+
+def register_oracle_structural_projector(
+    jurisdiction: str,
+    fn: Callable[[Any, tuple[Any, ...]], SemanticStructureNode | None],
+) -> None:
+    """Register a comparison-only structural projector for one frontend.
+
+    The callback is deliberately below the source/replay boundary: its result
+    is consumed only by :func:`semantic_structure_from_oracle`, and therefore
+    cannot authorize legal state.  ``filtered_children`` is supplied so a
+    projector can preserve the shared inline-editorial filtering contract
+    without mutating the cached oracle element.
+    """
+    _ORACLE_STRUCTURAL_PROJECTORS[jurisdiction] = fn
 
 
 # ---------------------------------------------------------------------------
@@ -225,6 +252,58 @@ def _is_kumottu_editorial_node(
         _KUMOTTU_EDITORIAL_TEXT_RE.search(stripped)
         and _KUMOTTU_EDITORIAL_LAW_REF_RE.search(stripped)
     ) or _detect_oracle_editorial_text(stripped, kind, jurisdiction)
+
+
+def _annotate_oracle_structural_projection(
+    node: SemanticStructureNode, jurisdiction: str
+) -> SemanticStructureNode:
+    """Restore oracle-only editorial labels after a structural projection.
+
+    A frontend structural projector may reuse a typed structural grammar so it
+    gets the same tree shape as replay.  That grammar does not know about
+    oracle presentation labels (``editorial_repeal_notice``), which belong to
+    this comparison plane.  Reapply only that annotation here; no text or
+    legal-state value is changed.
+    """
+
+    def _editorial_or_empty(child: SemanticStructureNode) -> bool:
+        if child.label_basis in {"editorial_repeal_notice", "repeal_placeholder"}:
+            return True
+        if child.text or any(facet.text for facet in child.facets):
+            return False
+        return not child.children or all(_editorial_or_empty(grandchild) for grandchild in child.children)
+
+    children = tuple(
+        _annotate_oracle_structural_projection(child, jurisdiction)
+        for child in node.children
+    )
+    label_basis = node.label_basis
+    if _is_kumottu_editorial_node(node.text, node.kind, jurisdiction=jurisdiction) and not children:
+        label_basis = "editorial_repeal_notice"
+    elif children and all(_editorial_or_empty(child) for child in children):
+        label_basis = "editorial_repeal_notice"
+
+    # ``semantic_structure_from_ir`` names ordering/collision defects with the
+    # replay source.  Once the resulting tree is used as the oracle comparison
+    # side, preserve the witness but give it the correct plane-local prefix.
+    defects = tuple(
+        "ORACLE_" + defect[len("REPLAY_") :]
+        if defect.startswith("REPLAY_")
+        else defect
+        for defect in node.defects
+    )
+    if children == node.children and label_basis == node.label_basis and defects == node.defects:
+        return node
+    return SemanticStructureNode(
+        kind=node.kind,
+        label=node.label,
+        visible_label=node.visible_label,
+        label_basis=label_basis,
+        text=node.text,
+        facets=node.facets,
+        children=children,
+        defects=defects,
+    )
 
 
 def _oracle_child_tag(node: Any) -> str:
@@ -951,6 +1030,7 @@ def semantic_structure_from_oracle(
     *,
     jurisdiction: str = "fi",
     _observations_out: list[dict[str, Any]] | None = None,
+    _use_registered_structural_projector: bool = True,
 ) -> SemanticStructureNode | None:
     """Project an oracle XML element to a ``SemanticStructureNode``.
 
@@ -1003,6 +1083,19 @@ def semantic_structure_from_oracle(
         else:
             filtered_children.append(child)
 
+    # A frontend may own a comparison-only structural projection for a known
+    # transport shape (for example, repeated source ``<num>`` labels).  Invoke
+    # it only at the root call; its result is already a complete semantic tree,
+    # so recursive fallback projection must not run a second projector on each
+    # child.  The callback receives the filtered child tuple and must clone any
+    # XML it parses; the cached oracle node remains untouched.
+    if _use_registered_structural_projector:
+        projector = _ORACLE_STRUCTURAL_PROJECTORS.get(jurisdiction)
+        if projector is not None:
+            projected = projector(node, tuple(filtered_children))
+            if projected is not None:
+                return _annotate_oracle_structural_projection(projected, jurisdiction)
+
     # Pass 1 (pre-scan): collect explicit labels from filtered children of each kind
     # so the ordinal-fallback pass can avoid collisions with explicitly-labeled siblings.
     oracle_children = filtered_children
@@ -1031,7 +1124,11 @@ def semantic_structure_from_oracle(
             if text:
                 raw_children.append(SemanticStructureNode(kind="wrapUp", text=text))
                 continue
-        child = semantic_structure_from_oracle(raw_child, jurisdiction=jurisdiction)
+        child = semantic_structure_from_oracle(
+            raw_child,
+            jurisdiction=jurisdiction,
+            _use_registered_structural_projector=False,
+        )
         if child is None:
             continue
         # Count ALL siblings of each kind (labeled + unlabeled) so that the positional
