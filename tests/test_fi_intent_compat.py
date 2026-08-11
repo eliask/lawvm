@@ -35,10 +35,10 @@ from lawvm.core.canonical_intent import (
     Repeal,
     Replace,
 )
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding
 from lawvm.core.payload_surface import TargetUnitKind
-from lawvm.core.semantic_types import FacetKind, IRNodeKind
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.finland.target_kind import TargetKind
 from lawvm.finland.ops import (
     OpType,
@@ -123,7 +123,17 @@ def _lower_move_field_probe(
     target_chapter: str | None = None,
     target_part: str | None = None,
     move_kind: TargetUnitKind | None = None,
+    destination_part: str | None = None,
 ) -> ResolvedOp:
+    lo = None
+    if destination_part is not None:
+        lo = LegalOperation(
+            op_id="move-field-probe",
+            sequence=0,
+            action=StructuralAction.RENUMBER,
+            target=_addr(("chapter", target_chapter or "6"), ("section", "33")),
+            move_destination=_addr(("part", destination_part)),
+        )
     op = AmendmentOp(
         op_id="move-field-probe",
         op_type=OpType.RENUMBER,
@@ -132,6 +142,7 @@ def _lower_move_field_probe(
         target_chapter=target_chapter,
         target_part=target_part,
         move_clause_target_unit_kind=move_kind,
+        lo=lo,
     )
     return ResolvedOp.from_amendment_op(
         op,
@@ -176,6 +187,17 @@ def test_part_move_populates_only_part_destination_field() -> None:
     assert rop.move_clause_target_unit_kind == "part"
     assert rop.move_clause_target_chapter is None
     assert rop.move_clause_target_part == "2"
+
+
+def test_part_move_uses_typed_move_destination_when_scope_differs() -> None:
+    rop = _lower_move_field_probe(
+        target_chapter="6",
+        move_kind="part",
+        destination_part="I",
+    )
+    assert rop.move_clause_target_unit_kind == "part"
+    assert rop.move_clause_target_chapter is None
+    assert rop.move_clause_target_part == "I"
 
 
 @pytest.mark.parametrize(

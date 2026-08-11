@@ -2273,20 +2273,43 @@ class ResolvedOp:
             else ((op.lo.destination or op.lo.anchor) if op.lo is not None else None)
         )
         resolved_destination_address = _canonicalize_replay_address(resolved_destination_address)
+        destination_path_labels = (
+            {kind: label for kind, label in resolved_destination_address.path}
+            if resolved_destination_address is not None
+            else {}
+        )
+        move_destination_path_labels = (
+            {kind: label for kind, label in op.lo.move_destination.path}
+            if op.lo is not None and op.lo.move_destination is not None
+            else {}
+        )
+        # A destination-scoped REPLACE keeps its ordinary target scope on
+        # ``lo.target`` while the move-tail destination lives on the neutral
+        # ``move_destination`` carrier.  Prefer that explicit carrier; the
+        # relocation destination and legacy projected columns are compatibility
+        # fallbacks for older typed shapes, never a raw-text reconstruction.
         move_clause_target_unit_kind = op.move_clause_target_unit_kind
         move_clause_target_chapter: str | None = None
         move_clause_target_part: str | None = None
         if move_clause_target_unit_kind is None:
             pass
         elif move_clause_target_unit_kind == "chapter":
-            move_clause_target_chapter = op.target_cols.target_chapter
+            move_clause_target_chapter = (
+                move_destination_path_labels.get("chapter")
+                or destination_path_labels.get("chapter")
+                or op.target_cols.target_chapter
+            )
             if move_clause_target_chapter is None:
                 raise ValueError(
                     f"{FI_MOVE_DESTINATION_FIELDS_RULE_ID}: chapter move is missing "
                     "its chapter destination label"
                 )
         elif move_clause_target_unit_kind == "part":
-            move_clause_target_part = op.target_cols.target_part
+            move_clause_target_part = (
+                move_destination_path_labels.get("part")
+                or destination_path_labels.get("part")
+                or op.target_cols.target_part
+            )
             if move_clause_target_part is None:
                 raise ValueError(
                     f"{FI_MOVE_DESTINATION_FIELDS_RULE_ID}: part move is missing "
