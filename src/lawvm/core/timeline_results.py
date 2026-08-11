@@ -13,6 +13,7 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.core.timeline_selection import validate_selection_query
 from lawvm.core.stage_result import (
     EMPTY_EVIDENCE,
     NEUTRAL_AUTHORITY,
@@ -342,8 +343,11 @@ class MaterializationCoverage:
     def __post_init__(self) -> None:
         if not isinstance(self.as_of, str) or not self.as_of:
             raise ValueError("MaterializationCoverage.as_of must be a non-empty string")
+        if not isinstance(self.query_type, str) or not self.query_type:
+            raise ValueError("MaterializationCoverage.query_type must be a non-empty string")
         if self.query_type not in _MATERIALIZATION_QUERY_TYPES:
             raise ValueError("MaterializationCoverage.query_type is not supported")
+        validate_selection_query(as_of=self.as_of, query_type=self.query_type)
         if self.territory is not None and not isinstance(self.territory, str):
             raise TypeError("MaterializationCoverage.territory must be a string or None")
         if not isinstance(self.selected_address_count, int) or isinstance(
