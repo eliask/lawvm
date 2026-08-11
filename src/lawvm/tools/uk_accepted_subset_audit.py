@@ -16,6 +16,7 @@ from enum import StrEnum
 import hashlib
 import json
 
+from lawvm.core.ir import LegalAddress
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.write_receipt import WriteReceipt
@@ -199,6 +200,7 @@ class UKAcceptedSubsetAudit:
                 {
                     "operation_id": item.operation_id,
                     "target": str(item.target.address),
+                    "target_address": _address_payload(item.target.address),
                     "root": item.target.root,
                     "source_effect_id": item.source_effect_id,
                     "source_occurrence_id": item.source_occurrence_id,
@@ -237,6 +239,23 @@ def _digest_payload(value: object) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _address_payload(address: LegalAddress) -> dict[str, object]:
+    """Project complete typed target identity into the certificate plane."""
+
+    return {
+        "path": [
+            {"kind": kind, "label": label}
+            for kind, label in address.path
+        ],
+        "ordinals": [
+            {"path_index": path_index, "ordinal": ordinal}
+            for path_index, ordinal in address.ordinals
+        ],
+        "root": address.root,
+        "special": address.special.value if address.special is not None else None,
+    }
+
+
 def _evidence_fingerprint(item: UKAcceptedOperationEvidence) -> dict[str, object]:
     """Project every load-bearing evidence field into the certificate root."""
 
@@ -246,8 +265,7 @@ def _evidence_fingerprint(item: UKAcceptedOperationEvidence) -> dict[str, object
     return {
         "operation_id": item.operation_id,
         "operation_index": item.operation_index,
-        "target": str(item.target.address),
-        "root": item.target.root,
+        "target": _address_payload(item.target.address),
         "source_effect_id": item.source_effect_id,
         "source_occurrence_id": item.source_occurrence_id,
         "source_account_root": item.source_account_root,

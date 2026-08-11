@@ -231,3 +231,28 @@ def test_certificate_root_commits_load_bearing_evidence_fields() -> None:
     )
 
     assert baseline.certificate_root != altered.certificate_root
+
+
+def test_certificate_root_commits_sparse_target_ordinals() -> None:
+    baseline = build_uk_accepted_subset_audit(
+        ("op-1",),
+        accepted_operation_ids=("op-1",),
+        rejected_operation_ids=(),
+        evidence=(_evidence(),),
+        source_account=_account(),
+        commensurability=_coordinate(),
+    )
+    ordinal_target = UKComparisonNodeKey(
+        statute_id=_SID,
+        address=LegalAddress(path=_PATH, root="body", ordinals=((0, 2),)),
+    )
+    altered = build_uk_accepted_subset_audit(
+        ("op-1",),
+        accepted_operation_ids=("op-1",),
+        rejected_operation_ids=(),
+        evidence=(replace(_evidence(), target=ordinal_target),),
+        source_account=_account(),
+        commensurability=_coordinate(),
+    )
+
+    assert baseline.certificate_root != altered.certificate_root
