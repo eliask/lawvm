@@ -4142,3 +4142,22 @@ missing coordinate or effect-dimension owner remains an assurance blocker, so
 the first canary can be measured without accidentally becoming an oracle or a
 ``current``-date claim.  The manifest is evidence/projection only: it grants
 no replay authority and contains no score-based admission path.
+
+### v300 UK explicit-date whole-law fixed-term expiry (2026-08-12)
+
+The UK temporal owner now recognizes the narrow explicit-date whole-law
+grammar in ``lawvm.uk_legislation.fixed_term_expiry``.  It consumes
+materialized provision timelines, requires a whole-law subject and an owned
+expiry marker, parses exactly one valid calendar date, and emits a
+``StatuteValidityBound`` with source address, version id, content hash, clause
+witness, and rule id.  The provision-state seam selects this extractor only
+for ``jurisdiction=uk`` and projects the inclusive ``valid_until`` date and
+exclusive ``expires_on`` cutoff without mutating replay state.
+
+The parser/overlay boundary is deliberately typed: scoped, duration,
+event-relative, bare ``expires on``, invalid, and conflicting forms emit
+bounded UK diagnostics; no raw-text fallback computes a date or widens a
+scope.  A governing residual yields ``expiry_unverified`` with its diagnostic,
+while an unexpired bound leaves the ordinary selected version unchanged.
+The UK believed-spec catalog and assumption register name the rule and its
+remaining grammar frontier; FI extraction remains isolated to non-UK lanes.

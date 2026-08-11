@@ -1512,3 +1512,35 @@ silently selecting a current date or declaring the diagnostic a clean result.
 This closes the first W3 measurement-instrument deliverable only.  It does
 not claim Wave 3 exact-coordinate assurance or close the remaining temporal /
 extent owner frontier.
+
+### v322 UK explicit whole-law fixed-term expiry owner (2026-08-12)
+
+The UK temporal seam now owns one conservative fixed-term family: a sentence
+that names ``this Act``/``Order``/``instrument``/``regulation`` and places one
+valid calendar date after ``remain/continue in force until``, ``ceases to have
+effect at the end of``, or the equivalent explicit marker emits a typed
+``StatuteValidityBound``.  The provision-state overlay is jurisdiction-scoped
+to ``uk`` and applies the inclusive source date / exclusive next-day cutoff;
+the live date remains selected and the next day is ``expired`` with a bound
+proof and source witness.
+
+Scoped clauses, durations, event-relative dates, bare ``expires on`` forms,
+invalid dates, and conflicting same-effective bounds remain conserved typed
+diagnostics.  They block a live UK answer as ``expiry_unverified`` when they
+would govern, rather than receiving guessed arithmetic, scope, or precedence.
+The FI fixed-term extractor remains the non-UK implementation; the UK branch
+does not alter other jurisdiction semantics.
+
+Evidence and gates:
+
+- ``tests/test_uk_fixed_term_expiry.py``: explicit-date extraction, residual
+  diagnostics, conflict/extension selection, exact cutoff, non-UK isolation,
+  and production provision-state blocking witnesses (11 passed);
+- ``tests/test_uk_assumptions.py`` now records the narrow owner and remaining
+  grammar frontier; the UK believed-spec catalog contains
+  ``uk_fixed_term_expiry.explicit_date_v1``;
+- targeted Ruff/Ty, catalog, CI-shard, and UK fixed-term seam tests are clean.
+
+This closes the explicit-date whole-law temporal slice under UK-TOT-019/026.
+It does not claim duration arithmetic, event resolution, scoped-law expiry,
+bare-date inclusivity, or full-corpus temporal closure.

@@ -328,6 +328,7 @@ def build_provision_state_response(
         else _fixed_term_overlay(
             timelines=timelines,
             statute_id=statute_id,
+            jurisdiction=jurisdiction,
             selection=selection,
             as_of=as_of,
             query_type=query_type,
@@ -793,6 +794,7 @@ def _fixed_term_overlay(
     *,
     timelines: Mapping[LegalAddress, ProvisionTimeline],
     statute_id: str,
+    jurisdiction: str,
     selection: VersionSelectionResult,
     as_of: str,
     query_type: str,
@@ -812,33 +814,60 @@ def _fixed_term_overlay(
         return None
 
     from lawvm.core.statute_validity import governing_bound, late_extension_gap
-    from lawvm.finland.fixed_term_expiry import (
-        FIXED_TERM_EXPIRY_AMBIGUOUS,
-        extract_fixed_term_bounds,
-        governing_unparseable,
-        has_ambiguity,
-    )
 
-    extraction = extract_fixed_term_bounds(statute_id=statute_id, timelines=timelines)
-    if not extraction.has_candidate:
+    if jurisdiction == "uk":
+        from lawvm.uk_legislation.fixed_term_expiry import (
+            UK_FIXED_TERM_EXPIRY_AMBIGUOUS as fixed_term_expiry_ambiguous,
+            extract_fixed_term_bounds as extract_uk_fixed_term_bounds,
+            governing_unparseable as uk_governing_unparseable,
+            has_ambiguity as uk_has_ambiguity,
+        )
+
+        extraction = extract_uk_fixed_term_bounds(
+            statute_id=statute_id, timelines=timelines
+        )
+        extraction_has_candidate = extraction.has_candidate
+        extraction_is_ambiguous = uk_has_ambiguity(extraction)
+        unresolved = uk_governing_unparseable(
+            extraction, as_of=as_of, query_type=query_type
+        )
+        extraction_bounds = extraction.bounds
+    else:
+        from lawvm.finland.fixed_term_expiry import (
+            FIXED_TERM_EXPIRY_AMBIGUOUS as fixed_term_expiry_ambiguous,
+            extract_fixed_term_bounds as extract_fi_fixed_term_bounds,
+            governing_unparseable as fi_governing_unparseable,
+            has_ambiguity as fi_has_ambiguity,
+        )
+
+        extraction = extract_fi_fixed_term_bounds(
+            statute_id=statute_id, timelines=timelines
+        )
+        extraction_has_candidate = extraction.has_candidate
+        extraction_is_ambiguous = fi_has_ambiguity(extraction)
+        unresolved = fi_governing_unparseable(
+            extraction, as_of=as_of, query_type=query_type
+        )
+        extraction_bounds = extraction.bounds
+
+    if not extraction_has_candidate:
         return None
 
-    if has_ambiguity(extraction):
+    if extraction_is_ambiguous:
         return FixedTermSeamOverlay(
             kind="blocked_ambiguous",
-            diagnostic_code=FIXED_TERM_EXPIRY_AMBIGUOUS,
+            diagnostic_code=fixed_term_expiry_ambiguous,
         )
 
-    unparseable = governing_unparseable(
-        extraction, as_of=as_of, query_type=query_type
-    )
-    if unparseable is not None:
+    if unresolved is not None:
         return FixedTermSeamOverlay(
             kind="blocked_unparseable",
-            diagnostic_code=unparseable.code,
+            diagnostic_code=unresolved.code,
         )
 
-    bound = governing_bound(extraction.bounds, as_of=as_of, query_type=query_type)
+    bound = governing_bound(
+        extraction_bounds, as_of=as_of, query_type=query_type
+    )
     if bound is None or not is_expired_at(bound, as_of):
         return None
 
@@ -848,7 +877,7 @@ def _fixed_term_overlay(
         valid_until=bound.valid_until,
         expires_on=bound.expires_on,
         bound=bound,
-        late_extension_gap=late_extension_gap(extraction.bounds, bound),
+        late_extension_gap=late_extension_gap(extraction_bounds, bound),
     )
 
 
