@@ -327,6 +327,9 @@ _MATERIALIZATION_QUERY_TYPES = frozenset({"governing", "in_force"})
 MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON = (
     "materialization_degraded_missing_scope"
 )
+MATERIALIZATION_MISSING_COVERAGE_CERTIFICATE_RESIDUAL_REASON = (
+    "materialization_missing_coverage_certificate"
+)
 
 
 @dataclass(frozen=True)
@@ -820,13 +823,21 @@ def materialization_result_to_stage_account(
         )
     issues = (*tuple(compilation_issues), *result.issues)
     certificate = result.certificate
+    missing_certificate = certificate is None
     selected = certificate.selected_address_count if certificate is not None else 0
     ambiguous = len(result.ambiguous_addresses)
     blocking_issue_count = sum(1 for issue in issues if issue.blocking)
     degraded_missing_scope = result.materialization_status == "degraded_missing_scope"
     # A missing-scope degradation is itself an unowned-signal violation even when
     # it emits no blocking timeline issue (the missing dimension is the signal).
-    violation = blocking_issue_count + (1 if degraded_missing_scope else 0)
+    # A missing coverage certificate is likewise a blocking accounting residual:
+    # without the producer's selected-address denominator, treating the result as
+    # zero-selected would silently turn an incomplete account into a clean one.
+    violation = (
+        blocking_issue_count
+        + (1 if degraded_missing_scope else 0)
+        + (1 if missing_certificate else 0)
+    )
 
     coverage = CoverageCertificate(
         unit="addresses",
@@ -834,7 +845,9 @@ def materialization_result_to_stage_account(
         owned=selected,
         residual=ambiguous,
         violation=violation,
-        totality_claimed=True,
+        # The certificate owns the denominator.  If it is absent, preserve the
+        # known residual/violation rows but explicitly withhold a totality claim.
+        totality_claimed=not missing_certificate,
     )
 
     residuals: list[Residual] = []
@@ -863,6 +876,19 @@ def materialization_result_to_stage_account(
                 text=(
                     "PIT selection degraded by missing scope: "
                     f"{', '.join(result.required_dimensions)}"
+                ),
+                blocking=True,
+            )
+        )
+    if missing_certificate:
+        residuals.append(
+            Residual(
+                kind="unowned_violation",
+                reason=MATERIALIZATION_MISSING_COVERAGE_CERTIFICATE_RESIDUAL_REASON,
+                scope=result.statute.statute_id,
+                text=(
+                    "Materialization result has no coverage certificate; "
+                    "selected-address accounting is unavailable."
                 ),
                 blocking=True,
             )
