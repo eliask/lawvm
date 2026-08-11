@@ -61,7 +61,9 @@ the architecture, keep it explanatory.
   contingent time, same-moment conflicts, PIT materialization, and schema crosswalks
 - [PUBLIC_SCHEMA_PLANE_REGISTRY.md](PUBLIC_SCHEMA_PLANE_REGISTRY.md) — normative target requiring
   every public schema to declare one plane, authority semantics, canonical roots, coverage,
-  rebuild/import behavior, compatibility, sensitivity, and deterministic ownership
+  rebuild/import behavior, compatibility, sensitivity, and deterministic ownership; the
+  2026-08-11 owner-frontier audit is recorded in §9 and remains blocked pending ratified
+  descriptor/crosswalk ownership
 - [DISCIPLINE_GATES.md](DISCIPLINE_GATES.md) — normative (cited by AGENTS.md §4)
 - [UNIFIED_BENCH_CONTRACT.md](UNIFIED_BENCH_CONTRACT.md) — normative (cited by AGENTS.md §4)
 - [FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md](FI_JOHTOLAUSE_SURFACE_PARSER_CONTRACT.md) — normative (cited by AGENTS.md §4)
@@ -105,6 +107,173 @@ the architecture, keep it explanatory.
 
 ## Current Implementation Maps
 
+The six algebra-integration plans below form one coordinated program. Source
+history and canonical-operation/account closure are foundations; finite
+selection consumes their identities and exact contexts; authority/finality
+consumes independently checked transition evidence; CNF and public claims are
+non-authorizing consumers whose advanced atoms remain blocked until their proof
+owners are production-live. Census, vector, and adversarial lanes can proceed
+in parallel, but shared semantic owners retain one serialized writer.
+
+- [CANONICAL_OPERATION_CALCULUS_INTEGRATION_PLAN.md](CANONICAL_OPERATION_CALCULUS_INTEGRATION_PLAN.md) —
+  proposed, non-normative convergence plan for closed operations, intrinsic
+  effect/occurrence identity, total outcomes, footprints, groups, transition
+  accounts, staged family migration, independent checking, and delegation
+- [SOURCE_MANIFESTATION_CORRECTION_INTEGRATION_PLAN.md](SOURCE_MANIFESTATION_CORRECTION_INTEGRATION_PLAN.md) —
+  proposed, non-normative plan for append-only source history, stable source-unit
+  revisions, correction events, total deltas, policy selection, currentness,
+  revalidation, identity crosswalks, and delegation
+- [FINITE_SELECTION_ALGEBRA_INTEGRATION_PLAN.md](FINITE_SELECTION_ALGEBRA_INTEGRATION_PLAN.md) —
+  proposed, non-normative evolution plan for finite candidate universes,
+  total cell decisions, proof-carrying blockers, temporal/source/account binding,
+  root commitments, staged qualification, and delegation
+- [AUTHORITY_FINALITY_ALGEBRA_INTEGRATION_PLAN.md](AUTHORITY_FINALITY_ALGEBRA_INTEGRATION_PLAN.md) —
+  proposed, non-normative high-regret plan for verifier-owned admission,
+  independent transition accounts, exact-state authority, atomic commit,
+  durable namespace heads, leases/currentness, recovery, and delegation
+- [PUBLIC_CLAIM_ALGEBRA_INTEGRATION_PLAN.md](PUBLIC_CLAIM_ALGEBRA_INTEGRATION_PLAN.md) —
+  proposed, non-normative plan separating claim declarations, evaluated results,
+  exact proof context, lifecycle/currentness, dependency invalidation, public
+  stability, compatibility, and delegation; its 2026-08-11 evidence records the
+  real projection-consumer descriptor audit without schema freeze
+- [CANONICAL_NORMATIVE_FORM_INTEGRATION_PLAN.md](CANONICAL_NORMATIVE_FORM_INTEGRATION_PLAN.md) —
+  proposed, non-normative plan for a profile-indexed, total, read-only legal-state
+  projection, intrinsic identity, transformation accounts, unsafe distinctions,
+  operation congruence, cross-frontend qualification, and delegation; public-claim
+  schema-owner blockers remain explicit and non-authorizing
+
+The 2026-08-11 implementation wave deliberately stops at evidence/read-only
+owners: source history, canonical-operation outcomes, finite-selection
+adaptation/checking, public-claim evaluation/lifecycle, and a conservative CNF
+projection are present.  FI-FI dossier totality now has a production closure
+gate, and selected-state CNF qualification now has a real FI owner-join
+blocker; neither silently upgrades an incomplete population.  Authority/
+finality remains an explicitly unsupported shadow comparator with a
+rejection-only apply bridge.  No public schema freeze, portable permit,
+durable store, lease, finality, or current-reliance claim is introduced by
+this wave.
+
+Latest qualification evidence for the wave is intentionally recorded here so
+the plan status is not inferred from file presence alone: the Sweden/SFS
+source-history crosswalk now runs the independently supplied source-account
+expected-universe checker (including tampered-event rejection); the bounded
+production source-history adapter now composes that path's exact policy,
+selection head, availability, historical checkability, optional currentness,
+and dependency invalidation plans without granting replay authority; FI and NZ
+retain explicit missing-owner guards where those owner facts are absent; the
+Sweden second-frontend report and its real production-path test retain exact
+finite-selection, CNF identity/occupancy/account-head, and public
+claim/lifecycle/schema-owner blockers. The bounded UK second-frontend report
+and real archive-fixture test consume only typed `UKEffectRecord` source-row
+evidence; they retain exact finite/CNF/public owner blockers because
+`uk_candidates.py`/`CandidateSetCoverage` are frontier projections, not an
+independent applicability universe or selected-state/account owner. The
+source and finite-selection
+qualification shard passes; the production operation-account
+observation checker and immutable-IR CNF adapter suites pass; the operation,
+selection, source, and authority foundation suites pass; the CNF/public suites
+pass with projection-only semantics; plan-scoped Ruff and Ty checks are clean;
+the shard ownership validator passes; and the Finland replay-rules shard
+passes after the execution-subject read-set bump. The focused FI pilot and
+replay/source-adjudication suites now pass their 162- and 443-test runs,
+respectively, with only their declared skips/xfails.
+The finite-selection checker also verifies that an externally supplied expected
+index covers the dataset's declared typed cell domain; an omitted cell emits
+`FINITE_SELECTION.DECLARED_CELL_DOMAIN_MISMATCH` rather than passing on copied
+metadata roots. The production-seam regression is
+`test_checker_rejects_expected_population_that_omits_declared_cell`; this is a
+read-only accounting guard and does not create a candidate universe or grant
+selection/replay authority.
+The bounded NZ second-family source-version crosswalk also passes its focused
+typed fixture: it retains the local `act_public_1957_87` metadata anchor,
+`NZSourceDocument` history witnesses, and `NZVersionDiff` changes while
+reporting `BLOCKED_MISSING_OWNER` for substrate manifestation/unit-revision,
+raw-witness, total-delta, correction-event, expected-universe/account,
+source-policy, and account-head-currentness owners. No committed NZ
+XML/farchive bytes are available in this worktree, so this is a
+source/evidence report only; it does not qualify a source account, assert
+authenticity or currentness, or grant replay authority.
+The FI finite-universe audit's production-path result is deliberately a
+typed owner gap: `process_muutoslaki` owns only the one bounded
+`compiler_emitted_interpretations` account, not an independently enumerated
+finite question-surface cell domain. Its `NOT_COMPUTED` report retains a
+distinct `finite_question_surface_cell_domain` commitment alongside the
+candidate-account commitments; no candidate, scope, identity, currentness,
+selection, or replay authority is inferred from the producer's selected
+claim/status. The operation family matrix now drives the real apply seam for qualified
+whole-node replace/insert/repeal and retains renumber/move/heading/text-patch/
+meta as typed blockers; the FI candidate-universe audit drives the real
+``process_muutoslaki`` path and records its missing external owner
+commitments; and the real FI CNF replay dossier crosses into public-claim
+evaluation only as an exact-context blocker/``NOT_COMPUTED`` result. The
+read-only dossier is also exposed from ``ReplayResult.cnf_replay_dossier``;
+the source/selection hardening pass replaced load-bearing dynamic attribute
+fallbacks with closed typed dispatch in the new account adapters.
+The bounded CNF owner-frontier join
+(``core/cnf_owner_frontier.py``) now runs against the FI dossier and the UK
+immutable replay-state fold. Its typed report keeps intrinsic
+entity/incarnation identity, occupancy/tombstone, selected-state-root, and
+history/source/transition account-head owners separate. FI migration-ledger
+and address-keyed timeline rows, and UK replay mutation/migration/timeline
+side-channels, remain evidence-only; labels, eId/id, position, and text never
+become identity. The focused guard is
+``tests/test_cnf_owner_frontier.py``. Both frontend paths remain blocked until
+their owners supply a complete binding and exact context; no root or public
+schema is guessed.
+The bounded FI actual-operation report
+``finland.operation_account_qualification.qualify_fi_operation_accounts`` now
+feeds applied closed-occurrence rows (typed operation, immutable before/after
+IR snapshots, and landed receipt) to the independent operation checker. Its
+real production-path fixture remains blocked by the typed
+``IDENTITY_UNRESOLVED`` residual because the FI source anchor is absent; the
+report preserves that gap and does not invent identity or no-op/outcome
+authority. UK ``UKEffectRecord`` rows and NZ ``NZSourceDocument``/
+``NZVersionDiff`` rows remain source/effect or source-version evidence only:
+both lack an independently owned actual before/after state plus receipt/audit
+account, so their actual-operation rows remain explicitly blocked.
+The CO7 owner-frontier audit deliberately adds no aggregate carrier: it would
+restate evidence without supplying an independent owner. The exact blockers
+are now recorded as a stop condition in the CO plan: FI needs stable
+source-unit/occurrence identity plus a typed non-landed-outcome owner and full
+family coverage; UK and NZ each need canonical operation binding, an
+independently supplied before/after state pair, a receipt/audit relation, and
+a total applied/no-op/rejected outcome owner. Until one frontend supplies all
+four facts from an independent source path, the existing FI checker residual
+and UK/NZ source/effect reports remain the qualification surface. No address,
+label, position, XML path, oracle row, operation id, or report status may be
+used to fill that gap.
+The CO5 dependency evidence owner now retains exact closed-operation
+group/conflict rows and typed predecessor-binding blockers through the real FI
+``FiPromotionApplyBatchClosed.dependency_evidence`` property; its production
+test preserves sequential/partial landing and asserts
+``atomic_commit_proved=False``. FI predecessor occurrence IDs and the closed
+subject descriptor remain explicit qualification blockers rather than inferred
+from apply order, and no replay/authority/public schema surface changed.
+An offline source/wheel build and release hygiene also succeed under an
+explicit writable temporary directory and offline package cache.  The final
+all-affected invocation is not a whole-tree green run: the latest sandbox run
+stops first in the unrelated Norway no-bench adapter because its forkserver
+cannot bind a Unix socket (``PermissionError: Operation not permitted``); a
+separate prior run reached the unrelated Estonian archive's
+schema-0-versus-schema-3 mismatch in the local fixture.  Separate direct FI
+shards may still expose corpus-specific
+regex-timing or source-group residual-census findings; none is being hidden as
+algebra qualification.  The remaining qualification frontier is real
+selected-state-to-CNF wiring, independent actual-operation account
+reconstruction (with INSERT/REPEAL parent/child-list receipt projection now
+owned by a named observation rule), FI/second-frontend multi-version/source-family evidence,
+and public schema/consumer ratification.  FI-FI dossier qualification is
+positive only for a complete typed dossier universe; the real corpus still
+retains source-footing and unresolved-cause blockers.  AF3--AF6 remain blocked
+by the explicit owner/store prerequisites in the authority plan.
+
+Execution protocol for the remaining work: use bounded Luna-max lanes for
+independent implementation, fixtures, and qualification work on a pinned base;
+serialize merges at shared semantic owners and their dependants.  Reserve a
+Sol lane for a genuinely hard reliance/authority adjudication (as with the
+AF3--AF6 stop boundary); it may review and block, but does not create an
+authority-bearing implementation.  Close/interrupt superseded lanes before
+starting a new wave.
 - [BILINGUAL_EXPRESSION_REVIEW_SURFACE_PLAN.md](BILINGUAL_EXPRESSION_REVIEW_SURFACE_PLAN.md) —
   proposed, non-normative plan for the LawVM Explorer parallel-expression review surface:
   existing checker ownership, typed invariant findings, neutral FI/SV UX, total accounting,
