@@ -16781,11 +16781,14 @@ def test_compile_appropriate_place_definition_entry_with_formula_comma_lowers_ma
     )
 
     assert len(ops) == 1
-    assert ops[0].text_patch is not None
-    assert ops[0].text_patch.selector.match_text == (
+    text_patch = ops[0].text_patch
+    assert text_patch is not None
+    assert text_patch.selector.match_text == (
         "TEXT_APPROPRIATE_DEFINITION_ENTRY_Windsor Framework"
     )
-    assert ops[0].text_patch.replacement.startswith("“ Windsor Framework ” means")
+    replacement = text_patch.replacement
+    assert replacement is not None
+    assert replacement.startswith("“ Windsor Framework ” means")
     assert not [row for row in observations if row.get("blocking")]
 
 
