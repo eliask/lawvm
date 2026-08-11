@@ -3424,3 +3424,656 @@ xpasses) pass; the source-first ``ukpga/2020/17`` canary has 8 boundary
 observations and 241 replay-bug adjudications at unchanged 98.4% replay.
 Effect-accounting, guard-liveness, and targeted Ruff/Ty pass; committed as
 ``670e704e1``.
+
+### v264 body structured-tail carriers declare the chapter storage owner (2026-08-10)
+
+Source-carried structured-tail substitutions can materialize a missing
+paragraph/item below an enacted body
+``part/chapter/(crossheading)/p1group/section/subsection`` carrier. The typed
+recovery resolver already selects the exact subsection parent; the new
+``uk_body_chapter_p1group_path_matches_target`` proof admits only an anonymous
+``p1group``, an exact section/subsection suffix, and the body root. Because the
+copy-on-write write is owned by the transparent chapter, replay declares only
+the proven ``part/chapter`` prefix while retaining the full physical path as
+evidence. Named carriers, wrong labels, nested ``pgroup`` shapes, and other
+roots remain conservative. The production-shaped body witness and helper
+negatives pass (31 focused physical-boundary tests); the source-first
+``ukpga/2020/17`` canary remains 98.4% replay (722 operations, 2,718 effect
+rows, 701 typed physical bindings) with one known body-wrapper boundary
+residual and effect-accounting plus guard-liveness PASS. The strict-fold and
+materialization-probe set passes (15), replay/adjudication/schedule/write-
+receipt coverage passes (1,897), and the conflict-free ``master`` snapshot
+passes the full UK shard (5,646 passed, 3 skipped, 21 deselected, 4 xpasses),
+Ruff, and full ``ty`` with PDF extras; the FI multiplicity integration witness
+also passes. A cohesive body commit and two-parent merge object are prepared
+against the frozen integration tip; their hashes are recorded in the session
+handoff. The branch-ref update remains pending the recovered worktree's
+read-only Git administrative mount.
+
+### v265 duplicate body pgroup insert carriers declare the chapter owner only with duplicate-carrier proof (2026-08-10)
+
+An enacted body section can contain several anonymous ``pgroup`` carriers
+under the same ``part/chapter/(crossheading)/p1group/section``. A typed
+subsection INSERT still resolves to the exact selected pgroup by its existing
+anchor, but identity-pruned copy-on-write can report only the enclosing
+``part/chapter`` path when those anonymous siblings collide. The new
+``uk_body_chapter_p1group_pgroup_path_matches_target`` proof admits only that
+already-selected body path and exact section/subsection suffix; a second typed
+check resolves the selected physical section, verifies that the selected
+parent is one of its children, and requires more than one anonymous pgroup
+carrier before declaring the chapter prefix. A unique anonymous pgroup keeps
+the narrower section boundary, and named carriers, wrong roots/labels, or
+unselected siblings remain conservative. The full physical path is retained
+as evidence in every case.
+
+The production-shaped duplicate-carrier witness and helper negatives pass in
+the 1,937-test physical/replay/materialization/schedule/write-receipt set;
+the complete 210-file UK shard passes in 258.2 seconds. The source-first
+``ukpga/2020/17`` canary remains 98.4% replay (722 operations, 2,718 effect
+rows, 701 typed physical bindings) with zero
+``uk_replay_mutation_boundary_per_op_violation_observed`` rows; its typed
+placement-lineage observations remain visible. Effect-accounting,
+guard-liveness, targeted Ruff, and targeted Ty all pass. The rule closes
+UK-TOT-090; a temporary cohesive commit and merge object are recorded in the
+session handoff because the recovered Git administrative mount remains
+read-only.
+
+### v266 timeline projections compose same-effect snapshots and retain duplicate payload identity (2026-08-10)
+
+The replay executor can emit more than one physical snapshot for one source
+effect when a typed lowering deliberately splits a mutation into sequential
+fragments. The timeline-invariants probe now admits those snapshots only after
+matching the source statute, group, effective date, operation sequence, and
+exact physical target. It retains the final replay-owned snapshot at the
+effect's stable timeline position and emits the typed, non-blocking
+``UKTimelineSnapshotComposition`` observation
+(``uk_replay_timeline_same_effect_snapshot_composed``); no source operation or
+replay authority is changed, and unresolved bindings remain visible.
+
+Core timeline traversal and complete-parent payload seeding now flatten only
+anonymous carriers while assigning sparse ``LegalAddress.ordinals`` to every
+duplicate at that logical level. Ordinal frames compose across nested duplicate
+parents and children, so a repeated label cannot overwrite an unqualified
+timeline row or disappear from consistency accounting. Unique labels retain
+the byte-compatible ordinal-free address. Synthetic same-effect, distinct-group,
+parent/child ordinal, timeline-property, and UK production witnesses pass; the
+full UK shard is 5,578 passed, 16 skipped, and 4 expected xpasses. The
+``ukpga/2020/17`` source-first canary projects 721 rows with one composition
+observation and one genuine same-effective cross-source overlap; newly visible
+``ir_without_timeline`` rows remain typed residuals rather than being hidden.
+The source/test checkpoint is object ``a167b1e6c`` with the shard-ownership
+follow-up ``1f89dd3a8`` and compatibility refinement ``d7351cb36``; branch-ref
+update remains blocked by the read-only Git administrative mount.
+
+### v267 cross-source text patches compose only with a typed preimage witness (2026-08-10)
+
+The UK timeline projection now recognizes one narrow same-effective succession
+that is common when a commencement instrument edits text inserted by an earlier
+Act. A later source operation is eligible only when it is a typed
+``TEXT_PATCH``/``REPLACE``, its exact selector text is present in the immediately
+preceding replay-owned physical snapshot payload, its sequence is later, and
+the logical and physical targets/effective date are identical. The projection
+retains the later snapshot at the earlier row's position and emits
+``UKTimelineCrossSourceTextPatchComposition``
+(``uk_replay_timeline_cross_source_text_patch_snapshot_composed``). Full
+cross-source replacements, missing preimages, out-of-order rows, unresolved
+physical bindings, and unrelated roots remain competing or unresolved rows;
+the source operation stream and replay authority are untouched. The
+``ukpga/2020/17`` source-first canary's concrete
+``ukpga/2020/17`` → ``uksi/2022/415`` section 315(1A) overlap is now composed
+with its exact quoted preimage, leaving zero overlapping-permanent findings.
+
+### v268 rooted schedule resolution and parent-snapshot leaf projection (2026-08-10)
+
+Two timeline-accounting seams were closed without granting a broader replay
+target. A copy-on-write parent snapshot may now project one source INSERT or
+REPLACE leaf only when the source payload has exactly one target leaf and the
+replay-owned parent payload has exactly one matching leaf by stable ``eId`` or
+structural IR equality. The projection retains the physical leaf address and
+emits ``uk_replay_timeline_parent_snapshot_leaf_bound``; ambiguous payloads,
+wrapper roots, and missing identity witnesses remain unresolved.
+
+The core invariant collector now carries the ``supplements`` forest root,
+consumes a top-level schedule before walking its children, traverses only
+anonymous carriers, and accepts the typed legacy ``22``/``SCHEDULE 22`` label
+alias while preserving duplicate/ambiguous matches. This makes rooted replay
+IR and legacy rootless timeline seeds comparable without mutating either
+plane. A production-shaped rooted-schedule regression and UK parent-binding
+probe guard the seam.
+
+The source-first ``ukpga/2020/17`` canary projects 720 snapshots, records one
+same-effect composition and zero overlapping-permanent findings, and retains
+195 typed invariant rows (49 ``timeline_without_ir``, 69 active-descendant,
+40 same-source-shadow, 18 content-mismatch, 17 ``ir_without_timeline``, and
+2 ancestor-owned residuals). The focused UK projection/root/timeline set is
+35 passed; targeted Ruff/Ty and ``git diff --check`` pass. Remaining rows stay
+visible as typed residuals rather than being hidden by a root alias.
+
+### v269 typed schedule-root label alias in timeline projection (2026-08-10)
+
+The UK source lane can retain a numeric schedule root (``schedule:22``) while
+the replay-owned enacted snapshot exposes the same selected supplements root as
+``schedule:SCHEDULE 22``.  Timeline projection now admits that presentation
+alias only when the address root is explicitly ``supplements``, the schedule is
+the first path component, and every remaining component is an exact
+case-folded match.  The typed ``uk_replay_timeline_schedule_root_label_alias``
+observation records the logical and physical addresses, source/snapshot ids,
+and both labels.  A different schedule, body/annex root, or any non-root label
+mismatch remains unresolved; replay operations, target lookup, and authority
+are unchanged.
+
+The source-first ``ukpga/2020/17`` canary then projects 719 snapshots, records
+one same-effect composition and 21 schedule-root alias observations, and
+retains 183 typed invariant rows (42 ``timeline_without_ir``, 69
+active-descendant, 40 same-source-shadow, 18 content-mismatch, and 14
+``ir_without_timeline``) with zero overlapping-permanent findings.
+
+### v270 top-level INSERT snapshots retain their action family (2026-08-10)
+
+The replay-owned physical snapshot fallback now preserves ``INSERT`` for a
+new top-level body or supplements node.  Previously, only the narrow leaf
+binding path retained the action; the top-level fallback relabelled a landed
+insert as ``REPLACE``.  Core timeline compilation correctly rejected that
+projection because the exact new physical root was absent from the base
+timeline, leaving real ``SCHEDULE A1`` and ``SCHEDULE 17A`` roots without
+timeline rows.  The fix carries the already-proven replay action family
+through the projection waist; it does not broaden target resolution or replay
+authority.
+
+The synthetic top-level schedule INSERT now compiles and materializes through
+the supplements-root timeline.  The archive-backed ``ukpga/2020/17`` witness
+proves both 2021 schedule inserts retain their physical root timeline rows.
+The source-first canary remains at 719 projected snapshots with zero overlap
+findings; typed residuals fall from 183 to 181 (``ir_without_timeline`` from
+14 to 10), while the two remaining Schedule 17A part descendants are
+explicitly ``ancestor_owned_insert_descendant`` residuals rather than hidden
+state.  The focused UK/core timeline set and targeted Ruff/Ty pass.  The full
+UK xdist/serial reruns were terminated by the environment's memory pressure
+before a shard result was emitted; the prior v269 full shard remains the last
+complete broad gate.
+
+### v271 transparent-carrier ancestor ownership remains typed (2026-08-10)
+
+The timeline invariant's existing ``ancestor_owned_insert_descendant`` witness
+now resolves labelled descendants through anonymous presentation carriers using
+the same traversal as the addressed-node collector and payload seeder. This is
+an evidence-plane alignment only: an inserted parent still owns its child
+surface until a separately scoped child operation lands, and no child timeline
+row or replay authority is minted. The resolver remains conservative—duplicate
+label matches through multiple carriers stay unresolved rather than selecting a
+first match, and structural equality is still required.
+
+The synthetic production-path regression covers a paragraph below an anonymous
+``p1group``, with a duplicate-carrier negative and the existing stale-content
+negative. The source-first ``ukpga/2020/17`` canary remains at 719 projected
+snapshots, one same-effect composition, and zero overlapping-permanent
+findings; its 181 typed rows now classify six Schedule A1 paragraphs as
+``ancestor_owned_insert_descendant``, leaving only paragraph 4 in that family as
+an explicit ``ir_without_timeline`` residual. The focused timeline invariant set
+(44), duplicate-payload set, UK physical/probe sets, shared 24-file
+``core_replay_timeline`` shard, Ruff, Ty, and ``git diff --check`` pass. The full
+UK shard was not rerun after v270's environment-terminated attempts; v269
+remains the last complete broad UK gate.
+
+### v272 cross-source INSERT composition keeps a new target insert (2026-08-10)
+
+Cross-source timeline composition already proves an exact same-effective
+preimage/replacement succession. When its prior replay-owned snapshot is an
+`INSERT` and the later patch snapshot is a `REPLACE`, the composed projection
+now retains the prior `INSERT` action family while carrying the later payload.
+Without that conservation, a real newly inserted Schedule 20 paragraph 1A was
+collapsed to a missing-target `REPLACE` and lost its timeline row. The typed
+composition carrier records the retained action and the named
+``uk_replay_timeline_cross_source_insert_action_family_preserved`` rule; no
+source operation or replay authority changes.
+
+The synthetic cross-source composition regression asserts the final payload,
+physical target, retained INSERT action, and rule witness. The archive-backed
+``ukpga/2020/17`` witness now has a 2022-04-06 timeline row for supplements
+Schedule 20 paragraph 1A. The source-first canary projects 719 snapshots,
+records one composition and zero overlapping-permanent findings, and falls to
+180 typed rows (`ir_without_timeline` 3; Schedule 13 Parts 1/2 and A1
+paragraph 4 remain explicit residuals). The focused physical/probe sets,
+targeted Ruff/Ty, and `git diff --check` pass; v269 remains the last complete
+broad UK shard.
+
+### v273 rooted Schedule 13 targets bind the unique legacy timeline seed (2026-08-10)
+
+Enacted supplement nodes still enter the shared timeline waist through the
+legacy rootless address shape, while UK replay-owned snapshots carry the
+explicit ``supplements`` compartment. Timeline compilation now builds a
+base-owned alias index from the actual supplement forest and admits an
+explicit supplements-root schedule target only when its full suffix, ordinals,
+and numeric/``SCHEDULE N`` root presentation alias identify one candidate. The
+binding emits ``uk_replay_timeline_schedule_root_legacy_target_bound``. It is
+not a search fallback: a different schedule, body root, duplicate enacted
+schedule, or non-schedule path remains a typed missing-target residual.
+
+The synthetic production-path tests cover the exact binding and the negative
+different-schedule, body-root, and duplicate-schedule shapes. The archive-backed
+``ukpga/2020/17`` fold now retains typed timeline rows for Schedule 13 Parts 1
+and 2 and emits the binding issue rather than dropping the rooted replacement;
+the source-first Schedule 13 ``ir_without_timeline`` residuals disappear while
+the A1 paragraph 4 frontier remains explicit. The focused schedule-alias,
+physical-snapshot, timeline-probe, invariant, Ruff, and Ty gates pass. No replay
+target lookup or mutation authority is widened; the core alias only reconciles
+the existing legacy timeline representation with a source-proven
+supplements-root target.
+
+### v274 active ancestor snapshots bind unique children through transparent carriers (2026-08-10)
+
+An inserted parent snapshot is intentionally ancestor-owned: its descendants
+are not seeded as independent timeline rows until a separately typed child
+operation lands. The active-ancestor resolver now follows anonymous
+presentation carriers (for example ``crossheading`` and ``p1group``) while
+matching each labelled path component exactly. It carries a typed
+``traversed_transparent_carrier`` witness, preserves sparse-ordinal ambiguity,
+and emits the non-blocking ``timeline.target_bound_from_active_ancestor``
+observation when that proof is what makes a child target resolvable. Named
+wrong-kind children and duplicate carrier matches remain unresolved.
+
+The synthetic UK production-path tests cover a unique Schedule A1 paragraph
+below crossheadings and a duplicate-carrier negative; the finding registry
+projects the observation as ``TIME.TARGET_BOUND_FROM_ACTIVE_ANCESTOR``. The
+archive-backed ``ukpga/2020/17`` fold now has a source-owned timeline row for
+Schedule A1 paragraph 4 with no missing-target residual. The source-first
+canary projects 719 snapshots, zero overlap findings, 259 adjudications, and
+194 typed invariant rows (69 ``active_descendant_not_materialized``, 54
+``same_source_descendant_shadow``, 42 ``timeline_without_ir``, 18
+``content_mismatch``, and 11 ``ancestor_owned_insert_descendant``); the A1
+paragraph residual is removed without widening INSERT descendant seeding.
+The core replay/timeline shard (25 files), UK physical set (23), registry
+checks (84), targeted Ruff/Ty, and diff checks pass. A stale pre-v270 test
+expectation for a new top-level INSERT was updated to assert the conserved
+INSERT action family.
+
+### v275 physical leaf snapshots bind through named carriers (2026-08-10)
+
+The UK timeline projection now admits the existing typed leaf-binding witness
+for both replay-owned parent snapshots and exact leaf snapshots below a named
+carrier. A source-flattened target such as ``@supplements
+schedule:22/paragraph:24a`` can therefore bind to the replay physical leaf
+``@supplements schedule:SCHEDULE 22/part:PART 5/paragraph:24A`` only when the
+payload/eId identifies one exact leaf and the source path remains an anchored
+typed subsequence. Body paths may cross one or more named Part/Chapter
+carriers, while supplements paths remain anchored to the selected schedule
+root; a different schedule, sibling leaf, or ambiguous interior carrier stays
+unresolved. The witness remains observation-only and does not change replay
+authority.
+
+The shared timeline alias resolver also accepts a numeric ``part:1`` source
+label as ``PART 1`` only after the supplements-root schedule has been proved
+unique. The existing ``schedule_root_presentation_alias_bound`` issue records
+that binding; absent numeric siblings and duplicate schedules remain negative
+cases.
+
+Synthetic positive/negative production-path tests cover named-carrier leaf
+binding, wrong-sibling rejection, numeric schedule-part aliasing, and absent
+numeric siblings. On archive ``ukpga/2020/17`` the source-first canary remains
+at 720 replay snapshots and 719 projected timeline operations with zero
+overlap findings; typed invariant rows fall to 153 (58
+``active_descendant_not_materialized``, 56 ``same_source_descendant_shadow``,
+18 ``timeline_without_ir``, 11 ``ancestor_owned_insert_descendant``, and 10
+``content_mismatch``). The remaining Schedule 13 rootless child rows and body
+materialization variants remain explicit residuals because no complete-parent
+scope witness has been admitted. Focused physical/schedule/probe tests (86),
+timeline/ordinal/property tests (329 passed, 1 skipped), the 25-file
+``core_replay_timeline`` shard (290 passed), targeted Ruff/Ty, and diff checks
+pass.
+
+### v276 complete Schedule 13 parent snapshots own omitted direct children (2026-08-10)
+
+The timeline projection now has one narrower parent-snapshot rule for a typed
+UK ``REPLACE`` of an explicitly supplements-rooted top-level schedule. It is
+admitted only when the replay snapshot is the physical schedule root, the
+source and replay payloads are exactly equal, source/group/effective identity
+matches, and the only label difference is the existing numeric/
+``SCHEDULE N`` presentation alias. The projection copy receives the existing
+core completeness markers and emits the observation-only
+``uk_replay_timeline_complete_parent_snapshot_bound`` carrier; replay state and
+the source operation remain unchanged. Core's complete-parent invariant now
+accepts ``schedule`` parents, so older direct schedule descendants omitted by
+that proven subtree snapshot are recognized as intentional negative space,
+matching PIT materialization. Body replacements, rootless schedule targets,
+child operations, and payload mismatches remain unmarked and retain their
+existing projection behavior.
+
+Synthetic positive/negative production-path tests cover the exact payload and
+root proof, marker placement, alias binding, and rejection of a mismatched
+replay payload. The archive-backed ``ukpga/2020/17`` assertion binds the real
+Schedule 13 replacement and verifies its complete marker. The source-first
+canary now reports 143 typed invariant rows (58
+``active_descendant_not_materialized``, 56 ``same_source_descendant_shadow``,
+8 ``timeline_without_ir``, 11 ``ancestor_owned_insert_descendant``, and 10
+``content_mismatch``): the ten legacy direct Schedule 13 child rows are gone,
+while the remaining body and other structural frontiers stay explicit.
+
+### v278 anonymous payloads bind to exact named containers (2026-08-10)
+
+UK timeline projection now records an observation-only
+``uk_replay_timeline_anonymous_container_snapshot_bound`` witness when a
+replay-owned parent snapshot carries an anonymous source payload such as a
+table row, a rebuilt table's exact rows, or a crossheading. The admission
+proof is structural: the anonymous payload (or every direct table row) must
+occur uniquely by IR equality in the snapshot, the source target must resolve
+to one physical labelled node on the same container chain, and source/statute,
+effective date, group, root, and replay-snapshot identity must agree. The
+projected timeline operation refreshes only the nearest named physical
+container; replay state, source operations, and action-family intent are
+unchanged. Text containment, duplicate payloads, changed table columns, absent
+snapshots, and unrelated containers remain unresolved.
+
+Synthetic production-path tests cover unique row binding, duplicate/wrong
+target rejection, and the exact-row table composite. Archive-backed
+``ukpga/2020/17`` records twelve bindings (including the crossheading before
+section 253, table rows under sections 166/174/201/287/379, and later section
+166 table refreshes). The source-first canary remains at 722 source
+operations, 720 replay snapshots, and 719 projected timeline operations;
+typed invariant rows fall to 136 (58 ``same_source_descendant_shadow``, 57
+``active_descendant_not_materialized``, 11 ``ancestor_owned_insert_descendant``,
+7 ``content_mismatch``, and 3 ``timeline_without_ir``). The three remaining
+missing-timeline rows are retained as residuals: a duplicated table row has
+no unique witness, a column-insert table has no exact row witness, and a later
+section-379 source operation has no replay snapshot. Focused physical/probe
+tests pass; the bounded UK shard is green at 5,682 passed, 3 skipped, and 4
+expected passes. Targeted Ruff/Ty, release hygiene, and diff checks are green.
+
+### v279 exact table-row sequence ownership (2026-08-10)
+
+The anonymous-table fallback is now structural rather than row-global. When a
+source payload is an anonymous table whose direct children are rows, the
+timeline projection admits the rebuilt wrapper only when the complete ordered
+row sequence occurs exactly once as a contiguous slice of one replay table
+node. Repeated row text, non-contiguous rows, and multiple candidate slices stay
+unresolved. This keeps predecessor/successor geometry as the witness and never
+turns a text match into a timeline target.
+
+The archive-backed ``ukpga/2020/17`` witness now binds the section 190(3)
+two-row table insert while retaining the changed-column and absent-snapshot
+frontiers as typed residuals. The source-first canary remains at 722 source
+operations, 720 replay snapshots, and 719 projected operations; typed rows fall
+to 133 (58 ``same_source_descendant_shadow``, 56
+``active_descendant_not_materialized``, 11 ``ancestor_owned_insert_descendant``,
+6 ``content_mismatch``, and 2 ``timeline_without_ir``). The two remaining
+missing-timeline rows are section 122's typed column insertion and the
+unresolved section 379 operation. Synthetic contiguous-sequence and duplicate
+guards plus the focused physical/timeline/probe/property tests pass.
+
+### v280 typed table-column snapshot ownership (2026-08-10)
+
+UK ``between columns, insert`` lowering carries a typed table-column selector,
+but its anonymous one-column payload is consumed by replay's row-span geometry
+and therefore cannot be recovered by whole-row IR equality. Timeline projection
+now has a separate observation-only
+``uk_replay_timeline_table_column_snapshot_bound`` witness. It admits only a
+unique named physical target/table, the source-owned single-column payload
+shape, valid adjacent column indices, and exact post-replay inserted-cell
+alignment in planner order; rows consumed by a spanning cell are counted and
+must account for the geometry separately. A cell mismatch, malformed selector,
+ambiguous target/table, or incomplete payload leaves the source operation and
+the residual untouched. The rule never grants replay authority or searches raw
+text.
+
+Synthetic geometry positive/mismatch tests and the archive-backed
+``ukpga/2020/17`` section 122 witness assert both the typed binding and its
+non-blocking probe adjudication. The final canary reports 132 typed rows (58
+``same_source_descendant_shadow``, 56 ``active_descendant_not_materialized``,
+11 ``ancestor_owned_insert_descendant``, 6 ``content_mismatch``, and 1
+``timeline_without_ir``): section 122 is removed from the missing-timeline
+frontier. Section 379 remains conservative because its named Northern Ireland
+Troubles predecessor is absent from the enacted table and replay emits the
+blocking ``uk_replay_table_entry_row_insert_unresolved`` adjudication; no
+invented row or fallback anchor is admitted. The bounded UK shard is green at
+5,684 passed, 3 skipped, and 4 expected passes; focused physical/probe,
+timeline/property, Ruff, Ty, release-hygiene, and diff checks pass.
+
+### v281 ancestor-repeal negative-space accounting (2026-08-10)
+
+The PIT materializer already masks every selected descendant whose
+effective/enacted rank is at or before a selected ancestor repeal tombstone.
+The core timeline-invariant checker now carries that same proof: historical
+child rows remain in the timeline ledger for auditability but are not reported
+as ``active_descendant_not_materialized`` when the selected parent repeal owns
+their disappearance. A child effective after the repeal is not masked and
+continues to produce the residual. The checker uses only typed address/timeline
+versions, preserves rooted schedule aliases, and does not change replay,
+projection, or mutation authority.
+
+Synthetic historical/post-repeal witnesses and the archive-backed
+``ukpga/2020/17`` canary confirm 46 repeal-owned rows disappear from the
+invariant residual set (132 → 86 typed rows); the remaining same-source,
+content, ancestor-owned, and section-379 frontiers remain explicit.
+
+### v282 anonymous ``pgroup`` snapshot canonicalization (2026-08-10)
+
+Core address traversal flattens an unlabeled ``pgroup`` carrier, but UK replay
+snapshot binding previously retained that physical segment. The mismatch
+created a second rootless timeline key instead of attaching the source effect
+to its canonical ``part/chapter/section/subsection`` row. The UK snapshot
+canonicalizer now shares one explicit anonymous-carrier predicate for both
+physical ordinal projection and replay-state snapshots; labeled ``pgroup``
+carriers remain address-bearing and are covered by a negative witness. This is
+observation/path normalization only: source operations, replay authority, and
+legal-state mutation are unchanged.
+
+The archive-backed ``ukpga/2020/17`` sequence 2129 repeal of section 61(7)
+now projects to the canonical row. The source-first canary falls from 86 to 75
+typed invariant rows (active-descendant 10 → 4; same-source shadow 58 → 57;
+content mismatch 6 → 2), with the remaining rows retained as explicit
+structural frontiers. Focused physical-snapshot and timeline-invariant tests
+pass; the bounded UK shard is the remaining gate for this checkpoint.
+
+### v283 lower-parent timeline masking (2026-08-10)
+
+The timeline checker now shares the PIT materializer's lower-parent negative-
+space rule. A selected subsection/paragraph parent snapshot can own older
+descendant rows when its typed date rank is strictly newer; structural-renumber
+snapshots remain excluded, and equal-date cases are not widened by this rule.
+The checker therefore no longer calls a materializer-owned historical child an
+active replay defect. The rule is evidence-only: it emits no operation and
+does not grant source or replay authority.
+
+Synthetic production-path tests cover both masked historical children and
+post-parent children that must remain visible. The source-first
+``ukpga/2020/17`` canary drops from 75 to 69 typed rows; the equal-date
+definition-child residual is kept for a later typed completeness seam.
+
+### v284 definition-parent snapshot completeness (2026-08-10)
+
+The equal-effective definition-child repeal lane now has a typed projection
+owner. A subsection snapshot is marked complete only when its source operation
+has the canonical ``TEXT_DEFINITION_CHILD_PARAGRAPH`` delete selector and the
+existing ``uk_effect_definition_child_repeal_text_patch`` provenance, the
+physical path is an exact wrapper extension, the replay payload carries the
+existing Definition-list marker, and the named term/child label is absent.
+The new ``uk_replay_timeline_definition_parent_snapshot_bound`` adjudication is
+nonblocking observation evidence; it does not alter source operations or replay
+authority. Core PIT materialization and timeline invariants share the same-source
+equal-date/operation-order proof, while cross-source and still-present-child
+negatives remain visible.
+
+The archive-backed ``ukpga/2020/17`` sequence 2302 definition-child repeal now
+projects with the marker, removing its active and same-source shadow residuals;
+the canary falls from 69 to 67 typed rows. Synthetic production-path,
+projection, PIT, and checker witnesses cover both sides of the proof.
+
+### v285 Definition-list tail and anchor parent completeness (2026-08-10)
+
+The v284 projection witness now covers the two other typed Definition-list
+rewrite families already emitted by UK lowering: a child-tail replacement after
+an exact anchor and insertion after a named Definition. Each family is
+admitted only from its canonical selector and exact rewrite provenance, a
+subsection target/snapshot suffix, the existing Definition-list payload marker,
+and typed metadata on every carried child. The child-delete family retains its
+additional absence proof; tail/anchor rewrites do not invent one. The projection
+stamps only the timeline payload's completeness metadata and emits a
+nonblocking ``selector_family`` witness; source operations and replay authority
+remain unchanged.
+
+The archive canary remains at 67 typed rows: the surviving Definition-related
+``same_source_descendant_shadow`` rows are duplicate flattened child
+occurrences whose payload is carried by the complete parent, not omitted
+negative space. A separate ordinal-aware materialization/invariant seam is
+required before those rows can be classified; this wave therefore makes no
+corpus-count claim. Synthetic tail/anchor positives and the delete negative
+remain green.
+
+### v286 ordinal-aware materialization invariant index (2026-08-10)
+
+The timeline compiler and PIT materializer already preserve sparse occurrence
+selectors for duplicate labels below transparent carriers. The invariant
+checker had a path-only collector, so its dictionary collapsed duplicate
+paragraphs and compared the surviving sibling against the wrong active timeline
+row. The collector now delegates root traversal to the shared ordinal-aware
+address iterator (retaining explicit supplements roots), making each duplicate
+child an exact identity-bearing lookup. This is checker evidence accounting
+only: replay operations, timeline projection, and legal-state authority are
+unchanged.
+
+The archive canary drops from 67 to 32 typed rows. The 35 removed rows were
+false duplicate-child shadows; the remaining 18 same-source shadows are
+schedule/parent cases that require their own typed ownership proofs, while 11
+ancestor-owned INSERT descendants, two content mismatches, and section 379's
+timeline-without-IR residual remain explicit. Synthetic duplicate parent/child
+checker and existing ordinal/root regressions are green.
+
+### v287 rooted schedule child-overlay accounting (2026-08-10)
+
+The same-source shadow checker now reuses its typed newer-descendant overlay
+proof across the UK schedule's legacy rootless and explicit ``supplements``
+address aliases. A parent snapshot may therefore differ from the materialized
+parent when a later active child operation owns that overlay, even if the
+parent and child timeline rows use different documented root spellings. The
+check remains address/date/operation based; no raw text predicate or target
+fallback is introduced, and missing newer children still produce their own
+active-descendant residual.
+
+The archive canary falls from 32 to 29 typed rows: three same-source shadows
+were rooted schedule overlay false positives. Fifteen same-source shadows
+remain, concentrated in schedule parent snapshots and partial table/paragraph
+rewrites that lack a complete typed child carrier. The synthetic rooted
+schedule witness and the existing negative shadow tests remain green.
+
+### v288 schedule-partition text-patch timeline binding (2026-08-10)
+
+The UK timeline projection now admits a typed ``TEXT_PATCH`` through exactly
+one named ``schedule/part`` carrier when the supplements root, schedule label,
+and every remaining path component match. The projection carries the
+replay-owned post-patch payload so core can materialize the version without
+rescanning source text, while preserving the source action and selector. It
+emits ``uk_replay_timeline_schedule_partition_text_patch_bound`` as a
+nonblocking observation; malformed carriers, wrong descendants, and other
+wrapper shapes remain unresolved.
+
+Core timeline resolution now also binds an explicit supplements-root target to
+an exact rootless timeline key seeded by an earlier replacement. This closes
+the dynamic-descendant compatibility gap without searching the live tree or
+crossing compartments; the existing schedule alias issue records the binding.
+
+The archive-backed ``ukpga/2020/17`` canary falls from 29 to 25 typed rows:
+same-source shadows fall from 15 to 11, while 11 ancestor-owned inserts, two
+content mismatches, and section 379's timeline-without-IR remain explicit.
+The full physical-snapshot file is 40 passed, and synthetic positive/negative
+plus probe-adjudication witnesses are green. Source and replay authority
+remain unchanged; this is a projection/accounting seam.
+
+### v289 descendant structural effects before ancestor heading snapshots (2026-08-10)
+
+Schedule operation ordering now models one explicit dependency: a same-source,
+root-compatible destructive descendant operation (repeal, replace, renumber,
+or move) with an earlier operation sequence precedes an ancestor heading-facet
+patch. The scheduler still keeps a heading ahead of an unrelated or later
+descendant operation and retains the existing exact shape-creation
+dependencies. This prevents a physical parent snapshot from
+carrying a removed descendant while leaving the canonical source operation and
+its action family intact.
+
+The synthetic positive/negative ordering witnesses and the real
+``ukpga/2020/17`` Schedule 10 replay witness pass. The change is confined to
+replay ordering; it grants no new parser or source authority and introduces no
+raw-text target inference.
+
+### v290 recovery allowance proof seam (2026-08-10)
+
+UK recovery paths are now admitted at the apply seam only when the typed
+allowance is paired with an exact same-operation replay adjudication carrying
+the named rule id. A valid path/root and changed diff remain necessary, but
+they are not sufficient evidence: a path-only declaration records
+``uk_replay_recovery_allowance_witness_missing`` and leaves the mutation-boundary
+observation visible. The schedule-list entry repeal selector owns a deliberately
+narrow alias from its generic physical-path allowance to
+``uk_replay_schedule_list_entry_repeal_resolved``; the alias is still matched
+by operation id and does not accept a neighboring finding.
+
+The production seam regression uses a forged materializer to exercise the
+guard, and the missing-leaf recovery plus schedule-list repeal tests cover the
+two admitted witness lanes. This is an evidence-to-authority seam only: source
+operations, target resolution, replay payloads, and legal-state semantics are
+unchanged.
+
+### v291 evidence-vocabulary and frontier-ratchet closure (2026-08-10)
+
+The UK recovery-allowance seam's missing-proof finding is now explicitly owned
+by source adjudication and the UK believed-spec catalog. A structurally valid
+allowance without its exact same-operation replay witness is therefore typed as
+replay debt rather than falling into an ``unknown`` bucket; the legal-state
+admission behavior remains the v290 strict-block/observe-mode contract.
+
+The archived savings-qualified schedule miss and historical table
+first/second-column witnesses now run as ordinary regressions, alongside the
+UK emitted-adjudication ownership guard. This removes stale ``xfail`` markers
+only after the production paths pass against their source-backed fixtures; it
+does not authorize any new fallback or oracle-derived mutation.
+
+The catalog ratchet's companion EE/NO/SE/NZ withholding hypotheses and FI
+attribution/timeline P-role/falsifier metadata keep the evidence ledger total
+when a shared tools shard discovers those rule literals. They are catalog and
+metadata changes only, with no cross-jurisdiction replay-kernel edits.
+
+### v292 CTSF baseline evidence ratchet (2026-08-10)
+
+The live UK anchor scorer was compared with the frozen CTSF residual set before
+removing the last two stale corpus-gate ``xfail`` markers. The only movement is
+within the typed ``oracle_editorial_pathology`` family (215→298 total; the
+affected acts are ``asp/2010/3`` 11→96, ``nia/2000/4`` 12→11, and
+``ukpga/2012/14`` 65→64). There are no ``replay_bug``/``unknown`` residuals.
+The baseline update is therefore an evidence/projection ratchet: replay
+operations, target authority, and mutation-boundary behavior are unchanged.
+
+### v294 ordinal-selected duplicate body carriers (2026-08-10)
+
+The UK physical-boundary binding for an inserted subsection below an anonymous
+`pgroup` now preserves the source target's sparse occurrence frame while
+checking whether the selected section owns multiple anonymous `pgroup`
+carriers. The proof admits the optional `crossheading` wrapper and the minimal
+`part/chapter/p1group/section/pgroup` shape, then reuses the already-selected
+logical `LegalAddress` for lookup; it does not rebuild a physical path and
+shift the ordinal into a different sibling frame. Only the exact duplicate
+carrier shape may declare the transparent `part/chapter` storage parent.
+
+The production replay witness targets the second duplicate section with
+`ordinals=((0, 2),)`, inserts after its existing subsection anchor, and proves
+that the first section remains unchanged. With per-operation boundary auditing
+enabled, replay emits the typed physical-path binding and no boundary escape;
+the existing unique-carrier and unrelated-shape negatives remain unchanged.
+This is a mutation-accounting/target-carrier closure only: no source action,
+payload, lookup fallback, or oracle alignment is promoted.
+
+### v295 quoted ``entry that begins`` schedule replacements (2026-08-11)
+
+The UK source row for `uksi/2013/602` says `for the entry that begins
+“Police area” substitute— …`. The canonical schedule-list replacement selector
+now owns that exact quoted grammar form, records
+`source_anchor_form=entry_that_begins`, and lowers it through the existing
+`uk_effect_schedule_list_entry_replace` carrier. Replay still requires one
+unique direct `schedule_entry` whose normalized text begins with the source
+anchor; two matching entries remain a blocking
+`uk_replay_schedule_list_entry_replace_unresolved` finding. No oracle text,
+live order, or broad schedule replacement is used as authority.
+
+The synthetic compile/observation witness, archive-backed
+`ukpga/1978/30` effect `key-cc1865c36ce8243de301c79a33418976`, and ambiguous
+prefix negative all pass. The full schedule compiler and UK effect/miss/source
+adjudication set remain green; the direct effect report now carries one typed
+operation, zero blocking lowering rejections, and deterministic execution
+authorization for this source row.

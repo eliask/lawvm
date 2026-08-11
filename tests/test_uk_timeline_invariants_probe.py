@@ -32,13 +32,25 @@ from pathlib import Path
 
 import pytest
 
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    TextPatchSpec,
+    TextSelector,
+)
 from lawvm.core.provenance import OperationSource
 from lawvm.core.quirks_disposition import QuirksDisposition
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.timeline_invariants_probe import (
+    UK_TIMELINE_CROSS_SOURCE_INSERT_ACTION_FAMILY_RULE_ID,
+    UK_TIMELINE_CROSS_SOURCE_TEXT_PATCH_COMPOSITION_KIND,
     UK_TIMELINE_INVARIANTS_KIND,
+    UK_TIMELINE_PARENT_SNAPSHOT_LEAF_BINDING_KIND,
+    UK_TIMELINE_SCHEDULE_ROOT_ALIAS_KIND,
+    UK_TIMELINE_SNAPSHOT_COMPOSITION_KIND,
     probe_uk_timeline_invariants,
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
@@ -150,6 +162,341 @@ def test_probe_checks_timeline_against_materialized_ir(monkeypatch) -> None:
         source_statute="timeline/base/1",
     )
     assert captured == [replayed]
+
+
+def test_probe_emits_snapshot_composition_observation(monkeypatch) -> None:
+    """The production probe carries the same-effect composition witness."""
+
+    import lawvm.uk_legislation.timeline_invariants_probe as probe_module
+
+    base = _base_statute("timeline/composition/1")
+    source = OperationSource(
+        statute_id="ukpga/test/1",
+        effective="2020-01-01",
+    )
+    operations = tuple(
+        LegalOperation(
+            op_id=f"fragment-{suffix}",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "1"),)),
+            source=source,
+            group_id="effect-1",
+        )
+        for suffix in ("0", "1")
+    )
+    snapshots = tuple(
+        LegalOperation(
+            op_id=f"uk_snapshot_part-{suffix}_fragment-{suffix}",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(("part", "PART I"), ("section", "1")),
+            ),
+            source=source,
+            group_id="effect-1",
+            witness_rule_id=(
+                "uk_replay_physical_snapshot_path_bound"
+            ),
+        )
+        for suffix in ("0", "1")
+    )
+    captured: list[tuple[LegalOperation, ...]] = []
+
+    monkeypatch.setattr(
+        probe_module,
+        "compile_timelines",
+        lambda _base, timeline_ops, **_kwargs: captured.append(
+            tuple(timeline_ops)
+        )
+        or {},
+    )
+    monkeypatch.setattr(
+        probe_module,
+        "check_all_timeline_invariants_typed",
+        lambda *_args, **_kwargs: [],
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    probe_uk_timeline_invariants(
+        base,
+        operations,
+        pit_date="2020-01-01",
+        materialized_ir=base,
+        replay_snapshots=snapshots,
+        adjudications_out=adjudications,
+        source_statute=base.statute_id,
+    )
+
+    assert captured == [(snapshots[1],)]
+    rows = [
+        row
+        for row in adjudications
+        if row.kind == UK_TIMELINE_SNAPSHOT_COMPOSITION_KIND
+    ]
+    assert len(rows) == 1
+    assert rows[0].blocking is False
+    assert rows[0].detail["reason_code"] == "same_effect_snapshot_composed"
+
+
+def test_probe_emits_parent_snapshot_leaf_binding_observation(monkeypatch) -> None:
+    """The production probe admits a unique leaf from a broad CoW snapshot."""
+
+    import lawvm.uk_legislation.timeline_invariants_probe as probe_module
+
+    base = _base_statute("timeline/parent-snapshot/1")
+    source = OperationSource(
+        statute_id="ukpga/parent-snapshot/1",
+        effective="2020-01-01",
+    )
+    operation = LegalOperation(
+        op_id="parent-leaf-source",
+        sequence=2,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "2A"),)),
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="2A",
+            text="new section",
+            attrs={"eId": "section-2A"},
+        ),
+        source=source,
+        group_id="parent-leaf-effect",
+    )
+    snapshot = LegalOperation(
+        op_id=operation.op_id,
+        sequence=operation.sequence,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("part", "PART I"),)),
+        payload=IRNode(
+            kind=IRNodeKind.PART,
+            label="PART I",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="2A",
+                    text="new section",
+                    attrs={"eId": "section-2A"},
+                ),
+            ),
+        ),
+        source=source,
+        group_id=operation.group_id,
+        witness_rule_id="uk_replay_physical_snapshot_path_bound",
+    )
+    captured: list[tuple[LegalOperation, ...]] = []
+    monkeypatch.setattr(
+        probe_module,
+        "compile_timelines",
+        lambda _base, timeline_ops, **_kwargs: captured.append(
+            tuple(timeline_ops)
+        )
+        or {},
+    )
+    monkeypatch.setattr(
+        probe_module,
+        "check_all_timeline_invariants_typed",
+        lambda *_args, **_kwargs: [],
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    probe_uk_timeline_invariants(
+        base,
+        (operation,),
+        pit_date="2020-01-01",
+        materialized_ir=base,
+        replay_snapshots=(snapshot,),
+        adjudications_out=adjudications,
+        source_statute=base.statute_id,
+    )
+
+    assert len(captured) == 1
+    assert captured[0][0].target == LegalAddress(
+        path=(("part", "PART I"), ("section", "2A")),
+    )
+    rows = [
+        row
+        for row in adjudications
+        if row.kind == UK_TIMELINE_PARENT_SNAPSHOT_LEAF_BINDING_KIND
+    ]
+    assert len(rows) == 1
+    assert rows[0].blocking is False
+    assert rows[0].detail["reason_code"] == "parent_snapshot_leaf_bound"
+
+
+def test_probe_emits_schedule_root_alias_observation(monkeypatch) -> None:
+    """The production probe records a numeric/prefixed root alias witness."""
+
+    import lawvm.uk_legislation.timeline_invariants_probe as probe_module
+
+    base = _base_statute("timeline/schedule-alias/1")
+    source = OperationSource(
+        statute_id="ukpga/schedule-alias/1",
+        effective="2020-01-01",
+    )
+    operation = LegalOperation(
+        op_id="schedule-alias-source",
+        sequence=3,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            root="supplements",
+            path=(("schedule", "22"), ("paragraph", "87a")),
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="87A",
+            text="updated paragraph",
+        ),
+        source=source,
+        group_id="schedule-alias-group",
+    )
+    snapshot = LegalOperation(
+        op_id="uk_snapshot_schedule-alias-source",
+        sequence=operation.sequence,
+        action=operation.action,
+        target=LegalAddress(
+            root="supplements",
+            path=(("schedule", "SCHEDULE 22"), ("paragraph", "87A")),
+        ),
+        payload=operation.payload,
+        source=source,
+        group_id=operation.group_id,
+        witness_rule_id="uk_replay_physical_snapshot_path_bound",
+    )
+    captured: list[tuple[LegalOperation, ...]] = []
+    monkeypatch.setattr(
+        probe_module,
+        "compile_timelines",
+        lambda _base, timeline_ops, **_kwargs: captured.append(tuple(timeline_ops))
+        or {},
+    )
+    monkeypatch.setattr(
+        probe_module,
+        "check_all_timeline_invariants_typed",
+        lambda *_args, **_kwargs: [],
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    probe_uk_timeline_invariants(
+        base,
+        (operation,),
+        pit_date="2020-01-01",
+        materialized_ir=base,
+        replay_snapshots=(snapshot,),
+        adjudications_out=adjudications,
+        source_statute=base.statute_id,
+    )
+
+    assert captured == [(snapshot,)]
+    rows = [
+        row
+        for row in adjudications
+        if row.kind == UK_TIMELINE_SCHEDULE_ROOT_ALIAS_KIND
+    ]
+    assert len(rows) == 1
+    assert rows[0].blocking is False
+    assert rows[0].detail["reason_code"] == "schedule_root_label_alias"
+
+
+def test_probe_emits_cross_source_text_patch_composition_observation(monkeypatch) -> None:
+    """The production probe exposes the exact cross-source preimage witness."""
+
+    import lawvm.uk_legislation.timeline_invariants_probe as probe_module
+
+    base = _base_statute("timeline/cross-source/1")
+    effective = "2020-01-01"
+    phrase = "the earlier statutory phrase"
+    logical_target = LegalAddress(path=(("section", "1"),))
+    prior_source = OperationSource(statute_id="ukpga/prior", effective=effective)
+    patch_source = OperationSource(statute_id="uksi/patch", effective=effective)
+    prior_operation = LegalOperation(
+        op_id="prior-cross-source",
+        sequence=10,
+        action=StructuralAction.INSERT,
+        target=logical_target,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text=phrase),
+        source=prior_source,
+        group_id="prior-effect",
+    )
+    patch_operation = LegalOperation(
+        op_id="patch-cross-source",
+        sequence=11,
+        action=StructuralAction.TEXT_PATCH,
+        target=logical_target,
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text=phrase),
+            replacement="the commenced phrase",
+        ),
+        source=patch_source,
+        group_id="patch-effect",
+    )
+    physical_target = LegalAddress(
+        path=(("part", "PART I"), ("section", "1")),
+    )
+    snapshots = (
+        LegalOperation(
+            op_id="uk_snapshot_prior-cross-source",
+            sequence=10,
+            action=StructuralAction.INSERT,
+            target=physical_target,
+            payload=prior_operation.payload,
+            source=prior_source,
+            group_id="prior-effect",
+            witness_rule_id="uk_replay_physical_snapshot_path_bound",
+        ),
+        LegalOperation(
+            op_id="uk_snapshot_patch-cross-source",
+            sequence=11,
+            action=StructuralAction.REPLACE,
+            target=physical_target,
+            payload=IRNode(
+                kind=IRNodeKind.SECTION,
+                label="1",
+                text="the commenced phrase",
+            ),
+            source=patch_source,
+            group_id="patch-effect",
+            witness_rule_id="uk_replay_physical_snapshot_path_bound",
+        ),
+    )
+
+    monkeypatch.setattr(
+        probe_module,
+        "compile_timelines",
+        lambda _base, timeline_ops, **_kwargs: tuple(timeline_ops),
+    )
+    monkeypatch.setattr(
+        probe_module,
+        "check_all_timeline_invariants_typed",
+        lambda *_args, **_kwargs: [],
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    probe_uk_timeline_invariants(
+        base,
+        (prior_operation, patch_operation),
+        pit_date=effective,
+        materialized_ir=base,
+        replay_snapshots=snapshots,
+        adjudications_out=adjudications,
+        source_statute=base.statute_id,
+    )
+
+    rows = [
+        row
+        for row in adjudications
+        if row.kind == UK_TIMELINE_CROSS_SOURCE_TEXT_PATCH_COMPOSITION_KIND
+    ]
+    assert len(rows) == 1
+    assert rows[0].blocking is False
+    assert rows[0].detail["reason_code"] == (
+        "cross_source_text_patch_snapshot_composed"
+    )
+    assert rows[0].detail["retained_action"] == "insert"
+    assert rows[0].detail["action_family_rule_id"] == (
+        UK_TIMELINE_CROSS_SOURCE_INSERT_ACTION_FAMILY_RULE_ID
+    )
 
 
 def test_probe_disabled_by_default(monkeypatch) -> None:

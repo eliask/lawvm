@@ -147,6 +147,15 @@ UK_REPLAY_RECOVERY_OBSERVATIONS: dict[str, UKReplayRecoveryObservation] = {
         strict_disposition="record",
         source_shape="ordinal_paragraph_range_selector",
     ),
+    "uk_replay_schedule_entry_child_paragraph_omission_applied": UKReplayRecoveryObservation(
+        message=(
+            "UK replay omitted one source-labelled paragraph only after proving "
+            "the unique anchored schedule entry and its flattened child boundary."
+        ),
+        family="text_rewrite_recovery",
+        strict_disposition="record",
+        source_shape="schedule_entry_child_paragraph_selector",
+    ),
     "uk_replay_after_anchor_to_end_text_rewrite_applied": UKReplayRecoveryObservation(
         message=(
             "UK replay applied an after-anchor tail text rewrite "

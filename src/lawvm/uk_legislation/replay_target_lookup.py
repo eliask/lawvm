@@ -668,6 +668,64 @@ def uk_body_chapter_p1group_path_matches_target(
     return flattened_path == target_path
 
 
+def uk_body_chapter_p1group_pgroup_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+) -> bool:
+    """Prove a body ``part/chapter/p1group/section/pgroup`` insert parent.
+
+    This is the nested-``pgroup`` counterpart to
+    :func:`uk_body_chapter_p1group_path_matches_target`.  The latter is used
+    for the enacted shape whose transparent chapter owns the write directly;
+    this proof is deliberately narrower and admits only an already-selected
+    anonymous ``pgroup`` parent at the end of the path.  The chapter is the
+    copy-on-write storage owner for this exact insert carrier, so callers may
+    declare the ``part/chapter`` prefix without widening the logical target.
+    No lookup or sibling selection occurs here.
+    """
+
+    if not isinstance(target, LegalAddress) or not target.path:
+        return False
+    if target.root not in (None, "body"):
+        return False
+    if str(target.path[0][0]).casefold() != "section":
+        return False
+    # ``crossheading`` is an optional transparent carrier.  The minimal
+    # enacted shape is therefore ``part/chapter/p1group/section/pgroup``
+    # (five segments); a crossheading-bearing path has one additional step.
+    if len(path) < 5 or str(path[0][0]).casefold() != "part":
+        return False
+
+    cursor = 1
+    if cursor >= len(path) or str(path[cursor][0]).casefold() != "chapter":
+        return False
+    cursor += 1
+    if cursor < len(path) and str(path[cursor][0]).casefold() == "crossheading":
+        cursor += 1
+    if (
+        cursor >= len(path)
+        or str(path[cursor][0]).casefold() != "p1group"
+        or str(path[cursor][1]).strip()
+    ):
+        return False
+    cursor += 1
+    if (
+        cursor + 1 >= len(path)
+        or str(path[cursor][0]).casefold() != "section"
+        or str(path[cursor + 1][0]).casefold() != "pgroup"
+        or str(path[cursor + 1][1]).strip()
+        or len(path) != cursor + 2
+    ):
+        return False
+
+    target_path = tuple(
+        (str(kind), str(label)) for kind, label in target.path
+    )
+    return target_path == (
+        (str(path[cursor][0]), str(path[cursor][1])),
+    )
+
+
 def uk_body_pgroup_heading_path_matches_target(
     path: TreePath,
     target: LegalAddress,

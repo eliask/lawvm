@@ -276,6 +276,8 @@ TimelineIssueKind = Literal[
     "missing_insert_payload",
     "missing_replace_payload",
     "missing_replace_target",
+    "target_bound_from_active_ancestor",
+    "schedule_root_presentation_alias_bound",
     "same_wave_migration_destination_bound",
     "same_wave_renumber_transit_lineage_selected",
     "same_wave_renumber_vacated_destination_selected",
@@ -436,6 +438,7 @@ class TimelineIssue:
             "renumber_source_bound_from_active_ancestor",
             "renumber_source_shadowed_by_active_ancestor",
             "renumber_source_bound_from_migration_history",
+            "target_bound_from_active_ancestor",
             "same_moment_target_version_dependency_applied",
             "same_moment_target_version_dependency_new_insert_independent",
             "same_wave_migration_destination_bound",
@@ -503,6 +506,9 @@ def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
         role = OBSERVATION_ROLE
     elif issue.kind == "renumber_source_bound_from_migration_history":
         kind = "TIME.RENUMBER_SOURCE_BOUND_FROM_MIGRATION_HISTORY"
+        role = OBSERVATION_ROLE
+    elif issue.kind == "target_bound_from_active_ancestor":
+        kind = "TIME.TARGET_BOUND_FROM_ACTIVE_ANCESTOR"
         role = OBSERVATION_ROLE
     elif issue.kind == "renumber_destination_payload_root_mismatch":
         kind = "TIME.RENUMBER_DESTINATION_PAYLOAD_ROOT_MISMATCH"

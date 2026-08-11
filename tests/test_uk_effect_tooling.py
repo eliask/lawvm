@@ -39,6 +39,7 @@ from lawvm.tools.uk_effect import (
     _resolve_parent_presence,
     _resolve_target_presence,
     _source_state as _uk_effect_source_state,
+    _table_carrier_witness,
     blocking_lowering_rejection_rule_counts,
     has_blocking_lowering_rejection,
     lowering_observation_rule_counts,
@@ -100,6 +101,228 @@ def _json_list(value: object) -> list[Any]:
 def test_uk_replay_timeline_uses_witness_temporal_event_builder() -> None:
     """Regression: timeline mode must not call a stale uk_amendment_replay attr."""
     assert uk_replay._uk_temporal_events_from_ops is witness_builders._uk_temporal_events_from_ops
+
+
+def _table_carrier_test_statute(*, extra_table: bool = False, extra_row: bool = False) -> IRStatute:
+    def cell(text: str) -> IRNode:
+        return IRNode(kind=IRNodeKind.CELL, text=text)
+
+    rows = [
+        IRNode(kind=IRNodeKind.ROW, children=(cell("Provision"), cell("Type"))),
+        IRNode(kind=IRNodeKind.ROW, children=(cell("Existing Act"), cell("existing order"))),
+    ]
+    if extra_row:
+        rows.append(IRNode(kind=IRNodeKind.ROW, children=(cell("Oracle Act"), cell("oracle order"))))
+    table = IRNode(kind=IRNodeKind.TABLE, children=tuple(rows))
+    subsection_tables = [table]
+    if extra_table:
+        subsection_tables.append(IRNode(kind=IRNodeKind.TABLE, children=tuple(rows)))
+    subsection = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        children=tuple(subsection_tables),
+    )
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="379",
+        children=(subsection,),
+        attrs={"eId": "section-379"},
+    )
+    return IRStatute(
+        statute_id="ukpga/2020/17",
+        title="Synthetic table statute",
+        body=IRNode(kind=IRNodeKind.BODY, children=(section,)),
+    )
+
+
+def test_table_carrier_witness_projects_unique_carrier_without_ordering_authority() -> None:
+    enacted = _table_carrier_test_statute()
+    oracle = _table_carrier_test_statute(extra_row=True)
+    from lawvm.uk_legislation.replay_executor import UKReplayExecutor
+
+    witness = _table_carrier_witness(
+        affected_provisions="s. 379(1) table",
+        enacted_ir=enacted,
+        oracle_ir=oracle,
+        oracle_resolver=UKReplayExecutor(oracle, eid_map={}, text_map={}),
+        lowering_rejections=[
+            {
+                "rule_id": "uk_effect_table_entry_instruction_rejected",
+                "inserted_table_rows": (
+                    ("Inserted Act",),
+                    ("section 26", "revocation", "false statements"),
+                ),
+            }
+        ],
+    )
+
+    assert witness["rule_id"] == "uk_frontier_table_carrier_witness_projected"
+    assert witness["source_target_address"] == (
+        "section:379/subsection:1/paragraph:table"
+    )
+    assert witness["carrier_address"] == "section:379/subsection:1"
+    assert witness["target_resolution_not_replay_authorization"] is True
+    assert witness["ordering_slot_unresolved"] is True
+    assert witness["inserted_table_rows"] == [
+        ["Inserted Act"],
+        ["section 26", "revocation", "false statements"],
+    ]
+    assert witness["lanes"]["enacted"]["table"]["carrier_status"] == "unique"
+    assert witness["lanes"]["enacted"]["table"]["row_count"] == 2
+    assert witness["lanes"]["oracle"]["table"]["row_count"] == 3
+
+
+def test_table_carrier_witness_records_ambiguous_carrier_without_picking_one() -> None:
+    statute = _table_carrier_test_statute(extra_table=True)
+    from lawvm.uk_legislation.replay_executor import UKReplayExecutor
+
+    witness = _table_carrier_witness(
+        affected_provisions="s. 379(1) table",
+        enacted_ir=statute,
+        oracle_ir=statute,
+        oracle_resolver=UKReplayExecutor(statute, eid_map={}, text_map={}),
+        lowering_rejections=[
+            {
+                "rule_id": "uk_effect_table_entry_instruction_rejected",
+                "inserted_table_rows": (("Inserted Act",),),
+            }
+        ],
+    )
+
+    assert witness["lanes"]["enacted"]["table"] == {
+        "table_count": 2,
+        "carrier_status": "ambiguous",
+        "storage": "direct",
+    }
+    assert witness["ordering_slot_unresolved"] is True
+
+
+def test_uk_effect_main_projects_table_carrier_witness_without_replay_authority(
+    monkeypatch,
+    tmp_path,
+    capsys,
+) -> None:
+    import farchive
+    from lawvm.uk_legislation import source_context, uk_amendment_replay, uk_grafter
+
+    db_path = tmp_path / "uk.farchive"
+    db_path.write_bytes(b"placeholder")
+    effect = UKEffectRecord(
+        effect_id="eff-table-carrier",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2024-05-01",
+        affected_uri="/id/ukpga/2020/17/section/379/1/table",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="17",
+        affected_provisions="s. 379(1) table",
+        affecting_uri="/id/ukpga/2023/41",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2023",
+        affecting_number="41",
+        affecting_provisions="Sch. 13 para. 11",
+        affecting_title="Test Act 2023",
+        in_force_dates=[{"date": "2024-05-01", "prospective": "false"}],
+    )
+    enacted = _table_carrier_test_statute()
+    oracle = _table_carrier_test_statute(extra_row=True)
+    source_bytes = b"<source>" + (b"x" * 128) + b"</source>"
+
+    class FakeArchive:
+        def __init__(self, path):
+            self.path = path
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb) -> bool:
+            return False
+
+        def get(self, _url):
+            return source_bytes
+
+    monkeypatch.setattr(farchive, "Farchive", FakeArchive)
+    monkeypatch.setattr(
+        "lawvm.uk_legislation.effects.load_effects_for_statute_from_archive",
+        lambda _statute_id, _archive, *, parse_rejections_out=None: [effect],
+    )
+    monkeypatch.setattr(
+        "lawvm.uk_legislation.effects.uk_effect_requires_affecting_source_for_replay",
+        lambda _effect, *, applicability_mode: False,
+    )
+    monkeypatch.setattr(
+        "lawvm.uk_legislation.uk_amendment_replay._select_enacted_source_for_current_shell",
+        lambda *, current_context, current_el, **_kwargs: (current_context, current_el, ()),
+    )
+
+    def fake_compile(_effect, _extracted, *, lowering_rejections_out, **_kwargs):
+        lowering_rejections_out.append(
+            {
+                "rule_id": "uk_effect_table_entry_instruction_rejected",
+                "blocking": True,
+                "target_ref": "s. 379(1) table",
+                "inserted_table_rows": (("Inserted Act",),),
+            }
+        )
+        return []
+
+    monkeypatch.setattr(
+        "lawvm.uk_legislation.uk_amendment_replay.compile_effect_to_ir_ops",
+        fake_compile,
+    )
+    monkeypatch.setattr(
+        "lawvm.tools.uk_replay._archive_url_for_statute",
+        lambda statute_id, *, pit_date, enacted: (
+            f"https://example.test/{statute_id}/enacted/data.xml"
+            if enacted
+            else f"https://example.test/{statute_id}/data.xml"
+        ),
+    )
+    monkeypatch.setattr(
+        uk_grafter,
+        "extract_eid_map_bytes",
+        lambda _data: {"eid_map": {}, "text_map": {}},
+    )
+    monkeypatch.setattr(
+        uk_grafter,
+        "parse_uk_statute_ir_bytes",
+        lambda _data, **_kwargs: enacted if _kwargs["version_label"] == "enacted" else oracle,
+    )
+    monkeypatch.setattr(
+        uk_amendment_replay,
+        "_build_affecting_source_context",
+        lambda **kwargs: source_context._build_affecting_source_context(
+            xml_bytes=None,
+            locator=kwargs["locator"],
+            authority_layer=kwargs["authority_layer"],
+        ),
+    )
+
+    from lawvm.tools import uk_effect
+
+    uk_effect.main(
+        Namespace(
+            statute_id="ukpga/2020/17",
+            effect_id="eff-table-carrier",
+            show_text=False,
+            show_payload=False,
+            json=True,
+            db=str(db_path),
+            uk_applicability_mode="effective_date_only",
+        )
+    )
+
+    payload = json.loads(capsys.readouterr().out)
+    witness = payload["table_carrier_witness"]
+    assert witness["rule_id"] == "uk_frontier_table_carrier_witness_projected"
+    assert witness["ordering_slot_unresolved"] is True
+    assert witness["target_resolution_not_replay_authorization"] is True
+    assert payload["frontier_work_item"]["target_witness"][
+        "table_carrier_witness_not_replay_authorization"
+    ] is True
+    assert payload["suggested_claim_template_status"] == "not_available"
 
 
 def test_uk_claim_template_rule_id_set_tracks_supported_templates() -> None:

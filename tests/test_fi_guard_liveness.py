@@ -5976,6 +5976,26 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-30",
     ),
+    "COVERAGE.CLAIM_UNMATCHED": GuardLivenessDebtEntry(
+        owner="lawvm.core.coverage_totality",
+        reason="coverage-totality claim-reference residual is production-wired; needs a replay-lane "
+        "fire-drill",
+        deletion_condition="a production fire-drill drives COVERAGE.CLAIM_UNMATCHED from its live emit site "
+        "(lawvm.core.coverage_totality) into its guarded state and asserts it reaches its consumer "
+        "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
+        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-08-11",
+    ),
+    "FI.DOTTED_SUBPROVISION_SOURCE_PROOF_BLOCKED": GuardLivenessDebtEntry(
+        owner="lawvm.finland.johtolause.dotted_target_resolution",
+        reason="dotted FI source-proof residual is production-wired; needs an unresolved-source "
+        "replay fire-drill",
+        deletion_condition="a production fire-drill drives FI.DOTTED_SUBPROVISION_SOURCE_PROOF_BLOCKED "
+        "from its live emit site (lawvm.finland.johtolause.dotted_target_resolution) into its "
+        "guarded state and asserts it reaches its consumer surface (PhaseResult finding ledger / "
+        "verdict barrier code), then move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
+        last_reviewed="2026-08-11",
+    ),
     "PROVENANCE.SOURCE_ANCHOR_MISSING": GuardLivenessDebtEntry(
         owner="lawvm.core.provenance_totality_audit",
         reason="provenance-totality audit; emit live in core/provenance_totality_audit, report-lane only, "
