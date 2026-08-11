@@ -81,6 +81,27 @@ def _validate_selection_query(
     _validate_query_type(query_type)
 
 
+def validate_selection_query(
+    *,
+    as_of: str,
+    query_type: str,
+    expires_as_of: str = "",
+) -> None:
+    """Validate the shared PIT query rail for result/certificate carriers.
+
+    Selection and materialization certificates must reject the same malformed
+    dates and query types as the execution path.  Keep the canonical check in
+    this module so a wire carrier cannot accept a query that replay would
+    reject (or vice versa).
+    """
+
+    _validate_selection_query(
+        as_of=as_of,
+        query_type=query_type,
+        expires_as_of=expires_as_of,
+    )
+
+
 def _validate_coverage_query(*, as_of: str, query_type: str) -> None:
     try:
         _validate_selection_query(as_of=as_of, query_type=query_type)

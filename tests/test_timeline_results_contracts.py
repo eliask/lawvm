@@ -82,6 +82,29 @@ def test_materialization_coverage_rejects_scalar_string_dimensions() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("as_of", "query_type", "match"),
+    [
+        ("not-a-date", "governing", "as_of must be an exact YYYY-MM-DD date"),
+        ("2024-02-30", "governing", "as_of must be a real calendar date"),
+        ("2024-01-01", "unknown", "query_type is not supported"),
+    ],
+)
+def test_materialization_coverage_rejects_invalid_query_rail(
+    as_of: str,
+    query_type: str,
+    match: str,
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        MaterializationCoverage(as_of=as_of, query_type=cast(Any, query_type))
+
+
+def test_materialization_coverage_accepts_base_sentinel_query_date() -> None:
+    certificate = MaterializationCoverage(as_of="0000-00-00", query_type="governing")
+
+    assert certificate.as_of == "0000-00-00"
+
+
 def test_materialization_result_rejects_scalar_string_dimensions() -> None:
     with pytest.raises(TypeError, match="required_dimensions must be an iterable of strings, not a string"):
         MaterializationResult(
