@@ -263,12 +263,21 @@ These are editorial pagination/marginalia, NOT enacted statutory text — the OL
 consolidated USC body never renders them. The old `_quoted_content_node` flattened
 them into the materialized payload (`(2) Time period.A plan …`), which the published
 Code lacks. Resolution (in `amendatory.py`): `_itertext_excluding_sidenotes` prunes
-the `fontsize8` sidenote and `<page>` subtrees while preserving their tail text and
-the full statutory body verbatim. This is a FAITHFULNESS fix (we were materializing
-sidenote text the statute does not contain), not a comparison hack. It demotes
-§1329 to `oracle_suspect` (the sole divergence was the "Time period." marginal note)
-and removes the inline-heading divergence from §501. Pinned by
-`test_add_at_end_payload_prunes_editorial_sidenotes_and_page_stamps`.
+the classed `fontsize8` paragraph and `<page>` subtrees everywhere, plus the
+source-owned `<sidenote>` container only for the proven single-section payload
+shape (terminal marker, direct under the payload `content`, no ref or tail), while
+preserving their tail text and the full statutory body verbatim. PL 118-78 §2(b)(1)
+is the real witness: its unclassified
+`<sidenote><p>Evaluation.</p></sidenote>` used to leak `Evaluation.` into 18 U.S.C.
+§1352. Other unclassified sidenotes remain source witnesses until their shape is
+proven; this narrow guard avoids hiding routing/classification evidence. This is a
+FAITHFULNESS fix (we were materializing sidenote text the statute does not contain),
+not a comparison hack. It demotes §1329 and §1352 to `oracle_suspect` (the remaining
+differences are the already-owned OLRC quote/space projection) and removes the
+inline-heading divergence from §501. Pinned by
+`test_add_at_end_payload_prunes_editorial_sidenotes_and_page_stamps`,
+`test_add_at_end_payload_prunes_unclassified_sidenote_container`, and the
+archive-backed `test_real_title18_pl118_78_sidenote_container_is_pruned_and_classified`.
 
 ## F8 — sub-section-granularity materialization — RESOLVED (dry-run-side)
 A REPLACE/INSERT/TEXT_REPLACE/TEXT_REPEAL whose target is deeper than `section`
@@ -1522,6 +1531,35 @@ unique labels.  Synthetic positive/negative and composition tests, the
 archive-backed PL 116-31 lowering witness, and the Title 18 2018→2020 row pin
 the exact byte-equal replay and no sibling deletion.
 
+## F86 — quoted Act titles do not hide amend-to-read chapeaux — RESOLVED (lowering)
+
+PL 116-94 §212(a)(3)(D) places a quoted Act title before the typed phrase
+`is amended to read as follows`.  The former action-prefix prefilter stopped at
+that first quote and left the instruction as `us_amendatory_unrecognized_form`,
+despite an explicit 2 U.S.C. §1802 target and typed `quotedContent` replacement.
+The lowerer now reconstructs only the parsed unquoted source boundary (dropping
+typed quoted operands and retaining their tails) for this one classifier recovery;
+payload prose cannot trigger it.  The operation carries the named
+`us_amend_to_read_quoted_target_prefix` provenance, while its pending effective
+condition remains owned by the temporal dry-run lane.  Synthetic positive/negative
+production-path tests and the canonical PL 116-94 lowering witness pin the
+recovery and its replay boundary.
+
+## F87 — each-place punctuation-word replacements — RESOLVED (lowering)
+
+PL 118-159 §1701(a)(23)(A) / 10 U.S.C. §1558 says to strike `“,,”` **each
+place it appears** and insert a comma. The existing punctuation-word family
+already owned the exact quoted anchor and punctuation replacement, but its
+recognizer did not admit the all-occurrence connector and its lowering path
+forced a single selector occurrence. The lowerer now admits the bounded
+`each/both place(s) it/they/such term appears/occurs` forms and carries the
+source-owned all-occurrence selector (`occurrence=-1`, `Auto`) into the typed
+patch. A free-form continuation remains the generic missing-operands residual;
+the connector cannot silently consume a compound tail. Pinned by
+`test_strike_insert_punctuation_word_honors_each_place_scope`, the negative
+`test_strike_insert_punctuation_word_rejects_unbounded_each_place_tail`, and the
+archive-backed Title 10 §1558 replay witness.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
@@ -1530,9 +1568,10 @@ the exact byte-equal replay and no sibling deletion.
    table-of-subchapters insertion whose actual §1181–§1194 section block already
    lowers separately. It must remain outside legal state because LawVM has no
    editorial table node. Across the corpus, the next agreement-yielding work is
-   still the punctuation `strike_insert` + non-quotedText strike forms in
-   `amendatory.py`'s `_classify_action` / strike branch. The dry-run sub-section
-   materialization (F8/F9b) is ready to consume those ops once lowered.
+   still the remaining punctuation `strike_insert` + non-quotedText strike forms
+   in `amendatory.py`'s `_classify_action` / strike branch (F87 closes the bounded
+   each-place punctuation-word subfamily). The dry-run sub-section materialization
+   (F8/F9b) is ready to consume those ops once lowered.
 1. **Editorial-faithfulness + sub-section levers (F6/F7/F8) — DONE.** F7 prunes
    govinfo marginal sidenotes + page stamps from the materialized payload
    (faithfulness fix); F6 folds curly/straight quote shapes in the comparison

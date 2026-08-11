@@ -157,6 +157,15 @@ RULE_AMEND_AS_FOLLOWS = "us_amend_as_follows"
 # project it off the payload before the legal-operation waist and retain the
 # proof as a named, strict-rejectable finding/provenance tag.
 RULE_AMEND_TO_READ_SOURCE_CATCHLINE = "us_amend_to_read_source_catchline_projection"
+# Some USLM chapeaux place a quoted Act title before the typed ``amend`` action
+# (for example PL 116-94 §212(a)(3)(D)).  The ordinary action-prefix classifier
+# stops at the first quote, so the source-owned ``amended to read`` phrase would
+# otherwise be lost even though the typed action and quotedContent payload are
+# present.  This tag records the narrow unquoted-source recovery; it never grants
+# replay authority without the existing amend-to-read target/payload proof.
+RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX = (
+    "us_amend_to_read_quoted_target_prefix"
+)
 # A source chapeau may identify a codified section by its Act-relative label
 # (``Section 6 of such Act (50 U.S.C. 98e)``).  The mapping is evidence for a
 # comparison-only codification projection; it never rewrites an inserted payload
@@ -3599,6 +3608,39 @@ def _text_of(elem: ET.Element) -> str:
     return text
 
 
+def _unquoted_instruction_text(
+    elem: ET.Element | None, fallback: str
+) -> str:
+    """Return source prose with typed quoted operands omitted.
+
+    Action-family classification needs the unquoted chapeau even when a source
+    places a quoted Act title before the action verb.  Reconstruct that chapeau
+    from the parsed XML boundary (dropping ``quotedText``/``quotedContent`` and
+    retaining their tails) rather than rescanning a flattened payload for legal
+    meaning.  The fallback is used only for malformed/direct callers with no
+    source element.
+    """
+    if elem is None:
+        return fallback
+    parts: list[str] = []
+
+    def walk(node: ET.Element) -> None:
+        if node.text:
+            parts.append(node.text)
+        for child in node:
+            if _localname(child.tag) in _NON_TARGET_REF_CONTAINER_TAGS:
+                if child.tail:
+                    parts.append(child.tail)
+                continue
+            walk(child)
+            if child.tail:
+                parts.append(child.tail)
+
+    walk(elem)
+    prose = _collapse_ws_strip("".join(parts))
+    return prose or fallback
+
+
 # Curly/straight quote marks the USLM wraps around an inline literal in the
 # *prose* (siblings of <quotedText>, never inside it). Only an enclosing matched
 # pair is peeled — never edge punctuation that is part of the literal.
@@ -3882,12 +3924,17 @@ def _amending_actions(elem: ET.Element) -> list[str]:
 # (the topical/effective-date markers "Time period.", "Definitions.", "Deadline.",
 # "Effective date.", page-break "134 STAT. ..." stamps) as small-font ``<p>``
 # elements inside ``<quotedContent>``. These are EDITORIAL marginalia, not enacted
-# statutory text — the OLRC consolidated USC body never renders them. They are
-# distinguished by their ``fontsize8`` paragraph class (the small marginal-note
-# font; real enacted body is ``fontsize10``/``fontsize12``). Excluding them from
-# the materialized payload is a faithfulness fix, not a comparison hack: a quoted
-# block that pulls "(2) Time period.A plan ..." into the body is materializing
-# sidenote text the statute does not contain.
+# statutory text — the OLRC consolidated USC body never renders them. Most records
+# expose a ``fontsize8`` paragraph class (the small marginal-note font; real
+# enacted body is ``fontsize10``/``fontsize12``), while some records wrap the same
+# material in an unclassified ``<sidenote>`` container directly under a payload
+# ``<content>`` at the end of the payload (PL 118-78 §2(b)(1)'s terminal
+# ``Evaluation.`` marker). Excluding both source-owned forms from the materialized
+# payload is a faithfulness fix, not a comparison hack: a quoted block that pulls
+# ``(2) Time period.A plan ...`` or ``section.Evaluation.`` into the body is
+# materializing sidenote text the statute does not contain. Other unclassified
+# sidenotes remain available as source structure; their shape is not yet proven
+# editorial.
 _EDITORIAL_SIDENOTE_CLASS = "fontsize8"
 # USLM ``<page>`` elements are the Statutes-at-Large page-break stamps
 # ("134 STAT. 3219") govinfo injects between body runs. Like the sidenotes they
@@ -3895,42 +3942,90 @@ _EDITORIAL_SIDENOTE_CLASS = "fontsize8"
 _EDITORIAL_PRUNE_TAGS = frozenset({"page"})
 
 
-def _is_editorial_sidenote(elem: ET.Element) -> bool:
-    if _localname(elem.tag) in _EDITORIAL_PRUNE_TAGS:
+def _is_editorial_sidenote(
+    elem: ET.Element,
+    *,
+    inside_quoted_content: bool = False,
+    parent_localname: str | None = None,
+    prune_unclassified_sidenotes: bool = False,
+) -> bool:
+    local = _localname(elem.tag)
+    if local in _EDITORIAL_PRUNE_TAGS:
         return True
+    if local == "sidenote":
+        cls = elem.get("class", "")
+        if _EDITORIAL_SIDENOTE_CLASS in cls.split():
+            return True
+        # A small source lane exposes the marginal marker as an unclassified
+        # container (PL 118-78 §2(b)(1)'s terminal ``Evaluation.``). It is
+        # admissible only inside a single-section quoted payload, directly under
+        # its body ``content`` node, with no reference or following tail. Other
+        # unclassified sidenotes remain parser/source witnesses.
+        return (
+            prune_unclassified_sidenotes
+            and inside_quoted_content
+            and parent_localname == "content"
+            and not any(
+                _localname(descendant.tag) == "ref" for descendant in elem.iter()
+            )
+            and _collapse_ws_strip("".join(elem.itertext())) == "Evaluation."
+            and not (elem.tail or "").strip()
+        )
     cls = elem.get("class", "")
     if not cls or _EDITORIAL_SIDENOTE_CLASS not in cls:
         return False
     return _EDITORIAL_SIDENOTE_CLASS in cls.split()
 
 
-def _itertext_excluding_sidenotes(elem: ET.Element) -> str:
+def _itertext_excluding_sidenotes(
+    elem: ET.Element, *, prune_unclassified_sidenotes: bool = False
+) -> str:
     """Concatenated descendant text of ``elem`` with editorial sidenotes pruned.
 
     Mirrors :meth:`Element.itertext` but skips the subtree of any element that is a
     legislative-counsel marginal sidenote (``fontsize8`` ``<p>``), and skips that
     element's *text* while keeping its *tail* (the tail belongs to the parent's
-    text flow, not the sidenote). The statutory body text is preserved verbatim.
+    text flow, not the sidenote). When ``prune_unclassified_sidenotes`` is true,
+    the single-section quoted-payload guard also admits the terminal unclassified
+    marker lane; parser callers leave that flag false so routing witnesses remain
+    visible. The statutory body text is preserved verbatim.
     """
     if len(elem) == 0:
         return elem.text or ""
     parts: list[str] = []
 
-    def _walk(node: ET.Element, *, emit_own_text: bool) -> None:
+    def _walk(
+        node: ET.Element,
+        *,
+        emit_own_text: bool,
+        inside_quoted_content: bool,
+    ) -> None:
         if emit_own_text and node.text:
             parts.append(node.text)
+        node_inside_quoted_content = inside_quoted_content or (
+            _localname(node.tag) == "quotedContent"
+        )
         for child in node:
-            if _is_editorial_sidenote(child):
+            if _is_editorial_sidenote(
+                child,
+                inside_quoted_content=node_inside_quoted_content,
+                parent_localname=_localname(node.tag),
+                prune_unclassified_sidenotes=prune_unclassified_sidenotes,
+            ):
                 # Drop the sidenote subtree entirely, but keep its tail text (which
                 # is the surrounding statutory flow that follows the marginal note).
                 if child.tail:
                     parts.append(child.tail)
                 continue
-            _walk(child, emit_own_text=True)
+            _walk(
+                child,
+                emit_own_text=True,
+                inside_quoted_content=node_inside_quoted_content,
+            )
             if child.tail:
                 parts.append(child.tail)
 
-    _walk(elem, emit_own_text=True)
+    _walk(elem, emit_own_text=True, inside_quoted_content=False)
     return "".join(parts)
 
 
@@ -3947,7 +4042,10 @@ _QUOTED_STRUCTURAL_PAYLOAD_KINDS: dict[str, IRNodeKind] = {
 
 
 def _quoted_structural_payload_node(
-    elem: ET.Element, *, text_override: str | None = None
+    elem: ET.Element,
+    *,
+    text_override: str | None = None,
+    prune_unclassified_sidenotes: bool = False,
 ) -> IRNode | None:
     """Carry one quoted USLM structural node and its typed descendants.
 
@@ -3973,12 +4071,20 @@ def _quoted_structural_payload_node(
     for child in elem:
         if _localname(child.tag).casefold() not in _QUOTED_STRUCTURAL_PAYLOAD_KINDS:
             continue
-        nested = _quoted_structural_payload_node(child)
+        nested = _quoted_structural_payload_node(
+            child,
+            prune_unclassified_sidenotes=prune_unclassified_sidenotes,
+        )
         if nested is None:
             return None
         children.append(nested)
     text = (
-        _collapse_ws_strip(_itertext_excluding_sidenotes(elem))
+        _collapse_ws_strip(
+            _itertext_excluding_sidenotes(
+                elem,
+                prune_unclassified_sidenotes=prune_unclassified_sidenotes,
+            )
+        )
         if text_override is None
         else text_override
     )
@@ -3996,7 +4102,9 @@ def _quoted_structural_payload_node(
     )
 
 
-def _quoted_section_body_text(elem: ET.Element) -> str | None:
+def _quoted_section_body_text(
+    elem: ET.Element, *, prune_unclassified_sidenotes: bool = False
+) -> str | None:
     """Return a structured section's body, excluding its num/catchline.
 
     New-section quotedContent commonly carries nested subsections directly under
@@ -4006,7 +4114,10 @@ def _quoted_section_body_text(elem: ET.Element) -> str | None:
     projection, not a scan of rendered prose.
     """
     parts = [
-        _itertext_excluding_sidenotes(child)
+        _itertext_excluding_sidenotes(
+            child,
+            prune_unclassified_sidenotes=prune_unclassified_sidenotes,
+        )
         for child in elem
         if _localname(child.tag).casefold() not in {"num", "heading", "sidenote"}
     ]
@@ -4018,6 +4129,9 @@ def _quoted_content_node(elem: ET.Element) -> IRNode | None:
     """Build an IRNode payload from the first ``<quotedContent>`` block, if any."""
     for q in elem.iter():
         if _localname(q.tag) == "quotedContent":
+            single_section_payload = sum(
+                _localname(child.tag) == "section" for child in q
+            ) == 1
             # Collapse internal formatting whitespace and trim the block's outer
             # serialization whitespace (newlines/indent around <quotedContent> are
             # NOT significant), then peel ONLY the enclosing curly-quote pair. The
@@ -4025,7 +4139,12 @@ def _quoted_content_node(elem: ET.Element) -> IRNode | None:
             # (F4: "…becomes due." not "…becomes due"). Editorial marginal sidenotes
             # (fontsize8 ``<p>``: "Time period.", "Definitions.", page stamps) are
             # pruned — they are not enacted statutory text.
-            collapsed = _collapse_ws_strip(_itertext_excluding_sidenotes(q))
+            collapsed = _collapse_ws_strip(
+                _itertext_excluding_sidenotes(
+                    q,
+                    prune_unclassified_sidenotes=single_section_payload,
+                )
+            )
             text = _peel_enclosing_quotes(collapsed)
             # We carry the quoted block verbatim as the content-node text. When
             # the block contains exactly one structured section, also retain its
@@ -4051,11 +4170,15 @@ def _quoted_content_node(elem: ET.Element) -> IRNode | None:
                     None,
                 )
                 section_label = (num_elem.get("value") or "").strip() if num_elem is not None else ""
-                section_body = _quoted_section_body_text(section_elem)
+                section_body = _quoted_section_body_text(
+                    section_elem,
+                    prune_unclassified_sidenotes=single_section_payload,
+                )
                 if section_label and section_body is not None:
                     section_child = _quoted_structural_payload_node(
                         section_elem,
                         text_override=section_body,
+                        prune_unclassified_sidenotes=single_section_payload,
                     )
             if section_child is not None:
                 children = (section_child,)
@@ -5329,8 +5452,11 @@ _PUNCT_WORD_RE = re.compile(
     # below; this bounded suffix only routes the complete source shape into the
     # existing punctuation-word family.  Without it, forms such as PL 116-92
     # §7122's ``the first place it appears`` fall through to a generic residual.
-    r"(?:\s*,?\s+(?:the\s+)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
-    r"\s+place(?:\s+where)?\s+(?:it|they)\s+(?:appears?|occurs?)(?:\s*,)?)?"
+    r"(?:"
+    r"\s*,?\s+(?:the\s+)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
+    r"\s+place(?:\s+where)?\s+(?:it|they)\s+(?:appears?|occurs?)(?:\s*,)?"
+    r"|\s*,?\s+(?:each|both)\s+places?\s+(?:where\s+)?(?:it|they|such\s+term)\s+(?:appears?|occurs?)(?:\s*,)?"
+    r")?"
     r"\s+and\s+inserting\s+(?:a\s+)?(?P<ins_word>semicolon|comma|period)\b"
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
@@ -11084,6 +11210,27 @@ def _lower_instruction(
         else ()
     )
     family = _classify_action(actions, raw_text)
+    amend_to_read_classifier_provenance: tuple[str, ...] = ()
+    # ``_classify_action`` normally uses the prose before the first quote as its
+    # action prefix.  A quoted Act title can precede the action verb, however,
+    # so that prefix ends too early (PL 116-94 §212(a)(3)(D): ``Act entitled
+    # “...” ... is amended to read ...``).  Re-run only this one family against
+    # the parsed source prose with typed quoted operands removed; a sole typed
+    # ``amend`` action plus the unquoted ``amended to read`` chapeau is enough to
+    # route into the existing payload/target proof.  Payload text cannot trigger
+    # this lane because ``_unquoted_instruction_text`` drops its container.
+    if (
+        family == "unknown"
+        and set(actions) == {"amend"}
+        and _AMENDED_TO_READ_RE.search(
+            _unquoted_instruction_text(source_unit, raw_text)
+        )
+        is not None
+    ):
+        family = "amend_to_read"
+        amend_to_read_classifier_provenance = (
+            RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX,
+        )
     # ``is amended as follows`` is not the same classifier family as the
     # established ``to read as follows`` chapeau.  Route it only when the
     # typed payload/target recognizer proves a single matching structural child;
@@ -11216,6 +11363,8 @@ def _lower_instruction(
             provenance = (*provenance, UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE)
         if explicit_text_occurrence is not None:
             provenance = (*provenance, EXPLICIT_TEXT_OCCURRENCE_PROVENANCE)
+        if _is_each_place_instruction(raw_text):
+            provenance = (*provenance, EACH_PLACE_APPLIES_RULE_ID)
         return provenance
 
     def _make_op(
@@ -12690,15 +12839,20 @@ def _lower_instruction(
             old = m.group("old")
             new_char = _punctuation_word_to_char(m.group("ins_word"))
             if new_char is not None:
+                apply_each_place = _is_each_place_instruction(raw_text)
                 op = _make_op(
                     StructuralAction.TEXT_PATCH,
                     rule_id=RULE_STRIKE_INSERT_PUNCT_WORD,
                     text_patch=TextPatchSpec(
                         kind=TextPatchKindEnum.REPLACE,
                         selector=(
-                            _text_selector(old, each_place=False)
+                            _text_selector(old, each_place=apply_each_place)
                             if explicit_text_occurrence is not None
-                            else _text_selector(old, each_place=False, occurrence=-1)
+                            else _text_selector(
+                                old,
+                                each_place=apply_each_place,
+                                occurrence=-1,
+                            )
                         ),
                         replacement=new_char,
                     ),
@@ -14958,6 +15112,7 @@ def _lower_instruction(
                 rule_id=replacement_rule_id,
                 payload=payload_node,
                 extra_provenance_tags=(
+                    *amend_to_read_classifier_provenance,
                     *(
                         (RULE_AMEND_TO_READ_SOURCE_CATCHLINE,)
                         if projected_source_catchline
