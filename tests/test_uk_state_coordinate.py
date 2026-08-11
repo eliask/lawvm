@@ -132,7 +132,7 @@ def test_effect_coordinate_join_conserves_effects_and_marks_savings_manual() -> 
         affecting_title="",
         affecting_effects_extent="E+W",
         savings_references=[{"ref": "section 9", "uri": "", "text": ""}],
-        in_force_dates=({"date": "2020-01-01", "prospective": "false"},),
+        in_force_dates=[{"date": "2020-01-01", "prospective": "false"}],
     )
     source_disposition = derive_uk_temporal_extent_dispositions((effect,))[0]
     joined = derive_uk_effect_coordinate_dispositions((effect,), (source_disposition,))
