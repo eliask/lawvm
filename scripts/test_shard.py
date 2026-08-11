@@ -2531,6 +2531,7 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/fi_scope_confidence_producer_map_golden.json": ("tools_cli_debug",),
     "tests/data/module_roles_baseline.json": ("core_ir_contracts",),
     "tests/data/naming_hygiene_ratchet_baseline.json": ("core_ir_contracts",),
+    "tests/data/naming_hygiene_ratchet_exceptions.json": ("core_ir_contracts",),
     # FI↔SV bench-corpus curation is a source census input and a bench input;
     # keep both bounded owners explicit when the generator changes.
     "scripts/curate_sv_bench_corpus.py": (

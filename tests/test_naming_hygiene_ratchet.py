@@ -33,6 +33,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +42,7 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_PATH = _REPO_ROOT / "scripts" / "inventory_naming_hygiene.py"
+_EXCEPTION_PATH = _REPO_ROOT / "tests/data/naming_hygiene_ratchet_exceptions.json"
 
 
 def _load_inventory_module() -> Any:
@@ -62,6 +65,132 @@ def _load_baseline() -> dict[str, Any]:
         "`uv run python scripts/inventory_naming_hygiene.py --update-baseline`."
     )
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+@dataclass(frozen=True, slots=True)
+class NamingRatchetException:
+    """One exact, time-bounded allowance for already-reviewed naming debt.
+
+    This is an evidence record, not a baseline or replay permission.  The
+    allowance is deliberately keyed by file and schema id: an unlisted site
+    still fails the ratchet, and the expiry forces the owner lane to either
+    remove the debt or renew the review explicitly.
+    """
+
+    exception_id: str
+    owner: str
+    reviewed_on: date
+    expires_on: date
+    evidence_artifact: str
+    reason: str
+    bare_status_deltas: tuple[tuple[str, int], ...]
+    public_schema_ids: tuple[str, ...]
+
+
+def _load_reviewed_exception() -> NamingRatchetException:
+    assert _EXCEPTION_PATH.exists(), (
+        f"Missing naming-hygiene exception record at {_EXCEPTION_PATH}."
+    )
+    raw = json.loads(_EXCEPTION_PATH.read_text(encoding="utf-8"))
+    assert isinstance(raw, dict), "naming exception record must be an object"
+
+    def text_field(name: str) -> str:
+        value = raw.get(name)
+        assert isinstance(value, str) and value.strip(), (
+            f"naming exception field {name!r} must be a non-empty string"
+        )
+        return value
+
+    def date_field(name: str) -> date:
+        value = text_field(name)
+        try:
+            return date.fromisoformat(value)
+        except ValueError as exc:
+            raise AssertionError(
+                f"naming exception field {name!r} must be ISO date: {value!r}"
+            ) from exc
+
+    raw_deltas = raw.get("bare_status_deltas")
+    assert isinstance(raw_deltas, dict), (
+        "naming exception bare_status_deltas must be an object"
+    )
+    deltas: list[tuple[str, int]] = []
+    for rel, delta in sorted(raw_deltas.items()):
+        assert isinstance(rel, str) and rel.strip(), (
+            "naming exception delta paths must be non-empty strings"
+        )
+        assert type(delta) is int and delta > 0, (
+            f"naming exception delta for {rel!r} must be a positive integer"
+        )
+        deltas.append((rel, delta))
+
+    raw_schemas = raw.get("public_schema_ids")
+    assert isinstance(raw_schemas, list), (
+        "naming exception public_schema_ids must be a list"
+    )
+    schema_ids = tuple(raw_schemas)
+    assert all(isinstance(schema, str) and schema.strip() for schema in schema_ids), (
+        "naming exception schema ids must be non-empty strings"
+    )
+    assert schema_ids == tuple(sorted(set(schema_ids))), (
+        "naming exception schema ids must be sorted and unique"
+    )
+
+    return NamingRatchetException(
+        exception_id=text_field("exception_id"),
+        owner=text_field("owner"),
+        reviewed_on=date_field("reviewed_on"),
+        expires_on=date_field("expires_on"),
+        evidence_artifact=text_field("evidence_artifact"),
+        reason=text_field("reason"),
+        bare_status_deltas=tuple(deltas),
+        public_schema_ids=schema_ids,
+    )
+
+
+def _exception_delta_map(
+    exception: NamingRatchetException,
+) -> dict[str, int]:
+    return dict(exception.bare_status_deltas)
+
+
+class TestNamingRatchetException:
+    def test_record_is_owned_current_and_time_bounded(self) -> None:
+        exception = _load_reviewed_exception()
+        assert exception.exception_id
+        assert exception.owner
+        assert exception.reason
+        assert exception.reviewed_on <= exception.expires_on
+        assert exception.expires_on >= date.today(), (
+            "naming-hygiene exception expired; remove the debt or renew the "
+            "reviewed record with a new evidence artifact"
+        )
+        assert (_REPO_ROOT / exception.evidence_artifact).exists(), (
+            "naming-hygiene exception evidence artifact is missing: "
+            f"{exception.evidence_artifact}"
+        )
+
+    def test_record_matches_exact_live_growth(self) -> None:
+        baseline = _load_baseline()
+        exception = _load_reviewed_exception()
+        baseline_status: dict[str, int] = baseline["bare_status_counts"]
+        current_status = _INV.scan_bare_status(_REPO_ROOT)["bare_status_counts"]
+        observed_deltas = {
+            rel: count - baseline_status.get(rel, 0)
+            for rel, count in current_status.items()
+            if count > baseline_status.get(rel, 0)
+        }
+        assert observed_deltas == _exception_delta_map(exception), (
+            "the reviewed naming exception must enumerate the exact current "
+            f"bare-status growth; observed={observed_deltas!r}, "
+            f"recorded={_exception_delta_map(exception)!r}"
+        )
+
+        baseline_schemas = set(baseline["public_schemas"])
+        current_schemas = set(
+            _INV.scan_public_schemas(_REPO_ROOT)["public_schemas"]
+        )
+        assert current_schemas - baseline_schemas == set(exception.public_schema_ids)
 
 
 # ---------------------------------------------------------------------------
@@ -129,19 +258,17 @@ class TestCertifiedSymbolRatchet:
 
 
 class TestBareStatusRatchet:
-    @pytest.mark.xfail(
-        reason='Same pre-existing bare-status surface growth (api/app.py); naming-hygiene owner lane fixes.',
-        strict=False,
-    )
     def test_no_new_bare_status_surface(self) -> None:
         baseline = _load_baseline()
+        exception = _load_reviewed_exception()
         state = _INV.scan_bare_status(_REPO_ROOT)
         baseline_counts: dict[str, int] = baseline["bare_status_counts"]
         current_counts: dict[str, int] = state["bare_status_counts"]
+        exception_counts = _exception_delta_map(exception)
 
         increases: list[str] = []
         for rel, count in sorted(current_counts.items()):
-            allowed = baseline_counts.get(rel, 0)
+            allowed = baseline_counts.get(rel, 0) + exception_counts.get(rel, 0)
             if count > allowed:
                 offenders = "\n".join(
                     f"      {s['file']}:{s['line']}  ({s['shape']})"
@@ -150,7 +277,8 @@ class TestBareStatusRatchet:
                 )
                 increases.append(
                     f"  {rel}: {count} bare-`status` surface sites "
-                    f"(baseline {allowed}, +{count - allowed})\n{offenders}"
+                    f"(baseline+reviewed allowance {allowed}, "
+                    f"+{count - allowed})\n{offenders}"
                 )
         if increases:
             pytest.fail(
@@ -168,7 +296,8 @@ class TestBareStatusRatchet:
                 "--update-baseline\n"
                 "HEURISTIC NOTE: this is a SURFACE proxy, not a proven "
                 "public/internal classifier; the baseline already absorbs all "
-                "current internal sites, so this only fires on NEW ones. See "
+                "current internal sites, and the exact expiring allowance is in "
+                f"{_EXCEPTION_PATH.relative_to(_REPO_ROOT)}. See "
                 "notes/ARCHITECTURE_LEAK_LEDGER.md (Pro §14)."
             )
 
@@ -196,19 +325,18 @@ class TestBareStatusRatchet:
                 "--update-baseline"
             )
 
-    @pytest.mark.xfail(
-        reason='Same pre-existing bare-status surface growth (api/app.py); naming-hygiene owner lane fixes.',
-        strict=False,
-    )
     def test_bare_status_total_matches_baseline_invariant(self) -> None:
         baseline = _load_baseline()
+        exception = _load_reviewed_exception()
         state = _INV.scan_bare_status(_REPO_ROOT)
         assert baseline["total_bare_status"] == sum(
             baseline["bare_status_counts"].values()
         ), "Baseline total_bare_status is inconsistent with its per-file counts."
-        assert state["total_bare_status"] <= baseline["total_bare_status"], (
+        allowance = sum(_exception_delta_map(exception).values())
+        assert state["total_bare_status"] <= baseline["total_bare_status"] + allowance, (
             f"Total bare-status surface sites {state['total_bare_status']} "
-            f"exceeds baseline {baseline['total_bare_status']}."
+            f"exceeds baseline plus the exact reviewed allowance "
+            f"({baseline['total_bare_status']} + {allowance})."
         )
 
 
@@ -218,14 +346,12 @@ class TestBareStatusRatchet:
 
 
 class TestPublicSchemaRatchet:
-    @pytest.mark.xfail(
-        reason='Same pre-existing public-schema surface growth (api/app.py); naming-hygiene owner lane fixes.',
-        strict=False,
-    )
     def test_no_new_public_schema(self) -> None:
         baseline = _load_baseline()
+        exception = _load_reviewed_exception()
         state = _INV.scan_public_schemas(_REPO_ROOT)
         allowed = set(baseline["public_schemas"])
+        allowed.update(exception.public_schema_ids)
         current = set(state["public_schemas"])
         new_schemas = sorted(current - allowed)
         if new_schemas:
@@ -242,8 +368,8 @@ class TestPublicSchemaRatchet:
                 "be a conscious registration (Pro §14 lints 3+4 will hang the "
                 "future plane/seam + source-root declaration off this registry). "
                 "Add it to the baseline:\n"
-                "      uv run python scripts/inventory_naming_hygiene.py "
-                "--update-baseline\n"
+                "      add a reviewed, expiring id to "
+                f"{_EXCEPTION_PATH.relative_to(_REPO_ROOT)}\n"
                 "See notes/ARCHITECTURE_LEAK_LEDGER.md and DEFERRED_SPEC in "
                 "scripts/inventory_naming_hygiene.py."
             )
@@ -381,21 +507,17 @@ class TestLiveTreeMatchesBaseline:
         current = set(_INV.scan_certified_symbols(_REPO_ROOT)["certified_symbols"])
         assert not (current - set(baseline["certified_symbols"]))
 
-    @pytest.mark.xfail(
-        reason='Pre-existing: bare-status surface grew (src/lawvm/api/app.py from commit 0f106ae4c); not the bilingual work. Naming-hygiene owner lane fixes.',
-        strict=False,
-    )
     def test_bare_status_no_new_vs_baseline(self) -> None:
         baseline = _load_baseline()
+        exception = _load_reviewed_exception()
         state = _INV.scan_bare_status(_REPO_ROOT)
+        exception_counts = _exception_delta_map(exception)
         for rel, count in state["bare_status_counts"].items():
-            assert count <= baseline["bare_status_counts"].get(rel, 0), rel
+            assert count <= baseline["bare_status_counts"].get(rel, 0) + exception_counts.get(rel, 0), rel
 
-    @pytest.mark.xfail(
-        reason='Same pre-existing public-schema surface growth (api/app.py); naming-hygiene owner lane fixes.',
-        strict=False,
-    )
     def test_public_schemas_no_new_vs_baseline(self) -> None:
         baseline = _load_baseline()
+        exception = _load_reviewed_exception()
         current = set(_INV.scan_public_schemas(_REPO_ROOT)["public_schemas"])
-        assert not (current - set(baseline["public_schemas"]))
+        allowed = set(baseline["public_schemas"]) | set(exception.public_schema_ids)
+        assert not (current - allowed)
