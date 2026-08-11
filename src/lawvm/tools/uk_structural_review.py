@@ -48,6 +48,7 @@ from lawvm.tools.uk_structural_comparison_v2 import (
     UKCoordinateComparison,
     compare_snapshots,
     compare_snapshots_at_coordinate,
+    comparison_address_text,
     comparison_counts,
     snapshot_from_ir,
 )
@@ -410,7 +411,9 @@ def _render_v2_diff(
     if section_filter:
         needle = section_filter.lower()
         selected = tuple(
-            row for row in rows if needle in str(row.key.address).lower()
+            row
+            for row in rows
+            if needle in comparison_address_text(row.key.address).lower()
         )
     counts = comparison_counts(selected)
     lines = [
@@ -432,7 +435,7 @@ def _render_v2_diff(
         else selected
     )
     for row in visible:
-        address = str(row.key.address)
+        address = comparison_address_text(row.key.address)
         if row.disposition is UKComparisonDisposition.ONLY_REPLAY:
             lines.append(f"+REPLAY  {address}")
             if row.replay is not None:

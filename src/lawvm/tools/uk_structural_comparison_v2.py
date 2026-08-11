@@ -147,6 +147,32 @@ class UKCoordinateComparison:
         return not self.commensurability.blocking
 
 
+def comparison_address_text(address: LegalAddress) -> str:
+    """Render a comparison address without dropping sparse occurrence identity."""
+
+    ordinal_by_index = dict(address.ordinals)
+    parts: list[str] = []
+    for index, (kind, label) in enumerate(address.path):
+        ordinal = ordinal_by_index.get(index)
+        suffix = f"[{ordinal}]" if ordinal is not None else ""
+        parts.append(f"{kind}:{label}{suffix}")
+    rendered = "/".join(parts)
+    if address.special is not None:
+        rendered = f"{rendered}/{address.special.value}"
+    if address.root is not None:
+        rendered = f"@{address.root} {rendered}"
+    return rendered
+
+
+def _comparison_address_sort_key(address: LegalAddress) -> tuple[object, ...]:
+    return (
+        address.root or "body",
+        tuple(address.path),
+        tuple(address.ordinals),
+        address.special.value if address.special is not None else "",
+    )
+
+
 def _text(value: object) -> str:
     return value if isinstance(value, str) else ""
 
@@ -315,8 +341,23 @@ def snapshot_from_ir(statute: IRStatute) -> UKComparisonSnapshot:
     # Keep the collision itself as evidence, never one arbitrary member.
     return UKComparisonSnapshot(
         statute_id=statute.statute_id,
-        nodes=tuple(sorted(nodes, key=lambda node: (str(node.key.address), node.raw_eid))),
-        collisions=tuple(sorted(collisions, key=lambda collision: str(collision.key.address))),
+        nodes=tuple(
+            sorted(
+                nodes,
+                key=lambda node: (
+                    _comparison_address_sort_key(node.key.address),
+                    node.raw_eid,
+                ),
+            )
+        ),
+        collisions=tuple(
+            sorted(
+                collisions,
+                key=lambda collision: _comparison_address_sort_key(
+                    collision.key.address
+                ),
+            )
+        ),
     )
 
 
@@ -340,7 +381,10 @@ def compare_snapshots(
     rows: list[UKComparisonRow] = []
     replay_collisions = {collision.key: collision for collision in replay.collisions}
     oracle_collisions = {collision.key: collision for collision in oracle.collisions}
-    for key in sorted(all_keys, key=lambda item: str(item.address)):
+    for key in sorted(
+        all_keys,
+        key=lambda item: _comparison_address_sort_key(item.address),
+    ):
         collision = replay_collisions.get(key) or oracle_collisions.get(key)
         if collision is not None:
             rows.append(

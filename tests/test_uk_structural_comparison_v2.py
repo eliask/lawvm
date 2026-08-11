@@ -8,6 +8,7 @@ from lawvm.tools.uk_structural_comparison_v2 import (
     UKComparisonDisposition,
     compare_snapshots,
     compare_snapshots_at_coordinate,
+    comparison_address_text,
     comparison_counts,
     snapshot_from_ir,
 )
@@ -127,6 +128,24 @@ def test_duplicate_same_label_is_collision_not_traversal_order_winner() -> None:
     assert snapshot.collisions[0].raw_eids == ("schedule-a", "schedule-b")
     rows = compare_snapshots(snapshot, snapshot)
     assert comparison_counts(rows)[UKComparisonDisposition.COLLISION] == 1
+
+
+def test_comparison_address_display_keeps_sparse_duplicate_ordinal() -> None:
+    snapshot = snapshot_from_ir(
+        _statute(
+            body_children=(_section("1", "same"), _section("1", "same")),
+        )
+    )
+
+    section_addresses = [
+        node.key.address
+        for node in snapshot.nodes
+        if node.key.address.leaf_kind() == "section"
+    ]
+    assert [comparison_address_text(address) for address in section_addresses] == [
+        "@body section:1[1]",
+        "@body section:1[2]",
+    ]
 
 
 def test_exact_comparison_does_not_delete_punctuation_or_whitespace() -> None:
