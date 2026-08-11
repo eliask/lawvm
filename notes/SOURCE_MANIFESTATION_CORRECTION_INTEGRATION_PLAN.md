@@ -94,6 +94,26 @@ regression is
 This is a result-accounting guard only: the checker remains independent,
 non-authorizing evidence and still has no durable source/currentness owner.
 
+**Exact acquisition/source-manifestation crosswalk (2026-08-11):**
+`src/lawvm/substrate/source_acquisition_crosswalk.py` now owns the narrow
+crosswalk between the typed acquisition
+`core.source_document.extraction.SourceManifestation` and the substrate
+`SourceManifestation`.  Admission requires the existing source record parent,
+raw-byte digest (including a recomputation over the supplied bytes), locator
+value, locator byte count when present, media type, and fetch timestamp to
+agree; source-role taxonomies remain carried evidence and are not mapped into
+substrate logical kinds.  Mismatches stay as a typed blocked checker result,
+and the production `SourceHistoryProductionAdapter` can only carry an admitted
+immutable crosswalk through
+`build_source_history_production_adapter_from_acquisition`.  The crosswalk is
+also required to close over the retained account record/manifestation
+population at that production seam.  It is evidence-only
+(`replay_authorized=False`, `authorizes_mutation=False`) and
+does not assert authenticity, currentness, source policy, or legal authority.
+Guard-liveness and negative coverage are in
+`tests/test_source_acquisition_crosswalk.py`, including tampered acquisition
+bytes, locator/fetch-time drift, and a lookalike input.
+
 > A bounded NZ second-family audit is now present in
 > `src/lawvm/new_zealand/source_history_qualification.py`. It crosswalks the
 > existing API version labels/XML locators, typed source-tree history witnesses,

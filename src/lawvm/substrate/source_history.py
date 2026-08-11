@@ -17,8 +17,15 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import ClassVar, Final, TypeAlias
 
+from lawvm.core.source_document.extraction import (
+    SourceManifestation as AcquisitionSourceManifestation,
+)
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.roots import leaf_hash, seq_root, set_root
+from lawvm.substrate.source_acquisition_crosswalk import (
+    SourceAcquisitionCrosswalk,
+    build_source_acquisition_crosswalk,
+)
 from lawvm.substrate.source import (
     Availability,
     ExtractionCorrectionAssertion,
@@ -3341,6 +3348,7 @@ class SourceHistoryProductionAdapter:
     currentness: SourceCurrentnessResult | None = None
     changes: tuple[SourceChange, ...] = ()
     invalidation_plans: tuple[SourceInvalidationPlan, ...] = ()
+    acquisition_crosswalk: SourceAcquisitionCrosswalk | None = None
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -3453,6 +3461,10 @@ class SourceHistoryProductionAdapter:
             raise SourceHistoryProductionAdapterError(
                 "invalidation plans must cover exactly the supplied changes"
             )
+        if self.acquisition_crosswalk is not None and type(self.acquisition_crosswalk) is not SourceAcquisitionCrosswalk:
+            raise SourceHistoryProductionAdapterError(
+                "acquisition_crosswalk must be exactly SourceAcquisitionCrosswalk or None"
+            )
         object.__setattr__(self, "changes", changes)
         object.__setattr__(self, "invalidation_plans", plans)
 
@@ -3543,6 +3555,11 @@ class SourceHistoryProductionAdapter:
             ),
             "changes": [item.to_canonical_dict() for item in self.changes],
             "invalidation_plans": [item.to_canonical_dict() for item in self.invalidation_plans],
+            "acquisition_crosswalk": (
+                self.acquisition_crosswalk.to_canonical_dict()
+                if self.acquisition_crosswalk is not None
+                else None
+            ),
             "authorizes_mutation": False,
             "replay_authorized": False,
         }
@@ -3564,6 +3581,7 @@ def build_source_history_production_adapter(
     current_selection: SourceSelectionResult | None = None,
     artifacts: tuple[SourceDerivedArtifact, ...] | list[SourceDerivedArtifact] = (),
     changes: tuple[SourceChange, ...] | list[SourceChange] = (),
+    acquisition_crosswalk: SourceAcquisitionCrosswalk | None = None,
 ) -> SourceHistoryProductionAdapter:
     """Build a source-only production view from existing typed owner facts.
 
@@ -3582,6 +3600,27 @@ def build_source_history_production_adapter(
         raise SourceHistoryProductionAdapterError(
             "policy must be exactly SourceHistoryPolicy"
         )
+    if acquisition_crosswalk is not None:
+        if type(acquisition_crosswalk) is not SourceAcquisitionCrosswalk:
+            raise SourceHistoryProductionAdapterError(
+                "acquisition_crosswalk must be exactly SourceAcquisitionCrosswalk or None"
+            )
+        retained_record = account.record_map.get(acquisition_crosswalk.source_record_id)
+        retained_manifestation = account.manifestation_map.get(
+            acquisition_crosswalk.manifestation_id
+        )
+        if retained_record is None:
+            raise SourceHistoryProductionAdapterError(
+                "acquisition crosswalk source record is not retained by account"
+            )
+        if retained_manifestation is None:
+            raise SourceHistoryProductionAdapterError(
+                "acquisition crosswalk manifestation is not retained by account"
+            )
+        if retained_manifestation.source_record_id != retained_record.source_record_id:
+            raise SourceHistoryProductionAdapterError(
+                "acquisition crosswalk manifestation does not close over source record"
+            )
 
     def _check_selection_head(
         candidate_account: SourceAccount,
@@ -3697,6 +3736,54 @@ def build_source_history_production_adapter(
         currentness=currentness,
         changes=change_rows,
         invalidation_plans=plans,
+        acquisition_crosswalk=acquisition_crosswalk,
+    )
+
+
+def build_source_history_production_adapter_from_acquisition(
+    account: SourceAccount,
+    policy: SourceHistoryPolicy,
+    *,
+    source_record: SourceRecord,
+    acquisition_manifestation: AcquisitionSourceManifestation,
+    substrate_manifestation: SourceManifestation,
+    selection: SourceSelectionResult | None = None,
+    account_head: int | None = None,
+    historical_bundle: SourceHistoryBundle | None = None,
+    current_account: SourceAccount | None = None,
+    current_policy: SourceHistoryPolicy | None = None,
+    current_head: int | None = None,
+    current_selection: SourceSelectionResult | None = None,
+    artifacts: tuple[SourceDerivedArtifact, ...] | list[SourceDerivedArtifact] = (),
+    changes: tuple[SourceChange, ...] | list[SourceChange] = (),
+) -> SourceHistoryProductionAdapter:
+    """Build the production adapter after admitting an exact acquisition crosswalk.
+
+    ``acquisition_manifestation`` is intentionally accepted at this seam as a
+    typed core carrier at runtime; the crosswalk checker rejects lookalikes and
+    retains a typed input residual rather than deriving identity from a locator
+    label.  The helper does not infer source authenticity/currentness or replay
+    authority from the successful binding.
+    """
+
+    crosswalk = build_source_acquisition_crosswalk(
+        source_record,
+        acquisition_manifestation,
+        substrate_manifestation,
+    )
+    return build_source_history_production_adapter(
+        account,
+        policy,
+        selection=selection,
+        account_head=account_head,
+        historical_bundle=historical_bundle,
+        current_account=current_account,
+        current_policy=current_policy,
+        current_head=current_head,
+        current_selection=current_selection,
+        artifacts=artifacts,
+        changes=changes,
+        acquisition_crosswalk=crosswalk,
     )
 
 
@@ -3724,6 +3811,7 @@ __all__ = [
     "SelectionStatus",
     "SourceAccount",
     "SourceAccountHead",
+    "SourceAcquisitionCrosswalk",
     "SourceAvailabilityStatus",
     "SourceArtifactStage",
     "SourceBundle",
@@ -3781,6 +3869,7 @@ __all__ = [
     "compute_invalidation_plan",
     "compute_source_invalidation_plan",
     "build_source_history_production_adapter",
+    "build_source_history_production_adapter_from_acquisition",
     "check_source_history_account",
     "check_unit_delta_account",
     "derive_event_envelope_id",
