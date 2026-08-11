@@ -186,12 +186,16 @@ def test_coverage_certificate_violation_is_not_clean() -> None:
 def test_coverage_certificate_non_total_when_classes_do_not_sum() -> None:
     cert = CoverageCertificate(unit="tokens", total=10, owned=3)
     assert cert.is_partition() is False
+    # Zero known violations does not turn an incomplete denominator into a
+    # clean claim.  ``is_clean`` must carry the totality guard as well.
+    assert cert.is_clean is False
 
 
 def test_coverage_certificate_open_account_not_a_partition() -> None:
     # totality not claimed -> not a partition even if balanced
     cert = CoverageCertificate(total=5, owned=5, totality_claimed=False)
     assert cert.is_partition() is False
+    assert cert.is_clean is False
 
 
 def test_coverage_certificate_rejects_negative() -> None:

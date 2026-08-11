@@ -167,8 +167,15 @@ class TokenPartitionCoverage:
 
     @property
     def is_clean(self) -> bool:
-        """The Pro D2 target invariant: no ``unowned_violation`` tokens."""
-        return self.unowned_violation == 0
+        """Whether the token account is total and has no violations.
+
+        A zero ``unowned_violation`` count alone cannot prove a clean forest:
+        an incomplete class partition could omit tokens without recording them
+        as violations.  Keep the frontend carrier aligned with the core
+        ``CoverageCertificate`` contract by requiring the denominator to be
+        fully partitioned before exposing a clean claim.
+        """
+        return self.is_partition() and self.unowned_violation == 0
 
     def class_counts(self) -> dict[str, int]:
         """The four Pro D2 classes -> token counts (closed vocabulary)."""
