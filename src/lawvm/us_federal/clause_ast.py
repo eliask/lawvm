@@ -37,6 +37,7 @@ CLAUSE_AST_TARGET_RULE_ID = "us_clause_ast_target_unresolved"
 CLAUSE_AST_PARITY_RULE_ID = "us_clause_ast_shadow_parity"
 CLAUSE_AST_DEPENDENCY_RULE_ID = "us_clause_ast_source_order_dependency"
 CLAUSE_AST_REPLAY_BLOCKED_RULE_ID = "us_clause_ast_replay_authority_blocked"
+CLAUSE_AST_IDENTITY_COLLISION_RULE_ID = "us_clause_ast_source_identity_collision"
 
 
 class ClauseASTNodeKind(StrEnum):
@@ -359,6 +360,135 @@ def _payload_digest(payload: IRNode | None) -> str:
     ).hexdigest()
 
 
+def _normalized_surface(value: str) -> str:
+    """Normalize carried surface text for identity evidence only.
+
+    The surface is never parsed here and never authorizes replay.  Collapsing
+    whitespace merely keeps an occurrence key stable when an acquisition lane
+    presents the same owned clause with formatting differences.
+    """
+
+    return " ".join(value.split())
+
+
+def _operation_identity_material(
+    operation: LegalOperation,
+    source_span: ClauseASTSourceSpan,
+) -> dict[str, JsonValue]:
+    """Return typed operation evidence used by the source-occurrence key.
+
+    ``LegalOperation`` intentionally has no generic JSON serializer.  Keep the
+    identity material local to this observation plane and include the fields
+    that distinguish a source operation without using list position.
+    """
+
+    patch = operation.text_patch
+    source = operation.source
+    return {
+        "source_span": source_span.to_jsonable(),
+        "action": operation.action.value,
+        "sequence": operation.sequence,
+        "target": str(operation.target),
+        "anchor": str(operation.anchor) if operation.anchor is not None else "",
+        "destination": (
+            str(operation.destination) if operation.destination is not None else ""
+        ),
+        "move_destination": (
+            str(operation.move_destination)
+            if operation.move_destination is not None
+            else ""
+        ),
+        "group_id": operation.group_id or "",
+        "witness_rule_id": operation.witness_rule_id or "",
+        "payload": (
+            operation.payload.to_jsonable_dict()
+            if operation.payload is not None
+            else None
+        ),
+        "text_patch": (
+            {
+                "kind": patch.kind.value,
+                "match_text": patch.selector.match_text,
+                "occurrence": patch.selector.occurrence,
+                "replacement": patch.replacement,
+            }
+            if patch is not None
+            else None
+        ),
+        "raw_text": _normalized_surface(operation.raw_text),
+        "source_statute_id": source.statute_id if source is not None else "",
+        "enacted": source.enacted if source is not None else "",
+        "effective": source.effective if source is not None else "",
+        "provenance_tags": list(operation.provenance_tags),
+    }
+
+
+def _stable_operation_key(
+    operation: LegalOperation,
+    source_span: ClauseASTSourceSpan,
+) -> str:
+    """Return an operation identity without a positional fallback."""
+
+    if operation.op_id.strip():
+        return operation.op_id.strip()
+    material = _operation_identity_material(operation, source_span)
+    digest = hashlib.sha256(canonical_json_bytes(material)).hexdigest()
+    return f"occurrence-{digest}"
+
+
+def _stable_instruction_key(
+    instruction: USAmendmentInstruction,
+    operation: LegalOperation | None,
+    source_span: ClauseASTSourceSpan,
+) -> str:
+    """Return a stable source-occurrence key for an instruction.
+
+    Explicit parser identities remain authoritative for the observation key.
+    Missing identities are content-addressed by source artifact/span, typed
+    construction family, normalized surface, and all owned operation members;
+    no row/list ordinal is incorporated.
+    """
+
+    if instruction.instruction_id.strip():
+        return instruction.instruction_id.strip()
+    members = tuple(
+        member
+        for member in (instruction.operation, *instruction.extra_operations)
+        if member is not None
+    )
+    material: dict[str, JsonValue] = {
+        "source_span": source_span.to_jsonable(),
+        "construction_family": instruction.witness_rule_id,
+        "surface": _normalized_surface(
+            instruction.raw_text
+            or (operation.raw_text if operation is not None else "")
+        ),
+        "action": instruction.action,
+        "target_phrase": _normalized_surface(instruction.target_phrase),
+        "target_href": instruction.target_href,
+        "target_address": (
+            str(instruction.target_address)
+            if instruction.target_address is not None
+            else ""
+        ),
+        "status": instruction.instruction_status.value,
+        "operation_ids": [member.op_id for member in members],
+        "operations": [
+            _operation_identity_material(
+                member,
+                _source_span(
+                    instruction,
+                    member,
+                    source_artifact_id=source_span.source_artifact_id,
+                ),
+            )
+            for member in members
+        ],
+    }
+    digest = hashlib.sha256(canonical_json_bytes(material)).hexdigest()
+    return f"occurrence-{digest}"
+
+
 def _scope_stack(address: LegalAddress | None) -> tuple[LegalAddress, ...]:
     if address is None:
         return ()
@@ -443,13 +573,19 @@ def build_clause_ast_from_report(
     previous_by_group: dict[str, str] = {}
     for index, instruction in enumerate(report.instructions):
         operation = instruction.operation
-        instruction_id = f"{root_id}:instruction:{instruction.instruction_id or index}"
-        target = _target_for_instruction(instruction, operation, previous=previous_target)
         span = _source_span(
             instruction,
             operation,
             source_artifact_id=source_artifact_id,
         )
+        instruction_key = _stable_instruction_key(instruction, operation, span)
+        instruction_id = f"{root_id}:instruction:{instruction_key}"
+        target = _target_for_instruction(instruction, operation, previous=previous_target)
+        if any(node.node_id == instruction_id for node in nodes):
+            raise ValueError(
+                f"{CLAUSE_AST_IDENTITY_COLLISION_RULE_ID}: duplicate instruction "
+                f"identity {instruction_id}"
+            )
         residual_rule_ids = _node_residuals(instruction, span, target)
         if residual_rule_ids:
             residuals.extend(residual_rule_ids)
@@ -459,8 +595,7 @@ def build_clause_ast_from_report(
             if operation is not None
         )
         member_ids: list[str] = []
-        for member_index, member in enumerate(op_members):
-            member_id = f"{instruction_id}:operation:{member_index}"
+        for member in op_members:
             member_target = ClauseASTTarget(
                 address=member.target,
                 candidates=(member.target,),
@@ -473,6 +608,13 @@ def build_clause_ast_from_report(
                 member,
                 source_artifact_id=source_artifact_id,
             )
+            operation_key = _stable_operation_key(member, member_span)
+            member_id = f"{instruction_id}:operation:{operation_key}"
+            if any(node.node_id == member_id for node in nodes):
+                raise ValueError(
+                    f"{CLAUSE_AST_IDENTITY_COLLISION_RULE_ID}: duplicate operation "
+                    f"identity {member_id}"
+                )
             member_residuals = _node_residuals(instruction, member_span, member_target)
             node = ClauseASTNode(
                 node_id=member_id,
@@ -563,8 +705,15 @@ def compare_clause_ast_to_report(
 
     rows: list[ClauseASTParityRow] = []
     by_id = ast.node_by_id
-    for index, instruction in enumerate(report.instructions):
-        node_id = f"{ast.root_id}:instruction:{instruction.instruction_id or index}"
+    for instruction in report.instructions:
+        operation = instruction.operation
+        span = _source_span(
+            instruction,
+            operation,
+            source_artifact_id=ast.source_artifact_id,
+        )
+        instruction_key = _stable_instruction_key(instruction, operation, span)
+        node_id = f"{ast.root_id}:instruction:{instruction_key}"
         node = by_id.get(node_id)
         if node is None:
             rows.append(
