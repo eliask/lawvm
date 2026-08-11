@@ -880,6 +880,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "text_replace cannot represent; held out as a typed residual rather than "
         "lowered to a corrupt phrase swap."
     ),
+    "us_amend_strike_insert_structural_compound": (
+        "A narrow source-owned compound with one exact typed child-level strike, an "
+        "optional terminal-punctuation replacement or redesignation, and one typed "
+        "sibling insertion. Members are emitted in source order and admitted only "
+        "as one atomic group; paragraph-level or otherwise unproved variants remain "
+        "on the compound residual lane."
+    ),
     "us_amendatory_contextual_strike_insert_unparsed": (
         "A contextual strike-and-insert surface shape whose extracted quoted operands "
         "do not form the required three-operand boundary grammar is held out as a "
@@ -1779,6 +1786,7 @@ _US_RULE_SPECS: Dict[str, str] = {
 # differently); the structural/refusal/import/skip facts are certain.
 _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_structural_compound": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_unquoted_reference": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_contextual_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_reconstituted_target_label": US_CONFIDENCE_HEURISTIC,
