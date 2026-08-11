@@ -765,6 +765,9 @@ EXACT_INTRO_NODE_PROJECTION_RULE_ID = (
 EXACT_ITEM_NODE_PROJECTION_RULE_ID = (
     "fi.timeline.exact_item_node_projection.v1"
 )
+EXACT_SUBITEM_NODE_PROJECTION_RULE_ID = (
+    "fi.timeline.exact_subitem_node_projection.v1"
+)
 EXACT_SECTION_INTRO_CARRIER_PROJECTION_RULE_ID = (
     "fi.timeline.exact_section_intro_carrier_projection.v1"
 )
@@ -1291,6 +1294,52 @@ def _canonical_exact_item_payload(
     )
 
 
+def _canonical_exact_subitem_payload(
+    rop: ResolvedOp,
+    target_path: tuple[tuple[str, str], ...],
+) -> IRNode | None:
+    """Resolve one source-owned subitem payload for exact timeline export.
+
+    A dotted FI target has two legal descendants (``item`` and ``subitem``),
+    while the IR stores them as ``paragraph`` and ``subparagraph``.  The
+    canonical source payload is therefore resolved through the typed parent
+    paragraph and never by splitting the legacy combined item projection.
+    """
+
+    exact_target = resolve_exact_descendant_target(rop)
+    if (
+        exact_target is None
+        or exact_target.kind != "subitem"
+        or not target_path
+        or target_path[-1][0] != "subparagraph"
+        or target_path[-1][1] != exact_target.subitem_label
+    ):
+        return None
+    parent = _find_amend_paragraph(
+        exact_target.item_label,
+        rop.resolved_amend_sub_ir(),
+        None,
+    )
+    if parent is None or parent.kind is not IRNodeKind.PARAGRAPH:
+        return None
+    matches = tuple(
+        child
+        for child in parent.children
+        if child.kind is IRNodeKind.SUBPARAGRAPH
+        and child.label
+        and normalized_label_key(child.label)
+        == normalized_label_key(exact_target.subitem_label)
+    )
+    if len(matches) != 1:
+        return None
+    payload = matches[0]
+    return (
+        payload
+        if payload.label == exact_target.subitem_label
+        else dc_replace(payload, label=exact_target.subitem_label)
+    )
+
+
 def _canonical_exact_intro_payload(rop: ResolvedOp) -> IRNode | None:
     """Resolve one source-owned intro from the canonical structured payload."""
 
@@ -1646,6 +1695,7 @@ def emit_granular_subsection_timeline_ops(
         descendant_kind = exact_target.kind
         subsection_label = exact_target.subsection_label
         item_label = exact_target.item_label
+        subitem_label = exact_target.subitem_label
         target_path = tl_sec_path
         if descendant_kind not in {"heading", "section_intro"}:
             target_path += (("subsection", subsection_label),)
@@ -1653,6 +1703,14 @@ def emit_granular_subsection_timeline_ops(
             # FI's semantic ``item`` target is stored as an IR PARAGRAPH node.
             # Timeline addresses follow the IR node kind explicitly.
             target_path += (("paragraph", item_label),)
+        elif descendant_kind == "subitem":
+            # A dotted legal target is stored as paragraph + subparagraph in
+            # the FI IR.  Keep both typed segments; do not reconstruct the
+            # parent from the legacy combined item label.
+            target_path += (
+                ("paragraph", item_label),
+                ("subparagraph", subitem_label),
+            )
         elif descendant_kind == "intro":
             target_path += (("intro", ""),)
         elif descendant_kind == "heading":
@@ -1722,7 +1780,10 @@ def emit_granular_subsection_timeline_ops(
                 descendant_kind not in {"heading", "section_intro"}
                 and not subsection_label
             )
-            or (descendant_kind == "item" and not item_label)
+            or (
+                descendant_kind in {"item", "subitem"}
+                and not item_label
+            )
             or not source.statute_id
         ):
             failures.append(
@@ -1738,7 +1799,8 @@ def emit_granular_subsection_timeline_ops(
                             and not subsection_label
                         )
                         else "exact_item_label_missing"
-                        if descendant_kind == "item" and not item_label
+                        if descendant_kind in {"item", "subitem"}
+                        and not item_label
                         else "exact_operation_source_missing"
                     ),
                 )
@@ -1755,6 +1817,11 @@ def emit_granular_subsection_timeline_ops(
                 payload = None
             elif descendant_kind == "heading":
                 payload = _canonical_exact_heading_payload(rop)
+            elif descendant_kind == "subitem":
+                payload = _canonical_exact_subitem_payload(
+                    rop,
+                    target_path,
+                )
             else:
                 payload = _find_amend_paragraph(
                     item_label,
@@ -7230,6 +7297,10 @@ def emit_landed_exact_timeline_ops(
             and path_state.after_node is not None
         )
         if reason is None and path_state is not None:
+            exact_subitem_payload = _canonical_exact_subitem_payload(
+                rop,
+                target_path,
+            )
             exact_item_payload = _canonical_exact_item_payload(
                 rop,
                 target_path,
@@ -7241,6 +7312,8 @@ def emit_landed_exact_timeline_ops(
             )
             if canonical_payload is None:
                 canonical_payload = _declared_move_replace_payload(rop)
+            if canonical_payload is None:
+                canonical_payload = exact_subitem_payload
             if canonical_payload is None:
                 canonical_payload = exact_item_payload
             if canonical_payload is None:
@@ -7400,10 +7473,15 @@ def emit_landed_exact_timeline_ops(
                     )
                 ),
                 witness_rule_id=(
-                    EXACT_ITEM_NODE_PROJECTION_RULE_ID
-                    if _canonical_exact_item_payload(rop, target_path)
+                    EXACT_SUBITEM_NODE_PROJECTION_RULE_ID
+                    if _canonical_exact_subitem_payload(rop, target_path)
                     is not None
-                    else rop.op.lo.witness_rule_id
+                    else (
+                        EXACT_ITEM_NODE_PROJECTION_RULE_ID
+                        if _canonical_exact_item_payload(rop, target_path)
+                        is not None
+                        else rop.op.lo.witness_rule_id
+                    )
                 ),
                 execution_authorization=rop.op.lo.execution_authorization,
             )

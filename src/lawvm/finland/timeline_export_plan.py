@@ -49,12 +49,14 @@ class ExactDescendantTarget:
     kind: Literal[
         "subsection",
         "item",
+        "subitem",
         "intro",
         "section_intro",
         "heading",
     ]
     subsection_label: str = ""
     item_label: str = ""
+    subitem_label: str = ""
     target_id: str = ""
 
 
@@ -108,12 +110,12 @@ def resolve_exact_descendant_target(
     address = rop.resolved_target_address
     subsection = str(rop.resolved_target_subsection_label or "").strip()
     item = str(rop.resolved_target_item_label or "").strip()
+    subitem = str(rop.resolved_target_subitem_label or "").strip()
     if (
         address is None
         or not address.path
         or address.root is not None
         or bool(address.ordinals)
-        or rop.resolved_target_subitem_label is not None
     ):
         return None
     if (
@@ -160,6 +162,35 @@ def resolve_exact_descendant_target(
     ):
         return None
     if item:
+        if subitem:
+            # The late FI compatibility waist exposes a combined item label
+            # (e.g. ``32``) for legacy executors, while the resolved legal
+            # address remains the authoritative ``item:3/subitem:2`` path.
+            # Export must consume that typed path directly; splitting the
+            # combined projection would re-derive identity from a lossy field.
+            address_item = next(
+                (
+                    label
+                    for kind, label in reversed(address.path)
+                    if kind == "item"
+                ),
+                "",
+            )
+            if (
+                not address_item
+                or address.path[-2:] != (
+                    ("item", address_item),
+                    ("subitem", subitem),
+                )
+            ):
+                return None
+            return ExactDescendantTarget(
+                kind="subitem",
+                subsection_label=subsection,
+                item_label=address_item,
+                subitem_label=subitem,
+                target_id=str(address),
+            )
         if address.path[-1] != ("item", item):
             return None
         return ExactDescendantTarget(

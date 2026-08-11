@@ -116,6 +116,7 @@ from lawvm.finland.timeline_export_plan import (
     TimelineExportMode,
     classify_timeline_export_plan,
     partition_timeline_export_members,
+    resolve_exact_descendant_target,
 )
 
 _CLEAR_BOUNDARY = FiMutationBoundaryAccount(
@@ -7022,6 +7023,86 @@ def test_timeline_export_plan_prefers_exact_descendant_for_fragmentary_item_grou
 
     assert plan.mode is TimelineExportMode.EXACT_DESCENDANT_OPS
     assert plan.exact_descendant_targets == ("section:2/subsection:1/item:13",)
+
+
+def test_timeline_export_plan_preserves_typed_dotted_subitem_address() -> None:
+    source = OperationSource(
+        statute_id="2099/2",
+        enacted="2099-01-01",
+        effective="2099-01-02",
+        raw_text="kumotaan 2 §:n 1.3.2. kohta",
+    )
+    subitem = IRNode(
+        kind=IRNodeKind.SUBPARAGRAPH,
+        label="2",
+        children=(_content("dotted payload"),),
+    )
+    payload = _section(
+        "2",
+        _subsection(
+            "1",
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="3", children=(subitem,)),
+        ),
+    )
+    op = AmendmentOp(
+        op_id="repeal-dotted-subitem",
+        op_type=OpType.REPEAL,
+        target_unit_kind="section",
+        target_section="2",
+        target_paragraph=1,
+        target_item="32",
+        target_subitem="2",
+        source_statute=source.statute_id,
+        lo=LegalOperation(
+            op_id="repeal-dotted-subitem",
+            sequence=1,
+            action=StructuralAction.REPEAL,
+            target=LegalAddress(
+                path=(
+                    ("section", "2"),
+                    ("subsection", "1"),
+                    ("item", "3"),
+                    ("subitem", "2"),
+                )
+            ),
+            source=source,
+            witness_rule_id="fi.johtolause.dotted_subprovision_source_proof.v1",
+        ),
+        witness_rule_id="fi.johtolause.dotted_subprovision_source_proof.v1",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter=None,
+        target_address=LegalAddress(
+            path=(
+                ("section", "2"),
+                ("subsection", "1"),
+                ("item", "3"),
+                ("subitem", "2"),
+            )
+        ),
+        op_source=source,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="fragmentary",
+            reasons=("unassigned_sparse_payload_slots",),
+            tail_policy="preserve_unstated_tail",
+        ),
+    )
+
+    exact = resolve_exact_descendant_target(rop)
+    assert exact is not None
+    assert exact.kind == "subitem"
+    assert exact.item_label == "3"
+    assert exact.subitem_label == "2"
+    plan = classify_timeline_export_plan([rop], target_unit_kind="section")
+    assert plan.mode is TimelineExportMode.EXACT_DESCENDANT_OPS
+    assert plan.exact_descendant_targets == (
+        "section:2/subsection:1/item:3/subitem:2",
+    )
 
 
 def test_apply_source_does_not_invent_effective_date_from_issue_date() -> None:
