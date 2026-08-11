@@ -31,10 +31,13 @@ from lawvm.core.provenance_graph import (
     ProvenanceAssertion,
     ProvenanceAttestation,
     ProvenanceGraph,
+    PROVENANCE_CARRIER_MAPPING_RULE_ID,
     Signature,
     SourceRef,
     _ATTESTATION_KIND_REGISTRY_V0,
+    _canonical_json,
     _compute_registry_hash,
+    assertion_canonical_payload,
     attestation_kind_registry_hash,
     get_attestation_kind,
 )
@@ -592,6 +595,111 @@ def test_provenance_assertion_rejects_untyped_carrier_shapes() -> None:
             dependency_refs=cast(Any, (object(),)),
             valid_at=_make_interval(),
         )
+
+
+def test_provenance_mapping_carriers_freeze_nested_state() -> None:
+    producer_metadata = {"nested": {"items": ["producer"]}}
+    producer = Producer(
+        producer_id="test.producer.v0",
+        producer_kind="script",
+        metadata=producer_metadata,
+    )
+    producer_metadata["nested"]["items"].append("mutated")
+    assert producer.metadata["nested"]["items"] == ("producer",)
+
+    assertion_scope = {"nested": {"items": ["scope"]}}
+    assertion = ProvenanceAssertion(
+        assertion_id="assertion-frozen",
+        schema_version="v0",
+        jurisdiction="fi",
+        kind="fi.v1.TEST",
+        layer="extraction",
+        scope=assertion_scope,
+        target={},
+        value={},
+        source_refs=(),
+        dependency_refs=(),
+        valid_at=_make_interval(),
+    )
+    canonical_before = assertion_canonical_payload(assertion)
+    assertion_scope["nested"]["items"].append("mutated")
+    assert assertion.scope["nested"]["items"] == ("scope",)
+    assert assertion_canonical_payload(assertion) == canonical_before
+
+    attestation_payload = {"nested": {"items": ["payload"]}}
+    attestation = ProvenanceAttestation(
+        attestation_id="attestation-frozen",
+        attestation_kind="claim_submitted",
+        subject=_make_artifact_ref(),
+        materials=(),
+        producer=producer,
+        produced_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
+        payload=attestation_payload,
+    )
+    attestation_payload["nested"]["items"].append("mutated")
+    assert attestation.payload["nested"]["items"] == ("payload",)
+
+    edge_payload = {"nested": {"items": ["edge"]}}
+    edge = GraphEdge(
+        edge_id="edge-frozen",
+        edge_type="validates",
+        src_node_id="source",
+        dst_node_id="target",
+        payload=edge_payload,
+    )
+    edge_payload["nested"]["items"].append("mutated")
+    assert edge.payload["nested"]["items"] == ("edge",)
+
+
+def test_provenance_mapping_carriers_reject_nested_non_string_keys() -> None:
+    malformed = {"nested": {1: "bad"}}
+
+    with pytest.raises(TypeError, match=PROVENANCE_CARRIER_MAPPING_RULE_ID):
+        Producer(
+            producer_id="test.producer.v0",
+            producer_kind="script",
+            metadata=cast(Any, malformed),
+        )
+
+    with pytest.raises(TypeError, match=PROVENANCE_CARRIER_MAPPING_RULE_ID):
+        ProvenanceAssertion(
+            assertion_id="assertion-bad-mapping",
+            schema_version="v0",
+            jurisdiction="fi",
+            kind="fi.v1.TEST",
+            layer="extraction",
+            scope=cast(Any, malformed),
+            target={},
+            value={},
+            source_refs=(),
+            dependency_refs=(),
+            valid_at=_make_interval(),
+        )
+
+    with pytest.raises(TypeError, match=PROVENANCE_CARRIER_MAPPING_RULE_ID):
+        ProvenanceAttestation(
+            attestation_id="attestation-bad-mapping",
+            attestation_kind="claim_submitted",
+            subject=_make_artifact_ref(),
+            materials=(),
+            producer=_make_producer(),
+            produced_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
+            payload=cast(Any, malformed),
+        )
+
+    with pytest.raises(TypeError, match=PROVENANCE_CARRIER_MAPPING_RULE_ID):
+        GraphEdge(
+            edge_id="edge-bad-mapping",
+            edge_type="validates",
+            src_node_id="source",
+            dst_node_id="target",
+            payload=cast(Any, malformed),
+        )
+
+
+def test_canonical_json_rejects_non_string_mapping_keys() -> None:
+    with pytest.raises(TypeError, match=PROVENANCE_CARRIER_MAPPING_RULE_ID):
+        _canonical_json(cast(Any, {1: "bad"}))
 
 
 def test_provenance_assertion_rejects_untyped_identity_and_lineage_shapes() -> None:
