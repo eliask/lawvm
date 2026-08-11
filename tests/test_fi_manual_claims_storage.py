@@ -6,6 +6,7 @@ materialization, and by-kind convenience views.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -318,6 +319,31 @@ class TestClaimStore:
         p2 = store.write_claim(claim)
         assert p1 == p2
         assert len(list(store._objects_dir.iterdir())) == 1
+
+    def test_write_claim_rejects_unhashed_identity_before_creating_object(
+        self, tmp_path: Path
+    ) -> None:
+        store = ClaimStore(tmp_path / "mc")
+        claim = replace(_make_claim(), claim_id="../../not-a-content-address")
+
+        with pytest.raises(ValueError, match=r"manual_claims\.immutable_write"):
+            store.write_claim(claim)
+
+        assert not list(store._objects_dir.glob("*.json"))
+
+    def test_idempotent_write_rechecks_existing_immutable_payload(
+        self, tmp_path: Path
+    ) -> None:
+        store = ClaimStore(tmp_path / "mc")
+        claim = _make_claim()
+        store.write_claim(claim)
+        path = store._objects_dir / f"{claim.claim_id}.json"
+        raw = json.loads(path.read_text())
+        raw["rationale"] = "tampered before retry"
+        path.write_text(json.dumps(raw))
+
+        with pytest.raises(ValueError, match="Claim ID mismatch"):
+            store.write_claim(claim)
 
     def test_claim_missing_raises_file_not_found(self, tmp_path: Path):
         store = ClaimStore(tmp_path / "mc")

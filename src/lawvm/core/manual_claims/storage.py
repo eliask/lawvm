@@ -55,6 +55,7 @@ MANUAL_CLAIM_REQUIRED_FIELD_RULE_ID = "manual_claims.required_field"
 MANUAL_CLAIM_MAPPING_SHAPE_RULE_ID = "manual_claims.mapping_shape"
 MANUAL_CLAIM_ENUM_SHAPE_RULE_ID = "manual_claims.enum_shape"
 MANUAL_CLAIM_PAIR_SHAPE_RULE_ID = "manual_claims.pair_shape"
+MANUAL_CLAIM_IMMUTABLE_WRITE_RULE_ID = "manual_claims.immutable_write"
 _EnumT = TypeVar("_EnumT", bound=Enum)
 
 
@@ -595,6 +596,41 @@ def _dict_to_event(d: object) -> ClaimStateEvent:
     )
 
 
+def _validate_claim_storage_identity(claim: ManualCompilationClaim) -> None:
+    """Reject a claim whose path identity is not its canonical content hash."""
+    try:
+        verify_claim_id(claim)
+    except ValueError as exc:
+        raise ValueError(
+            f"Manual claim cannot cross the immutable storage boundary; "
+            f"rule_id={MANUAL_CLAIM_IMMUTABLE_WRITE_RULE_ID}: {exc}"
+        ) from exc
+
+
+def _read_verified_claim(path: Path) -> ManualCompilationClaim:
+    """Read one claim file and verify its typed payload and content identity."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    claim = _dict_to_claim(data)
+    _validate_claim_storage_identity(claim)
+    return claim
+
+
+def _write_immutable_claim(path: Path, claim: ManualCompilationClaim) -> None:
+    """Create an immutable claim file, or verify an existing identical file."""
+    _validate_claim_storage_identity(claim)
+    if path.exists():
+        existing = _read_verified_claim(path)
+        if _claim_to_dict(existing) != _claim_to_dict(claim):
+            raise ValueError(
+                f"Existing immutable claim at {path} does not match the requested "
+                f"payload; rule_id={MANUAL_CLAIM_IMMUTABLE_WRITE_RULE_ID}"
+            )
+        return
+    path.write_text(
+        json.dumps(_claim_to_dict(claim), indent=2, sort_keys=True), encoding="utf-8"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Storage class
 # ---------------------------------------------------------------------------
@@ -632,9 +668,7 @@ class ClaimStore:
         """
         self.ensure_dirs()
         path = self._objects_dir / f"{claim.claim_id}.json"
-        if not path.exists():
-            data = _claim_to_dict(claim)
-            path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+        _write_immutable_claim(path, claim)
         return path
 
     def read_claim(self, claim_id: str) -> ManualCompilationClaim:
@@ -646,10 +680,7 @@ class ClaimStore:
         path = self._objects_dir / f"{claim_id}.json"
         if not path.exists():
             raise FileNotFoundError(f"Claim not found: {claim_id}")
-        data = json.loads(path.read_text(encoding="utf-8"))
-        claim = _dict_to_claim(data)
-        verify_claim_id(claim)
-        return claim
+        return _read_verified_claim(path)
 
     def claim_exists(self, claim_id: str) -> bool:
         return (self._objects_dir / f"{claim_id}.json").exists()
@@ -716,9 +747,7 @@ class ClaimStore:
         kind_dir = self._by_kind_dir / claim.claim_kind
         kind_dir.mkdir(parents=True, exist_ok=True)
         path = kind_dir / f"{claim.claim_id}.json"
-        if not path.exists():
-            data = _claim_to_dict(claim)
-            path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+        _write_immutable_claim(path, claim)
         return path
 
     def list_claims_by_kind(self, claim_kind: str) -> Tuple[str, ...]:
