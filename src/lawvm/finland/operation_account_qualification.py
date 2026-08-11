@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Final
+from typing import ClassVar, Final, Literal
 
 from lawvm.core.operation_account_checker import (
     OperationAccountCheckCode,
@@ -34,6 +34,11 @@ from lawvm.finland.promotion_apply_batch import FiPromotionApplyBatchClosed
 from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyOccurrence,
     FiPromotionApplyTerminalStatus,
+)
+from lawvm.finland.operation_outcome_qualification import (
+    FiOperationOutcomeQualificationReport,
+    FiOperationOutcomeQualificationRow,
+    qualify_fi_operation_outcomes,
 )
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
@@ -74,6 +79,10 @@ class FiOperationAccountBlockerCode(StrEnum):
     AFTER_STATE_MISSING = "FI.ACTUAL_AFTER_STATE_MISSING"
     LANDED_WRITE_EVIDENCE_MISSING = "FI.LANDED_WRITE_EVIDENCE_MISSING"
     NON_LANDED_OUTCOME_OWNER_MISSING = "FI.NON_LANDED_OUTCOME_OWNER_MISSING"
+    NON_LANDED_OUTCOME_REPORT_BLOCKED = "FI.NON_LANDED_OUTCOME_REPORT_BLOCKED"
+    NON_LANDED_ACCOUNT_FACTS_OWNER_MISSING = (
+        "FI.NON_LANDED_ACCOUNT_FACTS_OWNER_MISSING"
+    )
     CHECKER_RESIDUAL = "FI.INDEPENDENT_CHECKER_RESIDUAL"
 
 
@@ -219,6 +228,15 @@ class FiOperationAccountQualificationReport:
     execution_subject_root: str
     rows: tuple[FiOperationAccountQualificationRow, ...]
     rule_id: str = FI_OPERATION_ACCOUNT_QUALIFICATION_RULE_ID
+    _outcome_report: FiOperationOutcomeQualificationReport | None = field(
+        default=None,
+        repr=False,
+        compare=False,
+    )
+    outcome_report_root: str | None = field(init=False)
+    outcome_report_status: Literal["qualified", "blocked"] | None = field(
+        init=False
+    )
     report_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -244,6 +262,46 @@ class FiOperationAccountQualificationReport:
             raise FiOperationAccountQualificationError(
                 "report.rows must retain one row per member ordinal"
             )
+        outcome_report = self._outcome_report
+        if outcome_report is not None:
+            if type(outcome_report) is not FiOperationOutcomeQualificationReport:
+                raise FiOperationAccountQualificationError(
+                    "report._outcome_report must be exactly FiOperationOutcomeQualificationReport"
+                )
+            if not outcome_report.production_batch_bound:
+                raise FiOperationAccountQualificationError(
+                    "report._outcome_report must be bound to a production FI batch"
+                )
+            if outcome_report.recompute_report_root() != outcome_report.report_root:
+                raise FiOperationAccountQualificationError(
+                    "report._outcome_report root does not match its retained rows"
+                )
+            if outcome_report.execution_subject_root != self.execution_subject_root:
+                raise FiOperationAccountQualificationError(
+                    "report._outcome_report has a different execution subject"
+                )
+            if len(self.rows) != len(outcome_report.rows) or any(
+                account_row.member_ordinal != outcome_row.member_ordinal
+                or account_row.operation_id != outcome_row.operation_id
+                or account_row.action is not outcome_row.action
+                or account_row.terminal_status is not outcome_row.terminal_status
+                or account_row.before_state_root != outcome_row.before_state_root
+                or (
+                    account_row.after_state_root
+                    or None
+                ) != outcome_row.after_state_root
+                for account_row, outcome_row in zip(
+                    self.rows, outcome_report.rows, strict=True
+                )
+            ):
+                raise FiOperationAccountQualificationError(
+                    "report._outcome_report rows do not bind to the account rows"
+                )
+            object.__setattr__(self, "outcome_report_root", outcome_report.report_root)
+            object.__setattr__(self, "outcome_report_status", outcome_report.status)
+        else:
+            object.__setattr__(self, "outcome_report_root", None)
+            object.__setattr__(self, "outcome_report_status", None)
         object.__setattr__(self, "report_root", leaf_hash(_REPORT_DOMAIN, self._body()))
 
     @property
@@ -258,12 +316,27 @@ class FiOperationAccountQualificationReport:
     def qualified(self) -> bool:
         return self.status is FiOperationAccountQualificationStatus.QUALIFIED
 
+    @property
+    def outcome_report_bound(self) -> bool:
+        """Whether terminal outcomes are crosswalked to the FI outcome owner."""
+
+        return self._outcome_report is not None
+
+    @property
+    def outcome_report(self) -> FiOperationOutcomeQualificationReport | None:
+        """Return the retained outcome evidence, never an execution permit."""
+
+        return self._outcome_report
+
     def _body(self) -> dict[str, JsonValue]:
         return {
             "schema": FI_OPERATION_ACCOUNT_QUALIFICATION_SCHEMA,
             "execution_subject_root": self.execution_subject_root,
             "rows": [row.to_canonical_dict() for row in self.rows],
             "rule_id": self.rule_id,
+            "outcome_report_bound": self.outcome_report_bound,
+            "outcome_report_root": self.outcome_report_root,
+            "outcome_report_status": self.outcome_report_status,
             "authorizes_mutation": False,
             "replay_authorized": False,
             "grants_execution_permit": False,
@@ -298,6 +371,8 @@ def _blocked_row(
 
 def _qualify_occurrence(
     occurrence: FiPromotionApplyOccurrence,
+    *,
+    outcome_row: FiOperationOutcomeQualificationRow | None,
 ) -> FiOperationAccountQualificationRow:
     operation = occurrence.operation_frame.legal_operation
     if occurrence.after_state is None:
@@ -307,9 +382,15 @@ def _qualify_occurrence(
         )
     evidence = occurrence.landed_write_evidence
     if occurrence.terminal_status is not FiPromotionApplyTerminalStatus.APPLIED:
+        if outcome_row is None:
+            blocker = FiOperationAccountBlockerCode.NON_LANDED_OUTCOME_OWNER_MISSING
+        elif outcome_row.residuals:
+            blocker = FiOperationAccountBlockerCode.NON_LANDED_OUTCOME_REPORT_BLOCKED
+        else:
+            blocker = FiOperationAccountBlockerCode.NON_LANDED_ACCOUNT_FACTS_OWNER_MISSING
         return _blocked_row(
             occurrence,
-            blocker=FiOperationAccountBlockerCode.NON_LANDED_OUTCOME_OWNER_MISSING,
+            blocker=blocker,
         )
     if evidence is None:
         return _blocked_row(
@@ -350,13 +431,39 @@ def _qualify_occurrence(
 
 def qualify_fi_operation_accounts(
     batch: FiPromotionApplyBatchClosed,
+    *,
+    outcome_report: FiOperationOutcomeQualificationReport | None = None,
 ) -> FiOperationAccountQualificationReport:
     """Check actual FI operation rows without consuming producer accounts."""
 
     if type(batch) is not FiPromotionApplyBatchClosed:
         raise TypeError("batch must be exactly FiPromotionApplyBatchClosed")
-    rows = tuple(_qualify_occurrence(occurrence) for occurrence in batch.ordered_occurrences)
+    if outcome_report is not None and type(
+        outcome_report
+    ) is not FiOperationOutcomeQualificationReport:
+        raise TypeError(
+            "outcome_report must be exactly FiOperationOutcomeQualificationReport"
+        )
+    expected_outcome_report = qualify_fi_operation_outcomes(batch)
+    if outcome_report is None:
+        outcome_report = expected_outcome_report
+    elif outcome_report.report_root != expected_outcome_report.report_root:
+        raise FiOperationAccountQualificationError(
+            "outcome_report does not reproduce the exact FI batch outcomes"
+        )
+    rows = tuple(
+        _qualify_occurrence(
+            occurrence,
+            outcome_row=(
+                outcome_report.rows[index]
+                if outcome_report is not None and index < len(outcome_report.rows)
+                else None
+            ),
+        )
+        for index, occurrence in enumerate(batch.ordered_occurrences)
+    )
     return FiOperationAccountQualificationReport(
         execution_subject_root=batch.execution_subject_root,
         rows=rows,
+        _outcome_report=outcome_report,
     )

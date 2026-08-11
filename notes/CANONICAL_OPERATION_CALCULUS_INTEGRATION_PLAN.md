@@ -103,6 +103,24 @@ it does not make the producer account an execution authority.  The coherent-
 root tamper witness is
 `tests/test_operation_account_checker.py::test_checker_rejects_outcome_identity_foreign_to_account_identity`.
 
+**FI outcome/account evidence crosswalk (2026-08-11):** The FI actual-operation
+account adapter now binds the existing production
+`FiOperationOutcomeQualificationReport` to each
+`FiOperationAccountQualificationReport` by execution subject, ordered
+member/op/terminal rows, and the outcome report root/status.  The adapter
+derives the outcome report from the exact closed batch unless a caller supplies
+an already production-bound report; an unbound or foreign report is rejected at
+the typed boundary.  Non-landed rows now distinguish a missing outcome owner,
+a blocked outcome witness, and the still-missing independent account facts.
+This closes the prior account/outcome ownership gap without converting FI
+no-op or failure evidence into a core `NoOpRecord`, receipt, replay permit, or
+public schema.  Production guard-liveness is pinned by
+`tests/test_fi_operation_account_qualification.py`, including a landed
+crosswalk, an exact idempotent no-op outcome with the distinct account-facts
+blocker, and unbound/foreign crosswalk rejection.  Stable source/occurrence
+identity, independent non-landed account facts, full family coverage, and
+second-frontend qualification remain open.
+
 # Canonical Operation Calculus — Integration and Delegation Plan
 
 ## 1. Decision
@@ -520,7 +538,7 @@ The current actual-operation matrix is:
 | Subject | Typed actual facts | Independent result | Blocking owner gap |
 |---|---|---|---|
 | Core apply seam (synthetic IR) | before/after IR, recomputed paths, landed receipt, typed no-op/rejection facts | bounded replace/insert/repeal rows can qualify | remaining action families and cross-frontend parity |
-| FI closed promotion occurrence | `LegalOperation`, immutable before/after IR snapshots, landed receipt/audit for applied rows | checker runs; current fixture is blocked | stable source/occurrence identity; non-landed outcome projection; full family coverage |
+| FI closed promotion occurrence | `LegalOperation`, immutable before/after IR snapshots, landed receipt/audit for applied rows, and bound terminal-outcome report | checker runs; current fixture is blocked | stable source/occurrence identity; independent non-landed account facts; full family coverage |
 | UK `UKEffectRecord` | typed effect/source-row identity and applied metadata | no actual-operation reconstruction | independent before/after state plus receipt/audit owner and operation binding |
 | NZ `NZSourceDocument`/`NZVersionDiff` | typed source-version/history and structural-diff witnesses | no actual-operation reconstruction | canonical operation binding, before/after state, receipt/audit, and outcome owner |
 
@@ -539,7 +557,7 @@ existing production guards are therefore the canonical blocker surface:
 
 | Frontend | Exact blocker that must be owned before actual-account qualification |
 |---|---|
-| FI | stable source-unit/occurrence identity (the current checker residual is `IDENTITY_UNRESOLVED`), plus a typed non-landed outcome owner and complete family coverage |
+| FI | stable source-unit/occurrence identity (the current checker residual is `IDENTITY_UNRESOLVED`), independent non-landed account facts, and complete family coverage |
 | UK | canonical operation binding, independently supplied before/after state, receipt/audit relation, and total applied/no-op/rejected outcome owner for `UKEffectRecord` rows |
 | NZ | canonical operation binding, independently supplied before/after state, receipt/audit relation, and total applied/no-op/rejected outcome owner for `NZSourceDocument`/`NZVersionDiff` rows |
 

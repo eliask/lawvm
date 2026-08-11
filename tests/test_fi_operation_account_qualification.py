@@ -6,18 +6,32 @@ from typing import cast
 
 import pytest
 
+from tests.test_fi_operation_outcome_qualification import (
+    _single_shadow_request,
+    _state,
+    _subsection_repeal_rop,
+)
 from tests.test_fi_promotion_occupancy import _single_batch_inputs
 
 from lawvm.core.operation_account_checker import OperationAccountCheckCode
+from lawvm.core.occupancy import OccupancyClass
+from lawvm.finland.apply_resolved_op import run_fi_promotion_shadow_batch
 from lawvm.finland.operation_account_qualification import (
     FiOperationAccountBlockerCode,
     FiOperationAccountQualificationStatus,
+    FiOperationAccountQualificationReport,
     qualify_fi_operation_accounts,
 )
+from lawvm.finland.operation_outcome_qualification import (
+    FiOperationOutcomeQualificationReport,
+)
+from lawvm.finland.execution_subject_reconcile import FiClaimActionFamily
 from lawvm.finland.promotion_apply_batch import (
     FiPromotionApplyBatchClosed,
     finalize_fi_promotion_apply_batch,
 )
+from lawvm.finland.promotion_shadow_batch import FiPromotionShadowExecuted
+from lawvm.substrate.roots import leaf_hash
 
 
 def _closed_batch() -> FiPromotionApplyBatchClosed:
@@ -38,6 +52,10 @@ def test_real_fi_apply_occurrence_is_checked_from_snapshots_and_receipt() -> Non
     report = qualify_fi_operation_accounts(_closed_batch())
 
     assert report.status is FiOperationAccountQualificationStatus.BLOCKED
+    assert report.outcome_report_bound
+    assert report.outcome_report is not None
+    assert report.outcome_report_status == "qualified"
+    assert report.outcome_report_root == report.outcome_report.report_root
     assert report.authorizes_mutation is False
     assert report.replay_authorized is False
     assert report.grants_execution_permit is False
@@ -52,6 +70,87 @@ def test_real_fi_apply_occurrence_is_checked_from_snapshots_and_receipt() -> Non
     assert row.before_state_root
     assert row.after_state_root
     assert row.receipt_op_id == row.operation_id
+
+
+def test_non_landed_account_retains_outcome_owner_and_account_fact_blocker() -> None:
+    request = _single_shadow_request(
+        state=_state(occupancy=OccupancyClass.ABSENT),
+        rop=_subsection_repeal_rop(),
+        family=FiClaimActionFamily.REPEAL,
+    )
+    result = run_fi_promotion_shadow_batch(request)
+    assert type(result) is FiPromotionShadowExecuted
+    batch = result.batch_result
+    assert type(batch) is FiPromotionApplyBatchClosed
+
+    report = qualify_fi_operation_accounts(batch)
+
+    assert report.outcome_report_bound
+    assert report.outcome_report_status == "qualified"
+    assert report.rows[0].blocker_codes == (
+        FiOperationAccountBlockerCode.NON_LANDED_ACCOUNT_FACTS_OWNER_MISSING,
+    )
+
+
+def test_account_report_rejects_unbound_outcome_crosswalk() -> None:
+    account_report = qualify_fi_operation_accounts(_closed_batch())
+    outcome_report = account_report.outcome_report
+    assert outcome_report is not None
+    unbound = FiOperationOutcomeQualificationReport(
+        execution_subject_root=outcome_report.execution_subject_root,
+        rows=outcome_report.rows,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="must be bound to a production FI batch",
+    ):
+        FiOperationAccountQualificationReport(
+            execution_subject_root=account_report.execution_subject_root,
+            rows=account_report.rows,
+            _outcome_report=unbound,
+        )
+
+
+def test_account_report_rejects_foreign_outcome_subject() -> None:
+    account_report = qualify_fi_operation_accounts(_closed_batch())
+    outcome_report = account_report.outcome_report
+    assert outcome_report is not None
+    object.__setattr__(
+        outcome_report,
+        "execution_subject_root",
+        leaf_hash("test.fi.account.outcome.foreign", "subject"),
+    )
+    object.__setattr__(
+        outcome_report,
+        "report_root",
+        outcome_report.recompute_report_root(),
+    )
+
+    with pytest.raises(ValueError, match="different execution subject"):
+        FiOperationAccountQualificationReport(
+            execution_subject_root=account_report.execution_subject_root,
+            rows=account_report.rows,
+            _outcome_report=outcome_report,
+        )
+
+
+def test_account_report_rejects_stale_outcome_root() -> None:
+    account_report = qualify_fi_operation_accounts(_closed_batch())
+    outcome_report = account_report.outcome_report
+    assert outcome_report is not None
+    object.__setattr__(
+        outcome_report,
+        "report_root",
+        leaf_hash("test.fi.account.outcome.stale", "root"),
+    )
+
+    with pytest.raises(ValueError, match="root does not match"):
+        FiOperationAccountQualificationReport(
+            execution_subject_root=account_report.execution_subject_root,
+            rows=account_report.rows,
+            _outcome_report=outcome_report,
+        )
 
 
 def test_fi_report_requires_closed_batch_subject() -> None:

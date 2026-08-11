@@ -400,7 +400,7 @@ class FiOperationOutcomeQualificationReport:
                 raise FiOperationOutcomeQualificationError(
                     "report rows do not reproduce the bound FI batch outcomes"
                 )
-        object.__setattr__(self, "report_root", leaf_hash(_REPORT_DOMAIN, self._body()))
+        object.__setattr__(self, "report_root", self.recompute_report_root())
 
     @property
     def qualified(self) -> bool:
@@ -432,6 +432,11 @@ class FiOperationOutcomeQualificationReport:
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {**self._body(), "report_root": self.report_root}
+
+    def recompute_report_root(self) -> str:
+        """Rebuild the evidence root from the retained outcome rows."""
+
+        return leaf_hash(_REPORT_DOMAIN, self._body())
 
 
 def _residual(
