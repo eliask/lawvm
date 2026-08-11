@@ -150,3 +150,25 @@ def test_preserved_provision_index_dead_section_path_rebuilds_on_lookup() -> Non
     assert updated.find_section_path("25", "6a") is None
     assert updated.find_section_path("25a", "6a") == (("chapter", "6a"), ("section", "25a"))
     assert updated._provision_index == ReplayState(ir=new_ir).provision_index
+
+
+def test_section_path_cache_reuses_roman_and_arabic_part_scope_aliases() -> None:
+    state = ReplayState(
+        ir=_body(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(_chap("1", _sec("7")),),
+            )
+        )
+    )
+
+    roman_path = state.find_section_path("7", "1", "II")
+    arabic_path = state.find_section_path("7", "1", "2")
+
+    assert roman_path == arabic_path == (
+        ("part", "2"),
+        ("chapter", "1"),
+        ("section", "7"),
+    )
+    assert state._section_path_cache == {("7", "1", "2"): roman_path}
