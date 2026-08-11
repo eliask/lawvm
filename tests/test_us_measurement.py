@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.provenance import OperationSource, SourceAnchor
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.evidence_contracts import (
     CorpusFindingEvidenceRow,
     CorpusOperationEvidenceRow,
@@ -9,6 +12,7 @@ from lawvm.core.evidence_contracts import (
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.us_federal.bench import BenchReport, BenchWindow, WindowResult, WindowStatus
+from lawvm.us_federal.dry_run import build_us_dry_run_source_occurrences
 from lawvm.us_federal.evidence_pack import USEvidencePackReport
 from lawvm.us_federal.measurement import (
     MEASUREMENT_DUPLICATE_ROW_RULE_ID,
@@ -92,6 +96,37 @@ def test_source_occurrence_is_content_addressed_and_span_status_is_explicit() ->
     assert operation.source_occurrence_key.startswith("sha256:")
     assert operation.source_occurrence_key == operation.source_occurrence.key
     assert operation.row_id != finding.row_id
+
+
+def test_source_occurrence_census_merges_fanout_by_proved_span() -> None:
+    source = OperationSource(
+        statute_id="PL 116-54",
+        raw_text="one source clause",
+        source_anchor=SourceAnchor(
+            source_artifact_id="PL 116-54",
+            byte_offset=20,
+            byte_len=18,
+            quote_hash="sha256:" + "a" * 64,
+        ),
+    )
+
+    def operation(op_id: str, section: str) -> LegalOperation:
+        return LegalOperation(
+            op_id=op_id,
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=(("title", "11"), ("section", section))),
+            payload=IRNode(kind=IRNodeKind.SECTION, label=section, text="payload"),
+            source=source,
+        )
+
+    occurrences = build_us_dry_run_source_occurrences(
+        (operation("fanout-a", "1181"), operation("fanout-b", "1182"))
+    )
+    assert len(occurrences) == 1
+    assert occurrences[0].operation_ids == ("fanout-a", "fanout-b")
+    assert occurrences[0].operation_id == "fanout-a"
+    assert occurrences[0].status.value == "proved"
 
 
 def test_compact_full_parity_detects_disposition_drift() -> None:

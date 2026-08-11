@@ -2871,6 +2871,10 @@ class USDryRunSourceOccurrence:
     byte_span: tuple[int, int] | None = None
     quote_hash: str = ""
     status: USDryRunSourceOccurrenceStatus = USDryRunSourceOccurrenceStatus.INCOMPLETE
+    # A proved source clause may fan out into several typed operations.  Keep
+    # every association on the evidence carrier while deriving occurrence
+    # identity from the source witness rather than from one arbitrary op ID.
+    operation_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         for field_name, value in (
@@ -2886,6 +2890,15 @@ class USDryRunSourceOccurrence:
             raise TypeError("USDryRunSourceOccurrence.normalized_surface must be str")
         if type(self.status) is not USDryRunSourceOccurrenceStatus:
             raise TypeError("USDryRunSourceOccurrence.status must be typed")
+        if type(self.operation_ids) is not tuple:
+            raise TypeError("USDryRunSourceOccurrence.operation_ids must be a tuple")
+        if any(
+            type(operation_id) is not str or not operation_id.strip()
+            for operation_id in self.operation_ids
+        ):
+            raise ValueError(
+                "USDryRunSourceOccurrence.operation_ids must contain non-empty strings"
+            )
         if self.byte_span is not None:
             if (
                 type(self.byte_span) is not tuple
@@ -2910,6 +2923,20 @@ class USDryRunSourceOccurrence:
             "normalized_surface",
             " ".join(self.normalized_surface.split()),
         )
+        operation_id = self.operation_id.strip()
+        operation_ids = tuple(
+            dict.fromkeys(
+                operation_id
+                for operation_id in self.operation_ids
+                if operation_id.strip()
+            )
+        )
+        if operation_id and operation_id not in operation_ids:
+            operation_ids = (operation_id, *operation_ids)
+        if not operation_ids:
+            raise ValueError("USDryRunSourceOccurrence needs at least one operation id")
+        object.__setattr__(self, "operation_id", operation_ids[0])
+        object.__setattr__(self, "operation_ids", tuple(sorted(operation_ids)))
 
     @property
     def source_span(self) -> str:
@@ -2923,6 +2950,7 @@ class USDryRunSourceOccurrence:
     def to_jsonable(self) -> dict[str, Any]:
         return {
             "operation_id": self.operation_id,
+            "operation_ids": list(self.operation_ids),
             "source_artifact_id": self.source_artifact_id,
             "source_span": self.source_span,
             "byte_span": list(self.byte_span) if self.byte_span is not None else None,
@@ -2978,25 +3006,39 @@ def build_us_dry_run_source_occurrences(
 ) -> tuple[USDryRunSourceOccurrence, ...]:
     """Build a stable, duplicate-preserving source-occurrence census.
 
-    The key is the typed operation id plus its source witness, never the input
-    list position.  Distinct fan-out operations therefore remain visible while
-    repeated references to the same operation are collapsed at this evidence
-    boundary.
+    Proved source occurrences are keyed by the source artifact, byte span,
+    construction family, and normalized surface.  Operation IDs are association
+    evidence, not source identity: a fan-out that lowers one source clause into
+    several typed operations therefore contributes one occurrence with all
+    member IDs retained.  Incomplete occurrences have no canonical span; they
+    remain conservatively distinct by operation ID rather than being merged on
+    text equality alone.
     """
 
     unique: dict[
-        tuple[str, str, str, str, tuple[int, int] | None], USDryRunSourceOccurrence
+        tuple[str, str, str, tuple[int, int] | None, str],
+        USDryRunSourceOccurrence,
     ] = {}
     for operation in operations:
         occurrence = source_occurrence_for_operation(operation)
         key = (
-            occurrence.operation_id,
             occurrence.source_artifact_id,
             occurrence.construction_family,
             occurrence.normalized_surface,
             occurrence.byte_span,
+            # Without a source span, equal text is not enough to prove that two
+            # source instructions are one occurrence. Keep the typed operation
+            # identity in that explicitly incomplete key.
+            "" if occurrence.byte_span is not None else occurrence.operation_id,
         )
-        unique.setdefault(key, occurrence)
+        existing = unique.get(key)
+        if existing is None:
+            unique[key] = occurrence
+            continue
+        merged_ids = tuple(
+            sorted(set(existing.operation_ids) | set(occurrence.operation_ids))
+        )
+        unique[key] = _dc_replace(existing, operation_ids=merged_ids)
     return tuple(
         sorted(
             unique.values(),

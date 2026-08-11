@@ -171,7 +171,7 @@ def _source_occurrences_for_row(
     matches = tuple(
         occurrence
         for occurrence in report.source_occurrences
-        if occurrence.operation_id in operation_ids
+        if operation_ids.intersection(occurrence.operation_ids)
     )
     return tuple(
         sorted(
@@ -441,7 +441,7 @@ def _refusal_finding(report: USDryRunReport, refusal: USDryRunRefusal) -> Corpus
     refusal_occurrences = tuple(
         occurrence
         for occurrence in report.source_occurrences
-        if occurrence.operation_id == refusal.op_id
+        if refusal.op_id in occurrence.operation_ids
     )
     evidence.update(_source_occurrence_detail(refusal_occurrences))
     return CorpusFindingEvidenceRow(
