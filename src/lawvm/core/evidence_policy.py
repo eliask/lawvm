@@ -66,6 +66,17 @@ def _policy_mapping(value: object, *, field_name: str) -> dict[str, Any]:
     return dict(cast(Mapping[str, Any], value))
 
 
+def _policy_required_mapping(
+    payload: Mapping[str, Any], field_name: str
+) -> dict[str, Any]:
+    """Load a required JSON object without leaking an unclassified KeyError."""
+    if field_name not in payload:
+        raise KeyError(
+            f"{field_name} is required; rule_id={EVIDENCE_POLICY_JSON_SHAPE_RULE_ID}"
+        )
+    return _policy_mapping(payload[field_name], field_name=field_name)
+
+
 def _policy_sequence(
     payload: Mapping[str, Any], field_name: str
 ) -> tuple[object, ...]:
@@ -527,7 +538,7 @@ def _expr_from_dict(d: dict[str, Any]) -> PolicyExpr:
     payload = _policy_mapping(d, field_name="expression")
     return PolicyExpr(
         op=_policy_string(payload, "op"),
-        args=_policy_mapping(payload["args"], field_name="args"),
+        args=_policy_required_mapping(payload, "args"),
     )
 
 

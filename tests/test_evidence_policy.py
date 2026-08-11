@@ -277,6 +277,17 @@ def test_registry_from_dict_rejects_scalar_expression_fields() -> None:
         registry_from_dict(payload)
 
 
+def test_registry_from_dict_rejects_missing_expression_args() -> None:
+    pred = EvidenceGraphPredicate(
+        predicate_id="test.p1", claim_kind="fi.v1.TEST", required=(exists("span_verified"),)
+    )
+    payload = registry_to_dict(EvidencePolicyRegistry.build("lawvm.test", "v0", (pred,)))
+    del payload["predicates"][0]["required"][0]["args"]
+
+    with pytest.raises(KeyError, match=EVIDENCE_POLICY_JSON_SHAPE_RULE_ID):
+        registry_from_dict(payload)
+
+
 def test_registry_verify_hash_raises_on_tamper():
     pred = EvidenceGraphPredicate(
         predicate_id="test.p1",
