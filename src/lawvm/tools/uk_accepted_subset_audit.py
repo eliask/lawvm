@@ -30,6 +30,9 @@ from lawvm.uk_legislation.state_coordinate import (
 
 
 UK_ACCEPTED_SUBSET_CHECKER_RULE_ID = "uk_accepted_subset_audit.checker_v1"
+UK_ACCEPTED_SUBSET_CERTIFICATE_RULE_ID = (
+    "uk_accepted_subset_audit.certificate_integrity_v1"
+)
 UK_ACCEPTED_SUBSET_MISSING_EVIDENCE_RULE_ID = (
     "uk_accepted_subset_audit.missing_evidence"
 )
@@ -152,6 +155,9 @@ class UKAcceptedSubsetAudit:
     certificate_root: str
     accepted_operation_indices: tuple[int, ...] = ()
     rejected_operation_indices: tuple[int, ...] = ()
+    operation_sequence: tuple[str, ...] = ()
+    source_account_root: str = ""
+    commensurability: UKCheckpointCommensurability | None = None
 
     @property
     def accounting_complete(self) -> bool:
@@ -187,8 +193,20 @@ class UKAcceptedSubsetAudit:
                 UKAcceptedSubsetStatus.QUALIFIED,
             }
             and self.accounting_complete
+            and self.certificate_valid
             and not any(finding.blocking for finding in self.findings)
         )
+
+    @property
+    def certificate_valid(self) -> bool:
+        """Return whether the stored certificate root covers this audit."""
+
+        return self.recompute_certificate_root() == self.certificate_root
+
+    def recompute_certificate_root(self) -> str:
+        """Recompute the checker certificate root from typed audit fields."""
+
+        return _digest_payload(_certificate_payload(self))
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -218,8 +236,17 @@ class UKAcceptedSubsetAudit:
             "accounting_complete": self.accounting_complete,
             "accepted_proof_complete": self.accepted_proof_complete,
             "certificate_root": self.certificate_root,
+            "certificate_rule_id": UK_ACCEPTED_SUBSET_CERTIFICATE_RULE_ID,
+            "certificate_valid": self.certificate_valid,
             "accepted_operation_indices": list(self.accepted_operation_indices),
             "rejected_operation_indices": list(self.rejected_operation_indices),
+            "operation_sequence": list(self.operation_sequence),
+            "source_account_root": self.source_account_root,
+            "commensurability": (
+                self.commensurability.to_dict()
+                if self.commensurability is not None
+                else None
+            ),
         }
 
 
@@ -303,6 +330,66 @@ def _evidence_fingerprint(item: UKAcceptedOperationEvidence) -> dict[str, object
             "renumbered_paths": event.renumbered_paths,
             "failure_reason": event.failure_reason,
         },
+    }
+
+
+def _certificate_evidence_keys(
+    evidence: Sequence[UKAcceptedOperationEvidence],
+    operation_sequence: tuple[str, ...],
+) -> tuple[tuple[str, ...], tuple[int, ...]]:
+    """Rebuild the evidence-key projections used by the certificate root."""
+
+    evidence_operation_ids: set[str] = set()
+    evidence_operation_indices: set[int] = set()
+    for item in evidence:
+        if item.operation_index >= 0:
+            if item.operation_index >= len(operation_sequence):
+                continue
+            if item.operation_index in evidence_operation_indices:
+                continue
+            evidence_operation_indices.add(item.operation_index)
+            continue
+        if item.operation_id in evidence_operation_ids:
+            continue
+        evidence_operation_ids.add(item.operation_id)
+    return (
+        tuple(sorted(evidence_operation_ids)),
+        tuple(sorted(evidence_operation_indices)),
+    )
+
+
+def _certificate_payload(audit: UKAcceptedSubsetAudit) -> dict[str, object]:
+    """Project all proof-bearing audit fields into the certificate envelope."""
+
+    evidence_operation_ids, evidence_operation_indices = _certificate_evidence_keys(
+        audit.evidence,
+        audit.operation_sequence,
+    )
+    return {
+        "rule_id": UK_ACCEPTED_SUBSET_CHECKER_RULE_ID,
+        "operation_sequence": list(audit.operation_sequence),
+        "operation_ids": list(audit.operation_ids),
+        "accepted_operation_ids": list(audit.accepted_operation_ids),
+        "rejected_operation_ids": list(audit.rejected_operation_ids),
+        "accepted_operation_indices": list(sorted(audit.accepted_operation_indices)),
+        "rejected_operation_indices": list(sorted(audit.rejected_operation_indices)),
+        "evidence_operation_ids": list(evidence_operation_ids),
+        "evidence_operation_indices": list(evidence_operation_indices),
+        "evidence": [
+            _evidence_fingerprint(item)
+            for item in sorted(
+                audit.evidence,
+                key=lambda item: (item.operation_index, item.operation_id),
+            )
+        ],
+        "findings": [finding.to_dict() for finding in audit.findings],
+        "status": audit.status.value,
+        "source_account_root": audit.source_account_root,
+        "commensurability": (
+            audit.commensurability.to_dict()
+            if audit.commensurability is not None
+            else None
+        ),
     }
 
 
@@ -680,47 +767,40 @@ def build_uk_accepted_subset_audit(
     else:
         status = UKAcceptedSubsetStatus.EXACT
 
-    canonical = {
-        "rule_id": UK_ACCEPTED_SUBSET_CHECKER_RULE_ID,
-        "operation_sequence": list(operation_sequence),
-        "operation_ids": list(input_ids),
-        "accepted_operation_ids": list(accepted_ids),
-        "rejected_operation_ids": list(rejected_ids),
-        "accepted_operation_indices": list(sorted(accepted_indices)),
-        "rejected_operation_indices": list(sorted(rejected_indices)),
-        "evidence_operation_ids": sorted(evidence_by_id),
-        "evidence_operation_indices": sorted(evidence_by_index),
-        "evidence": [
-            _evidence_fingerprint(item)
-            for item in sorted(
-                evidence,
-                key=lambda item: (item.operation_index, item.operation_id),
-            )
-        ],
-        "findings": [finding.to_dict() for finding in findings],
-        "status": status.value,
-        "source_account_root": source_account.account_root
-        if source_account is not None
-        else "",
-        "commensurability": (
-            commensurability.to_dict() if commensurability is not None else None
-        ),
-    }
-    return UKAcceptedSubsetAudit(
+    account_root = source_account.account_root if source_account is not None else ""
+    audit_without_root = UKAcceptedSubsetAudit(
         operation_ids=input_ids,
         accepted_operation_ids=accepted_ids,
         rejected_operation_ids=rejected_ids,
         evidence=tuple(evidence),
         findings=tuple(findings),
         status=status,
-        certificate_root=_digest_payload(canonical),
+        certificate_root="",
         accepted_operation_indices=tuple(sorted(accepted_indices)),
         rejected_operation_indices=tuple(sorted(rejected_indices)),
+        operation_sequence=operation_sequence,
+        source_account_root=account_root,
+        commensurability=commensurability,
+    )
+    return UKAcceptedSubsetAudit(
+        operation_ids=audit_without_root.operation_ids,
+        accepted_operation_ids=audit_without_root.accepted_operation_ids,
+        rejected_operation_ids=audit_without_root.rejected_operation_ids,
+        evidence=audit_without_root.evidence,
+        findings=audit_without_root.findings,
+        status=audit_without_root.status,
+        certificate_root=audit_without_root.recompute_certificate_root(),
+        accepted_operation_indices=audit_without_root.accepted_operation_indices,
+        rejected_operation_indices=audit_without_root.rejected_operation_indices,
+        operation_sequence=audit_without_root.operation_sequence,
+        source_account_root=audit_without_root.source_account_root,
+        commensurability=audit_without_root.commensurability,
     )
 
 
 __all__ = [
     "UK_ACCEPTED_SUBSET_CHECKER_RULE_ID",
+    "UK_ACCEPTED_SUBSET_CERTIFICATE_RULE_ID",
     "UK_ACCEPTED_SUBSET_CONSERVATION_RULE_ID",
     "UK_ACCEPTED_SUBSET_COORDINATE_RULE_ID",
     "UK_ACCEPTED_SUBSET_EVIDENCE_KEY_RULE_ID",

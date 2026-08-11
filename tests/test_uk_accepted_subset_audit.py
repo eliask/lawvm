@@ -128,7 +128,10 @@ def test_exact_accepted_subset_is_conserved_and_checker_derived() -> None:
     assert audit.accounting_complete is True
     assert audit.accepted_proof_complete is True
     assert audit.certificate_root
+    assert audit.certificate_valid is True
+    assert audit.recompute_certificate_root() == audit.certificate_root
     assert audit.to_dict()["accepted_proof_complete"] is True
+    assert audit.to_dict()["certificate_valid"] is True
 
 
 def test_missing_evidence_and_coordinate_block_claimed_acceptance() -> None:
@@ -260,6 +263,22 @@ def test_certificate_root_commits_sparse_target_ordinals() -> None:
     )
 
     assert baseline.certificate_root != altered.certificate_root
+
+
+def test_tampered_certificate_root_is_not_proof_complete() -> None:
+    audit = build_uk_accepted_subset_audit(
+        ("op-1",),
+        accepted_operation_ids=("op-1",),
+        rejected_operation_ids=(),
+        evidence=(_evidence(),),
+        source_account=_account(),
+        commensurability=_coordinate(),
+    )
+    tampered = replace(audit, certificate_root="f" * 64)
+
+    assert tampered.certificate_valid is False
+    assert tampered.accepted_proof_complete is False
+    assert tampered.to_dict()["certificate_valid"] is False
 
 
 def test_accepted_subset_rejects_unrooted_receipt_or_event_target() -> None:
