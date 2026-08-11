@@ -223,6 +223,10 @@ from lawvm.uk_legislation.ordering import (
     _order_uk_text_patch_preimage_chains,
     filter_uk_effects_for_same_moment_conflicts,
 )
+from lawvm.uk_legislation.amendment_program import (
+    UKAmendmentProgram,
+    build_uk_amendment_program,
+)
 from lawvm.uk_legislation.repeal_no_double_entry import (
     collect_repeal_no_double_entry_groups,
     filter_repeal_no_double_entry_ops,
@@ -757,6 +761,7 @@ class UKReplayPipeline:
         ] = None,
         preloaded_effects: Optional[Sequence[UKEffectRecord]] = None,
         effect_account_out: Optional[list["UKEffectFeedAccountHead"]] = None,
+        amendment_program_out: Optional[list[UKAmendmentProgram]] = None,
     ) -> list[LegalOperation]:
         """Compile IR ops for *affected_act_id*.
 
@@ -1935,6 +1940,14 @@ class UKReplayPipeline:
             ordered_ops = mint_uk_source_anchors(ordered_ops, raw_by_artifact)
         finally:
             reset_uk_raw_source_context(_raw_source_token)
+        if amendment_program_out is not None:
+            # The program is an evidence/projection carrier over the already
+            # lowered operation stream.  It reports dependency edges, cycles,
+            # and conflicts but never authorizes replay or replaces the
+            # existing prepare/apply executor.
+            amendment_program_out.append(
+                build_uk_amendment_program(affected_act_id, ordered_ops)
+            )
         return ordered_ops
 
     def apply_ops(
@@ -1952,6 +1965,7 @@ class UKReplayPipeline:
         migration_events_out: Optional[list[MigrationEvent]] = None,
         write_receipts_out: Optional[list[WriteReceipt]] = None,
         write_audits_out: Optional[list[ObservedWriteAudit]] = None,
+        amendment_program_out: Optional[list[UKAmendmentProgram]] = None,
     ) -> IRStatute:
         from lawvm.uk_legislation.strict_profile import active_uk_strict_profile
 
@@ -2014,6 +2028,14 @@ class UKReplayPipeline:
             write_receipts_out=write_receipts_out,
             write_audits_out=write_audits_out,
         )
+        if amendment_program_out is not None:
+            # Build the report before replay preparation so its input universe
+            # is the exact typed operation sequence supplied by the caller.
+            # The report remains observation-only; replay still enters the
+            # canonical ``_prepare_replay_uk_ops``/seam path below.
+            amendment_program_out.append(
+                build_uk_amendment_program(base_ir.statute_id, ops)
+            )
         prepared_ops = _prepare_replay_uk_ops(
             ops,
             base_ir=base_ir,

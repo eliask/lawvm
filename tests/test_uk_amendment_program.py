@@ -1,12 +1,15 @@
 from __future__ import annotations
 
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+from pathlib import Path
+
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.amendment_program import (
     UKProgramConflictRule,
     UKProgramEdgeRule,
     build_uk_amendment_program,
 )
+from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 
 
 def _op(
@@ -108,3 +111,56 @@ def test_program_cycle_is_blocking_and_conserved() -> None:
     assert program.admission.blocking is True
     assert program.admission.conserved is True
     assert len(program.admission.rejected_operation_keys) == 2
+
+
+def test_compile_pipeline_can_emit_program_report_without_replay_authority() -> None:
+    """The production compiler exposes its typed ordering projection on request."""
+
+    reports = []
+    compiled = UKReplayPipeline(Path(".")).compile_ops_for_statute(
+        "ukpga/test/empty",
+        archive=object(),
+        preloaded_effects=[],
+        amendment_program_out=reports,
+    )
+
+    assert compiled == []
+    assert len(reports) == 1
+    assert reports[0].unit_id == "ukpga/test/empty"
+    assert reports[0].admission.input_operation_count == 0
+    assert reports[0].admission.conserved is True
+
+
+def test_apply_pipeline_reports_supplied_program_before_canonical_prepare() -> None:
+    """The apply seam reports the supplied op universe but still owns replay."""
+
+    before = IRStatute(
+        statute_id="ukpga/test/base",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    op = _op(
+        "replace-section",
+        StructuralAction.REPLACE,
+        LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+    )
+    reports = []
+
+    after = UKReplayPipeline(Path(".")).apply_ops(
+        before,
+        [op],
+        allow_oracle_alignment=False,
+        amendment_program_out=reports,
+    )
+
+    assert after.body.children[0].text == "new"
+    assert len(reports) == 1
+    report = reports[0]
+    assert report.unit_id == before.statute_id
+    assert report.admission.input_operation_count == 1
+    assert report.admission.conserved is True
+    assert len(report.admission.accepted_operation_keys) == 1
