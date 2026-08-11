@@ -39,13 +39,18 @@ locking and atomic publication.
 | `src/lawvm/core/provenance_graph_storage.py` | Content-addressed graph nodes/edges/assertions/attestations/builds/snapshots with idempotent writes and hash verification | Keep as provenance graph storage; graph semantics remain in the graph owner | Do not treat graph snapshots as source/claim lifecycle heads |
 | `src/lawvm/finland/consolidated_store.py`, `transparent_store.py`, `archive_store.py` | Cached source manifestations, PIT selection, archive access, and refresh policy | Source acquisition/history owners decide source facts; cache entries are not correction/currentness truth | A real source-history lifecycle consumer and immutable before/after event codec are still required |
 | `src/lawvm/finland/he_payload_verdict_store.py` | Content-addressed cached payload/adjudication verdicts | Keep as an overlay/evidence cache; no semantic claim or authority promotion | Do not merge its verdict cache with a claim lifecycle stream |
-| `src/lawvm/finland/transparent_store.py` and API/SQLite tools | Operational publication, corpus, and report databases | Keep projections/reports rebuildable and source-policy-bound | Every DB must name its owner and whether it is authoritative, regenerable, or cache-only |
+| `src/lawvm/api/service.py` (`LocalService.state` / `ProvisionStateRuntime`) | Read-only `lawvm.provision_state.v1` state projection from the provision-state runtime seam | Separate state/oracle read surface; it does not append semantic events or decide source currentness/claims | Producer is the provision-state/corpus compile seam; no independently committed expected digest is claimed by the API |
+| `src/lawvm/api/service.py` (`_TransitionGraphReader` / `LocalService`) | Read-only API projections over `transition-graph.v1` and `statute-family-graph.v1` SQLite artifacts: timeline, effects, events, family/regime summaries | Derived read surface; it never appends semantic events or decides source/currentness/claims | Producers are `tools/export_transition_graph.py`, `tools/export_statute_family.py`, and `tools/export_viewer_corpus.py`; schema/meta/shape are validated and a file digest is reported, but no independently committed expected hash is compared at this API boundary |
+| `src/lawvm/tools/export_viewer_corpus.py` and its transition/family exporters | Produces namespaced SQLite transition/family artifacts plus manifests and failure/residual rows | Rebuildable projection/export product; not a semantic stream head | Validate schema/meta/shape and report artifact digests; reject missing/incomplete family components rather than silently bundling a partial family |
+| `src/lawvm/tools/ee_publication_db.py` | Offline Estonia publication/report DB (`meta`, `pairs`, `divergences`, `text_blobs`) | Regenerable audit/report artifact; no source-history or claim-lifecycle authority | Rebuild from the typed publication inputs and retain database/schema/hash diagnostics |
+| `src/lawvm/finland/transparent_store.py` | Cached Finlex/PIT source manifestations and refresh/listing metadata | Source acquisition/cache surface; not a semantic correction/currentness stream | Source policy owns freshness/currentness; cached bytes remain rebuildable inputs and must retain availability/failure diagnostics |
+| `src/lawvm/tools/fi_pipeline_gold_batch.py` + `src/lawvm/core/pipeline_capture.py` | `.cache/pipeline_gold.db` capture cache for bounded FI batch evidence; absence/empty/error is a typed availability result | Evidence/test cache only; never a source or claim stream and never a replay permit | Capture rows need explicit producer/schema roots and a bounded rebuild/eviction policy |
 | `src/lawvm/core/performance_manifest.py`, `stage_artifact_store.py`, and cache accounts | Exact implementation/input/evidence/policy/profile/dependency roots for measurements and reuse | Separate performance identity from legal/semantic identity | Any new cache needs bounded lifetime, invalidation, and value/evidence parity |
 
-The inventory is intentionally conservative: “authoritative” means only that
-the existing owner treats its own bytes/events as its domain input. It does not
-mean the data is legally authoritative or that a generic store may infer a
-verdict from it.
+The inventory is intentionally conservative: a row's “owner” names the
+component that produces or interprets that artifact, not a legal authority
+source. API digests are reported evidence unless an independent expected hash
+is committed; a generic store may not infer a verdict from any row.
 
 ## Proposed storage-neutral contract
 
@@ -79,7 +84,13 @@ Every persisted record reference must commit:
 - previous-head hash and expected generation;
 - resulting generation and append timestamp/actor metadata as evidence;
 - codec identifier and dependency/object references;
-- a bounded corruption/validation result on read.
+- an append-request identity/idempotency key when the caller needs retry-safe
+  publication.
+
+Read-time corruption/validation is **not** a persisted field. A read returns a
+typed validation diagnostic (or a verified object) computed from the stored
+schema, digest, length, and referenced objects; it must never carry a stale
+serialized `valid` result.
 
 The store owns linkage integrity only. A source owner decides whether a record
 means a new manifestation, correction observation, or unresolved currentness.
@@ -91,11 +102,17 @@ outside the generic substrate.
 
 The implementation gate is a testable protocol, not an in-memory lock claim:
 
-1. **Idempotency:** repeat the same object write and the same append request;
-   the result is stable and no duplicate logical record is created.
-2. **CAS conflict:** two writers with one expected head yield exactly one
-   success; the loser receives a typed stale-head/generation rejection and can
-   reread rather than silently retrying a different semantic append.
+1. **Request identity and idempotency:** an append request identity is a
+   content-addressed tuple of stream, expected head/generation, record/object
+   hash, schema, and caller idempotency key. Repeating the same request (including
+   a retry after a lost response or a concurrent identical retry) returns the
+   already-published result and creates no second logical record. Reusing one
+   idempotency key for different content is a hard conflict.
+2. **CAS conflict:** two distinct contenders with one expected head yield
+   exactly one success; the loser receives a typed stale-head/generation
+   rejection and may reread, but may not silently substitute a different
+   semantic append. A same-key/different-record attempt is a hard content
+   conflict, even if the expected head is still current.
 3. **ABA protection:** a stream that returns to an equal-looking payload still
    has a distinct generation/head lineage; stale `(head, generation)` pairs
    cannot append.
@@ -109,8 +126,9 @@ The implementation gate is a testable protocol, not an in-memory lock claim:
    the CAS. A pre-CAS crash publishes no new head; an acknowledged CAS is
    recoverable and idempotent.
 7. **Interleaving:** exercise concurrent appenders, reopen during append, stale
-   readers, and duplicate requests. The resulting head sequence is linearizable
-   and every losing request remains visible as a typed conflict.
+   readers, identical retries, and distinct contenders. The resulting head
+   sequence is linearizable; identical retries resolve idempotently, while
+   genuine losing contenders remain visible as typed conflicts.
 8. **Reference closure:** a head cannot publish a record whose referenced
    immutable object is absent or fails its codec/hash check.
 
