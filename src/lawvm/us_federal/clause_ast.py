@@ -567,12 +567,12 @@ def _target_for_instruction(
     source_parent: tuple[str, LegalAddress] | None = None,
 ) -> ClauseASTTarget:
     address = operation.target if operation is not None else instruction.target_address
+    witness = operation.parse_witness if operation is not None else instruction.parse_witness
     if address is not None:
         origin = ClauseASTScopeOrigin.EXPLICIT
         inherited_from = ""
         resolution_rule_id = ""
         antecedent_span: tuple[int, int] | None = None
-        witness = operation.parse_witness if operation is not None else instruction.parse_witness
         if witness is not None and witness.resolution is not None:
             origin = (
                 ClauseASTScopeOrigin.INHERITED
@@ -595,21 +595,29 @@ def _target_for_instruction(
             resolution_rule_id=resolution_rule_id,
             antecedent_span=antecedent_span,
         )
-    if source_parent is not None:
+    # A source-path prefix is hierarchy evidence only.  It cannot authorize an
+    # inherited target by itself; the owning parser must carry a typed resolver
+    # witness (including the antecedent span) before this shadow can project a
+    # scope.  Otherwise the leaf remains an explicit unresolved residual.
+    if source_parent is not None and witness is not None and witness.resolution is not None:
         return ClauseASTTarget(
             address=source_parent[1],
             candidates=(source_parent[1],),
             origin=ClauseASTScopeOrigin.INHERITED,
             inherited_from=source_parent[0],
             scope_stack=_scope_stack(source_parent[1]),
+            resolution_rule_id=witness.resolution.resolver_rule_id,
+            antecedent_span=witness.resolution.antecedent_span,
         )
-    if previous is not None:
+    if previous is not None and witness is not None and witness.resolution is not None:
         return ClauseASTTarget(
             address=previous[1],
             candidates=(previous[1],),
             origin=ClauseASTScopeOrigin.INHERITED,
             inherited_from=previous[0],
             scope_stack=_scope_stack(previous[1]),
+            resolution_rule_id=witness.resolution.resolver_rule_id,
+            antecedent_span=witness.resolution.antecedent_span,
         )
     return ClauseASTTarget(address=None, origin=ClauseASTScopeOrigin.UNRESOLVED)
 
