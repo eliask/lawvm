@@ -431,9 +431,22 @@ def test_uk_apply_seam_conserved_emit_receipts_surfaces_explained_receipts() -> 
     ]
     conserved = replay_uk_ops_conserved(_statute(), ops, emit_receipts=True)
     assert conserved.write_receipts, "conserved wrapper produced no receipts under emit_receipts"
+    assert len(conserved.write_audits) == len(conserved.write_receipts)
     for r in conserved.write_receipts:
         assert r.divergence_explained, f"receipt {r.op_id} has unexplained divergence"
         assert r.declared_footprint, f"receipt {r.op_id} has empty footprint"
+    assert [audit.op_id for audit in conserved.write_audits] == [
+        receipt.op_id for receipt in conserved.write_receipts
+    ]
+    # The independent lane must preserve a physical-parent mismatch as a typed
+    # violation rather than silently upgrading it to an accepted proof.  The
+    # ordinary top-level INSERT in this fixture currently demonstrates that
+    # conservative boundary residue.
+    assert {audit.audit_status for audit in conserved.write_audits} == {
+        "clean",
+        "qualified",
+        "violation",
+    }
     # The RENUMBER receipt carries the named migration rule owning its relabel.
     renumber_receipts = [r for r in conserved.write_receipts if r.action == "renumber"]
     for r in renumber_receipts:
