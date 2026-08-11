@@ -100,6 +100,7 @@ from lawvm.us_federal.amendatory import (
     SUBCHAPTER_INSERT_FINDING_RULE_ID,
     SUBPART_INSERT_FINDING_RULE_ID,
     SUBSECTION_RANGE_INSERT_FINDING_RULE_ID,
+    NEW_SECTION_INSERT_FINDING_RULE_ID,
     NESTED_SECTION_INSERT_FINDING_RULE_ID,
     DESIGNATION_ANCHOR_INSERT_FINDING_RULE_ID,
     RULE_REDESIGNATE_PAIRS,
@@ -6201,6 +6202,141 @@ def test_add_at_end_new_section_block_lowers_to_insert_not_appended_to_sibling()
     assert instr.operation.witness_rule_id == RULE_ADD_AT_END_NEW_SECTIONS
     assert instr.finding is not None
     assert instr.finding.rule_id == NON_TITLE_TARGET_RULE_ID
+
+
+def test_add_at_end_structured_section_without_period_uses_typed_catchline():
+    # USLM witness shape: the quoted <section><num value="2350n"> child owns
+    # the created section even though its flattened ``§ 2350n`` catchline has no
+    # terminal period.  The lowerer must consume that typed identity and retain
+    # the structural body carrier rather than guessing a prose split.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/ch138/schII">Subchapter II of chapter '
+        '138 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="add">adding</amendingAction> at the end the '
+        'following new section:<quotedContent><section>'
+        '<num value="2350n">“§ 2350n</num><heading>North Atlantic Treaty '
+        'Organization Joint Force Command</heading><subsection>'
+        '<num value="a">“(a) </num><content>Authorization.</content>'
+        '</subsection></section></quotedContent>.</content></section>'
+    )
+    instr = lower_plaw_amendatory(
+        _synthetic_plaw(body), proof_title="10"
+    ).instructions[0]
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_ADD_AT_END_NEW_SECTIONS
+    op = instr.operation
+    assert op is not None
+    assert op.action is StructuralAction.INSERT
+    assert op.target == LegalAddress(
+        path=(("title", "10"), ("section", "2350n"))
+    )
+    assert op.payload is not None
+    assert len(op.payload.children) == 1
+    child = op.payload.children[0]
+    assert child.kind is IRNodeKind.SECTION
+    assert child.label == "2350n"
+    assert child.text.lstrip("“").startswith("(a) Authorization.")
+
+
+def test_add_at_end_untyped_section_without_period_stays_new_section_residual():
+    # NEGATIVE: without a typed section child, the punctuation-incomplete
+    # catchline cannot authorize a destination or body boundary.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/ch138/schII">Subchapter II of chapter '
+        '138 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="add">adding</amendingAction> at the end the '
+        'following new section:<quotedContent>“§ 2350n North Atlantic Treaty '
+        'Organization Joint Force Command “(a) Authorization.”</quotedContent>.'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(
+        _synthetic_plaw(body), proof_title="10"
+    ).instructions[0]
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == NEW_SECTION_INSERT_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_s1249_structured_new_section_uses_typed_catchline():
+    # Canonical witness: PL 116-92 §1249(a) / 10 U.S.C. §2350n.  Govinfo's
+    # quoted section has ``<num value="2350n">“§ 2350n</num>`` (no period),
+    # while the source tree still exposes the exact section/body structure.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-92",
+        enacted="2019-12-20",
+        proof_title="10",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s1249/a")
+    )
+    assert instr.action == "add_at_end"
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_ADD_AT_END_NEW_SECTIONS
+    op = instr.operation
+    assert op is not None
+    assert op.target == LegalAddress(
+        path=(("title", "10"), ("section", "2350n"))
+    )
+    assert op.payload is not None
+    assert len(op.payload.children) == 1
+    child = op.payload.children[0]
+    assert child.kind is IRNodeKind.SECTION
+    assert child.label == "2350n"
+    assert child.text.lstrip("“").startswith("(a) Authorization.")
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_22_nested_sec_catchline_stays_new_section_residual():
+    # NEGATIVE canonical witness: PL 116-22 §204 adds a new PART whose nested
+    # payload section is still numbered ``SEC. 1291`` in the Public Law.  That
+    # Statutes-at-Large number is not the codified USC section (the source
+    # sidenote maps it to 42 U.S.C. §300d–91), so the §-only fallback must not
+    # mint title:42/section:1291.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 22)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-22",
+        enacted="2019-06-24",
+        proof_title="42",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s204")
+    )
+    assert instr.action == "add_at_end"
+    assert instr.operation is None
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.finding is not None
+    assert instr.finding.rule_id == NEW_SECTION_INSERT_FINDING_RULE_ID
 
 
 def test_add_at_end_subsection_content_still_lowers_guard_is_precise():

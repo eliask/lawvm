@@ -7337,6 +7337,54 @@ def _title10_after_with_section_4502() -> bytes:
     ).encode("utf-8")
 
 
+def _title10_before_with_section_2350m() -> bytes:
+    return (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        '<title>T10 before</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        '<!-- expcite:TITLE 10!@!CHAPTER 138!@!SUBCHAPTER II!@!Sec. 2350m -->'
+        '<!-- field-start:head --><h3 class="section-head">&sect;2350m. Existing</h3>'
+        '<!-- field-end:head --><!-- field-start:statute -->'
+        '<p class="statutory-body">Existing body.</p>'
+        '<!-- field-end:statute --></div></body></html>'
+    ).encode("utf-8")
+
+
+def _title10_after_with_section_2350n() -> bytes:
+    return (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        '<title>T10 after</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>'
+        '<!-- expcite:TITLE 10!@!CHAPTER 138!@!SUBCHAPTER II!@!Sec. 2350m -->'
+        '<!-- field-start:head --><h3 class="section-head">&sect;2350m. Existing</h3>'
+        '<!-- field-end:head --><!-- field-start:statute -->'
+        '<p class="statutory-body">Existing body.</p>'
+        '<!-- field-end:statute -->'
+        '<!-- expcite:TITLE 10!@!CHAPTER 138!@!SUBCHAPTER II!@!Sec. 2350n -->'
+        '<!-- field-start:head --><h3 class="section-head">&sect;2350n. New command</h3>'
+        '<!-- field-end:head --><!-- field-start:statute -->'
+        '<p class="statutory-body">(a) Authorization.</p>'
+        '<!-- field-end:statute --></div></body></html>'
+    ).encode("utf-8")
+
+
+def _title10_plaw_structured_section_2350n_without_period() -> bytes:
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        '<congress>116</congress><docNumber>900</docNumber>'
+        '<approvedDate>2019-12-20</approvedDate></meta><main>'
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/ch138/schII">Subchapter II of chapter '
+        '138 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="add">adding</amendingAction> at the end the '
+        'following new section:<quotedContent><section>'
+        '<num value="2350n">“§ 2350n</num><heading>New command</heading>'
+        '<subsection><num value="a">“(a) </num><content>Authorization.</content>'
+        '</subsection></section></quotedContent>.</content></section>'
+        '</main></lawDoc>'
+    ).encode("utf-8")
+
+
 def _title10_before_with_section_1110() -> bytes:
     return (
         '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
@@ -7467,6 +7515,29 @@ def test_new_section_insert_after_section_materializes_in_agreement() -> None:
     assert ns["sections_materialized_in_agreement"] == 1
     assert ns["coverage_fraction"] == pytest.approx(1.0)
     assert ns["missing_source_sections"] == []
+
+
+def test_structured_new_section_without_period_materializes_in_agreement() -> None:
+    # Full production path: the lowerer uses the typed <section><num> child for
+    # the punctuation-incomplete catchline, and Phase 1a seeds the absent
+    # section from that same typed body carrier before materialization.
+    report = build_us_dry_run(
+        before_htm=_title10_before_with_section_2350m(),
+        after_htm=_title10_after_with_section_2350n(),
+        plaw_blobs={
+            "PL 116-900": _title10_plaw_structured_section_2350n_without_period()
+        },
+        title=10,
+        before_year="2018",
+        after_year="2020",
+    )
+    assert "10:2350n" in report.claimed_sections
+    rows = {row.section_key: row for row in report.rows}
+    row = rows["10:2350n"]
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.materialized_text == "(a) Authorization."
+    assert report.north_star()["sections_materialized_in_agreement"] == 1
 
 
 def test_real_nested_anchor_new_section_materializes_in_agreement() -> None:
