@@ -10289,6 +10289,42 @@ def _split_new_section_payload(payload_text: str) -> list[tuple[str, str]]:
     return slices
 
 
+def _single_typed_new_section_payload(
+    payload_node: IRNode | None,
+) -> tuple[str, IRNode] | None:
+    """Return one source-owned section payload when its catchline is typed.
+
+    Some USLM quoted sections carry a ``<section><num value=...>`` child whose
+    flattened ``§ <num>`` catchline has no terminal period.  The text splitter
+    intentionally does not guess that boundary.  When the quoted-content
+    carrier exposes exactly one structural section child, that child owns the
+    identity and body boundary, so the lowerer may create the section INSERT
+    without re-deriving either fact from prose (AGENTS.md §1.11/§1.12).
+
+    Heterogeneous or multi-child payloads return ``None``; they remain on the
+    existing residual lane until a family-specific structural proof exists.
+    """
+    if payload_node is None or len(payload_node.children) != 1:
+        return None
+    candidate = payload_node.text.lstrip()
+    if candidate[:1] in {'"', "“"}:
+        candidate = candidate[1:].lstrip()
+    # A nested Statutes-at-Large ``SEC. N`` child can be structurally typed too,
+    # but its number is not the codified USC section identity.  Only a payload
+    # whose own head is the USC ``§`` form may cross this section-creation seam;
+    # part/chapter/table containers stay on their registered residual lanes.
+    if not candidate.startswith("§"):
+        return None
+    child = payload_node.children[0]
+    if (
+        child.kind is not IRNodeKind.SECTION
+        or not child.label
+        or not child.text
+    ):
+        return None
+    return child.label, payload_node
+
+
 def _payload_opens_new_section(payload_text: str) -> bool:
     """True when an add-at-end payload opens with a new section/chapter/part head."""
     return _NEW_SECTION_PAYLOAD_HEAD_RE.match(payload_text or "") is not None
@@ -14143,6 +14179,36 @@ def _lower_instruction(
                             # Each additional section is emitted as part of the same
                             # source instruction but as its own LegalOperation.
                             extra_ops.append(insert_op)
+                elif (
+                    typed_section := _single_typed_new_section_payload(payload_node)
+                ) is not None:
+                    # A structured USLM section child is authoritative even when
+                    # its flattened catchline omits the customary period (for
+                    # example ``§ 2350n North Atlantic ...``).  Preserve the full
+                    # typed payload so replay can consume its body carrier while
+                    # addressing the created section by the child label.
+                    section_number, typed_payload = typed_section
+                    insert_title = _address_title(address)
+                    if not insert_title:
+                        insert_title = _address_title(inherited_address)
+                    if insert_title:
+                        op = _make_op(
+                            StructuralAction.INSERT,
+                            rule_id=RULE_ADD_AT_END_NEW_SECTIONS,
+                            payload=typed_payload,
+                            target=LegalAddress(
+                                path=(
+                                    ("title", insert_title),
+                                    ("section", section_number),
+                                )
+                            ),
+                        )
+                        witness_rule_id = RULE_ADD_AT_END_NEW_SECTIONS
+                    else:
+                        finding = _finding(
+                            NEW_SECTION_INSERT_FINDING_RULE_ID,
+                            "typed new-section payload has no resolved title scope",
+                        )
                 else:
                     finding = _finding(
                         NEW_SECTION_INSERT_FINDING_RULE_ID,
