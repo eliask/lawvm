@@ -20908,6 +20908,49 @@ def test_unresolved_cited_version_date_stays_provenance_only(
     assert not findings[0].blocking
 
 
+def test_retime_cited_version_reuses_frozen_operation_without_dependency(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Clearing an already-absent dependency must not rebuild the frozen LO."""
+
+    from lawvm.finland import frontend_compile as frontend_compile_module
+
+    cited_id = "2015/195"
+    monkeypatch.setitem(
+        frontend_compile_module._cited_effective_date_cache,
+        cited_id,
+        "2015-01-01",
+    )
+    target = LegalAddress(path=(("section", "23"),))
+    operation = LegalOperation(
+        op_id="replace-23",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        source=OperationSource(
+            statute_id="2020/1",
+            effective="2020-01-01",
+        ),
+    )
+    op = AmendmentOp(
+        op_id="replace-23",
+        op_type=OpType.REPLACE,
+        target_section="23",
+        target_unit_kind="section",
+        target_version_statute_id=cited_id,
+        lo=operation,
+    )
+
+    patched = _retime_ops_from_cited_version_effective_dates([op])
+
+    assert len(patched) == 1
+    # Preserve the mutable shell's copy-on-retime behavior, while reusing the
+    # unchanged frozen carrier instead of rebuilding it just to set None.
+    assert patched[0] is not op
+    assert patched[0].lo is operation
+    assert patched[0].lo.target_version_dependency is None
+
+
 def test_attach_target_version_selectors_preserves_ambiguous_historical_provenance() -> None:
     parse_result = SimpleNamespace(
         target_version_bindings=(

@@ -1948,7 +1948,7 @@ def _attach_target_version_selectors(
 
 def _with_target_version_dependency_if_changed(
     operation: LegalOperation,
-    dependency: TargetVersionDependency,
+    dependency: TargetVersionDependency | None,
 ) -> LegalOperation:
     """Reuse an already-equivalent frozen LO while preserving the op copy.
 
@@ -3329,7 +3329,7 @@ def _retime_ops_from_cited_version_effective_dates(
             patched.append(
                 dc_replace(
                     op,
-                    lo=dc_replace(lo, target_version_dependency=None),
+                    lo=_with_target_version_dependency_if_changed(lo, None),
                 )
             )
             continue
