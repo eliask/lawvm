@@ -124,7 +124,10 @@ _STRUCTURAL_ACTION_TO_OPTYPE: dict[StructuralAction, OpType] = {
 
 # The pinned projection-schema identity the neutral carrier records so a consumer
 # can tie the FI-local subrecords to THIS adapter grammar + read-set (sol req #1).
-# v6 (was v5): the adapter commits the neutral LegalOperation projection and
+# v8 (was v7): core's typed ``parameter_update`` lane is committed even when
+# empty, so a core projection-field addition cannot silently evade this
+# frontend read-set recipe.
+# v7 (was v6): the adapter commits the neutral LegalOperation projection and
 # canonical FI materialization-wrapper recipe used by independent mutation-
 # boundary validation.  The read set grows because every core-owned
 # LegalOperation projection lane now participates in this binding.
@@ -144,8 +147,8 @@ _STRUCTURAL_ACTION_TO_OPTYPE: dict[StructuralAction, OpType] = {
 # and the FI subrecord carriers are now typed-total before projection (sol HIGH 1/2). The
 # READ SET (which ResolvedOp fields are read) is unchanged, so the read-set manifest id holds.
 FI_EXECUTION_SUBJECT_ADAPTER_ID = "fi.execution_subject_adapter"
-FI_EXECUTION_SUBJECT_ADAPTER_VERSION = "v7"
-FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID = "fi.execution_subject_read_set.v6"
+FI_EXECUTION_SUBJECT_ADAPTER_VERSION = "v8"
+FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID = "fi.execution_subject_read_set.v7"
 FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX = (("hcontainer", ""),)
 _FI_INTRINSIC_OPERATION_ID_ROLE = (
     "source_local_evidence_not_replay_or_public_join_key"
@@ -499,6 +502,7 @@ _LEGAL_OPERATION_BOUNDARY_READ_SET = frozenset(
         "execution_authorization",
         "target_version_dependency",
         "text_split",
+        "parameter_update",
     }
 )
 
