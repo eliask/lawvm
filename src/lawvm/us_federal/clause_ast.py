@@ -1,0 +1,626 @@
+"""Shadow Amendment ClauseAST for the U.S. source-language migration.
+
+This is deliberately an observation-only waist.  The incumbent USLM lowerer
+remains the sole producer of candidate ``LegalOperation`` values; this module
+wraps those typed values in a hierarchical source account so scope, source
+order, groups, payload sharing, temporal riders, and dependencies can be
+measured before any parser promotion.  No field on :class:`ClauseAST` grants
+replay authority.
+
+The shadow lane is intentionally built from ``USAmendatoryReport`` rather than
+re-scanning rendered prose.  A missing incumbent witness is a typed residual,
+not an invitation to recover semantics from raw text after the typed waist.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Mapping
+
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, ScopePredicate
+from lawvm.core.parse_witness import ParseWitness
+from lawvm.core.provenance import SourceAnchor
+from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
+from lawvm.us_federal.amendatory import (
+    USAmendatoryReport,
+    USAmendmentInstruction,
+    USInstructionStatus,
+    lower_plaw_amendatory,
+)
+
+
+CLAUSE_AST_SHADOW_CONVERSION_RULE_ID = "us_clause_ast_shadow_conversion"
+CLAUSE_AST_SOURCE_SPAN_RULE_ID = "us_clause_ast_source_span_unavailable"
+CLAUSE_AST_TARGET_RULE_ID = "us_clause_ast_target_unresolved"
+CLAUSE_AST_PARITY_RULE_ID = "us_clause_ast_shadow_parity"
+CLAUSE_AST_DEPENDENCY_RULE_ID = "us_clause_ast_source_order_dependency"
+CLAUSE_AST_REPLAY_BLOCKED_RULE_ID = "us_clause_ast_replay_authority_blocked"
+
+
+class ClauseASTNodeKind(StrEnum):
+    """Typed hierarchy levels in the shadow syntax tree."""
+
+    DOCUMENT = "document"
+    INSTRUCTION = "instruction"
+    OPERATION = "operation"
+    RESIDUAL = "residual"
+
+
+class ClauseASTScopeOrigin(StrEnum):
+    """How a candidate target entered one AST node."""
+
+    EXPLICIT = "explicit_source"
+    INHERITED = "inherited_source"
+    RELATIVE = "relative_source"
+    UNRESOLVED = "unresolved"
+
+
+class ClauseASTParityStatus(StrEnum):
+    """Comparison result against the incumbent typed instruction."""
+
+    EXACT = "exact"
+    RESIDUAL = "residual"
+    DIVERGENT = "divergent"
+
+
+@dataclass(frozen=True, slots=True)
+class ClauseASTSourceSpan:
+    """Source footing carried without treating text as semantic authority."""
+
+    source_artifact_id: str
+    token_span: tuple[int, int] | None = None
+    byte_span: tuple[int, int] | None = None
+    raw_text: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.source_artifact_id.strip():
+            raise ValueError("ClauseASTSourceSpan.source_artifact_id must be non-empty")
+        for name, span in (("token_span", self.token_span), ("byte_span", self.byte_span)):
+            if span is not None and (
+                len(span) != 2 or type(span[0]) is not int or type(span[1]) is not int
+                or span[0] < 0 or span[1] <= span[0]
+            ):
+                raise ValueError(f"{name} must be a non-empty half-open span")
+
+    @property
+    def available(self) -> bool:
+        return self.token_span is not None or self.byte_span is not None
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "source_artifact_id": self.source_artifact_id,
+            "token_span": list(self.token_span) if self.token_span is not None else None,
+            "byte_span": list(self.byte_span) if self.byte_span is not None else None,
+            "raw_text": self.raw_text,
+            "available": self.available,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ClauseASTTarget:
+    """Target scope plus its typed provenance and candidate set."""
+
+    address: LegalAddress | None
+    candidates: tuple[LegalAddress, ...] = ()
+    origin: ClauseASTScopeOrigin = ClauseASTScopeOrigin.UNRESOLVED
+    inherited_from: str = ""
+    scope_stack: tuple[LegalAddress, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.address is not None and self.address not in self.candidates:
+            object.__setattr__(self, "candidates", (*self.candidates, self.address))
+        if self.origin is ClauseASTScopeOrigin.INHERITED and not self.inherited_from:
+            raise ValueError("inherited target must name its antecedent node")
+        if self.origin is ClauseASTScopeOrigin.UNRESOLVED and self.address is not None:
+            raise ValueError("unresolved target cannot carry an address")
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "address": str(self.address) if self.address is not None else "",
+            "candidates": [str(candidate) for candidate in self.candidates],
+            "origin": self.origin.value,
+            "inherited_from": self.inherited_from,
+            "scope_stack": [str(scope) for scope in self.scope_stack],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ClauseASTTemporalFrame:
+    """Temporal/applicability riders copied from the typed operation source."""
+
+    enacted: str = ""
+    effective: str = ""
+    expires: str = ""
+    applicability: tuple[ScopePredicate, ...] = ()
+    legal_status: str = ""
+
+    @classmethod
+    def from_operation(cls, operation: LegalOperation) -> "ClauseASTTemporalFrame":
+        source = operation.source
+        return cls(
+            enacted=source.enacted if source is not None else "",
+            effective=source.effective if source is not None else "",
+            expires=source.expires if source is not None else "",
+            applicability=tuple(operation.applicability),
+            legal_status=source.legal_status if source is not None else "",
+        )
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "enacted": self.enacted,
+            "effective": self.effective,
+            "expires": self.expires,
+            "applicability": [
+                {"dimension": predicate.dimension, "includes": sorted(predicate.includes)}
+                for predicate in self.applicability
+            ],
+            "legal_status": self.legal_status,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ClauseASTNode:
+    """One immutable AST node, including residuals and child identity."""
+
+    node_id: str
+    kind: ClauseASTNodeKind
+    parent_id: str
+    source_span: ClauseASTSourceSpan
+    target: ClauseASTTarget
+    action: str = ""
+    operation_id: str = ""
+    sequence: int = 0
+    group_id: str = ""
+    payload: IRNode | None = None
+    payload_digest: str = ""
+    temporal: ClauseASTTemporalFrame = field(default_factory=ClauseASTTemporalFrame)
+    child_ids: tuple[str, ...] = ()
+    member_ids: tuple[str, ...] = ()
+    exception_targets: tuple[LegalAddress, ...] = ()
+    residual_rule_ids: tuple[str, ...] = ()
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "node_id": self.node_id,
+            "kind": self.kind.value,
+            "parent_id": self.parent_id,
+            "source_span": self.source_span.to_jsonable(),
+            "target": self.target.to_jsonable(),
+            "action": self.action,
+            "operation_id": self.operation_id,
+            "sequence": self.sequence,
+            "group_id": self.group_id,
+            "payload_digest": self.payload_digest,
+            "temporal": self.temporal.to_jsonable(),
+            "child_ids": list(self.child_ids),
+            "member_ids": list(self.member_ids),
+            "exception_targets": [str(target) for target in self.exception_targets],
+            "residual_rule_ids": list(self.residual_rule_ids),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ClauseASTDependency:
+    """A witnessed source-order predecessor edge."""
+
+    predecessor_id: str
+    successor_id: str
+    rule_id: str
+    source_span: tuple[int, int] | None = None
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "predecessor_id": self.predecessor_id,
+            "successor_id": self.successor_id,
+            "rule_id": self.rule_id,
+            "source_span": list(self.source_span) if self.source_span is not None else None,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ClauseAST:
+    """Shadow AST plus explicit no-authority contract."""
+
+    statute_id: str
+    source_artifact_id: str
+    root_id: str
+    nodes: tuple[ClauseASTNode, ...]
+    dependencies: tuple[ClauseASTDependency, ...]
+    residual_rule_ids: tuple[str, ...]
+    replay_authorized: bool = False
+    mode: str = "shadow"
+
+    def __post_init__(self) -> None:
+        if self.replay_authorized:
+            raise ValueError(f"{CLAUSE_AST_REPLAY_BLOCKED_RULE_ID}: shadow AST cannot authorize replay")
+        ids = [node.node_id for node in self.nodes]
+        if len(ids) != len(set(ids)):
+            raise ValueError("ClauseAST node ids must be unique")
+
+    @property
+    def node_by_id(self) -> Mapping[str, ClauseASTNode]:
+        return {node.node_id: node for node in self.nodes}
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "statute_id": self.statute_id,
+            "source_artifact_id": self.source_artifact_id,
+            "root_id": self.root_id,
+            "mode": self.mode,
+            "replay_authorized": self.replay_authorized,
+            "nodes": [node.to_jsonable() for node in self.nodes],
+            "dependencies": [edge.to_jsonable() for edge in self.dependencies],
+            "residual_rule_ids": list(self.residual_rule_ids),
+            "truth_claim": "clause_ast_shadow_observation_not_replay_authority",
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ClauseASTParityRow:
+    """One instruction-level shadow comparison row."""
+
+    instruction_id: str
+    ast_node_id: str
+    status: ClauseASTParityStatus
+    rule_id: str
+    incumbent_target: str = ""
+    ast_target: str = ""
+    incumbent_action: str = ""
+    ast_action: str = ""
+    detail: str = ""
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "instruction_id": self.instruction_id,
+            "ast_node_id": self.ast_node_id,
+            "status": self.status.value,
+            "rule_id": self.rule_id,
+            "incumbent_target": self.incumbent_target,
+            "ast_target": self.ast_target,
+            "incumbent_action": self.incumbent_action,
+            "ast_action": self.ast_action,
+            "detail": self.detail,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ClauseASTShadowResult:
+    """AST and parity rows; the result is never executable."""
+
+    ast: ClauseAST
+    parity: tuple[ClauseASTParityRow, ...]
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if self.replay_authorized or self.ast.replay_authorized:
+            raise ValueError(f"{CLAUSE_AST_REPLAY_BLOCKED_RULE_ID}: shadow result cannot authorize replay")
+
+    @property
+    def exact_count(self) -> int:
+        return sum(row.status is ClauseASTParityStatus.EXACT for row in self.parity)
+
+    @property
+    def residual_count(self) -> int:
+        return sum(row.status is ClauseASTParityStatus.RESIDUAL for row in self.parity)
+
+    @property
+    def divergent_count(self) -> int:
+        return sum(row.status is ClauseASTParityStatus.DIVERGENT for row in self.parity)
+
+    @property
+    def parity_fraction(self) -> float | None:
+        return self.exact_count / len(self.parity) if self.parity else None
+
+    def to_jsonable(self) -> dict[str, JsonValue | float]:
+        return {
+            "ast": self.ast.to_jsonable(),
+            "parity": [row.to_jsonable() for row in self.parity],
+            "exact_count": self.exact_count,
+            "residual_count": self.residual_count,
+            "divergent_count": self.divergent_count,
+            "parity_fraction": self.parity_fraction,
+            "replay_authorized": False,
+        }
+
+
+def _source_span(
+    instruction: USAmendmentInstruction,
+    operation: LegalOperation | None,
+    *,
+    source_artifact_id: str,
+) -> ClauseASTSourceSpan:
+    witness: ParseWitness | None = (
+        operation.parse_witness if operation is not None else instruction.parse_witness
+    )
+    anchor: SourceAnchor | None = (
+        operation.source.source_anchor
+        if operation is not None and operation.source is not None
+        else None
+    )
+    return ClauseASTSourceSpan(
+        source_artifact_id=source_artifact_id,
+        token_span=witness.source_span if witness is not None else None,
+        byte_span=(
+            (anchor.byte_offset, anchor.byte_offset + anchor.byte_len)
+            if anchor is not None
+            else None
+        ),
+        raw_text=instruction.raw_text or (operation.raw_text if operation is not None else ""),
+    )
+
+
+def _payload_digest(payload: IRNode | None) -> str:
+    if payload is None:
+        return ""
+    return "sha256:" + hashlib.sha256(
+        canonical_json_bytes(payload.to_jsonable_dict())
+    ).hexdigest()
+
+
+def _scope_stack(address: LegalAddress | None) -> tuple[LegalAddress, ...]:
+    if address is None:
+        return ()
+    return tuple(
+        LegalAddress(path=address.path[: index])
+        for index in range(1, len(address.path) + 1)
+    )
+
+
+def _target_for_instruction(
+    instruction: USAmendmentInstruction,
+    operation: LegalOperation | None,
+    *,
+    previous: tuple[str, LegalAddress] | None,
+) -> ClauseASTTarget:
+    address = operation.target if operation is not None else instruction.target_address
+    if address is not None:
+        origin = ClauseASTScopeOrigin.EXPLICIT
+        inherited_from = ""
+        witness = operation.parse_witness if operation is not None else instruction.parse_witness
+        if witness is not None and witness.resolution is not None:
+            origin = ClauseASTScopeOrigin.INHERITED
+            inherited_from = previous[0] if previous is not None else instruction.instruction_id
+        return ClauseASTTarget(
+            address=address,
+            candidates=(address,),
+            origin=origin,
+            inherited_from=inherited_from,
+            scope_stack=_scope_stack(address),
+        )
+    if previous is not None:
+        return ClauseASTTarget(
+            address=previous[1],
+            candidates=(previous[1],),
+            origin=ClauseASTScopeOrigin.INHERITED,
+            inherited_from=previous[0],
+            scope_stack=_scope_stack(previous[1]),
+        )
+    return ClauseASTTarget(address=None, origin=ClauseASTScopeOrigin.UNRESOLVED)
+
+
+def _node_residuals(
+    instruction: USAmendmentInstruction,
+    source_span: ClauseASTSourceSpan,
+    target: ClauseASTTarget,
+) -> tuple[str, ...]:
+    # The conversion itself is an observation/finding: until promotion, this
+    # AST is a shadow account and never an executable source-language owner.
+    residuals: list[str] = [CLAUSE_AST_SHADOW_CONVERSION_RULE_ID]
+    if not source_span.available:
+        residuals.append(CLAUSE_AST_SOURCE_SPAN_RULE_ID)
+    if target.address is None:
+        residuals.append(CLAUSE_AST_TARGET_RULE_ID)
+    if instruction.instruction_status is not USInstructionStatus.ACCEPTED:
+        if instruction.finding is not None:
+            residuals.append(instruction.finding.rule_id)
+    return tuple(dict.fromkeys(residuals))
+
+
+def build_clause_ast_from_report(
+    report: USAmendatoryReport,
+    *,
+    source_artifact_id: str,
+) -> ClauseAST:
+    """Wrap incumbent typed instructions in one hierarchical shadow AST."""
+
+    if not source_artifact_id.strip():
+        raise ValueError("source_artifact_id must be non-empty")
+    root_id = f"ast:{report.statute_id}"
+    nodes: list[ClauseASTNode] = [
+        ClauseASTNode(
+            node_id=root_id,
+            kind=ClauseASTNodeKind.DOCUMENT,
+            parent_id="",
+            source_span=ClauseASTSourceSpan(source_artifact_id=source_artifact_id),
+            target=ClauseASTTarget(address=None),
+        )
+    ]
+    dependencies: list[ClauseASTDependency] = []
+    residuals: list[str] = []
+    previous_target: tuple[str, LegalAddress] | None = None
+    previous_by_group: dict[str, str] = {}
+    for index, instruction in enumerate(report.instructions):
+        operation = instruction.operation
+        instruction_id = f"{root_id}:instruction:{instruction.instruction_id or index}"
+        target = _target_for_instruction(instruction, operation, previous=previous_target)
+        span = _source_span(
+            instruction,
+            operation,
+            source_artifact_id=source_artifact_id,
+        )
+        residual_rule_ids = _node_residuals(instruction, span, target)
+        if residual_rule_ids:
+            residuals.extend(residual_rule_ids)
+        op_members = tuple(
+            operation
+            for operation in (instruction.operation, *instruction.extra_operations)
+            if operation is not None
+        )
+        member_ids: list[str] = []
+        for member_index, member in enumerate(op_members):
+            member_id = f"{instruction_id}:operation:{member_index}"
+            member_target = ClauseASTTarget(
+                address=member.target,
+                candidates=(member.target,),
+                origin=target.origin,
+                inherited_from=target.inherited_from,
+                scope_stack=_scope_stack(member.target),
+            )
+            member_span = _source_span(
+                instruction,
+                member,
+                source_artifact_id=source_artifact_id,
+            )
+            member_residuals = _node_residuals(instruction, member_span, member_target)
+            node = ClauseASTNode(
+                node_id=member_id,
+                kind=ClauseASTNodeKind.OPERATION,
+                parent_id=instruction_id,
+                source_span=member_span,
+                target=member_target,
+                action=member.action.value,
+                operation_id=member.op_id,
+                sequence=member.sequence,
+                group_id=member.group_id or "",
+                payload=member.payload,
+                payload_digest=_payload_digest(member.payload),
+                temporal=ClauseASTTemporalFrame.from_operation(member),
+                residual_rule_ids=member_residuals,
+            )
+            nodes.append(node)
+            member_ids.append(member_id)
+            group_id = member.group_id or ""
+            if group_id and group_id in previous_by_group:
+                dependencies.append(
+                    ClauseASTDependency(
+                        predecessor_id=previous_by_group[group_id],
+                        successor_id=member_id,
+                        rule_id=CLAUSE_AST_DEPENDENCY_RULE_ID,
+                        source_span=member_span.token_span,
+                    )
+                )
+            if group_id:
+                previous_by_group[group_id] = member_id
+            if member.target_version_dependency is not None:
+                residuals.append(CLAUSE_AST_DEPENDENCY_RULE_ID)
+        instruction_node = ClauseASTNode(
+            node_id=instruction_id,
+            kind=ClauseASTNodeKind.INSTRUCTION,
+            parent_id=root_id,
+            source_span=span,
+            target=target,
+            action=operation.action.value if operation is not None else instruction.action,
+            operation_id=operation.op_id if operation is not None else "",
+            sequence=operation.sequence if operation is not None else index,
+            group_id=operation.group_id or "" if operation is not None else "",
+            payload=operation.payload if operation is not None else None,
+            payload_digest=_payload_digest(operation.payload if operation is not None else None),
+            temporal=ClauseASTTemporalFrame.from_operation(operation)
+            if operation is not None
+            else ClauseASTTemporalFrame(),
+            child_ids=tuple(member_ids),
+            member_ids=tuple(member_ids),
+            residual_rule_ids=residual_rule_ids,
+        )
+        nodes.append(instruction_node)
+        previous_target = (instruction_node.node_id, target.address) if target.address else previous_target
+    # Attach children to the immutable root after all instruction IDs are known.
+    root = nodes[0]
+    nodes[0] = ClauseASTNode(
+        node_id=root.node_id,
+        kind=root.kind,
+        parent_id=root.parent_id,
+        source_span=root.source_span,
+        target=root.target,
+        child_ids=tuple(node.node_id for node in nodes if node.kind is ClauseASTNodeKind.INSTRUCTION),
+        residual_rule_ids=tuple(dict.fromkeys(residuals)),
+    )
+    return ClauseAST(
+        statute_id=report.statute_id,
+        source_artifact_id=source_artifact_id,
+        root_id=root_id,
+        nodes=tuple(nodes),
+        dependencies=tuple(dependencies),
+        residual_rule_ids=tuple(dict.fromkeys(residuals)),
+    )
+
+
+def _instruction_node(ast: ClauseAST, instruction_id: str) -> ClauseASTNode:
+    prefix = f"{ast.root_id}:instruction:{instruction_id}"
+    try:
+        return next(node for node in ast.nodes if node.node_id == prefix)
+    except StopIteration as exc:
+        raise ValueError(f"{CLAUSE_AST_PARITY_RULE_ID}: missing AST node {prefix}") from exc
+
+
+def compare_clause_ast_to_report(
+    ast: ClauseAST,
+    report: USAmendatoryReport,
+) -> tuple[ClauseASTParityRow, ...]:
+    """Compare the shadow tree to the incumbent instruction carriers."""
+
+    rows: list[ClauseASTParityRow] = []
+    by_id = ast.node_by_id
+    for index, instruction in enumerate(report.instructions):
+        node_id = f"{ast.root_id}:instruction:{instruction.instruction_id or index}"
+        node = by_id.get(node_id)
+        if node is None:
+            rows.append(
+                ClauseASTParityRow(
+                    instruction_id=instruction.instruction_id,
+                    ast_node_id=node_id,
+                    status=ClauseASTParityStatus.DIVERGENT,
+                    rule_id=CLAUSE_AST_PARITY_RULE_ID,
+                    detail="incumbent instruction has no shadow node",
+                )
+            )
+            continue
+        incumbent = instruction.operation
+        incumbent_target = str(incumbent.target) if incumbent is not None else str(instruction.target_address or "")
+        ast_target = str(node.target.address) if node.target.address is not None else ""
+        incumbent_action = incumbent.action.value if incumbent is not None else instruction.action
+        if instruction.instruction_status is not USInstructionStatus.ACCEPTED:
+            status = ClauseASTParityStatus.RESIDUAL
+            detail = "incumbent instruction remains non-authoritative residual"
+        elif incumbent_target == ast_target and incumbent_action == node.action:
+            status = ClauseASTParityStatus.EXACT
+            detail = "typed target/action parity"
+        else:
+            status = ClauseASTParityStatus.DIVERGENT
+            detail = "typed target/action mismatch"
+        rows.append(
+            ClauseASTParityRow(
+                instruction_id=instruction.instruction_id,
+                ast_node_id=node_id,
+                status=status,
+                rule_id=CLAUSE_AST_PARITY_RULE_ID,
+                incumbent_target=incumbent_target,
+                ast_target=ast_target,
+                incumbent_action=incumbent_action,
+                ast_action=node.action,
+                detail=detail,
+            )
+        )
+    return tuple(rows)
+
+
+def build_clause_ast_shadow(
+    plaw_bytes: bytes,
+    *,
+    statute_id: str,
+    proof_title: str = "",
+    source_artifact_id: str = "",
+) -> ClauseASTShadowResult:
+    """Run incumbent lowering and build an observation-only ClauseAST shadow."""
+
+    if not source_artifact_id:
+        source_artifact_id = statute_id
+    report = lower_plaw_amendatory(
+        plaw_bytes,
+        statute_id=statute_id,
+        proof_title=proof_title,
+    )
+    ast = build_clause_ast_from_report(report, source_artifact_id=source_artifact_id)
+    return ClauseASTShadowResult(ast=ast, parity=compare_clause_ast_to_report(ast, report))

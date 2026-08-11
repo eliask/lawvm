@@ -1862,6 +1862,31 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A secondary official manifestation without an explicit relationship to its "
         "primary source remains an evidence residual, never an inferred fallback."
     ),
+    # --- ClauseAST shadow migration --------------------------------------------------
+    "us_clause_ast_shadow_conversion": (
+        "Incumbent typed amendatory instructions are wrapped in one hierarchical "
+        "ClauseAST without re-scanning prose or granting the shadow replay authority."
+    ),
+    "us_clause_ast_source_span_unavailable": (
+        "A ClauseAST instruction lacking a typed token or byte span remains an explicit "
+        "source-footing residual rather than receiving a positional identity."
+    ),
+    "us_clause_ast_target_unresolved": (
+        "A ClauseAST node without a proved target preserves an unresolved scope and "
+        "cannot broaden to a live-tree or text-similarity match."
+    ),
+    "us_clause_ast_shadow_parity": (
+        "ClauseAST shadow target/action comparisons are recorded as exact, residual, "
+        "or divergent rows against the incumbent report without rewriting either side."
+    ),
+    "us_clause_ast_source_order_dependency": (
+        "Operations sharing a typed source group retain witnessed predecessor edges "
+        "in source order for later dependency admission."
+    ),
+    "us_clause_ast_replay_authority_blocked": (
+        "The ClauseAST shadow and its parity report are structurally prohibited from "
+        "authorizing replay before parity and held-out gates are deliberately promoted."
+    ),
     # --- Apply receipt contract (§2.3 / §4 WriteReceipt divergence-naming) -------------
     "us_section_redesignate_relabel": (
         "A US RENUMBER (redesignation) op's per-op WriteReceipt bound_target_path "

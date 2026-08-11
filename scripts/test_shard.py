@@ -293,6 +293,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_us_measurement.py",
         "test_us_structured_state.py",
         "test_us_source_account.py",
+        "test_us_clause_ast.py",
         "test_us_source_anchor.py",
         "test_us_table3_import.py",
         "test_us_table3_resolver.py",
