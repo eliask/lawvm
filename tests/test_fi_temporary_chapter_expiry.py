@@ -11,6 +11,7 @@ from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.frontend_compile import (
+    FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID,
     _extract_temporary_targets_from_johtolause,
 )
 from lawvm.finland.metadata import _temporary_provision_expiry_overrides
@@ -241,6 +242,75 @@ def test_real_2013_588_move_uses_typed_destination_chapter() -> None:
         and row.source.statute_id == "2019/108"
         and row.target.path
         == (("part", "4"), ("chapter", "11a"), ("section", "76"))
+        for row in timeline_rows
+    )
+
+
+def test_real_2002_1295_chapter_qualified_section_expiry_removes_5a() -> None:
+    """2004/1050 expires only the chapter-7 ``5 a §`` insertion."""
+    temporal_events = []
+    timeline_rows = []
+    result = replay_xml_for_test(
+        "2002/1295",
+        mode="official_consolidation",
+        as_of="2026-08-10",
+        quiet=True,
+        temporal_events_out=temporal_events,
+        lo_ops_out=timeline_rows,
+    )
+
+    assert result.products.materialized_state.find_section_path("5a", "7", "2") is None
+    assert any(
+        row.source is not None
+        and row.source.statute_id == "2004/1050"
+        and row.target.path
+        == (("part", "2"), ("chapter", "7"), ("section", "5a"))
+        and row.source.expires == "2007-01-01"
+        for row in timeline_rows
+    )
+    assert any(
+        event.kind == "expire"
+        and event.source is not None
+        and event.source.statute_id == "2004/1050"
+        and event.expires == "2007-01-01"
+        and any(
+            address.path
+            == (("part", "2"), ("chapter", "7"), ("section", "5a"))
+            for address in event.scope.exact_addresses
+        )
+        for event in temporal_events
+    )
+
+
+def test_real_2002_1295_new_11_7_follows_live_chapter_part() -> None:
+    """2010/312's section 11/7 payload lands under the live part-IV chapter."""
+    compiled_ops = []
+    timeline_rows = []
+    result = replay_xml_for_test(
+        "2002/1295",
+        mode="official_consolidation",
+        as_of="2026-08-10",
+        quiet=True,
+        compiled_ops_out=compiled_ops,
+        lo_ops_out=timeline_rows,
+    )
+
+    assert result.products.materialized_state.find_section_path("7", "11", "4") is not None
+    assert result.products.materialized_state.find_section_path("7", "11", "2") is None
+    assert any(
+        op.get("source_statute") == "2010/312"
+        and op.get("target_norm") == "7"
+        and op.get("target_chapter") == "11"
+        and op.get("target_part") == "4"
+        and op.get("witness_rule_id")
+        == FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID
+        for op in compiled_ops
+    )
+    assert any(
+        row.source is not None
+        and row.source.statute_id == "2010/312"
+        and row.target.path
+        == (("part", "4"), ("chapter", "11"), ("section", "7"))
         for row in timeline_rows
     )
 

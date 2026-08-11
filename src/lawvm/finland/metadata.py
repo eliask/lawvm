@@ -789,6 +789,7 @@ class CommencementExpiryOverride:
     labels: frozenset[str] | None
     expiry: dt.date
     fallback_effective: dt.date | None = None
+    chapter: str | None = None
 
 
 class CommencementTemporalQualifier(StrEnum):
@@ -843,6 +844,11 @@ class TemporarySectionExpiryOverride:
     target_mid: str
     labels: frozenset[str]
     expiry: dt.date
+    # A chapter-qualified voimaantulosäännös reference (``7 luvun 5 a §``)
+    # must retain its structural owner.  ``None`` means the source named
+    # section labels without a chapter qualifier and the normal target scope
+    # remains authoritative.
+    chapter: str | None = None
 
 
 def _anaphoric_antecedent_years(
@@ -2035,6 +2041,79 @@ def _parse_section_list_labels(raw: str) -> Set[str]:
     return labels
 
 
+def _parse_scoped_section_label_groups(
+    raw: str,
+) -> tuple[tuple[str | None, frozenset[str]], ...]:
+    """Parse section labels while preserving an explicit chapter qualifier.
+
+    The expiry surface historically projected ``7 luvun 5 a §`` through the
+    label-only helper and produced the bogus label ``7luvun5a``.  That loses
+    both the section identity and the chapter scope.  Reuse the canonical body
+    reference parser for the structural carrier, falling back to the legacy
+    label tokenizer only when the reference grammar cannot prove a target.
+    """
+    normalized = _normalize_fi_parse_text(raw).strip()
+    if not normalized:
+        return ()
+    parser_input = (
+        normalized
+        if normalized.rstrip().endswith("§")
+        else f"{normalized} §"
+    )
+    parsed = parse_body_provision_tail(parser_input)
+    grouped: dict[str | None, set[str]] = {}
+    for target in parsed:
+        section = _norm_num_token(target.section_label)
+        if not section:
+            continue
+        chapter = _norm_num_token(target.chapter) if target.chapter else None
+        grouped.setdefault(chapter, set()).add(section)
+    if grouped:
+        return tuple(
+            (chapter, frozenset(labels))
+            for chapter, labels in grouped.items()
+            if labels
+        )
+    labels = _parse_section_list_labels(normalized)
+    return ((None, frozenset(labels)),) if labels else ()
+
+
+def _parse_whole_section_label_groups(
+    raw: str,
+) -> tuple[tuple[str | None, frozenset[str]], ...]:
+    """Return only bare section targets, retaining any chapter qualifier."""
+    normalized = _normalize_fi_parse_text(raw).strip()
+    if not normalized:
+        return ()
+    parser_input = (
+        normalized
+        if normalized.rstrip().endswith("§")
+        else f"{normalized} §"
+    )
+    parsed = parse_body_provision_tail(parser_input)
+    grouped: dict[str | None, set[str]] = {}
+    for target in parsed:
+        if (
+            target.subsection_num is not None
+            or target.item_label is not None
+            or target.subitem_label is not None
+        ):
+            continue
+        section = _norm_num_token(target.section_label)
+        if not section:
+            continue
+        chapter = _norm_num_token(target.chapter) if target.chapter else None
+        grouped.setdefault(chapter, set()).add(section)
+    if grouped:
+        return tuple(
+            (chapter, frozenset(labels))
+            for chapter, labels in grouped.items()
+            if labels
+        )
+    labels = _parse_section_list_labels(normalized)
+    return ((None, frozenset(labels)),) if labels else ()
+
+
 def _subsection_clause_section_labels(raw: str) -> Set[str]:
     """Section labels for a subsection-scoped sunset clause's ``group(1)``.
 
@@ -2529,23 +2608,58 @@ def _temporary_section_expiry_overrides(
     full_text = _normalized_tree_text(tree, raw_text)
     full_text_casefold = full_text.casefold()
     overrides: list[TemporarySectionExpiryOverride] = []
-    seen: set[tuple[str, frozenset[str], str]] = set()
+    # Multiple surface clauses can contribute disjoint label groups to the
+    # same target/scope/date (for example ``... § sekä 91 §:n ...``).  Keep
+    # one typed carrier for that semantic scope so the legacy singular API and
+    # downstream consumers cannot accidentally observe only the first group.
+    merged_index: dict[tuple[str, str | None, dt.date], int] = {}
 
-    def _append_override(target_mid: str, labels: Set[str], expiry: dt.date) -> None:
+    def _append_override(
+        target_mid: str,
+        labels: Set[str] | frozenset[str],
+        expiry: dt.date,
+        *,
+        chapter: str | None = None,
+    ) -> None:
         if not labels:
             return
         frozen_labels = frozenset(labels)
-        key = (target_mid, frozen_labels, expiry.isoformat())
-        if key in seen:
+        normalized_chapter = _norm_num_token(chapter) if chapter else None
+        key = (target_mid, normalized_chapter, expiry)
+        existing_index = merged_index.get(key)
+        if existing_index is not None:
+            existing = overrides[existing_index]
+            merged_labels = existing.labels | frozen_labels
+            if merged_labels != existing.labels:
+                overrides[existing_index] = TemporarySectionExpiryOverride(
+                    target_mid=existing.target_mid,
+                    labels=merged_labels,
+                    expiry=existing.expiry,
+                    chapter=existing.chapter,
+                )
             return
-        seen.add(key)
+        merged_index[key] = len(overrides)
         overrides.append(
             TemporarySectionExpiryOverride(
                 target_mid=target_mid,
                 labels=frozen_labels,
                 expiry=expiry,
+                chapter=normalized_chapter,
             )
         )
+
+    def _append_reference_override(
+        target_mid: str,
+        raw_reference: str,
+        expiry: dt.date,
+    ) -> None:
+        for chapter, labels in _parse_scoped_section_label_groups(raw_reference):
+            _append_override(
+                target_mid,
+                set(labels),
+                expiry,
+                chapter=chapter,
+            )
 
     target_mid_from_cited = source_statute_id
     if "voimaantulosäänn" in full_text_casefold:
@@ -2590,9 +2704,9 @@ def _temporary_section_expiry_overrides(
                     sections = _TEMPORARY_SECTION_EXPIRY_SEGMENT_CITED_HEAD_RE.sub(
                         "", sections
                     )
-                    _append_override(
+                    _append_reference_override(
                         target_mid_from_cited,
-                        _parse_section_list_labels(sections),
+                        sections,
                         seg_expiry.value,
                     )
                 continue
@@ -2602,10 +2716,17 @@ def _temporary_section_expiry_overrides(
             if expiry_match is None:
                 continue
             expiry = expiry_match.value
-            labels = _parse_section_list_labels(m.group(1))
+            _append_reference_override(
+                target_mid_from_cited,
+                m.group(1),
+                expiry,
+            )
             if m.group(2):
-                labels |= _parse_section_list_labels(m.group(2))
-            _append_override(target_mid_from_cited, labels, expiry)
+                _append_reference_override(
+                    target_mid_from_cited,
+                    m.group(2),
+                    expiry,
+                )
             tail_start = m.end()
             tail_end = expiry_scan_text.find(".", tail_start)
             if tail_end == -1:
@@ -2618,9 +2739,9 @@ def _temporary_section_expiry_overrides(
                 )
                 if tail_match is None:
                     continue
-                _append_override(
+                _append_reference_override(
                     target_mid_from_cited,
-                    _parse_section_list_labels(m_tail.group("section")),
+                    m_tail.group("section"),
                     tail_match.value,
                 )
 
@@ -2633,11 +2754,15 @@ def _temporary_section_expiry_overrides(
             )
             if expiry is None:
                 continue
-            _append_override(
-                target_mid_from_cited,
-                _whole_section_labels_from_body_ref_text(f"{m_added.group(1)} §"),
-                expiry,
-            )
+            for chapter, labels in _parse_whole_section_label_groups(
+                m_added.group(1)
+            ):
+                _append_override(
+                    target_mid_from_cited,
+                    set(labels),
+                    expiry,
+                    chapter=chapter,
+                )
 
         # Section/subsection-scoped sunset, e.g.
         # "Lain 51 §:n 5 momentti on voimassa 31 päivään joulukuuta 2023."
@@ -2670,9 +2795,9 @@ def _temporary_section_expiry_overrides(
                 m_chain.group("datetail"), forms={FiDateForm.ALLATIVE}
             )
             if first_match is not None:
-                _append_override(
+                _append_reference_override(
                     target_mid_from_cited,
-                    _parse_section_list_labels(m_chain.group("section")),
+                    m_chain.group("section"),
                     first_match.value,
                 )
             tail = m_chain.group("chain")
@@ -2683,9 +2808,9 @@ def _temporary_section_expiry_overrides(
                 )
                 if tail_match is None:
                     continue
-                _append_override(
+                _append_reference_override(
                     target_mid_from_cited,
-                    _parse_section_list_labels(m_tail.group("section")),
+                    m_tail.group("section"),
                     tail_match.value,
                 )
 
@@ -2704,9 +2829,11 @@ def _temporary_section_expiry_overrides(
             if yend_match is None:
                 continue
             expiry = yend_match.value
-            raw_secs = _LEADING_CHAPTER_CONTEXT_RE.sub("", m_yend.group(1)).strip()
-            labels = _parse_section_list_labels(raw_secs)
-            _append_override(target_mid_from_cited, labels, expiry)
+            _append_reference_override(
+                target_mid_from_cited,
+                m_yend.group(1),
+                expiry,
+            )
 
         # lawvm-regex: owning_parser V-expiry subsection year-end sunset LOCATOR; year-end arm via shared match_fi_date below — anchor only
         for m_yend_moment in _TEMPORARY_SUBSECTION_YEAR_END_EXPIRY_RE.finditer(expiry_scan_text):
@@ -2736,8 +2863,11 @@ def _temporary_section_expiry_overrides(
             # contract carries the INCLUSIVE last in-force day, so subtract one day;
             # the stamp-site conversion (+1) then restores the cessation date.
             expiry = cessation_date - dt.timedelta(days=1)
-            labels = _parse_section_list_labels(m_lakkaa.group(1))
-            _append_override(source_statute_id, labels, expiry)
+            _append_reference_override(
+                source_statute_id,
+                m_lakkaa.group(1),
+                expiry,
+            )
 
     if target_mid_from_cited == source_statute_id:
         whole_section_labels = {
@@ -3365,6 +3495,7 @@ def _commencement_expiry_override(
             target_mid=scoped.target_mid,
             labels=scoped.labels,
             expiry=scoped.expiry,
+            chapter=scoped.chapter,
         )
 
     full_text = _normalized_tree_text(tree)

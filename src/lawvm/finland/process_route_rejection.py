@@ -31,6 +31,7 @@ from lawvm.finland.effect_lifecycle_signals import (
 )
 from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.temporal_rewrites import (
     _rewrite_lo_op_source_expiry,
     _rewrite_temporal_event_expiry_for_addresses,
@@ -466,12 +467,35 @@ class ProcessRouteRejectionContext:
         fallback_effective = expiry_override.fallback_effective
         if target_mid == self.amendment_id:
             return
+        chapter_section_map = (
+            {
+                _norm_num_token(expiry_override.chapter): {
+                    _norm_num_token(label) for label in (labels or ())
+                }
+            }
+            if expiry_override.chapter and labels
+            else None
+        )
         scope = sorted(labels) if labels else ["*"]
         self.commencement_expiry_override_notes.append(
             EffectLifecycleOverride(
                 source_statute=self.amendment_id,
                 target_statute=target_mid,
-                scope=EffectLifecycleOverrideScope.sections(scope),
+                scope=(
+                    EffectLifecycleOverrideScope.exact_addresses(
+                        tuple(
+                            LegalAddress(
+                                path=(
+                                    ("chapter", str(expiry_override.chapter)),
+                                    ("section", label),
+                                )
+                            )
+                            for label in sorted(labels or ())
+                        )
+                    )
+                    if chapter_section_map is not None
+                    else EffectLifecycleOverrideScope.sections(scope)
+                ),
                 expiry=expiry.isoformat(),
                 context="skipped_amendment",
             )
@@ -485,6 +509,7 @@ class ProcessRouteRejectionContext:
             parent_statute_id=self.parent_id,
             replay_mode=self.replay_mode,
             fallback_effective=fallback_effective,
+            chapter_section_map=chapter_section_map,
             expiry_convention="inclusive_prose",
             touched_addresses_out=touched_addresses,
         ):

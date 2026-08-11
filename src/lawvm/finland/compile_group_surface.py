@@ -31,6 +31,12 @@ from lawvm.finland.source_pathology import (
 _PRECEDING_CROSS_HEADING_UNCLAIMED_CONTEXT = (
     "ELAB.PRECEDING_CROSS_HEADING_UNCLAIMED_CONTEXT"
 )
+_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID = (
+    "fi_live_chapter_owner_part_scope_for_section_insert"
+)
+_SOURCE_PAYLOAD_WRAPPER_SCOPE_REBOUND = (
+    "ELAB.SOURCE_PAYLOAD_WRAPPER_SCOPE_REBOUND"
+)
 
 
 def _group_claims_preceding_cross_heading(
@@ -372,6 +378,58 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
         target_chapter,
         target_part,
     )
+    if (
+        source_payload.payload_ir is None
+        and target_unit_kind == "section"
+        and any(
+            op.op_type == OpType.INSERT
+            and op.witness_rule_id == _LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID
+            for op in group_ops
+        )
+    ):
+        # Legal target scope and source payload scope are distinct typed
+        # coordinates here: the live chapter owns the target part, while the
+        # amendment XML still carries the payload under its editorial wrapper.
+        # Re-select only the exact wrapper (part, chapter, section) proven by
+        # the source model; never broaden to a same-labelled sibling.
+        wrapper_scope = request.source_model.body_section_wrapper_scope(
+            target_norm,
+            target_chapter=target_chapter,
+        )
+        wrapper_part = wrapper_scope[0] if wrapper_scope is not None else None
+        if wrapper_part is not None and wrapper_part != target_part:
+            wrapper_payload = request.source_model.lookup_payload_ir(
+                target_unit_kind,
+                target_norm,
+                target_chapter,
+                wrapper_part,
+            )
+            if wrapper_payload.lookup_status == "unique" and wrapper_payload.payload_ir is not None:
+                source_payload = wrapper_payload
+                surface_findings.append(
+                    Finding(
+                        kind="ELAB.SOURCE_PATHOLOGY",
+                        role="observation",
+                        stage="_build_group_surface",
+                        detail={
+                            "code": _SOURCE_PAYLOAD_WRAPPER_SCOPE_REBOUND,
+                            "rule_id": _SOURCE_PAYLOAD_WRAPPER_SCOPE_REBOUND,
+                            "target_unit_kind": target_unit_kind,
+                            "target_norm": target_norm,
+                            "target_chapter": target_chapter or "",
+                            "target_part": target_part or "",
+                            "payload_wrapper_part": wrapper_part,
+                            "message": (
+                                "Source payload was selected from its exact "
+                                "editorial wrapper after legal target scope "
+                                "was bound to the unique live chapter owner."
+                            ),
+                            "strict_disposition": "record",
+                        },
+                        source_statute=source_statute,
+                        blocking=False,
+                    )
+                )
     if (
         source_payload.payload_ir is None
         and target_unit_kind == "section"

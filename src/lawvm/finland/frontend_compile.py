@@ -228,6 +228,20 @@ FI_TITLE_FALLBACK_RULE_ID = "fi.title_fallback"
 FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID = (
     "fi_body_part_scope_from_source_body"
 )
+FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID = (
+    "fi_live_chapter_owner_part_scope_for_section_insert"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _PartScopeCompletion:
+    """Typed result for source-body part/chapter scope completion."""
+
+    part: str
+    chapter: str
+    rule_id: str
+
+
 FI_ADDITIVE_FALLBACK_CANONICAL_TARGET_OWNED_REASON = (
     "ELAB.ADDITIVE_FALLBACK_CANONICAL_TARGET_ALREADY_OWNED"
 )
@@ -4448,7 +4462,8 @@ def _source_body_part_scope_completion(
     op: AmendmentOp,
     muutos_tree: "etree._Element",
     source_model: "AmendmentSourceModel | None" = None,
-) -> tuple[str, str] | None:
+    master: "ReplayState | None" = None,
+) -> _PartScopeCompletion | None:
     """Complete a missing part when source body and clause chapter agree.
 
     This does not broaden a target: the operation already names the chapter,
@@ -4479,7 +4494,39 @@ def _source_body_part_scope_completion(
         != _norm_num_token(op.target_cols.target_chapter)
     ):
         return None
-    return body_part, body_chapter
+    # A whole-section INSERT into an already-live chapter cannot move that
+    # chapter merely because the amendment XML left the section inside an
+    # editorial part wrapper.  The live chapter path is the typed structural
+    # owner; use it when it is unique and retain the source wrapper only as
+    # evidence.  REPLACE keeps the historical body-wrapper lane because its
+    # differing part can witness an intentional cross-part relocation.
+    if master is not None and op.op_type is OpType.INSERT:
+        chapter_paths = tuple(
+            master.provision_index.get(
+                ("chapter", _norm_num_token(op.target_cols.target_chapter)),
+                (),
+            )
+        )
+        if len(chapter_paths) == 1:
+            live_part = next(
+                (label for kind, label in chapter_paths[0] if kind == "part"),
+                None,
+            )
+            live_chapter = next(
+                (label for kind, label in chapter_paths[0] if kind == "chapter"),
+                None,
+            )
+            if live_part and live_chapter:
+                return _PartScopeCompletion(
+                    part=live_part,
+                    chapter=live_chapter,
+                    rule_id=FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID,
+                )
+    return _PartScopeCompletion(
+        part=body_part,
+        chapter=body_chapter,
+        rule_id=FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID,
+    )
 
 
 def _unborn_source_chapter_labels(
@@ -5059,10 +5106,12 @@ def _enrich_ops_from_amendment_tree(
                 op=scoped_op,
                 muutos_tree=muutos_tree,
                 source_model=source_model,
+                master=master,
             )
             if completed_part_scope is not None:
-                inferred_part, inferred_chapter = completed_part_scope
-                inferred_rule_id = FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID
+                inferred_part = completed_part_scope.part
+                inferred_chapter = completed_part_scope.chapter
+                inferred_rule_id = completed_part_scope.rule_id
             if inferred_chapter is None and (
                 scoped_op.target_cols.target_chapter is None or (
                 scoped_op.op_type == OpType.INSERT
@@ -5491,6 +5540,11 @@ def _enrich_ops_from_amendment_tree(
                 # label like "21 b" would miss "21b".  Normalize both sides.
                 and _norm_num_token(op.target_cols.target_section or "")
                 in {_norm_num_token(label) for label in labels}
+                and (
+                    override.chapter is None
+                    or _norm_num_token(op.target_cols.target_chapter or "")
+                    == _norm_num_token(override.chapter)
+                )
                 and op.lo is not None
                 and op.lo.source is not None
             ):
