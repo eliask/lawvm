@@ -1069,6 +1069,54 @@ def drill_sparse_omission_tail_claim_group_surface() -> None:
     assert any(finding.kind == SPARSE_OMISSION_TAIL_CLAIM_RULE for finding in surface_result.findings())
 
 
+def drill_typed_descendant_payload_projection() -> None:
+    """ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION reaches surface findings."""
+    tree = etree.fromstring(
+        b"""
+        <act xmlns="urn:test"><body><hcontainer name="statuteProvisionsWrapper">
+          <chapter><num>20 luku</num><section><num>225 &#xA7;</num>
+            <subsection><num>1</num>
+              <paragraph><num>7</num><content>selected payload</content></paragraph>
+            </subsection>
+            <subsection><num>2</num>
+              <paragraph><num>8</num><content>other payload</content></paragraph>
+            </subsection>
+          </section></chapter>
+        </hcontainer></body></act>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(tree, source_ref="2026/178")
+    op = AmendmentOp(
+        op_id="guard-liveness/typed-descendant-projection",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="225",
+        target_chapter="20",
+        target_paragraph=1,
+        target_item="7",
+        source_statute="2026/178",
+    )
+    result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=[op],
+            amendment_group_ops=(op,),
+            target_unit_kind="section",
+            target_norm="225",
+            target_chapter="20",
+            target_part=None,
+            source_model=model,
+        )
+    )
+    assert result.output.body_ir is not None
+    assert "selected payload" in irnode_to_text(result.output.body_ir)
+    assert "other payload" not in irnode_to_text(result.output.body_ir)
+    assert any(
+        finding.kind == "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION"
+        and finding.detail.get("disposition") == "projected_exact_typed_item_slots"
+        for finding in result.findings()
+    )
+
+
 def drill_sparse_omission_tail_pruned_from_carrier_compile_surface() -> None:
     """ELAB.SPARSE_OMISSION_TAIL_PRUNED_FROM_CARRIER reaches compile findings.
 
@@ -5058,6 +5106,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "LOWER.BODY_CHAPTER_DESCENDANT_SCOPE_CORRECTION": drill_body_chapter_descendant_scope_correction_compile_group_recovery,
     "ELAB.RESTORE_HEADING_FOR_EXPLICIT_FACET": drill_restore_heading_for_explicit_facet_group_elaboration,
     "ELAB.SPARSE_OMISSION_TAIL_CLAIM": drill_sparse_omission_tail_claim_group_surface,
+    "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION": (
+        drill_typed_descendant_payload_projection
+    ),
     "ELAB.SPARSE_OMISSION_TAIL_PRUNED_FROM_CARRIER": drill_sparse_omission_tail_pruned_from_carrier_compile_surface,
     "ELAB.SPARSE_PLAIN_SUBSECTION_SHELL_CONTINUATION_MERGE": (
         drill_sparse_plain_subsection_shell_continuation_merge_payload_elaboration
