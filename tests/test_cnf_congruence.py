@@ -23,18 +23,20 @@ from lawvm.core.cnf_foundation import (
     project_selected_state,
 )
 from lawvm.core import tree_ops
-from lawvm.core.apply_seam import ApplyProfile, MaterializeResult, apply_op
+from lawvm.core.apply_seam import AppliedOp, ApplyProfile, MaterializeResult, apply_op
 from lawvm.core.cnf_selected_state_adapter import (
     CNFNodeIdentityBinding,
     project_materialized_ir_to_cnf,
 )
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource, StructuralAction
 from lawvm.core.operation_calculus import (
+    NoOpRecord,
     OperationOutcome,
     OperationOutcomeDisposition,
     OperationOutcomeSubtype,
     project_operation_identity,
 )
+from lawvm.core.operation_account import NeutralTransitionAccount
 from lawvm.core.provenance import compute_source_anchor
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
@@ -191,6 +193,46 @@ def _replace_materializer(
     return MaterializeResult(new_state=tree_ops.replace_at(before, path, operation.payload))
 
 
+def _declared_noop_materializer(
+    before: IRNode, _operation: LegalOperation
+) -> MaterializeResult[IRNode]:
+    return MaterializeResult(
+        new_state=before,
+        applied=False,
+        no_op=NoOpRecord(
+            rule_id="cnf4.idempotent_replace.v1",
+            reason_code="target_already_matches",
+        ),
+    )
+
+
+def _apply_declared_noop() -> tuple[IRNode, LegalOperation, AppliedOp[IRNode]]:
+    before_state = _replace_state("old")
+    operation = _replace_operation()
+    applied = apply_op(
+        before_state,
+        operation,
+        provenance=None,
+        profile=ApplyProfile(
+            jurisdiction="cnf4-production-seam",
+            materializer=_declared_noop_materializer,
+            boundary_mode="off",
+            emit_receipts=True,
+        ),
+    )
+    return before_state, operation, applied
+
+
+def _recompute_neutral_account_root(account: NeutralTransitionAccount) -> None:
+    """Keep an intentionally forged account root coherent for tamper tests."""
+
+    object.__setattr__(
+        account,
+        "account_root",
+        semantic_hash(cast(JsonValue, account._root_projection())),
+    )
+
+
 def _replace_context() -> CNFSelectedStateContext:
     return CNFSelectedStateContext(
         "zz",
@@ -289,6 +331,170 @@ def test_cnf4_bridge_qualifies_real_apply_seam_whole_node_replace() -> None:
     assert any(
         item.code is CNFCongruenceResidualCode.DECLARED_FOOTPRINT_ROOT_MISMATCH
         for item in tampered_result.residuals
+    )
+
+
+def test_cnf4_bridge_qualifies_real_apply_seam_declared_noop() -> None:
+    """A typed idempotent no-op is a closed, equal-state CNF4 witness."""
+
+    before_state, operation, applied = _apply_declared_noop()
+    assert not applied.applied
+    assert applied.transition_account.qualified
+    before_projection = _project_replace_state(before_state)
+    after_projection = _project_replace_state(applied.new_state)
+    assert before_projection.projection.cnf_root == after_projection.projection.cnf_root
+
+    binding = bind_cnf_operation_account(
+        operation=operation,
+        operation_account=applied.transition_account,
+        before_projection=before_projection.projection,
+        after_projection=after_projection.projection,
+    )
+
+    assert binding.status is CNFOperationAccountBindingStatus.BOUND
+    assert binding.transition_account is not None
+    result = check_cnf_operation_congruence(
+        CNFCongruenceRequest(
+            before_projection.projection,
+            after_projection.projection,
+            applied.outcome,
+            binding.transition_account,
+            operation_account=applied.transition_account,
+        )
+    )
+    assert result.status is CNFCongruenceStatus.MATCHED, result.residuals
+    assert result.authorizes_mutation is False
+    assert result.replay_authorized is False
+
+
+def test_cnf4_declared_noop_rejects_changed_projection() -> None:
+    before_state, operation, applied = _apply_declared_noop()
+    before_projection = _project_replace_state(before_state)
+    changed_state = replace(
+        applied.new_state,
+        children=(replace(applied.new_state.children[0], text="changed"),),
+    )
+    after_projection = _project_replace_state(changed_state)
+
+    binding = bind_cnf_operation_account(
+        operation=operation,
+        operation_account=applied.transition_account,
+        before_projection=before_projection.projection,
+        after_projection=after_projection.projection,
+    )
+
+    assert binding.status is CNFOperationAccountBindingStatus.BLOCKED
+    assert any(
+        item.code is CNFCongruenceResidualCode.NOOP_PROJECTION_MISMATCH
+        for item in binding.residuals
+    )
+
+
+def test_cnf4_declared_noop_rejects_changed_state_head() -> None:
+    before_state, operation, applied = _apply_declared_noop()
+    before_projection = _project_replace_state(before_state)
+    after_projection = _project_replace_state(applied.new_state)
+    bad_outcome = replace(applied.outcome, after_state_head=_root("forged-after-head"))
+    bad_account = replace(
+        applied.transition_account,
+        outcome=bad_outcome,
+        account_root="",
+    )
+
+    binding = bind_cnf_operation_account(
+        operation=operation,
+        operation_account=bad_account,
+        before_projection=before_projection.projection,
+        after_projection=after_projection.projection,
+    )
+
+    assert binding.status is CNFOperationAccountBindingStatus.BLOCKED
+    assert any(
+        item.code is CNFCongruenceResidualCode.NOOP_STATE_HEAD_MISMATCH
+        for item in binding.residuals
+    )
+
+
+def test_cnf4_declared_noop_rejects_tampered_noop_witness() -> None:
+    before_state, operation, applied = _apply_declared_noop()
+    before_projection = _project_replace_state(before_state)
+    after_projection = _project_replace_state(applied.new_state)
+    bad_record = NoOpRecord(
+        rule_id="cnf4.idempotent_replace.v1",
+        reason_code="tampered",
+    )
+    object.__setattr__(bad_record, "idempotent", False)
+    bad_outcome = replace(applied.outcome, no_op_record=bad_record)
+    bad_account = replace(
+        applied.transition_account,
+        outcome=bad_outcome,
+        account_root="",
+    )
+
+    binding = bind_cnf_operation_account(
+        operation=operation,
+        operation_account=bad_account,
+        before_projection=before_projection.projection,
+        after_projection=after_projection.projection,
+    )
+
+    assert binding.status is CNFOperationAccountBindingStatus.BLOCKED
+    assert any(
+        item.code is CNFCongruenceResidualCode.NOOP_RECORD_NOT_IDEMPOTENT
+        for item in binding.residuals
+    )
+
+
+def test_cnf4_declared_noop_rejects_receipt_claim() -> None:
+    before_state, operation, applied = _apply_declared_noop()
+    before_projection = _project_replace_state(before_state)
+    after_projection = _project_replace_state(applied.new_state)
+    bad_outcome = replace(applied.outcome, receipt_present=True)
+    bad_account = replace(
+        applied.transition_account,
+        outcome=bad_outcome,
+        account_root="",
+    )
+
+    binding = bind_cnf_operation_account(
+        operation=operation,
+        operation_account=bad_account,
+        before_projection=before_projection.projection,
+        after_projection=after_projection.projection,
+    )
+
+    assert binding.status is CNFOperationAccountBindingStatus.BLOCKED
+    assert any(
+        item.code is CNFCongruenceResidualCode.NOOP_RECEIPT_PRESENT
+        for item in binding.residuals
+    )
+
+
+def test_cnf4_declared_noop_checker_requires_neutral_account() -> None:
+    before_state, operation, applied = _apply_declared_noop()
+    before_projection = _project_replace_state(before_state)
+    after_projection = _project_replace_state(applied.new_state)
+    binding = bind_cnf_operation_account(
+        operation=operation,
+        operation_account=applied.transition_account,
+        before_projection=before_projection.projection,
+        after_projection=after_projection.projection,
+    )
+    assert binding.transition_account is not None
+
+    result = check_cnf_operation_congruence(
+        CNFCongruenceRequest(
+            before_projection.projection,
+            after_projection.projection,
+            applied.outcome,
+            binding.transition_account,
+        )
+    )
+
+    assert result.status is CNFCongruenceStatus.MISMATCH
+    assert any(
+        item.code is CNFCongruenceResidualCode.NOOP_OPERATION_ACCOUNT_MISSING
+        for item in result.residuals
     )
 
 

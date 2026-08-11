@@ -500,6 +500,15 @@ and
 `tests/test_operation_family_matrix.py::test_family_matrix_does_not_accept_replace_shaped_text_patch`.
 The checker and matrix remain evidence-only (`replay_authorized=False`).
 
+**CNF4 declared-no-op bridge (2026-08-11):** The existing total outcome
+algebra's explicit `DECLARED_NOOP` row is now consumed by the bounded CNF4
+whole-node `REPLACE` bridge. Qualification requires the exact no-op subtype,
+an idempotent `NoOpRecord`, equal state heads and CNF roots, no receipt, and no
+observed changed paths; a neutral operation-account root is re-derived and
+must be supplied to the checker. This is an evidence-only congruence witness,
+not an applied operation or replay permit. Other action families and any
+no-op claim without the typed account remain blocked with conserved residuals.
+
 **Independent observation-head shape guard (2026-08-11):** The bounded CO7
 checker now rejects independently supplied before/after observation heads that
 are not canonical `sha256:<64-hex>` semantic state commitments, retaining the

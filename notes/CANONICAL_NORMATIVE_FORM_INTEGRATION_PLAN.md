@@ -115,6 +115,18 @@ foreign account paired with a structurally similar replacement remains
 blocked with typed effect/occurrence mismatch residuals; the guard is pinned by
 `tests/test_cnf_congruence.py::test_cnf4_bridge_rejects_foreign_operation_identity`.
 
+**CNF4 declared-no-op extension (2026-08-11):** The bounded whole-node
+`REPLACE` bridge also admits an explicitly typed `DECLARED_NOOP`, but only as
+an equal-state evidence row. The exact `OperationOutcomeSubtype.DECLARED_NOOP`
+and idempotent `NoOpRecord` are required; no receipt or observed changed path
+may be present; before/after state heads and CNF roots must be equal; and the
+qualified neutral operation account remains mandatory at the checker boundary.
+Tampered no-op witnesses, receipt claims, state heads, changed projections,
+and account-free checker requests retain typed residuals. The seam remains
+non-authorizing and does not broaden CNF4 to insert, repeal, text-patch, or
+relocation families. Production-path coverage is in
+`tests/test_cnf_congruence.py`.
+
 **CNF attribute-root determinism guard (2026-08-11):** Mapping convenience
 inputs for facet and state-unit attributes are sorted into the typed attribute
 sequence before hashing. Reversed insertion order therefore cannot change a
