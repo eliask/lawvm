@@ -85,6 +85,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A cyclic UK amendment dependency graph is conserved as a blocking ordering finding; replay never falls back to input iteration order.",
     "uk_state_coordinate.typed_commensurability_v1":
         "UK replay and keeper states are comparable only when every explicit legal-state dimension and source checkpoint is terminal and equal; unknown or mismatched dimensions remain blocking evidence.",
+    "uk_state_coordinate.effect_dimension_source_missing":
+        "An effect whose application, purpose, or expiry dimension has no typed owner remains source-missing and blocking; the coordinate join never silently turns an absent dimension into not-applicable.",
     "uk_effect_feed_generation_page_count_missing_rejected":
         "An archived UK effect feed page set without a page-one nonnegative totalPages witness is withheld because completeness cannot be proved.",
     "uk_effect_feed_generation_ambiguous_rejected":

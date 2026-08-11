@@ -757,6 +757,32 @@ Evidence and gates:
   tools shard (857 passed, 5 skipped, 2 xpassed), UK shard (5,701 passed,
   3 skipped), and release hygiene green (330.768s total).
 
+### v293 UK effect-coordinate dimension ownership (2026-08-11)
+
+The effect-coordinate join no longer treats absent application, purpose, or
+expiry evidence as ``not_applicable``.  Those dimensions now require an
+explicit ``UKEffectDimensionEvidence`` owner row with source references;
+without one the disposition emits ``SOURCE_MISSING`` plus the cataloged
+``uk_state_coordinate.effect_dimension_source_missing`` finding and remains
+non-terminal.  Feed-provided territorial application remains a typed source
+witness, while conflicting owner evidence is retained as a blocking conflict.
+Prospective dimensions also preserve missing/unparseable source dates rather
+than collapsing them to ``not_applicable``.  Orphaned or duplicate owner rows
+are rejected, and the disposition serializes the typed evidence and finding
+ids so the residual cannot disappear at projection.
+
+Evidence and gates:
+
+- synthetic no-owner, explicit ``not_applicable`` owner, and duplicate-owner
+  production-path witnesses in ``tests/test_uk_state_coordinate.py``;
+- state-coordinate, temporal/extent, rooted-comparison, structural-review, and
+  UK catalog set: 41 passed, 4 skipped;
+- targeted Ruff and Ty checks clean.
+
+This is an evidence/coordinate closure only.  It does not promote any source
+dimension to replay authority or claim that the purpose/expiry owners are
+implemented; unowned rows remain a blocking frontier.
+
 ### v292 UK CTSF oracle/editorial baseline ratchet (2026-08-10)
 
 The real UK anchor scorer was rerun before promoting the remaining two CTSF

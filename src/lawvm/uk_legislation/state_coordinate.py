@@ -24,6 +24,9 @@ from lawvm.uk_legislation.temporal_extent_totality_probe import (
 
 
 UK_STATE_COORDINATE_RULE_ID = "uk_state_coordinate.typed_commensurability_v1"
+UK_EFFECT_COORDINATE_DIMENSION_SOURCE_MISSING_RULE_ID = (
+    "uk_state_coordinate.effect_dimension_source_missing"
+)
 
 
 class UKCoordinateDimensionName(StrEnum):
@@ -62,6 +65,15 @@ class UKCheckpointCommensurabilityStatus(StrEnum):
     EXACT = "exact"
     NON_COMMENSURATE = "non_commensurate"
     UNKNOWN = "unknown"
+
+
+class UKEffectTerminal(StrEnum):
+    RESOLVED = "resolved"
+    NOT_APPLICABLE = "not_applicable"
+    UNKNOWN = "unknown"
+    CONFLICT = "conflict"
+    SOURCE_MISSING = "source_missing"
+    MANUAL_FRONTIER = "manual_frontier"
 
 
 @dataclass(frozen=True, slots=True)
@@ -355,13 +367,60 @@ def compare_uk_state_coordinates(
     )
 
 
-class UKEffectTerminal(StrEnum):
-    RESOLVED = "resolved"
-    NOT_APPLICABLE = "not_applicable"
-    UNKNOWN = "unknown"
-    CONFLICT = "conflict"
-    SOURCE_MISSING = "source_missing"
-    MANUAL_FRONTIER = "manual_frontier"
+@dataclass(frozen=True, slots=True)
+class UKEffectDimensionEvidence:
+    """Typed owner evidence for a non-temporal effect coordinate dimension.
+
+    The effects feed does not currently expose first-class purpose, expiry, or
+    application terminals for every row.  A caller that owns one of those
+    dimensions must supply this carrier explicitly; absence is therefore a
+    blocking source residual rather than an implicit ``not_applicable`` value.
+    """
+
+    effect_id: str
+    dimension: UKCoordinateDimensionName
+    status: UKEffectTerminal
+    source_refs: tuple[str, ...] = ()
+    reason: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.effect_id) is not str or not self.effect_id.strip():
+            raise ValueError("effect dimension evidence requires effect_id")
+        if self.dimension not in {
+            UKCoordinateDimensionName.APPLICATION,
+            UKCoordinateDimensionName.PURPOSE,
+            UKCoordinateDimensionName.EXPIRY,
+        }:
+            raise ValueError(
+                "effect dimension evidence is only valid for application, purpose, or expiry"
+            )
+        if type(self.status) is not UKEffectTerminal:
+            raise TypeError("effect dimension evidence status must be UKEffectTerminal")
+        refs = tuple(self.source_refs)
+        if any(type(ref) is not str or not ref.strip() for ref in refs):
+            raise ValueError("effect dimension evidence source_refs must contain text")
+        object.__setattr__(self, "source_refs", refs)
+        if self.status in {
+            UKEffectTerminal.RESOLVED,
+            UKEffectTerminal.NOT_APPLICABLE,
+        } and not refs:
+            raise ValueError("terminal effect dimension evidence requires source_refs")
+        if self.status in {
+            UKEffectTerminal.UNKNOWN,
+            UKEffectTerminal.CONFLICT,
+            UKEffectTerminal.SOURCE_MISSING,
+            UKEffectTerminal.MANUAL_FRONTIER,
+        } and not self.reason.strip():
+            raise ValueError("blocked effect dimension evidence requires a reason")
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "effect_id": self.effect_id,
+            "dimension": self.dimension.value,
+            "status": self.status.value,
+            "source_refs": list(self.source_refs),
+            "reason": self.reason,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -378,6 +437,8 @@ class UKEffectCoordinateDisposition:
     prospective: UKEffectTerminal
     source_refs: tuple[str, ...] = ()
     reasons: tuple[str, ...] = ()
+    dimension_evidence: tuple[UKEffectDimensionEvidence, ...] = ()
+    finding_rule_ids: tuple[str, ...] = ()
 
     @property
     def terminal(self) -> bool:
@@ -406,6 +467,8 @@ class UKEffectCoordinateDisposition:
             "prospective": self.prospective.value,
             "source_refs": list(self.source_refs),
             "reasons": list(self.reasons),
+            "dimension_evidence": [item.to_dict() for item in self.dimension_evidence],
+            "finding_rule_ids": list(self.finding_rule_ids),
             "terminal": self.terminal,
         }
 
@@ -447,14 +510,49 @@ def _date_conflict(effect: UKEffectRecord) -> bool:
 def derive_uk_effect_coordinate_dispositions(
     effects: Sequence[UKEffectRecord],
     dispositions: Sequence[UKTemporalExtentDisposition],
+    *,
+    dimension_evidence: Sequence[UKEffectDimensionEvidence] = (),
 ) -> tuple[UKEffectCoordinateDisposition, ...]:
-    """Join existing typed temporal/extent dispositions into closed terminals."""
+    """Join typed effect dimensions into closed terminals.
+
+    Application, purpose, and expiry have no universally authoritative feed
+    field yet.  They therefore require an explicit owner evidence row; without
+    one this function emits ``SOURCE_MISSING`` for that dimension.  This keeps
+    the coordinate conservative and makes an absent owner visible to callers
+    instead of silently certifying ``NOT_APPLICABLE``.
+    """
 
     by_id: dict[str, UKTemporalExtentDisposition] = {}
     for disposition in dispositions:
         if disposition.effect_id in by_id:
             raise ValueError(f"{UK_STATE_COORDINATE_RULE_ID}: duplicate effect disposition")
         by_id[disposition.effect_id] = disposition
+    dimension_by_key: dict[
+        tuple[str, UKCoordinateDimensionName], UKEffectDimensionEvidence
+    ] = {}
+    for item in dimension_evidence:
+        key = (item.effect_id, item.dimension)
+        if key in dimension_by_key:
+            raise ValueError(
+                f"{UK_STATE_COORDINATE_RULE_ID}: duplicate effect dimension evidence"
+            )
+        dimension_by_key[key] = item
+
+    def _dimension_evidence_for(
+        effect_id: str,
+        dimension: UKCoordinateDimensionName,
+    ) -> tuple[UKEffectTerminal, UKEffectDimensionEvidence, bool]:
+        supplied = dimension_by_key.get((effect_id, dimension))
+        if supplied is not None:
+            return supplied.status, supplied, False
+        missing = UKEffectDimensionEvidence(
+            effect_id=effect_id,
+            dimension=dimension,
+            status=UKEffectTerminal.SOURCE_MISSING,
+            reason=f"{dimension.value}_dimension_has_no_typed_owner",
+        )
+        return UKEffectTerminal.SOURCE_MISSING, missing, True
+
     result: list[UKEffectCoordinateDisposition] = []
     for effect in effects:
         effect_id = str(effect.effect_id or "")
@@ -471,6 +569,8 @@ def derive_uk_effect_coordinate_dispositions(
                     expiry=UKEffectTerminal.SOURCE_MISSING,
                     prospective=UKEffectTerminal.SOURCE_MISSING,
                     reasons=("temporal_extent_disposition_missing",),
+                    dimension_evidence=(),
+                    finding_rule_ids=(UK_EFFECT_COORDINATE_DIMENSION_SOURCE_MISSING_RULE_ID,),
                 )
             )
             continue
@@ -480,24 +580,42 @@ def derive_uk_effect_coordinate_dispositions(
             else _temporal_terminal(disposition.temporal_status)
         )
         extent = _extent_terminal(disposition.extent_status)
-        application = (
-            UKEffectTerminal.RESOLVED
-            if str(effect.affecting_territorial_application or "").strip()
-            else UKEffectTerminal.NOT_APPLICABLE
+        application, application_evidence, application_missing = _dimension_evidence_for(
+            effect_id, UKCoordinateDimensionName.APPLICATION
         )
-        purpose = UKEffectTerminal.NOT_APPLICABLE
+        raw_application = str(effect.affecting_territorial_application or "").strip()
+        if raw_application and application_missing:
+            application = UKEffectTerminal.RESOLVED
+            application_evidence = UKEffectDimensionEvidence(
+                effect_id=effect_id,
+                dimension=UKCoordinateDimensionName.APPLICATION,
+                status=UKEffectTerminal.RESOLVED,
+                source_refs=(f"effect:{effect_id}:affecting_territorial_application",),
+                reason="feed_affecting_territorial_application",
+            )
+            application_missing = False
+        elif raw_application and application is not UKEffectTerminal.RESOLVED:
+            application = UKEffectTerminal.CONFLICT
+        purpose, purpose_evidence, purpose_missing = _dimension_evidence_for(
+            effect_id, UKCoordinateDimensionName.PURPOSE
+        )
         savings = (
             UKEffectTerminal.MANUAL_FRONTIER
             if effect.savings_references
             else UKEffectTerminal.NOT_APPLICABLE
         )
-        expiry = UKEffectTerminal.NOT_APPLICABLE
+        expiry, expiry_evidence, expiry_missing = _dimension_evidence_for(
+            effect_id, UKCoordinateDimensionName.EXPIRY
+        )
         prospective = (
             UKEffectTerminal.RESOLVED
             if disposition.temporal_status == "prospective_date_owned"
             else UKEffectTerminal.NOT_APPLICABLE
-            if disposition.temporal_status != "prospective_without_date"
+            if disposition.temporal_status
+            in {"effective_date_owned", "never_in_force_source_witness"}
             else UKEffectTerminal.UNKNOWN
+            if disposition.temporal_status == "prospective_without_date"
+            else UKEffectTerminal.SOURCE_MISSING
         )
         reasons: list[str] = []
         if _date_conflict(effect):
@@ -506,6 +624,39 @@ def derive_uk_effect_coordinate_dispositions(
             reasons.append("existing_temporal_extent_manual_frontier")
         if effect.savings_references:
             reasons.append("savings_references_require_qualified_resolution")
+        dimension_rows = (
+            application_evidence,
+            purpose_evidence,
+            expiry_evidence,
+        )
+        missing_dimensions = tuple(
+            row.dimension.value
+            for row, missing in zip(
+                dimension_rows,
+                (application_missing, purpose_missing, expiry_missing),
+                strict=True,
+            )
+            if missing
+        )
+        if missing_dimensions:
+            reasons.extend(
+                f"{dimension}_dimension_source_missing" for dimension in missing_dimensions
+            )
+        if disposition.temporal_status in {"source_date_missing", "source_date_unparseable"}:
+            reasons.append("prospective_dimension_source_missing")
+        source_refs = tuple(
+            dict.fromkeys(
+                (
+                    *(ref for ref in (disposition.source_date_locator, disposition.source_extent_locator) if ref),
+                    *(ref for row in dimension_rows for ref in row.source_refs),
+                )
+            )
+        )
+        finding_rule_ids = (
+            (UK_EFFECT_COORDINATE_DIMENSION_SOURCE_MISSING_RULE_ID,)
+            if missing_dimensions
+            else ()
+        )
         result.append(
             UKEffectCoordinateDisposition(
                 effect_id=effect_id,
@@ -516,22 +667,31 @@ def derive_uk_effect_coordinate_dispositions(
                 savings=savings,
                 expiry=expiry,
                 prospective=prospective,
-                source_refs=tuple(
-                    ref
-                    for ref in (
-                        disposition.source_date_locator,
-                        disposition.source_extent_locator,
-                    )
-                    if ref
-                ),
+                source_refs=source_refs,
                 reasons=tuple(reasons),
+                dimension_evidence=dimension_rows,
+                finding_rule_ids=finding_rule_ids,
             )
+        )
+    known_effect_ids = {str(effect.effect_id or "") for effect in effects}
+    orphaned_dimension_evidence = sorted(
+        {
+            effect_id
+            for effect_id, _dimension in dimension_by_key
+            if effect_id not in known_effect_ids
+        }
+    )
+    if orphaned_dimension_evidence:
+        raise ValueError(
+            f"{UK_STATE_COORDINATE_RULE_ID}: dimension evidence names unknown effects "
+            + ", ".join(orphaned_dimension_evidence)
         )
     return tuple(result)
 
 
 __all__ = [
     "UK_STATE_COORDINATE_RULE_ID",
+    "UK_EFFECT_COORDINATE_DIMENSION_SOURCE_MISSING_RULE_ID",
     "UKCheckpointCommensurability",
     "UKCheckpointCommensurabilityStatus",
     "UKCoordinateDimension",
@@ -540,6 +700,7 @@ __all__ = [
     "UKEffectCheckpoint",
     "UKEffectCheckpointKind",
     "UKEffectCoordinateDisposition",
+    "UKEffectDimensionEvidence",
     "UKEffectTerminal",
     "UKKeeperManifestation",
     "UKKeeperManifestationKind",

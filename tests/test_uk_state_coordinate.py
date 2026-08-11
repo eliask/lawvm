@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
+
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurabilityStatus,
@@ -10,6 +12,7 @@ from lawvm.uk_legislation.state_coordinate import (
     UKCoordinateDimensionStatus,
     UKEffectCheckpoint,
     UKEffectCheckpointKind,
+    UKEffectDimensionEvidence,
     UKEffectTerminal,
     UKKeeperManifestation,
     UKKeeperManifestationKind,
@@ -140,5 +143,95 @@ def test_effect_coordinate_join_conserves_effects_and_marks_savings_manual() -> 
     assert joined[0].effect_id == "effect-1"
     assert joined[0].temporal is UKEffectTerminal.RESOLVED
     assert joined[0].extent is UKEffectTerminal.RESOLVED
+    assert joined[0].application is UKEffectTerminal.SOURCE_MISSING
+    assert joined[0].purpose is UKEffectTerminal.SOURCE_MISSING
     assert joined[0].savings is UKEffectTerminal.MANUAL_FRONTIER
+    assert joined[0].expiry is UKEffectTerminal.SOURCE_MISSING
+    assert "application_dimension_source_missing" in joined[0].reasons
+    assert joined[0].finding_rule_ids
     assert joined[0].terminal is False
+
+
+def test_effect_coordinate_not_applicable_requires_typed_dimension_owner() -> None:
+    effect = UKEffectRecord(
+        effect_id="effect-1",
+        effect_type="inserted",
+        applied=True,
+        requires_applied=False,
+        modified="2020-01-01",
+        affected_uri="",
+        affected_class="",
+        affected_year="",
+        affected_number="",
+        affected_provisions="section 1",
+        affecting_uri="",
+        affecting_class="",
+        affecting_year="",
+        affecting_number="",
+        affecting_provisions="",
+        affecting_title="",
+        affecting_effects_extent="E+W",
+        in_force_dates=[{"date": "2020-01-01", "prospective": "false"}],
+    )
+    source_disposition = derive_uk_temporal_extent_dispositions((effect,))[0]
+    dimensions = tuple(
+        UKEffectDimensionEvidence(
+            effect_id="effect-1",
+            dimension=dimension,
+            status=UKEffectTerminal.NOT_APPLICABLE,
+            source_refs=(f"source:{dimension.value}",),
+        )
+        for dimension in (
+            UKCoordinateDimensionName.APPLICATION,
+            UKCoordinateDimensionName.PURPOSE,
+            UKCoordinateDimensionName.EXPIRY,
+        )
+    )
+    joined = derive_uk_effect_coordinate_dispositions(
+        (effect,),
+        (source_disposition,),
+        dimension_evidence=dimensions,
+    )
+
+    assert joined[0].application is UKEffectTerminal.NOT_APPLICABLE
+    assert joined[0].purpose is UKEffectTerminal.NOT_APPLICABLE
+    assert joined[0].expiry is UKEffectTerminal.NOT_APPLICABLE
+    assert joined[0].terminal is True
+    assert joined[0].finding_rule_ids == ()
+
+
+def test_effect_coordinate_rejects_duplicate_dimension_owner() -> None:
+    effect = UKEffectRecord(
+        effect_id="effect-1",
+        effect_type="inserted",
+        applied=True,
+        requires_applied=False,
+        modified="2020-01-01",
+        affected_uri="",
+        affected_class="",
+        affected_year="",
+        affected_number="",
+        affected_provisions="section 1",
+        affecting_uri="",
+        affecting_class="",
+        affecting_year="",
+        affecting_number="",
+        affecting_provisions="",
+        affecting_title="",
+        affecting_effects_extent="E+W",
+        in_force_dates=[{"date": "2020-01-01", "prospective": "false"}],
+    )
+    source_disposition = derive_uk_temporal_extent_dispositions((effect,))[0]
+    owner = UKEffectDimensionEvidence(
+        effect_id="effect-1",
+        dimension=UKCoordinateDimensionName.PURPOSE,
+        status=UKEffectTerminal.NOT_APPLICABLE,
+        source_refs=("source:purpose",),
+    )
+
+    with pytest.raises(ValueError, match="duplicate effect dimension evidence"):
+        derive_uk_effect_coordinate_dispositions(
+            (effect,),
+            (source_disposition,),
+            dimension_evidence=(owner, owner),
+        )
