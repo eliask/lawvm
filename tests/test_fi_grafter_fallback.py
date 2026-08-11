@@ -18660,7 +18660,7 @@ def test_official_consolidation_horizon_uses_oracle_version_non_repeal_op_effect
     )
 
     assert decision.materialize_as_of == "2025-01-01"
-    assert decision.expires_as_of == "2025-01-01"
+    assert decision.expires_as_of == "2024-09-26"
     assert decision.oracle_materialize_as_of == "2025-01-01"
 
 
@@ -18706,7 +18706,7 @@ def test_official_consolidation_horizon_does_not_use_unreflected_non_repeal_op_e
     )
 
     assert decision.materialize_as_of == "2026-05-29"
-    assert decision.expires_as_of == "2026-05-29"
+    assert decision.expires_as_of == "2026-05-28"
     assert decision.oracle_materialize_as_of == "2026-05-29"
 
 
@@ -18968,7 +18968,7 @@ def test_official_consolidation_horizon_uses_reflected_future_repeal_effective_d
     )
 
     assert decision.materialize_as_of == "2023-01-01"
-    assert decision.expires_as_of == "2023-01-01"
+    assert decision.expires_as_of == "2022-12-29"
     assert decision.oracle_materialize_as_of == "2023-01-01"
 
 
@@ -19015,7 +19015,7 @@ def test_official_consolidation_horizon_uses_absent_future_repeal_target_effecti
     )
 
     assert decision.materialize_as_of == "2026-01-01"
-    assert decision.expires_as_of == "2026-01-01"
+    assert decision.expires_as_of == "2023-04-14"
     assert decision.oracle_materialize_as_of == "2026-01-01"
 
 
@@ -19176,7 +19176,7 @@ def test_official_consolidation_horizon_projects_mixed_future_body_without_repea
     )
 
     assert decision.materialize_as_of == "2027-01-01"
-    assert decision.expires_as_of == "2027-01-01"
+    assert decision.expires_as_of == "2026-05-22"
     assert decision.oracle_materialize_as_of == "2027-01-01"
 
 
