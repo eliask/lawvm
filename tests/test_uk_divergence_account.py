@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from typing import cast
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.mutation_events import MutationEvent
@@ -16,6 +17,8 @@ from lawvm.tools.uk_divergence_account import (
     build_uk_divergence_account_for_snapshots,
 )
 from lawvm.tools.uk_structural_comparison_v2 import (
+    UKComparisonDisposition,
+    UKComparisonProfile,
     compare_snapshots,
     snapshot_from_ir,
 )
@@ -110,6 +113,50 @@ def test_snapshot_entry_point_reuses_rooted_comparison_owner() -> None:
 
     assert account.accounting_complete is True
     assert account.rows[0].terminal is UKDivergenceTerminal.AGREEMENT_EXACT
+
+
+def test_divergence_account_retains_the_selected_comparison_profile() -> None:
+    replay = _statute(_section("1", "2(9) alpha"))
+    oracle = _statute(_section("1", "29 alpha"))
+    exact = build_uk_divergence_account_for_snapshots(
+        replay,
+        oracle,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+    )
+    presentation = build_uk_divergence_account_for_snapshots(
+        replay,
+        oracle,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+        comparison_profile=UKComparisonProfile.PRESENTATION_INSPECTION,
+    )
+
+    exact_section = next(
+        row for row in exact.rows if row.key.address.leaf_kind() == "section"
+    )
+    presentation_section = next(
+        row for row in presentation.rows if row.key.address.leaf_kind() == "section"
+    )
+    assert exact_section.disposition is UKComparisonDisposition.TEXT_DIFF
+    assert presentation_section.disposition is UKComparisonDisposition.SAME
+    assert (
+        presentation_section.comparison_profile
+        is UKComparisonProfile.PRESENTATION_INSPECTION
+    )
+    payload = presentation.to_dict()
+    rows_payload = payload["rows"]
+    assert isinstance(rows_payload, list)
+    first_row_payload = rows_payload[0]
+    assert isinstance(first_row_payload, dict)
+    typed_first_row_payload = cast(dict[str, object], first_row_payload)
+    assert (
+        typed_first_row_payload["comparison_profile_rule_id"]
+        == UKComparisonProfile.PRESENTATION_INSPECTION.rule_id
+    )
+    assert exact.account_root != presentation.account_root
 
 
 def test_divergence_account_preserves_sparse_duplicate_address_identity() -> None:

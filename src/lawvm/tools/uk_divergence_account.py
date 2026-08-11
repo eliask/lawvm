@@ -40,6 +40,7 @@ from lawvm.uk_legislation.state_coordinate import (
 from lawvm.tools.uk_structural_comparison_v2 import (
     UKComparisonDisposition,
     UKComparisonNodeKey,
+    UKComparisonProfile,
     UKComparisonRow,
     compare_snapshots,
     snapshot_from_ir,
@@ -197,6 +198,7 @@ class UKDivergenceRow:
     key: UKComparisonNodeKey
     disposition: UKComparisonDisposition
     terminal: UKDivergenceTerminal
+    comparison_profile: UKComparisonProfile = UKComparisonProfile.EXACT
     replay_structural_digest: str = ""
     oracle_structural_digest: str = ""
     source_effect_ids: tuple[str, ...] = ()
@@ -213,6 +215,10 @@ class UKDivergenceRow:
             raise TypeError("divergence disposition must be UKComparisonDisposition")
         if type(self.terminal) is not UKDivergenceTerminal:
             raise TypeError("divergence terminal must be UKDivergenceTerminal")
+        if type(self.comparison_profile) is not UKComparisonProfile:
+            raise TypeError(
+                "divergence comparison_profile must be UKComparisonProfile"
+            )
         for field_name in (
             "source_effect_ids",
             "operation_ids",
@@ -302,6 +308,8 @@ class UKDivergenceAccount:
                     "address_typed": _address_payload(row.key.address),
                     "root": row.key.root,
                     "disposition": row.disposition.value,
+                    "comparison_profile": row.comparison_profile.value,
+                    "comparison_profile_rule_id": row.comparison_profile.rule_id,
                     "terminal": row.terminal.value,
                     "replay_structural_digest": row.replay_structural_digest,
                     "oracle_structural_digest": row.oracle_structural_digest,
@@ -690,6 +698,7 @@ def build_uk_divergence_account(
                 key=row.key,
                 disposition=row.disposition,
                 terminal=terminal,
+                comparison_profile=row.profile,
                 replay_structural_digest=(
                     row.replay.structural_digest if row.replay is not None else ""
                 ),
@@ -761,6 +770,8 @@ def build_uk_divergence_account(
                 "address": str(row.key.address),
                 "address_typed": _address_payload(row.key.address),
                 "disposition": row.disposition.value,
+                "comparison_profile": row.comparison_profile.value,
+                "comparison_profile_rule_id": row.comparison_profile.rule_id,
                 "terminal": row.terminal.value,
                 "replay_structural_digest": row.replay_structural_digest,
                 "oracle_structural_digest": row.oracle_structural_digest,
@@ -821,6 +832,7 @@ def build_uk_divergence_account_for_snapshots(
     node_evidence: Sequence[UKDivergenceNodeEvidence] = (),
     oracle_suspect_claims: Sequence[OracleSuspectProofClaim] = (),
     keeper_manifestation_digest: str = "",
+    comparison_profile: UKComparisonProfile = UKComparisonProfile.EXACT,
 ) -> UKDivergenceAccount:
     """Build an account from the canonical rooted IR comparison seam.
 
@@ -832,7 +844,11 @@ def build_uk_divergence_account_for_snapshots(
 
     if replay.statute_id != oracle.statute_id:
         raise ValueError("replay and oracle must name one statute")
-    rows = compare_snapshots(snapshot_from_ir(replay), snapshot_from_ir(oracle))
+    rows = compare_snapshots(
+        snapshot_from_ir(replay),
+        snapshot_from_ir(oracle),
+        profile=comparison_profile,
+    )
     return build_uk_divergence_account(
         rows,
         source=source,
