@@ -1458,6 +1458,144 @@ def test_source_tree_parse_ambiguous_not_fired_when_parse_is_clean_and_label_mis
     assert disposition == DISPOSITION_LAWVM_WRONG
 
 
+def test_source_witnessed_act_section_cross_reference_rekey_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A typed section-reference mapping may explain an oracle-only projection."""
+
+    def _htm(section40: str, section41: str) -> bytes:
+        bodies = []
+        for number, body in (("40", section40), ("41", section41)):
+            bodies.append(
+                f"<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. {number} -->"
+                f'<!-- field-start:head --><h3 class="section-head">&sect;{number}. Test</h3>'
+                "<!-- field-end:head --><!-- field-start:statute -->"
+                f'<p class="statutory-body">{body}</p>'
+                "<!-- field-end:statute -->"
+            )
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body>"
+            + "<div>"
+            + "".join(bodies)
+            + "</div></body></html>"
+        ).encode("utf-8")
+
+    source = OperationSource(statute_id="PL 99-400", enacted="2023-01-01")
+    state_op = LegalOperation(
+        op_id="PL 99-400#state",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="state", occurrence=1),
+            replacement="State",
+        ),
+        source=source,
+    )
+    mapping_op = LegalOperation(
+        op_id="PL 99-400#section-rekey",
+        sequence=2,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "41"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="section 2432", occurrence=1),
+            replacement="section 4351",
+        ),
+        source=source,
+    )
+
+    class _Report:
+        enacted = "2023-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (state_op, mapping_op)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *args, **kwargs: _Report(),
+    )
+    before = _htm(
+        "The agency uses section 2432 of this title in its existing state.",
+        "The agency uses section 2432 of this title.",
+    )
+    after = _htm(
+        "The agency uses section 4351 of this title in its existing State.",
+        "The agency uses section 4351 of this title.",
+    )
+    report = build_us_dry_run(
+        before_htm=before,
+        after_htm=after,
+        plaw_blobs={"PL 99-400": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    rows = {row.section_key: row for row in report.rows}
+    assert rows["99:40"].disposition == DISPOSITION_ORACLE_SUSPECT
+    assert rows["99:40"].rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID
+    assert "section 2432" in rows["99:40"].materialized_text
+    assert rows["99:41"].row_status == USDryRunRowStatus.AGREE
+
+    negative = build_us_dry_run(
+        before_htm=before,
+        after_htm=_htm(
+            "The agency uses section 9999 of this title in its existing State.",
+            "The agency uses section 4351 of this title.",
+        ),
+        plaw_blobs={"PL 99-400": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+    suffix_negative = build_us_dry_run(
+        before_htm=before,
+        after_htm=_htm(
+            "The agency uses section 2432a of this title in its existing State.",
+            "The agency uses section 4351 of this title.",
+        ),
+        plaw_blobs={"PL 99-400": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert suffix_negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert suffix_negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+    foreign_mapping = replace(
+        mapping_op,
+        target=LegalAddress(path=(("title", "98"), ("section", "41"))),
+    )
+
+    class _ForeignTitleReport:
+        enacted = "2023-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (state_op, foreign_mapping)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *args, **kwargs: _ForeignTitleReport(),
+    )
+    foreign = build_us_dry_run(
+        before_htm=before,
+        after_htm=after,
+        plaw_blobs={"PL 99-400": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert foreign.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert foreign.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
 # ---------------------------------------------------------------------------
 # Suffix-match recovery for bare-leaf sub-section targets (§0 owned heuristic,
 # family ``target_resolution_recovery``).
