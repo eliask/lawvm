@@ -202,6 +202,49 @@ def test_real_2004_983_chapter_expires_before_1996_1094_pit_cutoff() -> None:
     )
 
 
+def test_real_2013_588_move_uses_typed_destination_chapter() -> None:
+    """The same-labelled section follows the 2019/108 move destination."""
+
+    migration_events = []
+    timeline_rows = []
+    result = replay_xml_for_test(
+        "2013/588",
+        mode="official_consolidation",
+        as_of="2026-08-10",
+        quiet=True,
+        migration_ledger=migration_events,
+        lo_ops_out=timeline_rows,
+    )
+
+    destination = result.products.materialized_state.find_node(
+        "section", "76", "chapter", "11a"
+    )
+    assert destination is not None
+    assert result.products.materialized_state.find_node(
+        "section", "76", "chapter", "11"
+    ) is None
+
+    assert any(
+        event.kind == "move"
+        and event.source_statute == "2019/108"
+        and event.from_address.path
+        == (("part", "4"), ("chapter", "11"), ("section", "76"))
+        and event.to_address.path
+        == (("part", "4"), ("chapter", "11a"), ("section", "76"))
+        and event.witness is not None
+        and event.witness.get("rule_id")
+        == "fi.chapter_membership_migration_from_source_starts"
+        for event in migration_events
+    )
+    assert any(
+        row.source is not None
+        and row.source.statute_id == "2019/108"
+        and row.target.path
+        == (("part", "4"), ("chapter", "11a"), ("section", "76"))
+        for row in timeline_rows
+    )
+
+
 def test_real_1997_1286_mixed_subsection_group_keeps_inserted_moment() -> None:
     """An explicit RENUMBER peer must not demote exact subsection export.
 
