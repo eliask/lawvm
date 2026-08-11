@@ -256,7 +256,7 @@ def test_observation_never_leaks_into_findings() -> None:
 
 
 def test_skipped_op_is_silent() -> None:
-    """An op that lands no write resolves no provenance → no observation."""
+    """A skipped op emits no provenance witness (other evidence may remain)."""
     op = _op("missing", "99", StructuralAction.REPLACE)  # label not in body
     profile = _profile(
         provenance_resolver=_fixed_acceptance(
@@ -267,4 +267,7 @@ def test_skipped_op_is_silent() -> None:
         _body(), op, provenance=op.source, profile=profile, source_statute="act/2025"
     )
     assert not applied.applied
-    assert not applied.observations
+    assert not any(
+        getattr(finding, "kind", None) == RECOVERED_OP_OBSERVED_FINDING_CODE
+        for finding in applied.observations
+    )

@@ -12,6 +12,15 @@ from __future__ import annotations
 
 import pytest
 
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    ProvisionTimeline,
+    ProvisionVersion,
+    ScopePredicate as CoreScopePredicate,
+)
+from lawvm.core.materialization_universe import UniverseSpec
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.substrate.canonical_json import semantic_hash, unwrap_and_verify, wrap_row
 from lawvm.substrate.roots import RootError, set_root
 from lawvm.substrate.selection import (
@@ -22,15 +31,21 @@ from lawvm.substrate.selection import (
     V0_PROFILE_IDS,
     ApplicabilityFact,
     DecisionBasis,
+    OutcomeNeutralSelectionResult,
     ScopePredicate,
+    SelectionAdapterOutcome,
+    SelectionAdapterResidualCode,
     SelectionCandidate,
     SelectionCandidateSet,
+    SelectionCellCoordinateRC0,
     SelectionError,
     SelectionProfile,
+    SelectionResultAdapter,
     SelectionRow,
     SelectionUniverse,
     StateSelectionRoots,
     TemporalBasis,
+    adapt_timeline_selection,
     build_selection_index_roots,
     build_state_selection_roots,
     v0_profiles,
@@ -194,6 +209,146 @@ def test_scope_predicate_values_sorted_and_deduped() -> None:
     a = ScopePredicate(dimensions={"extent": ["W", "E", "E"]})
     b = ScopePredicate(dimensions={"extent": ["E", "W"]})
     assert a.scope_predicate_id == b.scope_predicate_id  # order/dup-insensitive
+
+
+# --------------------------------------------------------------------------- #
+# Outcome-neutral adapter foundation                                          #
+# --------------------------------------------------------------------------- #
+
+
+def _adapter_cell() -> SelectionCellCoordinateRC0:
+    profile = v0_profiles()[0]
+    scope = ScopePredicate(dimensions={})
+    return SelectionCellCoordinateRC0(
+        work_id="fi:act:301/2004",
+        query_profile_id=PROFILE_GOVERNING_TEXT,
+        profile_content_id=profile.profile_content_id,
+        branch_id="actual",
+        address_id="addr:section:7",
+        scope_query_id=scope.scope_predicate_id,
+        effect_interval=("2024-01-01", "2025-01-01"),
+        account_interval=("corpus:2026-06-21", None),
+        source_policy_id="archival_exact",
+    )
+
+
+def _adapter_timeline(*, unsupported_dimension: str | None = None) -> ProvisionTimeline:
+    applicability = (
+        (CoreScopePredicate(dimension=unsupported_dimension, includes=frozenset({"X"})),)
+        if unsupported_dimension is not None
+        else ()
+    )
+    version = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2023-12-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="7", text="Selected text."),
+        applicability=applicability,
+    )
+    return ProvisionTimeline(
+        address=LegalAddress(path=(("section", "7"),)),
+        versions=(version,),
+    )
+
+
+def test_timeline_selection_adapter_uses_core_result_and_keeps_cell_neutral() -> None:
+    cell = _adapter_cell()
+    adapted = adapt_timeline_selection(
+        cell,
+        _adapter_timeline(),
+        as_of="2024-06-01",
+    )
+
+    assert isinstance(adapted, OutcomeNeutralSelectionResult)
+    assert adapted.outcome is SelectionAdapterOutcome.SELECTED
+    assert adapted.selected_version is not None
+    assert adapted.replay_authorized is False
+    assert not adapted.residuals
+
+    # The query coordinate is independent of the result carrier.  Rendering
+    # the result cannot turn the outcome into part of the cell identity.
+    body = adapted.to_canonical_dict()
+    assert body["cell_id"] == cell.cell_id
+    assert "selection_status" not in body
+    assert cell.cell_id == _adapter_cell().cell_id
+
+
+def test_public_row_status_is_not_selection_authority() -> None:
+    cell = _adapter_cell()
+    producer_row = _row(status="selected", selected_node_version_id="sha256:nv1")
+    producer_candidates = SelectionCandidateSet(
+        selection_key=cell.cell_id,
+        candidates=(
+            SelectionCandidate(
+                node_version_id="sha256:nv1",
+                rail="permanent",
+                effect_interval=cell.effect_interval,
+                scope_predicate_id=cell.scope_query_id,
+                eligible=True,
+            ),
+        ),
+    )
+    adapted = SelectionResultAdapter.from_public_row(
+        cell,
+        producer_row,
+        producer_candidates,
+    )
+    changed_producer_row = _row(status="absent", selected_node_version_id=None)
+    changed_candidates = SelectionCandidateSet(
+        selection_key=cell.cell_id,
+        candidates=(
+            SelectionCandidate(
+                node_version_id="sha256:nv1",
+                rail="permanent",
+                effect_interval=cell.effect_interval,
+                scope_predicate_id=cell.scope_query_id,
+                eligible=False,
+                rejected_reason="producer_changed_disposition",
+            ),
+        ),
+    )
+    changed = SelectionResultAdapter.from_public_row(
+        cell,
+        changed_producer_row,
+        changed_candidates,
+    )
+
+    assert adapted.outcome is SelectionAdapterOutcome.NOT_COMPUTED
+    assert adapted.selected_version is None
+    assert adapted.replay_authorized is False
+    assert adapted.has_blocking_residuals
+    assert [residual.code for residual in adapted.residuals] == [
+        SelectionAdapterResidualCode.PRODUCER_OUTCOME_NOT_AUTHORITY
+    ]
+    # Rewriting only the producer-authored status does not produce a different
+    # derived answer; both remain explicitly uncomputed.
+    assert changed.to_canonical_dict() == adapted.to_canonical_dict()
+
+
+def test_unsupported_timeline_scope_dimension_is_typed_residual() -> None:
+    adapted = adapt_timeline_selection(
+        _adapter_cell(),
+        _adapter_timeline(unsupported_dimension="language"),
+        as_of="2024-06-01",
+    )
+
+    # The existing core selector's typed result is retained for observation,
+    # but the unsupported dimension is not silently treated as executable.
+    assert adapted.outcome is SelectionAdapterOutcome.SELECTED
+    assert adapted.has_blocking_residuals
+    residual = adapted.residuals[0]
+    assert residual.code is SelectionAdapterResidualCode.UNSUPPORTED_SCOPE_DIMENSION
+    assert residual.dimension == "language"
+
+
+def test_selection_and_materialization_universe_roots_are_distinct() -> None:
+    selection = _universe({"sha256:cell": "sha256:row"})
+    materialization = UniverseSpec(
+        work_id="fi:act:301/2004",
+        pit_date="2024-06-01",
+        expected_units={"sha256:cell": "sha256:row"},
+    )
+
+    assert selection.selection_key_root != materialization.universe_root
 
 
 # --------------------------------------------------------------------------- #

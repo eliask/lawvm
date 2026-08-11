@@ -214,7 +214,11 @@ def test_apply_us_op_content_identical_replace_is_a_noop():
     assert res.applied.new_state.section_text == section.statutory_text
     assert res.boundary is None
     assert res.applied.write_receipt is None
-    assert res.applied.observations == ()
+    assert tuple(item.kind for item in res.applied.observations) == (
+        "APPLY.OPERATION_CLOSURE_OBSERVED",
+    )
+    assert res.applied.observations[0].role == "observation"
+    assert res.applied.observations[0].blocking is False
     assert res.applied.outcome.no_op_record is not None
     assert res.applied.outcome.no_op_record.rule_id == US_CONTENT_IDENTICAL_NOOP_RULE_ID
     assert res.applied.outcome.no_op_record.reason_code == "content_identical_replacement"

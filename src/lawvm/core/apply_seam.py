@@ -54,7 +54,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import ClassVar, Generic, Literal, Optional, Protocol, TypeVar, cast
+from typing import Generic, Literal, Optional, Protocol, TypeVar, cast
 
 from lawvm.core.char_span_metric import (
     CharSpanBoundaryVerdict,
@@ -86,6 +86,34 @@ from lawvm.core.mutation_boundary_proof import (
 from lawvm.core.mutation_events import (
     DeclaredMutationAllowance,
     validate_declared_mutation_allowance,
+)
+from lawvm.core.observed_write_audit import build_observed_write_audit
+from lawvm.core.operation_account import (
+    DeclaredFootprint,
+    FootprintComparison,
+    NeutralTransitionAccount,
+    ObservedFootprint,
+    build_neutral_transition_account,
+    compare_footprints,
+)
+from lawvm.core.operation_calculus import (
+    NoOpDeclaration,
+    NoOpRecord,
+    OperationIdentityProjection,
+    OperationOutcome,
+    OperationOutcomeResidual,
+    OperationStateCarrier,
+    derive_operation_outcome,
+    project_operation_identity,
+)
+from lawvm.core.operation_closure import (
+    ClosureRequirements,
+    OperationClosureResult,
+    close_operation,
+)
+from lawvm.core.operation_observation import (
+    OperationObservationCapture,
+    capture_operation_observation,
 )
 from lawvm.core.receipt_totality import (
     RECEIPT_TOTALITY_OBSERVED_FINDING_CODE,
@@ -144,12 +172,25 @@ __all__ = [
     "ProvenanceResolver",
     "RECOVERED_OP_OBSERVED_FINDING_CODE",
     "FAILED_OP_MUTATED_TREE_FINDING_CODE",
+    "OPERATION_CLOSURE_OBSERVED_FINDING_CODE",
+    "OPERATION_CLOSURE_REQUIRED_FINDING_CODE",
+    "OPERATION_FOOTPRINT_OBSERVED_FINDING_CODE",
+    "OPERATION_FOOTPRINT_REQUIRED_FINDING_CODE",
     "no_op_provenance",
     "RECEIPT_TOTALITY_OBSERVED_FINDING_CODE",
     "RECEIPT_TOTALITY_REQUIRED_FINDING_CODE",
     "ApplyProfile",
+    "ClosureMode",
+    "FootprintMode",
     "ApplyInvariantAccount",
     "AppliedOp",
+    "NoOpDeclaration",
+    "NoOpRecord",
+    "OperationIdentityProjection",
+    "OperationOutcome",
+    "OperationClosureResult",
+    "OperationObservationCapture",
+    "NeutralTransitionAccount",
     "apply_op",
 ]
 
@@ -165,6 +206,19 @@ RECOVERY_ALLOWANCE_REJECTED_FINDING_CODE = (
 # the mutation-accounting/event surfaces so one witness remains recognizable
 # across every replay projection.
 FAILED_OP_MUTATED_TREE_FINDING_CODE = "REPLAY_FAILED_OP_MUTATED_TREE"
+
+# Closure is a lowering/apply seam obligation, not a parser-side suggestion.
+# Observe mode routes this finding to the additive observation lane; block mode
+# routes it to production findings and returns the exact pre-op state.
+OPERATION_CLOSURE_OBSERVED_FINDING_CODE = "APPLY.OPERATION_CLOSURE_OBSERVED"
+OPERATION_CLOSURE_REQUIRED_FINDING_CODE = "APPLY.OPERATION_CLOSURE_REQUIRED"
+
+# The neutral account's declared-vs-observed comparison is deliberately a
+# separate gate from the existing mutation-boundary proof.  The latter proves
+# storage containment; this one also checks expected operation paths and can
+# remain an observe-only residual during migration.
+OPERATION_FOOTPRINT_OBSERVED_FINDING_CODE = "APPLY.OPERATION_FOOTPRINT_OBSERVED"
+OPERATION_FOOTPRINT_REQUIRED_FINDING_CODE = "APPLY.OPERATION_FOOTPRINT_REQUIRED"
 
 
 # ── EV-05/FW-01/OV-01 universal ExecutionAuthorization OBSERVE gate ───────────
@@ -640,37 +694,12 @@ class _IRStatutePathMetric:
 IR_STATUTE_PATH_METRIC: _IRStatutePathMetric = _IRStatutePathMetric()
 
 
-# ── Typed idempotent outcome evidence ────────────────────────────────────────
+# ── Compatibility outcome projection ───────────────────────────────────────
 
-
-@dataclass(frozen=True, slots=True)
-class NoOpRecord:
-    """Evidence that a materializer intentionally produced an idempotent no-op.
-
-    This carrier is deliberately non-authorizing. The apply seam still asks the
-    profile's independent region metric whether a write landed; a no-op record
-    can explain an empty region but can never turn a changed candidate into an
-    accepted mutation.
-    """
-
-    rule_id: str
-    reason_code: str
-    idempotent: bool = True
-    replay_authorized: ClassVar[bool] = False
-
-    def __post_init__(self) -> None:
-        for name, value in (
-            ("rule_id", self.rule_id),
-            ("reason_code", self.reason_code),
-        ):
-            if type(value) is not str or not value.strip() or value != value.strip():
-                raise ValueError(
-                    f"NoOpRecord.{name} must be canonical non-empty text"
-                )
-        if type(self.idempotent) is not bool:
-            raise TypeError("NoOpRecord.idempotent must be a boolean")
-        if not self.idempotent:
-            raise ValueError("NoOpRecord requires an explicit idempotent contract")
+# ``OperationOutcome`` is the canonical apply-seam account.  This small
+# compatibility carrier remains for the structured U.S. result, which is an
+# additive projection that predates the universal outcome calculus.  It is not
+# used as ``AppliedOp.outcome`` and never authorizes replay.
 
 
 @dataclass(frozen=True, slots=True)
@@ -729,12 +758,18 @@ class MaterializeResult(Generic[State]):
     #: Paired path→rule ownership carriers. Every metric admits only allowances
     #: accepted by the profile's exact-operation, exact-state validator.
     declared_recovery_allowances: tuple[DeclaredMutationAllowance, ...] = ()
-    #: Typed, non-authorizing evidence for an intentionally idempotent no-op.
+    #: Explicit idempotent no-write declaration. ``applied=False`` alone is
+    #: intentionally not enough to claim a successful no-op: legacy materializers
+    #: use it for skipped, unresolved, and failed attempts as well. The typed
+    #: declaration is evidence consumed by the outcome mapper and never grants
+    #: replay authority or overrides the independent state metric.
     no_op: NoOpRecord | None = None
 
     def __post_init__(self) -> None:
         if self.no_op is not None and type(self.no_op) is not NoOpRecord:
-            raise TypeError("MaterializeResult.no_op must be NoOpRecord or None")
+            raise TypeError(
+                "MaterializeResult.no_op must be a NoOpRecord when provided"
+            )
 
 
 # A Materializer is the frontend per-op tree dispatch: ``(before_state, op) ->
@@ -844,13 +879,14 @@ class ApplySeamRecoveryRaised(RuntimeError):
 
 
 class ApplySeamRecoveryContractViolation(RuntimeError):
-    """Raised when recovery lets a failed materialization cross the seam.
+    """Raised when an explicit recovery decision violates the seam contract.
 
-    A materializer failure is a pre-authorization state: ``skip`` must preserve
-    the exact input state, and a rewritten operation may not leave a second
-    failure for the normal landed-write path to interpret.  This exception is
-    intentionally distinct from :class:`ApplySeamRecoveryRaised`, which is the
-    profile's explicit strict disposition.
+    A default ``skip`` of a failed materialization is represented as a complete
+    typed rejection/account (including any changed-candidate witness) and does
+    not raise.  An explicit rewrite may not leave a second failure for the
+    normal landed-write path to interpret.  This exception is intentionally
+    distinct from :class:`ApplySeamRecoveryRaised`, which is the profile's
+    explicit strict disposition.
     """
 
     def __init__(
@@ -871,6 +907,8 @@ class ApplySeamRecoveryContractViolation(RuntimeError):
 
 
 BoundaryMode = Literal["off", "observe", "block"]
+ClosureMode = Literal["off", "observe", "block"]
+FootprintMode = Literal["off", "observe", "block"]
 
 
 # ── Coverage delta (the §3.1 coverage_delta feeding §3.3) ─────────────────────
@@ -909,6 +947,17 @@ class ApplyProfile(Generic[State]):
       candidate mutation, returning the exact pre-op state). Maps NO's
       ``LAWVM_NO_MUTATION_BOUNDARY_PER_OP`` env gate + its strict lanes onto a
       profile field (design §2.1 #3 "strictness = profile policy").
+    * ``closure_mode`` — the family-closure disposition.  The seam always
+      computes the typed closure result before invoking the materializer; an
+      ``"observe"`` profile preserves an incomplete candidate as residual
+      evidence, while ``"block"`` returns a typed rejection before replay.
+      ``"off"`` retains the result for diagnostics without emitting a gate
+      finding.  Observe is the migration-safe default for existing frontends.
+    * ``footprint_mode`` — the declared-vs-observed footprint disposition.
+      This is deliberately separate from ``boundary_mode``: the mutation
+      boundary proves containment, while this account also checks expected
+      paths and complete observation.  Observe is the migration-safe default;
+      block rejects a candidate whose comparison is not proved.
     * ``recover`` — the frontend recovery POLICY: maps an :class:`ApplyFailure`
       to a :class:`RecoveryDecision`. Defaults to :func:`default_recover`
       (skip). NO's three strict flags compose into this.
@@ -949,6 +998,11 @@ class ApplyProfile(Generic[State]):
     materializer: Materializer[State]
     region_metric: RegionMetric = IR_PATH_METRIC
     boundary_mode: BoundaryMode = "observe"
+    closure_mode: ClosureMode = "observe"
+    closure_requirements: ClosureRequirements = field(
+        default_factory=ClosureRequirements
+    )
+    footprint_mode: FootprintMode = "observe"
     #: Typed owner for recovery allowances.  ``None`` means no recovery path is
     #: executable through this profile; a full-statute frontend must register
     #: its jurisdiction-local rule catalog and path association here.
@@ -1015,6 +1069,18 @@ class ApplyProfile(Generic[State]):
     #: verdict.
     provenance_resolver: ProvenanceResolver = no_op_provenance
 
+    def __post_init__(self) -> None:
+        for field_name in ("closure_mode", "footprint_mode"):
+            value = getattr(self, field_name)
+            if value not in {"off", "observe", "block"}:
+                raise ValueError(
+                    f"ApplyProfile.{field_name} must be off, observe, or block"
+                )
+        if type(self.closure_requirements) is not ClosureRequirements:
+            raise TypeError(
+                "ApplyProfile.closure_requirements must be ClosureRequirements"
+            )
+
 
 MaterializerClaimStatus = Literal["consistent", "contradicted"]
 RecoveryDisposition = Literal["not_invoked", "skipped", "rewritten"]
@@ -1040,6 +1106,7 @@ ProvenanceAccountStatus = Literal[
 CoverageAccountStatus = Literal[
     "not_applicable", "emitted", "not_asserted", "unidentifiable"
 ]
+ClosureAccountStatus = Literal["not_evaluated", "closed", "blocked"]
 MutationBoundaryProof = PerOpMutationBoundaryAudit | CharSpanBoundaryVerdict
 
 
@@ -1115,8 +1182,21 @@ class ApplyInvariantAccount:
     provenance_acceptance: OpAcceptance | None
     coverage_status: CoverageAccountStatus
     coverage_delta: CoverageDelta
+    closure_status: ClosureAccountStatus = "not_evaluated"
+    closure_residual_codes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        if self.closure_status not in {"not_evaluated", "closed", "blocked"}:
+            raise ValueError("closure_status must be not_evaluated, closed, or blocked")
+        if type(self.closure_residual_codes) is not tuple or any(
+            type(code) is not str or not code.strip()
+            for code in self.closure_residual_codes
+        ):
+            raise TypeError("closure_residual_codes must be non-empty strings")
+        if self.closure_status == "closed" and self.closure_residual_codes:
+            raise ValueError("closed closure status cannot carry residual codes")
+        if self.closure_status == "blocked" and not self.closure_residual_codes:
+            raise ValueError("blocked closure status requires residual codes")
         expected_claim_status = (
             "consistent"
             if self.materializer_claimed_applied == self.candidate_write
@@ -1146,11 +1226,15 @@ class ApplyInvariantAccount:
                 "failed-materializer rejection code requires a failed candidate write"
             )
         if self.candidate_write == self.landed_write:
-            if self.invariant_rejection_codes and not self.failed_candidate_write:
+            if (
+                self.invariant_rejection_codes
+                and not self.failed_candidate_write
+                and self.closure_status != "blocked"
+            ):
                 raise ValueError(
                     "invariant rejection codes require a rejected candidate write"
                 )
-        elif not self.invariant_rejection_codes:
+        if self.candidate_write != self.landed_write and not self.invariant_rejection_codes:
             raise ValueError(
                 "a rejected candidate write requires invariant rejection codes"
             )
@@ -1419,6 +1503,20 @@ class AppliedOp(Generic[State]):
     coverage_delta: CoverageDelta
     applied: bool
     invariant_account: ApplyInvariantAccount
+    #: Intrinsic operation identity and legacy-id compatibility crosswalk. The
+    #: projection is evidence-only; replay continues to consume ``typed_op`` and
+    #: the existing state/receipt paths.
+    operation_identity: OperationIdentityProjection
+    #: Total non-authorizing disposition for this apply attempt. Existing
+    #: ``applied``/receipt/findings fields remain unchanged for compatibility.
+    outcome: OperationOutcome
+    #: Typed family-closure assessment performed before materialization.  The
+    #: carrier is evidence only; a strict blocked result returns before the
+    #: frontend materializer is called.
+    operation_closure: OperationClosureResult
+    #: Neutral declared/observed footprint and outcome account composed from
+    #: this attempt's existing seam evidence.  It never authorizes replay.
+    transition_account: NeutralTransitionAccount
     declared_recovery_prefixes: tuple[TreePath, ...] = ()
     declared_recovery_rule_ids: tuple[str, ...] = ()
     declared_recovery_allowances: tuple[DeclaredMutationAllowance, ...] = ()
@@ -1449,9 +1547,319 @@ class AppliedOp(Generic[State]):
     #: occupancy witness, made a valid transition or the profile models no
     #: occupancy).
     observations: tuple[Finding, ...] = ()
-    #: Additive typed outcome projection. ``no_op_record`` is evidence only;
-    #: replay authority remains owned by the seam's metric and invariant gates.
-    outcome: ApplyOutcome = field(default_factory=ApplyOutcome)
+    #: Apply-owned primitive before/after observation and independent CO7 check.
+    #: This carrier is optional for non-tree state lanes and never authorizes
+    #: replay; it deliberately does not consume ``transition_account``.
+    operation_observation: OperationObservationCapture | None = None
+
+    @property
+    def closure(self) -> OperationClosureResult:
+        """Compatibility spelling for callers using the short closure name."""
+
+        return self.operation_closure
+
+    @property
+    def account(self) -> NeutralTransitionAccount:
+        """Compatibility spelling for callers using the short account name."""
+
+        return self.transition_account
+
+
+def _closure_outcome_residuals(
+    closure: OperationClosureResult,
+) -> tuple[OperationOutcomeResidual, ...]:
+    """Carry closure residuals into the total outcome without reinterpreting them."""
+
+    return tuple(
+        OperationOutcomeResidual(
+            code=f"operation_closure:{residual.code}",
+            detail=residual.detail,
+            source="apply",
+        )
+        for residual in closure.residuals
+    )
+
+
+def _closure_finding(
+    closure: OperationClosureResult,
+    *,
+    profile: ApplyProfile[State],
+    source_statute: str,
+    mode: ClosureMode,
+) -> Finding | None:
+    """Build one stable closure finding for the additive or strict lane."""
+
+    if mode == "off" or closure.is_closed:
+        return None
+    operation = (
+        closure.closed.operation
+        if closure.closed is not None
+        else closure.blocked.operation
+        if closure.blocked is not None
+        else None
+    )
+    if operation is None:
+        raise ValueError("blocked closure finding has no operation subject")
+    kind = (
+        OPERATION_CLOSURE_REQUIRED_FINDING_CODE
+        if mode == "block"
+        else OPERATION_CLOSURE_OBSERVED_FINDING_CODE
+    )
+    return Finding(
+        kind=kind,
+        role="violation" if mode == "block" else "observation",
+        stage="apply",
+        blocking=mode == "block",
+        source_statute=source_statute,
+        detail={
+            "message": (
+                "The typed operation is not family-closed at the apply seam. "
+                + (
+                    "The strict profile blocks replay before materialization."
+                    if mode == "block"
+                    else "The operation remains a residual while this profile observes closure."
+                )
+            ),
+            "op_id": operation.op_id,
+            "jurisdiction": profile.jurisdiction,
+            "residuals": tuple(
+                {
+                    "code": str(residual.code),
+                    "field": residual.field,
+                    "detail": residual.detail,
+                    "blocking": residual.blocking,
+                }
+                for residual in closure.residuals
+            ),
+            "rule_id": "core.operation_closure.family_closed.v1",
+            "owner": "apply_seam_operation_closure",
+        },
+    )
+
+
+def _tree_observed_footprint(
+    *,
+    observed_paths: TreePaths | None,
+    candidate_write: bool,
+) -> ObservedFootprint:
+    """Map the seam's independent metric witness into the neutral account."""
+
+    if observed_paths is not None:
+        return ObservedFootprint(
+            changed_paths=observed_paths,
+            source="tree_diff",
+            complete=True,
+        )
+    # A custom/char-span metric cannot be projected into TreePath coordinates
+    # without inventing a structural address.  Preserve that gap explicitly;
+    # a zero-delta custom metric remains a complete empty observation.
+    return ObservedFootprint(
+        changed_paths=(),
+        source="char_span",
+        complete=not candidate_write,
+    )
+
+
+def _footprint_finding(
+    comparison: FootprintComparison,
+    *,
+    profile: ApplyProfile[State],
+    source_statute: str,
+    mode: FootprintMode,
+) -> Finding | None:
+    """Build the mode-owned finding for a non-proved footprint comparison."""
+
+    if mode == "off":
+        return None
+    # Keep this helper's public input typed at the call site while avoiding a
+    # second account/checker vocabulary.  ``FootprintComparison`` is imported
+    # through the operation-account owner, and its fields are stable here.
+    status = comparison.status
+    if status.value == "proved":
+        return None
+    kind = (
+        OPERATION_FOOTPRINT_REQUIRED_FINDING_CODE
+        if mode == "block"
+        else OPERATION_FOOTPRINT_OBSERVED_FINDING_CODE
+    )
+    return Finding(
+        kind=kind,
+        role="violation" if mode == "block" else "observation",
+        stage="apply",
+        blocking=mode == "block",
+        source_statute=source_statute,
+        detail={
+            "message": (
+                "The independent observed footprint did not prove the declared "
+                "operation footprint. "
+                + (
+                    "The strict profile blocks the candidate before return."
+                    if mode == "block"
+                    else "The comparison remains an explicit account residual."
+                )
+            ),
+            "jurisdiction": profile.jurisdiction,
+            "status": status.value,
+            "declared_paths": comparison.declared_paths,
+            "observed_paths": comparison.observed_paths,
+            "expected_paths": comparison.expected_paths,
+            "unexplained_paths": comparison.unexplained_paths,
+            "unobserved_paths": comparison.unobserved_paths,
+            "rule_id": "core.operation_footprint.declared_observed.v1",
+            "owner": "apply_seam_operation_footprint",
+        },
+    )
+
+
+def _empty_invariant_account(
+    *,
+    profile: ApplyProfile[State],
+    receipt_report: ReceiptTotalityReport,
+    closure_status: ClosureAccountStatus,
+    closure_residual_codes: tuple[str, ...],
+    invariant_rejection_codes: tuple[str, ...] = (),
+) -> ApplyInvariantAccount:
+    """Construct the total non-candidate invariant account for early closure block."""
+
+    return ApplyInvariantAccount(
+        materializer_claimed_applied=False,
+        materializer_claim_status="consistent",
+        candidate_write=False,
+        failed_candidate_write=False,
+        landed_write=False,
+        invariant_rejection_codes=invariant_rejection_codes,
+        recovery_disposition="not_invoked",
+        recovery_reason_code="",
+        recovery_declaration_status="not_applicable",
+        recovery_declaration_issues=(),
+        mutation_boundary_status="not_applicable",
+        mutation_boundary_proof=None,
+        receipts_expected=profile.emit_receipts,
+        receipt_totality_status=(
+            "violated"
+            if not receipt_report.is_total
+            else "proved"
+            if profile.emit_receipts
+            else "not_asserted"
+        ),
+        receipt_totality_report=receipt_report,
+        authorization_assessment_status="not_applicable",
+        authorization_assessment=None,
+        phase_local_admission_mode=profile.phase_local_admission_mode,
+        phase_local_admission_status="not_applicable",
+        phase_local_admission_rule_id="",
+        phase_local_admission_reason_code="",
+        occupancy_status="not_applicable",
+        current_occupancy=None,
+        provenance_status="not_applicable",
+        provenance_acceptance=None,
+        coverage_status="not_applicable",
+        coverage_delta=CoverageDelta(),
+        closure_status=closure_status,
+        closure_residual_codes=closure_residual_codes,
+    )
+
+
+def _blocked_before_replay(
+    base_state: State,
+    typed_op: LegalOperation,
+    *,
+    provenance: Optional[OperationSource],
+    profile: ApplyProfile[State],
+    source_statute: str,
+    closure: OperationClosureResult,
+    extra_findings: tuple[object, ...] = (),
+) -> AppliedOp[State]:
+    """Return a complete typed rejection without invoking the materializer."""
+
+    del provenance  # closure blocking is source-bound to ``typed_op`` already
+    identity = project_operation_identity(typed_op)
+    outcome = derive_operation_outcome(
+        operation=typed_op,
+        identity=identity,
+        before_state=cast(OperationStateCarrier, base_state),
+        after_state=cast(OperationStateCarrier, base_state),
+        candidate_write=False,
+        landed_write=False,
+        materializer_claimed_applied=False,
+        failed_candidate_write=False,
+        invariant_rejection_codes=("operation_closure_blocked",),
+        recovery_disposition="not_invoked",
+        recovery_reason_code="",
+        no_op=None,
+        receipt_present=False,
+        additional_residuals=_closure_outcome_residuals(closure),
+    )
+    declared = DeclaredFootprint.from_operation(typed_op, complete=True)
+    observed = _tree_observed_footprint(
+        observed_paths=()
+        if isinstance(base_state, (IRNode, IRStatute))
+        else None,
+        candidate_write=False,
+    )
+    receipt_report = check_receipt_totality(
+        (
+            ReceiptLedgerEntry(
+                op_id=typed_op.op_id,
+                landed=False,
+                receipt=None,
+            ),
+        ),
+        receipts_expected=profile.emit_receipts,
+        source_statute=source_statute,
+        jurisdiction=profile.jurisdiction,
+        mode=profile.receipt_totality_mode,
+    )
+    invariant_account = _empty_invariant_account(
+        profile=profile,
+        receipt_report=receipt_report,
+        closure_status="blocked",
+        closure_residual_codes=tuple(str(item.code) for item in closure.residuals),
+        invariant_rejection_codes=("operation_closure_blocked",),
+    )
+    account = build_neutral_transition_account(
+        operation=typed_op,
+        outcome=outcome,
+        identity=identity,
+        declared_footprint=declared,
+        observed_footprint=observed,
+    )
+    operation_observation = (
+        capture_operation_observation(
+            typed_op,
+            base_state,
+            base_state,
+            outcome_residuals=outcome.residuals,
+            outcome_subtype=outcome.subtype,
+        )
+        if isinstance(base_state, (IRNode, IRStatute))
+        else None
+    )
+    finding = _closure_finding(
+        closure,
+        profile=profile,
+        source_statute=source_statute,
+        mode="block",
+    )
+    findings: tuple[object, ...] = (
+        *extra_findings,
+        *((finding,) if finding is not None else ()),
+        *receipt_report.findings,
+    )
+    return AppliedOp(
+        new_state=base_state,
+        write_receipt=None,
+        findings=findings,
+        coverage_delta=CoverageDelta(),
+        applied=False,
+        invariant_account=invariant_account,
+        operation_identity=identity,
+        outcome=outcome,
+        operation_closure=closure,
+        transition_account=account,
+        observations=(),
+        operation_observation=operation_observation,
+    )
 
 
 def apply_op(
@@ -1480,6 +1888,45 @@ def apply_op(
     """
     if profile.phase_local_admission_mode not in {"off", "observe", "block"}:
         raise ValueError("phase-local admission mode must be off, observe, or block")
+    if profile.closure_mode not in {"off", "observe", "block"}:
+        raise ValueError("closure mode must be off, observe, or block")
+    if profile.footprint_mode not in {"off", "observe", "block"}:
+        raise ValueError("footprint mode must be off, observe, or block")
+    if type(typed_op) is not LegalOperation:
+        raise TypeError("typed_op must be exactly LegalOperation")
+
+    # CO2 production seam: close the typed operation before replay.  In
+    # observe/off profiles the materializer remains the compatibility owner,
+    # but the blocked result and every residual are carried forward.  In block
+    # mode no frontend materializer is called, so a missing payload/source
+    # contract cannot be repaired by replay or by a raw-text fallback.
+    operation_closure = close_operation(
+        typed_op,
+        requirements=profile.closure_requirements,
+    )
+    if operation_closure.is_blocked and profile.closure_mode == "block":
+        return _blocked_before_replay(
+            base_state,
+            typed_op,
+            provenance=provenance,
+            profile=profile,
+            source_statute=source_statute,
+            closure=operation_closure,
+        )
+    closure_observation = _closure_finding(
+        operation_closure,
+        profile=profile,
+        source_statute=source_statute,
+        mode=profile.closure_mode,
+    )
+    closure_outcome_residuals = (
+        _closure_outcome_residuals(operation_closure)
+        if profile.closure_mode != "off"
+        else ()
+    )
+    closure_observations: list[Finding] = []
+    if closure_observation is not None:
+        closure_observations.append(closure_observation)
     result = profile.materializer(base_state, typed_op)
     if not isinstance(result, MaterializeResult):
         raise TypeError("profile.materializer must return MaterializeResult")
@@ -1512,6 +1959,39 @@ def apply_op(
                 raise ValueError(
                     "RecoveryDecision rewrite action requires rewritten_op"
                 )
+            rewritten_closure = close_operation(
+                rewritten_op,
+                requirements=profile.closure_requirements,
+            )
+            if rewritten_closure.is_blocked and profile.closure_mode == "block":
+                return _blocked_before_replay(
+                    base_state,
+                    rewritten_op,
+                    provenance=provenance,
+                    profile=profile,
+                    source_statute=source_statute,
+                    closure=rewritten_closure,
+                    extra_findings=tuple(result.findings),
+                )
+            if rewritten_closure.is_blocked:
+                rewritten_finding = _closure_finding(
+                    rewritten_closure,
+                    profile=profile,
+                    source_statute=source_statute,
+                    mode=profile.closure_mode,
+                )
+                if rewritten_finding is not None:
+                    # The rewrite is still observable, but remains an
+                    # additive residual in non-strict profiles.
+                    closure_observations.append(rewritten_finding)
+                closure_outcome_residuals = (
+                    _closure_outcome_residuals(rewritten_closure)
+                    if profile.closure_mode != "off"
+                    else ()
+                )
+            else:
+                closure_outcome_residuals = ()
+            operation_closure = rewritten_closure
             result = profile.materializer(base_state, rewritten_op)
             if not isinstance(result, MaterializeResult):
                 raise TypeError("profile.materializer must return MaterializeResult")
@@ -1528,12 +2008,11 @@ def apply_op(
                     detail="rewritten materialization returned a second failure",
                 )
         else:
-            # ``skip`` is only a legal disposition when the failed
-            # materializer preserved the exact pre-op legal state.  A partial
-            # write is a recovery-contract violation, not a candidate that may
-            # be silently rolled back into replay.  The independent region
-            # metric is the witness for this boundary, so the check remains
-            # valid for every state representation.
+            # ``skip`` always rolls the candidate back before legal state leaves
+            # the seam.  A changed candidate is retained as a typed invariant
+            # witness below; it is never silently admitted to replay.  The
+            # independent region metric proves whether the failed attempt wrote
+            # anything, for every supported state representation.
             recovery_disposition = "skipped"
             failed_candidate_region = profile.region_metric.observed_region(
                 base_state,
@@ -1542,15 +2021,6 @@ def apply_op(
             failed_candidate_write = not profile.region_metric.is_empty(
                 failed_candidate_region
             )
-            if failed_candidate_write:
-                raise ApplySeamRecoveryContractViolation(
-                    failure,
-                    action="skip",
-                    detail=(
-                        "skip disposition requires failed materialization to "
-                        "preserve base state"
-                    ),
-                )
             # Preserve the materializer's typed skip findings while normalizing
             # an equal-but-fresh state to exact input identity.  A failed op is
             # never a landed write, regardless of the materializer's claim.
@@ -1709,6 +2179,37 @@ def apply_op(
         # the no-op carrier contract cannot leak a fresh state object.
         new_state = base_state
 
+    # CO4 production accounting starts from the same independently observed
+    # metric witness used by boundary/receipt synthesis.  The declared side is
+    # projected only from typed operation fields; no source text is consulted.
+    declared_footprint = DeclaredFootprint.from_operation(typed_op)
+    observed_footprint = _tree_observed_footprint(
+        observed_paths=observed_paths,
+        candidate_write=candidate_write,
+    )
+    footprint_comparison = compare_footprints(
+        declared_footprint,
+        observed_footprint,
+        require_expected=candidate_write,
+    )
+    footprint_finding = _footprint_finding(
+        footprint_comparison,
+        profile=profile,
+        source_statute=source_statute,
+        mode=profile.footprint_mode,
+    )
+    if (
+        footprint_finding is not None
+        and profile.footprint_mode == "block"
+        and candidate_write
+    ):
+        findings.append(footprint_finding)
+    elif footprint_finding is not None:
+        # An observe finding is deliberately kept out of the production
+        # findings multiset. It remains visible in the separate observations
+        # lane and in the neutral transition account residuals.
+        closure_observations.append(footprint_finding)
+
     # The state metric is the independent source of landed reality.  A
     # materializer that reports ``applied=False`` while returning a changed
     # candidate has described a failed/skipped op that still mutated legal
@@ -1749,7 +2250,10 @@ def apply_op(
 
     write_receipt: Optional[WriteReceipt] = None
     coverage_delta = CoverageDelta()
-    observations: tuple[Finding, ...] = tuple(recovery_observations)
+    observations: tuple[Finding, ...] = (
+        *recovery_observations,
+        *closure_observations,
+    )
     authorization_assessment: ExecutionAuthorization | None = None
     authorization_assessment_status: AuthorizationAssessmentStatus = "not_applicable"
     phase_local_admission_status: PhaseLocalAdmissionStatus = "not_applicable"
@@ -1942,10 +2446,24 @@ def apply_op(
         and phase_local_admission_status != "admitted"
     ):
         invariant_rejection_codes.append("phase_local_admission_required")
+    if (
+        candidate_write
+        and profile.footprint_mode == "block"
+        and not footprint_comparison.holds
+    ):
+        invariant_rejection_codes.append("operation_footprint_not_proved")
     if materializer_claim_contradiction:
         invariant_rejection_codes.append("materializer_claim_contradiction")
     if failed_candidate_write:
         invariant_rejection_codes.append("failed_materializer_mutation")
+    # A declared no-op is only admissible when the independent metric observes
+    # no write and the materializer did not claim one.  Keep this contradiction
+    # in the existing invariant account; the new outcome projection then
+    # distinguishes it from a valid declared no-op without changing rollback.
+    if result.no_op is not None and (
+        candidate_write or materializer_claimed_applied or failed_candidate_write
+    ):
+        invariant_rejection_codes.append("declared_noop_contradiction")
     landed = candidate_write and not invariant_rejection_codes
     if not landed:
         new_state = base_state
@@ -2054,6 +2572,85 @@ def apply_op(
         provenance_acceptance=provenance_acceptance,
         coverage_status=coverage_status,
         coverage_delta=coverage_delta,
+        closure_status=(
+            "closed"
+            if operation_closure.is_closed
+            else "blocked"
+            if profile.closure_mode != "off"
+            else "not_evaluated"
+        ),
+        closure_residual_codes=(
+            tuple(str(item.code) for item in operation_closure.residuals)
+            if profile.closure_mode != "off"
+            else ()
+        ),
+    )
+
+    # Wave-1 calculus projection.  This is deliberately built from the seam's
+    # already-computed metric/account facts: it never resolves a target, reads
+    # raw prose, or turns an assessment into mutation authority.
+    operation_identity = project_operation_identity(typed_op)
+    outcome = derive_operation_outcome(
+        operation=typed_op,
+        identity=operation_identity,
+        before_state=cast(OperationStateCarrier, base_state),
+        after_state=cast(OperationStateCarrier, new_state),
+        candidate_write=candidate_write,
+        landed_write=landed,
+        materializer_claimed_applied=materializer_claimed_applied,
+        failed_candidate_write=failed_candidate_write,
+        invariant_rejection_codes=tuple(invariant_rejection_codes),
+        recovery_disposition=recovery_disposition,
+        recovery_reason_code=recovery_reason_code,
+        no_op=result.no_op,
+        receipt_present=write_receipt is not None,
+        additional_residuals=closure_outcome_residuals,
+    )
+
+    # CO7 production capture is deliberately independent of the producer-side
+    # neutral account below.  It recomputes the tree diff and state heads from
+    # the final seam states, then treats the receipt only as a claim.  A
+    # char-span profile remains outside this bounded structural owner and
+    # carries an explicit ``None`` rather than receiving a guessed path frame.
+    operation_observation = None
+    if isinstance(base_state, (IRNode, IRStatute)) and type(new_state) is type(
+        base_state
+    ):
+        observation_before = cast(IRNode | IRStatute, base_state)
+        observation_after = cast(IRNode | IRStatute, new_state)
+        operation_observation = capture_operation_observation(
+            typed_op,
+            observation_before,
+            observation_after,
+            receipt=write_receipt,
+            no_op_record=outcome.no_op_record,
+            outcome_residuals=outcome.residuals,
+            outcome_subtype=outcome.subtype,
+        )
+
+    observed_audit = None
+    if (
+        write_receipt is not None
+        and observed_paths is not None
+        and isinstance(base_state, (IRNode, IRStatute))
+        and type(new_state) is type(base_state)
+    ):
+        audit_before = cast(IRNode | IRStatute, base_state)
+        audit_after = cast(IRNode | IRStatute, new_state)
+        observed_audit = build_observed_write_audit(
+            audit_before,
+            audit_after,
+            write_receipt,
+            observed_paths=observed_paths,
+        )
+    transition_account = build_neutral_transition_account(
+        operation=typed_op,
+        outcome=outcome,
+        identity=operation_identity,
+        declared_footprint=declared_footprint,
+        observed_footprint=observed_footprint,
+        receipt=write_receipt,
+        observed_audit=observed_audit,
     )
 
     return AppliedOp(
@@ -2063,6 +2660,11 @@ def apply_op(
         coverage_delta=coverage_delta,
         applied=landed,
         invariant_account=invariant_account,
+        operation_identity=operation_identity,
+        outcome=outcome,
+        operation_closure=operation_closure,
+        transition_account=transition_account,
+        operation_observation=operation_observation,
         # Expose only validator-admitted path/rule associations to downstream
         # compatibility probes. Keep the original paired proposals separately so
         # the evidence ledger retains accepted and rejected declarations alike.
@@ -2072,7 +2674,6 @@ def apply_op(
         # The SEPARATE observe lane: the universal ExecutionAuthorization
         # firewall-hole witness, ADDITIVE and never folded into ``findings``.
         observations=observations,
-        outcome=ApplyOutcome(no_op_record=result.no_op),
     )
 
 

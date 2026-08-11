@@ -26,9 +26,13 @@ from lawvm.finland.projection_rows import projection_rows as _projection_rows
 from lawvm.finland.scoped_section_resolver import find_scoped_section_path
 
 if TYPE_CHECKING:
+    from lawvm.core.cnf_replay_dossier import CNFReplayDossier
     from lawvm.core.compile_facade import CompileFacade
     from lawvm.core.semantic_types import SourceNormalizationFact
     from lawvm.core.timeline import Timelines
+    from lawvm.finland.source_history_qualification import (
+        FiReplaySourceHistoryQualification,
+    )
     from lawvm.finland.replay_products import ReplayProducts
     from lawvm.replay_adjudication import SourceAdjudication
     from lawvm.finland.payload_normalize import ElaborationObservation
@@ -502,7 +506,10 @@ class ReplayState:
             _section_path_cache=(
                 self._section_path_cache if preserve_provision_index else None
             ),
-            _indexed_snapshot=None,
+            # A no-op transition may hand the exact immutable root through.
+            # Keep its derived snapshot in that case; a new root still
+            # invalidates it and remains lazy as before.
+            _indexed_snapshot=(self._indexed_snapshot if new_ir is self.ir else None),
         )
 
     def with_replaced_provision_subtree_index(
@@ -537,7 +544,7 @@ class ReplayState:
             _provision_index=next_index,
             _duplicate_section_labels=None,
             _section_path_cache=None,
-            _indexed_snapshot=None,
+            _indexed_snapshot=(self._indexed_snapshot if new_ir is self.ir else None),
         )
 
     @property
@@ -869,6 +876,36 @@ class ReplayResult:
     def state(self) -> ReplayState:
         """Final PIT-materialized state."""
         return self.products.materialized_state
+
+    @property
+    def cnf_replay_dossier(self) -> "CNFReplayDossier":
+        """Return the read-only CNF prerequisite dossier for this replay.
+
+        The adapter packages only replay-owned evidence and intentionally
+        leaves selected-state, intrinsic-identity, occupancy, and account-head
+        bindings absent when the frontend does not own them.  It never grants
+        replay or mutation authority.  The import stays local because the FI
+        adapter's type surface refers back to ``ReplayResult``.
+        """
+        from lawvm.finland.cnf_replay_dossier import replay_result_to_cnf_dossier
+
+        return replay_result_to_cnf_dossier(self)
+
+    @property
+    def source_history_qualification(
+        self,
+    ) -> "FiReplaySourceHistoryQualification":
+        """Return the read-only FI source-history/current-head qualification.
+
+        The adapter retains checkpoint labels as evidence but reports the
+        missing durable ``SourceAccount`` owner.  It never changes replay
+        state or grants source, replay, or mutation authority.
+        """
+        from lawvm.finland.source_history_qualification import (
+            qualify_fi_replay_source_history,
+        )
+
+        return qualify_fi_replay_source_history(self)
 
     def projection_rows(self) -> tuple[dict[str, object], ...]:
         """Preferred compatibility read model for replay-facing tooling/tests."""

@@ -35,8 +35,14 @@ def test_swedish_editorial_detector_owns_coordinate_variants() -> None:
     assert sv_stubs.is_swedish_editorial_repeal_text(
         "9 a § har upphävts genom F 9.6.2004/466 .", "section"
     )
+    assert sv_stubs.is_swedish_editorial_repeal_text(
+        "Punkten 3.3.2. har upphävts genom B 15.2.2007/180 .", "item"
+    )
     assert sv_stubs.extract_swedish_repeal_target_range(
         "2 punkten har upphävts genom F 17.12.2003/1112 ."
+    ) == [2]
+    assert sv_stubs.extract_swedish_repeal_target_range(
+        "Punkten 3.3.2. har upphävts genom B 15.2.2007/180 ."
     ) == [2]
     assert sv_stubs.extract_swedish_repeal_amendment_id(
         "6-punkten har upphävts genom L 16.6.2004/516 ."
@@ -71,7 +77,10 @@ def test_swedish_inline_stub_is_projection_only_and_requires_explicit_lane() -> 
     )
 
     assert projected is not None
-    assert [child.label for child in projected.children] == ["1", "7"]
+    # The Swedish notice owns the printed ordinal (6), so projection must not
+    # fall back to the first-child position merely because the AKN stub lacks
+    # a <num> element.
+    assert [child.label for child in projected.children] == ["6", "7"]
     assert projected.children[0].label_basis == "editorial_repeal_notice"
     assert "upphävts" in (projected.children[0].text or "")
     assert observations == []

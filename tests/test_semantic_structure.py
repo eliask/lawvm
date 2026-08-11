@@ -1098,6 +1098,39 @@ def test_oracle_projection_marks_swedish_repeal_subsection_as_editorial() -> Non
     assert fi_projection.children[0].label_basis != "editorial_repeal_notice"
 
 
+def test_oracle_projection_uses_swedish_printed_ordinal_for_unlabelled_repeal_slot() -> None:
+    # The AKN slot has no <num>; the Swedish frontend owns the printed
+    # ``punkten`` ordinal.  Positional fallback would incorrectly label this
+    # notice as 5 after the preceding four items, and would drift when later
+    # explicit children are present.
+    import lawvm.sweden.inline_repeal_stub  # noqa: F401
+
+    node = etree.fromstring(
+        """
+        <section xmlns="urn:akn">
+          <num>15 §</num>
+          <subsection>
+            <paragraph><num>1)</num><content><p>one</p></content></paragraph>
+            <paragraph><num>2)</num><content><p>two</p></content></paragraph>
+            <paragraph><num>3)</num><content><p>three</p></content></paragraph>
+            <paragraph><num>4)</num><content><p>four</p></content></paragraph>
+            <paragraph eId="chp_4__sec_15__subsec_1__para_5">
+              <content><p>5 punkten har upphävts genom F 30.12.2004/1317.</p></content>
+            </paragraph>
+            <paragraph><num>6)</num><content><p>six</p></content></paragraph>
+          </subsection>
+        </section>
+        """
+    )
+
+    got = semantic_structure_from_oracle(node, jurisdiction="sv")
+
+    assert got is not None
+    items = got.children[0].children
+    assert [item.label for item in items] == ["1", "2", "3", "4", "5", "6"]
+    assert items[4].label_basis == "editorial_repeal_notice"
+
+
 def test_oracle_projection_does_not_mark_normal_subsection_as_editorial_repeal_notice() -> None:
     node = etree.fromstring(
         """

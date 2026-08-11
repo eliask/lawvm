@@ -62,6 +62,7 @@ _FI_RULE_SPECS: Dict[str, str] = {
     "fi.jolloin_renumber": "A 'jolloin ... siirtyy' clause renumbers the displaced sections.",
     "fi_body_chapter_scope_from_source_body": "A body-scoped section inherits chapter scope from the amendment body container.",
     "fi_body_part_scope_from_source_body": "A section with an explicit chapter and no part inherits the unique part scope only when its amendment-body wrapper names the same chapter.",
+    "fi_live_chapter_owner_part_scope_for_section_insert": "A whole-section INSERT with an explicit chapter uses the unique live chapter's part when the amendment body wrapper is an editorial cross-part container.",
     "fi_chapter_seed_inserted_from_amendment_body": "Chapter seeding inserts a missing base chapter from the earliest amendment body before replay.",
     "fi.recovery.uncovered_body": "Uncovered-body recovery synthesizes a section INSERT/REPLACE from unclaimed amendment body XML.",
     "fi.recovery.uncovered_body.part_insert_subtree_johto_bypass": "When an amendment INSERTs a new part, uncovered-body recovery may materialize sections carried in that part payload even if the johtolause only names other targets; same-wave repeal-placeholder slots under the inserted part may be reinstated.",

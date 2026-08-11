@@ -471,12 +471,13 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
                 "LegalOperation.parameter_update must be an exact "
                 "ParameterUpdateSpec"
             )
+        parameter = operation.parameter_update
         parameter_update = {
-            "rule_id": operation.parameter_update.rule_id,
-            "kind": operation.parameter_update.kind,
-            "before_value": operation.parameter_update.before_value,
-            "after_value": operation.parameter_update.after_value,
-            "source_clause_digest": operation.parameter_update.source_clause_digest,
+            "rule_id": parameter.rule_id,
+            "kind": parameter.kind,
+            "before_value": parameter.before_value,
+            "after_value": parameter.after_value,
+            "source_clause_digest": parameter.source_clause_digest,
         }
 
     projection = {

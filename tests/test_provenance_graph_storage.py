@@ -36,12 +36,16 @@ from lawvm.core.provenance_graph_storage import (
     PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID,
     PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID,
     PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID,
+    PROVENANCE_EDGE_REQUIRED_FIELD_RULE_ID,
     PROVENANCE_EDGE_PAYLOAD_SHAPE_RULE_ID,
     PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID,
+    PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
+    PROVENANCE_SNAPSHOT_REQUIRED_FIELD_RULE_ID,
     GraphStore,
     _deserialize_edge,
     _deserialize_assertion,
     _deserialize_attestation,
+    _deserialize_node,
     _serialize_assertion,
     _serialize_attestation,
 )
@@ -273,6 +277,57 @@ def test_assertion_deserializer_rejects_wrong_required_field_shape() -> None:
         _deserialize_assertion(payload)
 
 
+@pytest.mark.parametrize(
+    "field",
+    ["assertion_id", "schema_version", "jurisdiction", "kind", "layer"],
+)
+def test_assertion_deserializer_rejects_missing_scalar_fields(field: str) -> None:
+    payload = _serialize_assertion(_make_valid_assertion())
+    del payload[field]
+
+    with pytest.raises(ValueError, match=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_assertion(payload)
+
+
+def test_assertion_deserializer_rejects_missing_nested_reference_field() -> None:
+    payload = _serialize_assertion(_make_valid_assertion())
+    payload["source_refs"] = [
+        {
+            "artifact_digest": "a" * 64,
+            "structural_locator": "section:1",
+            "bounded_quote_hash": "b" * 64,
+            "normalization_policy_id": "test.v1",
+            "byte_range": [0, 12],
+        }
+    ]
+    del payload["source_refs"][0]["artifact_digest"]
+
+    with pytest.raises(ValueError, match=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_assertion(payload)
+
+
+def test_assertion_deserializer_rejects_malformed_date_and_range() -> None:
+    payload = _serialize_assertion(_make_valid_assertion())
+    payload["valid_at"]["start"] = "not-a-date"
+
+    with pytest.raises(ValueError, match=PROVENANCE_ASSERTION_VALID_AT_SHAPE_RULE_ID):
+        _deserialize_assertion(payload)
+
+    payload = _serialize_assertion(_make_valid_assertion())
+    payload["source_refs"] = [
+        {
+            "artifact_digest": "a" * 64,
+            "structural_locator": "section:1",
+            "bounded_quote_hash": "b" * 64,
+            "normalization_policy_id": "test.v1",
+            "byte_range": ["0", 12],
+        }
+    ]
+
+    with pytest.raises(TypeError, match=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_assertion(payload)
+
+
 def test_assertion_deserializer_rejects_scalar_root_and_nested_refs() -> None:
     with pytest.raises(TypeError, match=PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID):
         _deserialize_assertion(cast(dict[str, Any], []))
@@ -321,12 +376,56 @@ def test_attestation_deserializer_rejects_wrong_required_material_shape() -> Non
         _deserialize_attestation(payload)
 
 
+@pytest.mark.parametrize(
+    "field",
+    [
+        "attestation_id",
+        "attestation_kind",
+        "produced_at",
+        "producer",
+        "subject",
+        "materials",
+        "payload",
+    ],
+)
+def test_attestation_deserializer_rejects_missing_required_fields(field: str) -> None:
+    payload = _serialize_attestation(_make_valid_attestation())
+    del payload[field]
+
+    with pytest.raises(ValueError, match=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_attestation(payload)
+
+
+def test_attestation_deserializer_rejects_missing_nested_reference_field() -> None:
+    payload = _serialize_attestation(_attestation_with_source_material())
+    del payload["materials"][0]["artifact_digest"]
+
+    with pytest.raises(ValueError, match=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_attestation(payload)
+
+
+def test_attestation_deserializer_rejects_malformed_datetime() -> None:
+    payload = _serialize_attestation(_make_valid_attestation())
+    payload["produced_at"] = "not-a-datetime"
+
+    with pytest.raises(ValueError, match=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_attestation(payload)
+
+
 def test_attestation_deserializer_rejects_scalar_signature() -> None:
     """A false signature value must not silently become an unsigned attestation."""
     payload = _serialize_attestation(_make_valid_attestation())
     payload["signature"] = False
 
     with pytest.raises(TypeError, match=PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID):
+        _deserialize_attestation(payload)
+
+
+def test_attestation_deserializer_rejects_missing_signature_field() -> None:
+    payload = _serialize_attestation(_make_valid_attestation())
+    payload["signature"] = {"algorithm": "ed25519", "public_key": "pub"}
+
+    with pytest.raises(ValueError, match=PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID):
         _deserialize_attestation(payload)
 
 
@@ -350,6 +449,50 @@ def test_edge_deserializer_rejects_scalar_payload() -> None:
 
     with pytest.raises(TypeError, match=PROVENANCE_EDGE_PAYLOAD_SHAPE_RULE_ID):
         _deserialize_edge(payload)
+
+
+def test_node_deserializer_rejects_missing_required_fields() -> None:
+    payload = {
+        "node_id": "node-1",
+        "node_type": "assertion",
+        "artifact_ref": {
+            "artifact_type": "assertion",
+            "artifact_id": "node-1",
+            "content_hash": "node-1",
+        },
+        "payload_hash": "node-1",
+    }
+    del payload["artifact_ref"]
+
+    with pytest.raises(ValueError, match=PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID):
+        _deserialize_node(payload)
+
+
+def test_edge_deserializer_rejects_missing_required_fields() -> None:
+    payload = {
+        "edge_id": "edge-1",
+        "edge_type": "validates",
+        "src_node_id": "source-1",
+        "dst_node_id": "target-1",
+        "payload": {},
+    }
+    del payload["edge_type"]
+
+    with pytest.raises(ValueError, match=PROVENANCE_EDGE_REQUIRED_FIELD_RULE_ID):
+        _deserialize_edge(payload)
+
+
+def test_graph_deserializer_rejects_missing_snapshot_fields(tmp_path: Path) -> None:
+    store = GraphStore(tmp_path)
+    (graph,) = _make_simple_graph()
+    store.write_graph(graph)
+    snapshot_path = tmp_path / "snapshots" / f"{graph.snapshot_hash}.json"
+    payload = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    del payload["nodes"]
+    snapshot_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=PROVENANCE_SNAPSHOT_REQUIRED_FIELD_RULE_ID):
+        store.read_graph(graph.snapshot_hash)
 
 
 def test_store_read_missing_raises_file_not_found(tmp_path: Path) -> None:

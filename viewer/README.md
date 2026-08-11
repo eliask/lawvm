@@ -363,6 +363,12 @@ used in everyday language). Those names are not the legal expression's AKN
 `docTitle`, so a corpus export must carry them as separately sourced aliases
 with their own provenance rather than silently replacing the localized title.
 
+Generated ordinary artifacts use the jurisdiction/year-sharded layout
+`<out-dir>/<jurisdiction>/<year>/<language>-<work-id>.db`. This is a clean
+cutover: the exporter does not probe or reuse former flat DB paths. Family
+graph artifacts remain explicit inputs, or are discovered under the dedicated
+`<out-dir>/families/` subtree; they are not ordinary per-work exports.
+
 ```sh
 # All FI source works + the witnessed FI→SV parallel universe where available.
 uv run lawvm export-viewer-corpus \
@@ -419,9 +425,12 @@ or a JSON array (or `{ "statutes": [...] }`). Use `--dry-run` to enumerate
 without writing and `--fail-on-error` to make a batch fail after writing its
 accounting manifest. `exported_count` counts newly written artifacts;
 `reused_count`/`skipped_count` counts only validated `--skip-existing` artifacts;
-invalid existing files are failures, never both. The timeline picker is a
-free-text search over ids, titles, work ids, and aliases, so the resulting large
-manifest does not require a long native dropdown.
+invalid existing files are failures, never both. The timeline picker is one
+searchable combobox over ids, titles, work ids, language expressions, and
+aliases. Search matches are ranked by descending version/change count, with
+stable identifier/title tie-breakers. It renders only a bounded result window
+(with a result count), so a large manifest never creates a 300k-option native
+dropdown.
 
 For Finland `--scope all`, work ids are enumerated independently from the
 archive's `fin` and `swe` source-expression locators. A work may therefore be

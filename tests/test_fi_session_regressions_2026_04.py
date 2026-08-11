@@ -57,6 +57,7 @@ from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.johtolause.api import parse_clause
 from lawvm.finland.ops import OpType, AmendmentOp, ResolvedOp, get_replay_profile
 from lawvm.finland.replay_entrypoint import replay_xml
+from lawvm.finland.replay_history_emission import EXACT_ITEM_NODE_PROJECTION_RULE_ID
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.statute import ReplayState
@@ -2392,6 +2393,7 @@ def test_1990_650_2003_127_chapter_11a_does_not_absorb_voimaantulo_section() -> 
 def test_2014_527_2026_178_section_225_binds_item_payload_to_scoped_subsection() -> None:
     """Same-label carried items from shifted moments must not override scoped item payloads."""
     source_pathologies = []
+    legal_operations: list[LegalOperation] = []
     replay = call_replay_xml(
         replay_xml,
         request=ReplayXmlRequest(
@@ -2399,7 +2401,10 @@ def test_2014_527_2026_178_section_225_binds_item_payload_to_scoped_subsection()
             mode="official_consolidation",
             quiet=True,
         ),
-        sinks=ReplayXmlSinks(source_pathologies_out=source_pathologies),
+        sinks=ReplayXmlSinks(
+            lo_ops_out=legal_operations,
+            source_pathologies_out=source_pathologies,
+        ),
     )
 
     section_225 = replay.materialized_state.find_section("225", "20")
@@ -2418,6 +2423,26 @@ def test_2014_527_2026_178_section_225_binds_item_payload_to_scoped_subsection()
 
     assert "teollisuuspäästöportaalin perustamisesta" in item_7_text
     assert "rikkoo otsoniasetuksen 4 tai 5 artiklan" not in item_7_text
+    exact_item_rows = [
+        operation
+        for operation in legal_operations
+        if operation.source is not None
+        and operation.source.statute_id == "2026/178"
+        and operation.target.path[:2]
+        == (("chapter", "20"), ("section", "225"))
+        and operation.target.path[-1][0] == "paragraph"
+        and operation.target.path[-1][1] in {"7", "8", "10", "11", "12"}
+    ]
+    assert {operation.target.path[-1][1] for operation in exact_item_rows} == {
+        "7",
+        "8",
+        "10",
+        "11",
+        "12",
+    }
+    assert {
+        operation.witness_rule_id for operation in exact_item_rows
+    } == {EXACT_ITEM_NODE_PROJECTION_RULE_ID}
     assert all(
         record.address != "chapter:20/section:225"
         for record in replay.products.fold_timeline_authority_residuals
@@ -3242,6 +3267,116 @@ def test_letter_suffix_insert_same_amendment_stem_scope_preserves_explicit_suffi
     assert retargeted[1].lo is not None
     assert retargeted[1].lo.target.path == (("chapter", "9"), ("section", "10a"))
     assert retargeted[1].scope_confidence is None
+
+
+def test_letter_suffix_insert_keeps_carried_scope_when_body_confirms_exact_home() -> None:
+    """A source-body match outranks an unrelated same-numbered stem rewrite."""
+    from lxml import etree
+
+    from lawvm.finland.frontend_compile import (
+        _retarget_letter_suffix_inserts_from_same_amendment_stem_scope,
+    )
+    from lawvm.finland.ops import (
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+    )
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body>
+            <part>
+              <num>III osa</num>
+              <chapter>
+                <num>8 luku</num>
+                <section><num>1 a §</num><content><p>suffix owner</p></content></section>
+                <section><num>5 a §</num><content><p>second suffix owner</p></content></section>
+              </chapter>
+            </part>
+            <chapter>
+              <num>16 luku</num>
+                <section><num>1 §</num><content><p>unrelated stem</p></content></section>
+            </chapter>
+            <chapter>
+              <num>1 luku</num>
+              <section><num>5 §</num><content><p>descendant stem</p></content></section>
+            </chapter>
+          </body>
+        </act>
+        """
+    )
+    stem = AmendmentOp(
+        op_id="replace_1_ch16",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="1",
+        target_part="6",
+        target_chapter="16",
+        scope_confidence=ScopeConfidence(
+            tag="body_container_membership_rewrite",
+            source=ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
+            confidence=ScopeResolutionConfidence.REWRITTEN,
+            resolved_chapter="16",
+        ),
+    )
+    descendant_stem = AmendmentOp(
+        op_id="insert_5_item8_ch1",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="5",
+        target_item="8",
+        target_chapter="1",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_explicit_chunk",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter="1",
+        ),
+    )
+    suffix = AmendmentOp(
+        op_id="insert_1a_ch8",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="1a",
+        target_part="3",
+        target_chapter="8",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_carry_forward",
+            source=ScopeResolutionSource.CARRY_FORWARD,
+            confidence=ScopeResolutionConfidence.INFERRED,
+            resolved_chapter="8",
+        ),
+        scope_provenance_tags=("chapter_scope_carry_forward",),
+    )
+    second_suffix = AmendmentOp(
+        op_id="insert_5a_ch8",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="5a",
+        target_part="3",
+        target_chapter="8",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_carry_forward",
+            source=ScopeResolutionSource.CARRY_FORWARD,
+            confidence=ScopeResolutionConfidence.INFERRED,
+            resolved_chapter="8",
+        ),
+        scope_provenance_tags=("chapter_scope_carry_forward",),
+    )
+
+    retargeted = _retarget_letter_suffix_inserts_from_same_amendment_stem_scope(
+        [stem, descendant_stem, suffix, second_suffix],
+        source_model=AmendmentSourceModel.from_tree(source),
+    )
+
+    for suffix_op in (retargeted[2], retargeted[3]):
+        assert suffix_op.target_cols.target_part == "3"
+        assert suffix_op.target_cols.target_chapter == "8"
+        assert suffix_op.scope_confidence is not None
+        assert suffix_op.scope_confidence.source is ScopeResolutionSource.CARRY_FORWARD
+        assert "chapter_scope_from_same_amendment_stem" not in suffix_op.scope_provenance_tags
 
 
 def test_replay_xml_1997_689_1998_107_keeps_duplicate_1a_insert_in_chapter_9() -> None:

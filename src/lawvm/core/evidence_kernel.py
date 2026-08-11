@@ -50,6 +50,9 @@ Json: TypeAlias = "None | bool | int | float | str | list[Json] | dict[str, Json
 # a claim.  Keep those failures distinguishable from an unsatisfied, but well
 # formed, policy clause.
 EVIDENCE_KERNEL_OPERATOR_ARGUMENTS_RULE_ID = "evidence_kernel.operator_arguments"
+EVIDENCE_KERNEL_EDGE_PAYLOAD_RULE_ID = (
+    "evidence_kernel.consumed_by_build_edge_payload"
+)
 
 
 # ---------------------------------------------------------------------------
@@ -631,8 +634,22 @@ def query_retraction_taint(
     findings: list[BuildTaintFinding] = []
     for edge in graph.edges:
         if edge.edge_type == "consumed_by_build":
-            build_id = str(edge.payload.get("build_id", ""))
-            if build_id and build_id in build_ids:
+            if not isinstance(edge.payload, Mapping):
+                raise ValueError(
+                    "consumed_by_build edge payload must be a mapping; "
+                    f"edge_id={edge.edge_id!r}; "
+                    f"rule_id={EVIDENCE_KERNEL_EDGE_PAYLOAD_RULE_ID}"
+                )
+            raw_build_id = edge.payload.get("build_id")
+            if type(raw_build_id) is not str or not raw_build_id:
+                raise ValueError(
+                    "consumed_by_build edge payload.build_id must be an exact "
+                    "non-empty string; "
+                    f"edge_id={edge.edge_id!r}; "
+                    f"rule_id={EVIDENCE_KERNEL_EDGE_PAYLOAD_RULE_ID}"
+                )
+            build_id = raw_build_id
+            if build_id in build_ids:
                 assertion_id = edge.src_node_id
                 if assertion_id in retracted_ids:
                     # Find the retraction attestation

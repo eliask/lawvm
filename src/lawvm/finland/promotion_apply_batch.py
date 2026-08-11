@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace as dc_replace
 from enum import StrEnum
-from typing import ClassVar, TypeAlias, cast
+from typing import TYPE_CHECKING, ClassVar, TypeAlias, cast
 
 from lawvm.core.filter_result import FilterResult
 from lawvm.core.ir import IRNode, LegalOperation
@@ -132,6 +132,15 @@ from lawvm.finland.promotion_occupancy import (
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.totalization_table import FI_TOTALIZATION_TABLE
 from lawvm.substrate.canonical_json import nfc
+
+if TYPE_CHECKING:
+    from lawvm.finland.operation_account_qualification import (
+        FiOperationAccountQualificationReport,
+    )
+    from lawvm.finland.operation_outcome_qualification import (
+        FiOperationOutcomeQualificationReport,
+    )
+    from lawvm.finland.promotion_dependency import FiPromotionDependencyEvidence
 
 _COVERAGE_UNIT = "account_local_execution_subject_members"
 _MAX_BATCH_MEMBERS = 100_000
@@ -266,6 +275,54 @@ class FiPromotionApplyBatchClosed:
     authorizes_mutation: ClassVar[bool] = False
     proves_occupancy_transition: ClassVar[bool] = False
     proves_atomic_commit: ClassVar[bool] = False
+
+    @property
+    def dependency_evidence(self) -> "FiPromotionDependencyEvidence":
+        """Return the read-only CO5 evidence view for this closed batch.
+
+        The adapter is intentionally lazy and remains outside the batch's
+        stored/public fields.  It validates only typed closed-operation rows;
+        missing FI predecessor/group bindings remain blocker rows and never
+        alter the already-accounted sequential state chain.
+        """
+
+        from lawvm.finland.promotion_dependency import (
+            build_fi_promotion_dependency_evidence,
+        )
+
+        # The local import avoids making the batch owner depend on its own
+        # evidence adapter at module import time.
+        return build_fi_promotion_dependency_evidence(
+            execution_subject_root=self.execution_subject_root,
+            occurrences=self.ordered_occurrences,
+        )
+
+    @property
+    def operation_outcome_qualification(
+        self,
+    ) -> "FiOperationOutcomeQualificationReport":
+        """Return the evidence-only terminal-outcome qualification for this batch."""
+
+        from lawvm.finland.operation_outcome_qualification import (
+            qualify_fi_operation_outcomes,
+        )
+
+        return qualify_fi_operation_outcomes(self)
+
+    @property
+    def operation_account_qualification(
+        self,
+    ) -> "FiOperationAccountQualificationReport":
+        """Return the evidence-only actual-operation qualification for this batch."""
+
+        from lawvm.finland.operation_account_qualification import (
+            qualify_fi_operation_accounts,
+        )
+
+        return qualify_fi_operation_accounts(
+            self,
+            outcome_report=self.operation_outcome_qualification,
+        )
 
 
 def _occupancy_proof_for_occurrence(

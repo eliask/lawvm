@@ -291,6 +291,31 @@ def _group_has_live_scoped_target_path(
     return True
 
 
+def _group_has_declared_move_destination(
+    group_ops: Sequence[AmendmentOp],
+    *,
+    target_norm: str,
+) -> bool:
+    """Return whether this target is already owned by a typed move rider.
+
+    A move-clause target is the *destination* address.  The pre-snapshot live
+    tree may still contain the same-labelled provision under its old chapter,
+    but that old path is the source identity consumed by replay; it is not a
+    scope-recovery candidate.  Keep this check on the typed
+    ``AmendmentOp``/``LegalOperation`` carriers so a raw-text predicate cannot
+    authorize a destination or suppress an otherwise valid recovery.
+    """
+    wanted = _norm_num_token(target_norm)
+    return any(
+        op.target_cols.target_unit_kind == "section"
+        and _norm_num_token(op.target_cols.target_section or "") == wanted
+        and op.move_clause_target_unit_kind in {"chapter", "part"}
+        and op.lo is not None
+        and op.lo.move_destination is not None
+        for op in group_ops
+    )
+
+
 def _group_has_whole_section_replace(group_ops: Sequence[AmendmentOp]) -> bool:
     return any(
         op.op_type == OpType.REPLACE
@@ -1621,6 +1646,17 @@ def _maybe_retarget_live_section(
     request: CompileGroupScopeRecoveryRequest,
     result: CompileGroupScopeRecoveryResult,
 ) -> PhaseResult[CompileGroupScopeRecoveryResult]:
+    # A typed move rider owns the destination scope.  The native live section
+    # at the same label is the move origin and must not win the generic
+    # body-backed retarget lane merely because the destination chapter has not
+    # been materialized yet.  This is intentionally checked before any live
+    # lookup; the move operation proceeds through its dedicated migration
+    # path, preserving source identity and lineage.
+    if _group_has_declared_move_destination(
+        request.group_ops,
+        target_norm=request.target_norm,
+    ):
+        return PhaseResult(output=result)
     all_whole_section_inserts = all(
         op.op_type == OpType.INSERT
         and op.target_cols.target_unit_kind == "section"

@@ -41,6 +41,7 @@ from lawvm.finland.kumotaan_replay import (
     _primary_repeal_owns_candidate,
 )
 from lawvm.finland.ops import OpType
+from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.apply_loop_state import (
     AmendmentOpIdPopulationAccount,
     PrimaryTimelineOwnership,
@@ -170,12 +171,25 @@ class ProcessTemporalPostprocessContext:
             labels = accepted.labels
             expiry = accepted.expiry
             fallback_effective = accepted.fallback_effective
+            chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = (
+                {
+                    _norm_num_token(accepted.chapter): {
+                        _norm_num_token(label) for label in (labels or ())
+                    }
+                }
+                if accepted.chapter and labels
+                else None
+            )
             if target_mid != self.amendment_id:
                 self.commencement_expiry_override_notes.append(
                     EffectLifecycleOverride(
                         source_statute=self.amendment_id,
                         target_statute=target_mid,
-                        scope=_section_override_scope(labels),
+                        scope=(
+                            _chapter_section_override_scope(chapter_section_map)
+                            if chapter_section_map is not None
+                            else _section_override_scope(labels)
+                        ),
                         expiry=expiry.isoformat(),
                         context="accepted_amendment",
                     )
@@ -197,6 +211,7 @@ class ProcessTemporalPostprocessContext:
                             parent_statute_id=self.parent_id,
                             replay_mode=self.replay_mode,
                             fallback_effective=fallback_effective,
+                            chapter_section_map=chapter_section_map,
                             expiry_convention="inclusive_prose",
                             touched_addresses_out=touched_addresses,
                         )
@@ -230,12 +245,25 @@ class ProcessTemporalPostprocessContext:
             target_mid = override.target_mid
             labels = override.labels
             expiry = override.expiry
+            chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = (
+                {
+                    _norm_num_token(override.chapter): {
+                        _norm_num_token(label) for label in labels
+                    }
+                }
+                if override.chapter
+                else None
+            )
             if target_mid == self.amendment_id:
                 self.commencement_expiry_override_notes.append(
                     EffectLifecycleOverride(
                         source_statute=self.amendment_id,
                         target_statute=target_mid,
-                        scope=_section_override_scope(labels),
+                        scope=(
+                            _chapter_section_override_scope(chapter_section_map)
+                            if chapter_section_map is not None
+                            else _section_override_scope(labels)
+                        ),
                         expiry=expiry.isoformat(),
                         context="accepted_section_temporary",
                     )
@@ -248,6 +276,7 @@ class ProcessTemporalPostprocessContext:
                 expiry,
                 parent_statute_id=self.parent_id,
                 replay_mode=self.replay_mode,
+                chapter_section_map=chapter_section_map,
                 expiry_convention="inclusive_prose",
                 touched_addresses_out=touched_addresses,
             ):

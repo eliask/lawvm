@@ -443,11 +443,10 @@ def _payload_binding_evidence(
     # A container binding is valid evidence for a container-only projection
     # (notably a heading operation), but it must not shadow a more specific
     # binding owned by the exact operation target.  The previous prefix-only
-    # join made a section operation ambiguous whenever its source model also
-    # emitted the containing chapter binding.  This is an evidence-plane join,
-    # not a target resolver: exact subject wins; an ancestor/descendant prefix
-    # is considered only when no exact subject exists, and multiplicity stays
-    # visible as ambiguity.
+    # join made a child operation ambiguous whenever its source model also
+    # emitted both the containing chapter and section bindings.  This is an
+    # evidence-plane join, not a target resolver: exact subject wins, then the
+    # nearest typed ancestor/descendant subject wins; ties remain ambiguous.
     exact = [evidence for address, evidence in candidates if address == target_address]
     if len(exact) == 1:
         return exact[0]
@@ -493,10 +492,26 @@ def _payload_binding_evidence(
             binding_ref="",
             join_mode=PayloadBindingJoinMode.AMBIGUOUS,
         )
-    prefix = [evidence for _address, evidence in candidates]
-    if len(prefix) == 1:
-        return prefix[0]
-    if len(prefix) > 1:
+    prefix = [
+        (address, evidence)
+        for address, evidence in candidates
+        if address != target_address
+    ]
+    if prefix:
+        # A source model commonly emits one binding per body container.  A
+        # subsection operation therefore has both a chapter and section
+        # ancestor candidate.  The longest typed subject is the closest
+        # source witness; selecting it is deterministic and does not broaden
+        # the legal target.  Multiple candidates at that same specificity are
+        # still an ambiguity and must remain blocking.
+        deepest = max(len(address.path) for address, _evidence in prefix)
+        nearest = [
+            evidence
+            for address, evidence in prefix
+            if len(address.path) == deepest
+        ]
+        if len(nearest) == 1:
+            return nearest[0]
         return _PayloadBindingEvidence(
             status=PayloadRealizationBindingStatus.AMBIGUOUS,
             relation=PayloadRealizationRelation.AMBIGUOUS,

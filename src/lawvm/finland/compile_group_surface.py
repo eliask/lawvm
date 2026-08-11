@@ -15,6 +15,7 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.helpers import _is_omission_ir, _norm_num_token
 from lawvm.finland.op_provenance import Recovered, RecoverySurface
 from lawvm.finland.ops import AmendmentOp, OpType
+from lawvm.finland.payload_normalize import payload_slot_contains_typed_item
 from lawvm.finland.sparse_tail_claims import (
     SPARSE_OMISSION_TAIL_CLAIM_RULE,
     SparseOmissionTailClaim,
@@ -31,6 +32,300 @@ from lawvm.finland.source_pathology import (
 _PRECEDING_CROSS_HEADING_UNCLAIMED_CONTEXT = (
     "ELAB.PRECEDING_CROSS_HEADING_UNCLAIMED_CONTEXT"
 )
+_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID = (
+    "fi_live_chapter_owner_part_scope_for_section_insert"
+)
+_SOURCE_PAYLOAD_WRAPPER_SCOPE_REBOUND = (
+    "ELAB.SOURCE_PAYLOAD_WRAPPER_SCOPE_REBOUND"
+)
+_TYPED_DESCENDANT_PAYLOAD_PROJECTION = (
+    "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION"
+)
+_PAIRED_EXPRESSION_EXPLICIT_SUBSECTION_BOUNDARIES = (
+    "ELAB.PAIRED_EXPRESSION_EXPLICIT_SUBSECTION_BOUNDARIES"
+)
+
+
+def _paired_payload_requires_explicit_subsection_boundaries(
+    *,
+    source_model: AmendmentSourceModel,
+    payload: IRNode | None,
+    group_ops: list[AmendmentOp],
+) -> bool:
+    """Prove when a paired payload's labelled slots must remain separate.
+
+    A parallel-language body can serialize two explicit subsection slots with
+    local labels (``1``, ``2``) while the Finnish ClauseAST targets a later
+    live moment (for example ``5 mom``).  The generic numeric-list transport
+    normalizer would otherwise fold the second slot into the first before the
+    typed item/intro bindings consume it.  Preserve the boundaries only when
+    the paired source is explicit and every item target has one unique typed
+    item witness in the payload; a missing or repeated witness stays on the
+    ordinary conservative path.
+    """
+    if (
+        source_model.payload_tree is None
+        or source_model.payload_language is None
+        or source_model.payload_language.value == "fi"
+        or payload is None
+        or payload.kind is not IRNodeKind.SECTION
+    ):
+        return False
+
+    source_slots = tuple(
+        child for child in payload.children if child.kind is IRNodeKind.SUBSECTION
+    )
+    if len(source_slots) < 2:
+        return False
+
+    item_ops = tuple(
+        op
+        for op in group_ops
+        if (
+            op.target_cols.target_paragraph is not None
+            and op.target_cols.target_item
+            and not op.target_cols.target_special
+            and op.op_type in {OpType.REPLACE, OpType.INSERT}
+        )
+    )
+    if not item_ops:
+        return False
+
+    for op in item_ops:
+        matches = tuple(
+            slot
+            for slot in source_slots
+            if payload_slot_contains_typed_item(
+                slot, str(op.target_cols.target_item or "")
+            )
+        )
+        if len(matches) != 1:
+            return False
+
+    slot_labels = {
+        _norm_num_token(str(slot.label or ""))
+        for slot in source_slots
+        if _norm_num_token(str(slot.label or ""))
+    }
+    target_paragraphs = {
+        str(op.target_cols.target_paragraph)
+        for op in item_ops
+        if op.target_cols.target_paragraph is not None
+    }
+    # The rule is needed only when the legal target numbering is not the
+    # local payload numbering.  Same-numbered dense lists remain eligible for
+    # the incumbent transport normalizer.
+    return any(
+        _norm_num_token(target) not in slot_labels
+        for target in target_paragraphs
+    )
+
+
+def _project_typed_descendant_item_payload(
+    payload: IRNode | None,
+    *,
+    group_ops: list[AmendmentOp],
+    amendment_group_ops: tuple[AmendmentOp, ...],
+    source_statute: str,
+    target_unit_kind: str,
+    target_norm: str,
+    target_chapter: Optional[str],
+) -> tuple[IRNode | None, Finding | None]:
+    """Project one descendant-only group onto its owned source slots.
+
+    Finlex may publish one section payload containing several sparse
+    subsections even when the Finnish leading clause emits separate item
+    operations for different moments.  The parsed item labels are the typed
+    source witness for slot ownership.  Select only slots containing the
+    group's explicitly targeted items before generic source normalization can
+    fold adjacent transport wrappers together.
+
+    This is intentionally a source-surface projection, not a replay fallback:
+    a missing or multiply matching item remains unprojected and visible as a
+    finding.  Non-structural section siblings also block projection because
+    their ownership cannot be proved by this rule.
+    """
+    if payload is None or payload.kind is not IRNodeKind.SECTION:
+        return payload, None
+    if target_unit_kind != "section":
+        return payload, None
+
+    item_ops = [
+        op
+        for op in group_ops
+        if (
+            op.target_cols.target_paragraph is not None
+            and op.target_cols.target_item
+            and not op.target_cols.target_special
+            and op.op_type in {OpType.REPLACE, OpType.INSERT}
+        )
+    ]
+    # A broad/intro operation owns its source container and must continue
+    # through the ordinary sparse-slot elaborator.
+    if not item_ops or any(
+        op.op_type in {OpType.REPLACE, OpType.INSERT}
+        and op.target_cols.target_paragraph is not None
+        and not op.target_cols.target_item
+        and not op.target_cols.target_special
+        for op in group_ops
+    ):
+        return payload, None
+    # A coordinated group with several item operations may span independent
+    # source moments.  Its slot ownership must stay with the ordinary
+    # elaborator; projecting one slot from that group would hide the other
+    # operation's source witness.  The narrow projection rule owns one typed
+    # descendant operation at a time.
+    if len(item_ops) != 1:
+        return payload, None
+
+    source_slots = tuple(
+        (index, child)
+        for index, child in enumerate(payload.children)
+        if child.kind is IRNodeKind.SUBSECTION
+    )
+    if len(source_slots) < 2:
+        return payload, None
+
+    matching: dict[str, tuple[tuple[int, IRNode], ...]] = {}
+    for op in item_ops:
+        item_key = str(op.target_cols.target_item or "")
+        matching[item_key] = tuple(
+            (index, slot)
+            for index, slot in source_slots
+            if payload_slot_contains_typed_item(slot, item_key)
+        )
+    if any(not slots for slots in matching.values()) or any(
+        len(slots) != 1 for slots in matching.values()
+    ):
+        return payload, Finding(
+            kind=_TYPED_DESCENDANT_PAYLOAD_PROJECTION,
+            role="observation",
+            stage="_build_group_surface",
+            detail={
+                "rule_id": _TYPED_DESCENDANT_PAYLOAD_PROJECTION,
+                "disposition": "unprojected_unresolved",
+                "target_unit_kind": target_unit_kind,
+                "target_norm": target_norm,
+                "target_chapter": target_chapter or "",
+                "op_ids": tuple(str(op.op_id or "") for op in item_ops),
+                "target_items": tuple(sorted(matching)),
+                "candidate_slot_labels": {
+                    item: tuple(str(slot.label or "") for _index, slot in slots)
+                    for item, slots in matching.items()
+                },
+                "strict_disposition": "record_and_require_adjudication",
+            },
+            source_statute=source_statute,
+            blocking=False,
+        )
+
+    selected_indices = frozenset(
+        index
+        for slots in matching.values()
+        for index, _slot in slots
+    )
+    non_structural_children = tuple(
+        child
+        for child in payload.children
+        if child.kind not in {IRNodeKind.NUM, IRNodeKind.HEADING, IRNodeKind.SUBSECTION, IRNodeKind.OMISSION}
+    )
+    if non_structural_children:
+        return payload, Finding(
+            kind=_TYPED_DESCENDANT_PAYLOAD_PROJECTION,
+            role="observation",
+            stage="_build_group_surface",
+            detail={
+                "rule_id": _TYPED_DESCENDANT_PAYLOAD_PROJECTION,
+                "disposition": "unprojected_unresolved",
+                "target_unit_kind": target_unit_kind,
+                "target_norm": target_norm,
+                "target_chapter": target_chapter or "",
+                "op_ids": tuple(str(op.op_id or "") for op in item_ops),
+                "unsupported_section_children": tuple(child.kind.value for child in non_structural_children),
+                "strict_disposition": "record_and_require_adjudication",
+            },
+            source_statute=source_statute,
+            blocking=False,
+        )
+
+    selected_slots = tuple(
+        slot
+        for index, slot in source_slots
+        if index in selected_indices
+    )
+    excluded_slots = tuple(
+        slot
+        for index, slot in source_slots
+        if index not in selected_indices
+    )
+    selected_ids = {id(slot) for slot in selected_slots}
+    projected_children = tuple(
+        child
+        for child in payload.children
+        if child.kind in {IRNodeKind.NUM, IRNodeKind.HEADING}
+        or (child.kind is IRNodeKind.SUBSECTION and id(child) in selected_ids)
+    )
+    projected = IRNode(
+        kind=payload.kind,
+        label=payload.label,
+        text=payload.text,
+        attrs={
+            **dict(payload.attrs),
+            "lawvm_payload_surface_projection": _TYPED_DESCENDANT_PAYLOAD_PROJECTION,
+        },
+        children=projected_children,
+    )
+
+    excluded_claims = []
+    for slot in excluded_slots:
+        slot_items = tuple(
+            str(child.label or "")
+            for child in slot.children
+            if child.kind is IRNodeKind.PARAGRAPH and child.label
+        )
+        sibling_op_ids = tuple(
+            str(op.op_id or "")
+            for op in amendment_group_ops
+            if (
+                op.target_cols.target_section == target_norm
+                and op.target_cols.target_item
+                and str(op.target_cols.target_item) in slot_items
+            )
+        )
+        excluded_claims.append(
+            {
+                "payload_slot_label": str(slot.label or ""),
+                "item_labels": slot_items,
+                "other_group_op_ids": sibling_op_ids,
+                "disposition": "claimed_by_other_typed_op" if sibling_op_ids else "unclaimed_source_context",
+            }
+        )
+    # Even when every source slot is selected, preserve the typed boundaries:
+    # adjacent local labels can otherwise trigger the generic continuation
+    # normalizer and merge legally distinct target moments.
+    if not excluded_slots and len(selected_indices) < 2:
+        return payload, None
+
+    finding = Finding(
+        kind=_TYPED_DESCENDANT_PAYLOAD_PROJECTION,
+        role="observation",
+        stage="_build_group_surface",
+        detail={
+            "rule_id": _TYPED_DESCENDANT_PAYLOAD_PROJECTION,
+            "disposition": "projected_exact_typed_item_slots",
+            "target_unit_kind": target_unit_kind,
+            "target_norm": target_norm,
+            "target_chapter": target_chapter or "",
+            "op_ids": tuple(str(op.op_id or "") for op in item_ops),
+            "target_items": tuple(sorted(matching)),
+            "selected_payload_slot_labels": tuple(str(slot.label or "") for slot in selected_slots),
+            "excluded_payload_slots": tuple(excluded_claims),
+            "strict_disposition": "record_exact_typed_scope",
+        },
+        source_statute=source_statute,
+        blocking=False,
+    )
+    return projected, finding
 
 
 def _group_claims_preceding_cross_heading(
@@ -375,6 +670,58 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
     if (
         source_payload.payload_ir is None
         and target_unit_kind == "section"
+        and any(
+            op.op_type == OpType.INSERT
+            and op.witness_rule_id == _LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID
+            for op in group_ops
+        )
+    ):
+        # Legal target scope and source payload scope are distinct typed
+        # coordinates here: the live chapter owns the target part, while the
+        # amendment XML still carries the payload under its editorial wrapper.
+        # Re-select only the exact wrapper (part, chapter, section) proven by
+        # the source model; never broaden to a same-labelled sibling.
+        wrapper_scope = request.source_model.body_section_wrapper_scope(
+            target_norm,
+            target_chapter=target_chapter,
+        )
+        wrapper_part = wrapper_scope[0] if wrapper_scope is not None else None
+        if wrapper_part is not None and wrapper_part != target_part:
+            wrapper_payload = request.source_model.lookup_payload_ir(
+                target_unit_kind,
+                target_norm,
+                target_chapter,
+                wrapper_part,
+            )
+            if wrapper_payload.lookup_status == "unique" and wrapper_payload.payload_ir is not None:
+                source_payload = wrapper_payload
+                surface_findings.append(
+                    Finding(
+                        kind="ELAB.SOURCE_PATHOLOGY",
+                        role="observation",
+                        stage="_build_group_surface",
+                        detail={
+                            "code": _SOURCE_PAYLOAD_WRAPPER_SCOPE_REBOUND,
+                            "rule_id": _SOURCE_PAYLOAD_WRAPPER_SCOPE_REBOUND,
+                            "target_unit_kind": target_unit_kind,
+                            "target_norm": target_norm,
+                            "target_chapter": target_chapter or "",
+                            "target_part": target_part or "",
+                            "payload_wrapper_part": wrapper_part,
+                            "message": (
+                                "Source payload was selected from its exact "
+                                "editorial wrapper after legal target scope "
+                                "was bound to the unique live chapter owner."
+                            ),
+                            "strict_disposition": "record",
+                        },
+                        source_statute=source_statute,
+                        blocking=False,
+                    )
+                )
+    if (
+        source_payload.payload_ir is None
+        and target_unit_kind == "section"
         and _is_sectionless_body_payload_group(group_ops)
     ):
         sectionless_payload = request.source_model.lookup_sectionless_body_payload_ir(
@@ -567,11 +914,64 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
                         blocking=False,
                     )
                 )
+    muutos_ir, descendant_projection_finding = _project_typed_descendant_item_payload(
+        muutos_ir,
+        group_ops=group_ops,
+        amendment_group_ops=request.amendment_group_ops,
+        source_statute=source_statute,
+        target_unit_kind=target_unit_kind,
+        target_norm=target_norm,
+        target_chapter=target_chapter,
+    )
+    if descendant_projection_finding is not None:
+        surface_findings.append(descendant_projection_finding)
+    paired_boundary_preservation = (
+        _paired_payload_requires_explicit_subsection_boundaries(
+            source_model=request.source_model,
+            payload=muutos_ir,
+            group_ops=group_ops,
+        )
+    )
+    if paired_boundary_preservation:
+        surface_findings.append(
+            Finding(
+                kind=_PAIRED_EXPRESSION_EXPLICIT_SUBSECTION_BOUNDARIES,
+                role="observation",
+                stage="_build_group_surface",
+                detail={
+                    "rule_id": _PAIRED_EXPRESSION_EXPLICIT_SUBSECTION_BOUNDARIES,
+                    "disposition": "preserved_explicit_source_slots",
+                    "payload_language": request.source_model.payload_language.value
+                    if request.source_model.payload_language is not None
+                    else "",
+                    "target_unit_kind": target_unit_kind,
+                    "target_norm": target_norm,
+                    "target_chapter": target_chapter or "",
+                    "op_ids": tuple(str(op.op_id or "") for op in group_ops),
+                    "payload_slot_labels": tuple(
+                        str(child.label or "")
+                        for child in muutos_ir.children
+                        if child.kind is IRNodeKind.SUBSECTION
+                    )
+                    if muutos_ir is not None
+                    else (),
+                    "strict_disposition": "record_exact_typed_scope",
+                },
+                source_statute=source_statute,
+                blocking=False,
+            )
+        )
+    preserve_explicit_subsection_boundaries = (
+        descendant_projection_finding is not None
+        and descendant_projection_finding.detail.get("disposition")
+        == "projected_exact_typed_item_slots"
+    ) or paired_boundary_preservation
     if muutos_ir is not None and source_statute:
         muutos_ir, _ = normalize_source_ir(
             muutos_ir,
             source_statute,
             allow_dotted_paragraph_subsection_promotion=False,
+            preserve_explicit_subsection_boundaries=preserve_explicit_subsection_boundaries,
         )
     cross_ir, cross_heading_context_finding = (
         _withhold_unclaimed_preceding_cross_heading(

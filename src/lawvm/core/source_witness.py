@@ -8,7 +8,7 @@ from collections.abc import Iterable as IterableABC
 from typing import Any, Iterable, Mapping, Sequence
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.projection_rows import (
     require_mapping_string,
     require_string_key_mapping,
@@ -87,14 +87,7 @@ class SourceWitness:
         object.__setattr__(
             self,
             "metadata",
-            freeze_mapping(
-                require_string_key_mapping(
-                    self.metadata,
-                    owner="SourceWitness",
-                    field_name="metadata",
-                    rule_id=SOURCE_WITNESS_METADATA_RULE_ID,
-                )
-            ),
+            _freeze_metadata(self.metadata),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -482,9 +475,43 @@ def _counts(values: Iterable[Any]) -> dict[str, int]:
 
 def _plain_jsonable(value: Any) -> Any:
     if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
+        normalized: dict[str, Any] = {}
+        for key, inner in value.items():
+            if not isinstance(key, str):
+                raise TypeError(
+                    "SourceWitness.metadata keys must be strings; "
+                    f"rule_id={SOURCE_WITNESS_METADATA_RULE_ID}"
+                )
+            normalized[key] = _plain_jsonable(inner)
+        return normalized
     if isinstance(value, list | tuple):
         return [_plain_jsonable(inner) for inner in value]
     if isinstance(value, set | frozenset):
         return sorted((_plain_jsonable(inner) for inner in value), key=repr)
     return value
+
+
+def _freeze_metadata(value: object) -> FrozenDict:
+    metadata = require_string_key_mapping(
+        value,
+        owner="SourceWitness",
+        field_name="metadata",
+        rule_id=SOURCE_WITNESS_METADATA_RULE_ID,
+    )
+    _validate_metadata_keys(metadata, path="SourceWitness.metadata")
+    return freeze_mapping(metadata)
+
+
+def _validate_metadata_keys(value: object, *, path: str) -> None:
+    if isinstance(value, Mapping):
+        for key, inner in value.items():
+            if not isinstance(key, str):
+                raise TypeError(
+                    f"{path} keys must be strings; "
+                    f"rule_id={SOURCE_WITNESS_METADATA_RULE_ID}"
+                )
+            _validate_metadata_keys(inner, path=f"{path}.{key}")
+        return
+    if isinstance(value, list | tuple | set | frozenset):
+        for index, inner in enumerate(value):
+            _validate_metadata_keys(inner, path=f"{path}[{index}]")

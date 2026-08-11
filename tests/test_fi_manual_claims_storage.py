@@ -6,6 +6,7 @@ materialization, and by-kind convenience views.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -29,6 +30,11 @@ from lawvm.core.manual_claims.primitive import (
 )
 from lawvm.core.manual_claims.storage import (
     MANUAL_CLAIM_DATE_SHAPE_RULE_ID,
+    MANUAL_CLAIM_DATETIME_SHAPE_RULE_ID,
+    MANUAL_CLAIM_ENUM_SHAPE_RULE_ID,
+    MANUAL_CLAIM_MAPPING_SHAPE_RULE_ID,
+    MANUAL_CLAIM_PAIR_SHAPE_RULE_ID,
+    MANUAL_CLAIM_REQUIRED_FIELD_RULE_ID,
     ClaimStore,
 )
 
@@ -214,6 +220,61 @@ class TestClaimStore:
         ):
             store.read_claim(claim.claim_id)
 
+    def test_read_claim_rejects_missing_required_field(self, tmp_path: Path):
+        store = ClaimStore(tmp_path / "mc")
+        claim = _make_claim()
+        store.write_claim(claim)
+        path = store._objects_dir / f"{claim.claim_id}.json"
+        raw = json.loads(path.read_text())
+        del raw["claim_kind"]
+        path.write_text(json.dumps(raw))
+
+        with pytest.raises(ValueError, match=MANUAL_CLAIM_REQUIRED_FIELD_RULE_ID):
+            store.read_claim(claim.claim_id)
+
+    def test_read_claim_rejects_malformed_nested_mapping(self, tmp_path: Path):
+        store = ClaimStore(tmp_path / "mc")
+        claim = _make_claim()
+        store.write_claim(claim)
+        path = store._objects_dir / f"{claim.claim_id}.json"
+        raw = json.loads(path.read_text())
+        raw["producer"] = []
+        path.write_text(json.dumps(raw))
+
+        with pytest.raises(TypeError, match=MANUAL_CLAIM_MAPPING_SHAPE_RULE_ID):
+            store.read_claim(claim.claim_id)
+
+    def test_read_claim_rejects_invalid_enum_and_span_shapes(self, tmp_path: Path):
+        store = ClaimStore(tmp_path / "mc")
+        claim = _make_claim()
+        store.write_claim(claim)
+        path = store._objects_dir / f"{claim.claim_id}.json"
+
+        raw = json.loads(path.read_text())
+        raw["claim_layer"] = "not-a-claim-layer"
+        path.write_text(json.dumps(raw))
+        with pytest.raises(ValueError, match=MANUAL_CLAIM_ENUM_SHAPE_RULE_ID):
+            store.read_claim(claim.claim_id)
+
+        raw["claim_layer"] = claim.claim_layer.value
+        raw["cited_source_span"] = [100, "120"]
+        path.write_text(json.dumps(raw))
+        with pytest.raises(TypeError, match=MANUAL_CLAIM_PAIR_SHAPE_RULE_ID):
+            store.read_claim(claim.claim_id)
+
+    def test_read_state_rejects_malformed_datetime(self, tmp_path: Path):
+        store = ClaimStore(tmp_path / "mc")
+        claim = _make_claim()
+        state = _make_state(claim.claim_id)
+        store.write_state(state)
+        path = store._states_dir / f"{claim.claim_id}.json"
+        raw = json.loads(path.read_text())
+        raw["last_updated"] = ""
+        path.write_text(json.dumps(raw))
+
+        with pytest.raises(TypeError, match=MANUAL_CLAIM_DATETIME_SHAPE_RULE_ID):
+            store.read_state(claim.claim_id)
+
     def test_read_claim_rejects_scalar_validity_end(self, tmp_path: Path):
         """A scalar validity end must not silently become open-ended."""
         store = ClaimStore(tmp_path / "mc")
@@ -258,6 +319,31 @@ class TestClaimStore:
         p2 = store.write_claim(claim)
         assert p1 == p2
         assert len(list(store._objects_dir.iterdir())) == 1
+
+    def test_write_claim_rejects_unhashed_identity_before_creating_object(
+        self, tmp_path: Path
+    ) -> None:
+        store = ClaimStore(tmp_path / "mc")
+        claim = replace(_make_claim(), claim_id="../../not-a-content-address")
+
+        with pytest.raises(ValueError, match=r"manual_claims\.immutable_write"):
+            store.write_claim(claim)
+
+        assert not list(store._objects_dir.glob("*.json"))
+
+    def test_idempotent_write_rechecks_existing_immutable_payload(
+        self, tmp_path: Path
+    ) -> None:
+        store = ClaimStore(tmp_path / "mc")
+        claim = _make_claim()
+        store.write_claim(claim)
+        path = store._objects_dir / f"{claim.claim_id}.json"
+        raw = json.loads(path.read_text())
+        raw["rationale"] = "tampered before retry"
+        path.write_text(json.dumps(raw))
+
+        with pytest.raises(ValueError, match="Claim ID mismatch"):
+            store.write_claim(claim)
 
     def test_claim_missing_raises_file_not_found(self, tmp_path: Path):
         store = ClaimStore(tmp_path / "mc")

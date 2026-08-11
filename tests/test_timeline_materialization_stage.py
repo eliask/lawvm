@@ -38,7 +38,7 @@ from lawvm.core.ir import (
 )
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.stage_result import StageResult
+from lawvm.core.stage_result import CoverageCertificate, StageResult
 from lawvm.core.timeline import (
     compile_timelines,
     materialize_pit,
@@ -213,6 +213,46 @@ def test_clean_materialization_passes_the_clean_guard() -> None:
     assert not staged.has_blocking_residual
     # The cert self-check guard accepts a clean materialization.
     _require_clean_materialization_stage(staged)
+
+
+def test_incomplete_materialization_partition_forbids_clean_guard() -> None:
+    """Zero known violations do not certify an incomplete denominator."""
+    staged = StageResult(
+        value=None,
+        coverage=CoverageCertificate(
+            unit="addresses",
+            total=2,
+            owned=1,
+        ),
+    )
+
+    assert staged.coverage.violation == 0
+    assert staged.coverage.is_partition() is False
+    assert not staged.has_blocking_residual
+    with pytest.raises(BundleSelfCheckError, match="complete total partition"):
+        _require_clean_materialization_stage(staged)
+
+
+def test_incomplete_materialization_partition_forbids_verify_consumer() -> None:
+    """The committed-row verifier repeats the totality gate, not just hashes."""
+    row = build_stage_account_row(
+        STAGE_TIMELINE_MATERIALIZATION,
+        StageResult(
+            value=None,
+            coverage=CoverageCertificate(
+                unit="addresses",
+                total=2,
+                owned=1,
+            ),
+        ),
+    )
+    committed = json.loads(canonical_json_bytes(row).decode("ascii"))
+
+    with pytest.raises(
+        BundleSelfCheckError,
+        match="coverage claims totality|complete total partition",
+    ):
+        _verify_materialization_stage_clean([committed])
 
 
 def test_plain_materialization_only_raises_for_missing_scope_degradation() -> None:

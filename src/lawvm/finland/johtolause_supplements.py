@@ -49,7 +49,10 @@ from lawvm.finland.johtolause.clause_patterns import (
     parse_named_table_row_mixed_clauses,
     parse_named_table_row_single_clauses,
 )
-from lawvm.finland.johtolause.api import prepare_clause_parser_evidence
+from lawvm.finland.johtolause.api import (
+    ClauseParserEvidenceTape,
+    prepare_clause_parser_evidence,
+)
 from lawvm.finland.op_provenance import RecognizerId, has_recognizer
 from lawvm.finland.johtolause.clause_surface import (
     parse_item_shift_after_repeal_clauses,
@@ -329,6 +332,7 @@ def _parse_item_shift_with_extra_repeal(
     johto: str,
     *,
     scope_id: str,
+    parser_evidence: ClauseParserEvidenceTape | None = None,
 ) -> tuple[ItemShiftExtraRepealBinding, ...]:
     """Parse item-shift clauses that also carry a trailing ``ja N momentin`` repeal.
 
@@ -337,7 +341,8 @@ def _parse_item_shift_with_extra_repeal(
     not rescan raw prose.
     """
     results: list[ItemShiftExtraRepealBinding] = []
-    parser_evidence = prepare_clause_parser_evidence(johto)
+    if parser_evidence is None:
+        parser_evidence = prepare_clause_parser_evidence(johto)
     for match in parse_item_shift_after_repeal_clauses(
         parser_evidence.parser_text
     ):
@@ -586,6 +591,7 @@ def _tag_explicit_item_shift_after_repeal_hints(
     *,
     amendment_id: str = "",
     findings_out: list[Finding] | None = None,
+    parser_evidence: ClauseParserEvidenceTape | None = None,
 ) -> ItemShiftTaggingResult:
     """Attach narrow post-repeal item-renumber hints from explicit jolloin clauses.
 
@@ -593,7 +599,8 @@ def _tag_explicit_item_shift_after_repeal_hints(
     parsing; every recognized clause is either bound to an exact repeal op or
     returned as a typed residual.
     """
-    parser_evidence = prepare_clause_parser_evidence(johto)
+    if parser_evidence is None:
+        parser_evidence = prepare_clause_parser_evidence(johto)
     parsed = parse_item_shift_clauses(parser_evidence.parser_text)
     if not parsed.clauses and not parsed.residuals:
         return ItemShiftTaggingResult(
@@ -821,13 +828,18 @@ def _supplement_missing_repeals_after_item_shift_clause(
     *,
     scope_id: str,
     findings_out: list[Finding] | None = None,
+    parser_evidence: ClauseParserEvidenceTape | None = None,
 ) -> List[AmendmentOp]:
     """Recover coordinated repeal targets that PEG drops after a jolloin side-effect clause.
 
     Delegates to ``_parse_item_shift_with_extra_repeal`` for parsing; only
     appends the synthesized REPEAL op when not already present.
     """
-    results = _parse_item_shift_with_extra_repeal(johto, scope_id=scope_id)
+    results = _parse_item_shift_with_extra_repeal(
+        johto,
+        scope_id=scope_id,
+        parser_evidence=parser_evidence,
+    )
     if not results:
         return ops
 
@@ -1063,13 +1075,15 @@ def _supplement_named_table_row_mixed_clause_ops(
     johto: str,
     *,
     sectionless_body_payload: "SourcePayloadLookupResult | None" = None,
+    parser_evidence: ClauseParserEvidenceTape | None = None,
 ) -> List[AmendmentOp]:
     """Recover mixed repeal+replace row-table clauses that PEG flattens.
 
     Consumes the canonical mixed carrier directly so each action retains its
     own target section and source span.
     """
-    parser_evidence = prepare_clause_parser_evidence(johto)
+    if parser_evidence is None:
+        parser_evidence = prepare_clause_parser_evidence(johto)
     clauses = parse_named_table_row_mixed_clauses(
         parser_evidence.parser_text
     )
@@ -1341,13 +1355,15 @@ def _tag_named_table_row_single_clause_ops(
     *,
     amendment_id: str = "",
     findings_out: list[Finding] | None = None,
+    parser_evidence: ClauseParserEvidenceTape | None = None,
 ) -> List[AmendmentOp]:
     """Tag broad single-row table clauses so normalization can resolve them.
 
     Delegates to ``_parse_named_row_clauses`` for parsing; only performs the
     typed row-target tagging side-effect.
     """
-    parser_evidence = prepare_clause_parser_evidence(johto)
+    if parser_evidence is None:
+        parser_evidence = prepare_clause_parser_evidence(johto)
     clauses = sorted(
         parse_named_table_row_single_clauses(parser_evidence.parser_text),
         key=lambda clause: clause.source_start,

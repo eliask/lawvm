@@ -476,7 +476,7 @@ _RESOLVED_OP_DISPOSITIONS: dict[str, str] = {
     "_from_fallback": _DERIVED,
 }
 
-# Exact core-owned LegalOperation lanes newly read by the v6 boundary binding.
+# Exact core-owned LegalOperation lanes newly read by the v7 boundary binding.
 # Keep this static and ratchet it against dataclasses.fields(LegalOperation):
 # adding a core lane must force an adapter/read-set version decision instead of
 # silently changing the hash recipe.

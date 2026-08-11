@@ -603,6 +603,24 @@ class _FilterCtx:
             and any(_is_omission_ir(child) for child in payload.children)
         )
 
+    def has_explicit_non_fi_payload(self) -> bool:
+        """Return whether this group has a typed non-Finnish payload body.
+
+        The FI→SV expression lane keeps Finnish johtolause operations as the
+        structural authority while binding the operation to an explicitly
+        witnessed parallel-language body.  This is source-model evidence only;
+        it must never be inferred from a lane name or raw prose.
+        """
+        if self.source_model is None:
+            return False
+        payload_tree = self.source_model.payload_tree
+        payload_language = self.source_model.payload_language
+        return (
+            payload_tree is not None
+            and payload_language is not None
+            and payload_language.value != "fi"
+        )
+
     @property
     def is_lang_variant(self) -> bool:
         if self._is_lang_variant is None:
@@ -925,6 +943,18 @@ def _c_language_variant_plain_replace_shadowed_by_sparse_item_payload(
 
     mapped_sub = ctx.mapped_subsection_for(op)
     if mapped_sub is None:
+        return True, ""
+
+    # A paired non-Finnish payload is the typed owner of a language-variant
+    # intro facet.  When that exact mapped slot carries an INTRO node, retaining
+    # the facet operation is safe and necessary: the sparse-item shadow rule
+    # exists for unpaired/FI payloads where the variant wording has no payload
+    # realization and binding it would duplicate a neighbouring item snapshot.
+    if (
+        op.target_cols.target_special == "johd"
+        and ctx.has_explicit_non_fi_payload()
+        and any(child.kind == IRNodeKind.INTRO for child in mapped_sub.children)
+    ):
         return True, ""
 
     # The mixed-sparse-slot split (payload_normalize) can re-bind a plain

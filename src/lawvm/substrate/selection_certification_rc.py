@@ -17,7 +17,7 @@ with an explicit identity crosswalk and semantic-equivalence gate.
 from __future__ import annotations
 
 import enum
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dataclass_field
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import RootError, leaf_hash, map_root, set_root
@@ -82,6 +82,7 @@ class SelectionUniverseVerificationResultRC0:
     derivation_rule_id: str
     issues: tuple[SelectionUniverseVerificationIssueRC0, ...]
     checker_derived_selected_address_ids: tuple[str, ...] = ()
+    result_root: str = dataclass_field(init=False)
 
     def __post_init__(self) -> None:
         if (
@@ -136,6 +137,42 @@ class SelectionUniverseVerificationResultRC0:
             raise ValueError(
                 "non-verified selection-universe result cannot carry ownership"
             )
+        object.__setattr__(
+            self,
+            "result_root",
+            leaf_hash("selection_universe_verification_result_rc0", self._body()),
+        )
+
+    def _body(self) -> dict[str, JsonValue]:
+        return {
+            "schema": "lawvm.selection_universe_verification_result.rc0",
+            "selection_universe_status": self.selection_universe_status.value,
+            "derived_universe_root": self.derived_universe_root,
+            "derivation_rule_id": self.derivation_rule_id,
+            "issues": [
+                {
+                    "code": issue.code.value,
+                    "subject": issue.subject,
+                    "detail": issue.detail,
+                }
+                for issue in self.issues
+            ],
+            "checker_derived_selected_address_ids": list(
+                self.checker_derived_selected_address_ids
+            ),
+        }
+
+    def recompute_result_root(self) -> str:
+        return leaf_hash("selection_universe_verification_result_rc0", self._body())
+
+    def result_root_matches_body(self) -> bool:
+        try:
+            return type(self.result_root) is str and self.result_root == self.recompute_result_root()
+        except (AttributeError, TypeError, ValueError):
+            return False
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {**self._body(), "result_root": self.result_root}
 
 
 def _is_canonical_sha256(value: str) -> bool:

@@ -1,0 +1,1063 @@
+"""Wave-1 canonical-operation observations.
+
+This module is deliberately a projection layer around the existing
+``LegalOperation`` and apply seam.  It does not replace either owner and none
+of its carriers authorizes replay.  The two small pieces here are:
+
+* intrinsic effect/occurrence identities, with old ``op_id``/sequence values
+  retained only in an explicit compatibility projection; and
+* a total apply outcome that distinguishes an explicitly declared idempotent
+  no-op from a skipped, failed, or otherwise uncheckable attempt.
+
+The identity projection is intentionally conservative.  A source occurrence
+without a source-unit, effective moment, and exact source anchor remains an
+unresolved residual; the projection never falls back to raw text, list order,
+or a legacy operation id.  The outcome projection likewise keeps the existing
+apply seam's richer invariant and recovery codes instead of collapsing them to
+one generic failure.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import ClassVar, Literal, TypeAlias, cast
+
+from lawvm.core.char_span_metric import CharSpanState
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    ScopePredicate,
+    TargetVersionDependency,
+    TextPatchSpec,
+    TextSelector,
+    TextSplitSpec,
+)
+from lawvm.substrate.canonical_json import (
+    CanonicalJsonError,
+    JsonValue,
+    canonical_json_bytes,
+    semantic_hash,
+)
+
+
+OPERATION_IDENTITY_SCHEMA = "lawvm.operation_identity.observation.v1"
+OUTCOME_SCHEMA = "lawvm.operation_outcome.observation.v1"
+OPERATION_IDENTITY_CROSSWALK_SCHEMA = (
+    "lawvm.operation_identity_crosswalk.internal.v0"
+)
+
+OperationStateCarrier: TypeAlias = IRNode | IRStatute | CharSpanState
+
+
+class OperationIdentityResidualCode(StrEnum):
+    """Closed residual vocabulary for intrinsic operation identity."""
+
+    EFFECT_PAYLOAD_UNAVAILABLE = "effect_payload_identity_unavailable"
+    EFFECT_RIDER_UNAVAILABLE = "effect_rider_identity_unavailable"
+    SOURCE_UNIT_MISSING = "occurrence_source_unit_missing"
+    EFFECT_MOMENT_MISSING = "occurrence_effect_moment_missing"
+    SOURCE_ANCHOR_MISSING = "occurrence_source_anchor_missing"
+    EFFECT_ID_MISSING = "occurrence_effect_id_missing"
+
+
+class OperationOutcomeDisposition(StrEnum):
+    """Top-level result of one apply attempt."""
+
+    APPLIED = "applied"
+    DECLARED_NOOP = "declared_noop"
+    REJECTED = "rejected"
+
+
+class OperationOutcomeSubtype(StrEnum):
+    """More precise outcome reason retained below the top-level disposition."""
+
+    LANDED = "landed"
+    RECOVERY_REWRITTEN = "recovery_rewritten"
+    DECLARED_NOOP = "declared_noop"
+    SKIPPED = "skipped"
+    FAILED_CANDIDATE_WRITE = "failed_candidate_write"
+    INVARIANT_REJECTED = "invariant_rejected"
+    UNCHECKABLE = "uncheckable"
+
+
+@dataclass(frozen=True, slots=True)
+class OperationIdentityResidual:
+    """A preserved identity gap; this carrier never authorizes an operation."""
+
+    code: OperationIdentityResidualCode | str
+    field: str
+    detail: str
+
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.code, (OperationIdentityResidualCode, str)):
+            raise TypeError("OperationIdentityResidual.code must be a string or closed code")
+        if type(self.field) is not str or not self.field.strip():
+            raise ValueError("OperationIdentityResidual.field must be non-empty text")
+        if type(self.detail) is not str or not self.detail.strip():
+            raise ValueError("OperationIdentityResidual.detail must be non-empty text")
+
+
+@dataclass(frozen=True, slots=True)
+class OperationOutcomeResidual:
+    """One apply residual preserved alongside a typed outcome."""
+
+    code: str
+    detail: str
+    source: Literal["identity", "state", "apply"]
+
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.code) is not str or not self.code.strip():
+            raise ValueError("OperationOutcomeResidual.code must be non-empty text")
+        if type(self.detail) is not str or not self.detail.strip():
+            raise ValueError("OperationOutcomeResidual.detail must be non-empty text")
+        if self.source not in {"identity", "state", "apply"}:
+            raise ValueError(
+                "OperationOutcomeResidual.source must be identity, state, or apply"
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class NoOpRecord:
+    """Typed account row for an explicitly idempotent zero-write attempt.
+
+    A materializer may attach this only when its typed operation contract says
+    that no state change is the expected, idempotent result.  The declaration is
+    evidence consumed by the outcome mapper; it is not a permit and never
+    suppresses the independent state metric.
+    """
+
+    rule_id: str
+    reason_code: str
+    idempotent: bool = True
+
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("rule_id", self.rule_id),
+            ("reason_code", self.reason_code),
+        ):
+            if type(value) is not str or not value.strip() or value != value.strip():
+                raise ValueError(f"NoOpRecord.{name} must be canonical non-empty text")
+        if type(self.idempotent) is not bool:
+            raise TypeError("NoOpRecord.idempotent must be a boolean")
+        if not self.idempotent:
+            raise ValueError("NoOpRecord requires an explicit idempotent contract")
+
+    def to_projection(self) -> dict[str, JsonValue]:
+        return {
+            "rule_id": self.rule_id,
+            "reason_code": self.reason_code,
+            "idempotent": self.idempotent,
+            "replay_authorized": False,
+        }
+
+
+# Compatibility spelling for the materializer input seam.  The canonical
+# output/account vocabulary is ``NoOpRecord``; keeping this alias avoids making
+# existing frontend adapters rename their local declaration in the same wave.
+NoOpDeclaration = NoOpRecord
+
+
+def _address_projection(address: LegalAddress) -> dict[str, JsonValue]:
+    """Project an exact legal address without using its rendered string."""
+
+    if type(address) is not LegalAddress:
+        raise TypeError("address must be exactly LegalAddress")
+    return {
+        "path": [[kind, label] for kind, label in address.path],
+        "special": address.special.value if address.special is not None else None,
+        "ordinals": [[index, ordinal] for index, ordinal in address.ordinals],
+        "root": address.root,
+    }
+
+
+def _selector_projection(selector: TextSelector) -> dict[str, JsonValue]:
+    if type(selector) is not TextSelector:
+        raise TypeError("selector must be exactly TextSelector")
+    return {
+        "match_text": selector.match_text,
+        "occurrence": selector.occurrence,
+        "end_occurrence": selector.end_occurrence,
+        "end_match_text": selector.end_match_text,
+        "occurrence_mode": selector.occurrence_mode,
+    }
+
+
+def _text_patch_projection(patch: TextPatchSpec) -> dict[str, JsonValue]:
+    if type(patch) is not TextPatchSpec:
+        raise TypeError("patch must be exactly TextPatchSpec")
+    return {
+        "kind": patch.kind.value,
+        "selector": _selector_projection(patch.selector),
+        "replacement": patch.replacement,
+    }
+
+
+def _text_split_projection(split: TextSplitSpec) -> dict[str, JsonValue]:
+    if type(split) is not TextSplitSpec:
+        raise TypeError("split must be exactly TextSplitSpec")
+    return {
+        "prefix_selector": _selector_projection(split.prefix_selector),
+        "children": [
+            {
+                "kind": child.kind.value,
+                "label": child.label,
+                "end_selector": (
+                    _selector_projection(child.end_selector)
+                    if child.end_selector is not None
+                    else None
+                ),
+            }
+            for child in split.children
+        ],
+    }
+
+
+def _applicability_projection(
+    predicates: tuple[ScopePredicate, ...],
+) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    rows = tuple(
+        (predicate.dimension, tuple(sorted(predicate.includes)))
+        for predicate in predicates
+    )
+    return tuple(sorted(rows))
+
+
+def _dependency_projection(
+    dependency: TargetVersionDependency | None,
+) -> dict[str, JsonValue] | None:
+    if dependency is None:
+        return None
+    if type(dependency) is not TargetVersionDependency:
+        raise TypeError("dependency must be exactly TargetVersionDependency")
+    return {
+        "source_statute_id": dependency.source_statute_id,
+        "target": _address_projection(dependency.target),
+        "rule_id": dependency.rule_id,
+        "source_span": [dependency.source_span[0], dependency.source_span[1]],
+    }
+
+
+def _domain_hash(domain: str, body: JsonValue) -> str:
+    envelope: dict[str, JsonValue] = {
+        "schema": OPERATION_IDENTITY_SCHEMA,
+        "domain": domain,
+        "body": body,
+    }
+    digest = hashlib.sha256()
+    digest.update(b"lawvm:operation_identity:\x00")
+    digest.update(canonical_json_bytes(envelope))
+    return "sha256:" + digest.hexdigest()
+
+
+def _typed_digest(
+    domain: str,
+    body: JsonValue,
+    *,
+    field: str,
+) -> tuple[str, tuple[OperationIdentityResidual, ...]]:
+    try:
+        return semantic_hash(body), ()
+    except (CanonicalJsonError, TypeError) as exc:
+        return "", (
+            OperationIdentityResidual(
+                code=OperationIdentityResidualCode.EFFECT_RIDER_UNAVAILABLE,
+                field=field,
+                detail=f"{domain} identity cannot be canonicalized: {exc}",
+            ),
+        )
+
+
+def _payload_digest(
+    payload: IRNode | None,
+) -> tuple[str, tuple[OperationIdentityResidual, ...]]:
+    if payload is None:
+        return "", ()
+    try:
+        body = cast(JsonValue, payload.to_jsonable_dict())
+        return semantic_hash(body), ()
+    except (CanonicalJsonError, TypeError) as exc:
+        return "", (
+            OperationIdentityResidual(
+                code=OperationIdentityResidualCode.EFFECT_PAYLOAD_UNAVAILABLE,
+                field="payload",
+                detail=f"payload identity cannot be canonicalized: {exc}",
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class EffectIdentityBody:
+    """Typed semantic effect body; source occurrence facts are excluded."""
+
+    action: str
+    target: LegalAddress
+    payload_digest: str
+    anchor: LegalAddress | None
+    destination: LegalAddress | None
+    move_destination: LegalAddress | None
+    applicability: tuple[tuple[str, tuple[str, ...]], ...]
+    effective: str
+    enacted: str
+    expires: str
+    expires_original: str
+    commencement_source: str
+    authority_layer: str
+    legal_status: str
+    branch_id: str
+    scenario_id: str
+    text_patch_digest: str
+    text_split_digest: str
+    parameter_update_digest: str
+
+    replay_authorized: ClassVar[bool] = False
+
+    def to_projection(self) -> dict[str, JsonValue]:
+        return {
+            "action": self.action,
+            "target": _address_projection(self.target),
+            "payload_digest": self.payload_digest,
+            "anchor": _address_projection(self.anchor) if self.anchor is not None else None,
+            "destination": (
+                _address_projection(self.destination)
+                if self.destination is not None
+                else None
+            ),
+            "move_destination": (
+                _address_projection(self.move_destination)
+                if self.move_destination is not None
+                else None
+            ),
+            "applicability": [
+                {"dimension": dimension, "includes": list(includes)}
+                for dimension, includes in self.applicability
+            ],
+            "effective": self.effective,
+            "enacted": self.enacted,
+            "expires": self.expires,
+            "expires_original": self.expires_original,
+            "commencement_source": self.commencement_source,
+            "authority_layer": self.authority_layer,
+            "legal_status": self.legal_status,
+            "branch_id": self.branch_id,
+            "scenario_id": self.scenario_id,
+            "text_patch_digest": self.text_patch_digest,
+            "text_split_digest": self.text_split_digest,
+            "parameter_update_digest": self.parameter_update_digest,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class OccurrenceIdentityBody:
+    """Typed source occurrence body bound to one semantic effect."""
+
+    effect_id: str
+    source_unit_id: str
+    source_artifact_id: str
+    source_span: tuple[int, int]
+    source_quote_hash: str
+    effective: str
+    atomic_group_id: str
+    predecessor: dict[str, JsonValue] | None
+
+    replay_authorized: ClassVar[bool] = False
+
+    def to_projection(self) -> dict[str, JsonValue]:
+        return {
+            "effect_id": self.effect_id,
+            "source_unit_id": self.source_unit_id,
+            "source_artifact_id": self.source_artifact_id,
+            "source_span": [self.source_span[0], self.source_span[1]],
+            "source_quote_hash": self.source_quote_hash,
+            "effective": self.effective,
+            "atomic_group_id": self.atomic_group_id,
+            "predecessor": self.predecessor,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LegacyOperationIdentity:
+    """Old identifiers retained solely as an explicit compatibility witness."""
+
+    op_id: str
+    sequence: int
+    identity_role: Literal["compatibility_evidence"] = "compatibility_evidence"
+
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.op_id) is not str:
+            raise TypeError("LegacyOperationIdentity.op_id must be an exact str")
+        if type(self.sequence) is not int or isinstance(self.sequence, bool):
+            raise TypeError("LegacyOperationIdentity.sequence must be an exact int")
+        if self.identity_role != "compatibility_evidence":
+            raise ValueError(
+                "legacy operation ids may only be retained as compatibility evidence"
+            )
+
+    def to_projection(self) -> dict[str, JsonValue]:
+        return {
+            "op_id": self.op_id,
+            "sequence": self.sequence,
+            "identity_role": self.identity_role,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class OperationIdentityCrosswalk:
+    """One compatibility-only old-id to intrinsic-id crosswalk row.
+
+    The row makes the CO1 migration evidence explicit without treating the
+    legacy parser id or sequence as semantic identity.  An unresolved effect
+    or occurrence remains represented by an empty/``None`` destination and its
+    typed residual codes; no fallback destination is invented.
+    """
+
+    old_op_id: str
+    old_sequence: int
+    effect_id: str
+    occurrence_id: str | None
+    residual_codes: tuple[str, ...] = ()
+
+    schema: ClassVar[str] = OPERATION_IDENTITY_CROSSWALK_SCHEMA
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.old_op_id) is not str:
+            raise TypeError("OperationIdentityCrosswalk.old_op_id must be an exact str")
+        if self.old_op_id and self.old_op_id != self.old_op_id.strip():
+            raise ValueError(
+                "OperationIdentityCrosswalk.old_op_id must be stripped text when present"
+            )
+        if type(self.old_sequence) is not int or isinstance(self.old_sequence, bool):
+            raise TypeError(
+                "OperationIdentityCrosswalk.old_sequence must be an exact int"
+            )
+        if type(self.effect_id) is not str:
+            raise TypeError("OperationIdentityCrosswalk.effect_id must be an exact str")
+        if self.occurrence_id is not None and type(self.occurrence_id) is not str:
+            raise TypeError(
+                "OperationIdentityCrosswalk.occurrence_id must be an exact str or None"
+            )
+        if type(self.residual_codes) is not tuple or any(
+            type(code) is not str or not code.strip() for code in self.residual_codes
+        ):
+            raise TypeError(
+                "OperationIdentityCrosswalk.residual_codes must be a tuple of non-empty strings"
+            )
+        if self.occurrence_id is not None and not self.effect_id:
+            raise ValueError(
+                "an occurrence identity cannot be present without an effect identity"
+            )
+
+    @classmethod
+    def from_projection(
+        cls,
+        projection: "OperationIdentityProjection",
+    ) -> "OperationIdentityCrosswalk":
+        if type(projection) is not OperationIdentityProjection:
+            raise TypeError(
+                "projection must be exactly OperationIdentityProjection"
+            )
+        residual_codes = [str(item.code) for item in projection.residuals]
+        if not projection.legacy.op_id:
+            residual_codes.append("legacy_operation_id_missing")
+        return cls(
+            old_op_id=projection.legacy.op_id,
+            old_sequence=projection.legacy.sequence,
+            effect_id=projection.effect_id,
+            occurrence_id=projection.occurrence_id,
+            residual_codes=tuple(residual_codes),
+        )
+
+    def to_projection(self) -> dict[str, JsonValue]:
+        return {
+            "schema": self.schema,
+            "old_op_id": self.old_op_id,
+            "old_sequence": self.old_sequence,
+            "old_identity_role": "compatibility_evidence",
+            "effect_id": self.effect_id,
+            "occurrence_id": self.occurrence_id,
+            "residual_codes": list(self.residual_codes),
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class OperationIdentityProjection:
+    """Intrinsic effect/occurrence ids plus an old-id compatibility crosswalk."""
+
+    effect_body: EffectIdentityBody
+    effect_id: str
+    occurrence_body: OccurrenceIdentityBody | None
+    occurrence_id: str | None
+    legacy: LegacyOperationIdentity
+    residuals: tuple[OperationIdentityResidual, ...] = ()
+
+    schema: ClassVar[str] = OPERATION_IDENTITY_SCHEMA
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.effect_body) is not EffectIdentityBody:
+            raise TypeError("effect_body must be exactly EffectIdentityBody")
+        if type(self.legacy) is not LegacyOperationIdentity:
+            raise TypeError("legacy must be exactly LegacyOperationIdentity")
+        if type(self.effect_id) is not str:
+            raise TypeError("effect_id must be an exact str")
+        if self.occurrence_body is not None and type(self.occurrence_body) is not OccurrenceIdentityBody:
+            raise TypeError("occurrence_body must be OccurrenceIdentityBody or None")
+        if self.occurrence_id is not None and type(self.occurrence_id) is not str:
+            raise TypeError("occurrence_id must be an exact str or None")
+        if (self.occurrence_body is None) != (self.occurrence_id is None):
+            raise ValueError("occurrence body and occurrence id must resolve together")
+        residuals = tuple(self.residuals)
+        if not all(type(item) is OperationIdentityResidual for item in residuals):
+            raise TypeError("residuals must contain exact OperationIdentityResidual values")
+        object.__setattr__(self, "residuals", residuals)
+
+    def to_projection(self) -> dict[str, JsonValue]:
+        return {
+            "schema": self.schema,
+            "effect_id": self.effect_id,
+            "occurrence_id": self.occurrence_id,
+            "effect_body": self.effect_body.to_projection(),
+            "occurrence_body": (
+                self.occurrence_body.to_projection()
+                if self.occurrence_body is not None
+                else None
+            ),
+            "legacy": self.legacy.to_projection(),
+            "residuals": [
+                {
+                    "code": str(item.code),
+                    "field": item.field,
+                    "detail": item.detail,
+                }
+                for item in self.residuals
+            ],
+            "replay_authorized": False,
+        }
+
+    @property
+    def legacy_crosswalk(self) -> OperationIdentityCrosswalk:
+        """Return the explicit compatibility crosswalk for this projection."""
+
+        return OperationIdentityCrosswalk.from_projection(self)
+
+
+def project_operation_identity(operation: LegalOperation) -> OperationIdentityProjection:
+    """Build intrinsic operation identities without granting replay authority."""
+
+    if type(operation) is not LegalOperation:
+        raise TypeError("operation must be exactly LegalOperation")
+
+    residuals: list[OperationIdentityResidual] = []
+    payload_digest, payload_residuals = _payload_digest(operation.payload)
+    residuals.extend(payload_residuals)
+
+    text_patch_digest = ""
+    if operation.text_patch is not None:
+        text_patch_digest, patch_residuals = _typed_digest(
+            "text_patch",
+            _text_patch_projection(operation.text_patch),
+            field="text_patch",
+        )
+        residuals.extend(patch_residuals)
+
+    text_split_digest = ""
+    if operation.text_split is not None:
+        text_split_digest, split_residuals = _typed_digest(
+            "text_split",
+            _text_split_projection(operation.text_split),
+            field="text_split",
+        )
+        residuals.extend(split_residuals)
+
+    parameter_update_digest = ""
+    if operation.parameter_update is not None:
+        parameter_update_digest, parameter_residuals = _typed_digest(
+            "parameter_update",
+            {
+                "kind": operation.parameter_update.kind,
+                "before_value": operation.parameter_update.before_value,
+                "after_value": operation.parameter_update.after_value,
+            },
+            field="parameter_update",
+        )
+        residuals.extend(parameter_residuals)
+
+    applicability = _applicability_projection(operation.applicability)
+    source = operation.source
+    effect_body = EffectIdentityBody(
+        action=operation.action.value,
+        target=operation.target,
+        payload_digest=payload_digest,
+        anchor=operation.anchor,
+        destination=operation.destination,
+        move_destination=operation.move_destination,
+        applicability=applicability,
+        effective=source.effective if source is not None else "",
+        enacted=source.enacted if source is not None else "",
+        expires=source.expires if source is not None else "",
+        expires_original=source.expires_original if source is not None else "",
+        commencement_source=source.commencement_source if source is not None else "",
+        authority_layer=source.authority_layer if source is not None else "",
+        legal_status=source.legal_status if source is not None else "",
+        branch_id=source.branch_id if source is not None else "",
+        scenario_id=source.scenario_id if source is not None else "",
+        text_patch_digest=text_patch_digest,
+        text_split_digest=text_split_digest,
+        parameter_update_digest=parameter_update_digest,
+    )
+    effect_id = ""
+    if not residuals:
+        effect_id = _domain_hash("effect", cast(JsonValue, effect_body.to_projection()))
+
+    occurrence_body: OccurrenceIdentityBody | None = None
+    occurrence_id: str | None = None
+    occurrence_residuals: list[OperationIdentityResidual] = []
+    if not effect_id:
+        occurrence_residuals.append(
+            OperationIdentityResidual(
+                code=OperationIdentityResidualCode.EFFECT_ID_MISSING,
+                field="effect_id",
+                detail="effect identity is unresolved, so occurrence identity remains unresolved",
+            )
+        )
+    if source is None:
+        occurrence_residuals.append(
+            OperationIdentityResidual(
+                code=OperationIdentityResidualCode.SOURCE_UNIT_MISSING,
+                field="source.statute_id",
+                detail="operation has no source carrier; no source-unit identity is inferred",
+            )
+        )
+        occurrence_residuals.append(
+            OperationIdentityResidual(
+                code=OperationIdentityResidualCode.EFFECT_MOMENT_MISSING,
+                field="source.effective",
+                detail="operation has no source effective moment; no default date is inferred",
+            )
+        )
+        occurrence_residuals.append(
+            OperationIdentityResidual(
+                code=OperationIdentityResidualCode.SOURCE_ANCHOR_MISSING,
+                field="source.source_anchor",
+                detail="operation has no exact source anchor; raw text and sequence are not fallbacks",
+            )
+        )
+    else:
+        if not source.statute_id.strip():
+            occurrence_residuals.append(
+                OperationIdentityResidual(
+                    code=OperationIdentityResidualCode.SOURCE_UNIT_MISSING,
+                    field="source.statute_id",
+                    detail="source statute id is blank; no source-unit identity is inferred",
+                )
+            )
+        if not source.effective.strip():
+            occurrence_residuals.append(
+                OperationIdentityResidual(
+                    code=OperationIdentityResidualCode.EFFECT_MOMENT_MISSING,
+                    field="source.effective",
+                    detail="source effective moment is blank; no date is inferred from raw text",
+                )
+            )
+        anchor = source.source_anchor
+        if anchor is None:
+            occurrence_residuals.append(
+                OperationIdentityResidual(
+                    code=OperationIdentityResidualCode.SOURCE_ANCHOR_MISSING,
+                    field="source.source_anchor",
+                    detail="exact source anchor is unavailable; raw text and sequence are not fallbacks",
+                )
+            )
+        if not occurrence_residuals:
+            assert anchor is not None
+            occurrence_body = OccurrenceIdentityBody(
+                effect_id=effect_id,
+                source_unit_id=source.statute_id,
+                source_artifact_id=anchor.source_artifact_id,
+                source_span=(anchor.byte_offset, anchor.byte_offset + anchor.byte_len),
+                source_quote_hash=anchor.quote_hash,
+                effective=source.effective,
+                atomic_group_id=operation.group_id or "",
+                predecessor=_dependency_projection(operation.target_version_dependency),
+            )
+            occurrence_id = _domain_hash(
+                "occurrence",
+                cast(JsonValue, occurrence_body.to_projection()),
+            )
+
+    residuals.extend(occurrence_residuals)
+    return OperationIdentityProjection(
+        effect_body=effect_body,
+        effect_id=effect_id,
+        occurrence_body=occurrence_body,
+        occurrence_id=occurrence_id,
+        legacy=LegacyOperationIdentity(
+            op_id=operation.op_id,
+            sequence=operation.sequence,
+        ),
+        residuals=tuple(residuals),
+    )
+
+
+def _state_head(
+    value: OperationStateCarrier,
+    *,
+    role: Literal["before", "after"],
+) -> tuple[str, OperationOutcomeResidual | None]:
+    body: JsonValue
+    if type(value) is IRNode:
+        try:
+            body = cast(JsonValue, value.to_jsonable_dict())
+        except TypeError as exc:
+            return "", OperationOutcomeResidual(
+                code="state_head_unavailable",
+                detail=f"{role} IRNode state cannot be projected: {exc}",
+                source="state",
+            )
+    elif type(value) is IRStatute:
+        try:
+            body = cast(JsonValue, value.to_jsonable_dict())
+        except TypeError as exc:
+            return "", OperationOutcomeResidual(
+                code="state_head_unavailable",
+                detail=f"{role} IRStatute state cannot be projected: {exc}",
+                source="state",
+            )
+    elif type(value) is CharSpanState:
+        body = {
+            "section_text": value.section_text,
+            "located_node_text": value.located_node_text,
+        }
+    else:
+        return "", OperationOutcomeResidual(
+            code="state_head_unavailable",
+            detail=f"{role} state type {type(value).__name__} has no canonical head projection",
+            source="state",
+        )
+    try:
+        return semantic_hash(body), None
+    except (CanonicalJsonError, TypeError) as exc:
+        return "", OperationOutcomeResidual(
+            code="state_head_unavailable",
+            detail=f"{role} state head cannot be canonicalized: {exc}",
+            source="state",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class OperationOutcome:
+    """Total, non-authorizing result emitted by the apply seam."""
+
+    disposition: OperationOutcomeDisposition
+    subtype: OperationOutcomeSubtype
+    operation_identity: OperationIdentityProjection
+    target: LegalAddress
+    before_state_head: str
+    after_state_head: str
+    no_op_record: NoOpRecord | None = None
+    residuals: tuple[OperationOutcomeResidual, ...] = ()
+    receipt_present: bool = False
+
+    schema: ClassVar[str] = OUTCOME_SCHEMA
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.disposition, OperationOutcomeDisposition):
+            raise TypeError("disposition must be OperationOutcomeDisposition")
+        if not isinstance(self.subtype, OperationOutcomeSubtype):
+            raise TypeError("subtype must be OperationOutcomeSubtype")
+        if type(self.operation_identity) is not OperationIdentityProjection:
+            raise TypeError("operation_identity must be OperationIdentityProjection")
+        if type(self.target) is not LegalAddress:
+            raise TypeError("target must be exactly LegalAddress")
+        if type(self.before_state_head) is not str or type(self.after_state_head) is not str:
+            raise TypeError("state heads must be exact strings")
+        if self.no_op_record is not None and type(self.no_op_record) is not NoOpRecord:
+            raise TypeError("no_op_record must be NoOpRecord or None")
+        if type(self.receipt_present) is not bool:
+            raise TypeError("receipt_present must be a boolean")
+        residuals = tuple(self.residuals)
+        if not all(type(item) is OperationOutcomeResidual for item in residuals):
+            raise TypeError("residuals must contain exact OperationOutcomeResidual values")
+        object.__setattr__(self, "residuals", residuals)
+
+        # Keep the outcome carrier itself closed over the production matrix.
+        # ``derive_operation_outcome`` already emits these combinations, but
+        # direct consumers can otherwise construct a contradictory value (for
+        # example, an applied landed result with a declared-no-op witness) and
+        # make the contradiction look like a typed success downstream.
+        if self.disposition is OperationOutcomeDisposition.APPLIED:
+            if self.subtype not in {
+                OperationOutcomeSubtype.LANDED,
+                OperationOutcomeSubtype.RECOVERY_REWRITTEN,
+            }:
+                raise ValueError(
+                    "OperationOutcome disposition/subtype matrix mismatch: "
+                    "applied requires landed or recovery_rewritten subtype"
+                )
+            if self.no_op_record is not None:
+                raise ValueError(
+                    "OperationOutcome matrix mismatch: applied cannot carry a "
+                    "NoOpRecord"
+                )
+        elif self.disposition is OperationOutcomeDisposition.DECLARED_NOOP:
+            if self.subtype is not OperationOutcomeSubtype.DECLARED_NOOP:
+                raise ValueError(
+                    "OperationOutcome disposition/subtype matrix mismatch: "
+                    "declared_noop requires declared_noop subtype"
+                )
+            if self.no_op_record is None:
+                raise ValueError(
+                    "OperationOutcome matrix mismatch: declared_noop requires a "
+                    "NoOpRecord"
+                )
+        else:
+            if self.subtype not in {
+                OperationOutcomeSubtype.SKIPPED,
+                OperationOutcomeSubtype.FAILED_CANDIDATE_WRITE,
+                OperationOutcomeSubtype.INVARIANT_REJECTED,
+                OperationOutcomeSubtype.UNCHECKABLE,
+            }:
+                raise ValueError(
+                    "OperationOutcome disposition/subtype matrix mismatch: "
+                    "rejected requires a rejected subtype"
+                )
+            if self.no_op_record is not None:
+                raise ValueError(
+                    "OperationOutcome matrix mismatch: rejected cannot carry a "
+                    "NoOpRecord"
+                )
+            if not residuals:
+                raise ValueError(
+                    "OperationOutcome matrix mismatch: rejected requires a "
+                    "typed residual"
+                )
+
+    @property
+    def effect_id(self) -> str:
+        """Convenience view; the identity projection remains the owner."""
+
+        return self.operation_identity.effect_id
+
+    @property
+    def occurrence_id(self) -> str | None:
+        """Convenience view; unresolved occurrences remain ``None``."""
+
+        return self.operation_identity.occurrence_id
+
+    def to_projection(self) -> dict[str, JsonValue]:
+        return {
+            "schema": self.schema,
+            "disposition": self.disposition.value,
+            "subtype": self.subtype.value,
+            "operation_identity": self.operation_identity.to_projection(),
+            "target": _address_projection(self.target),
+            "before_state_head": self.before_state_head,
+            "after_state_head": self.after_state_head,
+            "no_op_record": (
+                self.no_op_record.to_projection()
+                if self.no_op_record is not None
+                else None
+            ),
+            "residuals": [
+                {"code": item.code, "detail": item.detail, "source": item.source}
+                for item in self.residuals
+            ],
+            "receipt_present": self.receipt_present,
+            "replay_authorized": False,
+        }
+
+
+def _identity_residuals(
+    identity: OperationIdentityProjection,
+) -> list[OperationOutcomeResidual]:
+    return [
+        OperationOutcomeResidual(
+            code=str(item.code),
+            detail=item.detail,
+            source="identity",
+        )
+        for item in identity.residuals
+    ]
+
+
+def derive_operation_outcome(
+    *,
+    operation: LegalOperation,
+    identity: OperationIdentityProjection,
+    before_state: OperationStateCarrier,
+    after_state: OperationStateCarrier,
+    candidate_write: bool,
+    landed_write: bool,
+    materializer_claimed_applied: bool,
+    failed_candidate_write: bool,
+    invariant_rejection_codes: tuple[str, ...],
+    recovery_disposition: Literal["not_invoked", "skipped", "rewritten"],
+    recovery_reason_code: str,
+    no_op: NoOpRecord | None,
+    receipt_present: bool,
+    additional_residuals: tuple[OperationOutcomeResidual, ...] = (),
+) -> OperationOutcome:
+    """Map existing seam accounting to a total typed outcome.
+
+    This function is intentionally a projection over already-computed seam
+    facts.  It never re-resolves a target, replays an operation, or turns a
+    residual into authority.
+    """
+
+    if type(operation) is not LegalOperation:
+        raise TypeError("operation must be exactly LegalOperation")
+    if type(identity) is not OperationIdentityProjection:
+        raise TypeError("identity must be exactly OperationIdentityProjection")
+    if no_op is not None and type(no_op) is not NoOpRecord:
+        raise TypeError("no_op must be NoOpRecord or None")
+    if type(additional_residuals) is not tuple or any(
+        type(value) is not OperationOutcomeResidual for value in additional_residuals
+    ):
+        raise TypeError(
+            "additional_residuals must contain exact OperationOutcomeResidual values"
+        )
+    bool_fields = {
+        "candidate_write": candidate_write,
+        "landed_write": landed_write,
+        "materializer_claimed_applied": materializer_claimed_applied,
+        "failed_candidate_write": failed_candidate_write,
+        "receipt_present": receipt_present,
+    }
+    if any(type(value) is not bool for value in bool_fields.values()):
+        raise TypeError("outcome mapping booleans must be exact bool values")
+
+    residuals = _identity_residuals(identity)
+    # Closure/footprint observations are supplied by their phase-local owners
+    # as typed residuals.  The mapper only carries them into the total outcome;
+    # it never re-derives their meaning or upgrades them into replay authority.
+    residuals.extend(additional_residuals)
+    before_head, before_residual = _state_head(before_state, role="before")
+    after_head, after_residual = _state_head(after_state, role="after")
+    if before_residual is not None:
+        residuals.append(before_residual)
+    if after_residual is not None:
+        residuals.append(after_residual)
+
+    for code in invariant_rejection_codes:
+        residuals.append(
+            OperationOutcomeResidual(
+                code=code,
+                detail="apply seam invariant rejected the candidate or its accounting",
+                source="apply",
+            )
+        )
+    if recovery_disposition == "rewritten":
+        residuals.append(
+            OperationOutcomeResidual(
+                code="recovery_rewritten",
+                detail="profile recovery supplied one bounded rewritten operation",
+                source="apply",
+            )
+        )
+    elif recovery_disposition == "skipped":
+        residuals.append(
+            OperationOutcomeResidual(
+                code=recovery_reason_code or "recovery_skipped",
+                detail="profile recovery skipped the failed operation",
+                source="apply",
+            )
+        )
+
+    no_op_conflict = no_op is not None and (
+        candidate_write or landed_write or materializer_claimed_applied
+    )
+    if no_op_conflict:
+        residuals.append(
+            OperationOutcomeResidual(
+                code="declared_noop_contradiction",
+                detail="explicit no-op declaration conflicts with observed or claimed mutation",
+                source="apply",
+            )
+        )
+
+    if landed_write and not no_op_conflict and not invariant_rejection_codes:
+        disposition = OperationOutcomeDisposition.APPLIED
+        subtype = (
+            OperationOutcomeSubtype.RECOVERY_REWRITTEN
+            if recovery_disposition == "rewritten"
+            else OperationOutcomeSubtype.LANDED
+        )
+    elif (
+        not candidate_write
+        and not landed_write
+        and not invariant_rejection_codes
+        and not failed_candidate_write
+        and recovery_disposition == "not_invoked"
+        and no_op is not None
+        and not no_op_conflict
+    ):
+        disposition = OperationOutcomeDisposition.DECLARED_NOOP
+        subtype = OperationOutcomeSubtype.DECLARED_NOOP
+    else:
+        disposition = OperationOutcomeDisposition.REJECTED
+        if failed_candidate_write:
+            subtype = OperationOutcomeSubtype.FAILED_CANDIDATE_WRITE
+        elif recovery_disposition == "skipped":
+            subtype = OperationOutcomeSubtype.SKIPPED
+        elif invariant_rejection_codes or no_op_conflict:
+            subtype = OperationOutcomeSubtype.INVARIANT_REJECTED
+        else:
+            subtype = OperationOutcomeSubtype.UNCHECKABLE
+            residuals.append(
+                OperationOutcomeResidual(
+                    code="legacy_no_write_without_noop_declaration",
+                    detail=(
+                        "the materializer returned no landed write without an explicit "
+                        "idempotent NoOpDeclaration"
+                    ),
+                    source="apply",
+                )
+            )
+
+    return OperationOutcome(
+        disposition=disposition,
+        subtype=subtype,
+        operation_identity=identity,
+        target=operation.target,
+        before_state_head=before_head,
+        after_state_head=after_head,
+        no_op_record=(
+            no_op if disposition is OperationOutcomeDisposition.DECLARED_NOOP else None
+        ),
+        residuals=tuple(residuals),
+        receipt_present=receipt_present,
+    )
+
+
+__all__ = [
+    "EffectIdentityBody",
+    "LegacyOperationIdentity",
+    "NoOpDeclaration",
+    "NoOpRecord",
+    "OccurrenceIdentityBody",
+    "OperationIdentityCrosswalk",
+    "OperationIdentityProjection",
+    "OperationIdentityResidual",
+    "OperationIdentityResidualCode",
+    "OperationOutcome",
+    "OperationOutcomeDisposition",
+    "OperationOutcomeResidual",
+    "OperationOutcomeSubtype",
+    "OperationStateCarrier",
+    "derive_operation_outcome",
+    "project_operation_identity",
+]

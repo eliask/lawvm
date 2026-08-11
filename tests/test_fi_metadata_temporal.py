@@ -178,6 +178,26 @@ def test_temporary_section_expiry_override_accepts_laki_wording() -> None:
     )
 
 
+def test_temporary_section_expiry_override_preserves_explicit_chapter() -> None:
+    """A chapter-qualified section reference keeps its structural owner."""
+    tree = _tree(
+        "Tämä laki tulee voimaan 1 päivänä tammikuuta 2005. "
+        "Lain 7 luvun 5 a § on voimassa 31 päivään joulukuuta 2006."
+    )
+
+    overrides = _temporary_section_expiry_overrides(tree, "2004/1050")
+
+    assert len(overrides) == 1
+    override = overrides[0]
+    _assert_section_expiry_override(
+        override,
+        target_mid="2004/1050",
+        labels={"5a"},
+        expiry=dt.date(2006, 12, 31),
+    )
+    assert override.chapter == "7"
+
+
 def test_temporary_section_expiry_override_parses_subsection_scoped_sunset() -> None:
     tree = _tree(
         "Tämä laki tulee voimaan 1 päivänä tammikuuta 2023. "
