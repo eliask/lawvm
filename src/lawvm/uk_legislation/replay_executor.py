@@ -6,7 +6,7 @@ from typing_extensions import override
 
 import time
 from collections import Counter
-from dataclasses import replace as dc_replace
+from dataclasses import dataclass, replace as dc_replace
 from datetime import date
 from typing import Any, List, Mapping, Optional, Sequence
 
@@ -133,6 +133,22 @@ UK_REPLAY_RECOVERY_ALLOWANCE_WITNESS_MISSING_RULE_ID = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class UKRecoveryWitness:
+    """Typed same-operation proof for one declared recovery path.
+
+    ``DeclaredMutationAllowance`` is deliberately only a proposal carrier.  A
+    UK replay branch records this exact rooted path when it makes the named
+    recovery decision; the seam then requires both this typed witness and the
+    public adjudication before the path can widen the mutation boundary.  Keep
+    the path typed here rather than attempting to recover it from a rendered
+    adjudication string.
+    """
+
+    rule_id: str
+    path: TreePath
+
+
 def _uk_recovery_allowance_validator(
     op: LegalOperation,
     allowance: DeclaredMutationAllowance,
@@ -188,6 +204,7 @@ def _uk_recovery_allowance_has_replay_witness(
     *,
     op: LegalOperation,
     allowance: DeclaredMutationAllowance,
+    declared_witnesses: Sequence[UKRecoveryWitness] = (),
 ) -> bool:
     """Require the named recovery finding that owns an allowance.
 
@@ -210,6 +227,12 @@ def _uk_recovery_allowance_has_replay_witness(
     }
     if allowance.rule_id == UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID:
         witness_rule_ids.add(_UK_REPLAY_SCHEDULE_LIST_ENTRY_REPEAL_RESOLVED_RULE_ID)
+    if not any(
+        witness.rule_id in witness_rule_ids
+        and witness.path in allowance.paths
+        for witness in declared_witnesses
+    ):
+        return False
     return any(
         adjudication.op_id == op.op_id
         and adjudication.kind in witness_rule_ids
@@ -335,6 +358,7 @@ class UKReplayExecutor(
         self._uk_declared_recovery_paths: list[TreePath] = []
         self._uk_declared_recovery_rule_ids: list[str] = []
         self._uk_declared_recovery_allowances: list[DeclaredMutationAllowance] = []
+        self._uk_declared_recovery_witnesses: list[UKRecoveryWitness] = []
         self._uk_materialize_findings: list[CompileAdjudication] = []
         self.adjudications_out = adjudications_out if adjudications_out is not None else []
         self._seen_invariant_violations = self._collect_invariant_violations()
@@ -580,6 +604,7 @@ class UKReplayExecutor(
         self._uk_declared_recovery_paths = []
         self._uk_declared_recovery_rule_ids = []
         self._uk_declared_recovery_allowances = []
+        self._uk_declared_recovery_witnesses = []
         self._uk_materialize_findings = []
         # Physical mutation paths belong to this op only. A later snapshot
         # must never inherit evidence from an earlier dispatch.
@@ -784,6 +809,7 @@ class UKReplayExecutor(
             self._uk_declared_recovery_paths = []
             self._uk_declared_recovery_rule_ids = []
             self._uk_declared_recovery_allowances = []
+            self._uk_declared_recovery_witnesses = []
             return
 
         if self.write_receipts_out is not None and before_snapshot is not None:
@@ -840,6 +866,9 @@ class UKReplayExecutor(
         )
         if allowance not in self._uk_declared_recovery_allowances:
             self._uk_declared_recovery_allowances.append(allowance)
+        witness = UKRecoveryWitness(rule_id=rule_id, path=rooted_path)
+        if witness not in self._uk_declared_recovery_witnesses:
+            self._uk_declared_recovery_witnesses.append(witness)
         return path_added
 
     def _declare_uk_resolved_target_boundary(
@@ -1519,6 +1548,7 @@ class UKReplayExecutor(
             self._uk_declared_recovery_paths = []
             self._uk_declared_recovery_rule_ids = []
             self._uk_declared_recovery_allowances = []
+            self._uk_declared_recovery_witnesses = []
             return MaterializeResult(
                 new_state=before_statute,
                 applied=False,
@@ -1581,6 +1611,7 @@ class UKReplayExecutor(
                 self.adjudications_out,
                 op=op,
                 allowance=allowance,
+                declared_witnesses=self._uk_declared_recovery_witnesses,
             ):
                 return True
             # The candidate path/root is structurally valid, but no typed UK

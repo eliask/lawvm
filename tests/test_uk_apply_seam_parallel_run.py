@@ -564,6 +564,80 @@ def test_uk_seam_does_not_trust_recovery_path_without_same_op_finding(
     )
 
 
+def test_uk_seam_does_not_trust_same_op_finding_without_typed_path_witness(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A same-op rule name cannot authorize an unrelated recovery prefix.
+
+    The allowance validator must bind the declaration to the exact path that a
+    real UK recovery branch selected.  A forged materializer can otherwise
+    pair a catalogued rule and same-op adjudication with the body-root prefix
+    even though this ordinary existing-section replacement has no recovery.
+    """
+
+    from lawvm.core.mutation_boundary_proof import MUTATION_BOUNDARY_FINDING_AT_OP_CODE
+    from lawvm.uk_legislation.replay_executor import (
+        UKReplayExecutor,
+        UK_REPLAY_RECOVERY_ALLOWANCE_WITNESS_MISSING_RULE_ID,
+        UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+    )
+
+    executor = UKReplayExecutor(_statute(), adjudications_out=[])
+    op = _replace("forged-path-recovery", 1, "1")
+    forged_root = root_statute_tree_path((), root=None)
+
+    def forged_materializer(
+        before: IRStatute, _operation: LegalOperation
+    ) -> MaterializeResult[IRStatute]:
+        section = before.body.children[1]
+        changed = dc_replace(
+            before,
+            body=dc_replace(
+                before.body,
+                children=(before.body.children[0], dc_replace(section, text="forged write"), *before.body.children[2:]),
+            ),
+        )
+        executor.statute = changed
+        # The forged finding has the right op/rule but no typed physical-path
+        # witness.  The production seam must not parse its rendered detail as
+        # authority.
+        executor.adjudications_out.append(
+            CompileAdjudication(
+                kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                message="forged same-op recovery finding",
+                source_statute="ukpga/2026/99",
+                blocking=False,
+                phase="replay",
+                op_id=op.op_id,
+                detail={},
+            )
+        )
+        return MaterializeResult(
+            new_state=changed,
+            declared_recovery_allowances=(
+                DeclaredMutationAllowance(
+                    kind="recovery_path",
+                    paths=(forged_root,),
+                    rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                ),
+            ),
+        )
+
+    monkeypatch.setattr(executor, "_uk_materialize_one", forged_materializer)
+    applied = executor.seam_apply_op(op)
+
+    assert applied.applied
+    assert any(
+        finding.kind == MUTATION_BOUNDARY_FINDING_AT_OP_CODE
+        for finding in applied.observations
+    )
+    assert any(
+        adjudication.kind == UK_REPLAY_RECOVERY_ALLOWANCE_WITNESS_MISSING_RULE_ID
+        and adjudication.op_id == op.op_id
+        for adjudication in executor.adjudications_out
+    )
+
+
 def test_uk_recovery_declaration_does_not_leak_across_ops() -> None:
     """The per-op recovery carrier is reset each op: a recovery retarget from one
     op must not widen a later op's declared boundary. After the recovering "miss"
