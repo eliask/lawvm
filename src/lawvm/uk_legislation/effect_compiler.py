@@ -1305,6 +1305,7 @@ def _compile_effect_to_ir_ops_impl(
             inserted_subsection_child_range_substitution=(
                 inserted_subsection_child_range_substitution
             ),
+            target=typed_effect_target,
             effect_witness=effect_witness,
             extraction_witness=extraction_witness,
             lowering_rejections_out=lowering_rejections_out,

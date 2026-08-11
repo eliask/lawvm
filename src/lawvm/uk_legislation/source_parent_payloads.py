@@ -1862,6 +1862,17 @@ def _source_carried_inserted_subsection_child_range_substitution(
     if not payload_matches:
         return None
     payloads: list[dict[str, str]] = []
+    parent_path = (
+        ("section", section),
+        ("subsection", parent_subsection),
+    )
+    # The affected target is the source-owned coordinate frame.  Child
+    # display strings are only evidence, so derive them from that typed frame
+    # and retain its compartment root and sparse ancestor occurrences.
+    child_prefix = (
+        *parent_path,
+        ("subsection", nested_subsection),
+    )
     for index, payload_match in enumerate(payload_matches):
         label = _source_parent_range_label(payload_match.group("label"))
         next_start = (
@@ -1873,14 +1884,20 @@ def _source_carried_inserted_subsection_child_range_substitution(
         item_text = item_text.rstrip(_PAYLOAD_RSTRIP).strip()
         if not label or not item_text:
             return None
+        child_target = LegalAddress(
+            path=(*child_prefix, ("paragraph", label)),
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in target.ordinals
+                if index < len(parent_path)
+            ),
+            root=target.root,
+        )
         payloads.append(
             {
                 "label": label,
                 "text": item_text,
-                "target": (
-                    f"section:{section}/subsection:{parent_subsection}/"
-                    f"subsection:{nested_subsection}/paragraph:{label}"
-                ),
+                "target": legal_address_identity_token(child_target),
             }
         )
     payload_labels = tuple(payload["label"] for payload in payloads)
@@ -1890,8 +1907,17 @@ def _source_carried_inserted_subsection_child_range_substitution(
         return None
     trailing_labels = range_labels[len(payload_labels) :]
     trailing_targets = tuple(
-        f"section:{section}/subsection:{parent_subsection}/"
-        f"subsection:{nested_subsection}/paragraph:{label}"
+        legal_address_identity_token(
+            LegalAddress(
+                path=(*child_prefix, ("paragraph", label)),
+                ordinals=tuple(
+                    (index, ordinal)
+                    for index, ordinal in target.ordinals
+                    if index < len(parent_path)
+                ),
+                root=target.root,
+            )
+        )
         for label in trailing_labels
     )
     return {

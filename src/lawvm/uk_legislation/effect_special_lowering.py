@@ -2894,6 +2894,7 @@ def lower_uk_source_carried_inserted_subsection_child_range_substitution(
     extracted_text: Optional[str],
     sequence: int,
     inserted_subsection_child_range_substitution: Mapping[str, Any],
+    target: LegalAddress | None,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
@@ -3037,6 +3038,144 @@ def lower_uk_source_carried_inserted_subsection_child_range_substitution(
                     "target_witness": target_text[:400],
                     "exception_type": type(exc).__name__,
                     "exception": str(exc),
+                },
+            )
+    trailing_labels_raw = inserted_subsection_child_range_substitution.get(
+        "trailing_labels"
+    )
+    if not isinstance(trailing_labels_raw, (list, tuple)):
+        return _reject_payload_shape(
+            "malformed_trailing_label_sequence",
+            (
+                "The source-carried inserted-subsection child-range carrier lacked "
+                "the source-owned trailing paragraph labels needed to bind each "
+                "repeal target; labels may not be recovered from display paths."
+            ),
+            {
+                "trailing_labels_type": type(trailing_labels_raw).__name__,
+                "trailing_labels_witness": str(trailing_labels_raw)[:400],
+            },
+        )
+    if len(trailing_labels_raw) != len(trailing_targets_raw) or any(
+        not isinstance(label, str) or not label.strip()
+        for label in trailing_labels_raw
+    ):
+        return _reject_payload_shape(
+            "malformed_trailing_label_sequence",
+            (
+                "The source-carried inserted-subsection child-range trailing labels "
+                "did not have one non-empty label for each repeal target."
+            ),
+            {
+                "trailing_labels_witness": str(trailing_labels_raw)[:400],
+                "trailing_target_count": len(trailing_targets_raw),
+            },
+        )
+    section = inserted_subsection_child_range_substitution.get("section")
+    parent_subsection = inserted_subsection_child_range_substitution.get(
+        "parent_subsection"
+    )
+    nested_subsection = inserted_subsection_child_range_substitution.get(
+        "nested_subsection"
+    )
+    if not all(
+        isinstance(value, str) and value.strip()
+        for value in (section, parent_subsection, nested_subsection)
+    ):
+        return _reject_payload_shape(
+            "malformed_parent_coordinate",
+            (
+                "The source-carried inserted-subsection child-range carrier lacked "
+                "a complete typed parent coordinate; no child target may be "
+                "reconstructed from an unowned path string."
+            ),
+            {
+                "section_type": type(section).__name__,
+                "parent_subsection_type": type(parent_subsection).__name__,
+                "nested_subsection_type": type(nested_subsection).__name__,
+            },
+        )
+    parent_path = (
+        ("section", str(section)),
+        ("subsection", str(parent_subsection)),
+    )
+    try:
+        parent_coordinate = _typed_parent_coordinate(target, parent_path)
+    except ValueError as exc:
+        return _reject_payload_shape(
+            str(exc),
+            (
+                "The source-carried inserted-subsection child-range carrier could "
+                "not be paired with the canonical affected LegalAddress; no "
+                "path-only parent or compartment-crossing target may acquire "
+                "replay authority."
+            ),
+            {
+                "carrier_field": "target",
+                "carrier_field_type": type(target).__name__,
+                "carrier_field_witness": (
+                    legal_address_identity_token(target) if target is not None else ""
+                ),
+                "expected_parent_path": parent_path,
+            },
+        )
+    child_prefix = (*parent_path, ("subsection", str(nested_subsection)))
+    expected_payload_targets = tuple(
+        LegalAddress(
+            path=(*child_prefix, ("paragraph", str(payload["label"]))),
+            ordinals=parent_coordinate.ordinals,
+            root=parent_coordinate.root,
+        )
+        for payload in payloads_raw
+    )
+    for payload_index, (evidence_target, expected_target) in enumerate(
+        zip(payload_targets, expected_payload_targets, strict=True)
+    ):
+        if (
+            not _typed_root_compatible(evidence_target.root, expected_target.root)
+            or evidence_target.path != expected_target.path
+            or evidence_target.ordinals != expected_target.ordinals
+        ):
+            return _reject_payload_shape(
+                "typed_payload_target_scope_mismatch",
+                (
+                    "A source-carried inserted-subsection child-range payload target "
+                    "did not remain under the canonical affected parent/root frame; "
+                    "lowering cannot widen or reroute the child payload."
+                ),
+                {
+                    "payload_index": payload_index,
+                    "payload_target_witness": legal_address_identity_token(evidence_target),
+                    "typed_payload_target": legal_address_identity_token(expected_target),
+                },
+            )
+    expected_trailing_targets = tuple(
+        LegalAddress(
+            path=(*child_prefix, ("paragraph", str(label))),
+            ordinals=parent_coordinate.ordinals,
+            root=parent_coordinate.root,
+        )
+        for label in trailing_labels_raw
+    )
+    for target_index, (evidence_target, expected_target) in enumerate(
+        zip(trailing_target_addresses, expected_trailing_targets, strict=True)
+    ):
+        if (
+            not _typed_root_compatible(evidence_target.root, expected_target.root)
+            or evidence_target.path != expected_target.path
+            or evidence_target.ordinals != expected_target.ordinals
+        ):
+            return _reject_payload_shape(
+                "typed_trailing_target_scope_mismatch",
+                (
+                    "A source-carried inserted-subsection child-range trailing target "
+                    "did not remain under the canonical affected parent/root frame; "
+                    "the repeal range cannot be widened or rerouted."
+                ),
+                {
+                    "target_index": target_index,
+                    "trailing_target_witness": legal_address_identity_token(evidence_target),
+                    "typed_trailing_target": legal_address_identity_token(expected_target),
                 },
             )
     _append_uk_effect_lowering_observation(

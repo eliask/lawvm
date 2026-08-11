@@ -14,6 +14,7 @@ import lawvm.uk_legislation.effect_schedule_lowering as effect_schedule_lowering
 import lawvm.uk_legislation.effect_target_prelude as effect_target_prelude_mod
 import lawvm.uk_legislation.effect_table_lowering as effect_table_lowering_mod
 import lawvm.uk_legislation.replay_target_lookup as replay_target_lookup_mod
+import lawvm.uk_legislation.source_parent_payloads as source_parent_payloads_mod
 import lawvm.uk_legislation.table_selectors as table_selectors_mod
 import lawvm.uk_legislation.uk_amendment_replay as uk_replay_mod
 from lawvm.core.ir import (
@@ -45716,6 +45717,154 @@ def test_compile_inserted_subsection_child_range_substitution_lowers_replace_and
     assert observation["trailing_targets"] == (
         "section:809zq/subsection:2/subsection:9/paragraph:b",
     )
+
+
+def test_compile_inserted_subsection_child_range_preserves_typed_root_and_ordinals(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}" id="inserted-subsection-child-range-frame">
+          <Pnumber>3</Pnumber>
+          <P2para><Text>3 In section 809ZQ(2), in the inserted subsection (9), for paragraphs (a) and (b) substitute— a replacement.</Text></P2para>
+        </P2>
+        """
+    )
+    effect = dc_replace(
+        _minimal_uk_effect(
+            "uk_test_inserted_subsection_child_range_frame",
+            affected_provisions="s. 809ZQ(2)",
+            affecting_provisions="Sch. 3 para. 29(3)",
+        ),
+        effect_type="words substituted",
+    )
+    original_compiler_parse = effect_compiler_mod._parse_affected_target
+    original_source_parse = source_parent_payloads_mod._parse_affected_target
+
+    def parse_with_frame(ref: str) -> LegalAddress:
+        parsed = original_compiler_parse(ref)
+        if ref == "s. 809ZQ(2)":
+            return dc_replace(parsed, root="body", ordinals=((0, 2), (1, 4)))
+        return parsed
+
+    def source_parse_with_frame(ref: str) -> LegalAddress:
+        parsed = original_source_parse(ref)
+        if ref == "s. 809ZQ(2)":
+            return dc_replace(parsed, root="body", ordinals=((0, 2), (1, 4)))
+        return parsed
+
+    monkeypatch.setattr(effect_compiler_mod, "_parse_affected_target", parse_with_frame)
+    monkeypatch.setattr(
+        source_parent_payloads_mod,
+        "_parse_affected_target",
+        source_parse_with_frame,
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = effect_compiler_mod.compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert [op.action for op in ops] == [StructuralAction.REPLACE, StructuralAction.REPEAL]
+    assert [op.target for op in ops] == [
+        LegalAddress(
+            path=(
+                ("section", "809zq"),
+                ("subsection", "2"),
+                ("subsection", "9"),
+                ("paragraph", "a"),
+            ),
+            root="body",
+            ordinals=((0, 2), (1, 4)),
+        ),
+        LegalAddress(
+            path=(
+                ("section", "809zq"),
+                ("subsection", "2"),
+                ("subsection", "9"),
+                ("paragraph", "b"),
+            ),
+            root="body",
+            ordinals=((0, 2), (1, 4)),
+        ),
+    ]
+    assert not any(record.get("blocking") for record in lowering_records)
+
+
+@pytest.mark.parametrize(
+    ("forged_root", "forged_ordinals"),
+    [
+        ("annex", ((0, 2), (1, 4))),
+        ("body", ((0, 3), (1, 4))),
+    ],
+)
+def test_compile_inserted_subsection_child_range_blocks_forged_typed_frame(
+    monkeypatch: pytest.MonkeyPatch,
+    forged_root: str,
+    forged_ordinals: tuple[tuple[int, int], ...],
+) -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}" id="inserted-subsection-child-range-forged-frame">
+          <Pnumber>3</Pnumber>
+          <P2para><Text>3 In section 809ZQ(2), in the inserted subsection (9), for paragraphs (a) and (b) substitute— a replacement.</Text></P2para>
+        </P2>
+        """
+    )
+    effect = dc_replace(
+        _minimal_uk_effect(
+            "uk_test_inserted_subsection_child_range_forged_frame",
+            affected_provisions="s. 809ZQ(2)",
+            affecting_provisions="Sch. 3 para. 29(3)",
+        ),
+        effect_type="words substituted",
+    )
+    original_compiler_parse = effect_compiler_mod._parse_affected_target
+    original_source_parse = source_parent_payloads_mod._parse_affected_target
+
+    def compiler_parse_with_frame(ref: str) -> LegalAddress:
+        parsed = original_compiler_parse(ref)
+        if ref == "s. 809ZQ(2)":
+            return dc_replace(parsed, root="body", ordinals=((0, 2), (1, 4)))
+        return parsed
+
+    def source_parse_with_forged_frame(ref: str) -> LegalAddress:
+        parsed = original_source_parse(ref)
+        if ref == "s. 809ZQ(2)":
+            return dc_replace(parsed, root=forged_root, ordinals=forged_ordinals)
+        return parsed
+
+    monkeypatch.setattr(
+        effect_compiler_mod,
+        "_parse_affected_target",
+        compiler_parse_with_frame,
+    )
+    monkeypatch.setattr(
+        source_parent_payloads_mod,
+        "_parse_affected_target",
+        source_parse_with_forged_frame,
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = effect_compiler_mod.compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    rejection = next(
+        record
+        for record in lowering_records
+        if record["rule_id"]
+        == "uk_effect_source_carried_inserted_subsection_child_range_substitution_payload_shape_rejected"
+    )
+    assert rejection["blocking"] is True
+    assert rejection["reason_code"] == "typed_payload_target_scope_mismatch"
 
 
 @pytest.mark.parametrize(

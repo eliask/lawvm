@@ -1580,3 +1580,35 @@ This closes one source-carrier identity seam under UK-TOT-001/019/024/025.
 Other path-formatted source references (including families that construct
 fresh addresses from prose labels) remain in the inventory and are not
 silently promoted by this change.
+
+### v324 UK inserted-subsection child-range typed target frame (2026-08-12)
+
+The source-carried inserted-subsection child-range lowerer previously decoded
+each replacement and trailing-repeal target from a path-formatted display
+string after the canonical affected target had already crossed the typed
+target waist.  That allowed a forged compartment or sparse occurrence frame to
+reroute a child operation, and allowed a path-only string to erase the
+canonical parent occurrence selector.  The source producer now derives every
+child and trailing target token from the canonical parent ``LegalAddress``;
+the token preserves its root and ancestor ordinals.  The lowerer receives the
+canonical affected target, proves the carrier's section/subsection/nested
+subsection frame and each payload/trailing label, and rejects any root/path/
+ordinal disagreement before emitting an operation.  Trailing labels are a
+required source-owned carrier field rather than being recovered from a display
+path.
+
+Evidence and gates:
+
+- production-shaped range replacement/repeal witness preserves an explicit
+  body root and sparse duplicate-parent ordinals on both operations;
+- production-path forged ``annex`` root and forged parent ordinal witnesses
+  emit the blocking ``typed_payload_target_scope_mismatch`` residual and zero
+  operations;
+- legacy rootless output remains byte-compatible for ordinary addresses;
+- inserted-subsection child-range family: 10 passed; targeted Ruff/Ty and
+  ``git diff --check`` clean.
+
+This closes one source-elaboration → legal-state child-range identity seam
+under UK-TOT-001/019/024/025.  It does not infer an inserted subsection from
+raw prose, recover trailing labels from lossy paths, or promote a serialized
+target token to replay authority.
