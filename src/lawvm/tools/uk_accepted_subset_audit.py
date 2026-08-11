@@ -237,6 +237,56 @@ def _digest_payload(value: object) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _evidence_fingerprint(item: UKAcceptedOperationEvidence) -> dict[str, object]:
+    """Project every load-bearing evidence field into the certificate root."""
+
+    receipt = item.receipt
+    audit = item.write_audit
+    event = item.mutation_event
+    return {
+        "operation_id": item.operation_id,
+        "operation_index": item.operation_index,
+        "target": str(item.target.address),
+        "root": item.target.root,
+        "source_effect_id": item.source_effect_id,
+        "source_occurrence_id": item.source_occurrence_id,
+        "source_account_root": item.source_account_root,
+        "coordinate_digest": item.coordinate_digest,
+        "receipt": {
+            "op_id": receipt.op_id,
+            "action": receipt.action,
+            "bound_target_path": receipt.bound_target_path,
+            "landed_primary_path": receipt.landed_primary_path,
+            "declared_footprint": receipt.declared_footprint,
+            "recovery_rule_ids": receipt.recovery_rule_ids,
+            "migration_rule_ids": receipt.migration_rule_ids,
+            "fallback_rule_ids": receipt.fallback_rule_ids,
+            "divergence_kind": receipt.divergence_kind,
+        },
+        "write_audit": {
+            "op_id": audit.op_id,
+            "observed_changed_paths": audit.observed_changed_paths,
+            "receipt_declared_paths": audit.receipt_declared_paths,
+            "undeclared_paths": audit.undeclared_paths,
+            "unobserved_declared_paths": audit.unobserved_declared_paths,
+            "audit_status": audit.audit_status,
+            "matched_rule_ids": audit.matched_rule_ids,
+        },
+        "mutation_event": {
+            "op_id": event.op_id,
+            "intrinsic_operation_id": event.intrinsic_operation_id,
+            "action": event.action,
+            "outcome": event.outcome,
+            "resolved_target_path": event.resolved_target_path,
+            "created_paths": event.created_paths,
+            "removed_paths": event.removed_paths,
+            "replaced_paths": event.replaced_paths,
+            "renumbered_paths": event.renumbered_paths,
+            "failure_reason": event.failure_reason,
+        },
+    }
+
+
 def build_uk_accepted_subset_audit(
     operation_ids: Sequence[str],
     *,
@@ -604,6 +654,13 @@ def build_uk_accepted_subset_audit(
         "rejected_operation_indices": list(sorted(rejected_indices)),
         "evidence_operation_ids": sorted(evidence_by_id),
         "evidence_operation_indices": sorted(evidence_by_index),
+        "evidence": [
+            _evidence_fingerprint(item)
+            for item in sorted(
+                evidence,
+                key=lambda item: (item.operation_index, item.operation_id),
+            )
+        ],
         "findings": [finding.to_dict() for finding in findings],
         "status": status.value,
         "source_account_root": source_account.account_root

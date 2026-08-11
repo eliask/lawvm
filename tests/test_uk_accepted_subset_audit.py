@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Literal, cast
 
 from lawvm.core.ir import LegalAddress
@@ -209,3 +210,24 @@ def test_duplicate_operation_ids_without_positions_remain_blocked() -> None:
 
     assert audit.status is UKAcceptedSubsetStatus.BLOCKED
     assert audit.accounting_complete is False
+
+
+def test_certificate_root_commits_load_bearing_evidence_fields() -> None:
+    baseline = build_uk_accepted_subset_audit(
+        ("op-1",),
+        accepted_operation_ids=("op-1",),
+        rejected_operation_ids=(),
+        evidence=(_evidence(),),
+        source_account=_account(),
+        commensurability=_coordinate(),
+    )
+    altered = build_uk_accepted_subset_audit(
+        ("op-1",),
+        accepted_operation_ids=("op-1",),
+        rejected_operation_ids=(),
+        evidence=(replace(_evidence(), coordinate_digest="d" * 64),),
+        source_account=_account(),
+        commensurability=_coordinate(),
+    )
+
+    assert baseline.certificate_root != altered.certificate_root
