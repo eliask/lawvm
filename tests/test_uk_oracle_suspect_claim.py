@@ -399,6 +399,29 @@ def test_oracle_suspect_proof_requires_exact_landed_chain() -> None:
     assert validation.rule_id == ORACLE_SUSPECT_PROOF_VALIDATED_RULE_ID
 
 
+def test_oracle_suspect_proof_rejects_duplicate_receipt_identity() -> None:
+    claim, row, account, receipts, audits, events = _proof_fixture()
+    validation = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=UKCheckpointCommensurability(
+            left_digest=claim.coordinate_digest,
+            right_digest=claim.coordinate_digest,
+            status=UKCheckpointCommensurabilityStatus.EXACT,
+        ),
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="b" * 64,
+        receipts=receipts + receipts,
+        write_audits=audits,
+        mutation_events=events,
+    )
+
+    assert validation.validated is False
+    assert validation.rule_id == ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID
+    assert "duplicate" in validation.reason
+
+
 def test_oracle_suspect_proof_rejects_keeper_or_receipt_mismatch() -> None:
     claim, row, account, receipts, audits, events = _proof_fixture()
     coordinate = UKCheckpointCommensurability(

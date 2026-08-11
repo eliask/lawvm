@@ -196,8 +196,12 @@ class OracleSuspectProofClaim:
                 raise ValueError(f"oracle-suspect proof {field_name} must be lowercase SHA-256")
         if not self.receipt_op_ids or any(not value.strip() for value in self.receipt_op_ids):
             raise ValueError("oracle-suspect proof requires receipt op ids")
+        if len(set(self.receipt_op_ids)) != len(self.receipt_op_ids):
+            raise ValueError("oracle-suspect proof receipt op ids must be unique")
         if not self.mutation_event_ids or any(not value.strip() for value in self.mutation_event_ids):
             raise ValueError("oracle-suspect proof requires mutation event ids")
+        if len(set(self.mutation_event_ids)) != len(self.mutation_event_ids):
+            raise ValueError("oracle-suspect proof mutation event ids must be unique")
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,12 +283,20 @@ def validate_oracle_suspect_proof(
         return reject("claim effect has no unique canonical record in the source account")
     if not records[0].applied:
         return reject("claim effect is not marked applied in the source account")
-    receipt_map = {receipt.op_id: receipt for receipt in receipts}
+    receipt_rows = tuple(receipts)
+    receipt_ids = tuple(receipt.op_id for receipt in receipt_rows)
+    if len(set(receipt_ids)) != len(receipt_ids):
+        return reject("proof receipt evidence contains duplicate operation identities")
+    receipt_map = {receipt.op_id: receipt for receipt in receipt_rows}
     if any(op_id not in receipt_map for op_id in claim.receipt_op_ids):
         return reject("claim is missing one or more named landed write receipts")
     if any(not receipt_map[op_id].divergence_explained for op_id in claim.receipt_op_ids):
         return reject("a named write receipt carries an unexplained bound-to-landed divergence")
-    audit_map = {audit.op_id: audit for audit in write_audits}
+    audit_rows = tuple(write_audits)
+    audit_ids = tuple(audit.op_id for audit in audit_rows)
+    if len(set(audit_ids)) != len(audit_ids):
+        return reject("proof write-audit evidence contains duplicate operation identities")
+    audit_map = {audit.op_id: audit for audit in audit_rows}
     if any(op_id not in audit_map for op_id in claim.receipt_op_ids):
         return reject("claim is missing one or more independent write audits")
     if any(
@@ -292,10 +304,14 @@ def validate_oracle_suspect_proof(
         for op_id in claim.receipt_op_ids
     ):
         return reject("a named write audit reports an undeclared mutation")
+    event_rows = tuple(event for event in mutation_events if not event.failure_reason)
+    event_keys = tuple(
+        event.intrinsic_operation_id or event.op_id for event in event_rows
+    )
+    if len(set(event_keys)) != len(event_keys):
+        return reject("proof mutation-event evidence contains duplicate identities")
     event_map = {
-        event.intrinsic_operation_id or event.op_id: event
-        for event in mutation_events
-        if not event.failure_reason
+        event.intrinsic_operation_id or event.op_id: event for event in event_rows
     }
     event_ids = set(event_map)
     if any(event_id not in event_ids for event_id in claim.mutation_event_ids):
