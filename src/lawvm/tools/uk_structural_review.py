@@ -28,6 +28,14 @@ import re
 from pathlib import Path
 from typing import Any
 
+from lawvm.tools.uk_structural_comparison_v2 import (
+    UKComparisonDisposition,
+    UKComparisonRow,
+    compare_snapshots,
+    comparison_counts,
+    snapshot_from_ir,
+)
+
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
 
@@ -354,6 +362,68 @@ def _render_diff(
     return lines
 
 
+def _render_v2_diff(
+    rows: tuple[UKComparisonRow, ...],
+    *,
+    compact: bool,
+    section_filter: str | None,
+) -> list[str]:
+    """Render the rooted comparison without collapsing component differences."""
+
+    selected = rows
+    if section_filter:
+        needle = section_filter.lower()
+        selected = tuple(
+            row for row in rows if needle in str(row.key.address).lower()
+        )
+    counts = comparison_counts(selected)
+    lines = [
+        "Comparison: v2 rooted/collision-total exact source-first",
+        (
+            f"Nodes: total={len(selected)} "
+            f"only_replay={counts[UKComparisonDisposition.ONLY_REPLAY]} "
+            f"only_oracle={counts[UKComparisonDisposition.ONLY_ORACLE]} "
+            f"text_diff={counts[UKComparisonDisposition.TEXT_DIFF]} "
+            f"collision={counts[UKComparisonDisposition.COLLISION]} "
+            f"same={counts[UKComparisonDisposition.SAME]}"
+            + ("  (compact: same omitted)" if compact else "")
+        ),
+        "",
+    ]
+    visible = (
+        tuple(row for row in selected if row.disposition is not UKComparisonDisposition.SAME)
+        if compact
+        else selected
+    )
+    for row in visible:
+        address = str(row.key.address)
+        if row.disposition is UKComparisonDisposition.ONLY_REPLAY:
+            lines.append(f"+REPLAY  {address}")
+            if row.replay is not None:
+                lines.append(f"  replay: {_snippet(row.replay.own_text)}")
+        elif row.disposition is UKComparisonDisposition.ONLY_ORACLE:
+            lines.append(f"+ORACLE  {address}")
+            if row.oracle is not None:
+                lines.append(f"  oracle: {_snippet(row.oracle.own_text)}")
+        elif row.disposition is UKComparisonDisposition.TEXT_DIFF:
+            lines.append(f"~DIFF    {address}")
+            if row.replay is not None:
+                lines.append(f"  replay: {_snippet(row.replay.own_text)}")
+            if row.oracle is not None:
+                lines.append(f"  oracle: {_snippet(row.oracle.own_text)}")
+        elif row.disposition is UKComparisonDisposition.COLLISION:
+            lines.append(f"!COLLISION {address}")
+            if row.collision is not None:
+                lines.append(
+                    "  raw_ids: " + ", ".join(row.collision.raw_eids)
+                )
+        else:
+            lines.append(f"=SAME    {address}")
+    if len(lines) == 3:
+        lines.append("(no divergences)")
+    return lines
+
+
 # ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
@@ -364,6 +434,7 @@ def dump_uk_statute(
     compact: bool = True,
     section_filter: str | None = None,
     db_path: Path | None = None,
+    comparison_version: str = "v2",
 ) -> str:
     """Compute replay-vs-oracle EID+text diff for one UK statute.
 
@@ -386,6 +457,8 @@ def dump_uk_statute(
     from lawvm.uk_legislation.source_adjudication import normalize_uk_replay_compare_eids
 
     resolved_db = db_path if db_path is not None else _DEFAULT_DB
+    if comparison_version not in {"v1", "v2"}:
+        raise ValueError("comparison_version must be 'v1' or 'v2'")
     if not resolved_db.exists():
         return (
             f"=== {statute_id} — UK structural review ERROR ===\n"
@@ -413,7 +486,9 @@ def dump_uk_statute(
             source_path=enacted_url,
         )
 
-        # 2. Load oracle and extract EID+text maps
+        # 2. Load oracle and extract EID+text maps.  v1 retains this map-based
+        # diagnostic; v2 parses the oracle into the same rooted IR waist as
+        # replay and never uses a bare EID as identity.
         oracle_url = _archive_url_for_statute(statute_id, pit_date=None, enacted=False)
         oracle_bytes = archive.get(oracle_url)
         if oracle_bytes is None:
@@ -421,6 +496,12 @@ def dump_uk_statute(
                 f"=== {statute_id} — UK structural review ERROR ===\n"
                 f"Oracle XML missing from archive: {oracle_url}\n"
             )
+        oracle_ir = parse_uk_statute_ir_bytes(
+            oracle_bytes,
+            statute_id=statute_id,
+            version_label="oracle",
+            source_path=oracle_url,
+        )
         oracle_data = extract_eid_map_bytes(oracle_bytes, pit_date=None)
         eid_map: dict[str, str] = oracle_data.get("eid_map", {})
         text_map: dict[str, str] = oracle_data.get("text_map", {})
@@ -435,14 +516,15 @@ def dump_uk_statute(
 
         # 3. Compile ops
         pipeline = uk_replay_module.UKReplayPipeline(_REPO_ROOT)
+        source_first = comparison_version == "v2"
         ops = pipeline.compile_ops_for_statute(
             statute_id,
             pit_date=None,
             archive=archive,
-            allow_metadata_backfill=True,
+            allow_metadata_backfill=not source_first,
             applicability_mode="effective_date_plus_feed_applied",
-            authority_mode="current_mixed",
-            allow_metadata_only_effects=True,
+            authority_mode="source_text_only" if source_first else "current_mixed",
+            allow_metadata_only_effects=not source_first,
             effect_feed_parse_rejections_out=effect_feed_parse_rejections,
             effect_diagnostics_out=effect_diagnostics,
             lowering_rejections_out=lowering_rejections,
@@ -455,8 +537,33 @@ def dump_uk_statute(
             ops,
             eid_map=eid_map,
             text_map=text_map,
-            allow_oracle_alignment=True,
+            allow_oracle_alignment=not source_first,
         )
+
+    if comparison_version == "v2":
+        replay_snapshot = snapshot_from_ir(replayed_ir)
+        oracle_snapshot = snapshot_from_ir(oracle_ir)
+        rows = compare_snapshots(replay_snapshot, oracle_snapshot)
+        counts = comparison_counts(rows)
+        n_rejections = (
+            len(effect_feed_parse_rejections)
+            + len(lowering_rejections)
+            + len(authority_rejections)
+        )
+        lines = [
+            f"=== {statute_id} — UK structural review ===",
+            "Source-first: metadata_backfill=False oracle_alignment=False authority=source_text_only",
+            (
+                f"Compile: ops={len(ops)}  rejections={n_rejections}  "
+                f"rows={len(rows)}  collisions={counts[UKComparisonDisposition.COLLISION]}"
+            ),
+            f"Archive: {resolved_db}",
+            "",
+        ]
+        lines.extend(
+            _render_v2_diff(rows, compact=compact, section_filter=section_filter)
+        )
+        return "\n".join(lines) + "\n"
 
     # 5. Collect replay EID texts (raw EID -> raw text) + tree-leaf EIDs
     replay_eid_texts, replay_leaf_eids = _collect_replay_eid_texts(replayed_ir)
