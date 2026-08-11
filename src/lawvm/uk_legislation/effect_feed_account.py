@@ -196,15 +196,31 @@ def _record_digest(record: UKEffectRecord) -> str:
         "requires_applied": record.requires_applied,
         "modified": record.modified,
         "affected_uri": record.affected_uri,
+        "affected_class": record.affected_class,
+        "affected_year": record.affected_year,
+        "affected_number": record.affected_number,
         "affected_provisions": record.affected_provisions,
+        "affected_title": record.affected_title,
         "affecting_uri": record.affecting_uri,
+        "affecting_class": record.affecting_class,
+        "affecting_year": record.affecting_year,
+        "affecting_number": record.affecting_number,
         "affecting_provisions": record.affecting_provisions,
+        "affecting_title": record.affecting_title,
         "in_force_dates": record.in_force_dates,
         "savings_references": record.savings_references,
         "affected_extent": record.affected_extent,
         "affecting_effects_extent": record.affecting_effects_extent,
         "affecting_territorial_application": record.affecting_territorial_application,
         "metadata_only": record.metadata_only,
+        "comments": record.comments,
+        "source_payload_provision": record.source_payload_provision,
+        "source_table_column_recovery_rule_id": (
+            record.source_table_column_recovery_rule_id
+        ),
+        "source_table_column_recovery": [
+            item.to_dict() for item in record.source_table_column_recovery
+        ],
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
@@ -484,14 +500,34 @@ def acquire_convergent_effect_feed(
             rows.append((locator, response.body))
             responses[locator] = response
         second = fetch_page(root_url)
+        # Page one is the generation coordinate, but a stable head/count does
+        # not prove that an already-fetched body page stayed unchanged.  Refetch
+        # every numbered page and compare its body digest as well; otherwise a
+        # mid-run page mutation can be silently admitted under the same count.
+        refetched_page_digests: list[str] = []
+        pages_stable = True
+        for page in range(2, declared + 1):
+            locator = f"{root_url}&page={page}"
+            refetched = fetch_page(locator)
+            refetched_page_digests.append(_body_digest(refetched.body))
+            initial_body = next(
+                body for row_locator, body in rows if row_locator == locator
+            )
+            if _body_digest(initial_body) != refetched_page_digests[-1]:
+                pages_stable = False
         stable = (
             _body_digest(first.body) == _body_digest(second.body)
             and second.body is not None
             and _effect_feed_declared_page_count(second.body) == declared
+            and pages_stable
         )
         last_rows = tuple(rows)
         last_responses = responses
-        last_witnesses = (_body_digest(first.body), _body_digest(second.body))
+        last_witnesses = (
+            _body_digest(first.body),
+            _body_digest(second.body),
+            *refetched_page_digests,
+        )
         if stable:
             account = build_effect_feed_account(
                 statute_id,

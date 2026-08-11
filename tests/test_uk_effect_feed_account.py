@@ -10,7 +10,14 @@ from lawvm.uk_legislation.effect_feed_account import (
 from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
 
 
-def _feed(*, total_pages: str, effect_id: str, extra_effect_id: str = "") -> bytes:
+def _feed(
+    *,
+    total_pages: str,
+    effect_id: str,
+    extra_effect_id: str = "",
+    comments: str = "",
+) -> bytes:
+    comment_attr = f' Comments="{comments}"' if comments else ""
     extra = (
         f"<entry><ukm:Effect EffectId=\"{extra_effect_id}\" Type=\"inserted\" Applied=\"true\"/></entry>"
         if extra_effect_id
@@ -21,7 +28,7 @@ def _feed(*, total_pages: str, effect_id: str, extra_effect_id: str = "") -> byt
         + 'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation" '
         + 'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
         + f"<leg:totalPages>{total_pages}</leg:totalPages>"
-        + f"<entry><ukm:Effect EffectId=\"{effect_id}\" Type=\"inserted\" Applied=\"true\"/></entry>"
+        + f"<entry><ukm:Effect EffectId=\"{effect_id}\" Type=\"inserted\" Applied=\"true\"{comment_attr}/></entry>"
         + extra
         + "</feed>"
     ).encode()
@@ -97,6 +104,22 @@ def test_account_occurrences_keep_duplicate_effect_rows_before_dedup() -> None:
     assert len(account.records) == 1
 
 
+def test_account_root_covers_all_source_bearing_effect_fields() -> None:
+    page_one = "https://example.test/data.feed"
+    first = build_effect_feed_account(
+        "ukpga/2020/17",
+        ((page_one, _feed(total_pages="1", effect_id="same", comments="first")),),
+    )
+    second = build_effect_feed_account(
+        "ukpga/2020/17",
+        ((page_one, _feed(total_pages="1", effect_id="same", comments="second")),),
+    )
+
+    assert first.records[0].comments == "first"
+    assert second.records[0].comments == "second"
+    assert first.account_root != second.account_root
+
+
 def test_account_blocks_occurrence_without_canonical_effect_id() -> None:
     page_one = "https://example.test/data.feed"
     account = build_effect_feed_account(
@@ -131,7 +154,9 @@ def test_live_acquisition_requires_page_one_convergence() -> None:
     assert result.account.convergence_status is UKEffectFeedConvergenceStatus.STABLE
     assert result.attempts == 1
     assert result.finding_rule_ids == ()
-    assert len(result.account.convergence_witnesses) == 2
+    # The account keeps page-one's before/after digests plus one digest for the
+    # refetched numbered page, so a stable head cannot hide a body-page change.
+    assert len(result.account.convergence_witnesses) == 3
 
 
 def test_live_acquisition_with_changing_head_is_blocking() -> None:
@@ -159,6 +184,31 @@ def test_live_acquisition_with_changing_head_is_blocking() -> None:
     assert result.account.convergence_status is UKEffectFeedConvergenceStatus.UNSTABLE
     assert result.finding_rule_ids == ("uk_effect_feed_generation_unstable_rejected",)
     assert result.attempts == 2
+
+
+def test_live_acquisition_rejects_body_page_change_with_stable_head() -> None:
+    page_one = "https://example.test/data.feed?results-count=50&sort=modified"
+    page_two = page_one + "&page=2"
+    page_two_bodies = iter(
+        (
+            _feed(total_pages="2", effect_id="two"),
+            _feed(total_pages="2", effect_id="changed"),
+        )
+    )
+    head = _feed(total_pages="2", effect_id="one")
+
+    def fetch(locator: str) -> UKEffectPageResponse:
+        if locator == page_one:
+            return UKEffectPageResponse(locator=locator, body=head)
+        return UKEffectPageResponse(locator=locator, body=next(page_two_bodies))
+
+    result = acquire_convergent_effect_feed(
+        "ukpga/2020/17", fetch, max_attempts=1, base_url=page_one
+    )
+
+    assert result.account.complete is False
+    assert result.account.convergence_status is UKEffectFeedConvergenceStatus.UNSTABLE
+    assert result.finding_rule_ids == ("uk_effect_feed_generation_unstable_rejected",)
 
 
 def test_archive_loader_can_publish_the_same_generation_account() -> None:
