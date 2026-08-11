@@ -2107,6 +2107,14 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A structured successor presented before its proved source predecessor is "
         "refused with a dependency finding instead of being reordered by iteration."
     ),
+    "us_structured_state_clause_ast_dependency": (
+        "A typed ClauseAST operation edge is projected into a non-authorizing "
+        "StructuredDependency carrier only when both endpoints are operations."
+    ),
+    "us_structured_state_clause_ast_dependency_rejected": (
+        "Missing, non-operation, duplicate, or otherwise invalid ClauseAST "
+        "dependency endpoints remain structured findings instead of disappearing."
+    ),
     "us_structured_state_apply_seam_rejected": (
         "A structured candidate rejected by the universal apply seam remains a "
         "typed refusal with its invariant rejection codes instead of being returned "

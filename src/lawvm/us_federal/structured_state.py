@@ -54,7 +54,7 @@ from lawvm.us_federal.release_points import (
     StraddleStatus,
     resolve_straddle,
 )
-from lawvm.us_federal.clause_ast import ClauseAST
+from lawvm.us_federal.clause_ast import ClauseAST, ClauseASTNodeKind
 from lawvm.us_federal.source_tree import (
     UscSection,
     UscSourceDocument,
@@ -77,6 +77,10 @@ STRUCTURED_OCCUPIED_DESTINATION_RULE_ID = "us_structured_state_occupied_destinat
 STRUCTURED_MIGRATION_RULE_ID = "us_structured_state_relabel_migration"
 STRUCTURED_MOVE_RULE_ID = "us_structured_state_move_destination"
 STRUCTURED_DEPENDENCY_RULE_ID = "us_structured_state_dependency_unresolved"
+STRUCTURED_CLAUSE_AST_DEPENDENCY_RULE_ID = "us_structured_state_clause_ast_dependency"
+STRUCTURED_CLAUSE_AST_DEPENDENCY_REJECTED_RULE_ID = (
+    "us_structured_state_clause_ast_dependency_rejected"
+)
 STRUCTURED_APPLY_SEAM_REJECTED_RULE_ID = "us_structured_state_apply_seam_rejected"
 STRUCTURED_APPLY_NOOP_RULE_ID = "us_structured_state_apply_noop"
 STRUCTURED_PARITY_RULE_ID = "us_structured_state_parity"
@@ -258,6 +262,134 @@ class StructuredDependency:
             raise ValueError(f"{STRUCTURED_DEPENDENCY_RULE_ID}: self dependency")
         if type(self.rule_id) is not str or not self.rule_id.strip():
             raise ValueError(f"{STRUCTURED_DEPENDENCY_RULE_ID}: rule_id must be non-empty text")
+
+
+@dataclass(frozen=True, slots=True)
+class ClauseASTDependencyProjection:
+    """Evidence-only admission of source ClauseAST edges into structured apply.
+
+    The projection converts only edges whose endpoints are typed operation
+    nodes.  Parent/container edges and missing endpoints remain findings, so a
+    source tree cannot silently become an execution dependency merely by being
+    present.  Callers must still pass the accepted dependencies explicitly to
+    :func:`apply_us_structured_operations`.
+    """
+
+    dependencies: tuple[StructuredDependency, ...]
+    findings: tuple[StructuredFinding, ...] = ()
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        if self.replay_authorized:
+            raise ValueError(
+                f"{STRUCTURED_CLAUSE_AST_DEPENDENCY_RULE_ID}: projection cannot authorize replay"
+            )
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "dependencies": [
+                {
+                    "predecessor_op_id": dependency.predecessor_op_id,
+                    "successor_op_id": dependency.successor_op_id,
+                    "rule_id": dependency.rule_id,
+                }
+                for dependency in self.dependencies
+            ],
+            "findings": [finding.to_jsonable() for finding in self.findings],
+            "replay_authorized": False,
+        }
+
+
+def project_clause_ast_dependencies(ast: ClauseAST) -> ClauseASTDependencyProjection:
+    """Project exact ClauseAST operation edges into a non-authorizing carrier."""
+
+    if not isinstance(ast, ClauseAST):
+        raise TypeError("project_clause_ast_dependencies requires ClauseAST")
+    nodes = ast.node_by_id
+    accepted: list[StructuredDependency] = []
+    findings: list[StructuredFinding] = []
+    seen: set[tuple[str, str, str]] = set()
+    for edge in ast.dependencies:
+        predecessor = nodes.get(edge.predecessor_id)
+        successor = nodes.get(edge.successor_id)
+        if predecessor is None or successor is None:
+            findings.append(
+                StructuredFinding(
+                    rule_id=STRUCTURED_CLAUSE_AST_DEPENDENCY_REJECTED_RULE_ID,
+                    message=(
+                        f"{STRUCTURED_CLAUSE_AST_DEPENDENCY_REJECTED_RULE_ID}: "
+                        "ClauseAST dependency endpoint is absent"
+                    ),
+                    detail={
+                        "predecessor_id": edge.predecessor_id,
+                        "successor_id": edge.successor_id,
+                    },
+                )
+            )
+            continue
+        if (
+            predecessor.kind is not ClauseASTNodeKind.OPERATION
+            or successor.kind is not ClauseASTNodeKind.OPERATION
+            or not predecessor.operation_id.strip()
+            or not successor.operation_id.strip()
+        ):
+            findings.append(
+                StructuredFinding(
+                    rule_id=STRUCTURED_CLAUSE_AST_DEPENDENCY_REJECTED_RULE_ID,
+                    message=(
+                        f"{STRUCTURED_CLAUSE_AST_DEPENDENCY_REJECTED_RULE_ID}: "
+                        "only typed operation endpoints may enter structured ordering"
+                    ),
+                    detail={
+                        "predecessor_id": edge.predecessor_id,
+                        "successor_id": edge.successor_id,
+                        "predecessor_kind": predecessor.kind.value,
+                        "successor_kind": successor.kind.value,
+                    },
+                )
+            )
+            continue
+        key = (predecessor.operation_id, successor.operation_id, edge.rule_id)
+        if key in seen:
+            findings.append(
+                StructuredFinding(
+                    rule_id=STRUCTURED_CLAUSE_AST_DEPENDENCY_REJECTED_RULE_ID,
+                    message=(
+                        f"{STRUCTURED_CLAUSE_AST_DEPENDENCY_REJECTED_RULE_ID}: "
+                        "duplicate ClauseAST dependency is retained as a finding"
+                    ),
+                    detail={
+                        "predecessor_op_id": predecessor.operation_id,
+                        "successor_op_id": successor.operation_id,
+                        "rule_id": edge.rule_id,
+                    },
+                )
+            )
+            continue
+        seen.add(key)
+        try:
+            accepted.append(
+                StructuredDependency(
+                    predecessor_op_id=predecessor.operation_id,
+                    successor_op_id=successor.operation_id,
+                    rule_id=edge.rule_id or STRUCTURED_CLAUSE_AST_DEPENDENCY_RULE_ID,
+                )
+            )
+        except ValueError as exc:
+            findings.append(
+                StructuredFinding(
+                    rule_id=STRUCTURED_CLAUSE_AST_DEPENDENCY_REJECTED_RULE_ID,
+                    message=str(exc),
+                    detail={
+                        "predecessor_id": edge.predecessor_id,
+                        "successor_id": edge.successor_id,
+                    },
+                )
+            )
+    return ClauseASTDependencyProjection(
+        dependencies=tuple(accepted),
+        findings=tuple(findings),
+    )
 
 
 @dataclass(frozen=True, slots=True)
