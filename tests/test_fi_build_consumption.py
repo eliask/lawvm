@@ -789,7 +789,7 @@ def test_edge_payload_invalid_consumption_role_refuses_projection() -> None:
 @pytest.mark.parametrize("field", ["build_id", "consumption_role"])
 def test_edge_payload_constructor_rejects_non_string_identity_fields(field: str) -> None:
     """The typed edge carrier must reject values that JSON coercion could hide."""
-    values = {
+    values: dict[str, Any] = {
         "schema": "lawvm.consumed_by_build.v0",
         "build_id": "export:s:sha256:build",
         "build_kind": "export",
@@ -800,7 +800,7 @@ def test_edge_payload_constructor_rejects_non_string_identity_fields(field: str)
     }
     values[field] = 7  # type: ignore[assignment]
     with pytest.raises(BuildConsumptionError, match="edge_payload_shape"):
-        BuildConsumptionEdgePayload(**values)
+        BuildConsumptionEdgePayload(**cast(Any, values))
 
 
 def test_record_content_hash_commits_to_count(tmp_path: Path) -> None:

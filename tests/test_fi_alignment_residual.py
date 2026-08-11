@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import pytest
-
 from lawvm.finland.fi_fi_attribution import (
     FI_ALIGNMENT_ORDINAL_RULE_ID,
     FiFiCause,
@@ -84,13 +82,6 @@ def test_ordinal_alignment_witness_distinguishes_citation_digits() -> None:
     assert witness.left_digit_sequence != witness.right_digit_sequence
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "The current diff-only 1972/572 and 1974/970 fixtures expose no "
-        "ordinal-fallback rows; synthetic typed-owner witnesses remain active."
-    ),
-)
 def test_real_alignment_rows_have_typed_owners() -> None:
     from lawvm.tools.structural_review import compute_statute_section_comparisons
 
@@ -113,18 +104,24 @@ def test_real_alignment_rows_have_typed_owners() -> None:
         comparisons_970,
         coordinate=_coordinate(),
     )
+    # The live structural comparator now owns these rows with its typed
+    # sequence-alignment basis; ordinal fallback remains covered by the
+    # synthetic witnesses above.  The production check must still prove that
+    # every real alignment row carries a source-footing owner and safe default.
     owned = tuple(
         event
         for event in (*events_572, *events_970)
-        if event.match_basis == "ordinal_fallback"
+        if event.match_basis == "sequence_alignment"
     )
     assert owned
-    assert all(event.alignment_ordinal_witness is not None for event in owned)
-    profiles = {
-        event.alignment_ordinal_witness.change_profile
+    assert all(event.cause is FiFiCause.SOURCE_FOOTING_GAP for event in owned)
+    assert all(event.missing_proofs for event in owned)
+    assert all(
+        event.safe_default == "preserve_residual_without_replay_mutation"
         for event in owned
-        if event.alignment_ordinal_witness is not None
-    }
-    assert "single_token_source_quality_candidate" in profiles
-    assert "citation_digit_discrepancy" in profiles
-    assert "punctuation_or_spacing" in profiles
+    )
+    assert any(
+        event.source_text_quality_witness is not None
+        and event.source_text_quality_witness.changed_left_token == "Millojn"
+        for event in owned
+    )
