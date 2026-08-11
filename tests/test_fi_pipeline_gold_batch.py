@@ -13,6 +13,10 @@ from lawvm.tools.fi_pipeline_gold_batch import (
     run_batch,
     write_jsonl,
 )
+from lawvm.finland.citation_routing import _johtolause_references_parent
+from lawvm.finland.johtolause import extract_legal_ops
+from lawvm.finland.kumotaan import _extract_kumotaan_section_refs
+from lawvm.finland.metadata import get_johtolause
 
 
 def _store(path: Path, *captures: AmendmentCapture) -> None:
@@ -148,6 +152,77 @@ def test_exact_case_selector_is_strict_and_jsonl_preserves_receipt(tmp_path: Pat
             source_loader=lambda _sid: None,
             case_id="1958/370/2017/does-not-exist",
         )
+
+
+def test_synthetic_saved_run_matches_historical_pure_check_contract(tmp_path: Path) -> None:
+    """The batch rows match the predecessor checks on one saved capture population.
+
+    This is a differential qualification of the runner against the existing pure
+    owners, not a new check implementation and not a claim about the unavailable
+    tracked corpus capture database.
+    """
+    first_preamble = "Muutetaan 1 §."
+    second_preamble = "Kumotaan 5 §."
+    first = AmendmentCapture(
+        statute_id="1958/370",
+        amendment_id="2017/794",
+        preamble_raw=first_preamble,
+        preamble_normalized=first_preamble,
+        peg_ops=[{"action": "replace", "target": "section:1"}],
+        extraction_path="grammar",
+        citation_match=True,
+    )
+    second = AmendmentCapture(
+        statute_id="1958/370",
+        amendment_id="2017/1000",
+        preamble_raw=second_preamble,
+        preamble_normalized=second_preamble,
+        peg_ops=[{"action": "repeal", "target": "section:5"}],
+        extraction_path="grammar",
+        citation_match=True,
+    )
+    db_path = tmp_path / "saved" / "pipeline_gold.db"
+    _store(db_path, second, first)
+
+    def source_for(amendment_id: str) -> bytes:
+        preamble = {
+            "2017/794": first_preamble,
+            "2017/1000": second_preamble,
+        }[amendment_id]
+        return (
+            '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+            "<act><preamble><formula name=\"enactingClause\"><p>"
+            + preamble
+            + "</p></formula></preamble><body /></act></akomaNtoso>"
+        ).encode("utf-8")
+
+    report = run_batch(db_path, source_loader=source_for)
+    result_rows = {
+        (result.case_id, result.check): (result.status, result.reason_code)
+        for result in report.results
+    }
+
+    for capture in (first, second):
+        source = source_for(capture.amendment_id)
+        case_id = f"{capture.statute_id}/{capture.amendment_id}"
+        assert get_johtolause(source) == capture.preamble_raw
+        assert tuple(
+            (operation.action.value, str(operation.target))
+            for operation in extract_legal_ops(capture.preamble_normalized)
+        ) == tuple((item["action"], item["target"]) for item in capture.peg_ops)
+        assert _johtolause_references_parent(
+            capture.preamble_raw, capture.statute_id
+        ) == capture.citation_match
+
+        if capture is first:
+            expected_repeal = ("typed_unavailable", "not_applicable")
+        else:
+            assert set(_extract_kumotaan_section_refs(capture.preamble_raw)) == {"5"}
+            expected_repeal = ("pass", "conservative_overlap_or_empty")
+        assert result_rows[(case_id, "kumotaan_refs_overlap_peg_repeal_sections")] == expected_repeal
+        assert result_rows[(case_id, "johtolause_extraction")] == ("pass", "exact_match")
+        assert result_rows[(case_id, "peg_ops_count_and_actions")] == ("pass", "exact_match")
+        assert result_rows[(case_id, "citation_match")] == ("pass", "exact_match")
 
 
 def test_capture_shape_and_case_check_failures_are_typed(tmp_path: Path) -> None:
