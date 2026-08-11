@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from lawvm.uk_legislation.effect_feed_account import build_effect_feed_account
+from lawvm.uk_legislation.effect_feed_account import (
+    UKEffectFeedConvergenceStatus,
+    UKEffectPageResponse,
+    acquire_convergent_effect_feed,
+    build_effect_feed_account,
+)
 
 
 def _feed(*, total_pages: str, effect_id: str, extra_effect_id: str = "") -> bytes:
@@ -63,3 +68,52 @@ def test_account_occurrences_keep_duplicate_effect_rows_before_dedup() -> None:
     # canonical record.
     assert len(account.occurrences) == 2
     assert len(account.records) == 1
+
+
+def test_live_acquisition_requires_page_one_convergence() -> None:
+    page_one = "https://example.test/data.feed?results-count=50&sort=modified"
+    page_two = page_one + "&page=2"
+    bodies = {
+        page_one: _feed(total_pages="2", effect_id="one"),
+        page_two: _feed(total_pages="2", effect_id="two"),
+    }
+
+    def fetch(locator: str) -> UKEffectPageResponse:
+        return UKEffectPageResponse(locator=locator, body=bodies[locator])
+
+    result = acquire_convergent_effect_feed(
+        "ukpga/2020/17", fetch, base_url=page_one
+    )
+
+    assert result.account.complete is True
+    assert result.account.convergence_status is UKEffectFeedConvergenceStatus.STABLE
+    assert result.attempts == 1
+    assert result.finding_rule_ids == ()
+    assert len(result.account.convergence_witnesses) == 2
+
+
+def test_live_acquisition_with_changing_head_is_blocking() -> None:
+    page_one = "https://example.test/data.feed?results-count=50&sort=modified"
+    page_two = page_one + "&page=2"
+    page_one_bodies = iter(
+        (
+            _feed(total_pages="2", effect_id="one"),
+            _feed(total_pages="2", effect_id="changed"),
+            _feed(total_pages="2", effect_id="changed-again"),
+            _feed(total_pages="2", effect_id="changed-final"),
+        )
+    )
+    page_two_body = _feed(total_pages="2", effect_id="two")
+
+    def fetch(locator: str) -> UKEffectPageResponse:
+        body = next(page_one_bodies) if locator == page_one else page_two_body
+        return UKEffectPageResponse(locator=locator, body=body)
+
+    result = acquire_convergent_effect_feed(
+        "ukpga/2020/17", fetch, max_attempts=2, base_url=page_one
+    )
+
+    assert result.account.complete is False
+    assert result.account.convergence_status is UKEffectFeedConvergenceStatus.UNSTABLE
+    assert result.finding_rule_ids == ("uk_effect_feed_generation_unstable_rejected",)
+    assert result.attempts == 2

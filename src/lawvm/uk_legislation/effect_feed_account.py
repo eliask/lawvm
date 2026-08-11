@@ -12,7 +12,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
+from enum import StrEnum
+from typing import Protocol
 
 from lxml import etree as ET
 
@@ -20,12 +22,47 @@ from lawvm.uk_legislation.effects import (
     UKEffectFeedGenerationCertificate,
     UKEffectRecord,
     _effect_feed_page_number,
+    _effect_feed_declared_page_count,
+    _parse_effects_feed_payload,
     _certify_effect_feed_generation,
     parse_effects_from_bytes,
 )
 
 
 UK_EFFECT_ACCOUNT_RULE_ID = "uk_effect_feed_account.immutable_head_v1"
+
+
+class UKEffectFeedConvergenceStatus(StrEnum):
+    """Whether page-one stability was proved at acquisition."""
+
+    PINNED_OFFLINE = "pinned_offline"
+    STABLE = "stable"
+    UNSTABLE = "unstable"
+    PARTIAL = "partial"
+
+
+@dataclass(frozen=True, slots=True)
+class UKEffectPageResponse:
+    """One acquisition response, retained separately from parsed effects."""
+
+    locator: str
+    body: bytes | None
+    retrieved_at: str = ""
+    etag: str = ""
+    last_modified: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.locator.strip():
+            raise ValueError("effect page response requires locator")
+        for field_name in ("retrieved_at", "etag", "last_modified"):
+            if type(getattr(self, field_name)) is not str:
+                raise TypeError(f"{field_name} must be text")
+
+
+class UKEffectPageFetcher(Protocol):
+    """Callback protocol for the acquisition seam."""
+
+    def __call__(self, locator: str) -> UKEffectPageResponse: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +72,9 @@ class UKEffectPageWitness:
     body_sha256: str
     body_length: int
     payload_valid: bool
+    retrieved_at: str = ""
+    etag: str = ""
+    last_modified: str = ""
 
     def __post_init__(self) -> None:
         if not self.locator:
@@ -71,13 +111,26 @@ class UKEffectFeedAccountHead:
     generation: UKEffectFeedGenerationCertificate
     parse_rejection_rules: tuple[str, ...]
     account_root: str
+    convergence_status: UKEffectFeedConvergenceStatus = (
+        UKEffectFeedConvergenceStatus.PINNED_OFFLINE
+    )
+    convergence_witnesses: tuple[str, ...] = ()
 
     @property
     def complete(self) -> bool:
         """Return whether this account can be treated as a complete source set."""
 
-        return self.generation.complete and not self.parse_rejection_rules and all(
-            witness.payload_valid for witness in self.page_witnesses
+        return (
+            self.generation.complete
+            and self.convergence_status
+            in {
+                UKEffectFeedConvergenceStatus.PINNED_OFFLINE,
+                UKEffectFeedConvergenceStatus.STABLE,
+            }
+            and not self.parse_rejection_rules
+            and all(
+                witness.payload_valid for witness in self.page_witnesses
+            )
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -93,6 +146,9 @@ class UKEffectFeedAccountHead:
                     "body_sha256": witness.body_sha256,
                     "body_length": witness.body_length,
                     "payload_valid": witness.payload_valid,
+                    "retrieved_at": witness.retrieved_at,
+                    "etag": witness.etag,
+                    "last_modified": witness.last_modified,
                 }
                 for witness in self.page_witnesses
             ],
@@ -100,6 +156,8 @@ class UKEffectFeedAccountHead:
             "record_count": len(self.records),
             "record_digests": list(self.record_digests),
             "parse_rejection_rules": list(self.parse_rejection_rules),
+            "convergence_status": self.convergence_status.value,
+            "convergence_witnesses": list(self.convergence_witnesses),
         }
 
 
@@ -180,6 +238,8 @@ def _account_root(
     record_digests: tuple[str, ...],
     generation: UKEffectFeedGenerationCertificate,
     parse_rejection_rules: tuple[str, ...],
+    convergence_status: UKEffectFeedConvergenceStatus,
+    convergence_witnesses: tuple[str, ...],
 ) -> str:
     payload = {
         "statute_id": statute_id,
@@ -190,6 +250,9 @@ def _account_root(
                 "body_sha256": witness.body_sha256,
                 "body_length": witness.body_length,
                 "payload_valid": witness.payload_valid,
+                "retrieved_at": witness.retrieved_at,
+                "etag": witness.etag,
+                "last_modified": witness.last_modified,
             }
             for witness in page_witnesses
         ],
@@ -220,6 +283,8 @@ def _account_root(
             "page_one_payload_valid": generation.page_one_payload_valid,
         },
         "parse_rejection_rules": list(parse_rejection_rules),
+        "convergence_status": convergence_status.value,
+        "convergence_witnesses": list(convergence_witnesses),
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
@@ -228,6 +293,12 @@ def _account_root(
 def build_effect_feed_account(
     statute_id: str,
     feed_rows: Iterable[tuple[str, bytes | None]],
+    *,
+    page_responses: Mapping[str, UKEffectPageResponse] | None = None,
+    convergence_status: UKEffectFeedConvergenceStatus = (
+        UKEffectFeedConvergenceStatus.PINNED_OFFLINE
+    ),
+    convergence_witnesses: Sequence[str] = (),
 ) -> UKEffectFeedAccountHead:
     """Build one deterministic account head from archive/feed page witnesses."""
 
@@ -236,6 +307,10 @@ def build_effect_feed_account(
     normalized_rows = tuple(
         sorted(feed_rows, key=lambda item: (_page_number(item[0]), item[0]))
     )
+    response_map = page_responses or {}
+    witnesses = tuple(convergence_witnesses)
+    if any(type(item) is not str or not item for item in witnesses):
+        raise ValueError("convergence_witnesses must contain non-empty text")
     generation = _certify_effect_feed_generation(statute_id, list(normalized_rows))
     page_witnesses: list[UKEffectPageWitness] = []
     payloads: list[bytes] = []
@@ -255,6 +330,9 @@ def build_effect_feed_account(
                         data=data,
                     )
                 )
+        response = response_map.get(locator)
+        if response is None:
+            response = UKEffectPageResponse(locator=locator, body=data)
         page_witnesses.append(
             UKEffectPageWitness(
                 locator=locator,
@@ -262,6 +340,9 @@ def build_effect_feed_account(
                 body_sha256=_body_digest(data),
                 body_length=len(data or b""),
                 payload_valid=payload_valid,
+                retrieved_at=response.retrieved_at,
+                etag=response.etag,
+                last_modified=response.last_modified,
             )
         )
 
@@ -295,6 +376,8 @@ def build_effect_feed_account(
         record_digests=record_digests,
         generation=generation,
         parse_rejection_rules=rejection_rules,
+        convergence_status=convergence_status,
+        convergence_witnesses=witnesses,
     )
     return UKEffectFeedAccountHead(
         statute_id=statute_id,
@@ -305,4 +388,112 @@ def build_effect_feed_account(
         generation=generation,
         parse_rejection_rules=rejection_rules,
         account_root=root,
+        convergence_status=convergence_status,
+        convergence_witnesses=witnesses,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class UKConvergentEffectFeedResult:
+    """Acquisition result whose account is complete only after convergence."""
+
+    account: UKEffectFeedAccountHead
+    attempts: int
+    finding_rule_ids: tuple[str, ...] = ()
+
+
+def acquire_convergent_effect_feed(
+    statute_id: str,
+    fetch_page: UKEffectPageFetcher,
+    *,
+    max_attempts: int = 2,
+    base_url: str | None = None,
+) -> UKConvergentEffectFeedResult:
+    """Fetch and prove one stable feed generation without replay authority.
+
+    Page one is fetched before every attempt and once again after all declared
+    pages.  A body or declared-count change is an unstable generation, not a
+    first/last-row precedence decision.  The final account remains useful as
+    evidence, but ``complete`` stays false unless a stable pass is proved.
+    """
+
+    if max_attempts < 1:
+        raise ValueError("max_attempts must be positive")
+    root_url = base_url or (
+        f"https://www.legislation.gov.uk/changes/affected/{statute_id}/"
+        "data.feed?results-count=50&sort=modified"
+    )
+    last_rows: tuple[tuple[str, bytes | None], ...] = ()
+    last_responses: dict[str, UKEffectPageResponse] = {}
+    last_witnesses: tuple[str, ...] = ()
+    for attempt in range(1, max_attempts + 1):
+        first = fetch_page(root_url)
+        if first.locator != root_url:
+            raise ValueError(
+                f"{UK_EFFECT_ACCOUNT_RULE_ID}: fetcher returned wrong page-one locator"
+            )
+        rows: list[tuple[str, bytes | None]] = [(root_url, first.body)]
+        responses = {root_url: first}
+        root, payload_error = (
+            _parse_effects_feed_payload(first.body)
+            if first.body
+            else (None, "missing_payload")
+        )
+        declared = (
+            _effect_feed_declared_page_count(first.body)
+            if root is not None and payload_error is None and first.body
+            else None
+        )
+        if declared is None:
+            account = build_effect_feed_account(
+                statute_id,
+                rows,
+                page_responses=responses,
+                convergence_status=UKEffectFeedConvergenceStatus.PARTIAL,
+                convergence_witnesses=(_body_digest(first.body),),
+            )
+            return UKConvergentEffectFeedResult(
+                account=account,
+                attempts=attempt,
+                finding_rule_ids=(
+                    "uk_effect_feed_generation_page_count_missing_rejected"
+                    if payload_error is None
+                    else "uk_effect_feed_generation_page_one_invalid_rejected",
+                ),
+            )
+        for page in range(2, declared + 1):
+            locator = f"{root_url}&page={page}"
+            response = fetch_page(locator)
+            rows.append((locator, response.body))
+            responses[locator] = response
+        second = fetch_page(root_url)
+        stable = (
+            _body_digest(first.body) == _body_digest(second.body)
+            and second.body is not None
+            and _effect_feed_declared_page_count(second.body) == declared
+        )
+        last_rows = tuple(rows)
+        last_responses = responses
+        last_witnesses = (_body_digest(first.body), _body_digest(second.body))
+        if stable:
+            account = build_effect_feed_account(
+                statute_id,
+                rows,
+                page_responses=responses,
+                convergence_status=UKEffectFeedConvergenceStatus.STABLE,
+                convergence_witnesses=last_witnesses,
+            )
+            return UKConvergentEffectFeedResult(account=account, attempts=attempt)
+
+    account = build_effect_feed_account(
+        statute_id,
+        last_rows,
+        page_responses=last_responses,
+        convergence_status=UKEffectFeedConvergenceStatus.UNSTABLE,
+        convergence_witnesses=last_witnesses,
+    )
+    return UKConvergentEffectFeedResult(
+        account=account,
+        attempts=max_attempts,
+        finding_rule_ids=("uk_effect_feed_generation_unstable_rejected",),
     )
