@@ -25,6 +25,7 @@ from lawvm.uk_legislation.text_selectors import (
     OpeningWordsAfterAnchorSelector,
     RangeFromToSelector,
     RangeToEndSelector,
+    ScheduleEntryChildParagraphSelector,
     selector_from_legacy_original,
 )
 from lawvm.uk_legislation.source_definition_fragments import (
@@ -1188,6 +1189,44 @@ def _legal_paragraph_blocks(text: str) -> list[re.Match[str]]:
     if blocks and _is_ordinal_paragraph_heading_block(blocks[0].group(0)):
         return blocks[1:]
     return blocks
+
+
+def _schedule_entry_child_paragraph_rewrite(
+    text: str,
+    *,
+    selector: ScheduleEntryChildParagraphSelector,
+    replacement: str,
+) -> tuple[str, bool]:
+    """Delete one source-labelled child paragraph from a flattened entry.
+
+    The first blank-line block is the entry heading; subsequent blocks are the
+    ordered-list child paragraphs.  The source selector owns the entry anchor
+    and label, while this helper proves the live heading and boundary before
+    changing the entry text.  No global text search or unlabeled ordinal is
+    admitted here.
+    """
+    if replacement:
+        return text, False
+    blocks = list(re.finditer(r"\S(?:.*?\S)?(?=(?:\n\s*\n)|$)", text, flags=re.S))
+    if len(blocks) < 2:
+        return text, False
+    anchor = _normalize_text(selector.anchor).strip(" ,;:")
+    if not anchor:
+        return text, False
+    heading = _normalize_text(blocks[0].group(0))
+    heading_pattern = rf'^[\s"“”\'‘’]*{re.escape(anchor)}(?=\s*[,;:\"“”\'‘’]|$)'
+    if re.match(heading_pattern, heading, flags=re.I) is None:
+        return text, False
+    child_ordinal = _child_ordinal(selector.child_label.strip().strip("()"))
+    if child_ordinal is None or child_ordinal < 1:
+        return text, False
+    child_index = child_ordinal  # block zero is the source entry heading
+    if child_index >= len(blocks):
+        return text, False
+    child_span = blocks[child_index].span()
+    new_text = f"{text[:child_span[0]]}{text[child_span[1]:]}"
+    new_text = " ".join(new_text.split()).strip()
+    return new_text, new_text != " ".join(text.split()).strip()
 
 
 def _is_ordinal_paragraph_heading_block(text: str) -> bool:
@@ -2674,6 +2713,46 @@ class UKReplayTextApplyMixin:
         """
         text_nodes = _text_nodes_in_document_order(node)
         selector = selector_from_legacy_original(match)
+
+        if isinstance(selector, ScheduleEntryChildParagraphSelector):
+            # This selector is deliberately narrower than the generic
+            # ``TEXT_PARAGRAPH_n`` family: only source-anchored schedule-entry
+            # carriers may be considered, and exactly one live entry must
+            # prove the heading and child boundary.
+            schedule_entry_nodes = [
+                (path, text_node)
+                for path, text_node in text_nodes
+                if (
+                    text_node.kind.value
+                    if isinstance(text_node.kind, IRNodeKind)
+                    else str(text_node.kind)
+                )
+                == IRNodeKind.SCHEDULE_ENTRY.value
+            ]
+            candidates: list[TextNodeRewriteCandidate] = []
+            for path, text_node in schedule_entry_nodes:
+                new_text, changed = _schedule_entry_child_paragraph_rewrite(
+                    text_node.text or "",
+                    selector=selector,
+                    replacement=replacement,
+                )
+                if changed:
+                    candidates.append((path, text_node, new_text))
+            if len(candidates) != 1:
+                return node, False
+            path, text_node, new_text = candidates[0]
+            replacement_node = dc_replace(text_node, text=new_text)
+            if not path:
+                self._replace_node_in_statute(text_node, replacement_node)
+                rebuilt = replacement_node
+            else:
+                rebuilt = self._replace_descendant_at_path(node, path, replacement_node)
+                self._replace_node_in_statute(node, rebuilt)
+            if recovery_rule_ids_out is not None:
+                recovery_rule_ids_out.append(
+                    "uk_replay_schedule_entry_child_paragraph_omission_applied"
+                )
+            return rebuilt, True
 
         if isinstance(selector, OpeningWordsAfterAnchorSelector):
             result = _rewrite_opening_words_after_anchor(

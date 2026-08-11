@@ -13,6 +13,7 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.core.timeline_selection import validate_selection_query
 from lawvm.core.stage_result import (
     EMPTY_EVIDENCE,
     NEUTRAL_AUTHORITY,
@@ -34,6 +35,7 @@ _UNLABELED_IR_NODE_KIND_VALUES = frozenset(
         IRNodeKind.NUM.value,
     }
 )
+_IR_NODE_KIND_VALUES = frozenset(member.value for member in IRNodeKind)
 _TOMBSTONE_VARIANT_KINDS = frozenset({"permanent", "temporary"})
 _TOMBSTONE_DISPOSITIONS = frozenset({"repeal", "temporary_expiry"})
 
@@ -252,6 +254,11 @@ TimelineIssueKind = Literal[
     "ambiguous_migration_branch",
     "ambiguous_projection_collision",
     "empty_same_day_interval",
+    # Base-less PIT reconstruction can still produce a legal-state tree, but
+    # the resulting statute container has no source identity. Keep the
+    # compatibility placeholder visible as an observation rather than letting
+    # ``unknown/unknown`` masquerade as an authoritative statute id.
+    "missing_materialization_base_identity",
     "missing_operation_date",
     "missing_renumber_destination",
     "missing_renumber_source",
@@ -271,6 +278,8 @@ TimelineIssueKind = Literal[
     "missing_insert_payload",
     "missing_replace_payload",
     "missing_replace_target",
+    "target_bound_from_active_ancestor",
+    "schedule_root_presentation_alias_bound",
     "same_wave_migration_destination_bound",
     "same_wave_renumber_transit_lineage_selected",
     "same_wave_renumber_vacated_destination_selected",
@@ -334,8 +343,11 @@ class MaterializationCoverage:
     def __post_init__(self) -> None:
         if not isinstance(self.as_of, str) or not self.as_of:
             raise ValueError("MaterializationCoverage.as_of must be a non-empty string")
+        if not isinstance(self.query_type, str) or not self.query_type:
+            raise ValueError("MaterializationCoverage.query_type must be a non-empty string")
         if self.query_type not in _MATERIALIZATION_QUERY_TYPES:
             raise ValueError("MaterializationCoverage.query_type is not supported")
+        validate_selection_query(as_of=self.as_of, query_type=self.query_type)
         if self.territory is not None and not isinstance(self.territory, str):
             raise TypeError("MaterializationCoverage.territory must be a string or None")
         if not isinstance(self.selected_address_count, int) or isinstance(
@@ -358,6 +370,10 @@ class MaterializationCoverage:
         object.__setattr__(self, "required_dimensions", tuple(self.required_dimensions))
         if any(not isinstance(dimension, str) or not dimension for dimension in self.required_dimensions):
             raise ValueError("MaterializationCoverage.required_dimensions must contain strings")
+        if len(set(self.required_dimensions)) != len(self.required_dimensions):
+            raise ValueError(
+                "MaterializationCoverage.required_dimensions must have unique dimensions"
+            )
 
 
 def _address_wire_path(address: Optional[LegalAddress]) -> tuple[dict[str, str], ...]:
@@ -431,11 +447,13 @@ class TimelineIssue:
             "renumber_source_bound_from_active_ancestor",
             "renumber_source_shadowed_by_active_ancestor",
             "renumber_source_bound_from_migration_history",
+            "target_bound_from_active_ancestor",
             "same_moment_target_version_dependency_applied",
             "same_moment_target_version_dependency_new_insert_independent",
             "same_wave_migration_destination_bound",
             "same_wave_renumber_transit_lineage_selected",
             "same_wave_renumber_vacated_destination_selected",
+            "missing_materialization_base_identity",
         }:
             return False
         return True
@@ -477,6 +495,9 @@ def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
     if issue.kind == "empty_same_day_interval":
         kind = "TIME.EMPTY_SAME_DAY_INTERVAL"
         role = OBSERVATION_ROLE
+    elif issue.kind == "missing_materialization_base_identity":
+        kind = "TIME.MATERIALIZATION_BASE_IDENTITY_MISSING"
+        role = OBSERVATION_ROLE
     elif issue.kind == "same_wave_migration_destination_bound":
         kind = "TIME.SAME_WAVE_MIGRATION_DESTINATION_BOUND"
         role = OBSERVATION_ROLE
@@ -494,6 +515,9 @@ def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
         role = OBSERVATION_ROLE
     elif issue.kind == "renumber_source_bound_from_migration_history":
         kind = "TIME.RENUMBER_SOURCE_BOUND_FROM_MIGRATION_HISTORY"
+        role = OBSERVATION_ROLE
+    elif issue.kind == "target_bound_from_active_ancestor":
+        kind = "TIME.TARGET_BOUND_FROM_ACTIVE_ANCESTOR"
         role = OBSERVATION_ROLE
     elif issue.kind == "renumber_destination_payload_root_mismatch":
         kind = "TIME.RENUMBER_DESTINATION_PAYLOAD_ROOT_MISMATCH"
@@ -569,12 +593,18 @@ class TombstoneRecord:
             raise TypeError("TombstoneRecord.address must be a LegalAddress")
         if not self.address.path:
             raise ValueError("TombstoneRecord.address must have a non-empty path")
-        _require_text(self.kind, "TombstoneRecord.kind")
+        _require_choice(self.kind, _IR_NODE_KIND_VALUES, "TombstoneRecord.kind")
         _require_text(self.label, "TombstoneRecord.label", allow_empty=True)
         if not self.label and self.kind not in _UNLABELED_IR_NODE_KIND_VALUES:
             raise ValueError(
                 "TombstoneRecord.label may be empty only for an intrinsically "
                 "unlabeled IR node kind"
+            )
+        leaf_kind, leaf_label = self.address.path[-1]
+        if self.kind != leaf_kind or self.label != leaf_label:
+            raise ValueError(
+                "TombstoneRecord kind/label must match the address leaf "
+                f"({leaf_kind!r}, {leaf_label!r})"
             )
         _require_text(self.source_statute, "TombstoneRecord.source_statute")
         for field_name, value in (
@@ -593,6 +623,27 @@ class TombstoneRecord:
             _TOMBSTONE_DISPOSITIONS,
             "TombstoneRecord.disposition",
         )
+
+    def to_jsonable_dict(self) -> dict[str, object]:
+        """Return the complete wire representation of this typed absence.
+
+        Tombstones are evidence for materialization-time absences, not nodes in
+        the legal-state tree.  They nevertheless belong in every durable
+        materialization artifact: omitting one at this boundary would make a
+        sourced repeal or temporary expiry indistinguishable from an
+        unaccounted drop.
+        """
+        return {
+            "address": _address_wire_path(self.address),
+            "kind": self.kind,
+            "label": self.label,
+            "source_statute": self.source_statute,
+            "effective": self.effective,
+            "enacted": self.enacted,
+            "variant_kind": self.variant_kind,
+            "op_id": self.op_id,
+            "disposition": self.disposition,
+        }
 
 
 @dataclass(frozen=True)
@@ -626,9 +677,17 @@ class MaterializationResult:
         object.__setattr__(self, "required_dimensions", tuple(self.required_dimensions))
         if any(not isinstance(dimension, str) or not dimension for dimension in self.required_dimensions):
             raise ValueError("MaterializationResult.required_dimensions must contain strings")
+        if len(set(self.required_dimensions)) != len(self.required_dimensions):
+            raise ValueError(
+                "MaterializationResult.required_dimensions must have unique dimensions"
+            )
         object.__setattr__(self, "ambiguous_addresses", tuple(self.ambiguous_addresses))
         if any(not isinstance(address, LegalAddress) for address in self.ambiguous_addresses):
             raise TypeError("MaterializationResult.ambiguous_addresses must contain LegalAddress")
+        if len(set(self.ambiguous_addresses)) != len(self.ambiguous_addresses):
+            raise ValueError(
+                "MaterializationResult.ambiguous_addresses must have unique addresses"
+            )
         object.__setattr__(self, "issues", tuple(self.issues))
         if any(not isinstance(issue, TimelineIssue) for issue in self.issues):
             raise TypeError("MaterializationResult.issues must contain TimelineIssue")
@@ -639,6 +698,9 @@ class MaterializationResult:
         object.__setattr__(self, "tombstones", tuple(self.tombstones))
         if any(not isinstance(tomb, TombstoneRecord) for tomb in self.tombstones):
             raise TypeError("MaterializationResult.tombstones must contain TombstoneRecord")
+        tombstone_addresses = tuple(tomb.address for tomb in self.tombstones)
+        if len(set(tombstone_addresses)) != len(tombstone_addresses):
+            raise ValueError("MaterializationResult.tombstones must have unique addresses")
 
         blocking_issues = tuple(issue for issue in self.issues if issue.blocking)
         if self.materialization_status == "materialized" and blocking_issues:
@@ -673,8 +735,10 @@ class MaterializationResult:
         producer: str = "lawvm.core.timeline",
         version: str = "1",
     ) -> ArtifactEnvelope[dict[str, object]]:
-        """Wrap PIT materialization metadata and issues in a durable artifact."""
+        """Wrap the complete PIT materialization account in a durable artifact."""
         blockers = tuple(issue.rule_id for issue in self.issues if issue.blocking)
+        if self.materialization_status == "degraded_missing_scope":
+            blockers = (MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON, *blockers)
         status = ProcessingStatus(kind="partial", blockers=blockers) if blockers else ProcessingStatus(kind="complete")
         certificate_payload: Optional[dict[str, object]] = None
         if self.certificate is not None:
@@ -699,6 +763,9 @@ class MaterializationResult:
                 ),
                 "issues": tuple(issue.to_jsonable_dict() for issue in self.issues),
                 "certificate": certificate_payload,
+                "tombstones": tuple(
+                    tombstone.to_jsonable_dict() for tombstone in self.tombstones
+                ),
             },
             processing_status=status,
         )

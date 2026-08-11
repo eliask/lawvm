@@ -771,6 +771,17 @@ def _uk_schedule_list_entry_replace_selector(
             text,
             re.I,
         )
+    source_anchor_form = ""
+    if match is None:
+        match = re.search(
+            r"\bfor\s+(?:the\s+)?entry\s+that\s+begins\s+"
+            r"[“\"'‘](?P<anchor>[^”\"'’]{1,200})[”\"'’]\s+"
+            r"substitute\s*[—–-]?\s*(?P<payload>.+)$",
+            text,
+            re.I,
+        )
+        if match is not None:
+            source_anchor_form = "entry_that_begins"
     if match is None:
         return None
     anchor = _strip_schedule_entry_phrase(match.group("anchor"))
@@ -794,4 +805,5 @@ def _uk_schedule_list_entry_replace_selector(
         "replacement_texts": replacement_texts,
         "target_ref": target_ref,
         "target": str(target),
+        **({"source_anchor_form": source_anchor_form} if source_anchor_form else {}),
     }

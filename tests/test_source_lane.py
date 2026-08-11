@@ -184,6 +184,38 @@ def test_source_lane_selection_requires_selected_lane_to_be_attempted_or_explici
     assert routed_detail["source_lane_attempts"][0]["lane_attempt_status"] == "selected"
     assert routed_detail["selected_lane_route_from"] == "sec1_fallback"
 
+    with pytest.raises(ValueError, match="selected_lane_route_from"):
+        SourceLaneSelectionEvidence(
+            rule_id="test_source_lane_failed_route",
+            phase="acquisition",
+            reason="a parse failure must not prove a routed selection",
+            selected_lane="sec1_fallback_pre_routing",
+            attempts=(
+                SourceLaneAttempt(
+                    lane="sec1_fallback",
+                    lane_attempt_status="selected_parse_failed",
+                ),
+            ),
+            detail={
+                "selected_lane_route_from": "sec1_fallback",
+                "selected_lane_routing_rule": "pre-routing fallback",
+            },
+        )
+
+    identical = SourceLaneSelectionEvidence(
+        rule_id="test_source_lane_existing_identical",
+        phase="acquisition",
+        reason="an existing byte-identical source was selected",
+        selected_lane="existing",
+        attempts=(
+            SourceLaneAttempt(
+                lane="existing",
+                lane_attempt_status="selected_existing_identical",
+            ),
+        ),
+    )
+    assert identical.selected_lane == "existing"
+
 
 def test_source_lane_rejects_untyped_direct_metadata() -> None:
     attempt = SourceLaneAttempt(

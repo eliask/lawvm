@@ -593,6 +593,46 @@ def test_project_materialized_provisions_wrapper_unwraps_direct_sections_without
     assert [child.label for child in projected.children] == ["1", "2"]
 
 
+def test_project_materialized_provisions_wrapper_preserves_orphans_within_hierarchical_wrapper() -> None:
+    """Do not flatten a wrapper that owns parts/chapters and direct sections."""
+    section_270 = IRNode(kind=IRNodeKind.SECTION, label="270")
+    part_1 = IRNode(
+        kind=IRNodeKind.PART,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.CHAPTER, label="1"),),
+    )
+    materialized = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                children=(part_1, section_270),
+            ),
+        ),
+    )
+    replay_fold = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                attrs={"name": "statuteProvisionsWrapper"},
+                children=(part_1, section_270),
+            ),
+        ),
+    )
+
+    projected = project_materialized_provisions_wrapper(materialized, replay_fold)
+
+    assert len(projected.children) == 1
+    wrapper = projected.children[0]
+    assert wrapper.kind is IRNodeKind.HCONTAINER
+    assert [child.kind for child in wrapper.children] == [
+        IRNodeKind.PART,
+        IRNodeKind.SECTION,
+    ]
+    assert wrapper.children[-1].label == "270"
+
+
 def test_restore_replay_fold_repeal_placeholders_preserves_editorial_notice_slots() -> None:
     replay_placeholder = IRNode(
         kind=IRNodeKind.PARAGRAPH,
@@ -6057,7 +6097,13 @@ def test_replay_xml_preserves_inserted_chapter_topology_for_2014_1429(
 ) -> None:
     body = replay_2014_1429_finlex_oracle.materialized_state.ir
 
-    chapter_labels = [child.label for child in body.children if child.kind == IRNodeKind.CHAPTER]
+    provisions = next(
+        child
+        for child in body.children
+        if child.kind is IRNodeKind.HCONTAINER
+        and child.attrs.get("name") == "statuteProvisionsWrapper"
+    )
+    chapter_labels = [child.label for child in provisions.children if child.kind == IRNodeKind.CHAPTER]
     assert "3a" in chapter_labels
     assert "5a" in chapter_labels
     assert "5b" in chapter_labels
@@ -6065,7 +6111,9 @@ def test_replay_xml_preserves_inserted_chapter_topology_for_2014_1429(
 
     def _chapter_section_labels(chapter_label: str) -> list[str]:
         chapter = next(
-            child for child in body.children if child.kind == IRNodeKind.CHAPTER and child.label == chapter_label
+            child
+            for child in provisions.children
+            if child.kind == IRNodeKind.CHAPTER and child.label == chapter_label
         )
         return [
             child.label for child in chapter.children if child.kind == IRNodeKind.SECTION and child.label is not None
@@ -6076,7 +6124,11 @@ def test_replay_xml_preserves_inserted_chapter_topology_for_2014_1429(
     assert "29f" in _chapter_section_labels("5b")
     assert "29g" in _chapter_section_labels("5b")
 
-    chapter_3a = next(child for child in body.children if child.kind == IRNodeKind.CHAPTER and child.label == "3a")
+    chapter_3a = next(
+        child
+        for child in provisions.children
+        if child.kind == IRNodeKind.CHAPTER and child.label == "3a"
+    )
     section_18a = next(
         child for child in chapter_3a.children if child.kind == IRNodeKind.SECTION and child.label == "18a"
     )

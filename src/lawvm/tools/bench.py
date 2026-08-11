@@ -27,6 +27,7 @@ import csv
 from functools import lru_cache
 import hashlib
 import io
+import importlib
 import math
 import json
 import multiprocessing as mp
@@ -351,6 +352,7 @@ def _run_replay_with_bench_warning_capture(
         "build_full_products",
         "include_attachment_supplements",
         "oracle_selector",
+        "as_of",
     }
     if unexpected_keys:
         raise TypeError(f"unexpected bench replay kwargs: {sorted(unexpected_keys)}")
@@ -373,6 +375,7 @@ def _run_replay_with_bench_warning_capture(
         include_attachment_supplements=bool(
             replay_kwargs.get("include_attachment_supplements", True)
         ),
+        as_of=str(replay_kwargs.get("as_of") or "").strip(),
         oracle_selector=replay_kwargs.get("oracle_selector"),
         expression_lane=expression_lane,
     )
@@ -936,6 +939,10 @@ def _bench_oracle_tree(
     )
     if root is None or lang != "sv":
         return root
+    # Register Swedish-owned oracle presentation recognizers at the frontend
+    # seam.  The shared semantic projector remains language-neutral; it only
+    # dispatches using the explicit jurisdiction below.
+    importlib.import_module("lawvm.sweden.inline_repeal_stub")
     # Swedish chapter/part markers are source syntax, not a second address
     # grammar.  Reuse the explicit expression lane's structural projection so
     # section-key comparison remains on the ordinary Finland code path.
@@ -2046,7 +2053,14 @@ def _semantic_section_score(
         replay_node = replay_sections.get(key)
         oracle_node = oracle_sections.get(key)
         replay_sem = semantic_structure_from_ir(replay_node) if replay_node is not None else None
-        oracle_sem = semantic_structure_from_oracle(oracle_node) if oracle_node is not None else None
+        oracle_sem = (
+            semantic_structure_from_oracle(
+                oracle_node,
+                jurisdiction="sv" if lang == "sv" else "fi",
+            )
+            if oracle_node is not None
+            else None
+        )
         ctsf_report = (
             ctsf_telemetry(replay_sem, oracle_sem)
             if replay_sem is not None and oracle_sem is not None

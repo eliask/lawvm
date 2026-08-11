@@ -194,4 +194,5 @@ _SE_RULE_SPECS: Dict[str, str] = {
     # Mirrors EE's ``ee_replay_mutation_boundary_per_op_violation_observed`` and
     # UK's ``uk_replay_mutation_boundary_per_op_violation_observed``.
     "se_replay_mutation_boundary_per_op_violation_observed": "A per-op Sweden write whose changed paths escape the op's declared section region is recorded as a boundary-escape observation (the in-fold twin of the apply-seam boundary witness), not silently absorbed.",
+    "se_same_moment_cross_act_incompatible_payload_withheld": "When same-moment cross-act payloads for one Sweden provision are incompatible, the conflicting operation is withheld with a typed conservation finding instead of being selected by iteration order.",
 }

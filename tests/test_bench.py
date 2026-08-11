@@ -608,6 +608,53 @@ def test_sv_bench_routes_through_typed_expression_lane(monkeypatch) -> None:
     assert lane.rule_id == "fi.expression_lane.fi_johtolause_payload_body.v1"
 
 
+def test_official_bench_replay_leaves_oracle_horizon_to_replay(monkeypatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_call_replay_xml(_replay_xml, *, request, sinks=None):
+        seen["request"] = request
+        return _DummyReplay()
+
+    monkeypatch.setattr(bench, "call_replay_xml", fake_call_replay_xml)
+    bench._run_replay_with_bench_warning_capture(
+        "2002/1126",
+        mode="official_consolidation",
+        diagnostic_replay=False,
+        replay_kwargs={
+            "quiet": True,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+
+    request = cast(Any, seen["request"])
+    assert request.as_of == ""
+
+
+def test_bench_replay_preserves_explicit_pit_coordinate(monkeypatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_call_replay_xml(_replay_xml, *, request, sinks=None):
+        seen["request"] = request
+        return _DummyReplay()
+
+    monkeypatch.setattr(bench, "call_replay_xml", fake_call_replay_xml)
+    bench._run_replay_with_bench_warning_capture(
+        "2002/1126",
+        mode="official_consolidation",
+        diagnostic_replay=False,
+        replay_kwargs={
+            "quiet": True,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+            "as_of": "2004-01-01",
+        },
+        lang="sv",
+    )
+
+    request = cast(Any, seen["request"])
+    assert request.as_of == "2004-01-01"
+
+
 def test_sv_bench_text_score_reads_sv_oracle(monkeypatch) -> None:
     seen: dict[str, object] = {}
 
@@ -1720,9 +1767,11 @@ def test_sv_2002_1126_repeal_shell_survives_temporary_source_expiry() -> None:
             "quiet": True,
             "build_full_products": True,
             "include_attachment_supplements": True,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
         },
         lang="sv",
     )
+    assert master.products.materialization_spec.as_of == "2006-01-01"
     replay_sections = extract_ir_sections(bench._comparison_ir(master))
     oracle_root = bench._bench_oracle_tree("2002/1126", lang="sv")
     assert oracle_root is not None
@@ -1731,7 +1780,7 @@ def test_sv_2002_1126_repeal_shell_survives_temporary_source_expiry() -> None:
     oracle_section = oracle_sections["section:4"]
     diff = build_semantic_diff_support(
         semantic_structure_from_ir(replay_section),
-        semantic_structure_from_oracle(oracle_section),
+        semantic_structure_from_oracle(oracle_section, jurisdiction="sv"),
     )["semantic_diff"]
 
     assert diff["kind"] == "editorial_only"

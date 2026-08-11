@@ -2748,6 +2748,81 @@ def test_letter_suffix_insert_inherits_same_amendment_stem_scope() -> None:
     assert retargeted[1].scope_confidence.tag == "chapter_scope_from_same_amendment_stem"
 
 
+def test_letter_suffix_insert_keeps_unique_source_wrapper_over_conflicting_stem() -> None:
+    """A suffix's unique source chapter outranks another stem's late fallback."""
+    from lxml import etree
+
+    from lawvm.core.ir import LegalAddress, LegalOperation, StructuralAction
+    from lawvm.finland.frontend_compile import (
+        _retarget_letter_suffix_inserts_from_same_amendment_stem_scope,
+    )
+    from lawvm.finland.ops import ScopeConfidence, ScopeResolutionConfidence, ScopeResolutionSource
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body>
+            <chapter>
+              <num>8 luku</num>
+              <section><num>1 §</num><content><p>stem</p></content></section>
+              <section><num>1 a §</num><content><p>suffix</p></content></section>
+            </chapter>
+          </body>
+        </act>
+        """
+    )
+    stem = AmendmentOp(
+        op_id="replace_1_16",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="1",
+        target_chapter="16",
+        scope_confidence=ScopeConfidence(
+            tag="body_container_membership_rewrite",
+            source=ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
+            confidence=ScopeResolutionConfidence.REWRITTEN,
+            resolved_chapter="16",
+        ),
+        lo=LegalOperation(
+            op_id="replace_1_16",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("chapter", "16"), ("section", "1"))),
+            payload=None,
+        ),
+    )
+    suffix = AmendmentOp(
+        op_id="insert_1a",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="1a",
+        target_chapter="8",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_carry_forward",
+            source=ScopeResolutionSource.CARRY_FORWARD,
+            confidence=ScopeResolutionConfidence.INFERRED,
+            resolved_chapter="8",
+        ),
+        lo=LegalOperation(
+            op_id="insert_1a",
+            sequence=2,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=(("chapter", "8"), ("section", "1a"))),
+            payload=None,
+        ),
+    )
+
+    retargeted = _retarget_letter_suffix_inserts_from_same_amendment_stem_scope(
+        [stem, suffix],
+        source_model=AmendmentSourceModel.from_tree(source),
+    )
+
+    assert retargeted[1].target_cols.target_chapter == "8"
+    assert retargeted[1].target_cols.target_part is None
+    assert retargeted[1].scope_provenance_tags == ()
+
+
 def test_letter_suffix_insert_ignores_descendant_scope_as_stem_owner() -> None:
     """A descendant edit must not rehome a whole-section letter suffix insert."""
     from lxml import etree

@@ -924,6 +924,12 @@ def compute_statute_section_comparisons(
     )
 
     if lang == "sv":
+        import importlib
+
+        # Swedish editorial wording belongs to the Swedish frontend.  Register
+        # it before projecting the oracle; the shared projector only dispatches
+        # by the explicit jurisdiction key.
+        importlib.import_module("lawvm.sweden.inline_repeal_stub")
         expression_lane = FinlandExpressionLane.fi_johtolause_payload_body(
             payload_language=FinlandExpressionLanguage.SV
         )
@@ -979,7 +985,14 @@ def compute_statute_section_comparisons(
         replay_node = replay_sections.get(key)
         oracle_node = oracle_sections.get(key)
         replay_sem = semantic_structure_from_ir(replay_node) if replay_node is not None else None
-        oracle_sem = semantic_structure_from_oracle(oracle_node) if oracle_node is not None else None
+        oracle_sem = (
+            semantic_structure_from_oracle(
+                oracle_node,
+                jurisdiction="sv" if lang == "sv" else "fi",
+            )
+            if oracle_node is not None
+            else None
+        )
         if support_mode == "full":
             item = build_semantic_support(replay_sem, oracle_sem)
         elif support_mode == "diff_only":

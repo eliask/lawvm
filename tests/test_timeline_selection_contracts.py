@@ -41,7 +41,10 @@ from lawvm.core.timeline_selection import (
 from lawvm.core.timeline_temporal_events import (
     TemporalAuthorityField,
     TemporalEventSelectionAccount,
+    TemporalEventSupersession,
+    TemporalOperationSelectionRow,
     TemporalOperationSelectionInput,
+    TemporalStandaloneEvent,
     TemporalSourceStampAgreementDisposition,
     TemporalSourceStampField,
     build_temporal_event_selection_account,
@@ -527,6 +530,38 @@ def test_same_wave_migration_binding_has_its_own_nonblocking_finding() -> None:
     assert finding.blocking is False
 
 
+def test_missing_materialization_base_identity_is_an_observation() -> None:
+    issue = TimelineIssue(
+        kind="missing_materialization_base_identity",
+        message="base identity unavailable",
+        witness_source_statutes=("2024/2", "2024/1"),
+    )
+
+    finding = timeline_issue_to_finding(issue)
+
+    assert issue.blocking is False
+    assert issue.strict_disposition == "record"
+    assert issue.rule_id == "timeline.missing_materialization_base_identity"
+    assert finding.kind == "TIME.MATERIALIZATION_BASE_IDENTITY_MISSING"
+    assert finding.role == "observation"
+    assert finding.blocking is False
+
+
+def test_active_ancestor_target_binding_has_its_own_nonblocking_finding() -> None:
+    issue = TimelineIssue(
+        kind="target_bound_from_active_ancestor",
+        message="Bound through an anonymous presentation carrier.",
+    )
+
+    finding = timeline_issue_to_finding(issue)
+
+    assert issue.rule_id == "timeline.target_bound_from_active_ancestor"
+    assert issue.blocking is False
+    assert finding.kind == "TIME.TARGET_BOUND_FROM_ACTIVE_ANCESTOR"
+    assert finding.role == "observation"
+    assert finding.blocking is False
+
+
 def test_materialize_pit_validates_selection_query_once(monkeypatch: pytest.MonkeyPatch) -> None:
     import lawvm.core.timeline as timeline_mod
 
@@ -834,6 +869,159 @@ def test_duplicate_temporal_event_identity_is_deterministically_accounted() -> N
     )
     assert op.target not in compiled.timelines
     assert issue in compiled.issues
+
+
+def test_temporal_event_account_rejects_duplicate_account_lane_ids() -> None:
+    account = _temporal_account(
+        (_temporal_operation(),),
+        (_temporal_event(event_id="commence", effective="2020-01-01"),),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="TemporalEventSelectionAccount selected_event_ids must not contain duplicate event IDs",
+    ):
+        replace(
+            account,
+            selected_event_ids=("commence", "commence"),
+        )
+
+
+def test_temporal_event_account_rejects_incomplete_selected_source_witness() -> None:
+    account = _temporal_account(
+        (_temporal_operation(),),
+        (_temporal_event(event_id="commence", effective="2020-01-01"),),
+    )
+    row = account.operation_rows[0]
+    assert isinstance(row, TemporalOperationSelectionRow)
+
+    with pytest.raises(
+        ValueError,
+        match="selected_event_sources must provide exactly one source witness",
+    ):
+        replace(row, selected_event_sources=())
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    (
+        "selected_event_ids",
+        "claimed_event_ids",
+        "invalid_event_ids",
+        "superseded_event_ids",
+    ),
+)
+def test_temporal_event_row_rejects_duplicate_disposition_ids(
+    field_name: str,
+) -> None:
+    row = _temporal_account(
+        (_temporal_operation(),),
+        (_temporal_event(event_id="commence", effective="2020-01-01"),),
+    ).operation_rows[0]
+
+    with pytest.raises(
+        ValueError,
+        match=rf"TemporalOperationSelectionRow {field_name} must not contain duplicate event IDs",
+    ):
+        if field_name == "selected_event_ids":
+            replace(row, selected_events=row.selected_events * 2)
+        else:
+            replace(row, **{field_name: ("commence", "commence")})
+
+
+def test_temporal_event_row_rejects_duplicate_supersession_witnesses() -> None:
+    op = _temporal_operation()
+    selector = TemporalOperationSelector(
+        source_statute="2020/1",
+        operation_id=op.op_id,
+        supersedes_group_id="group-1",
+    )
+    row = _temporal_account(
+        (op,),
+        (
+            _temporal_event(event_id="group", effective="2020-01-01"),
+            _temporal_event(
+                event_id="exact",
+                effective="2021-01-01",
+                group_id="cross-act",
+                selector=selector,
+            ),
+        ),
+    ).operation_rows[0]
+    assert len(row.supersessions) == 1
+    assert isinstance(row.supersessions[0], TemporalEventSupersession)
+
+    with pytest.raises(
+        ValueError,
+        match="supersession witnesses must not cite one superseded event more than once",
+    ):
+        replace(row, supersessions=row.supersessions * 2)
+
+
+def test_temporal_event_account_rejects_mismatched_duplicate_identity_receipt() -> None:
+    account = _temporal_account(
+        (_temporal_operation(),),
+        (
+            _temporal_event(event_id="duplicate", effective="2020-01-01"),
+            _temporal_event(event_id="duplicate", expires="2021-01-01"),
+        ),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="duplicate event IDs do not match its input events",
+    ):
+        replace(account, duplicate_event_ids=())
+
+
+def test_temporal_event_account_rejects_duplicate_unique_events() -> None:
+    event = _temporal_event(event_id="commence", effective="2020-01-01")
+    account = _temporal_account((_temporal_operation(),), (event,))
+
+    with pytest.raises(
+        ValueError,
+        match="unique_events must contain each event identity at most once",
+    ):
+        replace(account, unique_events=(event, event))
+
+
+def test_temporal_event_account_rejects_claimed_globally_invalid_event() -> None:
+    event = _temporal_event(
+        event_id="unmatched",
+        group_id=None,
+        selector=TemporalOperationSelector(
+            source_statute="2020/1",
+            operation_id="missing",
+        ),
+    )
+    account = _temporal_account((_temporal_operation(),), (event,))
+    assert account.invalid_event_ids == ("unmatched",)
+
+    with pytest.raises(
+        ValueError,
+        match="event cannot be claimed and globally invalid",
+    ):
+        replace(account, claimed_event_ids=("unmatched",))
+
+
+def test_temporal_event_account_rejects_standalone_event_not_matching_unique_input() -> None:
+    event = _temporal_event(
+        event_id="standalone",
+        group_id=None,
+        binding_mode=TemporalEventBindingMode.SCOPE_STANDALONE,
+    )
+    account = _temporal_account((), (event,))
+    standalone = account.standalone_events[0]
+    assert isinstance(standalone, TemporalStandaloneEvent)
+
+    with pytest.raises(
+        ValueError,
+        match="standalone events must cite their matching unique input event",
+    ):
+        replace(
+            account,
+            standalone_events=(replace(standalone, event_id="other"),),
+        )
 
 
 @pytest.mark.parametrize(

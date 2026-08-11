@@ -534,6 +534,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A table-entry inline insertion adds text inline within the addressed table entry.",
     "uk_effect_table_entry_instruction_rejected":
         "A table-entry instruction that cannot be resolved against the table is rejected, not guessed.",
+    "uk_frontier_table_carrier_witness_projected":
+        "An anchor-free table frontier projects the unique containing table carrier and bounded row witness for review, while preserving the unresolved ordering slot and withholding replay authority.",
     "uk_effect_table_entry_label_column_text_patch":
         "A table-entry label-column patch rewrites the label column text of the addressed entry.",
     "uk_effect_table_entry_label_text_patch":
@@ -670,6 +672,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A replay target absent at the addressed level is resolved by recursive descent into descendants.",
     "uk_replay_target_physical_path_bound":
         "An explicitly resolved UK target is bound to its unique enacted physical wrapper path for mutation-boundary accounting; the binding remains a strict-mode recovery witness, not a silent target widening.",
+    "uk_replay_recovery_allowance_witness_missing":
+        "A recovery allowance without the exact same-operation replay finding that owns its rule is rejected at the seam and retained as a typed proof/residual rather than widening mutation authority.",
     "uk_replay_schedule_root_stamped":
         "A legacy rootless schedule-shaped address is stamped with the typed supplements compartment before replay lookup; the surface path alone does not authorize routing.",
     "uk_replay_top_level_schedule_insert_recovered":
@@ -682,6 +686,30 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A source-parent flattened child-range replacement is retained as an explicit replay recovery finding.",
     "uk_replay_physical_snapshot_path_bound":
         "When a replay-owned mutation path proves one physical wrapper/leaf for a source-named target, the ops-first timeline snapshot follows that path; ambiguous paths remain unresolved and never choose by iteration order.",
+    "uk_replay_timeline_same_effect_snapshot_composed":
+        "Sequential replay-owned physical snapshots for one exact UK source effect are composed only when source, group, date, sequence, and physical target agree; the final snapshot is retained as an observation-only timeline projection.",
+    "uk_replay_timeline_cross_source_text_patch_snapshot_composed":
+        "A later same-effective cross-source typed text patch is composed with the immediately preceding physical snapshot only when its exact selector preimage and replacement are witnessed in the typed payloads.",
+    "uk_replay_timeline_cross_source_insert_action_family_preserved":
+        "When that exact cross-source composition follows an INSERT snapshot, the composed timeline projection retains INSERT so a new target is not relabelled as a missing-target REPLACE.",
+    "uk_replay_timeline_parent_snapshot_leaf_bound":
+        "A broad replay-owned parent snapshot projects into a timeline leaf only when the source payload and snapshot contain one unique stable-identity or structural match; ambiguity remains unresolved.",
+    "uk_replay_timeline_anonymous_container_snapshot_bound":
+        "An exact anonymous UK payload projects into its unique named replay container only after root/source identity and structural equality are proved; duplicates, changed columns, and unrelated containers remain unresolved.",
+    "uk_replay_timeline_table_column_snapshot_bound":
+        "A typed UK table-column insert projects into a parent snapshot only after source-owned selector geometry and every inserted-cell alignment are proved; malformed or ambiguous tables remain unresolved.",
+    "uk_replay_timeline_complete_parent_snapshot_bound":
+        "An exact supplements-root schedule replacement may mark its replay snapshot complete only when source/replay payload and root identity agree; body, child, and mismatched replacements remain unmarked.",
+    "uk_replay_timeline_definition_parent_snapshot_bound":
+        "A typed definition-child deletion may mark its same-effective subsection snapshot complete only when the selector names one child and the replay-owned Definition payload proves that child absent; malformed, wrong-root, or still-present children remain unresolved.",
+    "uk_replay_timeline_schedule_partition_text_patch_bound":
+        "A typed supplements-root TEXT_PATCH projects through exactly one named schedule-part carrier only when the schedule root and every remaining path component match; the source selector/action remain unchanged and arbitrary wrappers remain unresolved.",
+    "uk_replay_timeline_schedule_root_label_alias":
+        "A source-facing numeric schedule root may project to the same supplements-root `SCHEDULE N` snapshot only when every non-root path component matches; other roots and schedules remain unresolved.",
+    "uk_replay_timeline_schedule_root_legacy_target_bound":
+        "Timeline compilation binds an explicit supplements-root schedule target to one unique legacy rootless enacted supplement only when its full path and schedule presentation alias agree; ambiguous, different-schedule, and body-root targets remain missing-target residuals.",
+    "uk.payload_ir.mapping_shape":
+        "A UK legacy payload mapping is converted only when its typed kind/label/text/attrs/children shape is valid; malformed mappings fail with the named payload-shape rule instead of being silently coerced.",
     "uk_replay_target_ambiguous_recursive_descent":
         "A recursive-descent target resolution that finds multiple candidates is reported ambiguous, not chosen.",
     "uk_replay_descendant_renumber_provision":

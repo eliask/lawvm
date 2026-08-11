@@ -303,6 +303,7 @@ class CompileFacade:
                 ambiguous_addresses=result.ambiguous_addresses,
                 issues=combined_issues,
                 certificate=result.certificate,
+                tombstones=result.tombstones,
             )
         return result
 

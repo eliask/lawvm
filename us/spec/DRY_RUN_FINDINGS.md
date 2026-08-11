@@ -263,12 +263,21 @@ These are editorial pagination/marginalia, NOT enacted statutory text — the OL
 consolidated USC body never renders them. The old `_quoted_content_node` flattened
 them into the materialized payload (`(2) Time period.A plan …`), which the published
 Code lacks. Resolution (in `amendatory.py`): `_itertext_excluding_sidenotes` prunes
-the `fontsize8` sidenote and `<page>` subtrees while preserving their tail text and
-the full statutory body verbatim. This is a FAITHFULNESS fix (we were materializing
-sidenote text the statute does not contain), not a comparison hack. It demotes
-§1329 to `oracle_suspect` (the sole divergence was the "Time period." marginal note)
-and removes the inline-heading divergence from §501. Pinned by
-`test_add_at_end_payload_prunes_editorial_sidenotes_and_page_stamps`.
+the classed `fontsize8` paragraph and `<page>` subtrees everywhere, plus the
+source-owned `<sidenote>` container only for the proven single-section payload
+shape (terminal marker, direct under the payload `content`, no ref or tail), while
+preserving their tail text and the full statutory body verbatim. PL 118-78 §2(b)(1)
+is the real witness: its unclassified
+`<sidenote><p>Evaluation.</p></sidenote>` used to leak `Evaluation.` into 18 U.S.C.
+§1352. Other unclassified sidenotes remain source witnesses until their shape is
+proven; this narrow guard avoids hiding routing/classification evidence. This is a
+FAITHFULNESS fix (we were materializing sidenote text the statute does not contain),
+not a comparison hack. It demotes §1329 and §1352 to `oracle_suspect` (the remaining
+differences are the already-owned OLRC quote/space projection) and removes the
+inline-heading divergence from §501. Pinned by
+`test_add_at_end_payload_prunes_editorial_sidenotes_and_page_stamps`,
+`test_add_at_end_payload_prunes_unclassified_sidenote_container`, and the
+archive-backed `test_real_title18_pl118_78_sidenote_container_is_pruned_and_classified`.
 
 ## F8 — sub-section-granularity materialization — RESOLVED (dry-run-side)
 A REPLACE/INSERT/TEXT_REPLACE/TEXT_REPEAL whose target is deeper than `section`
@@ -1415,6 +1424,142 @@ codified target is absent, while a synthetic resolved-target strike pins the
 flush-sentence family. Synthetic positive/negative tests and the archive
 witnesses pin the residual accounting and the absence of replay authority.
 
+## F78 — positional word strikes retain their rendered-text boundary — RESOLVED (typed residual)
+
+PL 116-283 §1812(g)(2)(D)(i) says `striking the first three words and
+inserting ...`; related heading/table amendments say `striking the third word
+and the comma following that word` and `striking the first two words of the
+subsection heading`. These forms carry a rendered-text ordinal but no typed old
+literal. The lowerer now emits
+`us_amendatory_positional_word_strike_not_section_representable` for the
+resolved-target forms, with no operation. Quoted text that merely contains
+`the first three words` remains an ordinary typed phrase swap because the
+classifier is fenced to the action prefix. Synthetic positive/negative tests
+and all three canonical PL 116-283 witnesses pin the residual and the absence
+of replay authority.
+
+## F79 — flush-matter strikes retain their unlabeled source boundary — RESOLVED (typed residual)
+
+PL 116-92 §517(a)(3) / 32 U.S.C. §105(a) says `striking the flush matter
+following paragraph (7)`. `flush matter` names an unlabeled USLM continuation,
+not a typed child or exact section-text span. The lowerer now emits
+`us_amendatory_flush_matter_not_section_representable` for the action-prefix
+form and emits no operation. A contextual phrase such as `in the flush matter
+... by striking “OLD” and inserting “NEW”` remains on the ordinary quoted-swap
+lane because the classifier requires `striking` immediately before the
+descriptor. Synthetic positive/negative tests and the canonical PL 116-92
+witness pin the residual accounting and absence of replay authority.
+
+## F80 — pure terminal-punctuation strikes retain their rendered-text boundary — RESOLVED (typed residual)
+
+PL 116-92 §§1665(c)(1)(D)(ii)(I) and 1731(a)(35) say `striking the period at
+the end` without an exact old literal or a typed child endpoint. The lowerer
+now emits `us_amendatory_terminal_punctuation_strike_not_section_representable`
+for pure strike forms and emits no operation. Strike-and-insert terminal
+punctuation remains on its existing dedicated lane, while a quoted phrase such
+as `“period at the end”` remains an ordinary typed swap because the classifier
+is fenced to the action prefix. Synthetic positive/negative tests and both
+canonical PL 116-92 witnesses pin the residual accounting and absence of replay
+authority.
+
+## F81 — noncanonical sentence-relative inserts retain their rendered boundary — RESOLVED (typed residual)
+
+PL 116-136 §§3213(2)(A)(ii), 3213(4)(A)(i), and 3708(b)(2) place insertion
+anchors as `before the period of the first/second sentence` or `in the third
+sentence ... after physician`. These are sentence ordinals, not typed
+section-text selectors. The existing sentence-anchor recognizer now covers
+those source orders (including an unquoted plain-word anchor) and emits
+`us_amendatory_sentence_anchor_insert_not_section_representable` with no
+operation. A payload that merely contains the same words remains an ordinary
+quoted insert because the new suffix scan rejects matches inside quoted text.
+Synthetic positive/negative tests and the three canonical PL 116-136 witnesses
+pin the residual accounting and absence of replay authority.
+
+## F82 — quoted statutory-list item anchors retain typed phrase ownership — RESOLVED (lowering)
+
+PL 116-12 §1(a)(2) / 38 U.S.C. §7404(b) says `inserting after the item
+relating to “Physician and surgeon grade.” the following new item:
+“Podiatrist grade.”`. The source carries the old list item in one typed
+`quotedText` anchor and the new phrase in a childless `quotedContent` payload.
+The lowerer now admits only that exact, resolved USC section/subunit shape under
+`us_amend_insert_after_quoted_item_anchor`, and emits one text patch that joins
+the typed anchor and replacement. Editorial chapter/table forms, compound
+tails, and anchor/payload mismatches remain typed residuals; no raw quoted span
+is allowed to authorize a patch. Synthetic lowering/materialization tests, a
+mismatch negative, and the archive-backed PL 116-12 witness pin the provenance,
+sibling preservation, and absence of silent payload widening.
+
+## F83 — single-letter Roman range endpoints reach the cross-kind parser — RESOLVED (lowering)
+
+PL 116-22 §205(a)(4)(C)(i) redesignates subparagraphs `(A)` through `(E)` as
+clauses `(i)` through `(v)`, respectively, and adjusts the margins. The
+destination endpoints `(i)` and `(v)` are each one alphabetic character, so
+the generic alpha-range recognizer previously claimed the shape, measured an
+invalid alphabetic span, and left the complete typed migration on the
+`us_amendatory_unrecognized_redesignate_shape` residual. The parser now
+defers when both clause/subclause endpoints are canonical Roman numerals, so
+the existing source-owned alpha-to-Roman branch emits five high-end-first
+`RENUMBER` operations under `us_amend_redesignate_range_cross_kind`. The
+formatting tail remains source evidence only. A synthetic production-path
+regression and the canonical PL 116-22 witness pin the five mappings; unequal
+spans remain the existing strict-rejectable residual.
+
+## F84 — past-tense table-of-sections anchors retain the chapter-analysis residual — RESOLVED (typed residual)
+
+PL 116-30 §2(b) says to insert after `the item related to section 3316` in
+the table of sections for chapter 33. `related to` is a source-published
+past-tense variant of the existing `relating to` editorial anchor; neither
+names a statutory body item. The chapter-analysis classifier now admits both
+forms and routes them to `us_amendatory_chapter_analysis_insert`, preserving the
+fact that LawVM has no table-of-sections node. Payload prose containing the same
+words is fenced out, and the canonical PL 116-30 instruction plus synthetic
+positive/negative production-path tests pin the residual accounting and absence
+of replay authority.
+
+## F85 — contiguous multi-child structural-end payloads preserve the typed tail — RESOLVED (lowering + dry-run)
+
+PL 116-31 §2(1)(A) strikes subsection (a) through the end of paragraph (1) and
+supplies a replacement subsection containing new paragraphs (1) and (2).  The
+old paragraph (2) remains in the preserved parent tail until §2(1)(B) changes
+its label and penalty text.  The structural-end recognizer now admits only a
+source-owned contiguous numeric payload prefix beginning at the named endpoint;
+gapped or mixed children remain `us_amendatory_tail_strike_insert_missing_operands`.
+The dry-run replaces the parent prefix through the typed endpoint and keeps the
+complete parent span authoritative while duplicate paragraph labels are
+transient, deferring child indexing until the following typed patch restores
+unique labels.  Synthetic positive/negative and composition tests, the
+archive-backed PL 116-31 lowering witness, and the Title 18 2018→2020 row pin
+the exact byte-equal replay and no sibling deletion.
+
+## F86 — quoted Act titles do not hide amend-to-read chapeaux — RESOLVED (lowering)
+
+PL 116-94 §212(a)(3)(D) places a quoted Act title before the typed phrase
+`is amended to read as follows`.  The former action-prefix prefilter stopped at
+that first quote and left the instruction as `us_amendatory_unrecognized_form`,
+despite an explicit 2 U.S.C. §1802 target and typed `quotedContent` replacement.
+The lowerer now reconstructs only the parsed unquoted source boundary (dropping
+typed quoted operands and retaining their tails) for this one classifier recovery;
+payload prose cannot trigger it.  The operation carries the named
+`us_amend_to_read_quoted_target_prefix` provenance, while its pending effective
+condition remains owned by the temporal dry-run lane.  Synthetic positive/negative
+production-path tests and the canonical PL 116-94 lowering witness pin the
+recovery and its replay boundary.
+
+## F87 — each-place punctuation-word replacements — RESOLVED (lowering)
+
+PL 118-159 §1701(a)(23)(A) / 10 U.S.C. §1558 says to strike `“,,”` **each
+place it appears** and insert a comma. The existing punctuation-word family
+already owned the exact quoted anchor and punctuation replacement, but its
+recognizer did not admit the all-occurrence connector and its lowering path
+forced a single selector occurrence. The lowerer now admits the bounded
+`each/both place(s) it/they/such term appears/occurs` forms and carries the
+source-owned all-occurrence selector (`occurrence=-1`, `Auto`) into the typed
+patch. A free-form continuation remains the generic missing-operands residual;
+the connector cannot silently consume a compound tail. Pinned by
+`test_strike_insert_punctuation_word_honors_each_place_scope`, the negative
+`test_strike_insert_punctuation_word_rejects_unbounded_each_place_tail`, and the
+archive-backed Title 10 §1558 replay witness.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
@@ -1423,9 +1568,10 @@ witnesses pin the residual accounting and the absence of replay authority.
    table-of-subchapters insertion whose actual §1181–§1194 section block already
    lowers separately. It must remain outside legal state because LawVM has no
    editorial table node. Across the corpus, the next agreement-yielding work is
-   still the punctuation `strike_insert` + non-quotedText strike forms in
-   `amendatory.py`'s `_classify_action` / strike branch. The dry-run sub-section
-   materialization (F8/F9b) is ready to consume those ops once lowered.
+   still the remaining punctuation `strike_insert` + non-quotedText strike forms
+   in `amendatory.py`'s `_classify_action` / strike branch (F87 closes the bounded
+   each-place punctuation-word subfamily). The dry-run sub-section materialization
+   (F8/F9b) is ready to consume those ops once lowered.
 1. **Editorial-faithfulness + sub-section levers (F6/F7/F8) — DONE.** F7 prunes
    govinfo marginal sidenotes + page stamps from the materialized payload
    (faithfulness fix); F6 folds curly/straight quote shapes in the comparison

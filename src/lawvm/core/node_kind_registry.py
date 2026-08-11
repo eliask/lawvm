@@ -286,6 +286,13 @@ NODE_KIND_SPECS: dict[IRNodeKind, NodeKindSpec] = {
         text_allowed=False,
         address_role="container",
     ),
+    IRNodeKind.ANNEX: _spec(
+        IRNodeKind.ANNEX,
+        optional_attrs=("heading",),
+        children_allowed=True,
+        text_allowed=False,
+        address_role="container",
+    ),
     IRNodeKind.SCHEDULE: _spec(
         IRNodeKind.SCHEDULE,
         optional_attrs=("heading",),

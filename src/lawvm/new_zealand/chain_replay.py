@@ -147,6 +147,10 @@ SKIP_TEXT_APPLY_NO_OP = "amendment_skipped_text_apply_no_op"
 # extracted one-to-one payload could not be resolved.
 SKIP_AMENDING_UNRESOLVED = "amendment_skipped_amending_work_unresolved"
 SKIP_PAYLOAD_NOT_EXTRACTABLE = "amendment_skipped_payload_not_extractable"
+# The chain cannot apply an operation when no archived base version can be
+# materialized. Keep that operation in the typed skip lane rather than
+# returning an apparently empty report with an unaccounted operation census.
+SKIP_ARCHIVED_BASE_UNAVAILABLE = "amendment_skipped_archived_base_unavailable"
 # replace: the rebased subtree equals the carried target subtree (vacuous swap).
 SKIP_REPLACE_APPLY_NO_OP = "amendment_skipped_replace_apply_no_op"
 # insert: the new node is already present, the anchor could not be derived, or the
@@ -212,6 +216,7 @@ _SKIP_RULE_ID: dict[str, str] = {
     SKIP_TEXT_APPLY_NO_OP: "nz_chain_replay_text_apply_left_node_unchanged",
     SKIP_AMENDING_UNRESOLVED: "nz_chain_replay_amending_work_or_provision_href_unresolved",
     SKIP_PAYLOAD_NOT_EXTRACTABLE: "nz_chain_replay_amending_payload_not_extractable",
+    SKIP_ARCHIVED_BASE_UNAVAILABLE: "nz_chain_replay_archived_base_version_unavailable",
     SKIP_REPLACE_APPLY_NO_OP: "nz_chain_replay_replace_apply_left_subtree_unchanged",
     SKIP_INSERT_ALREADY_PRESENT: "nz_chain_replay_insert_target_already_present_in_evolving_tree",
     SKIP_INSERT_ANCHOR_NOT_DERIVABLE: "nz_chain_replay_insert_anchor_not_derivable_from_label_or_siblings",
@@ -287,7 +292,18 @@ class NZChainTransition:
 
     @property
     def n_ops(self) -> int:
-        return len(self.ops) + len(self.same_moment_rejected_ops)
+        return len(self.all_ops)
+
+    @property
+    def all_ops(self) -> tuple[NZChainOp, ...]:
+        """Every enumerated operation, including withheld same-moment ops.
+
+        The accepted and withheld lanes are kept separate for replay, but a
+        census/projection must use their union. Centralizing that union avoids
+        treating a blocking admission rejection as if it had never been
+        enumerated.
+        """
+        return (*self.ops, *self.same_moment_rejected_ops)
 
 
 @dataclass(frozen=True)
@@ -500,19 +516,22 @@ class NZChainReplayReport:
             ],
         }
         if not summary_only:
+            def _op_row(op: NZChainOp) -> dict[str, Any]:
+                return {
+                    "family": op.family,
+                    "row_id": op.row_id,
+                    "amending_work_id": op.amending_work_id,
+                    "source_path": list(op.source_path) if op.source_path else None,
+                    "target_resolution_status": op.target_resolution_status,
+                }
+
             payload["transitions"] = [
                 {
                     "amendment_date_iso": transition.amendment_date_iso,
                     "n_ops": transition.n_ops,
-                    "ops": [
-                        {
-                            "family": op.family,
-                            "row_id": op.row_id,
-                            "amending_work_id": op.amending_work_id,
-                            "source_path": list(op.source_path) if op.source_path else None,
-                            "target_resolution_status": op.target_resolution_status,
-                        }
-                        for op in transition.ops
+                    "ops": [_op_row(op) for op in transition.ops],
+                    "same_moment_rejected_ops": [
+                        _op_row(op) for op in transition.same_moment_rejected_ops
                     ],
                 }
                 for transition in self.transitions
@@ -2562,6 +2581,23 @@ def build_chain_replay(
     versions_asc = tuple(reversed(versions))
 
     enumerated_per_family = _count_enumerated_per_family(transitions)
+    # If there is no usable archived base, the chain cannot attempt any op.
+    # Preserve every enumerated operation as a typed residual instead of
+    # returning a zero-skip report whose census silently loses the work.
+    unavailable_skips = tuple(
+        skip
+        for transition in transitions
+        for skip in (
+            *(
+                _skip(SKIP_ARCHIVED_BASE_UNAVAILABLE, op)
+                for op in transition.ops
+            ),
+            *(
+                _skip(SKIP_SAME_MOMENT_CONFLICT, op)
+                for op in transition.same_moment_rejected_ops
+            ),
+        )
+    )
     empty_report = NZChainReplayReport(
         work_id=work_id,
         operation_family=family_label,
@@ -2571,16 +2607,18 @@ def build_chain_replay(
         transitions=transitions,
         similarity_curve=(),
         repeals_applied=0,
-        repeals_skipped=0,
+        repeals_skipped=len(unavailable_skips),
         oracle_tombstone_agreements=0,
         oracle_tombstone_disagreements=0,
-        skips=(),
+        skips=unavailable_skips,
         per_family_stats=tuple(
             NZChainPerFamilyStat(
                 family=family,
                 enumerated=enumerated_per_family.get(family, 0),
                 applied=0,
-                skipped=0,
+                skipped=sum(
+                    1 for skip in unavailable_skips if skip.family == family
+                ),
                 oracle_agreements=0,
                 oracle_disagreements=0,
             )
@@ -2758,7 +2796,7 @@ def build_chain_replay(
 def _count_enumerated_per_family(transitions: tuple[NZChainTransition, ...]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for transition in transitions:
-        for op in transition.ops:
+        for op in transition.all_ops:
             counts[op.family] = counts.get(op.family, 0) + 1
     return counts
 

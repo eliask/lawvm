@@ -73,7 +73,10 @@ from lawvm.uk_legislation.text_rewrite_fragments import (
 from lawvm.uk_legislation.replay_renumber_apply import UKReplayRenumberApplyMixin
 from lawvm.uk_legislation.replay_repeal_apply import UKReplayRepealApplyMixin
 from lawvm.uk_legislation.replay_replace_apply import UKReplayReplaceApplyMixin
-from lawvm.uk_legislation.replay_schedule_list_apply import UKReplayScheduleListApplyMixin
+from lawvm.uk_legislation.replay_schedule_list_apply import (
+    UKReplayScheduleListApplyMixin,
+    _UK_REPLAY_SCHEDULE_LIST_ENTRY_REPEAL_RESOLVED_RULE_ID,
+)
 from lawvm.uk_legislation.replay_state import UKReplayStateMixin
 from lawvm.uk_legislation.replay_table_apply import UKReplayTableApplyMixin
 from lawvm.uk_legislation.replay_table_geometry import (
@@ -92,6 +95,7 @@ from lawvm.uk_legislation.replay_target_lookup import (
     _uk_statute_metadata_shape_error,
     _target_resolution_address_for_node,
     uk_body_chapter_p1group_path_matches_target,
+    uk_body_chapter_p1group_pgroup_path_matches_target,
     uk_body_pgroup_wrapper_path_matches_target,
     uk_schedule_p1group_wrapper_path_matches_target,
     uk_schedule_direct_path_matches_target,
@@ -119,6 +123,9 @@ _UK_REPLAY_MALFORMED_TABLE_GEOMETRY_RULE_ID = (
     "uk_replay_malformed_table_geometry"
 )
 UK_REPLAY_SCHEDULE_ROOT_STAMPED_RULE_ID = "uk_replay_schedule_root_stamped"
+UK_REPLAY_RECOVERY_ALLOWANCE_WITNESS_MISSING_RULE_ID = (
+    "uk_replay_recovery_allowance_witness_missing"
+)
 
 
 def _uk_recovery_allowance_validator(
@@ -168,6 +175,40 @@ def _uk_recovery_allowance_validator(
             for changed in changed_paths
         )
         for path in allowance.paths
+    )
+
+
+def _uk_recovery_allowance_has_replay_witness(
+    adjudications: Sequence[CompileAdjudication],
+    *,
+    op: LegalOperation,
+    allowance: DeclaredMutationAllowance,
+) -> bool:
+    """Require the named recovery finding that owns an allowance.
+
+    A path/rule pair is only a proposal at the apply seam.  UK replay emits a
+    same-op adjudication when the typed recovery branch actually selects that
+    physical or root retarget.  Requiring that exact ``(op_id, rule_id)`` pair
+    prevents a materializer from self-declaring a catalogued path and turning
+    a candidate diff into boundary authority without the source-owned recovery
+    witness.  The boundary validator still proves the changed paths and root;
+    this check only closes the evidence-to-authority seam.
+    """
+
+    # A schedule-list entry repeal owns its physical-path allowance through a
+    # more specific selector branch.  That branch deliberately emits its
+    # dedicated resolved finding instead of the generic physical-path binding;
+    # keep the alias exact and same-op-scoped rather than treating any UK
+    # adjudication as authority for a declared path.
+    witness_rule_ids = {
+        allowance.rule_id,
+    }
+    if allowance.rule_id == UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID:
+        witness_rule_ids.add(_UK_REPLAY_SCHEDULE_LIST_ENTRY_REPEAL_RESOLVED_RULE_ID)
+    return any(
+        adjudication.op_id == op.op_id
+        and adjudication.kind in witness_rule_ids
+        for adjudication in adjudications
     )
 
 
@@ -1090,6 +1131,19 @@ class UKReplayExecutor(
                 target_parent,
             )
         )
+        body_chapter_p1group_pgroup_parent = (
+            physical_root_kind == "part"
+            and target_parent is not None
+            and uk_body_chapter_p1group_pgroup_path_matches_target(
+                physical_path,
+                target_parent,
+            )
+            and self._uk_body_pgroup_parent_has_duplicate_carriers(
+                physical_path,
+                target_parent,
+                parent,
+            )
+        )
         body_chapter_p1group_parent = (
             physical_root_kind == "part"
             and target_parent is not None
@@ -1106,6 +1160,7 @@ class UKReplayExecutor(
             and not schedule_p1group_parent
             and not schedule_part_p1group_parent
             and not schedule_partition_paragraph_parent
+            and not body_chapter_p1group_pgroup_parent
             and not body_chapter_p1group_parent
             and not body_pgroup_parent
         ):
@@ -1121,6 +1176,12 @@ class UKReplayExecutor(
             boundary_path = physical_path
         elif schedule_direct_parent:
             boundary_path = physical_path
+        elif body_chapter_p1group_pgroup_parent:
+            # In the nested-pgroup body carrier the transparent chapter owns
+            # the CoW insert, even though the selected physical parent is the
+            # anonymous pgroup below its section.  The dedicated path proof
+            # above admits only that exact shape.
+            boundary_path = physical_path[:2]
         elif body_chapter_p1group_parent:
             boundary_path = physical_path[:2]
         elif body_pgroup_parent:
@@ -1155,6 +1216,11 @@ class UKReplayExecutor(
             )
         elif schedule_direct_parent:
             source_shape = "explicit_insert_parent_schedule_label_normalized"
+        elif body_chapter_p1group_pgroup_parent:
+            source_shape = (
+                "explicit_insert_parent_body_chapter_p1group_pgroup_"
+                "storage_parent"
+            )
         elif body_chapter_p1group_parent:
             source_shape = (
                 "explicit_insert_parent_body_chapter_p1group_storage_parent"
@@ -1187,6 +1253,54 @@ class UKReplayExecutor(
                 ),
             ),
         )
+
+    def _uk_body_pgroup_parent_has_duplicate_carriers(
+        self,
+        physical_path: TreePath,
+        target_parent: LegalAddress,
+        parent: IRNode | None,
+    ) -> bool:
+        """Require duplicate pgroup evidence before a chapter-level allowance.
+
+        The identity-pruned boundary diff conservatively reports the
+        transparent ``part/chapter`` prefix when a section contains multiple
+        anonymous ``pgroup`` siblings: their physical paths are not distinct
+        enough for the diff to retain one child carrier.  A unique pgroup is
+        still owned by the section and must stay on the existing, narrower
+        allowance.  Resolve the already-selected logical section and require
+        the exact selected pgroup to be one of its children; no sibling search
+        or target broadening is performed.
+        """
+
+        if parent is None:
+            return False
+        section_path: list[tuple[str, str]] = []
+        for kind, label in physical_path:
+            section_path.append((str(kind), str(label)))
+            if str(kind).casefold() == "section":
+                break
+        if not section_path or str(section_path[-1][0]).casefold() != "section":
+            return False
+        section_result = self._find_node_by_target(
+            # Reuse the already-selected logical section address, including
+            # its compartment and sparse occurrence selector.  Rebuilding a
+            # physical wrapper path and shifting the ordinal would change the
+            # ordinal's sibling frame: UK's transparent carriers flatten
+            # duplicate sections at the logical level, while the physical
+            # ``p1group`` path has one section child per carrier.
+            target_parent,
+            allow_recursive_match=True,
+        )
+        section = section_result.node
+        if section is None or not any(child is parent for child in section.children):
+            return False
+        anonymous_pgroups = sum(
+            1
+            for child in section.children
+            if str(child.kind).casefold() == "pgroup"
+            and not str(child.label or "").strip()
+        )
+        return anonymous_pgroups > 1
 
     def _block_malformed_uk_table_geometry(
         self,
@@ -1426,6 +1540,51 @@ class UKReplayExecutor(
         # unknown-authority op (§2.10). UK carries no typed Parsed-vs-Recovered
         # signal on its ops (no ``LegalOperation.scope_confidence`` rider, no
         # ``scope_confidence:`` provenance-tag rung), so AM-01 is NOT wired here.
+        def _recovery_allowance_validator(
+            op: LegalOperation,
+            allowance: DeclaredMutationAllowance,
+            before_state: IRStatute,
+            candidate_state: IRStatute,
+        ) -> bool:
+            if not _uk_recovery_allowance_validator(
+                op,
+                allowance,
+                before_state,
+                candidate_state,
+            ):
+                return False
+            if _uk_recovery_allowance_has_replay_witness(
+                self.adjudications_out,
+                op=op,
+                allowance=allowance,
+            ):
+                return True
+            # The candidate path/root is structurally valid, but no typed UK
+            # replay branch emitted the named proof for this exact operation.
+            # Keep the missing-proof residue in the normal adjudication ledger;
+            # the core seam will reject the allowance and retain the boundary
+            # observation instead of silently widening the mutation region.
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=UK_REPLAY_RECOVERY_ALLOWANCE_WITNESS_MISSING_RULE_ID,
+                message=(
+                    "UK replay rejected a recovery allowance because its named "
+                    "same-operation recovery adjudication was not emitted."
+                ),
+                op=op,
+                detail=uk_replay_blocking_action_target_detail(
+                    op,
+                    op.target,
+                    family="target_resolution_recovery",
+                    reason_code="recovery_allowance_witness_missing",
+                    recovery_rule_id=allowance.rule_id,
+                    declared_recovery_paths=tuple(allowance.paths),
+                    strict_disposition="block",
+                    quirks_disposition="record",
+                ),
+            )
+            return False
+
         return ApplyProfile(
             jurisdiction="uk",
             materializer=self._uk_materialize_one,
@@ -1438,7 +1597,7 @@ class UKReplayExecutor(
             authorization_resolver=_uk_execution_authorization,
             phase_local_admission_validator=default_phase_local_admission,
             phase_local_admission_mode="observe",
-            recovery_allowance_validator=_uk_recovery_allowance_validator,
+            recovery_allowance_validator=_recovery_allowance_validator,
         )
 
     def seam_apply_op(self, op: LegalOperation) -> AppliedOp[IRStatute]:

@@ -42,6 +42,7 @@ from lawvm.core.timeline import (
     select_background_version,
     select_temporary_version,
 )
+from lawvm.core.timeline_selection import VersionSelectionAmbiguityError
 from lawvm.core.timeline_invariants import (
     check_no_overlapping_permanent_versions,
     check_temporary_overlay_consistency,
@@ -355,7 +356,11 @@ def test_k1_check_invariants_is_idempotent(body: IRNode) -> None:
 @settings(max_examples=200, deadline=None)
 def test_k2_select_active_version_returns_eligible(tl: ProvisionTimeline, date: str) -> None:
     """If result is not None, result.effective <= date and (no expires or date < result.expires)."""
-    result = select_active_version(tl, date)
+    try:
+        result = select_active_version(tl, date)
+    except VersionSelectionAmbiguityError as exc:
+        assert exc.conflicts
+        return
     if result is not None:
         assert result.effective <= date, f"Active version effective {result.effective} > query date {date}"
         if result.expires:
@@ -371,7 +376,13 @@ def test_k2_select_active_version_returns_eligible(tl: ProvisionTimeline, date: 
 @settings(max_examples=200, deadline=None)
 def test_k2_select_background_version_returns_permanent(tl: ProvisionTimeline, date: str) -> None:
     """If result is not None, result.variant_kind == 'permanent'."""
-    result = select_background_version(tl, date)
+    try:
+        result = select_background_version(tl, date)
+    except VersionSelectionAmbiguityError as exc:
+        # Equal-rank candidates are a typed terminal outcome: no property may
+        # manufacture precedence by relying on generated order.
+        assert exc.conflicts
+        return
     if result is not None:
         assert result.variant_kind == "permanent", (
             f"Background version has variant_kind={result.variant_kind!r}, expected 'permanent'"
@@ -387,7 +398,11 @@ def test_k2_select_background_version_returns_permanent(tl: ProvisionTimeline, d
 @settings(max_examples=200, deadline=None)
 def test_k2_select_temporary_version_returns_temporary(tl: ProvisionTimeline, date: str) -> None:
     """If result is not None, result.variant_kind == 'temporary'."""
-    result = select_temporary_version(tl, date)
+    try:
+        result = select_temporary_version(tl, date)
+    except VersionSelectionAmbiguityError as exc:
+        assert exc.conflicts
+        return
     if result is not None:
         assert result.variant_kind == "temporary", (
             f"Temporary version has variant_kind={result.variant_kind!r}, expected 'temporary'"
@@ -440,9 +455,15 @@ def test_k2_no_version_after_all_expire(data) -> None:
 @settings(max_examples=200, deadline=None)
 def test_k2_active_decomposes_into_background_or_temporary(tl: ProvisionTimeline, date: str) -> None:
     """select_active_version result is either the background or temporary result (or None)."""
-    active = select_active_version(tl, date)
-    bg = select_background_version(tl, date)
-    tmp = select_temporary_version(tl, date)
+    try:
+        active = select_active_version(tl, date)
+        bg = select_background_version(tl, date)
+        tmp = select_temporary_version(tl, date)
+    except VersionSelectionAmbiguityError as exc:
+        # An unresolved same-rank conflict is deliberately not decomposable;
+        # the legal selector must preserve it instead of choosing by order.
+        assert exc.conflicts
+        return
 
     if active is None:
         # If active is None, both bg and tmp should be None

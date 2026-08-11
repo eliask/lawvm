@@ -47,6 +47,14 @@ def test_spec_for_returns_typed_object() -> None:
     assert spec.address_role == "container"
 
 
+def test_annex_is_governed_as_an_addressable_container() -> None:
+    spec = spec_for(IRNodeKind.ANNEX)
+    assert spec is not None
+    assert spec.children_allowed is True
+    assert spec.text_allowed is False
+    assert spec.address_role == "container"
+
+
 def _well_formed_statute() -> IRNode:
     """Build a small but realistic statute IR for the negative-test baseline."""
     return IRNode(

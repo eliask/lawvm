@@ -5,7 +5,7 @@ The main ledger's NO adapter will guard-import ``_NO_RULE_SPECS`` once its dispa
 generalized; nothing here imports the norway frontend, so it carries no heavy deps and
 stays conflict-free with parallel ``spec_ledger.py`` edits.
 
-Voice and contract (see ``spec_ledger.py`` and ``notes_internal/SPEC_DISCOVERY_DESIGN.md``):
+Voice and contract (see ``spec_ledger.py``):
 each entry is a one-line, falsifiable hypothesis about the *legal-amendment semantics*
 the witness rule encodes — the believed spec the compiler is testing against the
 authoritative Lovdata consolidated law. NO replays as consistency verification
@@ -516,5 +516,10 @@ _NO_RULE_SPECS: Dict[str, str] = {
         "A per-op Norway write whose changed paths escape the op's declared "
         "section region is recorded as a boundary-escape observation (the in-fold "
         "twin of the apply-seam boundary witness), not silently absorbed."
+    ),
+    "no_same_moment_cross_act_incompatible_payload_withheld": (
+        "When same-moment cross-act payloads for one Norway provision are "
+        "incompatible, the conflicting operation is withheld with a typed "
+        "conservation finding instead of being selected by iteration order."
     ),
 }

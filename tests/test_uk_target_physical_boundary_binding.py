@@ -314,6 +314,20 @@ def _body_pgroup_heading_statute() -> IRStatute:
                                                                     kind=IRNodeKind.SUBSECTION,
                                                                     label="4",
                                                                     text="Later subsection body.",
+                                                                    attrs={
+                                                                        "eId": "section-231-4",
+                                                                    },
+                                                                ),
+                                                            ),
+                                                        ),
+                                                        IRNode(
+                                                            kind=IRNodeKind.PGROUP,
+                                                            text="Another heading",
+                                                            children=(
+                                                                IRNode(
+                                                                    kind=IRNodeKind.SUBSECTION,
+                                                                    label="6",
+                                                                    text="Later carrier body.",
                                                                 ),
                                                             ),
                                                         ),
@@ -324,6 +338,145 @@ def _body_pgroup_heading_statute() -> IRStatute:
                                     ),
                                 ),
                             ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def _body_chapter_p1group_pgroup_insert_op() -> LegalOperation:
+    return LegalOperation(
+        op_id="uk-body-chapter-pgroup-insert",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(
+                ("section", "231"),
+                ("subsection", "5"),
+            )
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="5",
+            text="Inserted subsection body.",
+            attrs={
+                "rewrite_witness": {
+                    "op_id": "uk-body-chapter-pgroup-insert",
+                    "sequence": 0,
+                    "action": "insert",
+                    "target": {
+                        "path": [["section", "231"], ["subsection", "5"]],
+                        "special": None,
+                        "ordinals": [],
+                        "root": None,
+                    },
+                    "source": {
+                        "statute_id": "ukpga/2026/23",
+                        "title": "Amending Act",
+                        "effective": "",
+                        "raw_text": "",
+                    },
+                    "effect_witness": {
+                        "effect_id": "uk-body-chapter-pgroup-insert",
+                        "affected_provisions_raw": "s. 231(5)",
+                        "affecting_provisions_raw": "s. 1",
+                        "effect_type_raw": "inserted",
+                        "comments_raw": "",
+                        "authority_layer": "enacted",
+                        "applicability": {
+                            "effective_date": None,
+                            "in_force_dates": [],
+                            "requires_applied": True,
+                            "applied": True,
+                            "effect_type_raw": "inserted",
+                        },
+                    },
+                    "extraction_witness": {
+                        "effect_id": "uk-body-chapter-pgroup-insert",
+                        "authority_layer": "enacted",
+                        "extracted_tag": "P1",
+                        "extracted_text": "after subsection (4) insert subsection (5)",
+                        "extracted_source_present": True,
+                        "metadata_fallback_used": False,
+                        "extraction_failure_kind": None,
+                    },
+                    "target_expansion_witness": {
+                        "original_ref": "s. 231(5)",
+                        "expanded_refs": ["s. 231(5)"],
+                        "expansion_source": "explicit_source",
+                    },
+                    "text_rewrite_witness": None,
+                    "insertion_anchor_witness": {
+                        "preceding_eid": "section-231-4",
+                        "following_eid": None,
+                        "anchor_source": "synthetic_preceding_sibling",
+                    },
+                    "structured_tail_witness": None,
+                }
+            },
+        ),
+        source=OperationSource(
+            statute_id="ukpga/2026/23",
+            title="Amending Act",
+        ),
+    )
+
+
+def _body_duplicate_section_pgroup_statute() -> IRStatute:
+    """Body fixture with an ordinal-selected section and duplicate pgroup carriers."""
+
+    def pgroup(subsection_label: str, eid: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.PGROUP,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label=subsection_label,
+                    text=f"Existing subsection {subsection_label}.",
+                    attrs={"eId": eid},
+                ),
+            ),
+        )
+
+    first_section = IRNode(
+        kind=IRNodeKind.P1GROUP,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="231",
+                children=(pgroup("3", "section-231-3-first"),),
+            ),
+        ),
+    )
+    second_section = IRNode(
+        kind=IRNodeKind.P1GROUP,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="231",
+                children=(
+                    pgroup("3", "section-231-3-second"),
+                    pgroup("6", "section-231-6-second"),
+                ),
+            ),
+        ),
+    )
+    return IRStatute(
+        statute_id="ukpga/2000/duplicate-section-pgroups",
+        title="Duplicate section pgroup fixture",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="PART I",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="CHAPTER I",
+                            children=(first_section, second_section),
                         ),
                     ),
                 ),
@@ -637,6 +790,123 @@ def _schedule_part_structured_tail_replace_op() -> LegalOperation:
         ),
         witness_rule_id="uk_effect_source_carried_structured_tail_substitution_lowered",
         source=OperationSource(statute_id="ukpga/2026/20", title="Amending Act"),
+    )
+
+
+def _body_chapter_p1group_structured_tail_statute() -> IRStatute:
+    return IRStatute(
+        statute_id="ukpga/2000/5-body-structured-tail",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="PART II",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="CHAPTER I",
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.P1GROUP,
+                                    children=(
+                                        IRNode(
+                                            kind=IRNodeKind.SECTION,
+                                            label="5",
+                                            children=(
+                                                IRNode(
+                                                    kind=IRNodeKind.SUBSECTION,
+                                                    label="2",
+                                                    text="The conditions are as follows, where",
+                                                ),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def _body_chapter_p1group_structured_tail_replace_op() -> LegalOperation:
+    target = LegalAddress(
+        path=(
+            ("section", "5"),
+            ("subsection", "2"),
+            ("paragraph", "a"),
+        ),
+    )
+    rewrite_witness = {
+        "op_id": "uk-body-structured-tail-boundary",
+        "sequence": 0,
+        "action": "replace",
+        "target": {
+            "path": [[kind, label] for kind, label in target.path],
+            "special": None,
+            "ordinals": [],
+            "root": None,
+        },
+        "source": {
+            "statute_id": "ukpga/2026/22",
+            "title": "Amending Act",
+            "effective": "",
+            "raw_text": "",
+        },
+        "effect_witness": {
+            "effect_id": "uk-body-structured-tail-boundary",
+            "affected_provisions_raw": "s. 5(2)(a)",
+            "affecting_provisions_raw": "s. 1(1)",
+            "effect_type_raw": "words substituted",
+            "comments_raw": "",
+            "authority_layer": "enacted",
+            "applicability": {
+                "effective_date": None,
+                "in_force_dates": [],
+                "requires_applied": True,
+                "applied": True,
+                "effect_type_raw": "words substituted",
+            },
+        },
+        "extraction_witness": {
+            "effect_id": "uk-body-structured-tail-boundary",
+            "authority_layer": "enacted",
+            "extracted_tag": "P1",
+            "extracted_text": "for the words following “where” substitute — (a) the condition",
+            "extracted_source_present": True,
+            "metadata_fallback_used": False,
+            "extraction_failure_kind": None,
+        },
+        "target_expansion_witness": {
+            "original_ref": "s. 5(2)(a)",
+            "expanded_refs": ["s. 5(2)(a)"],
+            "expansion_source": "explicit_source",
+        },
+        "text_rewrite_witness": None,
+        "insertion_anchor_witness": None,
+        "structured_tail_witness": {
+            "trim_selector": "TEXT_AFTER_where_TO_END",
+            "source_anchor": "where",
+            "trim_mode": "after_quoted_text_to_end",
+        },
+    }
+    return LegalOperation(
+        op_id="uk-body-structured-tail-boundary",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="a",
+            text="the condition",
+            attrs={"rewrite_witness": rewrite_witness},
+        ),
+        witness_rule_id="uk_effect_source_carried_structured_tail_substitution_lowered",
+        source=OperationSource(statute_id="ukpga/2026/22", title="Amending Act"),
     )
 
 
@@ -1204,6 +1474,152 @@ def test_body_pgroup_heading_helper_rejects_unrelated_shape() -> None:
     )
 
 
+def test_body_chapter_p1group_pgroup_insert_declares_chapter_storage_parent(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _body_pgroup_heading_statute(),
+        [_body_chapter_p1group_pgroup_insert_op()],
+        adjudications_out=adjudications,
+    )
+
+    pgroup = (
+        result.body.children[0]
+        .children[0]
+        .children[0]
+        .children[0]
+        .children[0]
+        .children[0]
+    )
+    assert [child.label for child in pgroup.children] == ["3", "4", "5"]
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["source_shape"] == (
+        "explicit_insert_parent_body_chapter_p1group_pgroup_storage_parent"
+    )
+    assert binding[0].detail["physical_target_path"] == (
+        "part:PART I/chapter:CHAPTER I/crossheading:/p1group:/"
+        "section:231/pgroup:"
+    )
+    assert binding[0].detail["declared_boundary_path"] == (
+        "part:PART I/chapter:CHAPTER I"
+    )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_ordinal_selected_duplicate_section_pgroup_insert_declares_chapter_storage_parent(
+    monkeypatch,
+) -> None:
+    """Preserve the logical section occurrence when proving a physical carrier."""
+
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    base_op = _body_chapter_p1group_pgroup_insert_op()
+    assert base_op.payload is not None
+    base_payload = base_op.payload
+    target = LegalAddress(
+        path=(("section", "231"), ("subsection", "5")),
+        ordinals=((0, 2),),
+        root="body",
+    )
+    rewrite_witness = dict(base_payload.attrs["rewrite_witness"])
+    rewrite_witness["target"] = {
+        "path": [["section", "231"], ["subsection", "5"]],
+        "special": None,
+        "ordinals": [[0, 2]],
+        "root": "body",
+    }
+    rewrite_witness["insertion_anchor_witness"] = {
+        "preceding_eid": "section-231-3-second",
+        "following_eid": None,
+        "anchor_source": "synthetic_preceding_sibling",
+    }
+    op = replace(
+        base_op,
+        target=target,
+        payload=replace(
+            base_payload,
+            attrs={
+                **dict(base_payload.attrs),
+                "rewrite_witness": rewrite_witness,
+            },
+        ),
+    )
+    adjudications = []
+
+    result = replay_uk_ops(
+        _body_duplicate_section_pgroup_statute(),
+        [op],
+        adjudications_out=adjudications,
+        allow_oracle_alignment=False,
+    )
+
+    chapter = result.body.children[0].children[0]
+    first_section, second_section = (
+        chapter.children[0].children[0],
+        chapter.children[1].children[0],
+    )
+    assert [child.label for child in first_section.children[0].children] == ["3"]
+    assert [child.label for child in second_section.children[0].children] == ["3", "5"]
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["source_shape"] == (
+        "explicit_insert_parent_body_chapter_p1group_pgroup_storage_parent"
+    )
+    assert binding[0].detail["physical_target_path"] == (
+        "part:PART I/chapter:CHAPTER I/p1group:/section:231/pgroup:"
+    )
+    assert binding[0].detail["declared_boundary_path"] == (
+        "part:PART I/chapter:CHAPTER I"
+    )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_body_chapter_p1group_pgroup_helper_rejects_unrelated_shape() -> None:
+    from lawvm.uk_legislation.replay_target_lookup import (
+        uk_body_chapter_p1group_pgroup_path_matches_target,
+    )
+
+    target = LegalAddress(
+        path=(("section", "231"),),
+    )
+    assert uk_body_chapter_p1group_pgroup_path_matches_target(
+        (
+            ("part", "PART I"),
+            ("chapter", "CHAPTER I"),
+            ("crossheading", ""),
+            ("p1group", ""),
+            ("section", "231"),
+            ("pgroup", ""),
+        ),
+        target,
+    )
+    assert not uk_body_chapter_p1group_pgroup_path_matches_target(
+        (
+            ("part", "PART I"),
+            ("chapter", "CHAPTER II"),
+            ("crossheading", ""),
+            ("p1group", ""),
+            ("section", "232"),
+            ("pgroup", ""),
+        ),
+        target,
+    )
+    assert not uk_body_chapter_p1group_pgroup_path_matches_target(
+        (
+            ("part", "PART I"),
+            ("chapter", "CHAPTER I"),
+            ("crossheading", ""),
+            ("p1group", ""),
+            ("section", "231"),
+            ("pgroup", "named"),
+        ),
+        target,
+    )
+
+
 def test_schedule_part_heading_facet_declares_rooted_carrier_boundary(monkeypatch) -> None:
     monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
     adjudications = []
@@ -1539,6 +1955,77 @@ def test_schedule_part_structured_tail_parent_helper_rejects_unrelated_shape() -
             ("paragraph", "3"),
         ),
         target,
+    )
+
+
+def test_body_chapter_p1group_structured_tail_recovery_declares_chapter_storage_parent(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("LAWVM_UK_MUTATION_BOUNDARY_PER_OP", "1")
+    adjudications = []
+
+    result = replay_uk_ops(
+        _body_chapter_p1group_structured_tail_statute(),
+        [_body_chapter_p1group_structured_tail_replace_op()],
+        adjudications_out=adjudications,
+    )
+
+    subsection = result.body.children[0].children[0].children[0].children[0].children[0]
+    assert subsection.text == "The conditions are as follows, where"
+    assert [(child.kind, child.label, child.text) for child in subsection.children] == [
+        (IRNodeKind.PARAGRAPH, "a", "the condition")
+    ]
+    binding = [row for row in adjudications if row.kind == _BINDING_KIND]
+    assert len(binding) == 1
+    assert binding[0].detail["source_shape"] == (
+        "explicit_structured_tail_body_chapter_p1group_storage_parent"
+    )
+    assert binding[0].detail["physical_target_path"] == (
+        "part:PART II/chapter:CHAPTER I/p1group:/section:5/subsection:2"
+    )
+    assert binding[0].detail["declared_boundary_path"] == (
+        "part:PART II/chapter:CHAPTER I"
+    )
+    assert not [row for row in adjudications if row.kind == _BOUNDARY_KIND]
+
+
+def test_body_chapter_p1group_structured_tail_helper_rejects_unrelated_shape() -> None:
+    from lawvm.uk_legislation.replay_target_lookup import (
+        uk_body_chapter_p1group_path_matches_target,
+    )
+
+    parent_target = LegalAddress(
+        path=(("section", "5"), ("subsection", "2")),
+    )
+    assert uk_body_chapter_p1group_path_matches_target(
+        (
+            ("part", "PART II"),
+            ("chapter", "CHAPTER I"),
+            ("p1group", ""),
+            ("section", "5"),
+            ("subsection", "2"),
+        ),
+        parent_target,
+    )
+    assert not uk_body_chapter_p1group_path_matches_target(
+        (
+            ("part", "PART II"),
+            ("chapter", "CHAPTER I"),
+            ("p1group", "named"),
+            ("section", "5"),
+            ("subsection", "2"),
+        ),
+        parent_target,
+    )
+    assert not uk_body_chapter_p1group_path_matches_target(
+        (
+            ("part", "PART II"),
+            ("chapter", "CHAPTER I"),
+            ("p1group", ""),
+            ("section", "6"),
+            ("subsection", "2"),
+        ),
+        parent_target,
     )
 
 

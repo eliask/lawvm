@@ -1065,6 +1065,64 @@ class TestFromPhaseResult:
         assert any(issue.kind == "missing_insert_payload" for issue in result.issues)
         assert result.statute.body.children == ()
 
+    def test_materialize_pit_ex_preserves_tombstones_when_compile_has_issues(self):
+        """Facade issue aggregation must not sever materialization absence evidence."""
+        base = IRStatute(
+            statute_id="test/facade-materialize-tombstone",
+            title="Facade tombstone preservation",
+            body=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="Base text"),),
+            ),
+        )
+        source = OperationSource(
+            statute_id="2020/10",
+            enacted="2020-01-01",
+            effective="2020-01-01",
+        )
+        repeal = LegalOperation(
+            op_id="repeal-section-1",
+            sequence=1,
+            action=StructuralAction.REPEAL,
+            target=LegalAddress(path=(("section", "1"),)),
+            payload=None,
+            source=source,
+            group_id="g:facade-materialize-tombstone",
+        )
+        invalid_insert = LegalOperation(
+            op_id="insert-missing-payload",
+            sequence=2,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=(("section", "2"),)),
+            payload=None,
+            source=source,
+            group_id="g:facade-materialize-tombstone",
+        )
+        temporal_event = TemporalEvent(
+            event_id="ev:facade-materialize-tombstone",
+            group_id="g:facade-materialize-tombstone",
+            kind="commence",
+            effective="2020-01-01",
+            activation_rule=ActivationRule(kind="fixed_date", effective_date="2020-01-01"),
+            scope=TemporalScope(target_statute=base.statute_id),
+        )
+        facade = CompileFacade.from_phase_result(
+            _pr(
+                output=CanonicalBundle(
+                    structural_ops=(repeal, invalid_insert),
+                    temporal_events=(temporal_event,),
+                )
+            ),
+            replay_mode="legal_pit",
+        )
+
+        result = facade.materialize_pit_ex(base, "2021-01-01", base_date="2000-01-01")
+
+        assert any(issue.kind == "missing_insert_payload" for issue in result.issues)
+        assert len(result.tombstones) == 1
+        assert result.tombstones[0].address == repeal.target
+        assert result.tombstones[0].source_statute == source.statute_id
+
     def test_materialize_pit_ex_preserves_missing_replace_payload_issue_from_facade_compile(self):
         base = IRStatute(
             statute_id="test/facade-replace-issues",
