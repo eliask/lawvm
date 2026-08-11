@@ -426,10 +426,19 @@ def _operation_identity_material(
 def _stable_operation_key(
     operation: LegalOperation,
     source_span: ClauseASTSourceSpan,
+    *,
+    duplicate_operation_ids: frozenset[str] = frozenset(),
 ) -> str:
-    """Return an operation identity without a positional fallback."""
+    """Return an operation identity without a positional fallback.
 
-    if operation.op_id.strip():
+    Explicit operation IDs are retained when unique.  A source family may
+    legally fan one instruction into several typed operations while reusing its
+    instruction ID; in that case the duplicate ID is not a unique identity and
+    the already-owned target/payload/source witness becomes the content key.
+    Exact unidentifiable duplicates still collide and remain a named residual.
+    """
+
+    if operation.op_id.strip() and operation.op_id.strip() not in duplicate_operation_ids:
         return operation.op_id.strip()
     material = _operation_identity_material(operation, source_span)
     digest = hashlib.sha256(canonical_json_bytes(material)).hexdigest()
@@ -440,6 +449,8 @@ def _stable_instruction_key(
     instruction: USAmendmentInstruction,
     operation: LegalOperation | None,
     source_span: ClauseASTSourceSpan,
+    *,
+    duplicate_instruction_ids: frozenset[str] = frozenset(),
 ) -> str:
     """Return a stable source-occurrence key for an instruction.
 
@@ -449,7 +460,10 @@ def _stable_instruction_key(
     no row/list ordinal is incorporated.
     """
 
-    if instruction.instruction_id.strip():
+    if (
+        instruction.instruction_id.strip()
+        and instruction.instruction_id.strip() not in duplicate_instruction_ids
+    ):
         return instruction.instruction_id.strip()
     members = tuple(
         member
@@ -487,6 +501,31 @@ def _stable_instruction_key(
     }
     digest = hashlib.sha256(canonical_json_bytes(material)).hexdigest()
     return f"occurrence-{digest}"
+
+
+def _duplicate_instruction_ids(report: USAmendatoryReport) -> frozenset[str]:
+    counts: dict[str, int] = {}
+    for instruction in report.instructions:
+        instruction_id = instruction.instruction_id.strip()
+        if instruction_id:
+            counts[instruction_id] = counts.get(instruction_id, 0) + 1
+    return frozenset(
+        instruction_id for instruction_id, count in counts.items() if count > 1
+    )
+
+
+def _duplicate_operation_ids(report: USAmendatoryReport) -> frozenset[str]:
+    counts: dict[str, int] = {}
+    for instruction in report.instructions:
+        for operation in (
+            operation
+            for operation in (instruction.operation, *instruction.extra_operations)
+            if operation is not None
+        ):
+            operation_id = operation.op_id.strip()
+            if operation_id:
+                counts[operation_id] = counts.get(operation_id, 0) + 1
+    return frozenset(operation_id for operation_id, count in counts.items() if count > 1)
 
 
 def _scope_stack(address: LegalAddress | None) -> tuple[LegalAddress, ...]:
@@ -567,10 +606,13 @@ def build_clause_ast_from_report(
             target=ClauseASTTarget(address=None),
         )
     ]
+    node_ids: set[str] = {root_id}
     dependencies: list[ClauseASTDependency] = []
     residuals: list[str] = []
     previous_target: tuple[str, LegalAddress] | None = None
     previous_by_group: dict[str, str] = {}
+    duplicate_instruction_ids = _duplicate_instruction_ids(report)
+    duplicate_operation_ids = _duplicate_operation_ids(report)
     for index, instruction in enumerate(report.instructions):
         operation = instruction.operation
         span = _source_span(
@@ -578,10 +620,15 @@ def build_clause_ast_from_report(
             operation,
             source_artifact_id=source_artifact_id,
         )
-        instruction_key = _stable_instruction_key(instruction, operation, span)
+        instruction_key = _stable_instruction_key(
+            instruction,
+            operation,
+            span,
+            duplicate_instruction_ids=duplicate_instruction_ids,
+        )
         instruction_id = f"{root_id}:instruction:{instruction_key}"
         target = _target_for_instruction(instruction, operation, previous=previous_target)
-        if any(node.node_id == instruction_id for node in nodes):
+        if instruction_id in node_ids:
             raise ValueError(
                 f"{CLAUSE_AST_IDENTITY_COLLISION_RULE_ID}: duplicate instruction "
                 f"identity {instruction_id}"
@@ -608,9 +655,13 @@ def build_clause_ast_from_report(
                 member,
                 source_artifact_id=source_artifact_id,
             )
-            operation_key = _stable_operation_key(member, member_span)
+            operation_key = _stable_operation_key(
+                member,
+                member_span,
+                duplicate_operation_ids=duplicate_operation_ids,
+            )
             member_id = f"{instruction_id}:operation:{operation_key}"
-            if any(node.node_id == member_id for node in nodes):
+            if member_id in node_ids:
                 raise ValueError(
                     f"{CLAUSE_AST_IDENTITY_COLLISION_RULE_ID}: duplicate operation "
                     f"identity {member_id}"
@@ -632,6 +683,7 @@ def build_clause_ast_from_report(
                 residual_rule_ids=member_residuals,
             )
             nodes.append(node)
+            node_ids.add(member_id)
             member_ids.append(member_id)
             group_id = member.group_id or ""
             if group_id and group_id in previous_by_group:
@@ -667,6 +719,7 @@ def build_clause_ast_from_report(
             residual_rule_ids=residual_rule_ids,
         )
         nodes.append(instruction_node)
+        node_ids.add(instruction_id)
         previous_target = (instruction_node.node_id, target.address) if target.address else previous_target
     # Attach children to the immutable root after all instruction IDs are known.
     root = nodes[0]
@@ -705,6 +758,7 @@ def compare_clause_ast_to_report(
 
     rows: list[ClauseASTParityRow] = []
     by_id = ast.node_by_id
+    duplicate_instruction_ids = _duplicate_instruction_ids(report)
     for instruction in report.instructions:
         operation = instruction.operation
         span = _source_span(
@@ -712,7 +766,12 @@ def compare_clause_ast_to_report(
             operation,
             source_artifact_id=ast.source_artifact_id,
         )
-        instruction_key = _stable_instruction_key(instruction, operation, span)
+        instruction_key = _stable_instruction_key(
+            instruction,
+            operation,
+            span,
+            duplicate_instruction_ids=duplicate_instruction_ids,
+        )
         node_id = f"{ast.root_id}:instruction:{instruction_key}"
         node = by_id.get(node_id)
         if node is None:
