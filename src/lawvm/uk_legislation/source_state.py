@@ -108,6 +108,27 @@ class UKStatuteXmlContentStatus(StrEnum):
     AVAILABLE = "available"
 
 
+class UKStatuteLegalTreeStatus(StrEnum):
+    """Post-parse status of the legal-tree portion of a UK manifestation.
+
+    ``UKStatuteXmlContentStatus.AVAILABLE`` is deliberately only a transport
+    and XML-shape result.  A well-formed current manifestation can contain no
+    live provisions because the publisher has represented a whole-act repeal
+    (or another explicit lifecycle state).  Keeping that fact separate from
+    ``metadata_only`` prevents replay and comparison callers from treating a
+    typed empty legal state as either a parser failure or an ordinary empty
+    enacted base.
+    """
+
+    PARSED_NONEMPTY = "parsed_nonempty"
+    PARSED_EMPTY_TYPED_LEGAL_STATE = "parsed_empty_typed_legal_state"
+    METADATA_ONLY = "metadata_only"
+    SCHEMA_UNSUPPORTED = "schema_unsupported"
+    MALFORMED = "malformed"
+    WRONG_MANIFESTATION = "wrong_manifestation"
+    UNREADABLE = "unreadable"
+
+
 class UKStatuteXmlAcquisitionStatus(StrEnum):
     """Admission state for a downloaded/cached act-level XML body."""
 
@@ -154,10 +175,13 @@ class UKStatuteXmlContentState:
     has_schedules: bool
     parse_error: str = ""
     multiple_choice_candidates: tuple[UKMultipleChoiceCandidate, ...] = ()
+    legal_tree_status: UKStatuteLegalTreeStatus = UKStatuteLegalTreeStatus.UNREADABLE
+    structural_node_count: int = 0
+    live_structural_node_count: int = 0
 
     @property
     def usable_as_replay_base(self) -> bool:
-        return self.xml_content_status is UKStatuteXmlContentStatus.AVAILABLE
+        return self.xml_content_status is UKStatuteXmlContentStatus.AVAILABLE and self.legal_tree_status is UKStatuteLegalTreeStatus.PARSED_NONEMPTY
 
     def to_dict(self) -> dict[str, Any]:
         row: dict[str, Any] = {
@@ -167,6 +191,9 @@ class UKStatuteXmlContentState:
             "has_body": self.has_body,
             "has_schedules": self.has_schedules,
             "usable_as_replay_base": self.usable_as_replay_base,
+            "legal_tree_status": self.legal_tree_status.value,
+            "structural_node_count": self.structural_node_count,
+            "live_structural_node_count": self.live_structural_node_count,
         }
         if self.parse_error:
             row["parse_error"] = self.parse_error
@@ -247,6 +274,7 @@ def classify_uk_statute_xml_content(blob: bytes | None) -> UKStatuteXmlContentSt
             number_of_provisions="",
             has_body=False,
             has_schedules=False,
+            legal_tree_status=UKStatuteLegalTreeStatus.UNREADABLE,
         )
     if source_state.source_state_status is UKSourceStatus.TOO_SMALL:
         return UKStatuteXmlContentState(
@@ -255,6 +283,7 @@ def classify_uk_statute_xml_content(blob: bytes | None) -> UKStatuteXmlContentSt
             number_of_provisions="",
             has_body=False,
             has_schedules=False,
+            legal_tree_status=UKStatuteLegalTreeStatus.UNREADABLE,
         )
     if source_state.source_state_status is UKSourceStatus.MULTIPLE_CHOICES:
         return UKStatuteXmlContentState(
@@ -264,6 +293,7 @@ def classify_uk_statute_xml_content(blob: bytes | None) -> UKStatuteXmlContentSt
             has_body=False,
             has_schedules=False,
             multiple_choice_candidates=extract_uk_multiple_choice_candidates(blob),
+            legal_tree_status=UKStatuteLegalTreeStatus.UNREADABLE,
         )
     assert blob is not None
     try:
@@ -276,6 +306,7 @@ def classify_uk_statute_xml_content(blob: bytes | None) -> UKStatuteXmlContentSt
             has_body=False,
             has_schedules=False,
             parse_error=str(exc),
+            legal_tree_status=UKStatuteLegalTreeStatus.MALFORMED,
         )
     number_of_provisions = str(root.get("NumberOfProvisions") or "")
     has_body = _uk_xml_has_local_name(root, "Body")
@@ -283,18 +314,35 @@ def classify_uk_statute_xml_content(blob: bytes | None) -> UKStatuteXmlContentSt
         root,
         "Schedule",
     )
+    structural_node_count = 0
+    live_structural_node_count = 0
     if _uk_root_is_metadata_only(
         number_of_provisions, has_body=has_body, has_schedules=has_schedules
     ):
         status = UKStatuteXmlContentStatus.METADATA_ONLY
+        legal_tree_status = UKStatuteLegalTreeStatus.METADATA_ONLY
     else:
         status = UKStatuteXmlContentStatus.AVAILABLE
+        structural_node_count, live_structural_node_count = _uk_legal_tree_counts(root)
+        legal_tree_status = _classify_uk_legal_tree_status(
+            root,
+            has_body=has_body,
+            has_schedules=has_schedules,
+            structural_node_count=structural_node_count,
+            live_structural_node_count=live_structural_node_count,
+        )
+    if status is UKStatuteXmlContentStatus.METADATA_ONLY:
+        structural_node_count = 0
+        live_structural_node_count = 0
     return UKStatuteXmlContentState(
         xml_content_status=status,
         size=source_state.size,
         number_of_provisions=number_of_provisions,
         has_body=has_body,
         has_schedules=has_schedules,
+        legal_tree_status=legal_tree_status,
+        structural_node_count=structural_node_count,
+        live_structural_node_count=live_structural_node_count,
     )
 
 
@@ -346,6 +394,117 @@ def _uk_root_is_metadata_only(
     number_of_provisions: str, *, has_body: bool, has_schedules: bool
 ) -> bool:
     return number_of_provisions == "0" and not has_body and not has_schedules
+
+
+_UK_LEGAL_TREE_TAGS = frozenset(
+    {
+        "Body",
+        "Schedules",
+        "Schedule",
+        "Part",
+        "Chapter",
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "Pblock",
+        "P1group",
+        "Pgroup",
+        "Pparagraph",
+        "Psubparagraph",
+        "Pitem",
+        "Rule",
+        "Article",
+        "Regulation",
+        "Paragraph",
+        "Subparagraph",
+        "Table",
+        "ScheduleEntry",
+    }
+)
+_UK_INACTIVE_STATUS_VALUES = frozenset(
+    {"repealed", "revoked", "spent", "abandoned", "omitted"}
+)
+
+
+def _uk_local_name(element: ET._Element) -> str:
+    tag = element.tag
+    if not isinstance(tag, str):
+        return ""
+    return tag.rsplit("}", 1)[-1]
+
+
+def _uk_structural_element(element: ET._Element) -> bool:
+    return _uk_local_name(element) in _UK_LEGAL_TREE_TAGS
+
+
+def _uk_element_is_inactive(element: ET._Element) -> bool:
+    status = str(element.get("Status") or "").strip().lower()
+    return status in _UK_INACTIVE_STATUS_VALUES
+
+
+def _uk_legal_tree_counts(root: ET._Element) -> tuple[int, int]:
+    """Count source-addressable structural nodes and explicitly live nodes.
+
+    This is a source observation only.  It intentionally does not evaluate
+    commencement dates or invent a point-in-time slice; it only recognizes
+    publisher lifecycle markers that make a whole-act empty manifestation
+    distinguishable from a parser that produced no tree.
+    """
+
+    structural = 0
+    live = 0
+    for element in root.iter():
+        if not _uk_structural_element(element):
+            continue
+        if not (element.get("eId") or element.get("id")):
+            continue
+        structural += 1
+        if not _uk_element_is_inactive(element):
+            live += 1
+    return structural, live
+
+
+def _uk_has_explicit_whole_act_lifecycle_marker(root: ET._Element) -> bool:
+    """Return whether a root/container explicitly marks the legal tree inactive."""
+
+    root_status = str(root.get("Status") or "").strip().lower()
+    if root_status in _UK_INACTIVE_STATUS_VALUES:
+        return True
+    if root.get("RestrictStartDate") or root.get("RestrictEndDate"):
+        # A restricted manifestation is not automatically empty.  It is a
+        # lifecycle witness only when the body/schedule container itself also
+        # carries an inactive status.
+        pass
+    for element in root.iter():
+        if _uk_local_name(element) not in {"Body", "Schedules", "Schedule"}:
+            continue
+        if _uk_element_is_inactive(element):
+            return True
+    return False
+
+
+def _classify_uk_legal_tree_status(
+    root: ET._Element,
+    *,
+    has_body: bool,
+    has_schedules: bool,
+    structural_node_count: int,
+    live_structural_node_count: int,
+) -> UKStatuteLegalTreeStatus:
+    if not has_body and not has_schedules:
+        return UKStatuteLegalTreeStatus.SCHEMA_UNSUPPORTED
+    if structural_node_count == 0:
+        return UKStatuteLegalTreeStatus.SCHEMA_UNSUPPORTED
+    if live_structural_node_count > 0:
+        return UKStatuteLegalTreeStatus.PARSED_NONEMPTY
+    if _uk_has_explicit_whole_act_lifecycle_marker(root):
+        return UKStatuteLegalTreeStatus.PARSED_EMPTY_TYPED_LEGAL_STATE
+    return UKStatuteLegalTreeStatus.SCHEMA_UNSUPPORTED
 
 
 def uk_root_is_metadata_only_stub(root: ET._Element) -> bool:

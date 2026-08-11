@@ -3,6 +3,7 @@ from __future__ import annotations
 from lawvm.uk_legislation.source_state import (
     UKStatuteXmlAcquisitionStatus,
     UKStatuteXmlContentStatus,
+    UKStatuteLegalTreeStatus,
     UKSourceStatus,
     classify_uk_statute_xml_acquisition,
     classify_uk_statute_xml_content,
@@ -221,6 +222,44 @@ def test_uk_statute_xml_content_available_when_body_present() -> None:
     assert state.number_of_provisions == "1"
     assert state.has_body is True
     assert state.usable_as_replay_base is True
+    assert state.legal_tree_status is UKStatuteLegalTreeStatus.PARSED_NONEMPTY
+    assert state.structural_node_count == 1
+    assert state.live_structural_node_count == 1
+
+
+def test_uk_statute_xml_content_distinguishes_typed_empty_current_state() -> None:
+    """A repealed current manifestation is not a parser-empty base."""
+
+    blob = b"""<?xml version="1.0"?>
+<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
+    RestrictStartDate="2017-12-01">
+  <Body Status="Repealed" Match="false">
+    <P1 id="section-1" Status="Repealed"><Pnumber>1</Pnumber><P1para>Old text.</P1para></P1>
+  </Body>
+  <Schedules Status="Repealed" Match="false">
+    <Schedule id="schedule-1" Status="Repealed" />
+  </Schedules>
+</Legislation>"""
+
+    state = classify_uk_statute_xml_content(blob)
+
+    assert state.xml_content_status is UKStatuteXmlContentStatus.AVAILABLE
+    assert state.legal_tree_status is UKStatuteLegalTreeStatus.PARSED_EMPTY_TYPED_LEGAL_STATE
+    assert state.structural_node_count == 2
+    assert state.live_structural_node_count == 0
+    assert state.usable_as_replay_base is False
+
+
+def test_uk_statute_xml_content_does_not_call_unmarked_empty_tree_typed() -> None:
+    blob = b"""<?xml version="1.0"?>
+<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">
+  <Body><P1><Pnumber>1</Pnumber></P1></Body>
+</Legislation>"""
+
+    state = classify_uk_statute_xml_content(blob)
+
+    assert state.legal_tree_status is UKStatuteLegalTreeStatus.SCHEMA_UNSUPPORTED
+    assert state.usable_as_replay_base is False
 
 
 def test_uk_statute_xml_content_ignores_comments_when_scanning_shape() -> None:
