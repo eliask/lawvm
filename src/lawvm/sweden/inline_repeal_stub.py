@@ -26,7 +26,10 @@ from typing import Any
 from lxml import etree
 
 from lawvm.core.regex_safety import compile_classifier_regex
-from lawvm.semantic.projection import register_oracle_editorial_text_detector
+from lawvm.semantic.projection import (
+    register_oracle_editorial_ordinal_extractor,
+    register_oracle_editorial_text_detector,
+)
 
 
 _SV_CITATION_RE = compile_classifier_regex(
@@ -170,6 +173,13 @@ def extract_swedish_repeal_target_range(text: str) -> list[int]:
     return list(range(notice.first, notice.last + 1))
 
 
+def extract_swedish_editorial_ordinal_range(text: str) -> list[int] | None:
+    """Return the printed ordinal range, or ``None`` for non-repeal text."""
+
+    result = extract_swedish_repeal_target_range(text)
+    return result or None
+
+
 def extract_swedish_repeal_amendment_id(text: str) -> str | None:
     """Return the source citation from a recognized Swedish notice."""
 
@@ -220,11 +230,15 @@ def _detect_sv_inline_repeal_stub(node: Any) -> dict[str, Any] | None:
 
 
 register_oracle_editorial_text_detector("sv", is_swedish_editorial_repeal_text)
+register_oracle_editorial_ordinal_extractor(
+    "sv", extract_swedish_editorial_ordinal_range
+)
 
 
 __all__ = (
     "extract_swedish_repeal_amendment_id",
     "extract_swedish_repeal_target_range",
+    "extract_swedish_editorial_ordinal_range",
     "is_swedish_editorial_repeal_text",
     "_detect_sv_inline_repeal_stub",
 )

@@ -47,6 +47,14 @@ _INLINE_REPEAL_STUB_DETECTORS: dict[str, Callable[[Any], dict[str, Any] | None]]
 # replay operation.
 _ORACLE_EDITORIAL_TEXT_DETECTORS: dict[str, Callable[[str, str], bool]] = {}
 
+# Editorial repeal notices may carry a printed child ordinal in a
+# jurisdiction-owned word form (for example Swedish ``punkten``).  The
+# extractor is comparison-only: it supplies an address label for an already
+# classified oracle shell and cannot create replay state.
+_ORACLE_EDITORIAL_ORDINAL_EXTRACTORS: dict[
+    str, Callable[[str], list[int] | None]
+] = {}
+
 # Some oracle frontends carry the same provision in a transport shape that is
 # not the frontend's structural IR (for example, repeated ``<num>`` labels with
 # the printed ordinal left in paragraph prose).  A frontend may register one
@@ -99,9 +107,29 @@ def register_oracle_editorial_text_detector(
     _ORACLE_EDITORIAL_TEXT_DETECTORS[jurisdiction] = fn
 
 
+def register_oracle_editorial_ordinal_extractor(
+    jurisdiction: str, fn: Callable[[str], list[int] | None]
+) -> None:
+    """Register a frontend-owned ordinal extractor for editorial oracle text.
+
+    The callback runs only after the shared projector has classified a node as
+    an editorial notice.  Its result is a comparison address aid, not a legal
+    target or replay authorization.
+    """
+
+    _ORACLE_EDITORIAL_ORDINAL_EXTRACTORS[jurisdiction] = fn
+
+
 def _detect_oracle_editorial_text(text: str, kind: str, jurisdiction: str) -> bool:
     detector = _ORACLE_EDITORIAL_TEXT_DETECTORS.get(jurisdiction)
     return detector(text, kind) if detector is not None else False
+
+
+def _extract_oracle_editorial_ordinal_range(
+    text: str, jurisdiction: str
+) -> list[int] | None:
+    extractor = _ORACLE_EDITORIAL_ORDINAL_EXTRACTORS.get(jurisdiction)
+    return extractor(text) if extractor is not None else None
 
 
 def register_oracle_structural_projector(
@@ -326,7 +354,13 @@ def _oracle_child_has_num(node: Any) -> bool:
     return _oracle_child_num(node) != ""
 
 
-def _oracle_trailing_wrapup_child(node: Any, index: int, siblings: list[Any]) -> bool:
+def _oracle_trailing_wrapup_child(
+    node: Any,
+    index: int,
+    siblings: list[Any],
+    *,
+    jurisdiction: str = "fi",
+) -> bool:
     """Return True for an unlabeled trailing paragraph that should be wrapUp.
 
     Finlex often encodes the closing penalty sentence of a numbered subsection as
@@ -336,6 +370,14 @@ def _oracle_trailing_wrapup_child(node: Any, index: int, siblings: list[Any]) ->
     if _oracle_child_tag(node) != "paragraph":
         return False
     if _oracle_child_has_num(node):
+        return False
+    # An unlabelled editorial repeal slot is a provision placeholder, not a
+    # closing prose clause.  Keep it in the structural child stream so its
+    # frontend-owned printed ordinal can be extracted and paired with the
+    # replay placeholder.  This is especially important for Swedish ``punkten``
+    # notices, which often occur as a run after the surviving numbered items.
+    editorial_text = _normalize_text(" ".join(str(part) for part in node.itertext()))
+    if _is_kumottu_editorial_node(editorial_text, "item", jurisdiction=jurisdiction):
         return False
     if index <= 0:
         return False
@@ -1119,7 +1161,12 @@ def semantic_structure_from_oracle(
     semantic_ordinals: dict[str, int] = {}
     averted_collision_defects: list[str] = []
     for idx, raw_child in enumerate(oracle_children):
-        if kind == "subsection" and _oracle_trailing_wrapup_child(raw_child, idx, oracle_children):
+        if kind == "subsection" and _oracle_trailing_wrapup_child(
+            raw_child,
+            idx,
+            oracle_children,
+            jurisdiction=jurisdiction,
+        ):
             text = _normalize_text(" ".join(str(part) for part in raw_child.itertext()))
             if text:
                 raw_children.append(SemanticStructureNode(kind="wrapUp", text=text))
@@ -1146,6 +1193,10 @@ def semantic_structure_from_oracle(
             if not child.label and child.label_basis == "editorial_repeal_notice":
                 # Try to extract the explicit ordinal range from the kumottu text.
                 kumottu_range = _extract_kumottu_ordinal_range(child.text or "")
+                if kumottu_range is None:
+                    kumottu_range = _extract_oracle_editorial_ordinal_range(
+                        child.text or "", jurisdiction
+                    )
                 if kumottu_range:
                     # Advance counter to the last repealed ordinal (next increment lands right).
                     semantic_ordinals[child.kind] = max(kumottu_range)

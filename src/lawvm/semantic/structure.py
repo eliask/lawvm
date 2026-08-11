@@ -47,6 +47,7 @@ from lawvm.semantic.normalize_structure import normalize_structure_for_viewer
 from lawvm.semantic.projection import (
     register_inline_repeal_stub_detector,
     register_oracle_editorial_text_detector,
+    register_oracle_editorial_ordinal_extractor,
     register_oracle_structural_projector,
     semantic_structure_from_ir,
     semantic_structure_from_oracle,
@@ -77,6 +78,7 @@ __all__ = (
     "normalize_visible_semantic_label",
     "register_inline_repeal_stub_detector",
     "register_oracle_editorial_text_detector",
+    "register_oracle_editorial_ordinal_extractor",
     "register_oracle_structural_projector",
     "semantic_diff",
     "semantic_diff_events",
