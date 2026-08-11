@@ -13,8 +13,14 @@
 > be reported as a complete source account when the source record advertises
 > amendment history. Synthetic qualification covers a keeper-plus-corrigendum
 > chain, unresolved corrigendum effect, and amendment-register shortfall.
-> Official-
-> corrigendum acquisition from a live archive, real multi-version corpus
+> The NZ archive now has a bounded real source-history owner for
+> `act_public_1908_196`: five retained XML manifestations are bound to typed
+> revisions, four append-only generic `source_correction` transitions, an
+> independent population/head checker, exact historical selection/currentness,
+> and an acquisition-to-substrate crosswalk. The archive facts do not prove
+> keeper republication, extraction revision, or an official corrigendum, so the
+> owner intentionally claims only evidence-only source-version transitions.
+> Official-corrigendum acquisition from a live archive, FI source-account
 > qualification, and public schema freeze remain open.
 >
 > #### SM6 three-vertical production account (2026-08-11)
@@ -45,10 +51,11 @@
 > historical checkability, optional independently selected current head and
 > typed currentness comparison, plus dependency invalidation plans derived
 > from supplied `SourceChange` rows. The Sweden qualification path uses this
-> seam; FI and NZ retain their precise missing-owner guards because their
-> replay/source products do not carry a durable account or independent source
-> universe. The adapter rejects labels/lookalikes and never fabricates a head,
-> currentness result, or replay/mutation authority.
+> seam; the NZ production adapter now uses it over the local farchive and binds
+> the latest XML through the exact acquisition crosswalk. The adapter rejects
+> labels/lookalikes and never fabricates a head, currentness result, or
+> replay/mutation authority. FI retains its precise missing-owner guards
+> because its local artifacts do not provide a matching source-byte history.
 > Finland's production replay path now exposes a read-only
 > `ReplayResult.source_history_qualification` crosswalk. It retains the
 > `ReplayProducts.source_adjudication.commensurability.source_account_head`
@@ -114,22 +121,19 @@ Guard-liveness and negative coverage are in
 `tests/test_source_acquisition_crosswalk.py`, including tampered acquisition
 bytes, locator/fetch-time drift, and a lookalike input.
 
-> A bounded NZ second-family audit is now present in
-> `src/lawvm/new_zealand/source_history_qualification.py`. It crosswalks the
-> existing API version labels/XML locators, typed source-tree history witnesses,
-> and `NZVersionDiff` old/new changes without constructing substrate
-> manifestations or revisions. The local corpus metadata anchor is
-> `data/nz/bench_corpus.csv` (`act_public_1957_87`), with a focused typed
-> version-surface fixture in
-> `tests/test_new_zealand_source_history_qualification.py`; no committed NZ
-> XML/farchive bytes are present, so the report remains
-> `BLOCKED_MISSING_OWNER`. Its exact blockers are the NZ source-account and
-> expected-universe owners, manifestation/unit-revision binding, total delta,
-> raw-witness retention, keeper/extraction/official-correction event closure,
-> source policy, and account-head currentness. NZ version dates are retained as
-> source-version evidence only, never as effective dates, authenticity, or
-> currentness. This is evidence for SM-F, not completion of SM8 or a public
-> schema freeze.
+> The earlier bounded NZ second-family audit remains in
+> `src/lawvm/new_zealand/source_history_qualification.py` for incomplete/local
+> version-surface inputs. The real archive owner is
+> `src/lawvm/new_zealand/source_history_adapter.py`; it uses
+> `data/nz_legislation.farchive` and the five archived XML versions of
+> `act_public_1908_196`. Its independent expected universe is committed in
+> `tests/test_new_zealand_source_history_adapter.py`, and the production path
+> binds the latest XML manifestation through
+> `build_source_history_production_adapter_from_acquisition`. It does not infer
+> legal effect, authenticity, or currentness from a version date, and it does
+> not classify an untyped archive transition as keeper, extraction, or official.
+> FI source-account/currentness/correction ownership remains blocked by the
+> absence of a matching Finlex source-byte history in the local artifacts.
 > **Planning basis:** committed LawVM head `076cc4cd1`; candidate patch
 > SHA-256 `50e3c43f80384bcd0121a58e2c3dd0c53ea3168377622907b2a96e48560456d3`,
 > designed against `3423de5d7`. This plan does not change existing source ids,
