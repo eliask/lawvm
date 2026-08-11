@@ -892,18 +892,19 @@ def _compile_effect_to_ir_ops_impl(
         source_root=source_root,
         affected_provisions=effect.affected_provisions,
     )
-    definition_child_target: LegalAddress | None = None
-    definition_child_target_refs = _split_metadata_provisions(effect.affected_provisions)
-    if len(definition_child_target_refs) == 1:
+    typed_effect_target: LegalAddress | None = None
+    typed_effect_target_refs = _split_metadata_provisions(effect.affected_provisions)
+    if len(typed_effect_target_refs) == 1:
         try:
-            definition_child_target = canonicalize_uk_address(
-                _parse_affected_target(definition_child_target_refs[0])
+            typed_effect_target = canonicalize_uk_address(
+                _parse_affected_target(typed_effect_target_refs[0])
             )
         except ValueError:
             # The canonical target parser owns malformed-reference rejection;
             # this source-family seam records a typed missing-target residual
             # in the lowerer rather than rebuilding from carrier strings.
-            definition_child_target = None
+            typed_effect_target = None
+    definition_child_target = typed_effect_target
     if action == "insert" and definition_child_structural_insert is not None:
         if not isinstance(definition_child_structural_insert, Mapping):
             ops = lower_uk_definition_child_structural_sibling_insert(
@@ -1010,6 +1011,7 @@ def _compile_effect_to_ir_ops_impl(
             extracted_text=extracted_text,
             sequence=sequence,
             after_paragraph_series=after_paragraph_series,
+            target=typed_effect_target,
             effect_witness=effect_witness,
             extraction_witness=extraction_witness,
             lowering_rejections_out=lowering_rejections_out,
@@ -1028,6 +1030,7 @@ def _compile_effect_to_ir_ops_impl(
             extracted_text=extracted_text,
             sequence=sequence,
             after_paragraph_connector=after_paragraph_connector,
+            target=typed_effect_target,
             effect_witness=effect_witness,
             extraction_witness=extraction_witness,
             lowering_rejections_out=lowering_rejections_out,
@@ -1045,6 +1048,7 @@ def _compile_effect_to_ir_ops_impl(
             extracted_text=extracted_text,
             sequence=sequence,
             after_paragraph_insert=after_paragraph_block_insert,
+            target=typed_effect_target,
             effect_witness=effect_witness,
             extraction_witness=extraction_witness,
             lowering_rejections_out=lowering_rejections_out,
@@ -1063,6 +1067,7 @@ def _compile_effect_to_ir_ops_impl(
             extracted_text=extracted_text,
             sequence=sequence,
             after_paragraph_insert=after_paragraph_insert,
+            target=typed_effect_target,
             effect_witness=effect_witness,
             extraction_witness=extraction_witness,
             lowering_rejections_out=lowering_rejections_out,

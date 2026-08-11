@@ -3380,6 +3380,106 @@ def test_compile_after_paragraph_single_label_insert_lowers_structural_sibling()
     )
 
 
+def test_after_paragraph_single_label_preserves_typed_target_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The source-parent lowerer retains the affected occurrence frame."""
+
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}" id="section-103-frame">
+          <Pnumber>b</Pnumber>
+          <Text>b after paragraph (aa) insert— ab a typed paragraph.</Text>
+        </P3>
+        """
+    )
+    effect = _minimal_uk_effect(
+        "uk_test_after_paragraph_single_label_typed_frame",
+        affected_provisions="s. 103(4)(ab)",
+        affecting_provisions="Sch. 4 para. 3(b)",
+    )
+    original_parse = effect_compiler_mod._parse_affected_target
+
+    def parse_with_frame(ref: str) -> LegalAddress:
+        parsed = original_parse(ref)
+        if ref == "s. 103(4)(ab)":
+            return dc_replace(parsed, root="body", ordinals=((0, 4), (1, 2), (2, 1)))
+        return parsed
+
+    monkeypatch.setattr(effect_compiler_mod, "_parse_affected_target", parse_with_frame)
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].target == LegalAddress(
+        path=(
+            ("section", "103"),
+            ("subsection", "4"),
+            ("paragraph", "ab"),
+        ),
+        root="body",
+        ordinals=((0, 4), (1, 2)),
+    )
+    lowered = next(
+        row
+        for row in lowering_records
+        if row["rule_id"] == "uk_effect_after_paragraph_insert_single_label_lowered"
+    )
+    assert lowered["anchor_target"] == "section:103/subsection:4/paragraph:aa"
+
+
+def test_after_paragraph_single_label_blocks_typed_target_scope_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A carrier cannot retarget a different typed section occurrence."""
+
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}" id="section-103-frame-mismatch">
+          <Pnumber>b</Pnumber>
+          <Text>b after paragraph (aa) insert— ab a mismatched paragraph.</Text>
+        </P3>
+        """
+    )
+    effect = _minimal_uk_effect(
+        "uk_test_after_paragraph_single_label_typed_mismatch",
+        affected_provisions="s. 103(4)(ab)",
+        affecting_provisions="Sch. 4 para. 3(b)",
+    )
+    original_parse = effect_compiler_mod._parse_affected_target
+
+    def parse_wrong_target(ref: str) -> LegalAddress:
+        if ref == "s. 103(4)(ab)":
+            return LegalAddress(
+                path=(("section", "104"), ("subsection", "4"), ("paragraph", "ab")),
+                root="body",
+                ordinals=((0, 4), (1, 2), (2, 1)),
+            )
+        return original_parse(ref)
+
+    monkeypatch.setattr(effect_compiler_mod, "_parse_affected_target", parse_wrong_target)
+    lowering_records: list[dict[str, Any]] = []
+
+    assert compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        lowering_rejections_out=lowering_records,
+    ) == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"]
+        == "uk_effect_after_paragraph_insert_single_label_carrier_shape_rejected"
+    )
+    assert rejection["reason_code"] == "typed_target_carrier_scope_mismatch"
+    assert rejection["blocking"] is True
+
+
 @pytest.mark.parametrize(
     "payload",
     [

@@ -107,6 +107,49 @@ def _address_from_serialized_path(path_text: str) -> LegalAddress:
     return LegalAddress(path=tuple(parts), root=root)
 
 
+def _typed_parent_coordinate(
+    target: LegalAddress | None,
+    parent_path: tuple[tuple[str, str], ...],
+) -> LegalAddress:
+    """Retain the parsed target frame while reducing to a source parent.
+
+    Source-parent carriers are allowed to extend a canonical target only when
+    the source-proved parent is an exact path prefix.  The helper deliberately
+    drops no root or surviving ordinal coordinate and refuses to turn a
+    missing/mismatched carrier into a path-only target.
+    """
+
+    if target is None:
+        raise ValueError("typed_target_carrier_missing")
+    if not parent_path:
+        raise ValueError("typed_target_carrier_parent_missing")
+    if target.special is not None:
+        raise ValueError("typed_target_carrier_special_mismatch")
+    if not (
+        target.path[: len(parent_path)] == parent_path
+        or parent_path[: len(target.path)] == target.path
+    ):
+        raise ValueError("typed_target_carrier_scope_mismatch")
+    parent_ordinals = tuple(
+        (index, ordinal)
+        for index, ordinal in target.ordinals
+        if index < len(parent_path)
+    )
+    return LegalAddress(
+        path=parent_path,
+        ordinals=parent_ordinals,
+        root=target.root,
+    )
+
+
+def _typed_root_compatible(left: str | None, right: str | None) -> bool:
+    """Treat an omitted body root as the explicit body compartment only."""
+
+    if left == right:
+        return True
+    return left in (None, "body") and right in (None, "body")
+
+
 from lawvm.uk_legislation.witness_sidecars import (
     _payload_with_rewrite_witness,
     _uk_lowered_op_provenance_tags,
@@ -274,6 +317,7 @@ def lower_uk_after_paragraph_insert_labelled_series(
     extracted_text: Optional[str],
     sequence: int,
     after_paragraph_series: Mapping[str, Any],
+    target: LegalAddress | None,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
@@ -382,7 +426,7 @@ def lower_uk_after_paragraph_insert_labelled_series(
                 "payloads_witness": str(payloads_raw)[:400],
             },
         )
-    payload_targets: list[LegalAddress] = []
+    payload_target_evidence: list[LegalAddress] = []
     for payload_index, payload in enumerate(payloads_raw):
         if not isinstance(payload, Mapping):
             return _reject_payload_shape(
@@ -416,7 +460,7 @@ def lower_uk_after_paragraph_insert_labelled_series(
                     },
                 )
         try:
-            payload_targets.append(_parse_affected_target(payload["target_ref"]))
+            payload_target_evidence.append(_parse_affected_target(payload["target_ref"]))
         except (TypeError, ValueError) as exc:
             return _reject_payload_shape(
                 "malformed_payload_target",
@@ -431,6 +475,56 @@ def lower_uk_after_paragraph_insert_labelled_series(
                     "exception": str(exc),
                 },
             )
+    parent_path = (
+        ("section", str(after_paragraph_series["section"])),
+        ("subsection", str(after_paragraph_series["subsection"])),
+    )
+    try:
+        parent_coordinate = _typed_parent_coordinate(target, parent_path)
+    except ValueError as exc:
+        return _reject_payload_shape(
+            str(exc),
+            (
+                "The source-proved labelled-series carrier could not be paired "
+                "with the canonical affected LegalAddress; no path-only parent "
+                "or compartment-crossing target may acquire replay authority."
+            ),
+            {
+                "carrier_field": "target",
+                "carrier_field_type": type(target).__name__,
+                "carrier_field_witness": (
+                    legal_address_identity_token(target) if target is not None else ""
+                ),
+                "expected_parent_path": parent_path,
+            },
+        )
+    payload_targets: list[LegalAddress] = []
+    for payload_index, (payload, evidence_target) in enumerate(
+        zip(payloads_raw, payload_target_evidence, strict=True)
+    ):
+        label = str(payload["label"])
+        expected_path = (*parent_path, ("paragraph", label))
+        if not _typed_root_compatible(evidence_target.root, parent_coordinate.root) or evidence_target.path[: len(expected_path)] != expected_path:
+            return _reject_payload_shape(
+                "typed_payload_target_scope_mismatch",
+                (
+                    "A source-proved labelled-series payload target did not remain "
+                    "under the canonical affected parent; lowering cannot widen "
+                    "the payload from its typed source scope."
+                ),
+                {
+                    "payload_index": payload_index,
+                    "payload_target_witness": legal_address_identity_token(evidence_target),
+                    "expected_payload_path": expected_path,
+                },
+            )
+        payload_targets.append(
+            LegalAddress(
+                path=expected_path,
+                ordinals=parent_coordinate.ordinals,
+                root=parent_coordinate.root,
+            )
+        )
     src = OperationSource(
         statute_id=effect.affecting_act_id,
         title=effect.affecting_title,
@@ -438,11 +532,9 @@ def lower_uk_after_paragraph_insert_labelled_series(
         raw_text=extraction_witness.extracted_text,
     )
     semicolon_target = LegalAddress(
-        path=(
-            ("section", str(after_paragraph_series["section"])),
-            ("subsection", str(after_paragraph_series["subsection"])),
-            ("paragraph", str(after_paragraph_series["anchor_label"])),
-        )
+        path=(*parent_path, ("paragraph", str(after_paragraph_series["anchor_label"]))),
+        ordinals=parent_coordinate.ordinals,
+        root=parent_coordinate.root,
     )
     anchor_patch_kind = anchor_patch_kind_raw
     if anchor_patch_kind == "replace_final_full_stop":
@@ -1138,6 +1230,7 @@ def lower_uk_after_paragraph_insert_connector_sibling(
     extracted_text: Optional[str],
     sequence: int,
     after_paragraph_connector: Mapping[str, Any],
+    target: LegalAddress | None,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
@@ -1189,7 +1282,7 @@ def lower_uk_after_paragraph_insert_connector_sibling(
             )
             return []
     try:
-        anchor_target = _address_from_serialized_path(
+        anchor_target_evidence = _address_from_serialized_path(
             after_paragraph_connector["anchor_target"]
         )
     except (TypeError, ValueError) as exc:
@@ -1215,8 +1308,9 @@ def lower_uk_after_paragraph_insert_connector_sibling(
             },
         )
         return []
-    if not anchor_target.path or any(
-        not kind.strip() or not label.strip() for kind, label in anchor_target.path
+    if not anchor_target_evidence.path or any(
+        not kind.strip() or not label.strip()
+        for kind, label in anchor_target_evidence.path
     ):
         _append_uk_effect_lowering_rejection(
             lowering_rejections_out,
@@ -1238,6 +1332,92 @@ def lower_uk_after_paragraph_insert_connector_sibling(
             },
         )
         return []
+    target_mode = after_paragraph_connector.get("target_mode", "parent")
+    if target_mode not in {"parent", "inserted_child"}:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_CARRIER_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="malformed_target_mode",
+            reason=(
+                "The source-proved connector-sibling carrier carried an unknown "
+                "target mode; lowering cannot infer whether the affected target "
+                "is the containing parent or the inserted child."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "target_mode_type": type(target_mode).__name__,
+                "target_mode_witness": str(target_mode)[:400],
+            },
+        )
+        return []
+    if target_mode == "inserted_child":
+        if target is None or len(target.path) < 2:
+            parent_path: tuple[tuple[str, str], ...] = ()
+        else:
+            parent_path = target.path[:-1]
+    else:
+        parent_path = target.path if target is not None else ()
+    try:
+        parent_coordinate = _typed_parent_coordinate(target, parent_path)
+    except ValueError as exc:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_CARRIER_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code=str(exc),
+            reason=(
+                "The source-proved connector-sibling carrier could not be paired "
+                "with the canonical affected LegalAddress; no path-only parent "
+                "or compartment-crossing target may acquire replay authority."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "carrier_field": "target",
+                "carrier_field_type": type(target).__name__,
+                "carrier_field_witness": (
+                    legal_address_identity_token(target) if target is not None else ""
+                ),
+                "target_mode": target_mode,
+            },
+        )
+        return []
+    anchor_label = after_paragraph_connector.get("anchor_label")
+    if not isinstance(anchor_label, str) or not anchor_label.strip():
+        anchor_label = anchor_target_evidence.path[-1][1]
+    anchor_kind = anchor_target_evidence.path[-1][0]
+    anchor_target = LegalAddress(
+        path=(*parent_coordinate.path, (anchor_kind, anchor_label)),
+        ordinals=parent_coordinate.ordinals,
+        root=parent_coordinate.root,
+    )
+    if (
+        not _typed_root_compatible(anchor_target_evidence.root, anchor_target.root)
+        or anchor_target_evidence.path != anchor_target.path
+    ):
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_CARRIER_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="typed_anchor_target_scope_mismatch",
+            reason=(
+                "The serialized source anchor disagrees with the canonical "
+                "parent/root frame; the display witness cannot widen or reroute "
+                "the typed target."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "anchor_target_witness": legal_address_identity_token(anchor_target_evidence),
+                "typed_anchor_target": legal_address_identity_token(anchor_target),
+            },
+        )
+        return []
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
         rule_id=rule_id,
@@ -1252,9 +1432,13 @@ def lower_uk_after_paragraph_insert_connector_sibling(
         extracted_el=extracted_el,
         extracted_text=extracted_text,
         detail={
-            key: value
-            for key, value in after_paragraph_connector.items()
-            if key != "rule_id"
+            **{
+                key: value
+                for key, value in after_paragraph_connector.items()
+                if key != "rule_id"
+            },
+            "typed_parent_target": legal_address_identity_token(parent_coordinate),
+            "typed_anchor_target": legal_address_identity_token(anchor_target),
         },
     )
     src = OperationSource(
@@ -1368,7 +1552,56 @@ def lower_uk_after_paragraph_insert_connector_sibling(
             },
         )
         return []
-    payload_target = _address_from_serialized_path(payload["target"])
+    try:
+        payload_target_evidence = _address_from_serialized_path(payload["target"])
+    except (TypeError, ValueError) as exc:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="malformed_payload_target",
+            reason=(
+                "The source-proved connector-sibling payload target could not be "
+                "converted to a typed display witness."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "payload_target_witness": str(payload["target"])[:400],
+                "exception_type": type(exc).__name__,
+                "exception": str(exc),
+            },
+        )
+        return []
+    payload_target = LegalAddress(
+        path=(*parent_coordinate.path, (payload_kind.value, payload["label"])),
+        ordinals=parent_coordinate.ordinals,
+        root=parent_coordinate.root,
+    )
+    if (
+        not _typed_root_compatible(payload_target_evidence.root, payload_target.root)
+        or payload_target_evidence.path != payload_target.path
+    ):
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_CONNECTOR_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="typed_payload_target_scope_mismatch",
+            reason=(
+                "The serialized source payload target disagrees with the "
+                "canonical connector parent/root frame; lowering cannot widen "
+                "the inserted sibling."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "payload_target_witness": legal_address_identity_token(payload_target_evidence),
+                "typed_payload_target": legal_address_identity_token(payload_target),
+            },
+        )
+        return []
     payload_node = IRNode(
         kind=payload_kind,
         label=payload["label"],
@@ -1623,6 +1856,7 @@ def lower_uk_after_paragraph_insert_single_label(
     extracted_text: Optional[str],
     sequence: int,
     after_paragraph_insert: Mapping[str, Any],
+    target: LegalAddress | None,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
@@ -1676,6 +1910,36 @@ def lower_uk_after_paragraph_insert_single_label(
         after_paragraph_insert.get("rule_id")
         or UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_RULE_ID
     )
+    parent_path = (
+        ("section", str(after_paragraph_insert["section"])),
+        ("subsection", str(after_paragraph_insert["subsection"])),
+    )
+    try:
+        parent_coordinate = _typed_parent_coordinate(target, parent_path)
+    except ValueError as exc:
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_CARRIER_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code=str(exc),
+            reason=(
+                "The source-proved single-label carrier could not be paired with "
+                "the canonical affected LegalAddress; no path-only parent or "
+                "compartment-crossing target may acquire replay authority."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "carrier_field": "target",
+                "carrier_field_type": type(target).__name__,
+                "carrier_field_witness": (
+                    legal_address_identity_token(target) if target is not None else ""
+                ),
+                "expected_parent_path": parent_path,
+            },
+        )
+        return []
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
         rule_id=rule_id,
@@ -1690,9 +1954,12 @@ def lower_uk_after_paragraph_insert_single_label(
         extracted_el=extracted_el,
         extracted_text=extracted_text,
         detail={
-            key: value
-            for key, value in after_paragraph_insert.items()
-            if key != "rule_id"
+            **{
+                key: value
+                for key, value in after_paragraph_insert.items()
+                if key != "rule_id"
+            },
+            "typed_parent_target": legal_address_identity_token(parent_coordinate),
         },
     )
     src = OperationSource(
@@ -1794,7 +2061,7 @@ def lower_uk_after_paragraph_insert_single_label(
         )
         return []
     try:
-        payload_target = _parse_affected_target(payload["target_ref"])
+        payload_target_evidence = _parse_affected_target(payload["target_ref"])
         payload_node = irnode_from_dict(dict(payload))
     except (KeyError, TypeError, ValueError) as exc:
         _append_uk_effect_lowering_rejection(
@@ -1816,9 +2083,42 @@ def lower_uk_after_paragraph_insert_single_label(
             },
         )
         return []
-    anchor_target = _parse_affected_target(
-        f"s. {after_paragraph_insert['section']}({after_paragraph_insert['subsection']})"
-        f"({after_paragraph_insert['anchor_label']})"
+    expected_payload_path = (*parent_path, ("paragraph", str(payload["label"])))
+    if (
+        not _typed_root_compatible(payload_target_evidence.root, parent_coordinate.root)
+        or payload_target_evidence.path != expected_payload_path
+    ):
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id=UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_PAYLOAD_SHAPE_REJECTED_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="typed_payload_target_scope_mismatch",
+            reason=(
+                "The serialized source payload target disagrees with the "
+                "canonical affected parent/root frame; lowering cannot widen "
+                "the inserted paragraph."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "payload_target_witness": legal_address_identity_token(payload_target_evidence),
+                "expected_payload_path": expected_payload_path,
+            },
+        )
+        return []
+    payload_target = LegalAddress(
+        path=expected_payload_path,
+        ordinals=parent_coordinate.ordinals,
+        root=parent_coordinate.root,
+    )
+    anchor_target = LegalAddress(
+        path=(
+            *parent_path,
+            ("paragraph", str(after_paragraph_insert["anchor_label"])),
+        ),
+        ordinals=parent_coordinate.ordinals,
+        root=parent_coordinate.root,
     )
     insert_witness = UKLoweredOperationWitness(
         op_id=effect.effect_id,

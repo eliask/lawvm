@@ -1274,3 +1274,37 @@ This closes one source → legal-state target-carrier seam under
 UK-TOT-019/024/025.  It does not infer definition ownership from raw text,
 transfer a leaf ordinal to a new child, or promote the serialized source
 carrier strings to authority.
+
+### v314 UK after-paragraph sibling target carrier (2026-08-12)
+
+The UK ``after paragraph … insert`` source-parent family had three lowerers
+(single-label, connector-sibling, and labelled-series) that reconstructed
+anchors, punctuation targets, and inserted children from path-only carrier
+strings.  The compiler now pairs each family with the canonical affected
+``LegalAddress`` before lowering.  Derived parent/anchor/payload addresses
+inherit the selected root and surviving parent ordinals; a broad metadata
+target may extend only along the source-proved parent prefix.  Serialized
+carrier addresses remain validation/display witnesses, never authority.  A
+missing, special/facet-mismatched, or scope-mismatched typed target is a
+blocking conserved residual.
+
+The body-root compatibility check accepts an omitted root only as the
+rootless display form of the explicit body compartment; supplements and other
+roots must match exactly.  Newly inserted children intentionally receive no
+invented leaf ordinal while retaining all surviving ancestor coordinates.
+
+Evidence and gates:
+
+- production single-label duplicate/root witness retains ``root="body"`` and
+  parent ordinals while deriving a new paragraph target;
+- wrong-section target witness emits
+  ``typed_target_carrier_scope_mismatch`` and no operation;
+- existing body and schedule labelled-series, connector, full-stop, metadata
+  child, and replay witnesses remain green;
+- focused after-paragraph family: 24 passed; full schedule compiler: 1,487
+  passed; replay/adjudication shard: 420 passed; targeted Ruff/Ty and diff
+  checks clean.
+
+This closes one source-parent → legal-state target-carrier seam under
+UK-TOT-019/024/025.  It does not infer a target from raw prose, widen a
+schedule/body compartment, or transfer a leaf ordinal to an inserted child.
