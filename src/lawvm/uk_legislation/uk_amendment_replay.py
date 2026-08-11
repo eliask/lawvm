@@ -34,7 +34,7 @@ import time
 from lxml import etree as ET
 from pathlib import Path
 from collections.abc import Iterable, Sequence
-from typing import Any, Dict, List, Optional, cast
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, cast
 
 from lawvm.core.ir import (
     IRStatute,
@@ -56,6 +56,9 @@ from lawvm.uk_legislation.effects import (
     load_effects_for_statute_from_archive,
     uk_effect_requires_affecting_source_for_replay,
 )
+
+if TYPE_CHECKING:
+    from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
 from lawvm.uk_legislation.effect_temporal import (
     resolve_uk_affecting_source_extent_witnesses,
     resolve_uk_prospective_affecting_provision_dates,
@@ -751,6 +754,7 @@ class UKReplayPipeline:
             "Sequence[HistoricalTableEffectClaim]"
         ] = None,
         preloaded_effects: Optional[Sequence[UKEffectRecord]] = None,
+        effect_account_out: Optional[list["UKEffectFeedAccountHead"]] = None,
     ) -> list[LegalOperation]:
         """Compile IR ops for *affected_act_id*.
 
@@ -792,38 +796,39 @@ class UKReplayPipeline:
             if feed_parse_sink is None and effect_diagnostics_out is not None:
                 bridge_feed_parse_rejections = []
                 feed_parse_sink = bridge_feed_parse_rejections
-            if feed_parse_sink is None:
+            if feed_parse_sink is None and effect_account_out is None:
                 # Preserve the narrow legacy call shape for lightweight test
                 # doubles and callers that intentionally request no evidence
                 # sink at all.
                 effects = load_effects_for_statute_from_archive(affected_act_id, archive)
             else:
                 # A few embedders replace the loader with a two-argument
-                # adapter. Keep that explicit compatibility seam typed and
-                # avoid passing a keyword the adapter does not own; the real
-                # archive loader accepts the sink and therefore receives the
-                # bridge above.
+                # adapter. Pass only sinks the selected loader explicitly owns;
+                # the real archive loader receives both typed evidence sinks.
                 loader_parameters = inspect.signature(
                     load_effects_for_statute_from_archive
                 ).parameters
-                accepts_parse_sink = (
-                    "parse_rejections_out" in loader_parameters
-                    or any(
-                        parameter.kind is inspect.Parameter.VAR_KEYWORD
-                        for parameter in loader_parameters.values()
-                    )
+                accepts_var_keyword = any(
+                    parameter.kind is inspect.Parameter.VAR_KEYWORD
+                    for parameter in loader_parameters.values()
                 )
-                if accepts_parse_sink:
-                    effects = load_effects_for_statute_from_archive(
-                        affected_act_id,
-                        archive,
-                        parse_rejections_out=feed_parse_sink,
-                    )
-                else:
-                    effects = load_effects_for_statute_from_archive(
-                        affected_act_id,
-                        archive,
-                    )
+                # This is a local compatibility adapter for embedders that
+                # replace the archive loader; the semantic sinks themselves
+                # remain typed at the real function boundary.
+                loader_kwargs: dict[str, Any] = {}
+                if feed_parse_sink is not None and (
+                    "parse_rejections_out" in loader_parameters or accepts_var_keyword
+                ):
+                    loader_kwargs["parse_rejections_out"] = feed_parse_sink
+                if effect_account_out is not None and (
+                    "account_out" in loader_parameters or accepts_var_keyword
+                ):
+                    loader_kwargs["account_out"] = effect_account_out
+                effects = load_effects_for_statute_from_archive(
+                    affected_act_id,
+                    archive,
+                    **loader_kwargs,
+                )
             if bridge_feed_parse_rejections and effect_diagnostics_out is not None:
                 effect_diagnostics_out.extend(bridge_feed_parse_rejections)
         _mark_compile_phase("compile_load_effects")

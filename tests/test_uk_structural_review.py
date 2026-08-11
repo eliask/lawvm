@@ -285,3 +285,26 @@ def test_dump_uk_statute_compact_has_no_same_nodes_ukpga_1978_30() -> None:
     assert "=SAME" not in result, (
         "compact mode must omit identical/same nodes but '=SAME' appeared in output"
     )
+
+
+@pytest.mark.skipif(
+    not _DB_PATH.exists(),
+    reason="uk_legislation.farchive not present — skipping live pipeline test",
+)
+@pytest.mark.slow
+def test_dump_uk_statute_can_emit_coordinate_blocked_causal_account() -> None:
+    """The production review path emits an evidence account without guessing coordinates."""
+    from lawvm.tools.uk_structural_review import dump_uk_statute
+
+    accounts = []
+    dump_uk_statute(
+        "ukpga/1978/30",
+        compact=True,
+        db_path=_DB_PATH,
+        divergence_account_out=accounts,
+    )
+
+    assert len(accounts) == 1
+    assert accounts[0].accounting_complete is True
+    assert accounts[0].comparable is False
+    assert accounts[0].account_root

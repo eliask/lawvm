@@ -25,9 +25,16 @@ Data pipeline mirrors ``lawvm uk-misses`` and ``lawvm uk-replay``:
 from __future__ import annotations
 
 import re
+import hashlib
 from pathlib import Path
 from typing import Any
 
+from lawvm.tools.uk_divergence_account import (
+    UKDivergenceAccount,
+    UKDivergenceSourceStatus,
+    UKDivergenceSourceWitness,
+    build_uk_divergence_account_for_snapshots,
+)
 from lawvm.tools.uk_structural_comparison_v2 import (
     UKComparisonDisposition,
     UKComparisonRow,
@@ -35,6 +42,8 @@ from lawvm.tools.uk_structural_comparison_v2 import (
     comparison_counts,
     snapshot_from_ir,
 )
+from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
+from lawvm.uk_legislation.source_state import classify_uk_statute_xml_content
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
@@ -435,6 +444,7 @@ def dump_uk_statute(
     section_filter: str | None = None,
     db_path: Path | None = None,
     comparison_version: str = "v2",
+    divergence_account_out: list[UKDivergenceAccount] | None = None,
 ) -> str:
     """Compute replay-vs-oracle EID+text diff for one UK statute.
 
@@ -446,6 +456,9 @@ def dump_uk_statute(
         compact:        if True, omit identical nodes (only show divergences)
         section_filter: optional substring filter on EIDs (case-insensitive)
         db_path:        path to uk_legislation.farchive; defaults to the repo default
+        divergence_account_out: optional evidence sink for the typed causal
+            account.  The account is projection-only and does not alter the
+            rendered legacy/v2 review output.
     """
     from farchive import Farchive
     from lawvm.tools.uk_replay import _archive_url_for_statute
@@ -469,6 +482,7 @@ def dump_uk_statute(
     effect_diagnostics: list[dict[str, Any]] = []
     lowering_rejections: list[dict[str, Any]] = []
     authority_rejections: list[dict[str, Any]] = []
+    effect_accounts: list[UKEffectFeedAccountHead] = []
 
     with Farchive(resolved_db) as archive:
         # 1. Load enacted base
@@ -529,6 +543,7 @@ def dump_uk_statute(
             effect_diagnostics_out=effect_diagnostics,
             lowering_rejections_out=lowering_rejections,
             authority_rejections_out=authority_rejections,
+            effect_account_out=effect_accounts if divergence_account_out is not None else None,
         )
 
         # 4. Apply ops
@@ -538,6 +553,26 @@ def dump_uk_statute(
             eid_map=eid_map,
             text_map=text_map,
             allow_oracle_alignment=not source_first,
+        )
+
+    if divergence_account_out is not None:
+        source_state = classify_uk_statute_xml_content(oracle_bytes)
+        source = UKDivergenceSourceWitness(
+            statute_id=statute_id,
+            status=UKDivergenceSourceStatus.from_legal_tree_status(
+                source_state.legal_tree_status
+            ),
+            locator=oracle_url,
+            body_sha256=hashlib.sha256(oracle_bytes).hexdigest(),
+        )
+        divergence_account_out.append(
+            build_uk_divergence_account_for_snapshots(
+                replayed_ir,
+                oracle_ir,
+                source=source,
+                effect_account=effect_accounts[0] if effect_accounts else None,
+                commensurability=None,
+            )
         )
 
     if comparison_version == "v2":

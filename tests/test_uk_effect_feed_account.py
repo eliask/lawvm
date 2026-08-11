@@ -6,6 +6,7 @@ from lawvm.uk_legislation.effect_feed_account import (
     acquire_convergent_effect_feed,
     build_effect_feed_account,
 )
+from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
 
 
 def _feed(*, total_pages: str, effect_id: str, extra_effect_id: str = "") -> bytes:
@@ -23,6 +24,31 @@ def _feed(*, total_pages: str, effect_id: str, extra_effect_id: str = "") -> byt
         + extra
         + "</feed>"
     ).encode()
+
+
+class _ArchiveRows:
+    def __init__(self, locators: tuple[str, ...]) -> None:
+        self._locators = locators
+
+    def execute(self, _query: str, _params: tuple[str, ...]):
+        return _ArchiveCursor([(locator,) for locator in self._locators])
+
+
+class _ArchiveCursor:
+    def __init__(self, rows: list[tuple[str]]) -> None:
+        self._rows = rows
+
+    def fetchall(self) -> list[tuple[str]]:
+        return list(self._rows)
+
+
+class _Archive:
+    def __init__(self, rows: tuple[tuple[str, bytes | None], ...]) -> None:
+        self._bodies = dict(rows)
+        self._conn = _ArchiveRows(tuple(locator for locator, _ in rows))
+
+    def get(self, locator: str) -> bytes | None:
+        return self._bodies.get(locator)
 
 
 def test_account_head_is_stable_under_input_fetch_order() -> None:
@@ -117,3 +143,45 @@ def test_live_acquisition_with_changing_head_is_blocking() -> None:
     assert result.account.convergence_status is UKEffectFeedConvergenceStatus.UNSTABLE
     assert result.finding_rule_ids == ("uk_effect_feed_generation_unstable_rejected",)
     assert result.attempts == 2
+
+
+def test_archive_loader_can_publish_the_same_generation_account() -> None:
+    page_one = "https://example.test/data.feed"
+    archive = _Archive(((page_one, _feed(total_pages="1", effect_id="one")),))
+    accounts = []
+    rejections = []
+
+    records = load_effects_for_statute_from_archive(
+        "ukpga/2020/17",
+        archive,
+        parse_rejections_out=rejections,
+        account_out=accounts,
+    )
+
+    assert [record.effect_id for record in records] == ["one"]
+    assert len(accounts) == 1
+    assert accounts[0].complete is True
+    assert accounts[0].account_root
+
+
+def test_archive_loader_publishes_partial_account_before_blocking_generation() -> None:
+    page_one = "https://example.test/data.feed"
+    page_two = "https://example.test/data.feed?page=2"
+    archive = _Archive(
+        (
+            (page_one, _feed(total_pages="2", effect_id="one")),
+            (page_two, None),
+        )
+    )
+    accounts = []
+
+    records = load_effects_for_statute_from_archive(
+        "ukpga/2020/17",
+        archive,
+        account_out=accounts,
+    )
+
+    assert records == []
+    assert len(accounts) == 1
+    assert accounts[0].complete is False
+    assert accounts[0].generation.missing_payload_pages == (2,)

@@ -20,6 +20,7 @@ import hashlib
 import json
 from collections.abc import Sequence
 
+from lawvm.core.ir import IRStatute
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
@@ -32,6 +33,8 @@ from lawvm.tools.uk_structural_comparison_v2 import (
     UKComparisonDisposition,
     UKComparisonNodeKey,
     UKComparisonRow,
+    compare_snapshots,
+    snapshot_from_ir,
 )
 
 
@@ -597,6 +600,35 @@ def build_uk_divergence_account(
     )
 
 
+def build_uk_divergence_account_for_snapshots(
+    replay: IRStatute,
+    oracle: IRStatute,
+    *,
+    source: UKDivergenceSourceWitness,
+    effect_account: UKEffectFeedAccountHead | None,
+    commensurability: UKCheckpointCommensurability | None,
+    node_evidence: Sequence[UKDivergenceNodeEvidence] = (),
+) -> UKDivergenceAccount:
+    """Build an account from the canonical rooted IR comparison seam.
+
+    This convenience entry point is intentionally thin: snapshot construction
+    and comparison remain owned by ``uk_structural_comparison_v2`` and all
+    coordinate/source/effect gates still flow through
+    :func:`build_uk_divergence_account`.
+    """
+
+    if replay.statute_id != oracle.statute_id:
+        raise ValueError("replay and oracle must name one statute")
+    rows = compare_snapshots(snapshot_from_ir(replay), snapshot_from_ir(oracle))
+    return build_uk_divergence_account(
+        rows,
+        source=source,
+        effect_account=effect_account,
+        commensurability=commensurability,
+        node_evidence=node_evidence,
+    )
+
+
 __all__ = [
     "UK_DIVERGENCE_ACCOUNT_RULE_ID",
     "UKDivergenceAccount",
@@ -608,4 +640,5 @@ __all__ = [
     "UKDivergenceSourceWitness",
     "UKDivergenceTerminal",
     "build_uk_divergence_account",
+    "build_uk_divergence_account_for_snapshots",
 ]

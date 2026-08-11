@@ -10,6 +10,7 @@ from lawvm.tools.uk_divergence_account import (
     UKDivergenceSourceWitness,
     UKDivergenceTerminal,
     build_uk_divergence_account,
+    build_uk_divergence_account_for_snapshots,
 )
 from lawvm.tools.uk_structural_comparison_v2 import (
     compare_snapshots,
@@ -91,6 +92,20 @@ def test_exact_agreement_has_a_terminal_and_stable_account_root() -> None:
     assert first.accounting_complete is True
     assert first.rows[0].terminal is UKDivergenceTerminal.AGREEMENT_EXACT
     assert first.account_root == second.account_root
+
+
+def test_snapshot_entry_point_reuses_rooted_comparison_owner() -> None:
+    statute = _statute(_section("1", "same"))
+    account = build_uk_divergence_account_for_snapshots(
+        statute,
+        statute,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+    )
+
+    assert account.accounting_complete is True
+    assert account.rows[0].terminal is UKDivergenceTerminal.AGREEMENT_EXACT
 
 
 def test_coordinate_block_is_preserved_for_every_row() -> None:

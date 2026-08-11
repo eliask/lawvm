@@ -6,7 +6,7 @@ import re
 from lxml import etree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
@@ -23,6 +23,9 @@ from lawvm.uk_legislation.source_state import (
     UKStatuteXmlAcquisitionState,
     classify_uk_statute_xml_acquisition,
 )
+
+if TYPE_CHECKING:
+    from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
 
 _LEG_BASE = "https://www.legislation.gov.uk"
 _USER_AGENT = LAWVM_USER_AGENT
@@ -1202,8 +1205,17 @@ def load_effects_for_statute_from_archive(
     archive: Any,
     *,
     parse_rejections_out: Optional[list[dict[str, Any]]] = None,
+    account_out: Optional[list["UKEffectFeedAccountHead"]] = None,
 ) -> list[UKEffectRecord]:
-    """Load effects for a statute from a Farchive."""
+    """Load effects for a statute from a Farchive.
+
+    When ``account_out`` is supplied, append the immutable source-feed account
+    for the same filtered page generation.  This is an additive evidence sink:
+    it does not alter the returned records or grant replay authority.  The
+    account is emitted even when generation validation blocks replay, so a
+    partial/ambiguous source remains visible instead of collapsing into an
+    ordinary empty effect list.
+    """
     pattern = f"%/changes/affected/{statute_id}/%"
     rows = archive._conn.execute(
         "SELECT DISTINCT locator FROM locator_span WHERE locator LIKE ? ORDER BY locator",
@@ -1234,6 +1246,15 @@ def load_effects_for_statute_from_archive(
     )
 
     generation = _certify_effect_feed_generation(statute_id, feed_rows)
+
+    def _emit_account() -> None:
+        if account_out is None:
+            return
+        # Local import keeps the source parser and account adapter acyclic: the
+        # account module reuses the typed effect-feed parser owned here.
+        from lawvm.uk_legislation.effect_feed_account import build_effect_feed_account
+
+        account_out.append(build_effect_feed_account(statute_id, feed_rows))
 
     feed_bytes_list: list[bytes] = []
     feed_locators: list[str] = []
@@ -1355,8 +1376,10 @@ def load_effects_for_statute_from_archive(
     # partial page set must not leak into replay.  Malformed page one remains on
     # the parser path so its established XML/root diagnostic is preserved.
     if generation_blocking:
+        _emit_account()
         return []
 
+    _emit_account()
     return parse_effects_from_bytes(
         feed_bytes_list,
         parse_rejections_out=parse_rejections_out,
