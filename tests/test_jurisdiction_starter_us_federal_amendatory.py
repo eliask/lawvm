@@ -23,6 +23,7 @@ from lawvm.core.branch_authority import COMMENCED_STATUS, PENDING_CONDITION_STAT
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
     CHAPTER_ANALYSIS_STRIKE_FINDING_RULE_ID,
+    CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID,
     CHAPTER_ANALYSIS_REDESIGNATE_FINDING_RULE_ID,
     UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID,
     CHAPTER_TABLE_INSERT_FINDING_RULE_ID,
@@ -13741,6 +13742,73 @@ def test_chapter_analysis_insert_the_following_after_form_lowers_to_typed_findin
     assert instr.instruction_status != "accepted"
     assert instr.finding is not None
     assert instr.finding.rule_id == "us_amendatory_chapter_analysis_insert"
+
+
+def test_chapter_analysis_insert_related_to_variant_lowers_to_typed_finding():
+    # The enacted table-of-sections spelling in PL 116-30 §2(b) is past tense:
+    # ``the item related to section 3316``. It is still the same editorial
+    # chapter-analysis object, so it must retain the dedicated residual rather
+    # than eroding into generic insert-after missing-operands accounting.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t40/c33">The table of sections at the beginning of '
+        'chapter 33 of title 40, United States Code</ref> is '
+        '<amendingAction type="amend">amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after the item '
+        'related to section 3316 the following new item: '
+        '“<quotedText>3318. Lactation room in public buildings.</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="40").instructions[0]
+    assert instr.instruction_status != "accepted"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID
+    assert instr.finding.rule_id != INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
+
+
+def test_chapter_analysis_related_to_classifier_does_not_fire_inside_payload():
+    # NEGATIVE: the same words inside an inserted statutory phrase are not an
+    # editorial table anchor. The router must not let payload prose manufacture
+    # a chapter-analysis residual.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s547">Section 547 of title 11, United States Code</ref> '
+        'is amended by <amendingAction type="insert">inserting</amendingAction> '
+        '“item related to section 3316” after “existing anchor”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
+    assert instr.finding is None or (
+        instr.finding.rule_id != CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID
+    )
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_30_related_to_chapter_analysis_insert_lowers_to_typed_finding():
+    # Canonical source witness: PL 116-30 §2(b), the exact past-tense spelling
+    # that previously fell into us_amendatory_insert_after_missing_operands.
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 30)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, statute_id="PL 116-30", proof_title="40")
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s2/b")
+    )
+    assert instr.instruction_status == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID
 
 
 def test_chapter_analysis_redesignate_item_lowers_to_typed_finding():
