@@ -1875,6 +1875,59 @@ def test_semantic_section_score_can_export_typed_producer_events(monkeypatch) ->
     not os.path.exists("data/finlex.farchive"),
     reason="Finlex corpus is not available",
 )
+def test_sv_2006_1395_numeric_subitem_owner_projection_is_neutralized() -> None:
+    """The real shape witness is comparison-only and keeps replay nesting."""
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        "2006/1395",
+        mode="official_consolidation",
+        diagnostic_replay=True,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": False,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+    score = bench._semantic_section_score(
+        "2006/1395",
+        master,
+        text_scores=False,
+        lang="sv",
+        collect_event_rows=True,
+    )
+    section_events = [
+        row for row in score.event_rows if row.section_key == "section:2"
+    ]
+    assert section_events
+    assert {row.unit_kind for row in section_events} == {"item", "subitem"}
+    assert all(row.comparison_disposition == "neutralized" for row in section_events)
+    assert all(
+        "SCAN.XML_INGEST_POSITIONAL_LABEL" in row.source_pathology_codes
+        for row in section_events
+    )
+
+    penalized_keys, oracle_absent = bench.bench_penalized_section_keys(
+        "2006/1395", master, lang="sv"
+    )
+    assert oracle_absent is False
+    assert "section:2" not in penalized_keys
+
+    def walk(node: IRNode):
+        yield node
+        yield from (child for child in node.children for child in walk(child))
+
+    assert any(
+        node.kind is IRNodeKind.SUBPARAGRAPH and node.children
+        for node in walk(bench._comparison_ir(master))
+    )
+
+
+@pytest.mark.skipif(
+    not os.path.exists("data/finlex.farchive"),
+    reason="Finlex corpus is not available",
+)
 def test_sv_2002_1126_repeal_shell_survives_temporary_source_expiry() -> None:
     """The real SV expression lane must retain the §4 repeal shells.
 
