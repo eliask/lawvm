@@ -1539,7 +1539,10 @@ Evidence and gates:
 - ``tests/test_uk_assumptions.py`` now records the narrow owner and remaining
   grammar frontier; the UK believed-spec catalog contains
   ``uk_fixed_term_expiry.explicit_date_v1``;
-- targeted Ruff/Ty, catalog, CI-shard, and UK fixed-term seam tests are clean.
+- targeted Ruff/Ty, catalog, CI-shard, and UK fixed-term seam tests are clean;
+  the post-commit affected gate passed release hygiene, tools (857 passed,
+  5 skipped, 2 expected passes), and the full UK shard (5,865 passed,
+  3 skipped) under a 16 GiB systemd scope.
 
 This closes the explicit-date whole-law temporal slice under UK-TOT-019/026.
 It does not claim duration arithmetic, event resolution, scoped-law expiry,
