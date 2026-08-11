@@ -255,6 +255,7 @@ class MeasurementSummary:
     windows_evaluated: int
     windows_skipped: int
     windows_partial: int
+    windows_blocked: int
     oracle_changed_sections: int
     claimed_sections: int
     agreements: int
@@ -271,6 +272,7 @@ class MeasurementSummary:
             "windows_evaluated": self.windows_evaluated,
             "windows_skipped": self.windows_skipped,
             "windows_partial": self.windows_partial,
+            "windows_blocked": self.windows_blocked,
             "oracle_changed_sections": self.oracle_changed_sections,
             "claimed_sections": self.claimed_sections,
             "agreements": self.agreements,
@@ -444,7 +446,7 @@ def _window_measurement(result: WindowResult) -> MeasurementWindow:
         oracle_changed=result.oracle_changed,
         claimed=claimed,
         agreements=result.agreements,
-        partial=False,
+        partial=result.window_status is WindowStatus.PARTIAL,
     )
 
 
@@ -535,6 +537,7 @@ def _summary(
         windows_evaluated=sum(window.status == WindowStatus.EVALUATED.value for window in windows),
         windows_skipped=sum(window.status == WindowStatus.SKIPPED.value for window in windows),
         windows_partial=sum(window.partial for window in windows),
+        windows_blocked=sum(window.status == WindowStatus.BLOCKED.value for window in windows),
         oracle_changed_sections=sum(window.oracle_changed for window in windows),
         claimed_sections=sum(window.claimed for window in windows),
         agreements=sum(window.agreements for window in windows),

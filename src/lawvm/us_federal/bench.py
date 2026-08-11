@@ -38,7 +38,7 @@ import sys
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterable, Sequence, assert_never
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence, assert_never
 
 if TYPE_CHECKING:
     from lawvm.core.bench_contract import BenchUnitResult
@@ -47,8 +47,10 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_SECTION_PARTITION_OVERLAP_RULE_ID,
     USDryRunReport,
     USDryRunWindowError,
+    build_us_dry_run_partial_from_archive,
     build_us_dry_run_from_archive,
 )
+from lawvm.us_federal.source_account import USSourceAccount, USSourceWindowStatus
 from lawvm.us_federal.source_tree import parse_usc_title_document
 from lawvm.us_federal.sources import (
     UsArchiveReader,
@@ -142,6 +144,12 @@ class WindowStatus(StrEnum):
     SKIPPED = "skipped"
     """The window was skipped (see ``skip_rule_id``)."""
 
+    PARTIAL = "partial"
+    """The required editions ran, but one or more requested sources were absent."""
+
+    BLOCKED = "blocked"
+    """A required source coordinate was absent, so no comparison was run."""
+
 
 @dataclass
 class WindowResult:
@@ -175,6 +183,7 @@ class WindowResult:
     partition_shadowed_sections: tuple[str, ...] = ()
     partition_overlap_sections: tuple[str, ...] = ()
     partition_unclassified_sections: tuple[str, ...] = ()
+    source_account: USSourceAccount | None = None
 
     def to_jsonable(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -189,7 +198,18 @@ class WindowResult:
                 payload["skip_rule_id"] = self.skip_rule_id
                 payload["derived_window_law_count"] = len(self.derived_window_laws)
                 return payload
+            case WindowStatus.BLOCKED:
+                payload["skip_rule_id"] = self.skip_rule_id
+                payload["derived_window_law_count"] = len(self.derived_window_laws)
+                payload["source_account"] = (
+                    self.source_account.to_jsonable()
+                    if self.source_account is not None
+                    else None
+                )
+                return payload
             case WindowStatus.EVALUATED:
+                pass
+            case WindowStatus.PARTIAL:
                 pass
             case _ as unreachable:
                 assert_never(unreachable)
@@ -217,6 +237,11 @@ class WindowResult:
                 "partition_overlap_sections": list(self.partition_overlap_sections),
                 "partition_unclassified_sections": list(
                     self.partition_unclassified_sections
+                ),
+                "source_account": (
+                    self.source_account.to_jsonable()
+                    if self.source_account is not None
+                    else None
                 ),
             }
         )
@@ -329,6 +354,12 @@ class BenchReport:
     def skipped(self) -> list[WindowResult]:
         return [r for r in self.results if r.window_status is WindowStatus.SKIPPED]
 
+    def partial(self) -> list[WindowResult]:
+        return [r for r in self.results if r.window_status is WindowStatus.PARTIAL]
+
+    def blocked(self) -> list[WindowResult]:
+        return [r for r in self.results if r.window_status is WindowStatus.BLOCKED]
+
     def aggregate(self) -> dict[str, Any]:
         ev = self.evaluated()
         denom = sum(r.oracle_changed for r in ev)
@@ -408,6 +439,18 @@ class BenchReport:
         return {
             "windows_evaluated": len(ev),
             "windows_skipped": len(self.skipped()),
+            "windows_partial": len(self.partial()),
+            "windows_blocked": len(self.blocked()),
+            "partial_source_requested_total": sum(
+                r.source_account.requested_count
+                for r in (*self.partial(), *self.blocked())
+                if r.source_account is not None
+            ),
+            "partial_source_unavailable_total": sum(
+                r.source_account.unavailable_count
+                for r in (*self.partial(), *self.blocked())
+                if r.source_account is not None
+            ),
             "oracle_changed_section_total": denom,
             "agreements_total": numer,
             # coverage_all: agreements / ALL oracle-changed sections (the monotone
@@ -583,53 +626,15 @@ def derive_window_law_locators(
 # ---------------------------------------------------------------------------
 
 
-def evaluate_window(archive: UsArchiveReader, window: BenchWindow) -> WindowResult:
-    """Run the dry-run kernel for one window and project it into a bench row.
-
-    A window whose editions are missing, or whose derived witness delta is empty,
-    is a typed skip — never a silently-zero "evaluated" window. A missing PL blob
-    surfaces as a :class:`USDryRunWindowError` (the kernel refuses a partial
-    window); it is recorded as the same edition-missing skip family so the bench
-    never runs a partial window.
-    """
-    locators = derive_window_law_locators(
-        archive,
-        title=window.title,
-        before_year=window.before_year,
-        after_year=window.after_year,
-    )
-    if locators is None:
-        return WindowResult(
-            window=window,
-            window_status=WindowStatus.SKIPPED,
-            skip_rule_id=US_BENCH_WINDOW_EDITION_MISSING_RULE_ID,
-        )
-    if not locators:
-        return WindowResult(
-            window=window,
-            window_status=WindowStatus.SKIPPED,
-            skip_rule_id=US_BENCH_WINDOW_EMPTY_DELTA_RULE_ID,
-        )
-
-    try:
-        report = build_us_dry_run_from_archive(
-            archive,
-            title=window.title,
-            before_year=window.before_year,
-            after_year=window.after_year,
-            plaw_locators=locators,
-            prior_edition_years=window.prior_edition_years,
-            classification_index=_get_classification_index(),
-        )
-    except USDryRunWindowError as exc:
-        # A required source (a window PL blob) was absent: refuse the partial
-        # window loudly, recorded as a typed skip carrying the kernel's rule id.
-        return WindowResult(
-            window=window,
-            window_status=WindowStatus.SKIPPED,
-            skip_rule_id=exc.rule_id,
-            derived_window_laws=tuple(locators),
-        )
+def _window_result_from_report(
+    *,
+    window: BenchWindow,
+    locators: Mapping[str, str],
+    report: USDryRunReport,
+    status: WindowStatus = WindowStatus.EVALUATED,
+    source_account: USSourceAccount | None = None,
+) -> WindowResult:
+    """Project one dry-run report while retaining its source account."""
 
     summary = report.summary()
     ns = summary["north_star"]
@@ -643,7 +648,7 @@ def evaluate_window(archive: UsArchiveReader, window: BenchWindow) -> WindowResu
     )
     return WindowResult(
         window=window,
-        window_status=WindowStatus.EVALUATED,
+        window_status=status,
         derived_window_laws=tuple(locators),
         report=report,
         oracle_changed=ns["oracle_changed_section_count"],
@@ -672,7 +677,121 @@ def evaluate_window(archive: UsArchiveReader, window: BenchWindow) -> WindowResu
             sorted(partition["overlapping_row_dispositions"])
         ),
         partition_unclassified_sections=tuple(sorted(partition["unclassified"])),
+        source_account=source_account,
     )
+
+
+def evaluate_window(
+    archive: UsArchiveReader,
+    window: BenchWindow,
+    *,
+    allow_partial_sources: bool = False,
+) -> WindowResult:
+    """Run the dry-run kernel for one window and project it into a bench row.
+
+    A window whose editions are missing, or whose derived witness delta is empty,
+    is a typed skip — never a silently-zero "evaluated" window. A missing PL blob
+    surfaces as a :class:`USDryRunWindowError` (the kernel refuses a partial
+    window); it is recorded as the same edition-missing skip family so the bench
+    never runs a partial window.
+    """
+    locators = derive_window_law_locators(
+        archive,
+        title=window.title,
+        before_year=window.before_year,
+        after_year=window.after_year,
+    )
+    if locators is None:
+        if allow_partial_sources:
+            assembly = build_us_dry_run_partial_from_archive(
+                archive,
+                title=window.title,
+                before_year=window.before_year,
+                after_year=window.after_year,
+                plaw_locators={},
+                prior_edition_years=window.prior_edition_years,
+                classification_index=_get_classification_index(),
+            )
+            return WindowResult(
+                window=window,
+                window_status=WindowStatus.BLOCKED,
+                skip_rule_id=US_BENCH_WINDOW_EDITION_MISSING_RULE_ID,
+                source_account=assembly.source_account,
+            )
+        return WindowResult(
+            window=window,
+            window_status=WindowStatus.SKIPPED,
+            skip_rule_id=US_BENCH_WINDOW_EDITION_MISSING_RULE_ID,
+        )
+    if not locators:
+        return WindowResult(
+            window=window,
+            window_status=WindowStatus.SKIPPED,
+            skip_rule_id=US_BENCH_WINDOW_EMPTY_DELTA_RULE_ID,
+        )
+
+    if allow_partial_sources:
+        assembly = build_us_dry_run_partial_from_archive(
+            archive,
+            title=window.title,
+            before_year=window.before_year,
+            after_year=window.after_year,
+            plaw_locators=locators,
+            prior_edition_years=window.prior_edition_years,
+            classification_index=_get_classification_index(),
+        )
+        if assembly.report is None:
+            return WindowResult(
+                window=window,
+                window_status=WindowStatus.BLOCKED,
+                skip_rule_id=US_BENCH_WINDOW_EDITION_MISSING_RULE_ID,
+                derived_window_laws=tuple(locators),
+                source_account=assembly.source_account,
+            )
+        status = (
+            WindowStatus.PARTIAL
+            if assembly.status is USSourceWindowStatus.PARTIAL
+            else WindowStatus.EVALUATED
+        )
+        return _window_result_from_report(
+            window=window,
+            locators=locators,
+            report=assembly.report,
+            status=status,
+            source_account=assembly.source_account,
+        )
+
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=window.title,
+            before_year=window.before_year,
+            after_year=window.after_year,
+            plaw_locators=locators,
+            prior_edition_years=window.prior_edition_years,
+            classification_index=_get_classification_index(),
+        )
+    except USDryRunWindowError as exc:
+        # A required source (a window PL blob) was absent: refuse the partial
+        # window loudly, recorded as a typed skip carrying the kernel's rule id.
+        return WindowResult(
+            window=window,
+            window_status=WindowStatus.SKIPPED,
+            skip_rule_id=exc.rule_id,
+            derived_window_laws=tuple(locators),
+        )
+
+    return _window_result_from_report(
+        window=window,
+        locators=locators,
+        report=report,
+    )
+
+
+def evaluate_window_partial(archive: UsArchiveReader, window: BenchWindow) -> WindowResult:
+    """Evaluate with source conservation enabled (partial windows explicit)."""
+
+    return evaluate_window(archive, window, allow_partial_sources=True)
 
 
 def run_bench(
@@ -680,8 +799,9 @@ def run_bench(
     windows: Iterable[BenchWindow],
     *,
     corpus_path: str = "",
+    allow_partial_sources: bool = False,
 ) -> BenchReport:
-    """Evaluate every ``include=true`` window; record ``include=false`` as skips."""
+    """Evaluate every ``include=true`` window and retain source residuals."""
     report = BenchReport(corpus_path=corpus_path)
     for window in windows:
         if not window.include:
@@ -693,7 +813,13 @@ def run_bench(
                 )
             )
             continue
-        report.results.append(evaluate_window(archive, window))
+        report.results.append(
+            evaluate_window(
+                archive,
+                window,
+                allow_partial_sources=allow_partial_sources,
+            )
+        )
     return report
 
 
@@ -809,6 +935,7 @@ def run_bench_parallel(
     *,
     workers: int,
     corpus_path: str = "",
+    allow_partial_sources: bool = False,
 ) -> BenchReport:
     """Parallel sibling of :func:`run_bench`, byte-identical in the aggregate.
 
@@ -823,6 +950,21 @@ def run_bench_parallel(
     cross a process boundary.
     """
     window_list = list(windows)
+    if allow_partial_sources:
+        # The partial assembly carries source bytes and a typed account.  Keep
+        # this first production lane serial until the worker contract carries
+        # that account end-to-end; silently dropping it at a process boundary
+        # would violate source conservation.
+        archive = open_us_federal_farchive(readonly=True)
+        try:
+            return run_bench(
+                archive,
+                window_list,
+                corpus_path=corpus_path,
+                allow_partial_sources=True,
+            )
+        finally:
+            archive.close()
     if workers <= 0:
         workers = max(1, (os.cpu_count() or 2) - 2)
     workers = min(workers, US_BENCH_MAX_WORKERS)
@@ -910,6 +1052,14 @@ def _build_parser() -> argparse.ArgumentParser:
             "runs serially."
         ),
     )
+    parser.add_argument(
+        "--allow-partial-sources",
+        action="store_true",
+        help=(
+            "Run available Public Law sources while retaining missing-source rows "
+            "as explicit partial/blocked window accounts."
+        ),
+    )
     return parser
 
 
@@ -925,12 +1075,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.parallel and args.parallel > 1:
         # Parallel path opens one read-only handle per worker itself.
         report = run_bench_parallel(
-            windows, workers=args.parallel, corpus_path=str(corpus_path)
+            windows,
+            workers=args.parallel,
+            corpus_path=str(corpus_path),
+            allow_partial_sources=args.allow_partial_sources,
         )
     else:
         archive = open_us_federal_farchive(readonly=True)
         try:
-            report = run_bench(archive, windows, corpus_path=str(corpus_path))
+            report = run_bench(
+                archive,
+                windows,
+                corpus_path=str(corpus_path),
+                allow_partial_sources=args.allow_partial_sources,
+            )
         finally:
             archive.close()
 

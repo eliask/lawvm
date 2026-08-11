@@ -1845,6 +1845,23 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A text patch applies only when its typed selector resolves within the named "
         "node; absent, ambiguous, or unsupported bounds remain a selector residual."
     ),
+    # --- Partial source/window accounting -------------------------------------------
+    "us_source_account_manifestation_unavailable": (
+        "Every requested U.S. source locator that cannot be read remains an explicit "
+        "unavailable manifestation row with its role and locator."
+    ),
+    "us_source_account_partial_window": (
+        "A window with complete comparison editions but missing optional/source-law "
+        "bytes is marked partial and excluded from complete-window claims."
+    ),
+    "us_source_account_required_source_blocked": (
+        "A missing required before/after source blocks comparison instead of allowing "
+        "an empty or substituted edition to stand in as the base."
+    ),
+    "us_source_account_manifestation_relationship_unproved": (
+        "A secondary official manifestation without an explicit relationship to its "
+        "primary source remains an evidence residual, never an inferred fallback."
+    ),
     # --- Apply receipt contract (§2.3 / §4 WriteReceipt divergence-naming) -------------
     "us_section_redesignate_relabel": (
         "A US RENUMBER (redesignation) op's per-op WriteReceipt bound_target_path "

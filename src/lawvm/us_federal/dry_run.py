@@ -130,6 +130,13 @@ from lawvm.us_federal.source_tree import (
     strip_replacement_section_catchline,
     synthetic_usc_section,
 )
+from lawvm.us_federal.source_account import (
+    USSourceAccount,
+    USSourceRequest,
+    USSourceRole,
+    USSourceWindowStatus,
+    build_source_account,
+)
 from lawvm.us_federal.sunset import (
     DISPOSITION_SUNSET_REVERSION,
     US_SUNSET_REVERSION_RULE_ID,
@@ -9510,6 +9517,133 @@ class USDryRunWindowError(ValueError):
     def __init__(self, rule_id: str, message: str) -> None:
         super().__init__(message)
         self.rule_id = rule_id
+
+
+@dataclass(frozen=True, slots=True)
+class USDryRunArchiveAssembly:
+    """Archive-backed dry-run result with a complete source account.
+
+    ``report`` is absent only when a required before/after edition is missing;
+    missing Public Laws still produce a section report over the available source
+    subset and are marked ``PARTIAL``.  The source account remains evidence and
+    never authorizes an operation.
+    """
+
+    report: USDryRunReport | None
+    source_account: USSourceAccount
+    status: USSourceWindowStatus
+
+
+def _archive_source_requests(
+    *,
+    title: int,
+    before_year: int,
+    after_year: int,
+    plaw_locators: Mapping[str, str],
+) -> tuple[USSourceRequest, ...]:
+    requests: list[USSourceRequest] = [
+        USSourceRequest(
+            source_id=f"usc-before:{title}:{before_year}",
+            locator=f"us://usc/{before_year}/title{title}.htm",
+            role=USSourceRole.USC_BEFORE,
+        ),
+        USSourceRequest(
+            source_id=f"usc-after:{title}:{after_year}",
+            locator=f"us://usc/{after_year}/title{title}.htm",
+            role=USSourceRole.USC_AFTER,
+        ),
+    ]
+    requests.extend(
+        USSourceRequest(
+            source_id=f"plaw:{statute_id}",
+            locator=locator,
+            role=USSourceRole.PUBLIC_LAW_USLM,
+            # The before/after editions are required comparison coordinates;
+            # individual Public Laws are independently accounted so one missing
+            # law yields a partial run rather than erasing available evidence.
+            required=False,
+        )
+        for statute_id, locator in sorted(plaw_locators.items())
+    )
+    return tuple(requests)
+
+
+def build_us_dry_run_partial_from_archive(
+    archive: UsArchiveReader,
+    *,
+    title: int,
+    before_year: int,
+    after_year: int,
+    plaw_locators: Mapping[str, str],
+    enacted: str = "",
+    prior_edition_years: tuple[int, ...] = (),
+    classification_index: Any = None,
+) -> USDryRunArchiveAssembly:
+    """Assemble a window without erasing unavailable Public Law rows.
+
+    Before/after editions are required comparison coordinates.  Each requested
+    Public Law is independently accounted for; missing law bytes are omitted from
+    the available blob map solely for this dry-run and remain visible in the
+    returned account.  This function intentionally leaves the historical strict
+    :func:`build_us_dry_run_from_archive` behavior unchanged for callers that
+    require an all-source gate.
+    """
+
+    requests = _archive_source_requests(
+        title=title,
+        before_year=before_year,
+        after_year=after_year,
+        plaw_locators=plaw_locators,
+    )
+    account, available = build_source_account(requests, archive.get)
+    if account.status is USSourceWindowStatus.BLOCKED:
+        return USDryRunArchiveAssembly(
+            report=None,
+            source_account=account,
+            status=USSourceWindowStatus.BLOCKED,
+        )
+
+    before_id = f"usc-before:{title}:{before_year}"
+    after_id = f"usc-after:{title}:{after_year}"
+    before = available[before_id]
+    after = available[after_id]
+    plaw_blobs = {
+        statute_id: available[f"plaw:{statute_id}"]
+        for statute_id in plaw_locators
+        if f"plaw:{statute_id}" in available
+    }
+
+    prior_edition_htms: dict[str, bytes] = {}
+    for year in prior_edition_years:
+        if year > before_year:
+            continue
+        prior = read_usc_annual(archive, year, title)
+        if prior is not None:
+            prior_edition_htms[str(year)] = prior
+
+    currency = extract_usc_edition_currency(after)
+    cross_act_effective_dates = _archive_cross_act_effective_dates(
+        archive,
+        plaw_blobs,
+    )
+    report = build_us_dry_run(
+        before_htm=before,
+        after_htm=after,
+        plaw_blobs=plaw_blobs,
+        title=title,
+        before_year=str(before_year),
+        after_year=str(after_year),
+        enacted=enacted,
+        prior_edition_htms=prior_edition_htms,
+        classification_index=classification_index,
+        after_laws_enacted_through=currency.get("laws_enacted_through", ""),
+        cross_act_effective_dates=cross_act_effective_dates,
+    )
+    return USDryRunArchiveAssembly(
+        report=report,
+        source_account=account,
+        status=account.status,
+    )
 
 
 _PUBLIC_LAW_ID_RE = re.compile(r"^PL\s+(?P<congress>\d+)-(?P<number>\d+)$")
