@@ -4113,3 +4113,20 @@ smuggle a path-only repeal into replay.  An omitted root is compatible only
 with the explicit body compartment; supplements or any other explicit root
 must match exactly.  This closes a source-elaboration → legal-state identity
 seam without widening sibling ranges or inferring placement from live order.
+
+### v298 UK address-inventory identity ratchet (2026-08-12)
+
+The UK ``LegalAddress`` inventory now keys each audit site by normalized AST
+shape, owning function, and site kind, using an occurrence discriminator only
+for identical expressions in one owner.  The former file-global source
+ordinal made an unrelated typed-carrier insertion look like a reclassification
+of every following site.  The v3 catalog records 113 current constructor,
+replacement, and projection seams; its schema is checked before the CI
+ratchet reads it.
+
+This is an evidence/projection audit improvement only.  It preserves the
+distinction between a typed coordinate replacement, an intentional source
+witness, a forbidden root/ordinal-dropping rebuild, and a non-authoritative
+string/JSON projection.  Site ids never enter ``LegalAddress``, operation
+identity, target lookup, or replay authorization.  The insertion-stability
+regression is the guard against reintroducing positional audit identity.

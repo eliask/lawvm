@@ -166,3 +166,33 @@ def test_inventory_catalog_is_a_ci_ratchet() -> None:
     baseline = _read_catalog(repo_root / DEFAULT_CATALOG)
 
     assert inventory_violations(sites, baseline) == ()
+
+
+def test_inventory_site_ids_survive_unrelated_constructor_insertion(tmp_path: Path) -> None:
+    """The audit ratchet must not use a file-global source ordinal as identity."""
+
+    source_root = tmp_path / "src" / "lawvm" / "uk_legislation"
+    source_root.mkdir(parents=True)
+    source_path = source_root / "example.py"
+    source_path.write_text(
+        "from lawvm.core.ir import LegalAddress\n\n"
+        "def targets():\n"
+        "    first = LegalAddress(path=((\"section\", \"1\"),), root=\"body\")\n"
+        "    second = LegalAddress(path=((\"section\", \"1\"),), root=\"body\")\n",
+        encoding="utf-8",
+    )
+    before = inventory_paths((tmp_path / "src" / "lawvm" / "uk_legislation",), repo_root=tmp_path)
+    before_ids = {site.site_id for site in before if site.site_kind == "constructor"}
+
+    source_path.write_text(
+        "from lawvm.core.ir import LegalAddress\n\n"
+        "def targets():\n"
+        "    inserted = LegalAddress(path=((\"subsection\", \"1\"),), root=\"body\")\n"
+        "    first = LegalAddress(path=((\"section\", \"1\"),), root=\"body\")\n"
+        "    second = LegalAddress(path=((\"section\", \"1\"),), root=\"body\")\n",
+        encoding="utf-8",
+    )
+    after = inventory_paths((tmp_path / "src" / "lawvm" / "uk_legislation",), repo_root=tmp_path)
+    after_ids = {site.site_id for site in after if site.site_kind == "constructor"}
+
+    assert before_ids <= after_ids

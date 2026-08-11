@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Iterable
 
 
-SCHEMA = "lawvm.uk_legal_address_inventory.v2"
+SCHEMA = "lawvm.uk_legal_address_inventory.v3"
 DEFAULT_CATALOG = Path("notes/UK_LEGAL_ADDRESS_INVENTORY.json")
 DEFAULT_ROOTS = (
     Path("src/lawvm/uk_legislation"),
@@ -145,9 +145,26 @@ class _AddressVisitor(ast.NodeVisitor):
         self.relative = relative
         self.sites = sites
         self.owner_stack: list[str] = []
-        self._call_ordinal = 0
-        self._replacement_ordinal = 0
-        self._projection_ordinal = 0
+        # A site id is a static-audit discriminator, not a legal identity.
+        # It still must survive insertion of an unrelated constructor before
+        # it: a file-global call ordinal made the ratchet report false
+        # reclassifications whenever a new typed carrier was added.  Use the
+        # normalized AST shape and the owning function as the primary
+        # discriminator, with an occurrence count only for genuinely
+        # indistinguishable duplicate expressions in the same owner.
+        self._signature_occurrences: dict[tuple[str, str, str], int] = {}
+
+    def _stable_site_id(self, node: ast.AST, *, site_kind: str) -> str:
+        function = "::".join(self.owner_stack)
+        signature = ast.dump(node, annotate_fields=True, include_attributes=False)
+        key = (site_kind, function, signature)
+        occurrence = self._signature_occurrences.get(key, 0)
+        self._signature_occurrences[key] = occurrence + 1
+        return hashlib.sha256(
+            f"{self.relative}:{site_kind}:{function}:{signature}:{occurrence}".encode(
+                "utf-8"
+            )
+        ).hexdigest()[:20]
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self.owner_stack.append(node.name)
@@ -166,7 +183,6 @@ class _AddressVisitor(ast.NodeVisitor):
 
     def visit_Call(self, node: ast.Call) -> None:
         if _is_legal_address_call(node):
-            self._call_ordinal += 1
             path_shape = _shape(_keyword(node, "path") or (node.args[0] if node.args else None))
             root_shape = _shape(_keyword(node, "root"))
             ordinal_shape = _shape(_keyword(node, "ordinals"))
@@ -176,14 +192,7 @@ class _AddressVisitor(ast.NodeVisitor):
                 root_shape=root_shape,
                 ordinal_shape=ordinal_shape,
             )
-            # The call AST is not an identity: two identical constructors in
-            # one function otherwise receive the same digest and one can
-            # silently replace the other in the catalogue.  A per-file source
-            # ordinal is the smallest deterministic discriminator for this
-            # static audit projection; it is not used as a legal identity.
-            site_id = hashlib.sha256(
-                f"{self.relative}:{self._call_ordinal}".encode("utf-8")
-            ).hexdigest()[:20]
+            site_id = self._stable_site_id(node, site_kind="constructor")
             self.sites.append(
                 UKLegalAddressSite(
                     site_id=site_id,
@@ -205,10 +214,8 @@ class _AddressVisitor(ast.NodeVisitor):
                 )
             )
         elif self._is_address_replacement_call(node):
-            self._replacement_ordinal += 1
             self._record_address_replacement(node)
         elif self._is_path_projection_call(node):
-            self._projection_ordinal += 1
             self._record_projection(node, reason="path-only string projection")
         self.generic_visit(node)
 
@@ -221,7 +228,6 @@ class _AddressVisitor(ast.NodeVisitor):
             and _contains_path_attribute(value)
         )
         if path_values:
-            self._projection_ordinal += 1
             has_root = any(
                 isinstance(key, ast.Constant) and key.value == "root"
                 for key in node.keys
@@ -269,9 +275,7 @@ class _AddressVisitor(ast.NodeVisitor):
         return function_name == "join" and _contains_path_attribute(node)
 
     def _record_projection(self, node: ast.Call | ast.Dict, *, reason: str) -> None:
-        site_id = hashlib.sha256(
-            f"{self.relative}:projection:{self._projection_ordinal}".encode("utf-8")
-        ).hexdigest()[:20]
+        site_id = self._stable_site_id(node, site_kind="projection")
         self.sites.append(
             UKLegalAddressSite(
                 site_id=site_id,
@@ -322,9 +326,7 @@ class _AddressVisitor(ast.NodeVisitor):
                 "dataclass address replacement preserves the source root and "
                 "sparse ordinals unless explicitly rewritten"
             )
-        site_id = hashlib.sha256(
-            f"{self.relative}:replacement:{self._replacement_ordinal}".encode("utf-8")
-        ).hexdigest()[:20]
+        site_id = self._stable_site_id(node, site_kind="address_replacement")
         self.sites.append(
             UKLegalAddressSite(
                 site_id=site_id,
@@ -419,6 +421,10 @@ def inventory_violations(
 
 def _read_catalog(path: Path) -> tuple[UKLegalAddressSite, ...]:
     data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("schema") != SCHEMA:
+        raise ValueError(
+            f"address inventory catalog schema {data.get('schema')!r} does not match {SCHEMA!r}"
+        )
     rows = data.get("sites")
     if not isinstance(rows, list):
         raise ValueError("address inventory catalog must contain a sites list")

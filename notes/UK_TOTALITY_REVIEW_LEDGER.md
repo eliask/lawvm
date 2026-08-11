@@ -1450,3 +1450,36 @@ Evidence and gates:
 This closes one source-elaboration → legal-state tail target-identity seam
 under UK-TOT-019/024/025.  It does not expand a sibling range, infer a tail
 from live order, or let a display reference authorize replay.
+
+### v320 UK address-inventory identity ratchet (2026-08-12)
+
+The W0B ``LegalAddress`` inventory ratchet previously keyed sites by a
+file-global constructor/replacement/projection ordinal.  Adding a legitimate
+typed carrier before an existing site therefore shifted unrelated ids and
+could make the ratchet report a false reclassification.  Site ids now use the
+normalized AST shape plus owning function and site kind, with an occurrence
+counter only for identical duplicate expressions in one owner.  The catalog is
+versioned to ``lawvm.uk_legal_address_inventory.v3`` and regenerated at 113
+sites (constructors, typed replacements, and non-authoritative projections).
+
+The inventory remains an audit projection, not a legal identity or replay
+permit.  Direct constructors, path replacements, and narrow path/JSON
+projections remain classified before the replay waist; unknown roots,
+root/ordinal loss, and new dynamic seams remain visible for review.  A
+production-shaped insertion-stability test proves that unrelated constructor
+insertion preserves existing site ids, while the catalog schema check prevents
+an unreviewed v2 baseline from silently passing.
+
+Evidence and gates:
+
+- ``tests/test_uk_address_inventory.py``: seven tests, including the
+  insertion-stability witness and zero forbidden derived rebuilds;
+- regenerated ``notes/UK_LEGAL_ADDRESS_INVENTORY.json`` v3 catalog and
+  ``scripts/inventory_uk_legal_addresses.py --check``;
+- structural-comparison/source-state/review/address-inventory foundation
+  tests and targeted Ruff/Ty/diff checks are the checkpoint gate.
+
+This closes the inventory identity defect under UK-TOT-001 only.  It does not
+claim that every arbitrary mapping/string carrier is a typed address, close the
+remaining non-structural carrier audit, or grant any inventory observation
+replay authority.
