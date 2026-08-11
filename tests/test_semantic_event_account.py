@@ -34,6 +34,27 @@ def test_shared_event_account_uses_ctsf_label_elision() -> None:
     assert account.replay_authorized is False
 
 
+def test_heading_lane_comes_from_typed_event_subject_not_kind_label() -> None:
+    # ``kind`` is an evidence label and may be stale or malformed.  The typed
+    # unit/facet subject is the only authority for the CTSF normalization lane.
+    mislabeled = _event(kind="heading_text_changed")
+    assert mislabeled.is_heading is False
+
+    typed_unit = _event(
+        kind="wording_text_changed",
+        unit_kind="heading",
+        facet_kind="",
+    )
+    assert typed_unit.is_heading is True
+
+    typed_facet = _event(
+        kind="wording_text_changed",
+        unit_kind="subsection",
+        facet_kind="heading",
+    )
+    assert typed_facet.is_heading is True
+
+
 def test_serialized_event_mapping_is_decoded_to_typed_account() -> None:
     event = _event()
     account = account_semantic_event(

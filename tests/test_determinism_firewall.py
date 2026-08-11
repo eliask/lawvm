@@ -40,7 +40,9 @@ explicitly after any merge that adds/moves a module in the replay cone or under
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import pytest
 from scripts import inventory_module_roles as _INV
@@ -60,8 +62,14 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 FIREWALL_ALLOWLIST: dict[str, str] = {}
 
 
-# One firewall scan reused across assertions (the scan is pure).
-_REPORT = _INV.firewall_report(_REPO_ROOT)
+# One firewall scan reused across assertions (the scan is pure).  Keep it lazy:
+# pytest imports this module during collection, and an eager whole-tree AST scan
+# made ``--collect-only`` pay the full ~41 s graph-build cost even though no test
+# body ran.  The first real assertion still executes the same production scan;
+# the bounded cache only changes when that work happens.
+@lru_cache(maxsize=1)
+def _report() -> dict[str, Any]:
+    return _INV.firewall_report(_REPO_ROOT)
 
 
 def _edge_key(src_mod: str, target: str) -> str:
@@ -75,19 +83,21 @@ def _edge_key(src_mod: str, target: str) -> str:
 
 class TestFirewallScanIntegrity:
     def test_no_parse_failures(self) -> None:
-        assert not _REPORT["parse_failures"], (
+        report = _report()
+        assert not report["parse_failures"], (
             "AST parse failures while building the import graph:\n  "
-            + "\n  ".join(_REPORT["parse_failures"])
+            + "\n  ".join(report["parse_failures"])
         )
 
     def test_cone_roots_all_resolve(self) -> None:
         """Every declared replay-cone root must resolve to a real module. A
         vanished/renamed root would silently SHRINK the protected cone (a module
         could then import an LLM client undetected)."""
-        assert not _REPORT["missing_roots"], (
+        report = _report()
+        assert not report["missing_roots"], (
             "\n[DETERMINISM FIREWALL] replay/projection cone root(s) do NOT resolve "
             "to a real module — the protected cone silently shrank:\n  "
-            + "\n  ".join(_REPORT["missing_roots"])
+            + "\n  ".join(report["missing_roots"])
             + "\n\nFix REPLAY_PROJECTION_CONE_ROOTS in "
             "scripts/inventory_module_roles.py (a renamed/removed replay engine "
             "must be re-pinned, never dropped)."
@@ -96,8 +106,9 @@ class TestFirewallScanIntegrity:
     def test_cone_is_substantial(self) -> None:
         """The BFS must actually reach the deterministic spine — a near-empty cone
         would make the firewall vacuously true."""
-        assert len(_REPORT["cone"]) > 100, (
-            f"replay/projection cone has only {len(_REPORT['cone'])} modules; the "
+        report = _report()
+        assert len(report["cone"]) > 100, (
+            f"replay/projection cone has only {len(report['cone'])} modules; the "
             "BFS is not reaching the replay spine — the firewall would pass "
             "vacuously. Check REPLAY_PROJECTION_CONE_ROOTS."
         )
@@ -105,7 +116,8 @@ class TestFirewallScanIntegrity:
     def test_llm_clients_are_real_modules(self) -> None:
         """The fence must name modules that actually EXIST — otherwise it guards
         nothing."""
-        present = set(_REPORT["llm_client_modules"])
+        report = _report()
+        present = set(report["llm_client_modules"])
         for expected in _INV.LLM_CLIENT_MODULES:
             assert expected in present, (
                 f"Fenced LLM client {expected!r} is not a real module in the tree; "
@@ -121,7 +133,8 @@ class TestFirewallScanIntegrity:
 
 class TestDeterminismFirewall:
     def test_no_llm_client_in_replay_cone(self) -> None:
-        offending = [(src, tgt) for src, tgt in _REPORT["offending_edges"]]
+        report = _report()
+        offending = [(src, tgt) for src, tgt in report["offending_edges"]]
         unexplained = sorted(
             _edge_key(src, tgt)
             for src, tgt in offending
@@ -148,8 +161,9 @@ class TestDeterminismFirewall:
         """An allowlisted edge that is no longer a real offending edge is stale —
         it must be removed so the allowlist only ever names LIVE tracked debt
         (mirrors the one-way shrink discipline of the module-role ratchet)."""
+        report = _report()
         offending_keys = {
-            _edge_key(src, tgt) for src, tgt in _REPORT["offending_edges"]
+            _edge_key(src, tgt) for src, tgt in report["offending_edges"]
         }
         stale = sorted(set(FIREWALL_ALLOWLIST) - offending_keys)
         assert not stale, (

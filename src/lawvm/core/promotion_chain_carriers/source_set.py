@@ -31,7 +31,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 
-from lawvm.core.source_lane import SourceLaneSelectionEvidence
+from lawvm.core.source_lane import (
+    SourceLaneSelectionEvidence,
+    is_successful_source_lane_attempt_status,
+)
 from lawvm.substrate.roots import leaf_hash, set_root
 from lawvm.substrate.source import (
     Availability,
@@ -68,15 +71,6 @@ _UNCHECKABLE_AVAILABILITIES: frozenset[str] = frozenset(
         Availability.LOST.value,
     }
 )
-
-# The closed set of lane-attempt statuses that actually denote a SUCCESSFUL
-# selection. A prefix test on "selected" is unsafe: production evidence carries
-# failure statuses like "selected_parse_failed" and context-only markers like
-# "context_selected_not_payload". Anything outside this set fails closed (the
-# witness gets a typed residual); a new success status must be added here
-# deliberately rather than admitted implicitly.
-_LANE_SUCCESS_STATUSES: frozenset[str] = frozenset({"selected", "selected_existing_identical"})
-
 
 def _lane_selection_body(evidence: SourceLaneSelectionEvidence) -> dict[str, JsonValue]:
     """Closed canonical projection of the lane-selection evidence.
@@ -204,7 +198,8 @@ class SourceWitnessRecord:
             successful = [
                 attempt
                 for attempt in self.lane_selection.attempts
-                if attempt.lane == selected_lane and str(attempt.lane_attempt_status) in _LANE_SUCCESS_STATUSES
+                if attempt.lane == selected_lane
+                and is_successful_source_lane_attempt_status(attempt.lane_attempt_status)
             ]
             if not successful:
                 add("source_witness_selected_lane_not_successful")

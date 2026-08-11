@@ -563,12 +563,11 @@ def _direct_history_notes(node: etree._Element) -> Iterable[etree._Element]:
             continue
         child_kind = _localname_of_tag(child.tag)
         if child_kind == "notes":
-            for descendant in child.iter():
-                if (
-                    isinstance(descendant.tag, str)
-                    and _localname_of_tag(descendant.tag) == "history-note"
-                ):
-                    yield descendant
+            # lxml performs the descendant QName selection in C while retaining
+            # document order for both namespaced and unnamespaced source tags.
+            # The surrounding ownership walk remains Python-owned: only notes
+            # that are direct children of this source node are attached here.
+            yield from child.iter("{*}history-note")
         elif child_kind == "history-note":
             yield child
 
@@ -598,6 +597,9 @@ _HISTORY_NOTE_SCAN_LOCALNAMES = frozenset(
         "amending-leg",
     }
 )
+_HISTORY_NOTE_SCAN_TAGS = tuple(
+    f"{{*}}{localname}" for localname in _HISTORY_NOTE_SCAN_LOCALNAMES
+)
 
 
 def _history_note_descendants_by_localname(
@@ -614,7 +616,12 @@ def _history_note_descendants_by_localname(
     """
 
     buckets: dict[str, list[etree._Element]] = {}
-    for descendant in node.iter():
+    # lxml's wildcard QName filter performs the descendant tag selection in C
+    # while retaining document order across namespaced and unnamespaced source
+    # tags.  The Python path still owns the typed bucket mapping and therefore
+    # remains the semantic boundary; it no longer visits the many unrelated
+    # prose descendants in each history note.
+    for descendant in node.iter(*_HISTORY_NOTE_SCAN_TAGS):
         if descendant is node:
             continue
         tag = descendant.tag

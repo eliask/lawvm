@@ -369,6 +369,39 @@ def _get_ic_pattern(text: str, flags: int) -> re.Pattern[str]:
     return re.compile(re.escape(text), flags & re.IGNORECASE)
 
 
+def _flat_literal_clauses(
+    plan: Any,
+) -> tuple[tuple[Lit, ...], ...] | None:
+    """Return a flat conjunction of literal clauses when the plan permits it.
+
+    The normal recursive evaluator remains the reference for arbitrary plan
+    trees.  Most classifier plans, however, are ``AND`` nodes whose children
+    are literals or ``OR`` nodes containing only literals.  Compiling that
+    shape once removes repeated plan-node dispatch from the hot path without
+    changing the plan object or its conservative semantics.
+    """
+    if isinstance(plan, Lit):
+        return ((plan,),)
+    if not isinstance(plan, And):
+        return None
+    clauses: list[tuple[Lit, ...]] = []
+    for part in plan.parts:
+        if isinstance(part, Lit):
+            clauses.append((part,))
+        elif isinstance(part, Or) and all(isinstance(child, Lit) for child in part.parts):
+            clauses.append(cast(tuple[Lit, ...], part.parts))
+        else:
+            return None
+    return tuple(clauses) if clauses else None
+
+
+def _flat_literal_alternatives(plan: Any) -> tuple[Lit, ...] | None:
+    """Return a flat literal disjunction when the plan is an ``OR`` of literals."""
+    if not isinstance(plan, Or) or not all(isinstance(child, Lit) for child in plan.parts):
+        return None
+    return cast(tuple[Lit, ...], plan.parts)
+
+
 class PrefilteredPattern:
     """Wraps a compiled ``re.Pattern`` with a sound prefilter plan.
 
@@ -401,6 +434,12 @@ class PrefilteredPattern:
         self.flags: int = rx.flags
         self.groups: int = rx.groups
         self.groupindex: dict[str, int] = dict(rx.groupindex)
+        # Keep the original typed plan for introspection/tests, but compile the
+        # common literal-only shapes into immutable clauses once.  This is a
+        # mechanical fast path only; the recursive evaluator remains the
+        # fallback for every richer plan shape.
+        self._flat_clauses: tuple[tuple[Lit, ...], ...] | None = _flat_literal_clauses(plan)
+        self._flat_alternatives: tuple[Lit, ...] | None = _flat_literal_alternatives(plan)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._rx, name)
@@ -458,7 +497,37 @@ class PrefilteredPattern:
     def _prefilter_ok(self, string: str, pos: int, endpos: int | None) -> tuple[bool, int, int]:
         """Normalize bounds, evaluate the plan once, and record telemetry."""
         npos, nep = self._bounds(string, pos, endpos)
-        passed = self._plan_passes(self._plan, string, npos, nep)
+        if self._flat_clauses is not None:
+            passed = True
+            for clause in self._flat_clauses:
+                clause_passed = False
+                for lit in clause:
+                    if lit.flags & re.IGNORECASE:
+                        present = _get_ic_pattern(lit.text, lit.flags).search(
+                            string, npos, nep
+                        ) is not None
+                    else:
+                        present = string.find(lit.text, npos, nep) != -1
+                    if present:
+                        clause_passed = True
+                        break
+                if not clause_passed:
+                    passed = False
+                    break
+        elif self._flat_alternatives is not None:
+            passed = False
+            for lit in self._flat_alternatives:
+                if lit.flags & re.IGNORECASE:
+                    present = _get_ic_pattern(lit.text, lit.flags).search(
+                        string, npos, nep
+                    ) is not None
+                else:
+                    present = string.find(lit.text, npos, nep) != -1
+                if present:
+                    passed = True
+                    break
+        else:
+            passed = self._plan_passes(self._plan, string, npos, nep)
         if self._stats is not None:
             self._stats.checked += 1
             if passed:

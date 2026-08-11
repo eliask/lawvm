@@ -1427,6 +1427,47 @@ def test_event_ctsf_equal_heading_does_not_hide_a_real_typo() -> None:
     assert events[0].cause is FiFiCause.SOURCE_FOOTING_GAP
 
 
+def test_event_ctsf_witness_heading_flag_uses_typed_subject() -> None:
+    left = _section("left")
+    right = _section("right")
+    base = _comparison(left, right, key="section:27")
+    comparison = StructuralSectionComparison(
+        key=base.key,
+        replay=base.replay,
+        oracle=base.oracle,
+        events=(
+            SemanticDiffEvent(
+                # Keep the production event family so the attribution lane is
+                # exercised, but deliberately give it a non-heading subject.
+                kind="heading_text_changed",
+                semantic_path=("section:27", "subsection:1"),
+                match_basis="exact_label",
+                unit_kind="subsection",
+                unit_label="1",
+                facet_kind="wording",
+                left_text="Tjänste- förhållande",
+                right_text="Tjänsteförhållande",
+            ),
+        ),
+        diff_kind=base.diff_kind,
+        diff_summary=base.diff_summary,
+        support={},
+    )
+
+    _, events = attribute_fi_fi_comparisons(
+        "synthetic/event-ctsf-typed-heading",
+        {"section:27": comparison},
+        coordinate=FiFiStateCoordinate(
+            mode="official_consolidation", selector_mode="bench_comparable"
+        ),
+    )
+
+    witness = events[0].event_ctsf_witness
+    assert witness is not None
+    assert witness.heading is False
+    assert witness.normalization_basis == "ctsf.wording"
+
+
 def test_event_ctsf_witness_passes_closure_without_replay_authority() -> None:
     left = SemanticStructureNode(
         kind="section",
