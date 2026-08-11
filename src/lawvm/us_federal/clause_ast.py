@@ -833,7 +833,9 @@ def build_clause_ast_source_tree(
         parent = parent_of.get(element)
         while parent is not None and parent not in source_ids:
             parent = parent_of.get(parent)
-        parent_ids[element] = source_ids[parent] if parent is not None else root_id
+        parent_ids[element] = (
+            f"{root_id}:node:{source_ids[parent]}" if parent is not None else root_id
+        )
 
     exception_entries_by_section: dict[ET.Element, frozenset[str] | None] = {}
     for section in main.iter():
@@ -940,9 +942,7 @@ def build_clause_ast_source_tree(
             payload_counts[node.payload_digest] = payload_counts.get(node.payload_digest, 0) + 1
     children: dict[str, list[str]] = {}
     for node in nodes:
-        children.setdefault(f"{root_id}:node:{node.parent_id}", [])
-        if node.parent_id != root_id:
-            children.setdefault(f"{root_id}:node:{node.parent_id}", []).append(node.node_id)
+        children.setdefault(node.parent_id, []).append(node.node_id)
     nodes = [
         dataclass_replace(
             node,
@@ -955,7 +955,7 @@ def build_clause_ast_source_tree(
         )
         for node in nodes
     ]
-    source_node_by_id = {node.source_id: node for node in nodes}
+    source_node_by_id = {node.node_id: node for node in nodes}
     dependencies: list[ClauseASTDependency] = []
     for node in nodes:
         if node.target.origin is not ClauseASTScopeOrigin.INHERITED:
