@@ -50,7 +50,11 @@ from lawvm.us_federal.dry_run import (
     build_us_dry_run_partial_from_archive,
     build_us_dry_run_from_archive,
 )
-from lawvm.us_federal.source_account import USSourceAccount, USSourceWindowStatus
+from lawvm.us_federal.source_account import (
+    USOfficialManifestationLadder,
+    USSourceAccount,
+    USSourceWindowStatus,
+)
 from lawvm.us_federal.source_tree import parse_usc_title_document
 from lawvm.us_federal.sources import (
     UsArchiveReader,
@@ -686,6 +690,7 @@ def evaluate_window(
     window: BenchWindow,
     *,
     allow_partial_sources: bool = False,
+    manifestation_ladders: Sequence[USOfficialManifestationLadder] = (),
 ) -> WindowResult:
     """Run the dry-run kernel for one window and project it into a bench row.
 
@@ -711,6 +716,7 @@ def evaluate_window(
                 plaw_locators={},
                 prior_edition_years=window.prior_edition_years,
                 classification_index=_get_classification_index(),
+                manifestation_ladders=manifestation_ladders,
             )
             return WindowResult(
                 window=window,
@@ -739,6 +745,7 @@ def evaluate_window(
             plaw_locators=locators,
             prior_edition_years=window.prior_edition_years,
             classification_index=_get_classification_index(),
+            manifestation_ladders=manifestation_ladders,
         )
         if assembly.report is None:
             return WindowResult(
@@ -788,10 +795,20 @@ def evaluate_window(
     )
 
 
-def evaluate_window_partial(archive: UsArchiveReader, window: BenchWindow) -> WindowResult:
+def evaluate_window_partial(
+    archive: UsArchiveReader,
+    window: BenchWindow,
+    *,
+    manifestation_ladders: Sequence[USOfficialManifestationLadder] = (),
+) -> WindowResult:
     """Evaluate with source conservation enabled (partial windows explicit)."""
 
-    return evaluate_window(archive, window, allow_partial_sources=True)
+    return evaluate_window(
+        archive,
+        window,
+        allow_partial_sources=True,
+        manifestation_ladders=manifestation_ladders,
+    )
 
 
 def run_bench(
@@ -800,6 +817,9 @@ def run_bench(
     *,
     corpus_path: str = "",
     allow_partial_sources: bool = True,
+    manifestation_ladders_by_window: Mapping[
+        str, Sequence[USOfficialManifestationLadder]
+    ] | None = None,
 ) -> BenchReport:
     """Evaluate every ``include=true`` window and retain source residuals.
 
@@ -811,6 +831,7 @@ def run_bench(
     rather than being an accidental consequence of a missing blob.
     """
     report = BenchReport(corpus_path=corpus_path)
+    ladders = manifestation_ladders_by_window or {}
     for window in windows:
         if not window.include:
             report.results.append(
@@ -826,6 +847,7 @@ def run_bench(
                 archive,
                 window,
                 allow_partial_sources=allow_partial_sources,
+                manifestation_ladders=ladders.get(window.key, ()),
             )
         )
     return report
@@ -944,6 +966,9 @@ def run_bench_parallel(
     workers: int,
     corpus_path: str = "",
     allow_partial_sources: bool = True,
+    manifestation_ladders_by_window: Mapping[
+        str, Sequence[USOfficialManifestationLadder]
+    ] | None = None,
 ) -> BenchReport:
     """Parallel sibling of :func:`run_bench`, byte-identical in the aggregate.
 
@@ -958,6 +983,10 @@ def run_bench_parallel(
     cross a process boundary.
     """
     window_list = list(windows)
+    if manifestation_ladders_by_window and not allow_partial_sources:
+        raise ValueError(
+            "official manifestation ladders require the source-account partial lane"
+        )
     if allow_partial_sources:
         # The partial assembly carries source bytes and a typed account.  Keep
         # this first production lane serial until the worker contract carries
@@ -970,6 +999,7 @@ def run_bench_parallel(
                 window_list,
                 corpus_path=corpus_path,
                 allow_partial_sources=True,
+                manifestation_ladders_by_window=manifestation_ladders_by_window,
             )
         finally:
             archive.close()
@@ -986,6 +1016,7 @@ def run_bench_parallel(
                 window_list,
                 corpus_path=corpus_path,
                 allow_partial_sources=allow_partial_sources,
+                manifestation_ladders_by_window=manifestation_ladders_by_window,
             )
         finally:
             archive.close()
