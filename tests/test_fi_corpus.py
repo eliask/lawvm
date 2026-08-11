@@ -317,6 +317,64 @@ def test_live_suspect_flags_future_version_mid_even_for_small_gap(monkeypatch) -
     assert suspect == "2021/1199 eff 2021-12-31 > cutoff 2021-12-17"
 
 
+def test_expression_oracle_suspect_uses_explicit_operation_language_for_timing() -> None:
+    """FI–SV comparison keeps FI commencement authority beside the SV oracle.
+
+    The Swedish source for 2007/180 carries the translated ``träder i kraft``
+    sentence, but the shared Finnish effective-date parser intentionally owns
+    only the FI operation expression.  A paired caller must therefore pass the
+    operation language explicitly; the default same-language probe remains
+    conservative and does not invent a cross-language fallback.
+    """
+
+    sid = "2002/1000"
+    oracle_path = "finlex://sd-cons/2002/1000/swe@20070180/main.xml"
+    oracle_xml = f"""
+    <akn xmlns="{_AKN_NS}">
+      <meta><identification>
+        <FRBRWork><FRBRthis value="/akn/fi/act/statute-consolidated/2002/1000/swe@20070180/!main"/></FRBRWork>
+        <FRBRManifestation><FRBRdate date="2007-02-15" name="dateConsolidated"/></FRBRManifestation>
+      </identification></meta>
+    </akn>
+    """.encode()
+    fi_source = _source_xml(effective_date="2007-02-22")
+    sv_source = f"""
+    <akn xmlns="{_AKN_NS}">
+      <meta><identification><FRBRManifestation>
+        <FRBRdate date="2007-02-15" name="dateIssued"/>
+      </FRBRManifestation></identification></meta>
+      <body><p>Detta beslut träder i kraft den 22 februari 2007.</p></body>
+    </akn>
+    """.encode()
+
+    class PairedLanguageCorpus(_FakeCorpus):
+        def read_oracle_expression(self, _ref: Any, _selector: Any = None) -> bytes:
+            return oracle_xml
+
+        def read_source_expression(self, ref: Any) -> bytes | None:
+            return sv_source if ref.language.value == "sv" else fi_source
+
+    fake = PairedLanguageCorpus(
+        {sid: oracle_path},
+        {oracle_path: oracle_xml, corpus.statute_url("2007/180"): fi_source},
+    )
+    selector = ConsolidatedArtifactSelector.exact_embedded_version("20070180")
+
+    assert corpus.get_consolidated_oracle_suspect(
+        sid,
+        cast(Any, fake),
+        selector=selector,
+        lang="sv",
+    ) is None
+    assert corpus.get_consolidated_oracle_suspect(
+        sid,
+        cast(Any, fake),
+        selector=selector,
+        lang="sv",
+        effective_date_language="fi",
+    ) == "2007/180 eff 2007-02-22 > cutoff 2007-02-15"
+
+
 def test_oracle_reflected_source_vts_children_detects_explicit_late_ref(monkeypatch) -> None:
     sid = "1986/506"
     oracle_path = "akn/fi/act/statute-consolidated/1986/506/fin@19941264/main.xml"

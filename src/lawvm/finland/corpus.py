@@ -1152,6 +1152,7 @@ def get_consolidated_oracle_suspect(
     selector: ConsolidatedArtifactSelector | None = None,
     *,
     lang: str = "fin",
+    effective_date_language: str | None = None,
 ) -> Optional[str]:
     """Flag likely Finlex-oracle PIT inconsistencies.
 
@@ -1162,6 +1163,14 @@ def get_consolidated_oracle_suspect(
     editorial convention from strict PIT replay, or the upstream data is inconsistent.
     `2011/171` is the recurring motivating example for keeping this as explicit
     metadata instead of silently baking the mismatch into replay semantics.
+
+    ``lang`` selects the consolidated manifestation.  ``effective_date_language``
+    selects the source expression that owns the amendment's effective/expiry
+    metadata and defaults to ``lang`` for the native FI lane.  Paired Finland
+    expression lanes must pass their operation language explicitly: the FI
+    johtolause source owns commencement timing while the selected SV
+    manifestation contributes only body text.  This is an explicit source
+    pairing, never an implicit Swedish-to-Finnish fallback.
 
     If the selected oracle artifact has no readable amendment-id pin, the
     consolidated metadata is insufficient for a commensurability judgment and
@@ -1180,10 +1189,13 @@ def get_consolidated_oracle_suspect(
     if not oracle_version_amendment_id:
         return None
     try:
+        source_language = (
+            lang if effective_date_language is None else effective_date_language
+        )
         xml_bytes = _read_source_bytes_for_language(
             oracle_version_amendment_id,
             corpus,
-            lang=lang,
+            lang=source_language,
         )
         if xml_bytes is None:
             return None

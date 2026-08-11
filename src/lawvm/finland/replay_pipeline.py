@@ -650,6 +650,12 @@ def prepare_replay_plan(
             parent_id,
             corpus=corpus,
             lang=expression_language,
+            # The paired lane's FI expression owns the johtolause and its
+            # effective-date authority; the payload language is only the
+            # selected body manifestation.  Keep that ownership explicit at
+            # the source/adjudication seam instead of asking the SV body to
+            # re-derive Finnish commencement semantics.
+            effective_date_language=expression_lane.operation_language.value,
         )
     return ReplayPlan(
         parent_id=parent_id,
