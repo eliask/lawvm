@@ -215,6 +215,11 @@ class _AddressVisitor(ast.NodeVisitor):
             )
         elif self._is_address_replacement_call(node):
             self._record_address_replacement(node)
+        elif self._is_address_identity_projection_call(node):
+            self._record_projection(
+                node,
+                reason="typed identity-token projection preserves root and sparse ordinals",
+            )
         elif self._is_path_projection_call(node):
             self._record_projection(node, reason="path-only string projection")
         self.generic_visit(node)
@@ -273,6 +278,25 @@ class _AddressVisitor(ast.NodeVisitor):
             else ""
         )
         return function_name == "join" and _contains_path_attribute(node)
+
+    @staticmethod
+    def _is_address_identity_projection_call(node: ast.Call) -> bool:
+        """Recognize typed address identity-token projections.
+
+        The token is an evidence/event identity projection, not a replay
+        address.  Recording it separately makes the audit prove that every
+        caller uses the ordinal-preserving token rather than ``str(address)``.
+        """
+
+        function = node.func
+        function_name = (
+            function.attr
+            if isinstance(function, ast.Attribute)
+            else function.id
+            if isinstance(function, ast.Name)
+            else ""
+        )
+        return function_name == "legal_address_identity_token"
 
     def _record_projection(self, node: ast.Call | ast.Dict, *, reason: str) -> None:
         site_id = self._stable_site_id(node, site_kind="projection")

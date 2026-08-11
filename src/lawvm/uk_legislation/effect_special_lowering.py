@@ -84,13 +84,41 @@ def _strip_payload_leading_label(node: IRNode) -> IRNode:
 
 
 def _address_from_serialized_path(path_text: str) -> LegalAddress:
-    # Inverse of ``LegalAddress.__str__``: a serialized address that names a
-    # non-body compartment root renders as ``@<root> <path>`` (§5.3 / §7 delta
-    # #6). Peel the ``@<root> `` prefix back into the ``root`` field so the
-    # round-trip does not fold ``@supplements`` into the first path element's
-    # kind (a schedule address must reconstruct with ``root="supplements"``, not
-    # a bogus ``("@supplements schedule", …)`` element).
-    text = str(path_text or "")
+    # Inverse of the UK address identity token.  The legacy display form names
+    # a non-body compartment as ``@<root> <path>`` (§5.3 / §7 delta #6), while
+    # ``legal_address_identity_token`` appends sparse occurrence selectors as
+    # ``[ordinals:0=1,3=2]``.  Keep both forms readable for old source carriers,
+    # but retain ordinals whenever the producer supplied them.  A path-only
+    # display string is still a witness, never a scope-expansion authority.
+    if not isinstance(path_text, str):
+        raise TypeError("serialized address identity token must be text")
+    text = path_text
+    ordinals: tuple[tuple[int, int], ...] = ()
+    ordinal_marker = "[ordinals:"
+    if ordinal_marker in text:
+        base, suffix = text.rsplit(ordinal_marker, 1)
+        if not suffix.endswith("]"):
+            raise ValueError("malformed address ordinal identity token")
+        raw_ordinals = suffix[:-1]
+        if not raw_ordinals:
+            raise ValueError("address ordinal identity token is empty")
+        parsed: list[tuple[int, int]] = []
+        for item in raw_ordinals.split(","):
+            index_text, separator, ordinal_text = item.partition("=")
+            if not separator or not index_text or not ordinal_text:
+                raise ValueError("malformed address ordinal identity token")
+            try:
+                index = int(index_text)
+                ordinal = int(ordinal_text)
+            except ValueError as exc:
+                raise ValueError("malformed address ordinal identity token") from exc
+            if index < 0 or ordinal < 1:
+                raise ValueError("address ordinal identity token is out of range")
+            parsed.append((index, ordinal))
+        ordinals = tuple(parsed)
+        if ordinals != tuple(sorted(set(ordinals))):
+            raise ValueError("address ordinal identity token is not ordered")
+        text = base
     root: Optional[str] = None
     if text.startswith("@"):
         prefix, _, remainder = text[1:].partition(" ")
@@ -104,7 +132,7 @@ def _address_from_serialized_path(path_text: str) -> LegalAddress:
         kind, label = part.split(":", 1)
         if kind:
             parts.append((kind, label))
-    return LegalAddress(path=tuple(parts), root=root)
+    return LegalAddress(path=tuple(parts), ordinals=ordinals, root=root)
 
 
 def _typed_parent_coordinate(
@@ -1423,6 +1451,7 @@ def lower_uk_after_paragraph_insert_connector_sibling(
     if (
         not _typed_root_compatible(anchor_target_evidence.root, anchor_target.root)
         or anchor_target_evidence.path != anchor_target.path
+        or anchor_target_evidence.ordinals != anchor_target.ordinals
     ):
         _append_uk_effect_lowering_rejection(
             lowering_rejections_out,
@@ -1607,6 +1636,7 @@ def lower_uk_after_paragraph_insert_connector_sibling(
     if (
         not _typed_root_compatible(payload_target_evidence.root, payload_target.root)
         or payload_target_evidence.path != payload_target.path
+        or payload_target_evidence.ordinals != payload_target.ordinals
     ):
         _append_uk_effect_lowering_rejection(
             lowering_rejections_out,

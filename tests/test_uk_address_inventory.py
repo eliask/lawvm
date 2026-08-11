@@ -149,6 +149,11 @@ def test_inventory_has_no_path_only_rebuilds_in_current_uk_sources() -> None:
     assert not any(site.classification == "forbidden_derived_rebuild" for site in sites)
     assert any(site.site_kind == "address_replacement" for site in sites)
     assert any(site.site_kind == "projection" for site in sites)
+    assert any(
+        "identity-token projection" in site.review_reason
+        for site in sites
+        if site.site_kind == "projection"
+    )
     assert len({site.site_id for site in sites}) == len(sites)
 
 

@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import pytest
+from lxml import etree as ET
+
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
+from lawvm.core.timeline_addresses import legal_address_identity_token
+import lawvm.uk_legislation.effect_compiler as effect_compiler_mod
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.effect_table_lowering import _uk_definition_pseudo_parent_target
+from lawvm.uk_legislation.effect_special_lowering import _address_from_serialized_path
 from lawvm.uk_legislation.replay_target_diagnostics import _uk_recovery_target
 from lawvm.uk_legislation.replay_target_lookup import _target_resolution_address_for_node
 from lawvm.uk_legislation.source_definition_fragments import (
@@ -22,6 +28,105 @@ from lawvm.uk_legislation.table_sources import (
     _uk_table_cell_mentions_target_ancestor_container_address,
 )
 from lawvm.uk_legislation.table_selectors import _uk_parent_target_before_table_marker
+
+
+def test_serialized_address_identity_token_round_trips_root_and_ordinals() -> None:
+    address = LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "4"), ("item", "b")),
+        ordinals=((0, 2), (2, 3)),
+        root="supplements",
+    )
+
+    token = legal_address_identity_token(address)
+
+    assert token == (
+        "@supplements schedule:1/paragraph:4/item:b[ordinals:0=2,2=3]"
+    )
+    assert _address_from_serialized_path(token) == address
+
+
+def test_serialized_address_identity_token_rejects_malformed_ordinals() -> None:
+    for token in (
+        "section:1[ordinals:0]",
+        "section:1[ordinals:1=0]",
+        "section:1[ordinals:2=1,1=2]",
+    ):
+        with pytest.raises(ValueError):
+            _address_from_serialized_path(token)
+
+
+def test_compile_rejects_path_only_anchor_when_target_has_duplicate_ordinal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A legacy display anchor cannot authorize an ambiguous duplicate write."""
+
+    extracted_el = ET.fromstring(
+        """
+        <P3 xmlns="http://www.legislation.gov.uk/namespaces/legislation" id="section-127-7-source">
+          <Pnumber>b</Pnumber>
+          <P3para><Text>b after paragraph (b) insert , or c inserted condition.</Text></P3para>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_ordinal_anchor_scope_guard",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2017-04-06",
+        affected_uri="/id/ukpga/2012/5/section/127/subsection/7",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2012",
+        affected_number="5",
+        affected_provisions="s. 127(7)",
+        affecting_uri="/id/ukpga/2017/2",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2017",
+        affecting_number="2",
+        affecting_provisions="Sch. 2 para. 17(8)(b)",
+        affecting_title="Savings (Government Contributions) Act 2017",
+        in_force_dates=[],
+    )
+    duplicate_target = LegalAddress(
+        path=(("section", "127"), ("subsection", "7")),
+        ordinals=((0, 2),),
+        root="body",
+    )
+    monkeypatch.setattr(
+        effect_compiler_mod,
+        "_parse_affected_target",
+        lambda _reference: duplicate_target,
+    )
+    monkeypatch.setattr(
+        effect_compiler_mod,
+        "_source_after_paragraph_insert_connector_sibling",
+        lambda **_kwargs: {
+            "rule_id": "uk_effect_after_paragraph_insert_connector_sibling_lowered",
+            "anchor_target": "section:127/subsection:7/paragraph:b",
+            "anchor_patch": ", or",
+            "payload": {
+                "kind": "paragraph",
+                "label": "c",
+                "text": "inserted condition",
+                "target": "section:127/subsection:7/paragraph:c",
+            },
+        },
+    )
+    lowering_records: list[dict[str, object]] = []
+
+    ops = effect_compiler_mod.compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert ops == []
+    assert any(
+        row.get("reason_code") == "typed_anchor_target_scope_mismatch"
+        and row.get("blocking") is True
+        for row in lowering_records
+    )
 
 
 def test_definition_child_refinement_preserves_root_and_parent_ordinal() -> None:

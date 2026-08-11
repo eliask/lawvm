@@ -1547,3 +1547,36 @@ Evidence and gates:
 This closes the explicit-date whole-law temporal slice under UK-TOT-019/026.
 It does not claim duration arithmetic, event resolution, scoped-law expiry,
 bare-date inclusivity, or full-corpus temporal closure.
+
+### v323 UK source-carried address identity tokens (2026-08-12)
+
+Several UK source-parent and definition-child carriers still serialized a
+typed ``LegalAddress`` with ``str(address)``.  That display form preserves a
+compartment marker but drops sparse duplicate-occurrence ordinals.  A carrier
+could therefore appear to name the right path while losing the exact source
+node before lowering.  Those producers now emit the shared
+``legal_address_identity_token``; the token remains an evidence/display
+projection and is never a replay permit.  The lowerer accepts the legacy
+path-only form for compatibility, but requires root and ordinal equality when
+the canonical target carries either frame, otherwise it emits the blocking
+``typed_*_target_scope_mismatch`` residual and no operation.
+
+The token parser validates ordered positive ordinal pairs and preserves the
+selected root through a round trip.  The W0B inventory now records all UK/UK
+tool identity-token projection calls separately from path-only strings (184
+sites: 57 constructors, 45 replacements, 82 projections), so future use of a
+lossy display projection is visible to the ratchet.
+
+Evidence and gates:
+
+- typed identity-token round-trip and malformed-token negatives;
+- full ``compile_effect_to_ir_ops`` guard-liveness witness proving a
+  path-only connector anchor cannot target an ordinal-selected duplicate;
+- source-parent/definition-child producers switched to the lossless token;
+- focused address/source connector set: 17 passed; inventory ``--check``
+  clean; targeted Ruff/Ty and diff checks pending at commit.
+
+This closes one source-carrier identity seam under UK-TOT-001/019/024/025.
+Other path-formatted source references (including families that construct
+fresh addresses from prose labels) remain in the inventory and are not
+silently promoted by this change.

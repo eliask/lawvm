@@ -7,6 +7,7 @@ from lxml import etree as ET
 from typing import Any, Optional, Sequence
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.addressing import _addr_leaf_kind, _addr_leaf_label
 from lawvm.uk_legislation.canonicalize import canonicalize_uk_address
@@ -837,7 +838,7 @@ def _source_parent_substitution_range_payload(
             "source_parent_id": source_parent_id,
             "source_parent_instruction": instruction_text,
             "target_ref": target_ref,
-            "target": str(targets[0]),
+            "target": legal_address_identity_token(targets[0]),
             "start_label": start_label,
             "end_label": end_label,
             "trailing_refs": trailing_refs,
@@ -907,7 +908,7 @@ def _source_parent_at_end_added_payload(
             "source_parent_id": source_parent_id,
             "source_parent_instruction": instruction_text,
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "payload_label": payload_label,
             "payload_kind": payload_kind,
             "payload_tag": _tag(payload_el),
@@ -965,7 +966,7 @@ def _source_parent_whole_schedule_insert_payload(
             "source_parent_id": source_parent_id,
             "source_parent_instruction": instruction_text,
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "payload_label": payload_label,
             "payload_kind": "schedule",
             "payload_tag": "Schedule",
@@ -1044,10 +1045,10 @@ def _source_after_paragraph_insert_labelled_series(
             "section": section,
             "subsection": subsection,
             "anchor_label": anchor_label,
-            "anchor_target": str(anchor_target),
+            "anchor_target": legal_address_identity_token(anchor_target),
             "start_label": start_label,
             "end_label": payloads[-1]["label"],
-            "semicolon_target": str(anchor_target),
+            "semicolon_target": legal_address_identity_token(anchor_target),
             "anchor_patch_kind": "replace_final_full_stop",
             "payloads": tuple(payloads),
         }
@@ -1108,10 +1109,10 @@ def _source_after_paragraph_insert_labelled_series(
         "section": section,
         "subsection": subsection,
         "anchor_label": anchor_label,
-        "anchor_target": str(anchor_target),
+        "anchor_target": legal_address_identity_token(anchor_target),
         "start_label": start_label,
         "end_label": end_label,
-        "semicolon_target": str(anchor_target),
+        "semicolon_target": legal_address_identity_token(anchor_target),
         "anchor_patch_kind": "append_text_end",
         "payloads": tuple(payloads),
     }
@@ -1196,14 +1197,14 @@ def _source_after_paragraph_insert_connector_sibling(
         "source_instruction": text[: text_match.start("text")].strip(),
         "target_ref": affected_provisions,
         "anchor_label": anchor_label,
-        "anchor_target": str(anchor_target),
+        "anchor_target": legal_address_identity_token(anchor_target),
         "anchor_patch": " ".join(text_match.group("connector").split()),
         "target_mode": target_mode,
         "payload": {
             "kind": child_kind,
             "label": payload_label,
             "text": payload_text,
-            "target": str(payload_target),
+            "target": legal_address_identity_token(payload_target),
         },
     }
 
@@ -1266,7 +1267,7 @@ def _source_after_paragraph_insert_single_label(
         "section": section,
         "subsection": subsection,
         "anchor_label": anchor_label,
-        "anchor_target": str(anchor_target),
+        "anchor_target": legal_address_identity_token(anchor_target),
         "source_row_label": row_label,
         "payload": {
             "kind": IRNodeKind.PARAGRAPH.value,
@@ -1735,7 +1736,7 @@ def _source_carried_structured_tail_substitution(
         "source_parent_id": source_parent_id,
         "source_parent_instruction": source_parent_instruction,
         "target_ref": affected_provisions,
-        "target": str(target),
+        "target": legal_address_identity_token(target),
         target_label_key: _source_parent_range_label(_addr_leaf_label(target) or ""),
         "source_anchor": anchor,
         "trim_selector": (
@@ -1808,7 +1809,9 @@ def _source_carried_parent_quoted_child_substitution(
         "source_anchor": anchor,
         "replacement": payload_tail,
         "payload_labels": payload_labels,
-        "metadata_targets": tuple(str(target) for target in targets),
+        "metadata_targets": tuple(
+            legal_address_identity_token(target) for target in targets
+        ),
     }
 
 
@@ -1896,7 +1899,7 @@ def _source_carried_inserted_subsection_child_range_substitution(
         "source_id": str(extracted_el.get("id") or ""),
         "source_instruction": text[: match.start("payload")].strip(),
         "target_ref": affected_provisions,
-        "target": str(target),
+        "target": legal_address_identity_token(target),
         "section": section,
         "parent_subsection": parent_subsection,
         "nested_subsection": nested_subsection,
