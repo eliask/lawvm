@@ -223,6 +223,54 @@ def test_only_replay_requires_receipt_and_independent_mutation_proof() -> None:
     assert unproved_section.terminal is UKDivergenceTerminal.ORACLE_SUSPECT_UNPROVED
 
 
+def test_evidence_side_channels_cannot_claim_a_different_rooted_subject() -> None:
+    replay = snapshot_from_ir(_statute(_section("1", "replay")))
+    oracle = snapshot_from_ir(_statute())
+    rows = compare_snapshots(replay, oracle)
+    key = next(row.key for row in rows if row.key.address.leaf_kind() == "section")
+    wrong_path = (("lawvm_root", "supplements"), ("section", "1"))
+    receipt = WriteReceipt(
+        op_id="wrong-root-op",
+        helper="test",
+        action="replace",
+        bound_target_path=wrong_path,
+        landed_primary_path=wrong_path,
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    event = MutationEvent(
+        op_id="wrong-root-op",
+        source_statute="ukpga/test/causal",
+        action="replace",
+        helper="test",
+        outcome="replaced_node",
+        resolved_target_path=wrong_path,
+        resolved_target_ordinals=key.address.ordinals,
+        replaced_paths=(wrong_path,),
+    )
+
+    account = build_uk_divergence_account(
+        rows,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+        node_evidence=(
+            UKDivergenceNodeEvidence(
+                key=key,
+                operation_ids=("wrong-root-op",),
+                receipts=(receipt,),
+                mutation_events=(event,),
+            ),
+        ),
+    )
+
+    section_row = next(
+        row for row in account.rows if row.key.address.leaf_kind() == "section"
+    )
+    assert section_row.terminal is UKDivergenceTerminal.EVIDENCE_CONFLICT
+    assert account.accounting_complete is False
+    assert "uk_divergence_account_evidence_target_binding_mismatch" in account.conservation.violations
+
+
 def test_only_replay_proof_claim_requires_full_exact_chain() -> None:
     replay = snapshot_from_ir(_statute(_section("1", "replay")))
     oracle = snapshot_from_ir(_statute())

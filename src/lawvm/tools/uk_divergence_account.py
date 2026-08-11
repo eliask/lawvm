@@ -23,6 +23,7 @@ from collections.abc import Sequence
 from lawvm.core.ir import IRStatute, LegalAddress
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.statute_tree_paths import rooted_tree_path_from_legal_address
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
 from lawvm.uk_legislation.oracle_suspect_claim import (
@@ -434,6 +435,31 @@ def _validate_oracle_suspect_proof_for_row(
     )
 
 
+def _evidence_target_binding_conflict(
+    evidence: UKDivergenceNodeEvidence,
+) -> bool:
+    """Return whether side-channel writes name a different rooted subject.
+
+    A node-evidence key is an accounting join key, not a portable permission.
+    Receipts and mutation events are independently produced target witnesses;
+    accepting a row merely because its caller supplied a key would let an
+    arbitrary side channel masquerade as proof for that subject.  Keep the
+    evidence visible, but classify the row as conflicted instead of allowing it
+    to support an oracle/editorial or replay conclusion.
+    """
+
+    expected_path = rooted_tree_path_from_legal_address(evidence.key.address)
+    for receipt in evidence.receipts:
+        if receipt.bound_target_path != expected_path:
+            return True
+    for event in evidence.mutation_events:
+        if event.resolved_target_path != expected_path:
+            return True
+        if event.resolved_target_ordinals != evidence.key.address.ordinals:
+            return True
+    return False
+
+
 def _row_terminal(
     row: UKComparisonRow,
     *,
@@ -442,6 +468,7 @@ def _row_terminal(
     commensurability: UKCheckpointCommensurability,
     evidence: UKDivergenceNodeEvidence | None,
     evidence_conflict: bool,
+    evidence_binding_conflict: bool,
     proof_validation: OracleSuspectProofValidation | None,
 ) -> tuple[UKDivergenceTerminal, str]:
     if commensurability.blocking:
@@ -451,6 +478,11 @@ def _row_terminal(
         )
     if evidence_conflict:
         return UKDivergenceTerminal.EVIDENCE_CONFLICT, "duplicate evidence for rooted subject"
+    if evidence_binding_conflict:
+        return (
+            UKDivergenceTerminal.EVIDENCE_CONFLICT,
+            "receipt or mutation event is not bound to the keyed rooted subject",
+        )
     if row.disposition is UKComparisonDisposition.COLLISION:
         return UKDivergenceTerminal.COMPARISON_IDENTITY_COLLISION, "rooted comparison collision"
     if row.disposition is UKComparisonDisposition.SAME:
@@ -609,6 +641,10 @@ def build_uk_divergence_account(
         )
     )
     entries: list[UKDivergenceRow] = []
+    evidence_binding_conflict_keys: set[UKComparisonNodeKey] = set()
+    for evidence in evidence_by_key.values():
+        if _evidence_target_binding_conflict(evidence):
+            evidence_binding_conflict_keys.add(evidence.key)
     for row in row_tuple:
         evidence = evidence_by_key.get(row.key)
         proof_validation = _validate_oracle_suspect_proof_for_row(
@@ -627,6 +663,7 @@ def build_uk_divergence_account(
             commensurability=coordinate,
             evidence=evidence,
             evidence_conflict=row.key in duplicate_evidence,
+            evidence_binding_conflict=row.key in evidence_binding_conflict_keys,
             proof_validation=proof_validation,
         )
         receipt_ids = (
@@ -676,6 +713,8 @@ def build_uk_divergence_account(
         violations.append("uk_divergence_account_duplicate_comparison_key")
     if duplicate_evidence:
         violations.append("uk_divergence_account_duplicate_evidence_key")
+    if evidence_binding_conflict_keys:
+        violations.append("uk_divergence_account_evidence_target_binding_mismatch")
     if duplicate_proof_keys:
         violations.append("uk_divergence_account_duplicate_oracle_suspect_proof_key")
     if duplicate_proof_ids:
