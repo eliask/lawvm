@@ -105,6 +105,10 @@ from lawvm.us_federal.amendatory import (
     lower_plaw_amendatory,
 )
 from lawvm.us_federal.label_algebra import US_LABEL_ALGEBRA
+from lawvm.us_federal.clause_ast import (
+    ClauseASTShadowResult,
+    build_clause_ast_shadow_from_report,
+)
 from lawvm.us_federal.us_ordering import (
     US_SAME_MOMENT_CONFLICT_KIND,
     US_SAME_MOMENT_WITHHELD_RULE_ID,
@@ -3238,6 +3242,10 @@ class USDryRunReport:
     # section-text maps retain their historical comparison projection, but every
     # duplicate candidate is surfaced here so no label disappears silently.
     duplicate_section_witnesses: tuple[USDryRunDuplicateSectionWitness, ...] = ()
+    # Observation-only hierarchical ClauseAST shadows built from the incumbent
+    # typed amendatory reports.  This carrier never authorizes replay and is
+    # intentionally absent for minimal report doubles used by adapter tests.
+    clause_ast_shadows: tuple[ClauseASTShadowResult, ...] = ()
     # task #105: same-moment cross-act conflict findings from the unified ordering
     # kernel. A blocking ``CompileAdjudication`` (kind
     # ``us_same_moment_cross_act_incompatible_payload_ambiguous``) is emitted
@@ -3691,6 +3699,17 @@ class USDryRunReport:
             "duplicate_section_witnesses": [
                 witness.to_jsonable() for witness in self.duplicate_section_witnesses
             ],
+            "clause_ast_shadow_count": len(self.clause_ast_shadows),
+            "clause_ast_shadow_exact_count": sum(
+                shadow.exact_count for shadow in self.clause_ast_shadows
+            ),
+            "clause_ast_shadow_residual_count": sum(
+                shadow.residual_count for shadow in self.clause_ast_shadows
+            ),
+            "clause_ast_shadow_divergent_count": sum(
+                shadow.divergent_count for shadow in self.clause_ast_shadows
+            ),
+            "clause_ast_shadow_replay_authorized": False,
             "lowering_sentence_strike_sections": list(
                 self.lowering_sentence_strike_sections
             ),
@@ -3754,6 +3773,9 @@ class USDryRunReport:
         ]
         payload["duplicate_section_witnesses"] = [
             witness.to_jsonable() for witness in self.duplicate_section_witnesses
+        ]
+        payload["clause_ast_shadows"] = [
+            shadow.to_jsonable() for shadow in self.clause_ast_shadows
         ]
         payload["same_moment_findings"] = [
             {
@@ -7879,6 +7901,7 @@ def build_us_dry_run(
     structural_projections: list[USDryRunStructuralProjection] = []
     heading_projections: list[USDryRunHeadingProjection] = []
     oracle_editorial_findings: list[USDryRunOracleEditorialFinding] = []
+    clause_ast_shadows: list[ClauseASTShadowResult] = []
     claimed_sections: set[str] = set()
 
     # Phase 1: lower each Public Law, then route every op to its section's
@@ -7930,6 +7953,13 @@ def build_us_dry_run(
             )
         report_enacted = report.enacted or statute_id
         lowered_reports.append((report_enacted, statute_id, blob, report))
+        if isinstance(report, USAmendatoryReport):
+            clause_ast_shadows.append(
+                build_clause_ast_shadow_from_report(
+                    report,
+                    source_artifact_id=statute_id,
+                )
+            )
         # Minimal monkeypatched report doubles may omit this optional evidence
         # carrier; a real lowerer always publishes the typed tuple.
         act_section_reference_mappings.extend(
@@ -9333,6 +9363,7 @@ def build_us_dry_run(
         heading_projections=tuple(heading_projections),
         oracle_editorial_findings=tuple(oracle_editorial_findings),
         duplicate_section_witnesses=duplicate_section_witnesses,
+        clause_ast_shadows=tuple(clause_ast_shadows),
         same_moment_findings=same_moment_findings,
         lowering_deferred_sections=tuple(
             sorted(f"{title}:{s}" for s in lowering_deferred_sections)

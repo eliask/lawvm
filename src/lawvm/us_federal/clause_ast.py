@@ -622,5 +622,27 @@ def build_clause_ast_shadow(
         statute_id=statute_id,
         proof_title=proof_title,
     )
+    return build_clause_ast_shadow_from_report(
+        report,
+        source_artifact_id=source_artifact_id,
+    )
+
+
+def build_clause_ast_shadow_from_report(
+    report: USAmendatoryReport,
+    *,
+    source_artifact_id: str,
+) -> ClauseASTShadowResult:
+    """Build the shadow from an already-owned typed report.
+
+    The production dry-run has already lowered each Public Law.  Reusing that
+    report keeps the shadow lane from re-scanning source bytes or establishing a
+    second semantic owner behind the amendatory parser.
+    """
+
+    if not isinstance(report, USAmendatoryReport):
+        raise TypeError("build_clause_ast_shadow_from_report requires USAmendatoryReport")
+    if not source_artifact_id.strip():
+        raise ValueError("source_artifact_id must be non-empty")
     ast = build_clause_ast_from_report(report, source_artifact_id=source_artifact_id)
     return ClauseASTShadowResult(ast=ast, parity=compare_clause_ast_to_report(ast, report))

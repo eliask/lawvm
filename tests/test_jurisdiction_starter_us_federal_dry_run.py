@@ -2861,6 +2861,19 @@ def test_to_jsonable_is_self_describing_and_complete() -> None:
     assert summary_only["summary"]["north_star"]["coverage_fraction"] == pytest.approx(0.5)
 
 
+def test_production_dry_run_carries_clause_ast_shadow_without_replay_authority() -> None:
+    report = _build()
+    assert len(report.clause_ast_shadows) == 1
+    shadow = report.clause_ast_shadows[0]
+    assert shadow.replay_authorized is False
+    assert shadow.ast.replay_authorized is False
+    summary = report.summary()
+    assert summary["clause_ast_shadow_count"] == 1
+    assert summary["clause_ast_shadow_replay_authorized"] is False
+    payload = report.to_jsonable()
+    assert payload["clause_ast_shadows"][0]["replay_authorized"] is False
+
+
 def test_window_error_is_raised_for_a_missing_archive_source() -> None:
     class _EmptyArchive:
         def get(self, locator: str) -> bytes | None:
