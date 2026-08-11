@@ -1495,6 +1495,18 @@ formatting tail remains source evidence only. A synthetic production-path
 regression and the canonical PL 116-22 witness pin the five mappings; unequal
 spans remain the existing strict-rejectable residual.
 
+## F84 — past-tense table-of-sections anchors retain the chapter-analysis residual — RESOLVED (typed residual)
+
+PL 116-30 §2(b) says to insert after `the item related to section 3316` in
+the table of sections for chapter 33. `related to` is a source-published
+past-tense variant of the existing `relating to` editorial anchor; neither
+names a statutory body item. The chapter-analysis classifier now admits both
+forms and routes them to `us_amendatory_chapter_analysis_insert`, preserving the
+fact that LawVM has no table-of-sections node. Payload prose containing the same
+words is fenced out, and the canonical PL 116-30 instruction plus synthetic
+positive/negative production-path tests pin the residual accounting and absence
+of replay authority.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
