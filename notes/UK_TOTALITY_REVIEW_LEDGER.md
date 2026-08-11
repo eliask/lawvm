@@ -1744,3 +1744,24 @@ Evidence and gates:
 
 This closes the target-prelude portion of the W0B evidence inventory.  It does
 not use a projection token as a resolver input or widen any source target.
+
+### v330 UK address inventory identity-token ratchet (2026-08-12)
+
+The W0B catalog was regenerated after the lowering and target-prelude waves so
+the static audit records every new lossless identity-token projection rather
+than silently treating it as an unreviewed omission.  The catalog now contains
+299 sites: 46 typed coordinate replacements, 193 projection sites, 31 reviewed
+dynamic source witnesses, 28 intentional rootless source witnesses, and one
+primary parser constructor.  There are no forbidden derived rebuilds.  The
+inventory check and its CI ratchet pass under the repository's ``uv`` runtime;
+the generated site ids are intentionally tied to that parser/runtime and must
+be refreshed through the script when a constructor/projection changes.
+
+Evidence and gates:
+
+- ``scripts/inventory_uk_legal_addresses.py --check`` clean;
+- ``tests/test_uk_address_inventory.py``: 7 passed;
+- committed as ``40bd38159``.
+
+This is static evidence-plane accounting only.  The catalog does not authorize
+any address, operation, or recovery rule.
