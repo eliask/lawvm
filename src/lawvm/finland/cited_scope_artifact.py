@@ -16,9 +16,10 @@ no XML root, callback, ``ReplayState``, or executable operation.
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import StructuralAction
@@ -37,6 +38,7 @@ ScopeProjectionStatus = Literal["complete", "declined"]
 _SOURCE_EXPLICIT_RULE_ID = "fi_cited_scope_source_explicit"
 _LIVE_UNIQUE_RULE_ID = "fi_cited_scope_live_unique"
 _SOURCE_BODY_UNIQUE_RULE_ID = "fi_body_chapter_scope_from_source_body"
+CITED_SCOPE_ARTIFACT_SCHEMA = "lawvm.fi.cited_scope_artifact.v1"
 
 # A compact, typed view of the exact topology index needed by this artifact.
 # Paths are canonical structural paths; runtime node handles and ordinals never
@@ -53,6 +55,29 @@ def _source_digest(source_bytes: bytes | None) -> str:
     if type(source_bytes) is not bytes:
         raise TypeError("cited scope source bytes must be bytes")
     return f"sha256:{hashlib.sha256(source_bytes).hexdigest()}"
+
+
+def _canonical_json(value: object) -> bytes:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key!r}")
+        result[key] = value
+    return result
+
+
+def _reject_nonfinite_constant(value: str) -> None:
+    raise ValueError(f"non-finite JSON constant is not allowed: {value!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +123,78 @@ class CitedScopeFact:
             ):
                 raise ValueError("cited scope source_span must be a non-empty span")
 
+    def to_wire(self) -> Mapping[str, object]:
+        """Return the explicit JSON-boundary form of this typed fact."""
+
+        return {
+            "section": self.section,
+            "part": self.part,
+            "chapter": self.chapter,
+            "operation": self.operation,
+            "dependence": self.dependence,
+            "source_span": list(self.source_span) if self.source_span is not None else None,
+            "rule_id": self.rule_id,
+        }
+
+    @classmethod
+    def from_wire(cls, row: object) -> "CitedScopeFact":
+        """Decode one strict fact row without inventing missing fields."""
+
+        if not isinstance(row, dict) or set(row) != {
+            "section",
+            "part",
+            "chapter",
+            "operation",
+            "dependence",
+            "source_span",
+            "rule_id",
+        }:
+            raise ValueError("cited scope fact fields do not match schema")
+        typed_row = cast(dict[str, object], row)
+        raw_span = typed_row["source_span"]
+        source_span: tuple[int, int] | None
+        if raw_span is None:
+            source_span = None
+        elif (
+            isinstance(raw_span, list)
+            and len(raw_span) == 2
+            and all(type(value) is int for value in raw_span)
+        ):
+            source_span = (cast(int, raw_span[0]), cast(int, raw_span[1]))
+        else:
+            raise ValueError("cited scope fact source_span is malformed")
+        section = typed_row["section"]
+        part = typed_row["part"]
+        chapter = typed_row["chapter"]
+        operation = typed_row["operation"]
+        dependence = typed_row["dependence"]
+        rule_id = typed_row["rule_id"]
+        if not isinstance(section, str) or not section:
+            raise ValueError("cited scope fact section is invalid")
+        if part is not None and not isinstance(part, str):
+            raise ValueError("cited scope fact part is invalid")
+        if chapter is not None and not isinstance(chapter, str):
+            raise ValueError("cited scope fact chapter is invalid")
+        if not isinstance(operation, str) or not operation:
+            raise ValueError("cited scope fact operation is invalid")
+        if not isinstance(rule_id, str) or not rule_id:
+            raise ValueError("cited scope fact rule_id is invalid")
+        if dependence not in {
+            "source_explicit",
+            "state_bound_live_unique",
+            "source_body_unique",
+        }:
+            raise ValueError("cited scope fact dependence is invalid")
+        return cls(
+            section=section,
+            part=part,
+            chapter=chapter,
+            operation=operation,
+            dependence=cast(ScopeFactDependence, dependence),
+            source_span=source_span,
+            rule_id=rule_id,
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class CitedVersionScopeArtifact:
@@ -112,8 +209,11 @@ class CitedVersionScopeArtifact:
     source_sha256: str
     facts: tuple[CitedScopeFact, ...]
     declined_reason: str | None = None
+    schema: str = CITED_SCOPE_ARTIFACT_SCHEMA
 
     def __post_init__(self) -> None:
+        if self.schema != CITED_SCOPE_ARTIFACT_SCHEMA:
+            raise ValueError(f"unsupported cited scope artifact schema: {self.schema!r}")
         if type(self.cited_id) is not str or not self.cited_id:
             raise ValueError("cited scope artifact requires cited_id")
         if type(self.source_sha256) is not str:
@@ -126,6 +226,76 @@ class CitedVersionScopeArtifact:
             type(self.declined_reason) is not str or not self.declined_reason
         ):
             raise ValueError("cited scope artifact declined_reason must be non-empty")
+
+    def to_wire(self) -> Mapping[str, object]:
+        """Return a complete, ordered, detached artifact envelope."""
+
+        return {
+            "schema": self.schema,
+            "cited_id": self.cited_id,
+            "source_sha256": self.source_sha256,
+            "facts": [fact.to_wire() for fact in self.facts],
+            "declined_reason": self.declined_reason,
+        }
+
+    def canonical_bytes(self) -> bytes:
+        """Encode the artifact without XML roots, callbacks, or live state."""
+
+        return _canonical_json(self.to_wire())
+
+    @property
+    def digest(self) -> str:
+        """Stable identity of the complete ordered source-stage artifact."""
+
+        return hashlib.sha256(self.canonical_bytes()).hexdigest()
+
+    @classmethod
+    def from_bytes(cls, raw: bytes) -> "CitedVersionScopeArtifact":
+        """Decode and verify one canonical detached artifact."""
+
+        if type(raw) is not bytes:
+            raise TypeError("CitedVersionScopeArtifact.from_bytes expects bytes")
+        try:
+            decoded = json.loads(
+                raw.decode("utf-8"),
+                object_pairs_hook=_reject_duplicate_keys,
+                parse_constant=_reject_nonfinite_constant,
+            )
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("cited scope artifact is not valid UTF-8 JSON") from exc
+        except ValueError as exc:
+            # Preserve duplicate-key/non-finite diagnostics: these are strict
+            # schema findings, not generic malformed JSON, and are useful to
+            # cache corruption triage.
+            raise ValueError(str(exc)) from exc
+        if not isinstance(decoded, dict) or set(decoded) != {
+            "schema",
+            "cited_id",
+            "source_sha256",
+            "facts",
+            "declined_reason",
+        }:
+            raise ValueError("cited scope artifact fields do not match schema")
+        rows = decoded["facts"]
+        if not isinstance(rows, list):
+            raise ValueError("cited scope artifact facts must be a list")
+        facts = tuple(CitedScopeFact.from_wire(row) for row in rows)
+        declined_reason = decoded["declined_reason"]
+        if declined_reason is not None and not isinstance(declined_reason, str):
+            raise ValueError("cited scope artifact declined_reason is malformed")
+        try:
+            artifact = cls(
+                cited_id=decoded["cited_id"],
+                source_sha256=decoded["source_sha256"],
+                facts=facts,
+                declined_reason=declined_reason,
+                schema=decoded["schema"],
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("cited scope artifact contains invalid fields") from exc
+        if artifact.canonical_bytes() != raw:
+            raise ValueError("cited scope artifact is not canonically encoded")
+        return artifact
 
     @property
     def complete(self) -> bool:
@@ -218,6 +388,7 @@ class CitedVersionScopeArtifact:
             source_sha256=_source_digest(source_bytes),
             facts=tuple(facts),
         )
+
 
     @classmethod
     def from_legal_operations(
@@ -368,6 +539,34 @@ class CitedVersionScopeArtifact:
         )
 
 
+class CitedScopeArtifactCodec:
+    """Typed payload codec for the bounded FI cited-scope source waist.
+
+    The codec is intentionally a small adapter over the artifact's canonical
+    detached encoding.  It does not project live topology or grant operation
+    authority; those remain owned by ``project_cited_scope_artifact`` and the
+    replay phase.
+    """
+
+    payload_schema = "lawvm.fi.cited_scope_artifact.payload.v1"
+
+    def encode(self, value: CitedVersionScopeArtifact) -> bytes:
+        if not isinstance(value, CitedVersionScopeArtifact):
+            raise TypeError("cited scope codec expects CitedVersionScopeArtifact")
+        return value.canonical_bytes()
+
+    def decode(self, raw: bytes) -> CitedVersionScopeArtifact:
+        return CitedVersionScopeArtifact.from_bytes(raw)
+
+    def validate(self, value: CitedVersionScopeArtifact) -> None:
+        if not isinstance(value, CitedVersionScopeArtifact):
+            raise TypeError("cited scope codec decoded a non-artifact value")
+        # Re-encoding is performed by StageRuntime after this hook.  This
+        # explicit check keeps the codec useful at a standalone phase waist.
+        if value.schema != CITED_SCOPE_ARTIFACT_SCHEMA:
+            raise ValueError("cited scope codec schema mismatch")
+
+
 @dataclass(frozen=True, slots=True)
 class CitedScopeProjection:
     """Result of validating one artifact against one exact topology index."""
@@ -462,6 +661,8 @@ def project_cited_scope_artifact(
 
 
 __all__ = [
+    "CITED_SCOPE_ARTIFACT_SCHEMA",
+    "CitedScopeArtifactCodec",
     "CitedScopeFact",
     "CitedScopeProjection",
     "CitedVersionScopeArtifact",

@@ -24,6 +24,7 @@ from collections import OrderedDict
 import contextvars
 from contextlib import contextmanager
 from functools import lru_cache, wraps
+import hashlib
 import logging
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -2344,6 +2345,22 @@ class _CitedScopeNormalizedOperationProduct:
 
 
 _cited_scope_cache: OrderedDict[_CitedScopeCacheKey, _CitedScopeMap] = OrderedDict()
+
+
+@dataclass(frozen=True, slots=True)
+class _CitedScopeSourceArtifactCacheKey:
+    """Source-only identity for one detached cited-scope artifact."""
+
+    parent_id: str
+    cited_id: str
+    source_sha256: str
+    parse_totality_policy_key: str
+
+
+_cited_scope_source_artifact_cache: OrderedDict[
+    _CitedScopeSourceArtifactCacheKey,
+    CitedVersionScopeArtifact,
+] = OrderedDict()
 _cited_effective_date_cache: OrderedDict[str, str | None] = OrderedDict()
 _REINSTATEMENT_SECTION_LIST_FRAGMENT = (
     r"\d{1,4}(?:\s*[a-zäöå])?"
@@ -2616,6 +2633,8 @@ def _cited_scope_artifact_projection(
     parse_result: "ClauseParseResult",
     master: "ReplayState",
     legal_ops: Sequence[LegalOperation] | None = None,
+    parent_id: str = "",
+    parse_totality_policy_key: str = "off",
 ) -> dict[str, tuple[str | None, str | None]] | None:
     """Project the narrow cited-scope artifact against one live topology.
 
@@ -2673,12 +2692,21 @@ def _cited_scope_artifact_projection(
                     body_chapter_scopes[(section_norm, None)] = _norm_num_token(
                         body_chapter
                     )
-    artifact = CitedVersionScopeArtifact.from_legal_operations(
-        cited_id=cited_id,
-        source_bytes=source_bytes,
-        operations=typed_legal_ops,
-        body_chapter_scopes=body_chapter_scopes,
-    )
+    if body_chapter_scopes is not None:
+        artifact = CitedVersionScopeArtifact.from_legal_operations(
+            cited_id=cited_id,
+            source_bytes=source_bytes,
+            operations=typed_legal_ops,
+            body_chapter_scopes=body_chapter_scopes,
+        )
+    else:
+        artifact = _cached_cited_scope_source_artifact(
+            cited_id=cited_id,
+            source_bytes=source_bytes,
+            operations=typed_legal_ops,
+            parent_id=parent_id,
+            parse_totality_policy_key=parse_totality_policy_key,
+        )
     projection = project_cited_scope_artifact(
         artifact,
         provision_index=master.provision_index,
@@ -2686,6 +2714,45 @@ def _cited_scope_artifact_projection(
     if projection.status != "complete":
         return None
     return projection.scope_map
+
+
+def _cached_cited_scope_source_artifact(
+    *,
+    cited_id: str,
+    source_bytes: bytes,
+    operations: Sequence[LegalOperation],
+    parent_id: str,
+    parse_totality_policy_key: str,
+) -> CitedVersionScopeArtifact:
+    """Reuse only the detached source-explicit product across live states.
+
+    The key contains source content and parser/evidence context, never a live
+    IR root.  The returned artifact carries typed facts only; every caller
+    still runs ``project_cited_scope_artifact`` against its exact current
+    topology before any scope map is used.
+    """
+
+    source_sha256 = hashlib.sha256(source_bytes).hexdigest()
+    key = _CitedScopeSourceArtifactCacheKey(
+        parent_id=parent_id,
+        cited_id=cited_id,
+        source_sha256=source_sha256,
+        parse_totality_policy_key=parse_totality_policy_key,
+    )
+    cached = _cited_scope_source_artifact_cache.get(key)
+    if cached is not None:
+        _cited_scope_source_artifact_cache.move_to_end(key)
+        return cached
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id=cited_id,
+        source_bytes=source_bytes,
+        operations=operations,
+    )
+    _cited_scope_source_artifact_cache[key] = artifact
+    _cited_scope_source_artifact_cache.move_to_end(key)
+    while len(_cited_scope_source_artifact_cache) > _CITED_SCOPE_CACHE_MAX:
+        _cited_scope_source_artifact_cache.popitem(last=False)
+    return artifact
 
 
 def _is_unscoped_whole_section_insert_legal_operation(
@@ -2800,6 +2867,8 @@ def _compiled_cited_section_scopes(
             if typed_legal_product is not None
             else None
         ),
+        parent_id=parent_id,
+        parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
     )
     if artifact_scopes is not None:
         _store_cited_scope_cache(cache_key, artifact_scopes)
