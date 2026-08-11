@@ -675,9 +675,9 @@ class ClaimStore:
                 line = line.strip()
                 if not line:
                     continue
-                d = json.loads(line)
-                if claim_id is None or d.get("claim_id") == claim_id:
-                    yield _dict_to_event(d)
+                event = _dict_to_event(json.loads(line))
+                if claim_id is None or event.claim_id == claim_id:
+                    yield event
 
     def read_all_events(self) -> list[ClaimStateEvent]:
         return list(self.read_events())
