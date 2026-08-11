@@ -29,6 +29,7 @@ from lawvm.core.apply_seam import (
     apply_op,
 )
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+from lawvm.core.operation_calculus import OperationOutcome
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import TreePath, diff_ir_paths_identity_pruned
 from lawvm.core.phase_result import Finding
@@ -206,7 +207,10 @@ class StructuredApplyResult:
     invariant_account: ApplyInvariantAccount | None = None
     coverage_delta: CoverageDelta = field(default_factory=CoverageDelta)
     observations: tuple[Finding, ...] = ()
-    outcome: ApplyOutcome = field(default_factory=ApplyOutcome)
+    # The universal seam emits the canonical ``OperationOutcome``.  Refusal
+    # paths that do not enter the seam retain the older additive compatibility
+    # projection; both are typed and expose the same non-authorizing no-op field.
+    outcome: ApplyOutcome | OperationOutcome = field(default_factory=ApplyOutcome)
 
     @property
     def applied(self) -> bool:
@@ -480,7 +484,9 @@ def _coverage_delta_to_jsonable(delta: CoverageDelta) -> dict[str, JsonValue]:
     }
 
 
-def _apply_outcome_to_jsonable(outcome: ApplyOutcome) -> dict[str, JsonValue]:
+def _apply_outcome_to_jsonable(
+    outcome: ApplyOutcome | OperationOutcome,
+) -> dict[str, JsonValue]:
     no_op = outcome.no_op_record
     return {
         "no_op": (

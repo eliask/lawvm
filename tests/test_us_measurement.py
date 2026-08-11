@@ -247,7 +247,7 @@ def test_corpus_digest_is_exact_bytes(tmp_path: Path) -> None:
 def test_persisted_full_compact_artifacts_are_verified_without_replay(tmp_path: Path) -> None:
     rows = (measurement_row_from_evidence(_operation()), measurement_row_from_evidence(_finding()))
     account = build_measurement_account(
-        BenchReport(corpus_path="synthetic.csv", results=()),
+        BenchReport(corpus_path="synthetic.csv", results=[]),
         USEvidencePackReport(window_reports=()),
         commit="deadbeef",
         corpus_digest_value="sha256:corpus",
