@@ -562,19 +562,32 @@ consume `NeutralTransitionAccount`, derive identity from labels/position, or
 reinterpret FI findings and no-op strings.  Missing/non-landed facts remain
 typed row blockers.
 
-The real FI fixture reaches the checker with an applied receipt and both state
-snapshots but remains `BLOCKED`: the operation's source anchor is absent, so
-the checker emits `IDENTITY_UNRESOLVED`.  This is the intended evidence result,
-not a reason to manufacture an effect/occurrence identity.  The adapter is
-therefore a production-path reconstruction witness, not a claim that FI has
-qualified CO7.
+The original FI qualification fixture reaches the checker with an applied
+receipt and both state snapshots but remains `BLOCKED`: its operation's source
+anchor is absent, so the checker emits `IDENTITY_UNRESOLVED`.  This is the
+intended evidence result, not a reason to manufacture an effect/occurrence
+identity.  The adapter is therefore a production-path reconstruction witness,
+not a claim that FI has qualified CO7.
+
+**Real source-anchor witness (2026-08-11):** The corpus-gated
+`2021/978` -> `2022/526` replay now proves that the existing FI acquisition /
+parse-witness path can carry exact per-clause anchors through lowering.  Its
+nine emitted operations all have a retained raw-byte `SourceAnchor`, and
+`project_operation_identity` produces non-empty effect and occurrence ids with
+no identity residuals; quote hashes are checked against acquired bytes in
+`tests/test_fi_source_anchor.py`.  This removes *identity* as a universal FI
+blocker, but does not promote the replay result to an account: the actual
+operation adapter still needs independently supplied before/after observations,
+non-landed outcome/account facts, and complete family coverage.  The separate
+`2025/368` repeated/tag-split fixture remains unresolved by design and retains
+its typed residual.
 
 The current actual-operation matrix is:
 
 | Subject | Typed actual facts | Independent result | Blocking owner gap |
 |---|---|---|---|
 | Core apply seam (synthetic IR) | before/after IR, recomputed paths, landed receipt, typed no-op/rejection facts | bounded replace/insert/repeal rows can qualify | remaining action families and cross-frontend parity |
-| FI closed promotion occurrence | `LegalOperation`, immutable before/after IR snapshots, landed receipt/audit for applied rows, and bound terminal-outcome report | checker runs; current fixture is blocked | stable source/occurrence identity; independent non-landed account facts; full family coverage |
+| FI closed promotion occurrence | `LegalOperation`, immutable before/after IR snapshots, landed receipt/audit for applied rows, and bound terminal-outcome report | identity qualifies on the anchored `2021/978` -> `2022/526` witness; the existing closed-batch fixture remains blocked | independent non-landed account facts; complete family coverage; a production crosswalk from anchored replay occurrences into the closed apply owner |
 | UK `UKEffectRecord` | typed effect/source-row identity and applied metadata | no actual-operation reconstruction | independent before/after state plus receipt/audit owner and operation binding |
 | NZ `NZSourceDocument`/`NZVersionDiff` | typed source-version/history and structural-diff witnesses | no actual-operation reconstruction | canonical operation binding, before/after state, receipt/audit, and outcome owner |
 
@@ -593,7 +606,7 @@ existing production guards are therefore the canonical blocker surface:
 
 | Frontend | Exact blocker that must be owned before actual-account qualification |
 |---|---|
-| FI | stable source-unit/occurrence identity (the current checker residual is `IDENTITY_UNRESOLVED`), independent non-landed account facts, and complete family coverage |
+| FI | independent non-landed account facts, complete family coverage, and a production crosswalk from the anchored replay occurrence owner into the closed apply/account owner; identity remains a typed residual for genuinely unanchorable clauses |
 | UK | canonical operation binding, independently supplied before/after state, receipt/audit relation, and total applied/no-op/rejected outcome owner for `UKEffectRecord` rows |
 | NZ | canonical operation binding, independently supplied before/after state, receipt/audit relation, and total applied/no-op/rejected outcome owner for `NZSourceDocument`/`NZVersionDiff` rows |
 
