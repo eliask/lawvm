@@ -103,6 +103,45 @@ def test_materialization_result_rejects_missing_scope_without_dimensions() -> No
         MaterializationResult(materialization_status="degraded_missing_scope", statute=_statute())
 
 
+def _tombstone() -> TombstoneRecord:
+    return TombstoneRecord(
+        address=_address(),
+        kind=IRNodeKind.SECTION.value,
+        label="1",
+        source_statute="2024/1",
+    )
+
+
+def test_tombstone_record_rejects_unknown_kind() -> None:
+    with pytest.raises(ValueError, match="unsupported TombstoneRecord.kind"):
+        TombstoneRecord(
+            address=_address(),
+            kind="not-an-ir-node-kind",
+            label="1",
+            source_statute="2024/1",
+        )
+
+
+def test_tombstone_record_requires_kind_and_label_to_match_address_leaf() -> None:
+    with pytest.raises(ValueError, match="kind/label.*address leaf"):
+        TombstoneRecord(
+            address=_address(),
+            kind=IRNodeKind.SUBSECTION.value,
+            label="1",
+            source_statute="2024/1",
+        )
+
+
+def test_materialization_result_rejects_duplicate_tombstone_addresses() -> None:
+    tombstone = _tombstone()
+    with pytest.raises(ValueError, match="tombstones must have unique addresses"):
+        MaterializationResult(
+            materialization_status="materialized",
+            statute=_statute(),
+            tombstones=(tombstone, tombstone),
+        )
+
+
 @pytest.mark.parametrize(
     ("as_of", "query_type", "match"),
     [

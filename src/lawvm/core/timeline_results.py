@@ -34,6 +34,7 @@ _UNLABELED_IR_NODE_KIND_VALUES = frozenset(
         IRNodeKind.NUM.value,
     }
 )
+_IR_NODE_KIND_VALUES = frozenset(member.value for member in IRNodeKind)
 _TOMBSTONE_VARIANT_KINDS = frozenset({"permanent", "temporary"})
 _TOMBSTONE_DISPOSITIONS = frozenset({"repeal", "temporary_expiry"})
 
@@ -584,12 +585,18 @@ class TombstoneRecord:
             raise TypeError("TombstoneRecord.address must be a LegalAddress")
         if not self.address.path:
             raise ValueError("TombstoneRecord.address must have a non-empty path")
-        _require_text(self.kind, "TombstoneRecord.kind")
+        _require_choice(self.kind, _IR_NODE_KIND_VALUES, "TombstoneRecord.kind")
         _require_text(self.label, "TombstoneRecord.label", allow_empty=True)
         if not self.label and self.kind not in _UNLABELED_IR_NODE_KIND_VALUES:
             raise ValueError(
                 "TombstoneRecord.label may be empty only for an intrinsically "
                 "unlabeled IR node kind"
+            )
+        leaf_kind, leaf_label = self.address.path[-1]
+        if self.kind != leaf_kind or self.label != leaf_label:
+            raise ValueError(
+                "TombstoneRecord kind/label must match the address leaf "
+                f"({leaf_kind!r}, {leaf_label!r})"
             )
         _require_text(self.source_statute, "TombstoneRecord.source_statute")
         for field_name, value in (
@@ -675,6 +682,9 @@ class MaterializationResult:
         object.__setattr__(self, "tombstones", tuple(self.tombstones))
         if any(not isinstance(tomb, TombstoneRecord) for tomb in self.tombstones):
             raise TypeError("MaterializationResult.tombstones must contain TombstoneRecord")
+        tombstone_addresses = tuple(tomb.address for tomb in self.tombstones)
+        if len(set(tombstone_addresses)) != len(tombstone_addresses):
+            raise ValueError("MaterializationResult.tombstones must have unique addresses")
 
         blocking_issues = tuple(issue for issue in self.issues if issue.blocking)
         if self.materialization_status == "materialized" and blocking_issues:
