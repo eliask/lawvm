@@ -11,6 +11,7 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.us_federal.bench import BenchReport, BenchWindow, WindowResult, WindowStatus
 from lawvm.us_federal.evidence_pack import USEvidencePackReport
 from lawvm.us_federal.measurement import (
+    MEASUREMENT_DUPLICATE_ROW_RULE_ID,
     MEASUREMENT_PARITY_RULE_ID,
     SourceOccurrenceStatus,
     build_measurement_account,
@@ -114,6 +115,16 @@ def test_compact_full_parity_detects_disposition_drift() -> None:
     drift = verify_compact_full_parity(rows, changed)
     assert not drift.ok
     assert drift.disposition_mismatches == ("row-1",)
+
+
+def test_compact_full_parity_rejects_duplicate_row_identity() -> None:
+    row = measurement_row_from_evidence(_operation())
+    rows = (row, row)
+    proof = verify_compact_full_parity(rows, project_compact(rows))
+    assert not proof.ok
+    assert proof.rule_id == MEASUREMENT_DUPLICATE_ROW_RULE_ID
+    assert proof.duplicate_row_ids == ("row-1",)
+    assert proof.to_jsonable()["duplicate_row_ids"] == ["row-1"]
 
 
 def test_measurement_account_preserves_skipped_window_and_census_counts() -> None:

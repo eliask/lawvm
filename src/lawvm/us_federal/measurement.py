@@ -47,6 +47,7 @@ from lawvm.us_federal.sources import UsArchiveReader, open_us_federal_farchive
 
 MEASUREMENT_SCHEMA = "us_federal.measurement.v1"
 MEASUREMENT_PARITY_RULE_ID = "us_measurement_compact_full_parity"
+MEASUREMENT_DUPLICATE_ROW_RULE_ID = "us_measurement_duplicate_row_identity"
 SOURCE_OCCURRENCE_INCOMPLETE_RULE_ID = "us_measurement_source_occurrence_span_unavailable"
 
 
@@ -234,6 +235,7 @@ class MeasurementParity:
     missing_row_ids: tuple[str, ...] = ()
     extra_row_ids: tuple[str, ...] = ()
     disposition_mismatches: tuple[str, ...] = ()
+    duplicate_row_ids: tuple[str, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -241,6 +243,7 @@ class MeasurementParity:
             self.missing_row_ids
             or self.extra_row_ids
             or self.disposition_mismatches
+            or self.duplicate_row_ids
         ) and self.full_row_count == self.compact_row_count
 
     def to_jsonable(self) -> dict[str, JsonValue]:
@@ -252,6 +255,7 @@ class MeasurementParity:
             "missing_row_ids": list(self.missing_row_ids),
             "extra_row_ids": list(self.extra_row_ids),
             "disposition_mismatches": list(self.disposition_mismatches),
+            "duplicate_row_ids": list(self.duplicate_row_ids),
         }
 
 
@@ -518,6 +522,15 @@ def verify_compact_full_parity(
 ) -> MeasurementParity:
     """Prove compact/full row-id and terminal-disposition parity."""
 
+    full_counts = Counter(row.row_id for row in rows)
+    compact_counts = Counter(row.row_id for row in compact_rows)
+    duplicate_row_ids = tuple(
+        sorted(
+            row_id
+            for row_id in set(full_counts) | set(compact_counts)
+            if full_counts[row_id] > 1 or compact_counts[row_id] > 1
+        )
+    )
     full_by_id = {row.row_id: row for row in rows}
     compact_by_id = {row.row_id: row for row in compact_rows}
     missing = tuple(sorted(set(full_by_id) - set(compact_by_id)))
@@ -533,12 +546,17 @@ def verify_compact_full_parity(
         )
     )
     return MeasurementParity(
-        rule_id=MEASUREMENT_PARITY_RULE_ID,
+        rule_id=(
+            MEASUREMENT_DUPLICATE_ROW_RULE_ID
+            if duplicate_row_ids
+            else MEASUREMENT_PARITY_RULE_ID
+        ),
         full_row_count=len(rows),
         compact_row_count=len(compact_rows),
         missing_row_ids=missing,
         extra_row_ids=extra,
         disposition_mismatches=mismatches,
+        duplicate_row_ids=duplicate_row_ids,
     )
 
 

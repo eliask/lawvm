@@ -1931,6 +1931,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "difference blocks the measurement artifact rather than being corrected by "
         "row order."
     ),
+    "us_measurement_duplicate_row_identity": (
+        "A duplicate full or compact measurement row identity is a blocked census "
+        "condition; dictionary projection must not collapse repeated firings into "
+        "one apparently owned terminal row."
+    ),
     "us_measurement_source_occurrence_span_unavailable": (
         "A measurement row lacks an explicit canonical source span, so its stable "
         "source-occurrence grouping is retained as an incomplete evidence residual "
