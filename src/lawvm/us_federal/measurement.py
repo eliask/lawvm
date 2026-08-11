@@ -138,6 +138,10 @@ class MeasurementWindow:
     claimed: int = 0
     agreements: int = 0
     partial: bool = False
+    source_status: str = ""
+    source_requested: int = 0
+    source_available: int = 0
+    source_unavailable: int = 0
 
     def to_jsonable(self) -> dict[str, JsonValue]:
         return {
@@ -153,6 +157,10 @@ class MeasurementWindow:
             "claimed": self.claimed,
             "agreements": self.agreements,
             "partial": self.partial,
+            "source_status": self.source_status,
+            "source_requested": self.source_requested,
+            "source_available": self.source_available,
+            "source_unavailable": self.source_unavailable,
         }
 
 
@@ -262,6 +270,10 @@ class MeasurementSummary:
     raw_firings: int
     unique_source_occurrences: int
     incomplete_source_occurrences: int
+    source_requested: int
+    source_available: int
+    source_unavailable: int
+    source_status_counts: tuple[tuple[str, int], ...]
     disposition_counts: tuple[tuple[str, int], ...]
     operation_family_counts: tuple[tuple[str, int], ...]
     title_class_counts: tuple[tuple[str, int], ...]
@@ -279,6 +291,10 @@ class MeasurementSummary:
             "raw_firings": self.raw_firings,
             "unique_source_occurrences": self.unique_source_occurrences,
             "incomplete_source_occurrences": self.incomplete_source_occurrences,
+            "source_requested": self.source_requested,
+            "source_available": self.source_available,
+            "source_unavailable": self.source_unavailable,
+            "source_status_counts": dict(self.source_status_counts),
             "disposition_counts": dict(self.disposition_counts),
             "operation_family_counts": dict(self.operation_family_counts),
             "title_class_counts": dict(self.title_class_counts),
@@ -434,6 +450,7 @@ def measurement_row_from_evidence(
 def _window_measurement(result: WindowResult) -> MeasurementWindow:
     report = result.report
     claimed = len(report.claimed_sections) if report is not None else 0
+    source_account = result.source_account
     return MeasurementWindow(
         key=result.window.key,
         title=result.window.title,
@@ -447,6 +464,10 @@ def _window_measurement(result: WindowResult) -> MeasurementWindow:
         claimed=claimed,
         agreements=result.agreements,
         partial=result.window_status is WindowStatus.PARTIAL,
+        source_status=(source_account.status.value if source_account is not None else ""),
+        source_requested=(source_account.requested_count if source_account is not None else 0),
+        source_available=(source_account.available_count if source_account is not None else 0),
+        source_unavailable=(source_account.unavailable_count if source_account is not None else 0),
     )
 
 
@@ -532,6 +553,9 @@ def _summary(
         if row.title
     )
     occurrences = {row.source_occurrence_key: row.source_occurrence for row in rows}
+    source_status_counts = Counter(
+        window.source_status for window in windows if window.source_status
+    )
     return MeasurementSummary(
         windows_total=len(windows),
         windows_evaluated=sum(window.status == WindowStatus.EVALUATED.value for window in windows),
@@ -547,6 +571,10 @@ def _summary(
             occurrence.status is SourceOccurrenceStatus.INCOMPLETE
             for occurrence in occurrences.values()
         ),
+        source_requested=sum(window.source_requested for window in windows),
+        source_available=sum(window.source_available for window in windows),
+        source_unavailable=sum(window.source_unavailable for window in windows),
+        source_status_counts=tuple(sorted(source_status_counts.items())),
         disposition_counts=tuple(sorted(disposition_counts.items())),
         operation_family_counts=tuple(sorted(family_counts.items())),
         title_class_counts=tuple(sorted(title_classes.items())),
@@ -607,7 +635,15 @@ def build_measurement_from_archive(
         bench = run_bench_parallel(windows, workers=workers, corpus_path=str(corpus_path))
     else:
         bench = run_bench(archive, windows, corpus_path=str(corpus_path))
-    reports = tuple(result.report for result in bench.evaluated() if result.report is not None)
+    # Partial windows carry a real dry-run report over every available source.
+    # Keep those reports in the evidence pack; excluding them would make a
+    # missing source erase unrelated available operations from the measurement
+    # account.  Blocked/skipped windows have no report to project.
+    reports = tuple(
+        result.report
+        for result in (*bench.evaluated(), *bench.partial())
+        if result.report is not None
+    )
     evidence = USEvidencePackReport(window_reports=reports)
     return build_measurement_account(
         bench,

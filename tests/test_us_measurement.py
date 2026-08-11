@@ -19,6 +19,11 @@ from lawvm.us_federal.measurement import (
     project_compact,
     verify_compact_full_parity,
 )
+from lawvm.us_federal.source_account import (
+    USSourceRequest,
+    USSourceRole,
+    build_source_account,
+)
 
 
 def _window() -> BenchWindow:
@@ -149,6 +154,39 @@ def test_measurement_account_preserves_skipped_window_and_census_counts() -> Non
     assert account.summary.oracle_changed_sections == 2
     assert account.windows[1].skip_rule_id == "us_bench_window_edition_not_in_archive"
     assert account.compact_full_parity.ok
+
+
+def test_measurement_window_preserves_partial_source_cardinality() -> None:
+    requests = (
+        USSourceRequest("before", "us://usc/before", USSourceRole.USC_BEFORE),
+        USSourceRequest("plaw", "us://plaw/1", USSourceRole.PUBLIC_LAW_USLM, required=False),
+    )
+    source_account, _ = build_source_account(
+        requests,
+        {"us://usc/before": b"before"}.get,
+    )
+    partial = WindowResult(
+        window=_window(),
+        window_status=WindowStatus.PARTIAL,
+        source_account=source_account,
+    )
+    account = build_measurement_account(
+        BenchReport(corpus_path="synthetic.csv", results=[partial]),
+        USEvidencePackReport(window_reports=()),
+        commit="deadbeef",
+        corpus_digest_value="sha256:corpus",
+        archive_digest_value="sha256:archive",
+        command="synthetic",
+    )
+    measured = account.windows[0]
+    assert measured.source_status == "partial"
+    assert measured.source_requested == 2
+    assert measured.source_available == 1
+    assert measured.source_unavailable == 1
+    assert account.summary.source_requested == 2
+    assert account.summary.source_available == 1
+    assert account.summary.source_unavailable == 1
+    assert account.summary.source_status_counts == (("partial", 1),)
 
 
 def test_corpus_digest_is_exact_bytes(tmp_path: Path) -> None:
