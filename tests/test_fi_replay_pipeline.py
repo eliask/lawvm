@@ -6,6 +6,7 @@ from typing import cast
 import pytest
 
 from lawvm.core.effect_lifecycle import EffectRef, SourceInstrumentRef
+from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import IRNode
 from lawvm.core.ir import OperationSource
 from lawvm.core.ir_helpers import irnode_to_text
@@ -94,7 +95,7 @@ def test_sv_gap_mode_records_missing_payload_and_continues() -> None:
         ),
     )
     findings: list[Finding] = []
-    source_pathologies: list[object] = []
+    source_pathologies: list[SourcePathology] = []
     processed: list[str] = []
 
     def fake_process_muutoslaki(

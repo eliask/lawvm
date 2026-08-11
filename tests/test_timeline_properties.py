@@ -8227,7 +8227,10 @@ def test_uk_executor_insert_emits_snapshot() -> None:
     # Should have emitted one snapshot for the inserted section
     assert len(lo) == 1
     snap = lo[0]
-    assert snap.action == StructuralAction.REPLACE  # snapshot of current top-section state
+    # A new physical root remains an INSERT at the timeline waist; relabelling
+    # it as REPLACE would make the absent base target look like a failed update.
+    assert snap.action == StructuralAction.INSERT
+    assert snap.target == LegalAddress(path=(("section", "2"),))
     assert snap.source is not None
     assert snap.source.statute_id == "ukpga/2015/3"
 
@@ -8900,6 +8903,65 @@ def test_materialize_pit_suppresses_ordinal_child_expiry_under_parent() -> None:
     result = materialize_pit_ex(timelines, "2022-01-01")
 
     assert tuple(tombstone.address for tombstone in result.tombstones) == (parent_addr,)
+
+
+def test_base_less_materialization_accounts_for_missing_statute_identity() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    content = IRNode(kind=IRNodeKind.SECTION, label="1", text="base-less witness")
+    timelines = {
+        address: ProvisionTimeline(
+            address=address,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    content=content,
+                    source=OperationSource(statute_id="2020/1"),
+                ),
+            ),
+        ),
+    }
+
+    result = materialize_pit_ex(timelines, "2021-01-01")
+
+    assert result.statute.statute_id == "unknown/unknown"
+    assert result.materialization_status == "materialized"
+    assert [issue.kind for issue in result.issues] == [
+        "missing_materialization_base_identity"
+    ]
+    issue = result.issues[0]
+    assert issue.blocking is False
+    assert issue.witness_source_statutes == ("2020/1",)
+
+
+def test_base_identity_suppresses_missing_identity_observation() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="base/1",
+        title="Base",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="base"),),
+        ),
+    )
+    timelines = {
+        address: ProvisionTimeline(
+            address=address,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    content=IRNode(kind=IRNodeKind.SECTION, label="1", text="amended"),
+                    source=OperationSource(statute_id="2020/1"),
+                ),
+            ),
+        ),
+    }
+
+    result = materialize_pit_ex(timelines, "2021-01-01", base=base)
+
+    assert result.statute.statute_id == "base/1"
+    assert not any(
+        issue.kind == "missing_materialization_base_identity" for issue in result.issues
+    )
 
 
 def test_materialize_pit_restores_base_owned_permanent_amendment_after_temporary_chain() -> None:

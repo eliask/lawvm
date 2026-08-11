@@ -1028,6 +1028,10 @@ _EXTRA_NZ_RULE_SPECS: Dict[str, str] = {
         "Chain-replay ordering finding: two distinct amending acts at the same effective moment target the "
         "same provision with incompatible payloads; order remains unproven and strict mode may reject it."
     ),
+    "nz_same_moment_cross_act_incompatible_payload_withheld": (
+        "Chain replay withholds an incompatible same-moment cross-act payload for one provision and records "
+        "the conservation finding rather than choosing an act by iteration order."
+    ),
     "nz_chain_replay_op_target_resolution_not_exact": (
         "Chain-replay refusal: the op's target did not resolve to an exact (candidate) source path — "
         "chain replay refuses inferred scope rather than widening the resolved path (§1.1)."

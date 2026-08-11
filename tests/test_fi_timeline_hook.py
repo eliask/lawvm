@@ -85,7 +85,14 @@ def test_timeline_invariants_env_sets_replay_meta_flag(monkeypatch) -> None:
     monkeypatch.setattr(assembly_mod, "build_replay_products", lambda **_kw: _FakeProducts())
 
     class _Plan:
-        ctx = type("Ctx", (), {"base_xml_bytes": b"<root/>"})()
+        ctx = type(
+            "Ctx",
+            (),
+            {
+                "base_xml_bytes": b"<root/>",
+                "operative_body_xml_bytes": b"<root/>",
+            },
+        )()
         amendment_records = []
         amendment_selection_residuals = ()
         cutoff_date = None

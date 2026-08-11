@@ -493,14 +493,14 @@ REAL_ANCHOR_UK_JURISDICTION = "united_kingdom"
 # replays enacted→current 0-billable; annotated with the residual family it
 # contributes at freeze time so the coverage is auditable.
 REAL_ANCHOR_UK_CORPUS_SIDS: tuple[str, ...] = (
-    "asp/2010/3",     # oracle_editorial_pathology(11) — Scottish act, WARN lane
-    "nia/2000/4",     # oracle_editorial_pathology(12) — NI act, cross-type coverage
+    "asp/2010/3",     # oracle_editorial_pathology(96) — Scottish act, WARN lane
+    "nia/2000/4",     # oracle_editorial_pathology(11) — NI act, cross-type coverage
     "ukpga/1971/38",  # oracle_editorial_pathology(49)
     "ukpga/1990/10",  # oracle_editorial_pathology(59)
     "ukpga/2000/12",  # oracle_editorial_pathology(6)
     "ukpga/2010/10",  # oracle_editorial_pathology(13)
     "ukpga/2010/17",  # scored clean (perfect enacted→current replay, 0 obs)
-    "ukpga/2012/14",  # oracle_editorial_pathology(65)
+    "ukpga/2012/14",  # oracle_editorial_pathology(64)
     "ukpga/2020/1",   # scored clean (perfect enacted→current replay, 0 obs)
 )
 

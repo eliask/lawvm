@@ -287,10 +287,6 @@ def test_uk_misses_ukpga_1961_33_section_17_1b_1c_is_replayed() -> None:
     assert data["similarity"] >= 0.99
 
 
-@pytest.mark.xfail(
-    reason="UK WIP in flight (lawvm.uk lane owns the fix); FI/SV scoped gates are reportably green",
-    strict=False,
-)
 @pytest.mark.skipif(
     not _DB_PATH.exists(),
     reason="uk_legislation.farchive not present — skipping live pipeline test",

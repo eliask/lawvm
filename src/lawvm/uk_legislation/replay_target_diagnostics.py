@@ -34,6 +34,7 @@ from lawvm.uk_legislation.replay_target_gaps import (
 )
 from lawvm.uk_legislation.replay_target_lookup import (
     UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+    uk_body_chapter_p1group_path_matches_target,
     uk_schedule_partition_paragraph_path_matches_target,
     uk_schedule_part_structured_tail_parent_path_matches_target,
 )
@@ -1116,6 +1117,46 @@ class UKReplayTargetDiagnosticsMixin:
                     ),
                     declared_boundary_path="/".join(
                         f"{kind}:{label}" for kind, label in physical_parent_path
+                    ),
+                ),
+            )
+        elif uk_body_chapter_p1group_path_matches_target(
+            physical_parent_path,
+            parent_target,
+        ):
+            # This body carrier keeps the source-named descendants directly
+            # below the section after an anonymous p1group.  The transparent
+            # chapter is the CoW storage owner for the already-selected
+            # section/subsection parent; admit only that exact part/chapter
+            # prefix, never a sibling or a broad body root.
+            declared_boundary_path = physical_parent_path[:2]
+            self._declare_uk_recovery_path(
+                declared_boundary_path,
+                rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                address=target,
+            )
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
+                message=(
+                    "UK replay bound a source-carried structured-tail child to "
+                    "its exact body chapter storage parent before mutation-"
+                    "boundary audit."
+                ),
+                op=op,
+                detail=uk_replay_recovery_action_target_detail(
+                    op,
+                    target,
+                    family="source_carried_structured_tail_substitution",
+                    recovery_target=legal_address_identity_token(parent_target),
+                    source_shape=(
+                        "explicit_structured_tail_body_chapter_p1group_storage_parent"
+                    ),
+                    physical_target_path="/".join(
+                        f"{kind}:{label}" for kind, label in physical_parent_path
+                    ),
+                    declared_boundary_path="/".join(
+                        f"{kind}:{label}" for kind, label in declared_boundary_path
                     ),
                 ),
             )

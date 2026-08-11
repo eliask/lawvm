@@ -530,6 +530,38 @@ def test_same_wave_migration_binding_has_its_own_nonblocking_finding() -> None:
     assert finding.blocking is False
 
 
+def test_missing_materialization_base_identity_is_an_observation() -> None:
+    issue = TimelineIssue(
+        kind="missing_materialization_base_identity",
+        message="base identity unavailable",
+        witness_source_statutes=("2024/2", "2024/1"),
+    )
+
+    finding = timeline_issue_to_finding(issue)
+
+    assert issue.blocking is False
+    assert issue.strict_disposition == "record"
+    assert issue.rule_id == "timeline.missing_materialization_base_identity"
+    assert finding.kind == "TIME.MATERIALIZATION_BASE_IDENTITY_MISSING"
+    assert finding.role == "observation"
+    assert finding.blocking is False
+
+
+def test_active_ancestor_target_binding_has_its_own_nonblocking_finding() -> None:
+    issue = TimelineIssue(
+        kind="target_bound_from_active_ancestor",
+        message="Bound through an anonymous presentation carrier.",
+    )
+
+    finding = timeline_issue_to_finding(issue)
+
+    assert issue.rule_id == "timeline.target_bound_from_active_ancestor"
+    assert issue.blocking is False
+    assert finding.kind == "TIME.TARGET_BOUND_FROM_ACTIVE_ANCESTOR"
+    assert finding.role == "observation"
+    assert finding.blocking is False
+
+
 def test_materialize_pit_validates_selection_query_once(monkeypatch: pytest.MonkeyPatch) -> None:
     import lawvm.core.timeline as timeline_mod
 

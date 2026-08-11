@@ -67,10 +67,6 @@ def _uk_replay_recovery_rule_ids(path: Path) -> set[str]:
     }
 
 
-@pytest.mark.xfail(
-    reason="UK WIP in flight (lawvm.uk lane owns the fix); FI/SV scoped gates are reportably green",
-    strict=False,
-)
 def test_uk_replay_emitted_adjudication_kinds_are_explicitly_owned() -> None:
     emitted = set().union(
         *(_uk_replay_string_constants(path) for path in _uk_replay_module_paths())
@@ -187,6 +183,7 @@ def test_classify_uk_replay_adjudication_bucket() -> None:
         "uk_replay_target_not_found": "replay_bug",
         "uk_replay_timeline_invariants_observed": "replay_bug",
         "uk_replay_mutation_boundary_per_op_violation_observed": "replay_bug",
+        "uk_replay_recovery_allowance_witness_missing": "replay_bug",
         "uk_replay_text_patch_missing_structured_payload": "replay_bug",
         "uk_replay_definition_child_shape_gap": "source_shape",
         "uk_replay_definition_anchor_lexical_variant_recovered": "source_shape",
