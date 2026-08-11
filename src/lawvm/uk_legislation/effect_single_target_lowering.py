@@ -8,7 +8,7 @@ from typing import Any, Optional, Protocol, Sequence
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import FacetKind
-from lawvm.core.timeline_addresses import legal_address_prefix
+from lawvm.core.timeline_addresses import legal_address_identity_token, legal_address_prefix
 from lawvm.uk_legislation.canonicalize import uk_is_schedule_address
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.effect_crossheading_prelude import (
@@ -726,8 +726,8 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "original_target": str(original_target),
-                "target": str(target),
+                "original_target": legal_address_identity_token(original_target),
+                "target": legal_address_identity_token(target),
             },
         )
 
@@ -1139,8 +1139,8 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "body_target": str(target),
-                "heading_target": str(heading_target),
+                "body_target": legal_address_identity_token(target),
+                "heading_target": legal_address_identity_token(heading_target),
                 "text_match": op_text_match or "",
                 "replacement": op_text_replacement or "",
             },

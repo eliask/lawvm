@@ -6,6 +6,7 @@ from lxml import etree as ET
 from typing import Any, Optional
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_container, _addr_leaf_kind, _addr_leaf_label
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_records import _append_uk_effect_lowering_rejection
@@ -189,7 +190,7 @@ def reject_broad_schedule_flat_replace_payload(
         extracted_text=extracted_text,
         detail={
             "target_ref": t_str,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "payload_kind": str(payload_node_mut.kind),
             "payload_label": str(payload_node_mut.label or ""),
             "payload_text_preview": " ".join((payload_node_mut.text or "").split())[:240],
@@ -302,7 +303,7 @@ def reject_untyped_foreign_payload_whole_provision_replace(
         extracted_text=extracted_text,
         detail={
             "target_ref": t_str,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "target_leaf_kind": leaf_kind,
             "effect_type": str(effect_type or ""),
             "strict_disposition": "block",
@@ -384,7 +385,7 @@ def reject_body_section_replace_with_unmatched_schedule_payload(
         extracted_text=extracted_text,
         detail={
             "target_ref": t_str,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "target_leaf_kind": leaf_kind,
             "target_leaf_label": target_label,
             "payload_tag": _tag(actual_el),

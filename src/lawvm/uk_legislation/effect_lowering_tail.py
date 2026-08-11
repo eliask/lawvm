@@ -10,6 +10,7 @@ from typing import Any, Optional
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.canonicalize import canonicalize_uk_address
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_records import (
@@ -870,7 +871,7 @@ def append_chained_insertion_anchor_observation(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "preceding_eid": preceding_eid,
             "preceding_eid_source": preceding_eid_source,
         },

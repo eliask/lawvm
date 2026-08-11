@@ -8,6 +8,7 @@ from lxml import etree as ET
 from typing import Any, Optional
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_leaf_kind, _addr_leaf_label
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_records import _append_uk_effect_lowering_observation
@@ -196,7 +197,7 @@ def _block_substitution_tail_insert_detail(
         "stem_ref": original_target_refs[0],
         "stem_leaf_label": stem_leaf_label,
         "target_ref": original_target_refs[target_index],
-        "target": str(target),
+        "target": legal_address_identity_token(target),
         "target_index": str(target_index),
         "prev_ref": original_target_refs[target_index - 1],
         "leaf_kind": leaf_kind,
@@ -315,7 +316,7 @@ def lower_substituted_payload_insert_normalization(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "replaced_sibling_count": source_replaced_sibling_count,
                 "source_payload_kind": str(content_ir.get("kind") or "") if content_ir else "",
                 "source_payload_label": str(content_ir.get("label") or "") if content_ir else "",
@@ -420,12 +421,12 @@ def lower_substituted_payload_insert_normalization(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "leaf_kind": leaf_kind,
                     "leaf_label": leaf_label,
                     "payload_kind": payload_kind,
                     "payload_label": payload_label,
-                    "anchor_address": str(anchor_addr),
+                    "anchor_address": legal_address_identity_token(anchor_addr),
                     "anchor_eid": anchor_eid,
                     "anchor_source": source_anchor.source,
                     "strict_disposition": "apply",
