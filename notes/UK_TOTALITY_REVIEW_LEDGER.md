@@ -1697,3 +1697,28 @@ Evidence and gates:
 This closes a W2 comparison-accounting seam only.  It does not make keeper
 text authoritative, resolve unknown legal dimensions, or promote manifestation
 metadata into replay state.
+
+### v328 UK lowering evidence target identity (2026-08-12)
+
+Several canonical UK lowering observations and payload rejections still
+rendered typed targets with ``str(LegalAddress)``.  That display form omits
+sparse duplicate-occurrence ordinals, so a valid source/effect observation
+could lose the exact occurrence while crossing the lowering evidence waist.
+The substituted-series, single-target, payload-gate, and chained-anchor
+families now use ``legal_address_identity_token`` for typed target and anchor
+projections.  Rootless output remains byte-compatible; rooted/ordinal output
+retains the full physical identity.  These fields remain evidence only and do
+not authorize replay or target recovery.
+
+Evidence and gates:
+
+- rooted/ordinal substituted-tail production-shaped lowering observation
+  preserves target identity;
+- effect lowering, payload rejection, address metadata, and promotion tests:
+  78 passed;
+- targeted Ruff/Ty and diff checks clean;
+- committed as ``4721cbaeb``.
+
+This is an additive W0B projection closure under UK-TOT-001/019/024/025.  The
+remaining path-only diagnostic/projection sites stay catalogued and are not
+silently treated as replay targets.
