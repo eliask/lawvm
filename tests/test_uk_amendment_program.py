@@ -57,6 +57,31 @@ def test_program_names_insert_before_descendant_edit_and_is_permutation_stable()
     assert first.admission.conserved is True
 
 
+def test_program_identity_preserves_root_and_sparse_duplicate_label_ordinal() -> None:
+    """Distinct rooted occurrences must not collapse in the account plane."""
+
+    first_target = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+        root="body",
+    )
+    second_target = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 2),),
+        root="supplements",
+    )
+    first = _op("same-source-id", StructuralAction.REPLACE, first_target)
+    second = _op("same-source-id", StructuralAction.REPLACE, second_target)
+
+    program = build_uk_amendment_program("ukpga/test/identity", (first, second))
+
+    assert len({operation.operation_key for operation in program.operations}) == 2
+    assert program.admission.duplicate_operation_keys == ()
+    assert program.admission.conserved is True
+    projected = {operation.target.root for operation in program.operations}
+    assert projected == {"body", "supplements"}
+
+
 def test_program_reports_renumber_before_destination_reference() -> None:
     source = LegalAddress(path=(("section", "1"),))
     destination = LegalAddress(path=(("section", "2"),))

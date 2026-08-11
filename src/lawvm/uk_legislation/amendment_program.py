@@ -28,6 +28,32 @@ from lawvm.core.semantic_types import legacy_text_action_value
 UK_AMENDMENT_PROGRAM_RULE_ID = "uk_amendment_program.typed_ordering_v1"
 
 
+def _address_payload(address: LegalAddress | None) -> dict[str, object] | None:
+    """Return a lossless, JSON-ready address projection.
+
+    ``LegalAddress.__str__`` is intentionally a human-facing shorthand. It
+    omits sparse occurrence ordinals and the compartment root, so it cannot be
+    used for a semantic operation identity or an evidence account. Keep this
+    projection local to the UK program plane; replay still consumes the typed
+    ``LegalAddress`` itself.
+    """
+
+    if address is None:
+        return None
+    return {
+        "path": [
+            {"kind": kind, "label": label}
+            for kind, label in address.path
+        ],
+        "ordinals": [
+            {"path_index": path_index, "ordinal": ordinal}
+            for path_index, ordinal in address.ordinals
+        ],
+        "root": address.root,
+        "special": address.special.value if address.special is not None else None,
+    }
+
+
 class UKProgramEdgeRule(StrEnum):
     EXPLICIT_SOURCE_ORDER = "explicit_source_order"
     INSERT_BEFORE_SUBEDIT = "insert_before_subedit"
@@ -57,6 +83,8 @@ class UKProgramOperation:
     witness_rule_id: str
     target_version_source_statute_id: str = ""
     target_version_rule_id: str = ""
+    target_version_target: LegalAddress | None = None
+    target_version_source_span: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         if len(self.operation_key) != 64 or any(
@@ -219,12 +247,22 @@ class UKAmendmentProgram:
                     "op_id": operation.op_id,
                     "sequence": operation.sequence,
                     "action": operation.action,
-                    "target": str(operation.target),
-                    "destination": (
+                    "target": _address_payload(operation.target),
+                    "destination": _address_payload(operation.destination),
+                    "target_text": str(operation.target),
+                    "destination_text": (
                         str(operation.destination)
                         if operation.destination is not None
                         else ""
                     ),
+                    "target_version_target": _address_payload(
+                        operation.target_version_target
+                    ),
+                    "target_version_source_span": list(
+                        operation.target_version_source_span
+                    )
+                    if operation.target_version_source_span is not None
+                    else None,
                     "source_statute_id": operation.source_statute_id,
                     "source_effective": operation.source_effective,
                     "group_id": operation.group_id,
@@ -243,11 +281,9 @@ def _operation_key(op: LegalOperation) -> str:
         "op_id": op.op_id,
         "sequence": op.sequence,
         "action": legacy_text_action_value(op),
-        "target": str(op.target),
-        "destination": str(op.destination) if op.destination is not None else "",
-        "move_destination": (
-            str(op.move_destination) if op.move_destination is not None else ""
-        ),
+        "target": _address_payload(op.target),
+        "destination": _address_payload(op.destination),
+        "move_destination": _address_payload(op.move_destination),
         "source_statute_id": source.statute_id if source is not None else "",
         "source_effective": source.effective if source is not None else "",
         "group_id": op.group_id or "",
@@ -257,6 +293,21 @@ def _operation_key(op: LegalOperation) -> str:
             op.target_version_dependency.rule_id
             if op.target_version_dependency is not None
             else ""
+        ),
+        "target_version_source_statute_id": (
+            op.target_version_dependency.source_statute_id
+            if op.target_version_dependency is not None
+            else ""
+        ),
+        "target_version_target": _address_payload(
+            op.target_version_dependency.target
+            if op.target_version_dependency is not None
+            else None
+        ),
+        "target_version_source_span": (
+            list(op.target_version_dependency.source_span)
+            if op.target_version_dependency is not None
+            else []
         ),
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
@@ -281,6 +332,8 @@ def _as_program_operation(op: LegalOperation) -> UKProgramOperation:
             dependency.source_statute_id if dependency is not None else ""
         ),
         target_version_rule_id=dependency.rule_id if dependency is not None else "",
+        target_version_target=dependency.target if dependency is not None else None,
+        target_version_source_span=(dependency.source_span if dependency is not None else None),
     )
 
 
