@@ -373,6 +373,16 @@ def test_expression_oracle_suspect_uses_explicit_operation_language_for_timing()
         lang="sv",
         effective_date_language="fi",
     ) == "2007/180 eff 2007-02-22 > cutoff 2007-02-15"
+    # The benchmark selector owns the typed Finlex-ahead policy.  Its admitted
+    # artifact must not be excluded a second time by the legacy free-text
+    # timing heuristic, even when FI timing is supplied explicitly.
+    assert corpus.get_consolidated_oracle_suspect(
+        sid,
+        cast(Any, fake),
+        selector=ConsolidatedArtifactSelector.bench_comparable(),
+        lang="sv",
+        effective_date_language="fi",
+    ) is None
 
 
 def test_oracle_reflected_source_vts_children_detects_explicit_late_ref(monkeypatch) -> None:
