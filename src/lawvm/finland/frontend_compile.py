@@ -1937,13 +1937,33 @@ def _attach_target_version_selectors(
             dc_replace(
                 op,
                 target_version_statute_id=cited_id,
-                lo=dc_replace(
+                lo=_with_target_version_dependency_if_changed(
                     op.lo,
-                    target_version_dependency=dependency,
+                    dependency,
                 ),
             )
         )
     return patched, findings
+
+
+def _with_target_version_dependency_if_changed(
+    operation: LegalOperation,
+    dependency: TargetVersionDependency,
+) -> LegalOperation:
+    """Reuse an already-equivalent frozen LO while preserving the op copy.
+
+    Target-version binding runs more than once for some amendment waves.  A
+    second pass can ask for the exact dependency already carried by the
+    parser-owned ``LegalOperation``.  ``LegalOperation`` is frozen, so reusing
+    that carrier is observationally equivalent to ``dataclasses.replace``;
+    the surrounding mutable ``AmendmentOp`` is still copied by the caller.
+    Keeping this helper field-specific avoids a dynamic semantic ``getattr``
+    shortcut and makes the no-op proof explicit.
+    """
+
+    if operation.target_version_dependency == dependency:
+        return operation
+    return dc_replace(operation, target_version_dependency=dependency)
 
 
 def _restore_heading_facet_for_mixed_scope_section_replaces(

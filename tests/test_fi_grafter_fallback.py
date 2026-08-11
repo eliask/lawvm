@@ -20701,6 +20701,61 @@ def test_attach_target_version_selectors_binds_matching_section_ops_only() -> No
     assert patched[2].target_version_statute_id is None
 
 
+def test_attach_target_version_selectors_reuses_equivalent_frozen_dependency() -> None:
+    """The repeated binding pass copies the mutable shell, not an identical LO."""
+
+    target = LegalAddress(path=(("section", "23"),))
+    dependency = TargetVersionDependency(
+        source_statute_id="2015/195",
+        target=target,
+        rule_id="fi.target_version_binding",
+        source_span=(1, 4),
+    )
+    operation = LegalOperation(
+        op_id="replace-23",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        target_version_dependency=dependency,
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_section="23",
+        target_unit_kind="section",
+        target_version_statute_id="2015/195",
+        lo=operation,
+    )
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("23",),
+                cited_statute_id="2015/195",
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(1, 4),
+                ),
+            ),
+        )
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="2018/945",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert findings == []
+    assert len(patched) == 1
+    # The compatibility shell remains a fresh value, preserving its historical
+    # copy-on-bind behavior; only the frozen LO is safely reused.
+    assert patched[0] is not op
+    assert patched[0].lo is operation
+    assert patched[0].lo.target_version_dependency == dependency
+
+
 def test_attach_target_version_selectors_expands_old_cited_year_from_source() -> None:
     parse_result = SimpleNamespace(
         target_version_bindings=(
