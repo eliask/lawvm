@@ -923,3 +923,29 @@ Evidence and gates:
 
 This closes one W3 dossier-provenance seam only.  It does not make any declared
 assumption false, remove a manual/source frontier, or authorize replay.
+
+### v300 UK effect-coordinate residuals in the causal dossier (2026-08-11)
+
+The divergence account now accepts the already-owned typed effect-coordinate
+dispositions and conservatively classifies a rooted row only when its keyed
+source effects have a non-terminal temporal or extent/application dimension.
+The additive account surface is explicitly versioned as
+``lawvm.uk_divergence_account.v2``.
+The structural-review production path derives those dispositions from the
+effect account and temporal/extent source owner, retaining missing application,
+purpose, and expiry owners as evidence rather than treating them as
+``not_applicable``.  Unkeyed rows are not smeared with another effect's
+unknowns, and the dispositions remain projection metadata with no replay
+authority.
+
+Evidence and gates:
+
+- keyed temporal residual and serialized-disposition witness in
+  ``tests/test_uk_divergence_account.py``;
+- structural-review integration uses the existing temporal/extent and state-
+  coordinate owners without a second parser;
+- targeted Ruff and Ty checks.
+
+This is a W2 evidence/commensurability join.  It does not promote unknown
+dimensions to legal-state values or claim that application, purpose, expiry,
+savings, or territorial slicing are solved.

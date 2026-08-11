@@ -69,9 +69,14 @@ from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
     UKCheckpointCommensurabilityStatus,
     UKCoordinateDimensionStatus,
+    UKEffectCoordinateDisposition,
     UKKeeperManifestationKind,
     UKLegalStateCoordinate,
     compare_uk_state_coordinates,
+    derive_uk_effect_coordinate_dispositions,
+)
+from lawvm.uk_legislation.temporal_extent_totality_probe import (
+    derive_uk_temporal_extent_dispositions,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -809,6 +814,17 @@ def dump_uk_statute(
             locator=oracle_url,
             body_sha256=hashlib.sha256(oracle_bytes).hexdigest(),
         )
+        effect_coordinate_dispositions: tuple[UKEffectCoordinateDisposition, ...] = ()
+        if effect_accounts:
+            effect_account = effect_accounts[0]
+            temporal_extent_dispositions = derive_uk_temporal_extent_dispositions(
+                effect_account.records,
+                effect_diagnostics,
+            )
+            effect_coordinate_dispositions = derive_uk_effect_coordinate_dispositions(
+                effect_account.records,
+                temporal_extent_dispositions,
+            )
         divergence_account_out.append(
             build_uk_divergence_account_for_snapshots(
                 replayed_ir,
@@ -816,6 +832,7 @@ def dump_uk_statute(
                 source=source,
                 effect_account=effect_accounts[0] if effect_accounts else None,
                 commensurability=coordinate_commensurability,
+                effect_coordinate_dispositions=effect_coordinate_dispositions,
             )
         )
 

@@ -41,6 +41,8 @@ from lawvm.uk_legislation.source_state import UKStatuteLegalTreeStatus
 from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
     UKCheckpointCommensurabilityStatus,
+    UKEffectCoordinateDisposition,
+    UKEffectTerminal,
 )
 from lawvm.tools.uk_structural_comparison_v2 import (
     UKComparisonDisposition,
@@ -53,6 +55,7 @@ from lawvm.tools.uk_structural_comparison_v2 import (
 
 
 UK_DIVERGENCE_ACCOUNT_RULE_ID = "uk_divergence_account.typed_causal_join_v1"
+UK_DIVERGENCE_ACCOUNT_SCHEMA = "lawvm.uk_divergence_account.v2"
 
 
 class UKDivergenceTerminal(StrEnum):
@@ -285,6 +288,7 @@ class UKDivergenceAccount:
     rows: tuple[UKDivergenceRow, ...]
     conservation: UKDivergenceConservation
     account_root: str
+    effect_coordinate_dispositions: tuple[UKEffectCoordinateDisposition, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.assumption_register_root.startswith("sha256:"):
@@ -301,14 +305,27 @@ class UKDivergenceAccount:
     def comparable(self) -> bool:
         return not self.commensurability.blocking
 
+    @property
+    def effect_coordinate_complete(self) -> bool:
+        """Whether every supplied source-effect coordinate is terminal."""
+
+        return bool(self.effect_coordinate_dispositions) and all(
+            item.terminal for item in self.effect_coordinate_dispositions
+        )
+
     def to_dict(self) -> dict[str, object]:
         return {
+            "schema": UK_DIVERGENCE_ACCOUNT_SCHEMA,
             "rule_id": UK_DIVERGENCE_ACCOUNT_RULE_ID,
             "statute_id": self.statute_id,
             "account_root": self.account_root,
             "effect_account_root": self.effect_account_root,
             "effect_account_complete": self.effect_account_complete,
             "assumption_register_root": self.assumption_register_root,
+            "effect_coordinate_dispositions": [
+                item.to_dict() for item in self.effect_coordinate_dispositions
+            ],
+            "effect_coordinate_complete": self.effect_coordinate_complete,
             "source": {
                 "status": self.source.status.value,
                 "locator": self.source.locator,
@@ -402,6 +419,51 @@ def _effect_terminal(account: UKEffectFeedAccountHead | None) -> UKDivergenceTer
     return None
 
 
+def _effect_coordinate_terminal(
+    dispositions: Sequence[UKEffectCoordinateDisposition],
+    effect_ids: Sequence[str],
+) -> tuple[UKDivergenceTerminal, str] | None:
+    """Classify blocked coordinate evidence for effects joined to one row.
+
+    The coordinate disposition is an evidence-plane join, not a replay permit.
+    A row with no keyed effect evidence is left to the other account owners;
+    the account must not smear one effect's unknown state across unrelated
+    rooted nodes.
+    """
+
+    by_id = {item.effect_id: item for item in dispositions}
+    relevant = tuple(by_id[effect_id] for effect_id in effect_ids if effect_id in by_id)
+    if not relevant:
+        return None
+    if any(
+        item.temporal
+        not in {UKEffectTerminal.RESOLVED, UKEffectTerminal.NOT_APPLICABLE}
+        for item in relevant
+    ):
+        return (
+            UKDivergenceTerminal.TEMPORAL_UNKNOWN,
+            "a joined source effect has a non-terminal temporal disposition",
+        )
+    if any(
+        value
+        not in {UKEffectTerminal.RESOLVED, UKEffectTerminal.NOT_APPLICABLE}
+        for item in relevant
+        for value in (
+            item.extent,
+            item.application,
+            item.purpose,
+            item.savings,
+            item.expiry,
+            item.prospective,
+        )
+    ):
+        return (
+            UKDivergenceTerminal.EXTENT_APPLICATION_UNKNOWN,
+            "a joined source effect has a non-terminal extent/application disposition",
+        )
+    return None
+
+
 def _rejected_proof(
     claim: OracleSuspectProofClaim,
     reason: str,
@@ -489,6 +551,7 @@ def _row_terminal(
     effect_account: UKEffectFeedAccountHead | None,
     commensurability: UKCheckpointCommensurability,
     evidence: UKDivergenceNodeEvidence | None,
+    effect_coordinate_dispositions: Sequence[UKEffectCoordinateDisposition],
     evidence_conflict: bool,
     evidence_binding_conflict: bool,
     proof_validation: OracleSuspectProofValidation | None,
@@ -514,6 +577,12 @@ def _row_terminal(
         effect_terminal = _effect_terminal(effect_account)
         if effect_terminal is not None:
             return effect_terminal, "effect-feed account is not complete"
+        coordinate_terminal = _effect_coordinate_terminal(
+            effect_coordinate_dispositions,
+            evidence.source_effect_ids if evidence is not None else (),
+        )
+        if coordinate_terminal is not None:
+            return coordinate_terminal
         return UKDivergenceTerminal.AGREEMENT_EXACT, "exact rooted components agree"
     if row.disposition is UKComparisonDisposition.TEXT_DIFF:
         return UKDivergenceTerminal.COMPARISON_PROFILE_DIFFERENCE, "rooted exact profile differs"
@@ -524,6 +593,12 @@ def _row_terminal(
         effect_terminal = _effect_terminal(effect_account)
         if effect_terminal is not None:
             return effect_terminal, "effect-feed account is not complete"
+        coordinate_terminal = _effect_coordinate_terminal(
+            effect_coordinate_dispositions,
+            evidence.source_effect_ids if evidence is not None else (),
+        )
+        if coordinate_terminal is not None:
+            return coordinate_terminal
         if proof_validation is not None and proof_validation.validated:
             return (
                 UKDivergenceTerminal.ORACLE_SUSPECT_PROVED,
@@ -547,6 +622,12 @@ def _row_terminal(
         effect_terminal = _effect_terminal(effect_account)
         if effect_terminal is not None:
             return effect_terminal, "effect-feed account is not complete"
+        coordinate_terminal = _effect_coordinate_terminal(
+            effect_coordinate_dispositions,
+            evidence.source_effect_ids if evidence is not None else (),
+        )
+        if coordinate_terminal is not None:
+            return coordinate_terminal
         return (
             UKDivergenceTerminal.ORACLE_SUSPECT_UNPROVED,
             "replay-only node cannot be an oracle-suspect feed repeal; "
@@ -596,6 +677,7 @@ def build_uk_divergence_account(
     effect_account: UKEffectFeedAccountHead | None,
     commensurability: UKCheckpointCommensurability | None,
     assumptions: Sequence[AssumptionRegister] | None = None,
+    effect_coordinate_dispositions: Sequence[UKEffectCoordinateDisposition] = (),
     node_evidence: Sequence[UKDivergenceNodeEvidence] = (),
     oracle_suspect_claims: Sequence[OracleSuspectProofClaim] = (),
     keeper_manifestation_digest: str = "",
@@ -633,6 +715,17 @@ def build_uk_divergence_account(
     resolved_assumption_root = compute_assumption_register_root(
         build_uk_assumption_register() if assumptions is None else assumptions
     )
+    coordinate_disposition_rows = tuple(
+        sorted(effect_coordinate_dispositions, key=lambda item: item.effect_id)
+    )
+    if any(
+        type(item) is not UKEffectCoordinateDisposition
+        for item in coordinate_disposition_rows
+    ):
+        raise TypeError("effect_coordinate_dispositions must be typed dispositions")
+    disposition_ids = tuple(item.effect_id for item in coordinate_disposition_rows)
+    if len(set(disposition_ids)) != len(disposition_ids):
+        raise ValueError("effect_coordinate_dispositions must have unique effect ids")
 
     evidence_by_key: dict[UKComparisonNodeKey, UKDivergenceNodeEvidence] = {}
     duplicate_evidence: set[UKComparisonNodeKey] = set()
@@ -691,6 +784,7 @@ def build_uk_divergence_account(
             evidence=evidence,
             evidence_conflict=row.key in duplicate_evidence,
             evidence_binding_conflict=row.key in evidence_binding_conflict_keys,
+            effect_coordinate_dispositions=coordinate_disposition_rows,
             proof_validation=proof_validation,
         )
         receipt_ids = (
@@ -771,6 +865,7 @@ def build_uk_divergence_account(
         violations=tuple(violations),
     )
     root_payload = {
+        "schema": UK_DIVERGENCE_ACCOUNT_SCHEMA,
         "rule_id": UK_DIVERGENCE_ACCOUNT_RULE_ID,
         "statute_id": source.statute_id,
         "source": {
@@ -782,6 +877,11 @@ def build_uk_divergence_account(
         "effect_account_root": effect_account.account_root if effect_account is not None else "",
         "effect_account_complete": effect_account.complete if effect_account is not None else False,
         "assumption_register_root": resolved_assumption_root,
+        "effect_coordinate_dispositions": [
+            item.to_dict() for item in coordinate_disposition_rows
+        ],
+        "effect_coordinate_complete": bool(coordinate_disposition_rows)
+        and all(item.terminal for item in coordinate_disposition_rows),
         "keeper_manifestation_digest": keeper_manifestation_digest,
         "commensurability": coordinate.to_dict(),
         "rows": [
@@ -839,6 +939,7 @@ def build_uk_divergence_account(
         rows=tuple(entries),
         conservation=conservation,
         account_root=_digest_payload(root_payload),
+        effect_coordinate_dispositions=coordinate_disposition_rows,
     )
 
 
@@ -850,6 +951,7 @@ def build_uk_divergence_account_for_snapshots(
     effect_account: UKEffectFeedAccountHead | None,
     commensurability: UKCheckpointCommensurability | None,
     assumptions: Sequence[AssumptionRegister] | None = None,
+    effect_coordinate_dispositions: Sequence[UKEffectCoordinateDisposition] = (),
     node_evidence: Sequence[UKDivergenceNodeEvidence] = (),
     oracle_suspect_claims: Sequence[OracleSuspectProofClaim] = (),
     keeper_manifestation_digest: str = "",
@@ -876,6 +978,7 @@ def build_uk_divergence_account_for_snapshots(
         effect_account=effect_account,
         commensurability=commensurability,
         assumptions=assumptions,
+        effect_coordinate_dispositions=effect_coordinate_dispositions,
         node_evidence=node_evidence,
         oracle_suspect_claims=oracle_suspect_claims,
         keeper_manifestation_digest=keeper_manifestation_digest,
@@ -884,6 +987,7 @@ def build_uk_divergence_account_for_snapshots(
 
 __all__ = [
     "UK_DIVERGENCE_ACCOUNT_RULE_ID",
+    "UK_DIVERGENCE_ACCOUNT_SCHEMA",
     "UKDivergenceAccount",
     "UKDivergenceConservation",
     "UKDivergenceCount",

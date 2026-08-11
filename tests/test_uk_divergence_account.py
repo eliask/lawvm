@@ -10,6 +10,7 @@ from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
 from lawvm.tools.uk_divergence_account import (
+    UK_DIVERGENCE_ACCOUNT_SCHEMA,
     UKDivergenceNodeEvidence,
     UKDivergenceSourceStatus,
     UKDivergenceSourceWitness,
@@ -28,6 +29,8 @@ from lawvm.uk_legislation.oracle_suspect_claim import OracleSuspectProofClaim
 from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
     UKCheckpointCommensurabilityStatus,
+    UKEffectCoordinateDisposition,
+    UKEffectTerminal,
 )
 from lawvm.uk_legislation.uk_assumptions import build_uk_assumption_register
 
@@ -115,6 +118,7 @@ def test_divergence_account_commits_the_uk_assumption_register_root() -> None:
 
     expected = assumption_register_root(build_uk_assumption_register())
     assert account.assumption_register_root == expected
+    assert account.to_dict()["schema"] == UK_DIVERGENCE_ACCOUNT_SCHEMA
     assert account.to_dict()["assumption_register_root"] == expected
 
 
@@ -138,6 +142,42 @@ def test_divergence_account_root_changes_when_assumption_root_changes() -> None:
 
     assert alternate.assumption_register_root != default.assumption_register_root
     assert alternate.account_root != default.account_root
+
+
+def test_effect_coordinate_residual_blocks_a_keyed_divergence_row() -> None:
+    statute = _statute(_section("1", "same"))
+    rows = compare_snapshots(snapshot_from_ir(statute), snapshot_from_ir(statute))
+    coordinate_residual = UKEffectCoordinateDisposition(
+        effect_id="effect-1",
+        temporal=UKEffectTerminal.SOURCE_MISSING,
+        extent=UKEffectTerminal.RESOLVED,
+        application=UKEffectTerminal.RESOLVED,
+        purpose=UKEffectTerminal.RESOLVED,
+        savings=UKEffectTerminal.NOT_APPLICABLE,
+        expiry=UKEffectTerminal.RESOLVED,
+        prospective=UKEffectTerminal.NOT_APPLICABLE,
+        reasons=("source_date_missing",),
+        finding_rule_ids=("uk_state_coordinate.effect_dimension_source_missing",),
+    )
+
+    account = build_uk_divergence_account(
+        rows,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+        effect_coordinate_dispositions=(coordinate_residual,),
+        node_evidence=(
+            UKDivergenceNodeEvidence(
+                key=rows[0].key,
+                source_effect_ids=("effect-1",),
+            ),
+        ),
+    )
+
+    assert account.rows[0].terminal is UKDivergenceTerminal.TEMPORAL_UNKNOWN
+    assert account.effect_coordinate_complete is False
+    assert account.effect_coordinate_dispositions == (coordinate_residual,)
+    assert account.to_dict()["effect_coordinate_dispositions"]
 
 
 def test_snapshot_entry_point_reuses_rooted_comparison_owner() -> None:
