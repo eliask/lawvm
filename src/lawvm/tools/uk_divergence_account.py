@@ -1,0 +1,611 @@
+"""Typed, source-first UK divergence accounting.
+
+This module is deliberately a projection seam.  It joins the rooted comparison
+rows with already-owned source, effect-feed, coordinate, receipt, and mutation
+evidence.  It never scans amendment prose, resolves an EID, creates an
+operation, or changes replay state.
+
+The account is total in the accounting sense: every supplied comparison row
+gets exactly one closed terminal, even when a coordinate is unavailable or the
+source/effect account is incomplete.  ``accounting_complete`` means that the
+projection partition is internally complete; it is not replay authority.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+from enum import StrEnum
+import hashlib
+import json
+from collections.abc import Sequence
+
+from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.write_receipt import WriteReceipt
+from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
+from lawvm.uk_legislation.source_state import UKStatuteLegalTreeStatus
+from lawvm.uk_legislation.state_coordinate import (
+    UKCheckpointCommensurability,
+    UKCheckpointCommensurabilityStatus,
+)
+from lawvm.tools.uk_structural_comparison_v2 import (
+    UKComparisonDisposition,
+    UKComparisonNodeKey,
+    UKComparisonRow,
+)
+
+
+UK_DIVERGENCE_ACCOUNT_RULE_ID = "uk_divergence_account.typed_causal_join_v1"
+
+
+class UKDivergenceTerminal(StrEnum):
+    """Closed terminal causes for one rooted comparison row."""
+
+    COMPARISON_IDENTITY_COLLISION = "comparison_identity_collision"
+    COMPARISON_PROFILE_DIFFERENCE = "comparison_profile_difference"
+    SOURCE_ABSENT = "source_absent"
+    SOURCE_METADATA_ONLY = "source_metadata_only"
+    SOURCE_SCHEMA_UNSUPPORTED = "source_schema_unsupported"
+    SOURCE_TYPED_EMPTY_STATE = "source_typed_empty_state"
+    SOURCE_MALFORMED = "source_malformed"
+    SOURCE_WRONG_MANIFESTATION = "source_wrong_manifestation"
+    SOURCE_UNREADABLE = "source_unreadable"
+    SOURCE_AMBIGUOUS_CHOICE = "source_ambiguous_choice"
+    EFFECT_ACCOUNT_PARTIAL = "effect_account_partial"
+    EFFECT_DUPLICATE_CONFLICT = "effect_duplicate_conflict"
+    TEMPORAL_UNKNOWN = "temporal_unknown"
+    EXTENT_APPLICATION_UNKNOWN = "extent_application_unknown"
+    COORDINATE_NONCOMMENSURATE = "coordinate_noncommensurate"
+    SURFACE_PARSE_RESIDUAL = "surface_parse_residual"
+    TARGET_UNRESOLVED = "target_unresolved"
+    PAYLOAD_UNOWNED = "payload_unowned"
+    OPERATION_REJECTED = "operation_rejected"
+    ORDERING_CONFLICT = "ordering_conflict"
+    MUTATION_BOUNDARY_BLOCKED = "mutation_boundary_blocked"
+    DETERMINISTIC_COMPILER_GAP = "deterministic_compiler_gap"
+    MANUAL_COMPILATION_FRONTIER = "manual_compilation_frontier"
+    ORACLE_SUSPECT_PROVED = "oracle_suspect_proved"
+    ORACLE_SUSPECT_UNPROVED = "oracle_suspect_unproved"
+    PRESENTATION_ONLY = "presentation_only"
+    AGREEMENT_EXACT = "agreement_exact"
+    EVIDENCE_CONFLICT = "evidence_conflict"
+
+
+class UKDivergenceSourceStatus(StrEnum):
+    """Source-manifestation status used by the causal projection.
+
+    The post-parse statuses mirror :class:`UKStatuteLegalTreeStatus`; the
+    transport/frontier values are included because a causal account may be
+    emitted before a legal-tree parse exists.
+    """
+
+    ABSENT = "absent"
+    AMBIGUOUS_CHOICE = "ambiguous_choice"
+    TOO_SMALL = "too_small"
+    MULTIPLE_CHOICES = "multiple_choices"
+    PARSED_NONEMPTY = "parsed_nonempty"
+    PARSED_EMPTY_TYPED_LEGAL_STATE = "parsed_empty_typed_legal_state"
+    METADATA_ONLY = "metadata_only"
+    SCHEMA_UNSUPPORTED = "schema_unsupported"
+    MALFORMED = "malformed"
+    WRONG_MANIFESTATION = "wrong_manifestation"
+    UNREADABLE = "unreadable"
+
+    @classmethod
+    def from_legal_tree_status(
+        cls,
+        status: UKStatuteLegalTreeStatus,
+    ) -> "UKDivergenceSourceStatus":
+        if type(status) is not UKStatuteLegalTreeStatus:
+            raise TypeError("status must be UKStatuteLegalTreeStatus")
+        return cls(status.value)
+
+
+@dataclass(frozen=True, slots=True)
+class UKDivergenceSourceWitness:
+    """Immutable source-manifestation evidence for one statute."""
+
+    statute_id: str
+    status: UKDivergenceSourceStatus
+    locator: str = ""
+    body_sha256: str = ""
+    finding_ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.statute_id.strip():
+            raise ValueError("divergence source witness requires statute_id")
+        if type(self.status) is not UKDivergenceSourceStatus:
+            raise TypeError("divergence source status must be UKDivergenceSourceStatus")
+        if any(type(value) is not str or not value.strip() for value in self.finding_ids):
+            raise ValueError("source finding_ids must contain non-empty text")
+        if self.body_sha256 and (
+            len(self.body_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in self.body_sha256)
+        ):
+            raise ValueError("source body_sha256 must be lowercase SHA-256")
+
+
+@dataclass(frozen=True, slots=True)
+class UKDivergenceNodeEvidence:
+    """Evidence explicitly keyed to one rooted comparison subject.
+
+    Receipts and mutation events historically carry relative label paths.  The
+    caller therefore supplies the already-resolved ``UKComparisonNodeKey``;
+    this account never attempts to recover a root or ordinal from those paths.
+    """
+
+    key: UKComparisonNodeKey
+    source_effect_ids: tuple[str, ...] = ()
+    operation_ids: tuple[str, ...] = ()
+    receipts: tuple[WriteReceipt, ...] = ()
+    mutation_events: tuple[MutationEvent, ...] = ()
+    finding_ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "source_effect_ids",
+            "operation_ids",
+            "finding_ids",
+        ):
+            values = getattr(self, field_name)
+            if any(type(value) is not str or not value.strip() for value in values):
+                raise ValueError(f"{field_name} must contain non-empty text")
+        if any(type(receipt) is not WriteReceipt for receipt in self.receipts):
+            raise TypeError("receipts must contain WriteReceipt values")
+        if any(type(event) is not MutationEvent for event in self.mutation_events):
+            raise TypeError("mutation_events must contain MutationEvent values")
+        receipt_ids = tuple(receipt.op_id for receipt in self.receipts)
+        if any(not value.strip() for value in receipt_ids):
+            raise ValueError("receipt op_id is required for divergence evidence")
+        event_ids = tuple(
+            event.intrinsic_operation_id or event.op_id for event in self.mutation_events
+        )
+        if any(not value.strip() for value in event_ids):
+            raise ValueError("mutation event op_id is required for divergence evidence")
+
+
+@dataclass(frozen=True, slots=True)
+class UKDivergenceCount:
+    """Stable count row used instead of a semantic ``dict``."""
+
+    label: str
+    count: int
+
+    def __post_init__(self) -> None:
+        if not self.label.strip() or self.count < 0:
+            raise ValueError("divergence count requires a label and non-negative count")
+
+
+@dataclass(frozen=True, slots=True)
+class UKDivergenceRow:
+    """One total, rooted causal account row."""
+
+    key: UKComparisonNodeKey
+    disposition: UKComparisonDisposition
+    terminal: UKDivergenceTerminal
+    replay_structural_digest: str = ""
+    oracle_structural_digest: str = ""
+    source_effect_ids: tuple[str, ...] = ()
+    operation_ids: tuple[str, ...] = ()
+    receipt_op_ids: tuple[str, ...] = ()
+    mutation_event_ids: tuple[str, ...] = ()
+    finding_ids: tuple[str, ...] = ()
+    reason: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.disposition) is not UKComparisonDisposition:
+            raise TypeError("divergence disposition must be UKComparisonDisposition")
+        if type(self.terminal) is not UKDivergenceTerminal:
+            raise TypeError("divergence terminal must be UKDivergenceTerminal")
+        for field_name in (
+            "source_effect_ids",
+            "operation_ids",
+            "receipt_op_ids",
+            "mutation_event_ids",
+            "finding_ids",
+        ):
+            values = getattr(self, field_name)
+            if any(type(value) is not str or not value.strip() for value in values):
+                raise ValueError(f"{field_name} must contain non-empty text")
+
+
+@dataclass(frozen=True, slots=True)
+class UKDivergenceConservation:
+    """Partition proof for the comparison universe."""
+
+    input_row_count: int
+    accounted_row_count: int
+    replay_universe_count: int
+    oracle_universe_count: int
+    disposition_counts: tuple[UKDivergenceCount, ...]
+    terminal_counts: tuple[UKDivergenceCount, ...]
+    duplicate_row_keys: tuple[str, ...] = ()
+    duplicate_evidence_keys: tuple[str, ...] = ()
+    violations: tuple[str, ...] = ()
+
+    @property
+    def partition_ok(self) -> bool:
+        return (
+            self.input_row_count == self.accounted_row_count
+            and not self.duplicate_row_keys
+            and not self.duplicate_evidence_keys
+            and not self.violations
+            and sum(item.count for item in self.disposition_counts)
+            == self.accounted_row_count
+            and sum(item.count for item in self.terminal_counts)
+            == self.accounted_row_count
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class UKDivergenceAccount:
+    """Complete projection account for one UK replay/keeper comparison."""
+
+    statute_id: str
+    source: UKDivergenceSourceWitness
+    effect_account_root: str
+    effect_account_complete: bool
+    commensurability: UKCheckpointCommensurability
+    rows: tuple[UKDivergenceRow, ...]
+    conservation: UKDivergenceConservation
+    account_root: str
+
+    @property
+    def accounting_complete(self) -> bool:
+        return self.conservation.partition_ok
+
+    @property
+    def comparable(self) -> bool:
+        return not self.commensurability.blocking
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "rule_id": UK_DIVERGENCE_ACCOUNT_RULE_ID,
+            "statute_id": self.statute_id,
+            "account_root": self.account_root,
+            "effect_account_root": self.effect_account_root,
+            "effect_account_complete": self.effect_account_complete,
+            "source": {
+                "status": self.source.status.value,
+                "locator": self.source.locator,
+                "body_sha256": self.source.body_sha256,
+                "finding_ids": list(self.source.finding_ids),
+            },
+            "commensurability": self.commensurability.to_dict(),
+            "rows": [
+                {
+                    "address": str(row.key.address),
+                    "root": row.key.root,
+                    "disposition": row.disposition.value,
+                    "terminal": row.terminal.value,
+                    "replay_structural_digest": row.replay_structural_digest,
+                    "oracle_structural_digest": row.oracle_structural_digest,
+                    "source_effect_ids": list(row.source_effect_ids),
+                    "operation_ids": list(row.operation_ids),
+                    "receipt_op_ids": list(row.receipt_op_ids),
+                    "mutation_event_ids": list(row.mutation_event_ids),
+                    "finding_ids": list(row.finding_ids),
+                    "reason": row.reason,
+                }
+                for row in self.rows
+            ],
+            "conservation": {
+                "input_row_count": self.conservation.input_row_count,
+                "accounted_row_count": self.conservation.accounted_row_count,
+                "replay_universe_count": self.conservation.replay_universe_count,
+                "oracle_universe_count": self.conservation.oracle_universe_count,
+                "disposition_counts": [
+                    {"label": item.label, "count": item.count}
+                    for item in self.conservation.disposition_counts
+                ],
+                "terminal_counts": [
+                    {"label": item.label, "count": item.count}
+                    for item in self.conservation.terminal_counts
+                ],
+                "duplicate_row_keys": list(self.conservation.duplicate_row_keys),
+                "duplicate_evidence_keys": list(self.conservation.duplicate_evidence_keys),
+                "violations": list(self.conservation.violations),
+                "partition_ok": self.conservation.partition_ok,
+            },
+            "accounting_complete": self.accounting_complete,
+            "comparable": self.comparable,
+        }
+
+
+def _missing_coordinate() -> UKCheckpointCommensurability:
+    return UKCheckpointCommensurability(
+        left_digest="",
+        right_digest="",
+        status=UKCheckpointCommensurabilityStatus.UNKNOWN,
+        mismatched_dimensions=("coordinate",),
+        reason="legal-state coordinate was not supplied",
+    )
+
+
+def _source_terminal(status: UKDivergenceSourceStatus) -> UKDivergenceTerminal | None:
+    return {
+        UKDivergenceSourceStatus.ABSENT: UKDivergenceTerminal.SOURCE_ABSENT,
+        UKDivergenceSourceStatus.AMBIGUOUS_CHOICE: UKDivergenceTerminal.SOURCE_AMBIGUOUS_CHOICE,
+        UKDivergenceSourceStatus.TOO_SMALL: UKDivergenceTerminal.SOURCE_ABSENT,
+        UKDivergenceSourceStatus.MULTIPLE_CHOICES: UKDivergenceTerminal.SOURCE_AMBIGUOUS_CHOICE,
+        UKDivergenceSourceStatus.METADATA_ONLY: UKDivergenceTerminal.SOURCE_METADATA_ONLY,
+        UKDivergenceSourceStatus.SCHEMA_UNSUPPORTED: UKDivergenceTerminal.SOURCE_SCHEMA_UNSUPPORTED,
+        UKDivergenceSourceStatus.MALFORMED: UKDivergenceTerminal.SOURCE_MALFORMED,
+        UKDivergenceSourceStatus.WRONG_MANIFESTATION: UKDivergenceTerminal.SOURCE_WRONG_MANIFESTATION,
+        UKDivergenceSourceStatus.UNREADABLE: UKDivergenceTerminal.SOURCE_UNREADABLE,
+    }.get(status)
+
+
+def _effect_terminal(account: UKEffectFeedAccountHead | None) -> UKDivergenceTerminal | None:
+    if account is None:
+        return UKDivergenceTerminal.EFFECT_ACCOUNT_PARTIAL
+    if any("conflict" in rule.casefold() for rule in account.parse_rejection_rules):
+        return UKDivergenceTerminal.EFFECT_DUPLICATE_CONFLICT
+    if not account.complete:
+        return UKDivergenceTerminal.EFFECT_ACCOUNT_PARTIAL
+    return None
+
+
+def _oracle_proof(evidence: UKDivergenceNodeEvidence | None) -> bool:
+    if evidence is None or not evidence.receipts or not evidence.mutation_events:
+        return False
+    if any(not receipt.divergence_explained for receipt in evidence.receipts):
+        return False
+    return all(not event.failure_reason for event in evidence.mutation_events)
+
+
+def _row_terminal(
+    row: UKComparisonRow,
+    *,
+    source: UKDivergenceSourceWitness,
+    effect_account: UKEffectFeedAccountHead | None,
+    commensurability: UKCheckpointCommensurability,
+    evidence: UKDivergenceNodeEvidence | None,
+    evidence_conflict: bool,
+) -> tuple[UKDivergenceTerminal, str]:
+    if commensurability.blocking:
+        return (
+            UKDivergenceTerminal.COORDINATE_NONCOMMENSURATE,
+            commensurability.reason or "coordinate commensurability is blocking",
+        )
+    if evidence_conflict:
+        return UKDivergenceTerminal.EVIDENCE_CONFLICT, "duplicate evidence for rooted subject"
+    if row.disposition is UKComparisonDisposition.COLLISION:
+        return UKDivergenceTerminal.COMPARISON_IDENTITY_COLLISION, "rooted comparison collision"
+    if row.disposition is UKComparisonDisposition.SAME:
+        source_terminal = _source_terminal(source.status)
+        if source_terminal is not None:
+            return source_terminal, f"source manifestation status is {source.status.value}"
+        effect_terminal = _effect_terminal(effect_account)
+        if effect_terminal is not None:
+            return effect_terminal, "effect-feed account is not complete"
+        return UKDivergenceTerminal.AGREEMENT_EXACT, "exact rooted components agree"
+    if row.disposition is UKComparisonDisposition.TEXT_DIFF:
+        return UKDivergenceTerminal.COMPARISON_PROFILE_DIFFERENCE, "rooted exact profile differs"
+    if row.disposition is UKComparisonDisposition.ONLY_ORACLE:
+        source_terminal = _source_terminal(source.status)
+        if source_terminal is not None:
+            return source_terminal, f"source manifestation status is {source.status.value}"
+        effect_terminal = _effect_terminal(effect_account)
+        if effect_terminal is not None:
+            return effect_terminal, "effect-feed account is not complete"
+        if evidence is not None and evidence.source_effect_ids:
+            return (
+                UKDivergenceTerminal.OPERATION_REJECTED,
+                "source effect is present but no replay node landed",
+            )
+        return (
+            UKDivergenceTerminal.DETERMINISTIC_COMPILER_GAP,
+            "complete source/effect account has no replay node",
+        )
+    if row.disposition is UKComparisonDisposition.ONLY_REPLAY:
+        if _oracle_proof(evidence):
+            return (
+                UKDivergenceTerminal.ORACLE_SUSPECT_PROVED,
+                "landed receipt and independent mutation event are present",
+            )
+        return (
+            UKDivergenceTerminal.ORACLE_SUSPECT_UNPROVED,
+            "replay-only node lacks a complete landed-write proof",
+        )
+    raise ValueError(f"{UK_DIVERGENCE_ACCOUNT_RULE_ID}: unsupported comparison disposition")
+
+
+def _digest_payload(value: object) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _count_rows(values: Sequence[str]) -> tuple[UKDivergenceCount, ...]:
+    counts = Counter(values)
+    return tuple(
+        UKDivergenceCount(label=label, count=counts[label])
+        for label in sorted(counts)
+    )
+
+
+def build_uk_divergence_account(
+    rows: Sequence[UKComparisonRow],
+    *,
+    source: UKDivergenceSourceWitness,
+    effect_account: UKEffectFeedAccountHead | None,
+    commensurability: UKCheckpointCommensurability | None,
+    node_evidence: Sequence[UKDivergenceNodeEvidence] = (),
+) -> UKDivergenceAccount:
+    """Join canonical UK artifacts into one total causal account.
+
+    ``rows`` must come from :func:`compare_snapshots` or its coordinate-gated
+    sibling.  The builder validates statute identity and duplicate keyed
+    evidence, but does not try to repair either.  A missing coordinate is
+    represented as a blocking ``UNKNOWN`` commensurability and every row is
+    retained with ``coordinate_noncommensurate``.
+    """
+
+    if not rows and not source.statute_id:
+        raise ValueError("divergence account requires a statute id")
+    # Comparison order is a projection detail.  Account roots must not depend
+    # on traversal/fetch order, so canonicalize only by the already-typed
+    # rooted key and retain duplicate rows for the conservation violation.
+    row_tuple = tuple(
+        sorted(
+            rows,
+            key=lambda row: (
+                str(row.key.address),
+                row.disposition.value,
+                row.replay.structural_digest if row.replay is not None else "",
+                row.oracle.structural_digest if row.oracle is not None else "",
+            ),
+        )
+    )
+    if any(row.key.statute_id != source.statute_id for row in row_tuple):
+        raise ValueError("comparison rows and source witness must name one statute")
+    if effect_account is not None and effect_account.statute_id != source.statute_id:
+        raise ValueError("effect account and source witness must name one statute")
+    coordinate = commensurability or _missing_coordinate()
+
+    evidence_by_key: dict[UKComparisonNodeKey, UKDivergenceNodeEvidence] = {}
+    duplicate_evidence: set[UKComparisonNodeKey] = set()
+    for evidence in node_evidence:
+        if evidence.key.statute_id != source.statute_id:
+            raise ValueError("node evidence and source witness must name one statute")
+        if evidence.key in evidence_by_key:
+            duplicate_evidence.add(evidence.key)
+            continue
+        evidence_by_key[evidence.key] = evidence
+
+    row_key_counts = Counter(row.key for row in row_tuple)
+    duplicate_rows = tuple(
+        sorted(str(key.address) for key, count in row_key_counts.items() if count > 1)
+    )
+    entries: list[UKDivergenceRow] = []
+    for row in row_tuple:
+        evidence = evidence_by_key.get(row.key)
+        terminal, reason = _row_terminal(
+            row,
+            source=source,
+            effect_account=effect_account,
+            commensurability=coordinate,
+            evidence=evidence,
+            evidence_conflict=row.key in duplicate_evidence,
+        )
+        receipt_ids = (
+            tuple(receipt.op_id for receipt in evidence.receipts)
+            if evidence is not None
+            else ()
+        )
+        event_ids = (
+            tuple(
+                event.intrinsic_operation_id or event.op_id
+                for event in evidence.mutation_events
+            )
+            if evidence is not None
+            else ()
+        )
+        entries.append(
+            UKDivergenceRow(
+                key=row.key,
+                disposition=row.disposition,
+                terminal=terminal,
+                replay_structural_digest=(
+                    row.replay.structural_digest if row.replay is not None else ""
+                ),
+                oracle_structural_digest=(
+                    row.oracle.structural_digest if row.oracle is not None else ""
+                ),
+                source_effect_ids=evidence.source_effect_ids if evidence is not None else (),
+                operation_ids=evidence.operation_ids if evidence is not None else (),
+                receipt_op_ids=receipt_ids,
+                mutation_event_ids=event_ids,
+                finding_ids=(evidence.finding_ids if evidence is not None else ()),
+                reason=reason,
+            )
+        )
+
+    disposition_values = tuple(row.disposition.value for row in entries)
+    terminal_values = tuple(row.terminal.value for row in entries)
+    violations: list[str] = []
+    if duplicate_rows:
+        violations.append("uk_divergence_account_duplicate_comparison_key")
+    if duplicate_evidence:
+        violations.append("uk_divergence_account_duplicate_evidence_key")
+    conservation = UKDivergenceConservation(
+        input_row_count=len(row_tuple),
+        accounted_row_count=len(entries),
+        replay_universe_count=sum(row.replay is not None for row in row_tuple),
+        oracle_universe_count=sum(row.oracle is not None for row in row_tuple),
+        disposition_counts=_count_rows(disposition_values),
+        terminal_counts=_count_rows(terminal_values),
+        duplicate_row_keys=duplicate_rows,
+        duplicate_evidence_keys=tuple(sorted(str(key.address) for key in duplicate_evidence)),
+        violations=tuple(violations),
+    )
+    root_payload = {
+        "rule_id": UK_DIVERGENCE_ACCOUNT_RULE_ID,
+        "statute_id": source.statute_id,
+        "source": {
+            "status": source.status.value,
+            "locator": source.locator,
+            "body_sha256": source.body_sha256,
+            "finding_ids": list(source.finding_ids),
+        },
+        "effect_account_root": effect_account.account_root if effect_account is not None else "",
+        "effect_account_complete": effect_account.complete if effect_account is not None else False,
+        "commensurability": coordinate.to_dict(),
+        "rows": [
+            {
+                "address": str(row.key.address),
+                "disposition": row.disposition.value,
+                "terminal": row.terminal.value,
+                "replay_structural_digest": row.replay_structural_digest,
+                "oracle_structural_digest": row.oracle_structural_digest,
+                "source_effect_ids": list(row.source_effect_ids),
+                "operation_ids": list(row.operation_ids),
+                "receipt_op_ids": list(row.receipt_op_ids),
+                "mutation_event_ids": list(row.mutation_event_ids),
+                "finding_ids": list(row.finding_ids),
+                "reason": row.reason,
+            }
+            for row in entries
+        ],
+        "conservation": {
+            "input_row_count": conservation.input_row_count,
+            "accounted_row_count": conservation.accounted_row_count,
+            "replay_universe_count": conservation.replay_universe_count,
+            "oracle_universe_count": conservation.oracle_universe_count,
+            "disposition_counts": [
+                {"label": item.label, "count": item.count}
+                for item in conservation.disposition_counts
+            ],
+            "terminal_counts": [
+                {"label": item.label, "count": item.count}
+                for item in conservation.terminal_counts
+            ],
+            "duplicate_row_keys": list(conservation.duplicate_row_keys),
+            "duplicate_evidence_keys": list(conservation.duplicate_evidence_keys),
+            "violations": list(conservation.violations),
+        },
+    }
+    return UKDivergenceAccount(
+        statute_id=source.statute_id,
+        source=source,
+        effect_account_root=(effect_account.account_root if effect_account is not None else ""),
+        effect_account_complete=(effect_account.complete if effect_account is not None else False),
+        commensurability=coordinate,
+        rows=tuple(entries),
+        conservation=conservation,
+        account_root=_digest_payload(root_payload),
+    )
+
+
+__all__ = [
+    "UK_DIVERGENCE_ACCOUNT_RULE_ID",
+    "UKDivergenceAccount",
+    "UKDivergenceConservation",
+    "UKDivergenceCount",
+    "UKDivergenceNodeEvidence",
+    "UKDivergenceRow",
+    "UKDivergenceSourceStatus",
+    "UKDivergenceSourceWitness",
+    "UKDivergenceTerminal",
+    "build_uk_divergence_account",
+]

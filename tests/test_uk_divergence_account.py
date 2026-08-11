@@ -1,0 +1,242 @@
+from __future__ import annotations
+
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress
+from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
+from lawvm.tools.uk_divergence_account import (
+    UKDivergenceNodeEvidence,
+    UKDivergenceSourceStatus,
+    UKDivergenceSourceWitness,
+    UKDivergenceTerminal,
+    build_uk_divergence_account,
+)
+from lawvm.tools.uk_structural_comparison_v2 import (
+    compare_snapshots,
+    snapshot_from_ir,
+)
+from lawvm.uk_legislation.effect_feed_account import build_effect_feed_account
+from lawvm.uk_legislation.state_coordinate import (
+    UKCheckpointCommensurability,
+    UKCheckpointCommensurabilityStatus,
+)
+
+
+def _statute(*children: IRNode) -> IRStatute:
+    return IRStatute(
+        statute_id="ukpga/test/causal",
+        title="Causal test",
+        body=IRNode(kind=IRNodeKind.BODY, children=children),
+    )
+
+
+def _section(label: str, text: str) -> IRNode:
+    return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)
+
+
+def _source(
+    status: UKDivergenceSourceStatus = UKDivergenceSourceStatus.PARSED_NONEMPTY,
+) -> UKDivergenceSourceWitness:
+    return UKDivergenceSourceWitness(
+        statute_id="ukpga/test/causal",
+        status=status,
+        locator="archive://enacted.xml",
+        body_sha256="a" * 64,
+    )
+
+
+def _account():
+    page = "https://example.test/effects.feed"
+    body = (
+        '<feed xmlns="http://www.w3.org/2005/Atom" '
+        'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation" '
+        'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        '<leg:totalPages>1</leg:totalPages>'
+        '<entry><ukm:Effect EffectId="effect-1" Type="inserted" Applied="true"/></entry>'
+        "</feed>"
+    ).encode()
+    return build_effect_feed_account(
+        "ukpga/test/causal",
+        ((page, body),),
+    )
+
+
+def _exact_coordinate() -> UKCheckpointCommensurability:
+    return UKCheckpointCommensurability(
+        left_digest="b" * 64,
+        right_digest="c" * 64,
+        status=UKCheckpointCommensurabilityStatus.EXACT,
+        reason="test coordinate is exact",
+    )
+
+
+def test_exact_agreement_has_a_terminal_and_stable_account_root() -> None:
+    replay = snapshot_from_ir(_statute(_section("1", "same")))
+    oracle = snapshot_from_ir(_statute(_section("1", "same")))
+    rows = compare_snapshots(replay, oracle)
+
+    first = build_uk_divergence_account(
+        rows,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+    )
+    second = build_uk_divergence_account(
+        tuple(reversed(rows)),
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+    )
+
+    assert first.accounting_complete is True
+    assert first.rows[0].terminal is UKDivergenceTerminal.AGREEMENT_EXACT
+    assert first.account_root == second.account_root
+
+
+def test_coordinate_block_is_preserved_for_every_row() -> None:
+    replay = snapshot_from_ir(_statute(_section("1", "replay")))
+    oracle = snapshot_from_ir(_statute(_section("1", "oracle")))
+    rows = compare_snapshots(replay, oracle)
+
+    account = build_uk_divergence_account(
+        rows,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=None,
+    )
+
+    assert account.comparable is False
+    assert all(
+        row.terminal is UKDivergenceTerminal.COORDINATE_NONCOMMENSURATE
+        for row in account.rows
+    )
+
+
+def test_only_oracle_with_complete_source_account_is_compiler_gap() -> None:
+    replay = snapshot_from_ir(_statute())
+    oracle = snapshot_from_ir(_statute(_section("1", "keeper")))
+    rows = compare_snapshots(replay, oracle)
+
+    account = build_uk_divergence_account(
+        rows,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+    )
+
+    section_row = next(row for row in account.rows if row.key.address.leaf_kind() == "section")
+    assert section_row.terminal is UKDivergenceTerminal.DETERMINISTIC_COMPILER_GAP
+
+
+def test_only_replay_requires_receipt_and_independent_mutation_proof() -> None:
+    replay = snapshot_from_ir(_statute(_section("1", "replay")))
+    oracle = snapshot_from_ir(_statute())
+    rows = compare_snapshots(replay, oracle)
+    key = next(row.key for row in rows if row.key.address.leaf_kind() == "section")
+    path = (("section", "1"),)
+    receipt = WriteReceipt(
+        op_id="op-1",
+        helper="test",
+        action="replace",
+        bound_target_path=path,
+        landed_primary_path=path,
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    event = MutationEvent(
+        op_id="op-1",
+        source_statute="ukpga/test/causal",
+        action="replace",
+        helper="test",
+        outcome="replaced_node",
+        replaced_paths=(path,),
+    )
+    evidence = UKDivergenceNodeEvidence(
+        key=key,
+        operation_ids=("op-1",),
+        receipts=(receipt,),
+        mutation_events=(event,),
+    )
+
+    proved = build_uk_divergence_account(
+        rows,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+        node_evidence=(evidence,),
+    )
+    unproved = build_uk_divergence_account(
+        rows,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+    )
+
+    proved_section = next(row for row in proved.rows if row.key.address.leaf_kind() == "section")
+    unproved_section = next(row for row in unproved.rows if row.key.address.leaf_kind() == "section")
+    assert proved_section.terminal is UKDivergenceTerminal.ORACLE_SUSPECT_PROVED
+    assert unproved_section.terminal is UKDivergenceTerminal.ORACLE_SUSPECT_UNPROVED
+
+
+def test_source_frontier_precedes_effect_gap() -> None:
+    replay = snapshot_from_ir(_statute())
+    oracle = snapshot_from_ir(_statute(_section("1", "keeper")))
+    rows = compare_snapshots(replay, oracle)
+
+    account = build_uk_divergence_account(
+        rows,
+        source=_source(UKDivergenceSourceStatus.METADATA_ONLY),
+        effect_account=None,
+        commensurability=_exact_coordinate(),
+    )
+
+    section_row = next(row for row in account.rows if row.key.address.leaf_kind() == "section")
+    assert section_row.terminal is UKDivergenceTerminal.SOURCE_METADATA_ONLY
+
+
+def test_duplicate_keyed_evidence_is_a_visible_partition_violation() -> None:
+    snapshot = snapshot_from_ir(_statute(_section("1", "same")))
+    rows = compare_snapshots(snapshot, snapshot)
+    evidence = UKDivergenceNodeEvidence(key=rows[0].key, finding_ids=("f-1",))
+
+    account = build_uk_divergence_account(
+        rows,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+        node_evidence=(evidence, evidence),
+    )
+
+    assert account.rows[0].terminal is UKDivergenceTerminal.EVIDENCE_CONFLICT
+    assert account.accounting_complete is False
+    assert "uk_divergence_account_duplicate_evidence_key" in account.conservation.violations
+
+
+def test_collision_is_not_resolved_by_first_node() -> None:
+    duplicate = IRStatute(
+        statute_id="ukpga/test/causal",
+        title="Causal test",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(
+            IRNode(kind=IRNodeKind.SCHEDULE, label="1"),
+            IRNode(kind=IRNodeKind.SCHEDULE, label="1"),
+        ),
+    )
+    rows = compare_snapshots(snapshot_from_ir(duplicate), snapshot_from_ir(duplicate))
+
+    account = build_uk_divergence_account(
+        rows,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+    )
+
+    collision_row = next(
+        row
+        for row in account.rows
+        if row.key.address == LegalAddress(path=(), root="supplements")
+    )
+    assert collision_row.terminal is UKDivergenceTerminal.COMPARISON_IDENTITY_COLLISION
+    assert collision_row.key.address == LegalAddress(
+        path=(),
+        root="supplements",
+    )
