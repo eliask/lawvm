@@ -1075,8 +1075,16 @@ def parse_effects_from_bytes(
     parse_rejections_out: Optional[list[dict[str, Any]]] = None,
     feed_locators: Optional[list[str]] = None,
     statute_id: str = "",
+    deduplicate: bool = True,
 ) -> list[UKEffectRecord]:
-    """Parse effect feed pages from raw bytes into a list of UKEffectRecord."""
+    """Parse effect feed pages into records, optionally retaining duplicate rows.
+
+    The normal parser path keeps its historical duplicate adjudication.  The
+    immutable effect-account builder may request the lossless pre-dedup row
+    stream so a separately validated, source-backed supersession witness can
+    select one exact survivor; absent that witness the account still withholds
+    competing identities.
+    """
     ns = {
         "atom": "http://www.w3.org/2005/Atom",
         "ukm": "http://www.legislation.gov.uk/namespaces/metadata",
@@ -1193,6 +1201,8 @@ def parse_effects_from_bytes(
                     ),
                 )
             )
+    if not deduplicate:
+        return records
     return _deduplicate_effect_records(
         records,
         parse_rejections_out=parse_rejections_out,

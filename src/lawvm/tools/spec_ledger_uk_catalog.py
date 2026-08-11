@@ -71,6 +71,10 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A post-publication mutation of a mutable effect record invalidates the account root and blocks completeness instead of silently retaining source-account authority.",
     "uk_effect_feed_account.occurrence_version_v1":
         "Each UK effect occurrence retains a body/record digest and explicit single-source, identical, unresolved, or conflict-blocked version status; no feed order or absent chronology silently chooses supersession.",
+    "uk_effect_feed_account.supersession_with_witness_v1":
+        "A UK effect occurrence may be marked superseded only when an explicit source-history witness identifies the exact conflicting rows, retained source page digest, chronology witness, and one exact surviving row; feed order and modified timestamps never infer precedence.",
+    "uk_effect_feed_account.supersession_witness_invalid":
+        "A malformed or source-mismatched UK supersession witness remains a blocking account residual and cannot select a canonical effect record or authorize replay.",
     "uk.second_frontend.typed_effect_owner_audit.v1":
         "The UK second-frontend qualification report remains a read-only blocked-owner audit over typed effect rows; it cannot grant selector, legal-state, identity, occupancy, or public-claim authority.",
     "uk_oracle_suspect_proof_validated":

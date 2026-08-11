@@ -28,6 +28,7 @@ from lawvm.uk_legislation.effects import (
     _effect_feed_declared_page_count,
     _parse_effects_feed_payload,
     _certify_effect_feed_generation,
+    _deduplicate_effect_records,
     parse_effects_from_bytes,
 )
 
@@ -44,6 +45,12 @@ UK_EFFECT_ACCOUNT_INTEGRITY_INVALID_RULE_ID = (
 )
 UK_EFFECT_ACCOUNT_OCCURRENCE_VERSION_RULE_ID = (
     "uk_effect_feed_account.occurrence_version_v1"
+)
+UK_EFFECT_ACCOUNT_SUPERSESSION_RULE_ID = (
+    "uk_effect_feed_account.supersession_with_witness_v1"
+)
+UK_EFFECT_ACCOUNT_SUPERSESSION_INVALID_RULE_ID = (
+    "uk_effect_feed_account.supersession_witness_invalid"
 )
 
 
@@ -119,10 +126,10 @@ class UKEffectOccurrence:
 class UKEffectOccurrenceVersionStatus(StrEnum):
     """Source-account status for one occurrence/version row.
 
-    SUPERSEDED_WITH_WITNESS is intentionally not inferred by this account
-    builder: the current feed schema exposes no authoritative chronology
-    relation. A future source-owned adapter may emit it only with an explicit
-    witness; absent that witness, competing variants stay CONFLICT_BLOCKED.
+    SUPERSEDED_WITH_WITNESS is never inferred from feed order or a modified
+    timestamp.  It is emitted only when a typed source-owned witness identifies
+    the exact conflicting rows and the exact surviving row; absent that
+    witness, competing variants stay CONFLICT_BLOCKED.
     """
 
     SINGLE_SOURCE = "single_source"
@@ -130,6 +137,93 @@ class UKEffectOccurrenceVersionStatus(StrEnum):
     SUPERSEDED_WITH_WITNESS = "superseded_with_witness"
     CONFLICT_BLOCKED = "conflict_blocked"
     UNRESOLVED = "unresolved"
+
+
+class UKEffectSupersessionRelation(StrEnum):
+    """The source-backed relation used by the occurrence/version ledger."""
+
+    SOURCE_UPDATE = "source_update"
+
+
+@dataclass(frozen=True, slots=True)
+class UKEffectSupersessionWitness:
+    """An explicit source witness selecting one row from a conflicting group.
+
+    This is an evidence-plane carrier only.  It contains no replay operation,
+    target, or execution-authorization field.  The account validator checks
+    that the witness matches the parser's exact conflict group and a retained
+    source page before it can affect the canonical evidence record set.
+    """
+
+    effect_id: str
+    row_indexes: tuple[int, ...]
+    superseded_row_index: int
+    surviving_row_index: int
+    source_locator: str
+    source_body_sha256: str
+    chronology_locator: str
+    chronology_sha256: str
+    reason: str
+    relation: UKEffectSupersessionRelation = (
+        UKEffectSupersessionRelation.SOURCE_UPDATE
+    )
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "effect_id",
+            "source_locator",
+            "chronology_locator",
+            "reason",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(
+                    f"{UK_EFFECT_ACCOUNT_SUPERSESSION_RULE_ID}: "
+                    f"{field_name} is required"
+                )
+        if type(self.relation) is not UKEffectSupersessionRelation:
+            raise TypeError(
+                f"{UK_EFFECT_ACCOUNT_SUPERSESSION_RULE_ID}: invalid relation"
+            )
+        if type(self.row_indexes) is not tuple or len(self.row_indexes) < 2:
+            raise ValueError(
+                f"{UK_EFFECT_ACCOUNT_SUPERSESSION_RULE_ID}: "
+                "row_indexes must contain at least two rows"
+            )
+        if any(type(index) is not int or index < 0 for index in self.row_indexes):
+            raise ValueError(
+                f"{UK_EFFECT_ACCOUNT_SUPERSESSION_RULE_ID}: "
+                "row_indexes must be non-negative integers"
+            )
+        if self.row_indexes != tuple(sorted(set(self.row_indexes))):
+            raise ValueError(
+                f"{UK_EFFECT_ACCOUNT_SUPERSESSION_RULE_ID}: "
+                "row_indexes must be sorted and unique"
+            )
+        if self.superseded_row_index not in self.row_indexes:
+            raise ValueError(
+                f"{UK_EFFECT_ACCOUNT_SUPERSESSION_RULE_ID}: "
+                "superseded row is outside the conflict group"
+            )
+        if self.surviving_row_index not in self.row_indexes:
+            raise ValueError(
+                f"{UK_EFFECT_ACCOUNT_SUPERSESSION_RULE_ID}: "
+                "surviving row is outside the conflict group"
+            )
+        if self.superseded_row_index == self.surviving_row_index:
+            raise ValueError(
+                f"{UK_EFFECT_ACCOUNT_SUPERSESSION_RULE_ID}: "
+                "surviving and superseded rows must differ"
+            )
+        for field_name in ("source_body_sha256", "chronology_sha256"):
+            value = getattr(self, field_name)
+            if type(value) is not str or len(value) != 64 or any(
+                char not in "0123456789abcdef" for char in value
+            ):
+                raise ValueError(
+                    f"{UK_EFFECT_ACCOUNT_SUPERSESSION_RULE_ID}: "
+                    f"{field_name} must be lowercase SHA-256"
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,6 +273,7 @@ class UKEffectFeedAccountHead:
     )
     convergence_witnesses: tuple[str, ...] = ()
     occurrence_versions: tuple[UKEffectOccurrenceVersion, ...] = ()
+    supersession_witnesses: tuple[UKEffectSupersessionWitness, ...] = ()
 
     @property
     def integrity_valid(self) -> bool:
@@ -205,6 +300,7 @@ class UKEffectFeedAccountHead:
             convergence_status=self.convergence_status,
             convergence_witnesses=self.convergence_witnesses,
             occurrence_versions=self.occurrence_versions,
+            supersession_witnesses=self.supersession_witnesses,
         )
         return expected_root == self.account_root
 
@@ -213,6 +309,31 @@ class UKEffectFeedAccountHead:
         """Return whether this account can be treated as a complete source set."""
 
         record_ids = frozenset(record.effect_id for record in self.records)
+        superseded_effect_ids = frozenset(
+            version.effect_id
+            for version in self.occurrence_versions
+            if version.status
+            is UKEffectOccurrenceVersionStatus.SUPERSEDED_WITH_WITNESS
+        )
+        witness_effect_ids = frozenset(
+            witness.effect_id for witness in self.supersession_witnesses
+        )
+        blocking_rules = set(self.parse_rejection_rules)
+        # The conflict receipt is retained as source evidence even after an
+        # exact source witness selects the survivor.  Every other blocking
+        # diagnostic remains a completeness blocker.
+        if (
+            len(witness_effect_ids) == len(self.supersession_witnesses)
+            and superseded_effect_ids == witness_effect_ids
+            and (
+                not witness_effect_ids
+                or UK_EFFECT_FEED_DUPLICATE_ID_CONFLICT_RULE_ID
+                in self.parse_rejection_rules
+            )
+        ):
+            blocking_rules.discard(UK_EFFECT_FEED_DUPLICATE_ID_CONFLICT_RULE_ID)
+        else:
+            blocking_rules.add(UK_EFFECT_ACCOUNT_SUPERSESSION_INVALID_RULE_ID)
         return (
             self.generation.complete
             and self.convergence_status
@@ -220,7 +341,7 @@ class UKEffectFeedAccountHead:
                 UKEffectFeedConvergenceStatus.PINNED_OFFLINE,
                 UKEffectFeedConvergenceStatus.STABLE,
             }
-            and not self.parse_rejection_rules
+            and not blocking_rules
             and all(
                 witness.payload_valid for witness in self.page_witnesses
             )
@@ -286,6 +407,22 @@ class UKEffectFeedAccountHead:
             "parse_rejection_rules": list(self.parse_rejection_rules),
             "convergence_status": self.convergence_status.value,
             "convergence_witnesses": list(self.convergence_witnesses),
+            "supersession_witnesses": [
+                {
+                    "rule_id": UK_EFFECT_ACCOUNT_SUPERSESSION_RULE_ID,
+                    "effect_id": witness.effect_id,
+                    "row_indexes": list(witness.row_indexes),
+                    "superseded_row_index": witness.superseded_row_index,
+                    "surviving_row_index": witness.surviving_row_index,
+                    "source_locator": witness.source_locator,
+                    "source_body_sha256": witness.source_body_sha256,
+                    "chronology_locator": witness.chronology_locator,
+                    "chronology_sha256": witness.chronology_sha256,
+                    "reason": witness.reason,
+                    "relation": witness.relation.value,
+                }
+                for witness in self.supersession_witnesses
+            ],
         }
 
 
@@ -342,10 +479,137 @@ def _record_digest(record: UKEffectRecord) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _conflict_rows_by_effect(
+    parse_rejections: Sequence[Mapping[str, object]],
+) -> dict[str, tuple[int, ...]]:
+    """Return parser-owned row coordinates for each duplicate conflict."""
+
+    conflicts: dict[str, tuple[int, ...]] = {}
+    for rejection in parse_rejections:
+        if rejection.get("rule_id") != UK_EFFECT_FEED_DUPLICATE_ID_CONFLICT_RULE_ID:
+            continue
+        effect_id = rejection.get("effect_id")
+        raw_indexes = rejection.get("row_indexes")
+        if not isinstance(effect_id, str) or not effect_id:
+            continue
+        if not isinstance(raw_indexes, Sequence) or isinstance(
+            raw_indexes, (str, bytes, bytearray)
+        ):
+            continue
+        validated_indexes: list[int] = []
+        for index in raw_indexes:
+            if type(index) is not int or index < 0:
+                validated_indexes = []
+                break
+            validated_indexes.append(index)
+        if not validated_indexes:
+            continue
+        row_indexes = tuple(validated_indexes)
+        if row_indexes != tuple(sorted(set(row_indexes))) or len(row_indexes) < 2:
+            continue
+        previous = conflicts.get(effect_id)
+        if previous is None:
+            conflicts[effect_id] = row_indexes
+        elif previous != row_indexes:
+            # Conflicting duplicate receipts for the same identity are
+            # themselves ambiguous; no witness may authorize that group.
+            conflicts[effect_id] = ()
+    return conflicts
+
+
+def _append_supersession_invalid(
+    parse_rejections: list[dict[str, object]],
+    *,
+    witness_index: int,
+    effect_id: str,
+    reason: str,
+) -> None:
+    parse_rejections.append(
+        {
+            "rule_id": UK_EFFECT_ACCOUNT_SUPERSESSION_INVALID_RULE_ID,
+            "phase": "normalize",
+            "reason": reason,
+            "blocking": True,
+            "witness_index": witness_index,
+            "effect_id": effect_id,
+        }
+    )
+
+
+def _validate_supersession_witnesses(
+    witnesses: tuple[UKEffectSupersessionWitness, ...],
+    *,
+    parse_rejections: list[dict[str, object]],
+    page_witnesses: tuple[UKEffectPageWitness, ...],
+    occurrences: tuple[UKEffectOccurrence, ...],
+    raw_records: tuple[UKEffectRecord, ...],
+) -> frozenset[str]:
+    """Validate explicit source precedence without inferring chronology."""
+
+    conflict_rows = _conflict_rows_by_effect(parse_rejections)
+    page_digests = {
+        witness.locator: witness.body_sha256 for witness in page_witnesses
+    }
+    seen_effect_ids: set[str] = set()
+    valid_effect_ids: set[str] = set()
+    for witness_index, witness in enumerate(witnesses):
+        reason: str | None = None
+        if witness.effect_id in seen_effect_ids:
+            reason = "A supersession witness was supplied more than once for one effect id."
+        else:
+            seen_effect_ids.add(witness.effect_id)
+        expected_rows = conflict_rows.get(witness.effect_id)
+        if reason is None and (expected_rows is None or not expected_rows):
+            reason = (
+                "The witness does not match a parser-owned conflicting duplicate "
+                "effect group."
+            )
+        if reason is None and witness.row_indexes != expected_rows:
+            reason = (
+                "The witness row coordinates differ from the parser's exact "
+                "duplicate-conflict coordinates."
+            )
+        if reason is None and any(
+            row_index >= len(raw_records)
+            or raw_records[row_index].effect_id != witness.effect_id
+            for row_index in witness.row_indexes
+        ):
+            reason = (
+                "The witness row coordinates do not identify the declared effect "
+                "in the lossless parser stream."
+            )
+        if reason is None and witness.source_locator not in page_digests:
+            reason = "The witness source locator is not one of the retained feed pages."
+        if reason is None and page_digests.get(witness.source_locator) != witness.source_body_sha256:
+            reason = "The witness source body digest does not match its retained page."
+        if reason is None and not any(
+            occurrence.effect_id == witness.effect_id
+            and occurrence.locator == witness.source_locator
+            for occurrence in occurrences
+        ):
+            reason = (
+                "The witness source page does not contain an occurrence of the "
+                "declared effect id."
+            )
+        if reason is None:
+            valid_effect_ids.add(witness.effect_id)
+        else:
+            _append_supersession_invalid(
+                parse_rejections,
+                witness_index=witness_index,
+                effect_id=witness.effect_id,
+                reason=reason,
+            )
+    return frozenset(valid_effect_ids)
+
+
 def _occurrence_versions(
     occurrences: tuple[UKEffectOccurrence, ...],
     records: tuple[UKEffectRecord, ...],
     parse_rejections: Sequence[Mapping[str, object]],
+    *,
+    superseded_effect_ids: frozenset[str] = frozenset(),
+    occurrence_records: Mapping[str, UKEffectRecord] | None = None,
 ) -> tuple[UKEffectOccurrenceVersion, ...]:
     """Build a lossless occurrence/version ledger without choosing precedence."""
 
@@ -354,6 +618,7 @@ def _occurrence_versions(
         for record in records
         if record.effect_id
     }
+    record_by_occurrence = occurrence_records or {}
     occurrence_counts = Counter(
         occurrence.effect_id for occurrence in occurrences if occurrence.effect_id
     )
@@ -376,8 +641,14 @@ def _occurrence_versions(
     rows: list[UKEffectOccurrenceVersion] = []
     for occurrence in occurrences:
         effect_id = occurrence.effect_id
-        record = record_by_id.get(effect_id)
-        status = duplicate_status.get(effect_id)
+        record = record_by_occurrence.get(occurrence.occurrence_id)
+        if record is None:
+            record = record_by_id.get(effect_id)
+        status = (
+            UKEffectOccurrenceVersionStatus.SUPERSEDED_WITH_WITNESS
+            if effect_id in superseded_effect_ids
+            else duplicate_status.get(effect_id)
+        )
         if status is None:
             if not effect_id or record is None:
                 status = UKEffectOccurrenceVersionStatus.UNRESOLVED
@@ -443,6 +714,7 @@ def _account_root(
     convergence_status: UKEffectFeedConvergenceStatus,
     convergence_witnesses: tuple[str, ...],
     occurrence_versions: tuple[UKEffectOccurrenceVersion, ...],
+    supersession_witnesses: tuple[UKEffectSupersessionWitness, ...],
 ) -> str:
     payload = {
         "statute_id": statute_id,
@@ -481,6 +753,22 @@ def _account_root(
             }
             for version in occurrence_versions
         ],
+        "supersession_witnesses": [
+            {
+                "rule_id": UK_EFFECT_ACCOUNT_SUPERSESSION_RULE_ID,
+                "effect_id": witness.effect_id,
+                "row_indexes": list(witness.row_indexes),
+                "superseded_row_index": witness.superseded_row_index,
+                "surviving_row_index": witness.surviving_row_index,
+                "source_locator": witness.source_locator,
+                "source_body_sha256": witness.source_body_sha256,
+                "chronology_locator": witness.chronology_locator,
+                "chronology_sha256": witness.chronology_sha256,
+                "reason": witness.reason,
+                "relation": witness.relation.value,
+            }
+            for witness in supersession_witnesses
+        ],
         "record_digests": list(record_digests),
         "generation": {
             "page_one_locator": generation.page_one_locator,
@@ -513,6 +801,7 @@ def build_effect_feed_account(
         UKEffectFeedConvergenceStatus.PINNED_OFFLINE
     ),
     convergence_witnesses: Sequence[str] = (),
+    supersession_witnesses: Sequence[UKEffectSupersessionWitness] = (),
 ) -> UKEffectFeedAccountHead:
     """Build one deterministic account head from archive/feed page witnesses."""
 
@@ -525,6 +814,28 @@ def build_effect_feed_account(
     witnesses = tuple(convergence_witnesses)
     if any(type(item) is not str or not item for item in witnesses):
         raise ValueError("convergence_witnesses must contain non-empty text")
+    source_supersession_witnesses = tuple(supersession_witnesses)
+    if any(
+        type(item) is not UKEffectSupersessionWitness
+        for item in source_supersession_witnesses
+    ):
+        raise TypeError(
+            f"{UK_EFFECT_ACCOUNT_SUPERSESSION_RULE_ID}: "
+            "supersession_witnesses must contain typed witnesses"
+        )
+    source_supersession_witnesses = tuple(
+        sorted(
+            source_supersession_witnesses,
+            key=lambda witness: (
+                witness.effect_id,
+                witness.row_indexes,
+                witness.surviving_row_index,
+                witness.superseded_row_index,
+                witness.source_locator,
+                witness.chronology_locator,
+            ),
+        )
+    )
     generation = _certify_effect_feed_generation(statute_id, list(normalized_rows))
     page_witnesses: list[UKEffectPageWitness] = []
     payloads: list[bytes] = []
@@ -561,16 +872,64 @@ def build_effect_feed_account(
         )
 
     parse_rejections: list[dict[str, object]] = []
-    records = tuple(
+    raw_records = tuple(
         parse_effects_from_bytes(
             payloads,
             parse_rejections_out=parse_rejections,
             feed_locators=locators,
             statute_id=statute_id,
+            deduplicate=False,
         )
     )
     page_tuple = tuple(page_witnesses)
     occurrence_tuple = tuple(occurrences)
+    canonical_records = _deduplicate_effect_records(
+        list(raw_records),
+        parse_rejections_out=parse_rejections,
+        statute_id=statute_id,
+    )
+    valid_superseded_effect_ids = _validate_supersession_witnesses(
+        source_supersession_witnesses,
+        parse_rejections=parse_rejections,
+        page_witnesses=page_tuple,
+        occurrences=occurrence_tuple,
+        raw_records=raw_records,
+    )
+    occurrence_records: dict[str, UKEffectRecord] = {}
+    if len(raw_records) != len(occurrence_tuple):
+        parse_rejections.append(
+            {
+                "rule_id": UK_EFFECT_ACCOUNT_OCCURRENCE_UNPARSED_RULE_ID,
+                "phase": "normalize",
+                "reason": (
+                    "The lossless effect parser and occurrence provenance stream "
+                    "did not expose the same number of source rows."
+                ),
+                "blocking": True,
+                "record_count": len(raw_records),
+                "occurrence_count": len(occurrence_tuple),
+            }
+        )
+    for occurrence, record in zip(occurrence_tuple, raw_records, strict=False):
+        occurrence_records[occurrence.occurrence_id] = record
+    raw_index_by_object = {
+        id(record): row_index for row_index, record in enumerate(raw_records)
+    }
+    selected_records = {id(record): record for record in canonical_records}
+    for witness in source_supersession_witnesses:
+        if witness.effect_id not in valid_superseded_effect_ids:
+            continue
+        for record in raw_records:
+            if record.effect_id == witness.effect_id:
+                selected_records.pop(id(record), None)
+        survivor = raw_records[witness.surviving_row_index]
+        selected_records[id(survivor)] = survivor
+    records = tuple(
+        sorted(
+            selected_records.values(),
+            key=lambda record: raw_index_by_object[id(record)],
+        )
+    )
     rejection_rule_set = {
         str(row.get("rule_id"))
         for row in parse_rejections
@@ -592,6 +951,8 @@ def build_effect_feed_account(
         occurrence_tuple,
         records,
         parse_rejections,
+        superseded_effect_ids=valid_superseded_effect_ids,
+        occurrence_records=occurrence_records,
     )
     root = _account_root(
         statute_id=statute_id,
@@ -603,6 +964,7 @@ def build_effect_feed_account(
         convergence_status=convergence_status,
         convergence_witnesses=witnesses,
         occurrence_versions=occurrence_version_rows,
+        supersession_witnesses=source_supersession_witnesses,
     )
     return UKEffectFeedAccountHead(
         statute_id=statute_id,
@@ -616,6 +978,7 @@ def build_effect_feed_account(
         convergence_status=convergence_status,
         convergence_witnesses=witnesses,
         occurrence_versions=occurrence_version_rows,
+        supersession_witnesses=source_supersession_witnesses,
     )
 
 

@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import hashlib
+from typing import cast
+
 from lawvm.uk_legislation.effect_feed_account import (
     UK_EFFECT_ACCOUNT_OCCURRENCE_ID_MISSING_RULE_ID,
+    UK_EFFECT_ACCOUNT_SUPERSESSION_INVALID_RULE_ID,
+    UK_EFFECT_FEED_DUPLICATE_ID_CONFLICT_RULE_ID,
     UKEffectFeedConvergenceStatus,
     UKEffectOccurrenceVersionStatus,
     UKEffectPageResponse,
+    UKEffectSupersessionWitness,
     acquire_convergent_effect_feed,
     build_effect_feed_account,
 )
@@ -128,7 +134,88 @@ def test_conflicting_duplicate_versions_remain_blocked_and_witnessed() -> None:
         version.status is UKEffectOccurrenceVersionStatus.CONFLICT_BLOCKED
         for version in account.occurrence_versions
     )
-    assert all(version.record_digest == "" for version in account.occurrence_versions)
+    assert all(version.record_digest for version in account.occurrence_versions)
+    assert len(
+        {version.record_digest for version in account.occurrence_versions}
+    ) == 2
+
+
+def test_source_supersession_witness_selects_exact_conflict_survivor() -> None:
+    page_one = "https://example.test/data.feed"
+    body = _feed(
+        total_pages="1",
+        effect_id="same",
+        extra_effect_id="same",
+        comments="first",
+    )
+    witness = UKEffectSupersessionWitness(
+        effect_id="same",
+        row_indexes=(0, 1),
+        superseded_row_index=1,
+        surviving_row_index=0,
+        source_locator=page_one,
+        source_body_sha256=hashlib.sha256(body).hexdigest(),
+        chronology_locator="https://example.test/effects-history/same-2020",
+        chronology_sha256="d" * 64,
+        reason="The retained source-history row identifies the first variant as current.",
+    )
+
+    account = build_effect_feed_account(
+        "ukpga/2020/17",
+        ((page_one, body),),
+        supersession_witnesses=(witness,),
+    )
+
+    assert account.complete is True
+    assert UK_EFFECT_FEED_DUPLICATE_ID_CONFLICT_RULE_ID in account.parse_rejection_rules
+    assert [record.comments for record in account.records] == ["first"]
+    assert all(
+        version.status is UKEffectOccurrenceVersionStatus.SUPERSEDED_WITH_WITNESS
+        for version in account.occurrence_versions
+    )
+    assert account.occurrence_versions[0].record_digest == account.record_digests[0]
+    assert account.occurrence_versions[1].record_digest != account.record_digests[0]
+    serialized = account.to_dict()["supersession_witnesses"]
+    assert isinstance(serialized, list)
+    first_serialized = cast(dict[str, object], serialized[0])
+    assert first_serialized.get("relation") == "source_update"
+
+
+def test_invalid_source_supersession_witness_stays_blocking() -> None:
+    page_one = "https://example.test/data.feed"
+    body = _feed(
+        total_pages="1",
+        effect_id="same",
+        extra_effect_id="same",
+        comments="first",
+    )
+    witness = UKEffectSupersessionWitness(
+        effect_id="same",
+        row_indexes=(0, 1),
+        superseded_row_index=1,
+        surviving_row_index=0,
+        source_locator=page_one,
+        source_body_sha256="e" * 64,
+        chronology_locator="https://example.test/effects-history/same-2020",
+        chronology_sha256="d" * 64,
+        reason="This digest intentionally does not match the retained feed page.",
+    )
+
+    account = build_effect_feed_account(
+        "ukpga/2020/17",
+        ((page_one, body),),
+        supersession_witnesses=(witness,),
+    )
+
+    assert account.complete is False
+    assert UK_EFFECT_ACCOUNT_SUPERSESSION_INVALID_RULE_ID in (
+        account.parse_rejection_rules
+    )
+    assert all(
+        version.status is UKEffectOccurrenceVersionStatus.CONFLICT_BLOCKED
+        for version in account.occurrence_versions
+    )
+    assert account.records == ()
 
 
 def test_missing_occurrence_identity_is_an_unresolved_version_row() -> None:
