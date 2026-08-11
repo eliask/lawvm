@@ -180,6 +180,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "structural child deletes only through that child boundary and carries the "
         "replacement as a typed payload; an absent or ambiguous child remains held out."
     ),
+    "us_amend_strike_insert_through_structural_end_multi_child": (
+        "A structural-end replacement payload may carry a source-owned contiguous "
+        "numeric direct-child prefix beginning at the named endpoint. The dry-run "
+        "keeps the parent span authoritative while duplicate labels are transient "
+        "and defers child indexing until a following typed operation restores unique "
+        "labels; gapped or mixed payload children remain held out."
+    ),
     "us_amend_strike_redesignate_compound": (
         "A compound strike-and-redesignate instruction lowers the independently "
         "parsed strike members before the paired redesignations, preserving source "
@@ -1796,6 +1803,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert_through_tail_payload": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail_end_punctuation": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_structural_end": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_through_structural_end_multi_child": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_redesignate_compound": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_quoted_content": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_before_quoted_content": US_CONFIDENCE_HEURISTIC,

@@ -1507,6 +1507,21 @@ words is fenced out, and the canonical PL 116-30 instruction plus synthetic
 positive/negative production-path tests pin the residual accounting and absence
 of replay authority.
 
+## F85 — contiguous multi-child structural-end payloads preserve the typed tail — RESOLVED (lowering + dry-run)
+
+PL 116-31 §2(1)(A) strikes subsection (a) through the end of paragraph (1) and
+supplies a replacement subsection containing new paragraphs (1) and (2).  The
+old paragraph (2) remains in the preserved parent tail until §2(1)(B) changes
+its label and penalty text.  The structural-end recognizer now admits only a
+source-owned contiguous numeric payload prefix beginning at the named endpoint;
+gapped or mixed children remain `us_amendatory_tail_strike_insert_missing_operands`.
+The dry-run replaces the parent prefix through the typed endpoint and keeps the
+complete parent span authoritative while duplicate paragraph labels are
+transient, deferring child indexing until the following typed patch restores
+unique labels.  Synthetic positive/negative and composition tests, the
+archive-backed PL 116-31 lowering witness, and the Title 18 2018→2020 row pin
+the exact byte-equal replay and no sibling deletion.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

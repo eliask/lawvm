@@ -598,10 +598,21 @@ RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT = (
 )
 # A structurally bounded tail strike whose right boundary is the typed end of a
 # named child (``... through the end of paragraph (1) ... inserting ...``). The
-# source-owned quotedContent tree must expose exactly that child; this is distinct
-# from the open-ended tail and from a quoted-text through-tail bound.
+# source-owned quotedContent tree must expose that child as the first member of
+# a one-child payload or a contiguous numeric replacement prefix; this is
+# distinct from the open-ended tail and from a quoted-text through-tail bound.
 RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END = (
     "us_amend_strike_insert_through_structural_end"
+)
+# A structural-end payload may carry a contiguous replacement prefix that starts
+# at the named endpoint and continues through additional direct paragraphs.  The
+# source witness is PL 116-31 §2(1)(A): its paragraph (1) replacement also carries
+# the newly introduced paragraph (2), while a following typed patch renumbers the
+# preserved old paragraph (2) to paragraph (3).  Keep this provenance explicit so
+# the dry-run index can defer child-level indexing during the transient duplicate
+# label state rather than silently overwriting a sibling address.
+RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END_MULTI_CHILD = (
+    "us_amend_strike_insert_through_structural_end_multi_child"
 )
 
 UNLOWERED_FINDING_RULE_ID = "us_amendatory_unlowered"
@@ -6928,6 +6939,44 @@ class _StructuralEndTailStrikeInsert:
     target: LegalAddress
     payload: IRNode
     normalized_quote_markers: bool
+    multi_child_payload: bool = False
+
+
+def _structural_end_payload_paragraphs(
+    payload_parent: IRNode, endpoint_label: str
+) -> tuple[tuple[IRNode, ...], bool] | None:
+    """Validate a direct paragraph prefix beginning at the named endpoint.
+
+    A one-paragraph payload is the established lane.  The only broader form we
+    admit is a source-owned contiguous numeric run ``(N), (N+1), ...`` whose
+    first child is exactly the endpoint.  This proves that the extra children
+    are part of the replacement prefix rather than an unrelated sibling smuggled
+    through the payload; non-numeric, gapped, or mixed direct children remain a
+    residual.  The boolean marks the transient multi-child case for the dry-run
+    index, where duplicate labels may coexist until a following renumber op.
+    """
+    if any(child.kind is not IRNodeKind.PARAGRAPH for child in payload_parent.children):
+        return None
+    paragraphs = tuple(
+        child
+        for child in payload_parent.children
+        if child.kind is IRNodeKind.PARAGRAPH and child.label is not None
+    )
+    if not paragraphs or paragraphs[0].label is None:
+        return None
+    if paragraphs[0].label.casefold() != endpoint_label.casefold():
+        return None
+    if len(paragraphs) == 1:
+        return paragraphs, False
+    labels = tuple(child.label or "" for child in paragraphs)
+    if not endpoint_label.isdecimal() or not all(label.isdecimal() for label in labels):
+        return None
+    start = int(endpoint_label)
+    if tuple(int(label) for label in labels) != tuple(
+        start + offset for offset in range(len(labels))
+    ):
+        return None
+    return paragraphs, True
 
 
 def _parse_structural_end_tail_strike_insert(
@@ -6940,8 +6989,9 @@ def _parse_structural_end_tail_strike_insert(
 
     The surface endpoint is only a prefilter. Admission requires one quoted old
     anchor whose explicit ``(parent)(child)`` labels agree with the target, one
-    typed payload subsection carrying exactly one matching paragraph child, and
-    a normalized payload marker run. No live-tree search or raw-text endpoint
+    typed payload subsection carrying the matching paragraph as the first member
+    of either a one-child payload or a contiguous numeric direct-child prefix,
+    and a normalized payload marker run. No live-tree search or raw-text endpoint
     inference is used.
     """
     match = _STRUCTURAL_END_TAIL_STRIKE_RE.search(raw_text)
@@ -6972,13 +7022,12 @@ def _parse_structural_end_tail_strike_insert(
         and child.label is not None
         and child.label.casefold() == child_label.casefold()
     )
-    direct_paragraphs = tuple(
-        child
-        for child in payload_parents[0].children
-        if child.kind is IRNodeKind.PARAGRAPH and child.label is not None
+    paragraph_result = _structural_end_payload_paragraphs(
+        payload_parents[0], child_label
     )
-    if len(payload_children) != 1 or len(direct_paragraphs) != 1:
+    if len(payload_children) != 1 or paragraph_result is None:
         return None
+    _direct_paragraphs, multi_child_payload = paragraph_result
     child_payload = payload_children[0]
     child_text = _peel_enclosing_quotes(_collapse_ws_strip(child_payload.text))
     normalized_child_text, normalized_child_markers = (
@@ -7017,6 +7066,7 @@ def _parse_structural_end_tail_strike_insert(
         target=target,
         payload=payload,
         normalized_quote_markers=normalized_child_markers or normalized_parent_markers,
+        multi_child_payload=multi_child_payload,
     )
 
 
@@ -12153,6 +12203,11 @@ def _lower_instruction(
                         target=structural_end.target,
                         extra_provenance_tags=(
                             RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
+                            *(
+                                (RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END_MULTI_CHILD,)
+                                if structural_end.multi_child_payload
+                                else ()
+                            ),
                             *(
                                 (RULE_NORMALIZE_STRUCTURAL_QUOTE_MARKERS,)
                                 if structural_end.normalized_quote_markers

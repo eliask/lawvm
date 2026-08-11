@@ -152,6 +152,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT,
     RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
     RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
+    RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END_MULTI_CHILD,
     RULE_STRIKE_QUOTED_AT_END,
     RULE_STRIKE_UNIT,
     RULE_STRIKE_UNIT_ORDINAL_DROPPED,
@@ -17383,6 +17384,67 @@ def test_structural_end_tail_strike_insert_replaces_parent_prefix_through_typed_
     assert instr.finding is None
 
 
+def test_structural_end_tail_admits_contiguous_multi_child_payload():
+    # A source-owned replacement prefix may carry the new endpoint paragraph and
+    # the immediately following paragraph.  PL 116-31 §2(1)(A) uses this shape:
+    # the old paragraph (2) remains in the preserved tail until its following
+    # typed renumber operation changes it to paragraph (3).
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t23/s210/a">Subsection (a) of section 210 of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>(a)(1) Old authorization.</quotedText>” and all that follows through '
+        'the end of paragraph (1) and '
+        '<amendingAction type="insert">inserting</amendingAction> the following: '
+        '<quotedContent>“<subsection><num value="a">“(a) </num>'
+        '<paragraph><num value="1">“(1) </num><content>New authorization.</content></paragraph>'
+        '<paragraph><num value="2">“(2) New definitions.</num><content>Definitions.</content></paragraph>'
+        '</subsection>”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23")
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END
+    op = instr.operation
+    assert op is not None
+    assert op.payload is not None
+    assert tuple(
+        child.label
+        for child in op.payload.children
+        if child.kind is IRNodeKind.PARAGRAPH
+    ) == ("1", "2")
+    assert RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END_MULTI_CHILD in op.provenance_tags
+    assert instr.finding is None
+
+
+def test_structural_end_tail_rejects_gapped_multi_child_payload():
+    # NEGATIVE: a non-contiguous payload (paragraphs (1) and (3)) does not prove
+    # that the extra child belongs to the replacement prefix. Keep the operation
+    # out of replay rather than smuggling a sibling through the endpoint.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t23/s210/a">Subsection (a) of section 210 of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>(a)(1) Old authorization.</quotedText>” and all that follows through '
+        'the end of paragraph (1) and '
+        '<amendingAction type="insert">inserting</amendingAction> the following: '
+        '<quotedContent>“<subsection><num value="a">“(a) </num>'
+        '<paragraph><num value="1">“(1) </num><content>New authorization.</content></paragraph>'
+        '<paragraph><num value="3">“(3) Unproved sibling.</num><content>Do not infer.</content></paragraph>'
+        '</subsection>”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="23").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == TAIL_STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
+
+
 def test_structural_end_tail_materializer_preserves_following_paragraph() -> None:
     body = (
         '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
@@ -17416,6 +17478,92 @@ def test_structural_end_tail_materializer_preserves_following_paragraph() -> Non
     assert disposition == ""
     assert materialized.startswith("(a) Authorization.— (1) New authorization.")
     assert "(2) Following paragraph survives." in materialized
+
+
+def test_structural_end_multi_child_composes_with_following_renumber():
+    # The multi-child payload temporarily leaves two paragraph-(2) spans: the
+    # newly supplied paragraph and the preserved old paragraph.  A following
+    # source-owned text patch renumbers the old one; the live parent span must
+    # retain both until that patch lands, with no child-index overwrite.
+    replacement_body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t23/s210/a">Subsection (a) of section 210 of title 23, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>(a)(1) Old authorization.</quotedText>” and all that follows through '
+        'the end of paragraph (1) and '
+        '<amendingAction type="insert">inserting</amendingAction> the following: '
+        '<quotedContent>“<subsection><num value="a">“(a) </num>'
+        '<paragraph><num value="1">“(1) </num><content>New authorization.</content></paragraph>'
+        '<paragraph><num value="2">“(2) New definitions.</num><content>Definitions.</content></paragraph>'
+        '</subsection>”</quotedContent>.'
+        "</content></section>"
+    )
+    renumber_body = (
+        '<section identifier="/us/pl/116/900/s2"><num>2.</num><content>'
+        '<ref href="/us/usc/t23/s210/a">Subsection (a) of section 210 of title 23, United '
+        'States Code</ref> is amended by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>(2) Old tail.</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>(3) Renumbered tail.</quotedText>”.</content></section>'
+    )
+    first = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(replacement_body), proof_title="23")
+    )
+    second = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(renumber_body), proof_title="23")
+    )
+    before = synthetic_usc_section(
+        title=23,
+        section="210",
+        text="(a)(1) Old authorization. (2) Old tail.",
+    )
+    first_outcome = _materialize_one(
+        first.operation, before.statutory_text, before_section=before
+    )
+    assert not isinstance(first_outcome, USDryRunRefusal)
+    first_text = first_outcome[0]
+    assert "(2) New definitions." in first_text
+    assert "(2) Old tail." in first_text
+    second_outcome = _materialize_one(
+        second.operation, first_text, before_section=before
+    )
+    assert not isinstance(second_outcome, USDryRunRefusal)
+    materialized = second_outcome[0]
+    assert "(2) New definitions." in materialized
+    assert "(3) Renumbered tail." in materialized
+    assert "(2) Old tail." not in materialized
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_31_multi_child_structural_end_lowers_with_typed_provenance():
+    # Canonical source witness: PL 116-31 §2(1)(A), where the replacement
+    # subsection carries paragraphs (1) and (2) before §2(1)(B) renumbers the
+    # preserved old paragraph (2) to paragraph (3).
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 31)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, statute_id="PL 116-31", proof_title="18")
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s2/1/A")
+    )
+    assert instr.operation is not None
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END
+    assert (
+        RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END_MULTI_CHILD
+        in instr.operation.provenance_tags
+    )
+    assert instr.finding is None
 
 
 def test_subsection_end_tail_strike_insert_with_typed_payload_lowers_and_replays():
