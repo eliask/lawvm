@@ -1611,5 +1611,11 @@ _UK_RULE_SPECS.update(
             "Replay applies a relating-anchor cell patch only after the exact source-witnessed cell preimage is found.",
         "uk_replay_table_source_live_column_recovery":
             "Replay records the admitted source-to-live column recovery and refuses any cell outside that exact mapping.",
+        "uk.second_frontend.typed_effect_owner_audit.v1":
+            "The bounded UK second-frontend qualification report remains blocked until independent finite-selection, CNF, and public-claim owners are named; an effect-feed row alone never grants those owners.",
+        "uk_effect_schedule_entry_child_paragraph_omission_text_patch":
+            "A schedule-entry child-paragraph omission patches only the explicitly named child paragraph and preserves neighbouring schedule descendants.",
+        "uk_effect_source_parent_definition_range_to_end_text_patch":
+            "A source definition child range-to-end substitution patches the named definition child from its source-owned start phrase through the child end, never widening to the parent definition without proof.",
     }
 )
