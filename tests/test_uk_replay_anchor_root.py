@@ -138,3 +138,66 @@ def test_schedule_insert_anchor_cannot_cross_body_root() -> None:
     assert mismatch[0].detail["reason_code"] == "insertion_anchor_root_mismatch"
     assert mismatch[0].detail["anchor_eid"] == "section-0"
 
+
+def test_schedule_insert_parent_eid_fallback_cannot_cross_body_root() -> None:
+    """A missing schedule parent must not fall back to a colliding body EID."""
+
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        label="",
+        children=(
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="1",
+                text="body collision",
+                attrs={"eId": "schedule-1-paragraph-1"},
+            ),
+        ),
+    )
+    schedule = IRNode(
+        kind=IRNodeKind.SCHEDULE,
+        label="1",
+        attrs={"eId": "schedule-1"},
+        children=(
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="3", text="schedule sibling"),
+        ),
+    )
+    before = IRStatute(
+        statute_id="ukpga/2000/2",
+        title="Test Act",
+        body=body,
+        supplements=(schedule,),
+    )
+    target = LegalAddress(
+        path=(
+            ("schedule", "1"),
+            ("paragraph", "1"),
+            ("subparagraph", "2"),
+        ),
+        root="supplements",
+    )
+    operation = LegalOperation(
+        op_id="schedule-parent-eid-root",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=IRNode(
+            kind=IRNodeKind.SUBPARAGRAPH,
+            label="2",
+            text="new schedule subparagraph",
+        ),
+        source=OperationSource(statute_id="ukpga/2000/3", title="Amending Act"),
+    )
+    executor = UKReplayExecutor(before, adjudications_out=[])
+
+    applied = executor.seam_apply_op(operation)
+
+    assert applied.applied is False
+    assert executor.statute is before
+    assert executor.statute.body.children[0].children == ()
+    assert tuple(child.label for child in executor.statute.supplements[0].children) == ("3",)
+    assert executor.adjudications_out
+    assert any(
+        item.kind == "uk_replay_schedule_paragraph_carrier_gap"
+        for item in executor.adjudications_out
+    )

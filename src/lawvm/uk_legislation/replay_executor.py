@@ -97,6 +97,7 @@ from lawvm.uk_legislation.replay_target_lookup import (
     _uk_node_in_target_root,
     _uk_target_address_shape_error,
     _uk_statute_metadata_shape_error,
+    uk_target_lookup_root,
     _target_resolution_address_for_node,
     uk_body_chapter_p1group_path_matches_target,
     uk_body_chapter_p1group_pgroup_path_matches_target,
@@ -344,6 +345,7 @@ class UKReplayExecutor(
         self._last_invariant_structure_serial = 0
         self._eid_lookup_index = None
         self._eid_lookup_ambiguous: set[str] = set()
+        self._eid_node_root = None
         self._eid_suffix_lookup_index = None
         self._eid_suffix_lookup_ambiguous: set[tuple[str, str]] = set()
         self._eid_search_cache = {}
@@ -771,6 +773,7 @@ class UKReplayExecutor(
             self._seen_invariant_violations = invariant_violations_before
             self._eid_lookup_index = None
             self._eid_lookup_ambiguous = set()
+            self._eid_node_root = None
             self._eid_suffix_lookup_index = None
             self._eid_suffix_lookup_ambiguous = set()
             self._eid_search_cache = {}
@@ -1713,6 +1716,7 @@ class UKReplayExecutor(
             node, parent, idx = self._find_node_and_parent_statute(
                 target_eid,
                 allow_sequence_match=False,
+                root=uk_target_lookup_root(target),
             )
             if node is not None and (
                 not _uk_node_in_target_root(self.statute, target, node)

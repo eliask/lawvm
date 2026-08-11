@@ -949,3 +949,25 @@ Evidence and gates:
 This is a W2 evidence/commensurability join.  It does not promote unknown
 dimensions to legal-state values or claim that application, purpose, expiry,
 savings, or territorial slicing are solved.
+
+### v301 UK replay root-scoped EID parent resolution (2026-08-11)
+
+UK replay target, insertion-anchor, invariant, and derived-parent EID lookup
+now receives the typed body/supplements compartment before consulting the
+forest-wide index.  Warm global hits remain only candidates: their physical
+path must prove the requested root, and ambiguous or cross-root hits fall back
+to a root-local walk.  An unscoped lookup is retained only as an observation
+for the existing insertion-anchor mismatch finding; it can never supply a
+replay parent.  This closes a production-path root-hijack where a missing
+schedule parent could otherwise bind a colliding body EID.
+
+Evidence and gates:
+
+- production insertion regression with a missing schedule parent and colliding
+  body EID in ``tests/test_uk_replay_anchor_root.py``;
+- rooted anchor/invariant/write-receipt and replay-adjudication suite: 468
+  passed;
+- targeted Ruff and Ty checks clean.
+
+This closes a W0B replay-lookup seam only.  It does not widen target recovery,
+grant global EIDs legal identity, or resolve any source/temporal frontier.

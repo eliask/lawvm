@@ -82,6 +82,22 @@ UK_REPLAY_MALFORMED_TARGET_ADDRESS_RULE_ID = (
 _UK_REPLAY_ALLOWED_ROOTS = frozenset({"body", "supplements"})
 
 
+def uk_target_lookup_root(target: LegalAddress) -> str:
+    """Return the explicit UK forest compartment used for EID lookup.
+
+    Rootless addresses are legacy source witnesses: a schedule-shaped path is
+    normalized to the supplements compartment, while every other UK path is
+    the body compartment.  Callers must pass this result to the EID lookup
+    waist; a global index is only valid for diagnostics that have no target
+    coordinate.
+    """
+
+    if target.root in _UK_REPLAY_ALLOWED_ROOTS:
+        return target.root
+    first_kind = str(target.path[0][0]).casefold() if target.path else ""
+    return UK_SUPPLEMENTS_ROOT if first_kind == "schedule" else "body"
+
+
 @dataclass(frozen=True, slots=True)
 class UKTargetAddressShapeError:
     """One typed failure in the LegalAddress carrier at the replay waist."""
@@ -921,6 +937,7 @@ class _TargetLookupSelf(Protocol):
         eid: str,
         *,
         allow_sequence_match: bool = True,
+        root: str | None = None,
     ) -> NodeLookupResult: ...
 
     def _eid_candidate_matches_target_leaf(self, node: IRNode, target: LegalAddress) -> bool: ...
@@ -1000,6 +1017,7 @@ class UKReplayTargetLookupMixin:
             parent_candidate, _, _ = self._find_node_and_parent_statute(
                 parent_eid,
                 allow_sequence_match=False,
+                root=uk_target_lookup_root(parent_addr),
             )
             if parent_candidate is not None and (
                 not _uk_node_in_target_root(self.statute, parent_addr, parent_candidate)
@@ -1073,6 +1091,7 @@ class UKReplayTargetLookupMixin:
                 node, parent, idx = self._find_node_and_parent_statute(
                     target_eid,
                     allow_sequence_match=False,
+                    root=uk_target_lookup_root(target),
                 )
                 if node is not None and _uk_node_in_target_root(self.statute, target, node) and self._eid_candidate_matches_target_leaf(node, target):
                     result = NodeLookupResult(node=node, parent=parent, index=idx)
