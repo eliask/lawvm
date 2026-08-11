@@ -1258,6 +1258,7 @@ class _BenchSemanticScore:
     # Swedish comparison-only attribution.  The counters are populated only
     # for the SV expression lane; FI keeps its historical score surface.
     sv_attribution_cause_counts: Counter[str] = field(default_factory=Counter)
+    sv_attribution_candidate_rule_counts: Counter[str] = field(default_factory=Counter)
     sv_attribution_raw_edit_mass: Counter[str] = field(default_factory=Counter)
     sv_attribution_cnf_edit_mass: Counter[str] = field(default_factory=Counter)
     # Events drawn only from PENALIZED sections (diverging and not neutralized).
@@ -1291,6 +1292,7 @@ def _empty_bench_semantic_score(
         comparison_status=comparison_status,
         penalized_event_counts=Counter(),
         sv_attribution_cause_counts=Counter(),
+        sv_attribution_candidate_rule_counts=Counter(),
         sv_attribution_raw_edit_mass=Counter(),
         sv_attribution_cnf_edit_mass=Counter(),
     )
@@ -1303,6 +1305,8 @@ def _merge_sv_attribution_diagnostics(
     merged = Counter(diagnostics)
     for cause, count in semantic_score.sv_attribution_cause_counts.items():
         merged[f"sv_attribution_cause:{cause}"] += count
+    for rule_id, count in semantic_score.sv_attribution_candidate_rule_counts.items():
+        merged[f"sv_attribution_candidate_rule:{rule_id}"] += count
     for cause, mass in semantic_score.sv_attribution_raw_edit_mass.items():
         merged[f"sv_attribution_raw_edit_mass:{cause}"] += mass
     for cause, mass in semantic_score.sv_attribution_cnf_edit_mass.items():
@@ -2044,6 +2048,7 @@ def _semantic_section_score(
     event_counts: Counter[str] = Counter()
     penalized_event_counts: Counter[str] = Counter()
     sv_attribution_cause_counts: Counter[str] = Counter()
+    sv_attribution_candidate_rule_counts: Counter[str] = Counter()
     sv_attribution_raw_edit_mass: Counter[str] = Counter()
     sv_attribution_cnf_edit_mass: Counter[str] = Counter()
     amb_witnesses: list[str] = []
@@ -2284,6 +2289,8 @@ def _semantic_section_score(
                 for row in attribution_rows:
                     cause = row.cause.value
                     sv_attribution_cause_counts[cause] += 1
+                    for rule_id in row.candidate_rule_ids:
+                        sv_attribution_candidate_rule_counts[rule_id] += 1
                     sv_attribution_raw_edit_mass[cause] += row.raw_edit_mass
                     sv_attribution_cnf_edit_mass[cause] += row.cnf_edit_mass
         has_diff = (
@@ -2405,6 +2412,7 @@ def _semantic_section_score(
         event_counts=event_counts,
         penalized_event_counts=penalized_event_counts,
         sv_attribution_cause_counts=sv_attribution_cause_counts,
+        sv_attribution_candidate_rule_counts=sv_attribution_candidate_rule_counts,
         sv_attribution_raw_edit_mass=sv_attribution_raw_edit_mass,
         sv_attribution_cnf_edit_mass=sv_attribution_cnf_edit_mass,
         amb_alternate_witnesses=tuple(amb_witnesses),

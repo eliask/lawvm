@@ -1461,6 +1461,24 @@ def test_save_bench_semantic_events_sidecar_preserves_typed_event_identity(
     assert "__ord_1" not in path.read_text(encoding="utf-8")
 
 
+def test_merge_sv_attribution_diagnostics_counts_candidate_rules() -> None:
+    score = bench._BenchSemanticScore(
+        structural_similarity=0.5,
+        adjusted_levenshtein_similarity=0.9,
+        event_counts=Counter(),
+        sv_attribution_candidate_rule_counts=Counter(
+            {"fi.sv.oracle_suspect_candidate.v1": 3}
+        ),
+    )
+
+    merged = bench._merge_sv_attribution_diagnostics(
+        Counter({"existing": 1}), score
+    )
+
+    assert merged["existing"] == 1
+    assert merged["sv_attribution_candidate_rule:fi.sv.oracle_suspect_candidate.v1"] == 3
+
+
 def test_save_bench_semantic_events_sidecar_exports_candidate_witnesses(tmp_path) -> None:
     row = BenchSemanticDiffEventRow(
         work_id="2009/1182",
