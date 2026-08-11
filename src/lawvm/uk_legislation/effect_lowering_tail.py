@@ -1173,6 +1173,7 @@ def build_trailing_repeal_ops(
     effect: UKEffectRecord,
     sequence: int,
     trailing_repeal_refs: list[str],
+    typed_targets: tuple[LegalAddress, ...],
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],
@@ -1185,8 +1186,9 @@ def build_trailing_repeal_ops(
         raw_text=extraction_witness.extracted_text,
     )
     ops: list[LegalOperation] = []
-    for repeal_idx, repeal_ref in enumerate(trailing_repeal_refs):
-        repeal_target = _parse_affected_target(repeal_ref)
+    for repeal_idx, (repeal_ref, repeal_target) in enumerate(
+        zip(trailing_repeal_refs, typed_targets, strict=True)
+    ):
         target_expansion_witness = _uk_target_expansion_witness(
             repeal_ref,
             [repeal_ref],

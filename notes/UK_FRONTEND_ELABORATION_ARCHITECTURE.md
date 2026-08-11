@@ -4093,3 +4093,23 @@ schedule-root, parent/ordinal, missing-carrier, and mismatch witnesses cover
 the production seam.  Generic list/entry claims remain evidence-only.  This
 is a source/evidence → legal-state identity closure; it does not infer the
 editorial appropriate-place slot or widen table selection.
+
+### v297 trailing replacement-repeal target carrier (2026-08-12)
+
+Replacement source elaboration can carry a bounded tail of sibling repeals in
+addition to the primary replacement.  That tail is now admitted only through
+the canonical affected-target carrier: each display reference is parsed once
+at the target-prelude waist, matched to one unique shared parent path/root
+frame, and extended with the source-owned sibling leaf while retaining all
+surviving parent occurrence ordinals.  The lowering tail receives those typed
+``LegalAddress`` values verbatim; its reference strings remain expansion and
+diagnostic witnesses only.  Ordering checks for label-changing substitutions
+also consume the typed leaf labels rather than reparsing the display refs.
+
+Missing or non-unique target frames are blocking, conserved residuals
+(``uk_effect_trailing_repeal_typed_target_carrier_missing`` or
+``..._mismatch``), and withhold the combined effect before generic lowering can
+smuggle a path-only repeal into replay.  An omitted root is compatible only
+with the explicit body compartment; supplements or any other explicit root
+must match exactly.  This closes a source-elaboration → legal-state identity
+seam without widening sibling ranges or inferring placement from live order.

@@ -1418,3 +1418,35 @@ Evidence and gates:
 This closes one manual-claim evidence → legal-state carrier seam under
 UK-TOT-019/024/026.  It does not infer the editorial appropriate-place slot,
 turn ``target_list_eid`` into authority, or broaden a table-row selector.
+
+### v319 UK trailing replacement-repeal target carrier (2026-08-12)
+
+The UK replacement-tail lowerer previously reparsed each source-generated
+trailing repeal reference after the canonical target waist.  That path could
+drop an explicit supplements/body compartment or the selected parent
+duplicate-occurrence frame, and a missing carrier could still fall through to
+ordinary path-based lowering.  Target preparation now binds every trailing
+repeal display reference to the unique shared parent path/root frame owned by
+the canonical affected target.  The emitted repeal operation consumes that
+typed address directly; serialized refs remain bounded expansion witnesses.
+
+If no unique frame is available, or the canonical carrier is missing, the
+combined replace-plus-tail effect emits a blocking
+``uk_effect_trailing_repeal_typed_target_carrier_{missing|mismatch}`` residual
+and emits no operations.  Body-root omission remains compatible only with the
+explicit body compartment; no other root is inferred from a path-only tail.
+
+Evidence and gates:
+
+- source-parent substitution-range production witness preserves
+  ``root="supplements"`` and parent ``ordinals=((0, 2),)`` on the replacement
+  and all three trailing repeals;
+- a production-path carrier-loss witness emits the blocking missing-carrier
+  residual and zero operations;
+- focused source-parent/tail set: 4 passed; full UK schedule compiler: 1,495
+  passed; UK replay/adjudication shard: 420 passed; targeted Ruff/Ty and diff
+  checks clean.
+
+This closes one source-elaboration → legal-state tail target-identity seam
+under UK-TOT-019/024/025.  It does not expand a sibling range, infer a tail
+from live order, or let a display reference authorize replay.

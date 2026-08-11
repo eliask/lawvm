@@ -70935,6 +70935,110 @@ def test_compile_source_parent_substitution_range_payload_lowers_multi_payload_f
     assert source_parent_rows[0]["trailing_refs"] == ("s. 35(1)(f)", "s. 35(1)(g)")
 
 
+def _source_parent_tail_carrier_fixture() -> tuple[ET._Element, ET._Element, UKEffectRecord]:
+    source_root = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}" id="schedule-3-paragraph-23-6-carrier">
+          <Pnumber>6</Pnumber>
+          <P2para>
+            <Text>In schedule 1, for paragraphs (d) to (g) there is substituted—</Text>
+            <BlockAmendment>
+              <P3>
+                <Pnumber>d</Pnumber>
+                <P3para>
+                  <Text>in relation to a care service or limited registration service—</Text>
+                </P3para>
+                <P4><Pnumber>i</Pnumber><P4para><Text>the person identified under section 7(2)(b);</Text></P4para></P4>
+              </P3>
+            </BlockAmendment>
+          </P2para>
+        </P2>
+        """
+    )
+    extracted_el = source_root.find(f".//{{{_LEG_NS}}}BlockAmendment")
+    assert extracted_el is not None
+    effect = dc_replace(
+        _minimal_uk_effect(
+            "uk_test_source_parent_tail_typed_target_carrier",
+            affecting_provisions="Sch. 3 para. 23(6)",
+            affected_provisions="Sch. 1 para. (d)",
+        ),
+        effect_type="",
+    )
+    return source_root, extracted_el, effect
+
+
+def test_source_parent_trailing_repeals_preserve_typed_root_and_parent_ordinal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_root, extracted_el, effect = _source_parent_tail_carrier_fixture()
+    original_prelude_parser = effect_target_prelude_mod._parse_affected_target
+    original_compiler_parser = effect_compiler_mod._parse_affected_target
+
+    def parse_with_frame(ref: str) -> LegalAddress:
+        parsed = original_prelude_parser(ref)
+        if ref == "Sch. 1 para. (d)":
+            return dc_replace(parsed, root="supplements", ordinals=((0, 2),))
+        return parsed
+
+    def parse_with_frame_compiler(ref: str) -> LegalAddress:
+        parsed = original_compiler_parser(ref)
+        if ref == "Sch. 1 para. (d)":
+            return dc_replace(parsed, root="supplements", ordinals=((0, 2),))
+        return parsed
+
+    monkeypatch.setattr(effect_target_prelude_mod, "_parse_affected_target", parse_with_frame)
+    monkeypatch.setattr(effect_compiler_mod, "_parse_affected_target", parse_with_frame_compiler)
+
+    lowering_records: list[dict[str, Any]] = []
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+        source_root=source_root,
+    )
+
+    assert [op.action for op in ops] == [
+        StructuralAction.REPLACE,
+        StructuralAction.REPEAL,
+        StructuralAction.REPEAL,
+        StructuralAction.REPEAL,
+    ]
+    assert all(op.target.root == "supplements" for op in ops)
+    assert all(op.target.ordinals == ((0, 2),) for op in ops)
+    assert [op.target.path[-1][1] for op in ops[1:]] == ["e", "f", "g"]
+
+
+def test_source_parent_trailing_repeals_with_missing_typed_carrier_are_withheld(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_root, extracted_el, effect = _source_parent_tail_carrier_fixture()
+    original_expand = effect_compiler_mod.expand_single_target_prelude
+
+    def drop_typed_carrier(**kwargs: Any) -> Any:
+        result = original_expand(**kwargs)
+        return dc_replace(result, typed_targets=())
+
+    monkeypatch.setattr(effect_compiler_mod, "expand_single_target_prelude", drop_typed_carrier)
+    lowering_records: list[dict[str, Any]] = []
+
+    assert compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+        source_root=source_root,
+    ) == []
+    carrier_rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"] == "uk_effect_trailing_repeal_typed_target_carrier_missing"
+    )
+    assert carrier_rejection["blocking"] is True
+    assert carrier_rejection["reason_code"] == "trailing_repeal_typed_target_carrier_missing"
+
+
 def test_compile_source_parent_at_end_added_payload_lowers_insert() -> None:
     source_root = ET.fromstring(
         f"""
