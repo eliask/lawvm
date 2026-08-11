@@ -3488,6 +3488,25 @@ def _fragmentary_section_shell_delta_is_proved(
         or audit.audit_status not in {"clean", "qualified"}
     ):
         return False
+    if (
+        receipt.op_id != (rop.op_id or "")
+        or receipt.action != rop.resolved_action_type.lower()
+        or receipt.bound_target_path != target_path
+        or receipt.landed_primary_path != target_path
+        or _typed_divergence_failure_reason(receipt) is not None
+        or _landed_state_hash_account_failure_reason(receipt, evidence)
+        is not None
+        or _landed_audit_account_failure_reason(
+            receipt,
+            audit,
+            authorized_rule_ids=frozenset(
+                (*receipt.recovery_rule_ids, *receipt.migration_rule_ids)
+            ),
+        )
+        is not None
+        or _full_tree_evidence_account_failure_reason(evidence) is not None
+    ):
+        return False
 
     before_tree = evidence.full_tree_before
     after_tree = evidence.full_tree_after
