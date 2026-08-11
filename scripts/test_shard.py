@@ -849,6 +849,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_source_account_checker.py",
         "test_source_account_promotion_dependency.py",
         "test_source_history.py",
+        "test_source_acquisition_crosswalk.py",
     ),
     "properties_timeline": (
         "test_timeline_properties.py",
@@ -881,6 +882,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_downgrade_witness_lint.py",
         "test_dual_registration_completeness.py",
         "test_authority_boundary_ratchet.py",
+        # Static complexity ledger for the accidental-complexity review.  This
+        # is a measurement/projection contract, not replay authority; keep its
+        # deterministic fixture tests beside the other architecture ratchets.
+        "test_inventory_complexity.py",
         "test_source_witness_liveness_ratchet.py",
         # iter2 W6 Fix 5 (guard-liveness review F3): meta-test asserting
         # ``tests/conftest.py``'s xfail-drift prefixes still XFAIL (catches
@@ -1362,6 +1367,13 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Stage CAS artifacts are compile/projection-plane commitments; their
         # canonical round-trip and identity firewall belong with this shard.
         "test_stage_artifact_store.py",
+        # Performance manifests, dossiers, and runtime artifact wiring are
+        # likewise typed compile/projection accounting surfaces.  Keep their
+        # contract tests explicit so the shard validator cannot silently route
+        # a new performance lane through the unreviewed misc bucket.
+        "test_performance_manifest.py",
+        "test_performance_dossier.py",
+        "test_stage_artifact_runtime.py",
         # Read-only CNF projection and independent expected-universe checks.
         "test_cnf_checker.py",
         "test_cnf_congruence.py",
@@ -1373,6 +1385,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Owner-frontier guard-liveness: the UK replay fold (and optional real
         # FI ReplayResult witness) must run in the bounded CNF projection shard.
         "test_cnf_owner_frontier.py",
+        "test_cnf_selected_state_qualification.py",
     ),
     "core_materialization_invariants": (
         "test_fi_materialization_invariants.py",
@@ -1990,6 +2003,8 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "core_discipline_gates",
         "core_ir_contracts",
     ),
+    "scripts/inventory_complexity.py": ("core_discipline_gates",),
+    "tests/data/frozen_residue_sensor_baseline.json": ("core_discipline_gates",),
     # The broad UK baseline is a UK replay diagnostic producer and its D10
     # classification audit is exercised by the shared Finland guard-liveness
     # consumer test. Keep both direct owners in the affected closure so a

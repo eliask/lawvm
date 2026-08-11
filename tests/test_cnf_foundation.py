@@ -14,6 +14,7 @@ from lawvm.core.cnf_foundation import (
     CNFAttribute,
     CNFAccount,
     CNFCheckReport,
+    CNFCheckStatus,
     CNFError,
     CNFFacet,
     CNFDisposition,
@@ -119,6 +120,22 @@ def test_population_is_conserved_and_checker_is_independent() -> None:
     reordered_projection = project_selected_state(reordered, profile)
     assert reordered_projection.account.account_root == projection.account.account_root
     assert reordered_projection.cnf_root == projection.cnf_root
+
+
+def test_checker_report_commitment_rejects_post_construction_status_tamper() -> None:
+    """A stale local checker report cannot become a positive result."""
+
+    profile = CNFProfile.conservative()
+    selected = _selected((_unit("1"),), profile=profile)
+    projection = project_selected_state(selected, profile)
+    report = check_cnf_projection(projection, selected, profile)
+
+    assert report.valid
+    assert report.result_root_matches_body()
+    object.__setattr__(report, "status", CNFCheckStatus.INVALID.value)
+
+    assert report.result_root_matches_body() is False
+    assert report.valid is False
 
 
 def test_checker_conserves_witness_residual_and_output_ownership() -> None:

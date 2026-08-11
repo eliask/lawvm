@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import cast
 
+import pytest
+
 from lawvm.core.authority_verifier import (
     AUTHORITY_FOUNDATION_PROTOCOL_ID,
     AccountDisposition,
@@ -18,6 +20,8 @@ from lawvm.core.authority_verifier import (
     AuthorityAdmissionRequest,
     AuthorityAdmissionStatus,
     AuthorityPolicy,
+    AuthorityPolicyQualificationIssueCode,
+    AuthorityPolicyQualificationStatus,
     AuthorityPolicyAssessmentIssueCode,
     AuthorityPolicyAssessmentStatus,
     ExactStateSnapshot,
@@ -31,6 +35,7 @@ from lawvm.core.authority_verifier import (
     assess_verification,
     build_execution_authorization_projection,
     evaluate_authority_admission,
+    qualify_authority_policy,
     to_phase_local_admission_decision,
 )
 from lawvm.core.apply_seam import PhaseLocalAdmissionRequest
@@ -344,6 +349,134 @@ def test_policy_does_not_accept_a_caller_forged_verified_report() -> None:
     assessment = assess_verification(forged, value, policy)
 
     assert assessment.status is AuthorityPolicyAssessmentStatus.REJECTED
+
+
+def test_policy_qualification_is_structural_and_owner_blocker_remains_live() -> None:
+    value = _input()
+    policy = AuthorityPolicy("policy-1", ("verifier-1",))
+
+    qualification = qualify_authority_policy(
+        policy,
+        verifier_id=value.verifier_id,
+        protocol_id=value.protocol_id,
+    )
+    assert qualification.status is AuthorityPolicyQualificationStatus.STRUCTURALLY_VALID
+    assert qualification.structurally_valid
+    assert qualification.residuals == ()
+    assert qualification.authorizes_mutation is False
+    assert qualification.replay_authorized is False
+    assert qualification.qualification_root == qualification.recompute_root()
+
+    assessment = assess_verification(
+        IndependentTransitionVerifier().check(value), value, policy
+    )
+    assert assessment.policy_qualification == qualification
+    assert assessment.status is AuthorityPolicyAssessmentStatus.REJECTED
+    assert any(
+        residual.code is AuthorityPolicyAssessmentIssueCode.POLICY_OWNER_UNBOUND
+        for residual in assessment.residuals
+    )
+    assert not any(
+        residual.code is AuthorityPolicyAssessmentIssueCode.POLICY_CONTRACT_UNQUALIFIED
+        for residual in assessment.residuals
+    )
+
+
+def test_forged_protocol_set_is_a_typed_production_path_policy_blocker() -> None:
+    value = _input()
+    policy = AuthorityPolicy(
+        "policy-1",
+        ("verifier-1",),
+        trusted_protocol_ids=(AUTHORITY_FOUNDATION_PROTOCOL_ID, "caller-protocol"),
+    )
+
+    qualification = qualify_authority_policy(
+        policy,
+        verifier_id=value.verifier_id,
+        protocol_id=value.protocol_id,
+    )
+    assert qualification.status is AuthorityPolicyQualificationStatus.BLOCKED
+    assert any(
+        residual.code
+        is AuthorityPolicyQualificationIssueCode.PROTOCOL_SET_NOT_CANONICAL
+        for residual in qualification.residuals
+    )
+
+    assessment = assess_verification(
+        IndependentTransitionVerifier().check(value), value, policy
+    )
+    assert assessment.status is AuthorityPolicyAssessmentStatus.REJECTED
+    assert any(
+        residual.code is AuthorityPolicyAssessmentIssueCode.POLICY_CONTRACT_UNQUALIFIED
+        for residual in assessment.residuals
+    )
+
+
+def test_stale_policy_root_reaches_the_live_acceptance_assessment() -> None:
+    value = _input()
+    policy = AuthorityPolicy("policy-1", ("verifier-1",))
+    object.__setattr__(policy, "policy_root", _value_hash({"forged": "policy"}))
+
+    qualification = qualify_authority_policy(
+        policy,
+        verifier_id=value.verifier_id,
+        protocol_id=value.protocol_id,
+    )
+    assert qualification.status is AuthorityPolicyQualificationStatus.BLOCKED
+    assert any(
+        residual.code is AuthorityPolicyQualificationIssueCode.POLICY_ROOT_MUTATED
+        for residual in qualification.residuals
+    )
+
+    assessment = assess_verification(
+        IndependentTransitionVerifier().check(value), value, policy
+    )
+    assert assessment.status is AuthorityPolicyAssessmentStatus.REJECTED
+    assert any(
+        residual.code is AuthorityPolicyAssessmentIssueCode.POLICY_CONTRACT_UNQUALIFIED
+        for residual in assessment.residuals
+    )
+
+
+def test_nested_policy_qualification_root_cannot_hide_from_projection() -> None:
+    value = _input()
+    policy = AuthorityPolicy("policy-1", ("verifier-1",))
+    assessment = assess_verification(
+        IndependentTransitionVerifier().check(value), value, policy
+    )
+    object.__setattr__(
+        assessment.policy_qualification,
+        "qualification_root",
+        _value_hash({"forged": "qualification"}),
+    )
+
+    assert assessment.assessment_root != assessment.recompute_root()
+    with pytest.raises(ValueError, match="assessment root is stale"):
+        build_execution_authorization_projection(assessment)
+
+
+def test_untrusted_verifier_is_not_promoted_by_policy_qualification() -> None:
+    value = _input()
+    policy = AuthorityPolicy("policy-1", ("other-verifier",))
+
+    qualification = qualify_authority_policy(
+        policy,
+        verifier_id=value.verifier_id,
+        protocol_id=value.protocol_id,
+    )
+    assert qualification.status is AuthorityPolicyQualificationStatus.BLOCKED
+    assert any(
+        residual.code is AuthorityPolicyQualificationIssueCode.VERIFIER_NOT_TRUSTED
+        for residual in qualification.residuals
+    )
+    assessment = assess_verification(
+        IndependentTransitionVerifier().check(value), value, policy
+    )
+    assert assessment.status is AuthorityPolicyAssessmentStatus.REJECTED
+    assert any(
+        residual.code is AuthorityPolicyAssessmentIssueCode.VERIFIER_NOT_TRUSTED
+        for residual in assessment.residuals
+    )
 
 
 def test_noop_tombstone_and_account_gap_residuals_remain_blocking() -> None:

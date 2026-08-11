@@ -575,6 +575,7 @@ def _observation_account_projection(
         "receipt_paths": (
             _path_projection(observation.receipt_paths) if receipt_present else []
         ),
+        "receipt_observation": None,
         "footprint_status": comparison.status.value,
         "receipt_present": receipt_present,
         "audit_status": audit_status,
@@ -600,6 +601,11 @@ def _independent_account_projection(account: NeutralTransitionAccount) -> dict[s
             _path_projection(account.receipt_footprint.changed_paths)
             if account.receipt_footprint is not None
             else []
+        ),
+        "receipt_observation": (
+            account.receipt_observation.to_projection()
+            if account.receipt_observation is not None
+            else None
         ),
         "footprint_status": account.footprint_comparison.status.value,
         "receipt_present": receipt is not None,

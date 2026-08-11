@@ -26,7 +26,7 @@ primitive canonical-JSON/root functions; it never calls the producer.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 import unicodedata
 from typing import Final, Iterable, Mapping, Sequence, cast
@@ -55,6 +55,7 @@ _DOMAIN_RESIDUAL = "cnf.foundation.residual.v0"
 _DOMAIN_COVERAGE = "cnf.foundation.coverage.v0"
 _DOMAIN_ACCOUNT = "cnf.foundation.account.v0"
 _DOMAIN_CNF = "cnf.foundation.projection.v0"
+_DOMAIN_CHECK = "cnf.foundation.check.v0"
 _DOMAIN_SELECTED_STATE = "cnf.foundation.selected_state.v0"
 _DOMAIN_PREDECESSOR = "cnf.foundation.predecessor.v0"
 
@@ -979,6 +980,7 @@ class CNFCheckReport:
     status: str
     issues: tuple[CNFCheckIssue, ...]
     recomputed_account_root: str
+    result_root: str = field(init=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -986,24 +988,48 @@ class CNFCheckReport:
             "status",
             _closed_value(self.status, CNFCheckStatus, "check.status"),
         )
-        object.__setattr__(self, "issues", tuple(self.issues))
+        issues = tuple(self.issues)
+        if any(type(issue) is not CNFCheckIssue for issue in issues):
+            raise CNFError("check.issues must contain exact CNFCheckIssue carriers")
+        object.__setattr__(self, "issues", issues)
         object.__setattr__(self, "recomputed_account_root", _hash(self.recomputed_account_root, "check.recomputed_account_root"))
+        object.__setattr__(self, "result_root", leaf_hash(_DOMAIN_CHECK, self._body()))
 
-    @property
-    def valid(self) -> bool:
-        return self.status in {CNFCheckStatus.VALID.value, CNFCheckStatus.VALID_BLOCKED.value}
-
-    @property
-    def blocked(self) -> bool:
-        return self.status == CNFCheckStatus.VALID_BLOCKED.value
-
-    def to_canonical_dict(self) -> dict[str, JsonValue]:
+    def _body(self) -> dict[str, JsonValue]:
         return {
             "schema": f"{CNF_SCHEMA}.check",
             "status": self.status,
             "issues": [issue.to_canonical_dict() for issue in self.issues],
             "recomputed_account_root": self.recomputed_account_root,
         }
+
+    def recompute_result_root(self) -> str:
+        """Rebuild the checker report commitment from its typed body."""
+
+        return leaf_hash(_DOMAIN_CHECK, self._body())
+
+    def result_root_matches_body(self) -> bool:
+        """Reject stale post-construction status/issue/root mutations."""
+
+        try:
+            return type(self.result_root) is str and self.result_root == self.recompute_result_root()
+        except (AttributeError, TypeError, ValueError):
+            return False
+
+    @property
+    def valid(self) -> bool:
+        return (
+            self.status in {CNFCheckStatus.VALID.value, CNFCheckStatus.VALID_BLOCKED.value}
+            and not self.issues
+            and self.result_root_matches_body()
+        )
+
+    @property
+    def blocked(self) -> bool:
+        return self.status == CNFCheckStatus.VALID_BLOCKED.value
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {**self._body(), "result_root": self.result_root}
 
 
 @dataclass(frozen=True, slots=True)

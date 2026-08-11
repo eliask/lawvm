@@ -14,6 +14,7 @@ from lxml import etree
 import pytest
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.effect_lifecycle import EffectRef, SourceInstrumentRef, SourceProvisionRef
 from lawvm.core.bench_diff_events import BenchSemanticDiffEventRow
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import bench
@@ -98,6 +99,35 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
         "MIXED_BLOCKED_SV_SOURCE_MISSING"
     )
     assert mixed_source_evidence["sv_payload_binding_status"] == "proved"
+
+
+def test_sv_source_effect_join_requires_exact_typed_terminal_target() -> None:
+    instrument = SourceInstrumentRef(instrument_id="2011/250", effective="2011-04-01")
+    effect = EffectRef(
+        effect_id="effect-1",
+        source_instrument=instrument,
+        target_statute="2009/1182",
+        target_address=LegalAddress(path=(("section", "1"),)),
+        source_provision=SourceProvisionRef(instrument=instrument, span_id="formula-1"),
+    )
+    terminal = SimpleNamespace(
+        source_statute="2011/250",
+        target_address=LegalAddress(path=(("section", "1"),)),
+    )
+    assert bench._source_effect_witnesses_for_event(
+        source_effects=(effect,),
+        terminal_rows=(terminal,),
+        work_id="2009/1182",
+    ) == (effect,)
+    wrong_target = SimpleNamespace(
+        source_statute="2011/250",
+        target_address=LegalAddress(path=(("section", "2"),)),
+    )
+    assert bench._source_effect_witnesses_for_event(
+        source_effects=(effect,),
+        terminal_rows=(wrong_target,),
+        work_id="2009/1182",
+    ) == ()
 
 
 def test_sv_terminal_section_key_rejects_source_shape() -> None:
@@ -1425,10 +1455,70 @@ def test_save_bench_semantic_events_sidecar_preserves_typed_event_identity(
 
     assert path is not None
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["schema"] == "lawvm.semantic_bench_event.v1"
+    assert payload["schema"] == "lawvm.semantic_bench_event.v2"
     assert payload["event_id"] == "e" * 64
     assert payload["semantic_path"][-1] == "item"
     assert "__ord_1" not in path.read_text(encoding="utf-8")
+
+
+def test_merge_sv_attribution_diagnostics_counts_candidate_rules() -> None:
+    score = bench._BenchSemanticScore(
+        structural_similarity=0.5,
+        adjusted_levenshtein_similarity=0.9,
+        event_counts=Counter(),
+        sv_attribution_candidate_rule_counts=Counter(
+            {"fi.sv.oracle_suspect_candidate.v1": 3}
+        ),
+    )
+
+    merged = bench._merge_sv_attribution_diagnostics(
+        Counter({"existing": 1}), score
+    )
+
+    assert merged["existing"] == 1
+    assert merged["sv_attribution_candidate_rule:fi.sv.oracle_suspect_candidate.v1"] == 3
+
+
+def test_save_bench_semantic_events_sidecar_exports_candidate_witnesses(tmp_path) -> None:
+    row = BenchSemanticDiffEventRow(
+        work_id="2009/1182",
+        language="sv",
+        state_coordinate="2011-07-01",
+        section_key="section:1",
+        event_id="e" * 64,
+        left_root_digest="a" * 64,
+        right_root_digest="b" * 64,
+        kind="wording_text_changed",
+        semantic_path=("section:1", "subsection:1"),
+        match_basis="exact_label",
+        unit_kind="subsection",
+        unit_label="1",
+        facet_kind="wording",
+        left_text="old",
+        right_text="new",
+        left_badge="1 mom.",
+        right_badge="1 mom.",
+        oracle_diagnosis="",
+        comparison_disposition="penalized",
+        candidate_rule_ids=("fi.sv.oracle_suspect_candidate.v1",),
+        candidate_witness_refs=(
+            "effect:effect-1",
+            "oracle_checkpoint:fi.oracle_checkpoint.proof.v1:test",
+        ),
+    )
+
+    path = bench._save_bench_semantic_events_sidecar(
+        run_path=tmp_path / "candidate.csv",
+        event_rows={"2009/1182": (row,)},
+    )
+
+    assert path is not None
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["candidate_rule_ids"] == ["fi.sv.oracle_suspect_candidate.v1"]
+    assert payload["candidate_witness_refs"] == [
+        "effect:effect-1",
+        "oracle_checkpoint:fi.oracle_checkpoint.proof.v1:test",
+    ]
 
 
 def test_save_bench_semantic_events_sidecar_preserves_duplicate_identity(tmp_path) -> None:

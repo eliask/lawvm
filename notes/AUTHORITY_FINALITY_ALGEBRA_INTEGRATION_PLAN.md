@@ -36,6 +36,20 @@ AF0/AF2-to-PC2/PC6 evidence seam only: it does not establish an independent
 account owner, active admission, mutation authority, durable history, finality,
 current reliance, public schema, or AF3--AF6 prerequisite.
 
+**AF2 policy-shape qualification (2026-08-11):** The model now exposes the
+observation-only `AuthorityPolicyQualification` seam.  It checks the exact
+checker-owned protocol set, verifier membership, policy-root freshness, and
+closed tuple shape before `assess_verification` consumes the policy.  A
+structurally valid result remains distinct from policy acceptance: the
+assessment still emits `POLICY_OWNER_UNBOUND`, carries the qualification root,
+and never reaches apply as authority.  A broadened protocol set, untrusted
+verifier, or stale policy root is retained as a typed
+`POLICY_CONTRACT_UNQUALIFIED` blocker on the production assessment path.
+This qualifies only the AF2 policy contract; it does not bind a deployment
+owner or verifier registry, alter account grammar, or relax the AF3--AF6 stop
+boundary.  Guard-liveness and mutation witnesses are in
+`tests/test_authority_verifier_foundation.py`.
+
 # Authority and Finality — Integration and Delegation Plan
 
 ## 1. Decision and reliance boundary

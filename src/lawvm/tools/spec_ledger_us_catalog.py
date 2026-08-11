@@ -407,6 +407,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "instead of duplicating the source-witnessed phrase; each-place and ambiguous "
         "anchors remain ordinary text patches."
     ),
+    "us_apply_content_identical_text_noop": (
+        "A typed US text operation whose normalized materialization is content-identical "
+        "to the input is recorded as an idempotent no-op, emits no write receipt, and "
+        "never counts as a landed mutation."
+    ),
     "us_dry_run_insert_after_node_before_unlabeled_tail": (
         "When a lowered structural INSERT_NODE_AFTER names a typed anchor followed by "
         "an unlabeled source-tree flush node, the materializer inserts the new sibling "
@@ -1907,6 +1912,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_plaw_metadata_scope_conflict": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_text_anchor_apostrophe_variant": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_idempotent_text_insert_already_present": US_CONFIDENCE_HEURISTIC,
+    "us_apply_content_identical_text_noop": US_CONFIDENCE_CERTAIN,
     "us_dry_run_insert_after_node_before_unlabeled_tail": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_refused_append_selector_shape": US_CONFIDENCE_CERTAIN,
     "us_amend_relative_sibling_title_scope": US_CONFIDENCE_HEURISTIC,

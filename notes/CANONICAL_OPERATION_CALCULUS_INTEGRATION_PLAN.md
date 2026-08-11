@@ -132,6 +132,22 @@ do not rerun apply, and retain `replay_authorized=False` and
 `tests/test_fi_operation_account_qualification.py` and checks that both
 property roots match the direct adapter results.
 
+**Receipt/account parent-child relation owner (2026-08-11):** The apply-owned
+`ReceiptObservationBinding.PARENT_CHILD_LIST` relation is now consumed by the
+neutral operation-account owner as a typed `ReceiptObservationRelation`.  The
+raw child-target receipt path remains retained, while the independently
+observed parent child-list path is bound under the named relation before the
+account can become qualified.  This closes the prior account residual for the
+already-qualified whole-node `INSERT`/`REPEAL` observation shape without
+forgiving an arbitrary receipt mismatch.  The account root and independent
+checker projection include the relation, and malformed producer/effective
+path joins fail at the typed account boundary.  CNF4 now consumes this owner
+for whole-node `INSERT`; `REPEAL` remains blocked until a selected-state
+tombstone/occupancy owner exists.  The production witness is
+`tests/test_cnf_congruence.py::test_cnf4_bridge_qualifies_real_apply_seam_whole_node_insert`.
+The relation, account, and CNF binding remain non-authorizing evidence; no
+receipt schema, replay permit, or public account is frozen.
+
 # Canonical Operation Calculus — Integration and Delegation Plan
 
 ## 1. Decision

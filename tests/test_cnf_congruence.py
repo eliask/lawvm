@@ -184,6 +184,29 @@ def _replace_operation() -> LegalOperation:
     )
 
 
+def _insert_operation() -> LegalOperation:
+    clause = "insert section 2"
+    anchor = compute_source_anchor(
+        source_artifact_id="cnf4.fixture.xml",
+        raw_bytes=clause.encode("utf-8"),
+        clause_text=clause,
+    )
+    assert anchor is not None
+    return LegalOperation(
+        op_id="cnf4-insert-1",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "2"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="2", text="inserted"),
+        source=OperationSource(
+            statute_id="cnf4/fixture",
+            effective="2025-01-01",
+            raw_text=clause,
+            source_anchor=anchor,
+        ),
+    )
+
+
 def _replace_materializer(
     before: IRNode, operation: LegalOperation
 ) -> MaterializeResult[IRNode]:
@@ -191,6 +214,15 @@ def _replace_materializer(
     path = tree_ops.find(before, "section", operation.target.leaf_label())
     assert path is not None
     return MaterializeResult(new_state=tree_ops.replace_at(before, path, operation.payload))
+
+
+def _insert_materializer(
+    before: IRNode, operation: LegalOperation
+) -> MaterializeResult[IRNode]:
+    assert operation.payload is not None
+    return MaterializeResult(
+        new_state=replace(before, children=(*before.children, operation.payload))
+    )
 
 
 def _declared_noop_materializer(
@@ -272,6 +304,36 @@ def _project_replace_state(state: IRNode):
     )
 
 
+def _project_insert_state(state: IRNode):
+    bindings = (
+        CNFNodeIdentityBinding(
+            state,
+            CNFIntrinsicIdentity("entity:body", "inc:1"),
+            "live",
+        ),
+        CNFNodeIdentityBinding(
+            state.children[0],
+            CNFIntrinsicIdentity("entity:section-1", "inc:1"),
+            "live",
+        ),
+        *tuple(
+            CNFNodeIdentityBinding(
+                child,
+                CNFIntrinsicIdentity(f"entity:{child.label}", "inc:1"),
+                "live",
+            )
+            for child in state.children[1:]
+        ),
+    )
+    return project_materialized_ir_to_cnf(
+        state,
+        legal_state_root=semantic_hash(cast(JsonValue, state.to_jsonable_dict())),
+        context=_replace_context(),
+        identity_bindings=bindings,
+        strict=True,
+    )
+
+
 def test_cnf4_bridge_qualifies_real_apply_seam_whole_node_replace() -> None:
     """The bounded CNF4 path consumes AppliedOp's existing account owner."""
 
@@ -332,6 +394,63 @@ def test_cnf4_bridge_qualifies_real_apply_seam_whole_node_replace() -> None:
         item.code is CNFCongruenceResidualCode.DECLARED_FOOTPRINT_ROOT_MISMATCH
         for item in tampered_result.residuals
     )
+
+
+def test_cnf4_bridge_qualifies_real_apply_seam_whole_node_insert() -> None:
+    """INSERT consumes the independent parent-child receipt relation."""
+
+    before_state = _replace_state("old")
+    operation = _insert_operation()
+    applied = apply_op(
+        before_state,
+        operation,
+        provenance=None,
+        profile=ApplyProfile(
+            jurisdiction="cnf4-production-seam",
+            materializer=_insert_materializer,
+            boundary_mode="off",
+            emit_receipts=True,
+        ),
+    )
+    assert applied.applied
+    assert applied.operation_observation is not None
+    assert applied.operation_observation.qualified
+    assert applied.operation_observation.receipt_binding.rule is not None
+    assert applied.transition_account.qualified
+    assert applied.transition_account.receipt_observation is not None
+    assert (
+        applied.transition_account.receipt_observation.effective_paths
+        == applied.operation_observation.snapshot.observed_paths
+    )
+    assert applied.transition_account.receipt_footprint is not None
+    assert (
+        applied.transition_account.receipt_footprint.changed_paths
+        != applied.transition_account.receipt_observation.effective_paths
+    )
+
+    before_projection = _project_insert_state(before_state)
+    after_projection = _project_insert_state(applied.new_state)
+    binding = bind_cnf_operation_account(
+        operation=operation,
+        operation_account=applied.transition_account,
+        before_projection=before_projection.projection,
+        after_projection=after_projection.projection,
+    )
+
+    assert binding.status is CNFOperationAccountBindingStatus.BOUND
+    assert binding.transition_account is not None
+    result = check_cnf_operation_congruence(
+        CNFCongruenceRequest(
+            before_projection.projection,
+            after_projection.projection,
+            applied.outcome,
+            binding.transition_account,
+            operation_account=applied.transition_account,
+        )
+    )
+    assert result.status is CNFCongruenceStatus.MATCHED, result.residuals
+    assert result.authorizes_mutation is False
+    assert result.replay_authorized is False
 
 
 def test_cnf4_bridge_qualifies_real_apply_seam_declared_noop() -> None:

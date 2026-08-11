@@ -45,6 +45,8 @@ if TYPE_CHECKING:
 from rapidfuzz.distance import Indel as _RapidFuzzIndel
 from lxml import etree
 
+from lawvm.core.effect_lifecycle import EffectRef
+from lawvm.core.ir import LegalAddress
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.consolidated_store import pin_selection_as_of
 from lawvm.finland.corpus import get_ground_truth, get_ground_truth_bytes, get_ground_truth_tree
@@ -1256,6 +1258,7 @@ class _BenchSemanticScore:
     # Swedish comparison-only attribution.  The counters are populated only
     # for the SV expression lane; FI keeps its historical score surface.
     sv_attribution_cause_counts: Counter[str] = field(default_factory=Counter)
+    sv_attribution_candidate_rule_counts: Counter[str] = field(default_factory=Counter)
     sv_attribution_raw_edit_mass: Counter[str] = field(default_factory=Counter)
     sv_attribution_cnf_edit_mass: Counter[str] = field(default_factory=Counter)
     # Events drawn only from PENALIZED sections (diverging and not neutralized).
@@ -1289,6 +1292,7 @@ def _empty_bench_semantic_score(
         comparison_status=comparison_status,
         penalized_event_counts=Counter(),
         sv_attribution_cause_counts=Counter(),
+        sv_attribution_candidate_rule_counts=Counter(),
         sv_attribution_raw_edit_mass=Counter(),
         sv_attribution_cnf_edit_mass=Counter(),
     )
@@ -1301,6 +1305,8 @@ def _merge_sv_attribution_diagnostics(
     merged = Counter(diagnostics)
     for cause, count in semantic_score.sv_attribution_cause_counts.items():
         merged[f"sv_attribution_cause:{cause}"] += count
+    for rule_id, count in semantic_score.sv_attribution_candidate_rule_counts.items():
+        merged[f"sv_attribution_candidate_rule:{rule_id}"] += count
     for cause, mass in semantic_score.sv_attribution_raw_edit_mass.items():
         merged[f"sv_attribution_raw_edit_mass:{cause}"] += mass
     for cause, mass in semantic_score.sv_attribution_cnf_edit_mass.items():
@@ -1510,6 +1516,47 @@ def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str
     }
 
 
+def _source_effect_witnesses_for_event(
+    *,
+    source_effects: tuple[EffectRef, ...],
+    terminal_rows: tuple[object, ...],
+    work_id: str,
+) -> tuple[EffectRef, ...]:
+    """Join source effects to an event's exact terminal target witness.
+
+    This is intentionally narrower than a section-wide source-instrument join:
+    the effect must target this work, name the same source instrument as a
+    terminal row, and carry the exact typed target address.  The resulting
+    effects are evidence for comparison adjudication only.
+    """
+
+    if type(source_effects) is not tuple or any(
+        type(effect) is not EffectRef for effect in source_effects
+    ):
+        raise TypeError("source_effects must be a tuple of EffectRef records")
+    terminal_targets = frozenset(
+        (
+            str(getattr(row, "source_statute", "")).strip(),
+            getattr(row, "target_address", None),
+        )
+        for row in terminal_rows
+        if str(getattr(row, "source_statute", "")).strip()
+        and type(getattr(row, "target_address", None)) is LegalAddress
+    )
+    witnesses = tuple(
+        effect
+        for effect in source_effects
+        if effect.target_statute == work_id
+        and effect.target_address is not None
+        and (
+            effect.source_instrument.instrument_id,
+            effect.target_address,
+        )
+        in terminal_targets
+    )
+    return tuple(sorted(witnesses, key=lambda effect: effect.effect_id))
+
+
 def _bench_semantic_event_row(
     *,
     work_id: str,
@@ -1521,6 +1568,8 @@ def _bench_semantic_event_row(
     event: Mapping[str, object],
     comparison_disposition: str,
     attribution: tuple[tuple[str, ...], int | None, int | None] = ((), None, None),
+    candidate_rule_ids: tuple[str, ...] = (),
+    candidate_witness_refs: tuple[str, ...] = (),
     source_pathology_codes: tuple[str, ...] = (),
     terminal_evidence: Mapping[str, str] | None = None,
 ) -> BenchSemanticDiffEventRow:
@@ -1562,6 +1611,8 @@ def _bench_semantic_event_row(
         oracle_diagnosis=str(event.get("oracle_diagnosis") or ""),
         comparison_disposition=comparison_disposition,
         attribution_causes=tuple(causes),
+        candidate_rule_ids=candidate_rule_ids,
+        candidate_witness_refs=candidate_witness_refs,
         source_pathology_codes=source_pathology_codes,
         terminal_evidence=evidence,
         raw_edit_mass=raw_mass,
@@ -1997,6 +2048,7 @@ def _semantic_section_score(
     event_counts: Counter[str] = Counter()
     penalized_event_counts: Counter[str] = Counter()
     sv_attribution_cause_counts: Counter[str] = Counter()
+    sv_attribution_candidate_rule_counts: Counter[str] = Counter()
     sv_attribution_raw_edit_mass: Counter[str] = Counter()
     sv_attribution_cnf_edit_mass: Counter[str] = Counter()
     amb_witnesses: list[str] = []
@@ -2108,6 +2160,8 @@ def _semantic_section_score(
 
         non_editorial_count += 1
         event_attributions: dict[int, tuple[tuple[str, ...], int | None, int | None]] = {}
+        event_candidate_rule_ids: dict[int, tuple[str, ...]] = {}
+        event_candidate_witness_refs: dict[int, tuple[str, ...]] = {}
         event_terminal_evidence: dict[int, dict[str, str]] = {}
         event_source_pathology_codes: dict[int, tuple[str, ...]] = {}
         if (
@@ -2133,6 +2187,20 @@ def _semantic_section_score(
                 raw_status = OracleCommensurabilityStatus(
                     getattr(raw_status, "value", raw_status)
                 )
+            source_effects = getattr(getattr(master, "products", None), "source_effects", ())
+            if source_effects is None:
+                source_effects = ()
+            oracle_cutoff_date = str(
+                getattr(commensurability, "keeper_date_consolidated", "") or ""
+            ).strip()
+            checkpoint_proof_id = str(
+                getattr(
+                    getattr(commensurability, "checkpoint_proof", None),
+                    "proof_id",
+                    "",
+                )
+                or ""
+            ).strip()
             for event in events:
                 if not isinstance(event, Mapping):
                     continue
@@ -2141,6 +2209,11 @@ def _semantic_section_score(
                 )
                 terminal_evidence = _terminal_evidence_for_event_rows(
                     event_terminal_rows
+                )
+                source_effect_witnesses = _source_effect_witnesses_for_event(
+                    source_effects=source_effects,
+                    terminal_rows=event_terminal_rows,
+                    work_id=sid,
                 )
                 source_pathology_codes = _source_pathology_codes_for_event(
                     event,
@@ -2172,12 +2245,38 @@ def _semantic_section_score(
                             if ctsf_report is not None
                             else ()
                         ),
+                        source_effect_witnesses=source_effect_witnesses,
+                        oracle_cutoff_date=oracle_cutoff_date,
+                        oracle_checkpoint_proof_id=checkpoint_proof_id,
                         **terminal_evidence,
                     ),
                     events=(event,),
                 )
                 event_source_pathology_codes[id(event)] = source_pathology_codes
                 event_terminal_evidence[id(event)] = terminal_evidence
+                event_candidate_rule_ids[id(event)] = tuple(
+                    sorted(
+                        {
+                            rule_id
+                            for row in attribution_rows
+                            for rule_id in row.candidate_rule_ids
+                        }
+                    )
+                )
+                event_candidate_witness_refs[id(event)] = tuple(
+                    sorted(
+                        {
+                            witness_ref
+                            for row in attribution_rows
+                            for candidate in row.oracle_suspect_candidates
+                            for witness_ref in (
+                                f"effect:{candidate.effect_id}",
+                                f"source_provision:{candidate.source_provision_witness_id}",
+                                f"oracle_checkpoint:{candidate.checkpoint_proof_id}",
+                            )
+                        }
+                    )
+                )
                 event_attributions[id(event)] = (
                     tuple(sorted({row.cause.value for row in attribution_rows})),
                     sum((row.raw_edit_mass for row in attribution_rows), 0)
@@ -2190,6 +2289,8 @@ def _semantic_section_score(
                 for row in attribution_rows:
                     cause = row.cause.value
                     sv_attribution_cause_counts[cause] += 1
+                    for rule_id in row.candidate_rule_ids:
+                        sv_attribution_candidate_rule_counts[rule_id] += 1
                     sv_attribution_raw_edit_mass[cause] += row.raw_edit_mass
                     sv_attribution_cnf_edit_mass[cause] += row.cnf_edit_mass
         has_diff = (
@@ -2249,6 +2350,10 @@ def _semantic_section_score(
                             event=event,
                             comparison_disposition=comparison_disposition,
                             attribution=event_attributions.get(id(event), ((), None, None)),
+                            candidate_rule_ids=event_candidate_rule_ids.get(id(event), ()),
+                            candidate_witness_refs=event_candidate_witness_refs.get(
+                                id(event), ()
+                            ),
                             source_pathology_codes=event_source_pathology_codes.get(id(event), ()),
                             terminal_evidence=event_terminal_evidence.get(id(event)),
                         )
@@ -2307,6 +2412,7 @@ def _semantic_section_score(
         event_counts=event_counts,
         penalized_event_counts=penalized_event_counts,
         sv_attribution_cause_counts=sv_attribution_cause_counts,
+        sv_attribution_candidate_rule_counts=sv_attribution_candidate_rule_counts,
         sv_attribution_raw_edit_mass=sv_attribution_raw_edit_mass,
         sv_attribution_cnf_edit_mass=sv_attribution_cnf_edit_mass,
         amb_alternate_witnesses=tuple(amb_witnesses),
