@@ -541,6 +541,7 @@ _LEGAL_OPERATION_KEYS = frozenset(
         "move_destination",
         "op_id",
         "parse_witness",
+        "parameter_update",
         "payload",
         "provenance_tags",
         "raw_text",
@@ -1365,6 +1366,7 @@ def _decode_legal_operation(value: object) -> LegalOperation:
         or mapping["scope_confidence"] is not None
         or mapping["target_version_dependency"] is not None
         or mapping["text_split"] is not None
+        or mapping["parameter_update"] is not None
         or mapping["text_patch"] is not None
         or mapping["applicability"] != []
         or mapping["provenance_tags"] != []

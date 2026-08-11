@@ -449,6 +449,17 @@ def extract_law_level_text_patch_los(
         if ta.target is not None:
             # Section-scoped: handled by normal TextAmend pipeline.
             continue
+        if (
+            ta.witness is not None
+            and ta.witness.rule_id == "fi.text_amend_luku"
+        ):
+            # Numeric ``luku``/``numero`` clauses are contextual source
+            # instructions.  Without an owned section target, promoting one
+            # to a statute-wide patch would widen its mutation boundary.  The
+            # structural parser may still attach the typed patch to an
+            # enclosing target; this law-level seam is intentionally
+            # fail-closed until that context is owned here.
+            continue
         if not ta.old_text:
             continue
         if ta.new_text:

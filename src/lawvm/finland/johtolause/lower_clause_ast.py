@@ -93,6 +93,8 @@ from lawvm.finland.helpers import canonical_fi_clause_label
 
 FI_TEXT_AMEND_UNLOWERABLE_EMPTY_SELECTOR_RULE_ID = "fi.text_amend.unlowerable_empty_selector.v1"
 FI_TEXT_AMEND_UNLOWERABLE_EMPTY_SELECTOR_KIND = "JOHTOLAUSE.TEXT_AMEND_UNLOWERABLE_EMPTY_SELECTOR"
+FI_TEXT_AMEND_NUMERIC_SCOPE_RULE_ID = "fi.text_amend.numeric_scope_required.v1"
+FI_TEXT_AMEND_NUMERIC_SCOPE_KIND = "JOHTOLAUSE.TEXT_AMEND_NUMERIC_SCOPE_REQUIRED"
 FI_SPECIAL_TARGET_UNLOWERABLE_RULE_ID = "fi.johtolause.special_target_unlowerable.v1"
 FI_SPECIAL_TARGET_UNLOWERABLE_KIND = "JOHTOLAUSE.SPECIAL_TARGET_UNLOWERABLE"
 
@@ -1137,6 +1139,33 @@ def lower_to_clause_ast_with_diagnostics(
         else:
             ta_targets = fallback_text_targets
         if not ta_targets:
+            if (
+                ta.witness is not None
+                and ta.witness.rule_id == "fi.text_amend_luku"
+            ):
+                # A numeric ``luku``/``numero`` instruction without an owned
+                # section target is contextual.  Emitting a root target here
+                # would widen the mutation boundary to the whole statute.
+                # Keep the typed residual and let a later context-aware
+                # elaboration lane own it explicitly.
+                diagnostics.append(
+                    ClauseAstLoweringDiagnostic(
+                        kind=FI_TEXT_AMEND_NUMERIC_SCOPE_KIND,
+                        rule_id=FI_TEXT_AMEND_NUMERIC_SCOPE_RULE_ID,
+                        phase="lower_clause_ast",
+                        family="target_resolution",
+                        reason_code="NUMERIC_TEXT_AMEND_SCOPE_REQUIRED",
+                        strict_disposition="block",
+                        quirks_disposition=QuirksDisposition.RECORD,
+                        detail={
+                            "old_text": ta.old_text[:400],
+                            "new_text": ta.new_text[:400],
+                            "witness_rule_id": ta.witness.rule_id,
+                            "source_span": ta.witness.source_span,
+                        },
+                    )
+                )
+                continue
             ta_targets = (LegalAddress(path=()),)
 
         if not ta.old_text:

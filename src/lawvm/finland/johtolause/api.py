@@ -1707,25 +1707,64 @@ def parse_to_ops(tokens: list[Token]) -> list[ParsedOp]:
 
 _TEXT_AMEND_QUOTE = '"\u201c\u201d\u2018\u2019\u00ab\u00bb'
 
-_TEXT_AMEND_RE = re.compile(
+# A numeric amendment is a member of the same typed text-amend family as a
+# ``sana`` replacement, but Finnish sources also use ``luku``/``numero`` and
+# occasionally the doubled-ASCII quote form ``''4000''``.  Keep this grammar
+# bounded and explicit: units, decimals, and free prose are deliberately not
+# admitted here and remain typed text-patch residuals.
+_TEXT_AMEND_QUOTED_VALUE = (
+    r'(?:['
+    + _TEXT_AMEND_QUOTE
+    + r'][^'
+    + _TEXT_AMEND_QUOTE
+    + r']{1,400}['
+    + _TEXT_AMEND_QUOTE
+    + r']|\'\'[^\'\r\n]{1,400}\'\')'
+)
+# Keep this finite: the classifier is a prefilter and the typed parser owns
+# the actual value.  ``strip()`` below removes the optional separator tail;
+# the value validator still requires the normalized capture to be numeric.
+_TEXT_AMEND_NUMERIC_VALUE = r"\d[\d \u00a0\u202f]{0,64}"
+_TEXT_AMEND_VALUE = (
+    rf"(?:{_TEXT_AMEND_QUOTED_VALUE}|{_TEXT_AMEND_NUMERIC_VALUE})"
+)
+
+_TEXT_AMEND_RE = compile_classifier_regex(
+    r"(?>"
+    r"(?P<sec>\d{1,4}[ \t\u00a0\u202f]{0,3}[a-z]?)[ \t\u00a0\u202f]{0,4}\u00a7"
     r"(?:"
-    r"(?P<sec>\d+\s*[a-z]?)\s*\u00a7"
-    r"(?:"
-    r":n\s+(?P<mom>\d+)\s+momenti(?:ssa|n(?:\s+(?P<kohta>\d+)\s+kohda(?:ssa|n))?)"
+    r":n[ \t\u00a0\u202f]{1,32}(?P<mom>\d{1,3})[ \t\u00a0\u202f]{1,32}"
+    r"momenti(?:ssa|n)"
+    r"(?>[ \t\u00a0\u202f]{1,32}(?P<kohta>\d{1,3})[ \t\u00a0\u202f]{1,32}"
+    r"kohda(?:ssa|n))?"
     r"|:ss[a\u00e4]"
     r"|:n"
     r")"
-    r"\s+)?"
-    r"sanat?\s+"
-    r"[" + _TEXT_AMEND_QUOTE + r"]"
-    r"(?P<old>[^" + _TEXT_AMEND_QUOTE + r"]+)"
-    r"[" + _TEXT_AMEND_QUOTE + r"]"
-    r"\s+korvataan\s+(?:sanalla|sanoilla)\s+"
-    r"[" + _TEXT_AMEND_QUOTE + r"]"
-    r"(?P<new>[^" + _TEXT_AMEND_QUOTE + r"]+)"
-    r"[" + _TEXT_AMEND_QUOTE + r"]",
+    r"[ \t\u00a0\u202f]{1,32})?"
+    r"(?>oleva[ \t\u00a0\u202f]{1,32})?"
+    r"(?P<marker>sanat?|luku|numero)[ \t\u00a0\u202f]{1,32}"
+    rf"(?P<old>{_TEXT_AMEND_VALUE})"
+    r"[ \t\u00a0\u202f]{1,32}korvataan[ \t\u00a0\u202f]{1,32}"
+    r"(?P<replacement_marker>sanalla|sanoilla|luvulla|numerolla)[ \t\u00a0\u202f]{1,32}"
+    rf"(?P<new>{_TEXT_AMEND_VALUE})",
     re.IGNORECASE,
+    classifier_id="fi.johtolause.text_amend_value_re",
 )
+
+
+def _unquote_text_amend_value(value: str) -> tuple[str, bool]:
+    """Return a captured value and whether it used a supported quote pair."""
+    stripped = value.strip()
+    if len(stripped) >= 4 and stripped.startswith("''") and stripped.endswith("''"):
+        return stripped[2:-2].strip(), True
+    if len(stripped) >= 2 and stripped[0] in _TEXT_AMEND_QUOTE:
+        return stripped[1:-1].strip(), True
+    return stripped, False
+
+
+def _is_numeric_amend_value(value: str) -> bool:
+    folded = " ".join(value.replace("\u00a0", " ").replace("\u202f", " ").split())
+    return bool(re.fullmatch(r"\d(?:[\d ]*\d)?", folded))
 
 
 def _extract_text_amend_clauses(text: str) -> list[Any]:
@@ -1745,8 +1784,25 @@ def _extract_text_amend_clauses(text: str) -> list[Any]:
         sec = re.sub(r"\s+", "", (m.group("sec") or "").strip())  # "5 a" → "5a"
         mom_str = m.group("mom")
         kohta_str = m.group("kohta")
-        old_text = m.group("old").strip()
-        new_text = m.group("new").strip()
+        marker = m.group("marker").casefold()
+        replacement_marker = m.group("replacement_marker").casefold()
+        old_text, old_quoted = _unquote_text_amend_value(m.group("old"))
+        new_text, new_quoted = _unquote_text_amend_value(m.group("new"))
+        is_numeric = marker in {"luku", "numero"}
+        replacement_is_numeric = replacement_marker in {"luvulla", "numerolla"}
+        # Marker and replacement inflection are an owned pair.  Reject mixed
+        # forms instead of silently turning a malformed clause into a word
+        # replacement or a global numeric patch.
+        if is_numeric != replacement_is_numeric:
+            continue
+        if is_numeric:
+            if not _is_numeric_amend_value(old_text) or not _is_numeric_amend_value(new_text):
+                continue
+            rule_id = "fi.text_amend_luku"
+        else:
+            if not old_quoted or not new_quoted:
+                continue
+            rule_id = "fi.text_amend_sana"
         target = None
         if sec:
             sub_refs: tuple[Any, ...] = ()
@@ -1764,7 +1820,7 @@ def _extract_text_amend_clauses(text: str) -> list[Any]:
                 target=target,
                 old_text=old_text,
                 new_text=new_text,
-                witness=SurfaceWitness(rule_id="fi.text_amend_sana"),
+                witness=SurfaceWitness(rule_id=rule_id),
             )
         )
     return results
