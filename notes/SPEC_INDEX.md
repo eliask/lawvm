@@ -155,6 +155,12 @@ in parallel, but shared semantic owners retain one serialized writer.
   authorizes reversible internal work only; public schema, durable identity,
   source policy, and authority decisions remain owner-gated.
 
+- [SIX_ALGEBRA_UNBLOCK_EXECUTION_PLAN_2026-08-12.md](SIX_ALGEBRA_UNBLOCK_EXECUTION_PLAN_2026-08-12.md) —
+  live-repository unblock supplement selecting the conditional two-member FI
+  `2026/87` operation vertical, pinning its contextual-anchor/source-history/
+  candidate/apply prerequisites, retaining the `2022/526` subset stop, and
+  providing exact Luna/Sol dispatch, test, commit, and deletion gates.
+
 - [CANONICAL_OPERATION_CALCULUS_INTEGRATION_PLAN.md](CANONICAL_OPERATION_CALCULUS_INTEGRATION_PLAN.md) —
   proposed, non-normative convergence plan for closed operations, intrinsic
   effect/occurrence identity, total outcomes, footprints, groups, transition
