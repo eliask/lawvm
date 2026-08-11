@@ -3,7 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from scripts.inventory_uk_legal_addresses import (
+    DEFAULT_CATALOG,
     UKLegalAddressSite,
+    _read_catalog,
     inventory_violations,
     inventory_paths,
 )
@@ -54,3 +56,19 @@ def test_inventory_has_no_path_only_rebuilds_in_current_uk_sources() -> None:
     )
 
     assert not any(site.classification == "forbidden_derived_rebuild" for site in sites)
+
+
+def test_inventory_catalog_is_a_ci_ratchet() -> None:
+    """New or reclassified UK address constructors must be reviewed explicitly."""
+
+    repo_root = Path(__file__).resolve().parents[1]
+    sites = inventory_paths(
+        (
+            repo_root / "src/lawvm/uk_legislation",
+            repo_root / "src/lawvm/tools",
+        ),
+        repo_root=repo_root,
+    )
+    baseline = _read_catalog(repo_root / DEFAULT_CATALOG)
+
+    assert inventory_violations(sites, baseline) == ()
