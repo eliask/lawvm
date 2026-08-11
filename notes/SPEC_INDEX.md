@@ -108,6 +108,7 @@ the architecture, keep it explanatory.
 - [ACCIDENTAL_COMPLEXITY_F3_FI_ITEM_REPLACE_ACCOUNT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_F3_FI_ITEM_REPLACE_ACCOUNT_2026-08-11.md) — descriptive F3 reconnaissance; bounds ordinary FI item replacement and keeps subitem, intro, sparse, recovery, migration, and compatibility frontiers explicit
 - [ACCIDENTAL_COMPLEXITY_F4_FI_SECTION_INSERT_ACCOUNT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_F4_FI_SECTION_INSERT_ACCOUNT_2026-08-11.md) — descriptive F4 reconnaissance; bounds ordinary FI whole-section insertion and keeps descendant, duplicate-label, temporary, migration, materialization, and compatibility frontiers explicit
 - [ACCIDENTAL_COMPLEXITY_F5_FI_SECTION_REPEAL_ACCOUNT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_F5_FI_SECTION_REPEAL_ACCOUNT_2026-08-11.md) — descriptive F5 reconnaissance; bounds ordinary FI whole-section repeal and keeps tombstone, PIT, duplicate-label, temporal, descendant, and compatibility frontiers explicit
+- [ACCIDENTAL_COMPLEXITY_F6_FI_RENUMBER_MOVE_ACCOUNT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_F6_FI_RENUMBER_MOVE_ACCOUNT_2026-08-11.md) — descriptive F6 reconnaissance; bounds ordinary FI relabel/move migration and keeps restructure, collision, temporal, source-group, and compatibility frontiers explicit
 
 ## Theory and Long-Term Design
 
