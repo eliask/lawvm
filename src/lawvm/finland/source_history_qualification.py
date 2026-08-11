@@ -16,10 +16,54 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+import hashlib
 from typing import ClassVar, TYPE_CHECKING, TypeAlias
 
+from lawvm.core.ir import LegalOperation
+from lawvm.core.operation_calculus import project_operation_identity
+from lawvm.core.provenance import SourceAnchor
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
+from lawvm.substrate.source import (
+    Availability,
+    LogicalKind,
+    Locator,
+    SourceManifestation,
+    SourceRecord,
+    SourceRole,
+)
+from lawvm.substrate.source_account_checker import (
+    SourceAccountCheckResult,
+    SourceAccountExpectedEvent,
+    SourceAccountExpectedUniverse,
+    SourceAccountCheckInput,
+    check_source_account,
+)
+from lawvm.substrate.source_history import (
+    EventEnvelope,
+    ManifestationObservationEvent,
+    PinnedSelection,
+    RevisionMembership,
+    SourceAccount,
+    SourceAccountHead,
+    SourceHistoryAccount,
+    SourceHistoryBundle,
+    SourceHistoryPolicy,
+    SourceHistoryProductionAdapter,
+    SourceSelectionResult,
+    SourceSelectionStatus,
+    SourceUnitCoordinate,
+    SourceUnitRevision,
+    SourcePolicyMode,
+    SourceBundleCheckResult,
+    SourceBundleCheckStatus,
+    SourceMembership,
+    build_source_history_production_adapter,
+    check_bundle,
+    derive_source_account_head,
+    freeze_bundle,
+    select_sources,
+)
 
 if TYPE_CHECKING:
     from lawvm.finland.statute import ReplayResult
@@ -551,13 +595,1385 @@ def qualify_fi_replay_source_history(
     )
 
 
+# ---------------------------------------------------------------------------
+# SM-H1 — one exact FI historical source bundle
+# ---------------------------------------------------------------------------
+
+# These are deliberately a *single witness*, not a general FI source
+# ontology.  The source-history substrate already owns source identity and
+# policy semantics; this adapter only supplies the two typed observations that
+# the existing production source-anchor path can prove for the chosen
+# amendment/parent pair.
+FI_HISTORICAL_AFFECTING_WORK_ID = "2022/526"
+FI_HISTORICAL_AFFECTED_WORK_ID = "2021/978"
+FI_HISTORICAL_SOURCE_RULE_ID = "fi.source_history.historical_bundle.2021_978_2022_526.v1"
+FI_HISTORICAL_SOURCE_POLICY_ID = "fi.source_history.archival_exact.2021_978_2022_526.v1"
+FI_HISTORICAL_SOURCE_CORPUS_VERSION = "fi:historical:2021/978->2022/526"
+FI_HISTORICAL_RAW_EXTRACTION_PROFILE = "fi.raw_xml_witness.v1"
+
+
+class FiHistoricalSourceBundleStatus(StrEnum):
+    """Status of the bounded historical source witness."""
+
+    CHECKED_HISTORICAL = "checked_historical"
+    UNCHECKABLE = "uncheckable"
+    BLOCKED = "blocked"
+
+
+class FiHistoricalCurrentnessStatus(StrEnum):
+    """Currentness is intentionally outside the SM-H1 historical claim."""
+
+    NOT_COMPUTED = "not_computed"
+
+
+class FiHistoricalCorrectionStatus(StrEnum):
+    """Correction classification is retained as an explicit residual."""
+
+    NOT_COMPUTED = "not_computed"
+
+
+class FiHistoricalSourceResidualCode(StrEnum):
+    """Typed FI adapter residuals; none authorizes selection or replay."""
+
+    INPUT_TYPE = "fi_historical_source_input_type"
+    INPUT_COUNT = "fi_historical_source_input_count"
+    WORK_ID_MISMATCH = "fi_historical_source_work_id_mismatch"
+    DUPLICATE_OBSERVATION = "fi_historical_source_duplicate_observation"
+    SAME_BYTES_TWO_OBSERVATIONS = "fi_historical_source_same_bytes_two_observations"
+    ROLE_MISSING = "fi_historical_source_role_missing"
+    ROLE_MISMATCH = "fi_historical_source_role_mismatch"
+    SOURCE_METADATA_MISSING = "fi_historical_source_metadata_missing"
+    SOURCE_DIGEST_MISSING = "fi_historical_source_digest_missing"
+    BYTE_DIGEST_MISMATCH = "fi_historical_source_byte_digest_mismatch"
+    BYTES_UNAVAILABLE = "fi_historical_source_bytes_unavailable"
+    ANCHOR_MISSING = "fi_historical_source_anchor_missing"
+    ANCHOR_ARTIFACT_MISMATCH = "fi_historical_source_anchor_artifact_mismatch"
+    ANCHOR_RANGE_INVALID = "fi_historical_source_anchor_range_invalid"
+    ANCHOR_QUOTE_MISMATCH = "fi_historical_source_anchor_quote_mismatch"
+    OCCURRENCE_ID_MISSING = "fi_historical_source_occurrence_id_missing"
+    EFFECT_ID_MISSING = "fi_historical_source_effect_id_missing"
+    FORGED_HEAD = "fi_historical_source_forged_head"
+    ACCOUNT_CHECK_FAILED = "fi_historical_source_account_check_failed"
+    BUNDLE_CHECK_FAILED = "fi_historical_source_bundle_check_failed"
+    CURRENTNESS_NOT_COMPUTED = "fi_historical_source_currentness_not_computed"
+    CORRECTION_NOT_COMPUTED = "fi_historical_source_correction_not_computed"
+
+
+class FiHistoricalSourceBundleError(ValueError):
+    """Malformed FI SM-H1 carrier or production operation input."""
+
+
+def _fi_sha256(value: bytes) -> str:
+    return "sha256:" + hashlib.sha256(value).hexdigest()
+
+
+def _fi_role_value(value: SourceRole | str | None) -> str:
+    if isinstance(value, SourceRole):
+        return value.value
+    if type(value) is str:
+        return value.strip()
+    return ""
+
+
+def _fi_hash(value: str) -> bool:
+    if type(value) is not str or not value.startswith("sha256:"):
+        return False
+    digest = value.removeprefix("sha256:")
+    return len(digest) == 64 and all(char in "0123456789abcdef" for char in digest)
+
+
+def _fi_unique_residuals(
+    residuals: tuple["FiHistoricalSourceResidual", ...] | list["FiHistoricalSourceResidual"],
+) -> tuple["FiHistoricalSourceResidual", ...]:
+    by_id = {item.residual_id: item for item in residuals}
+    return tuple(sorted(by_id.values(), key=lambda item: item.residual_id))
+
+
+@dataclass(frozen=True, slots=True)
+class FiHistoricalSourceInput:
+    """One caller-owned FI source observation.
+
+    ``raw_bytes`` are never copied into a result projection and are never
+    replaced by a normalized representation.  When bytes are unavailable, the
+    caller may supply their previously committed ``raw_witness_hash`` and the
+    result remains explicitly uncheckable.
+    """
+
+    work_id: str
+    source_role: SourceRole | str | None
+    raw_bytes: bytes | None
+    locator: str
+    fetched_at: str
+    media_type: str = "application/xml"
+    raw_witness_hash: str | None = None
+    availability: Availability | str | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.work_id) is not str or not self.work_id.strip():
+            raise FiHistoricalSourceBundleError("source input work_id must be non-empty text")
+        if self.raw_bytes is not None and type(self.raw_bytes) is not bytes:
+            raise FiHistoricalSourceBundleError("source input raw_bytes must be bytes or None")
+        for field_name in ("locator", "fetched_at", "media_type"):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise FiHistoricalSourceBundleError(
+                    f"source input {field_name} must be non-empty text"
+                )
+        if self.raw_witness_hash is not None and not _fi_hash(self.raw_witness_hash):
+            raise FiHistoricalSourceBundleError(
+                "source input raw_witness_hash must be sha256: plus 64 lowercase hex"
+            )
+        if self.availability is not None and not isinstance(
+            self.availability, (Availability, str)
+        ):
+            raise FiHistoricalSourceBundleError(
+                "source input availability must be Availability, text, or None"
+            )
+
+    @property
+    def role_value(self) -> str:
+        return _fi_role_value(self.source_role)
+
+    @property
+    def observed_raw_witness_hash(self) -> str | None:
+        if self.raw_bytes is not None:
+            return _fi_sha256(self.raw_bytes)
+        return self.raw_witness_hash
+
+    @property
+    def availability_value(self) -> str:
+        if self.availability is not None:
+            return (
+                self.availability.value
+                if isinstance(self.availability, Availability)
+                else self.availability.strip()
+            )
+        return (
+            Availability.AVAILABLE_IN_BUNDLE.value
+            if self.raw_bytes is not None
+            else Availability.DIGEST_ONLY.value
+        )
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": "lawvm.fi_historical_source_input.internal.v1",
+            "work_id": self.work_id,
+            "source_role": self.role_value,
+            "locator": self.locator,
+            "fetched_at": self.fetched_at,
+            "media_type": self.media_type,
+            "raw_witness_hash": self.observed_raw_witness_hash,
+            "availability": self.availability_value,
+            "bytes_present": self.raw_bytes is not None,
+            "authorizes_mutation": False,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiHistoricalSourceOccurrence:
+    """Existing production occurrence/effect identity plus its exact anchor."""
+
+    occurrence_id: str
+    effect_id: str
+    source_anchor: SourceAnchor | None
+
+    def __post_init__(self) -> None:
+        if type(self.occurrence_id) is not str or not self.occurrence_id.strip():
+            raise FiHistoricalSourceBundleError(
+                "source occurrence_id must be non-empty text"
+            )
+        if type(self.effect_id) is not str or not self.effect_id.strip():
+            raise FiHistoricalSourceBundleError("source effect_id must be non-empty text")
+        if self.source_anchor is not None and type(self.source_anchor) is not SourceAnchor:
+            raise FiHistoricalSourceBundleError(
+                "source_anchor must be exactly SourceAnchor or None"
+            )
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": "lawvm.fi_historical_source_occurrence.internal.v1",
+            "occurrence_id": self.occurrence_id,
+            "effect_id": self.effect_id,
+            "source_anchor": (
+                self.source_anchor.as_jsonable()
+                if self.source_anchor is not None
+                else None
+            ),
+            "authorizes_mutation": False,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiHistoricalSourceResidual:
+    """One source-bundle disagreement retained by the FI adapter."""
+
+    code: FiHistoricalSourceResidualCode
+    subject: str
+    detail: str
+    blocking: bool = True
+    evidence_refs: tuple[str, ...] = ()
+    residual_id: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.code, FiHistoricalSourceResidualCode):
+            raise FiHistoricalSourceBundleError("source residual code is not registered")
+        for name, value in (("subject", self.subject), ("detail", self.detail)):
+            if type(value) is not str or not value.strip():
+                raise FiHistoricalSourceBundleError(
+                    f"source residual {name} must be non-empty text"
+                )
+        if type(self.blocking) is not bool:
+            raise FiHistoricalSourceBundleError("source residual blocking must be bool")
+        if type(self.evidence_refs) is not tuple or any(
+            type(item) is not str or not item.strip() for item in self.evidence_refs
+        ):
+            raise FiHistoricalSourceBundleError(
+                "source residual evidence_refs must be tuple[str, ...]"
+            )
+        object.__setattr__(
+            self,
+            "residual_id",
+            leaf_hash(
+                "fi_historical_source_residual",
+                {
+                    "code": self.code.value,
+                    "subject": self.subject,
+                    "detail": self.detail,
+                    "blocking": self.blocking,
+                    "evidence_refs": list(sorted(self.evidence_refs)),
+                },
+            ),
+        )
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": "lawvm.fi_historical_source_residual.internal.v1",
+            "code": self.code.value,
+            "subject": self.subject,
+            "detail": self.detail,
+            "blocking": self.blocking,
+            "evidence_refs": list(sorted(self.evidence_refs)),
+            "residual_id": self.residual_id,
+            "authorizes_mutation": False,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiSourceOccurrenceCrosswalk:
+    """Exact occurrence/quote-to-manifestation crosswalk.
+
+    The occurrence and effect ids are supplied by the existing operation
+    identity producer.  This adapter only checks that its byte anchor belongs
+    to the affecting manifestation and that the quote hash re-derives from the
+    caller-owned bytes.
+    """
+
+    occurrence_id: str
+    effect_id: str
+    source_artifact_id: str
+    manifestation_id: str
+    source_unit_revision_id: str
+    byte_offset: int
+    byte_len: int
+    quote_hash: str
+    source_anchor: SourceAnchor
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("occurrence_id", self.occurrence_id),
+            ("effect_id", self.effect_id),
+            ("source_artifact_id", self.source_artifact_id),
+            ("manifestation_id", self.manifestation_id),
+            ("source_unit_revision_id", self.source_unit_revision_id),
+            ("quote_hash", self.quote_hash),
+        ):
+            if type(value) is not str or not value.strip():
+                raise FiHistoricalSourceBundleError(
+                    f"occurrence crosswalk {name} must be non-empty text"
+                )
+        if type(self.byte_offset) is not int or type(self.byte_len) is not int:
+            raise FiHistoricalSourceBundleError(
+                "occurrence crosswalk byte coordinates must be exact ints"
+            )
+        if self.byte_offset < 0 or self.byte_len <= 0:
+            raise FiHistoricalSourceBundleError(
+                "occurrence crosswalk byte coordinates must be non-negative/non-empty"
+            )
+        if not _fi_hash(self.quote_hash):
+            raise FiHistoricalSourceBundleError(
+                "occurrence crosswalk quote_hash must be sha256: plus 64 lowercase hex"
+            )
+        if type(self.source_anchor) is not SourceAnchor:
+            raise FiHistoricalSourceBundleError(
+                "occurrence crosswalk source_anchor must be exactly SourceAnchor"
+            )
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": "lawvm.fi_source_occurrence_crosswalk.internal.v1",
+            "occurrence_id": self.occurrence_id,
+            "effect_id": self.effect_id,
+            "source_artifact_id": self.source_artifact_id,
+            "manifestation_id": self.manifestation_id,
+            "source_unit_revision_id": self.source_unit_revision_id,
+            "byte_offset": self.byte_offset,
+            "byte_len": self.byte_len,
+            "quote_hash": self.quote_hash,
+            "source_anchor": self.source_anchor.as_jsonable(),
+            "authorizes_mutation": False,
+            "replay_authorized": False,
+        }
+
+    @property
+    def crosswalk_id(self) -> str:
+        return leaf_hash(
+            "fi_source_occurrence_crosswalk",
+            self.to_canonical_dict(),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class FiHistoricalSourceObservation:
+    """Committed manifestation observation projected without raw bytes."""
+
+    work_id: str
+    source_role: str
+    source_record_id: str
+    manifestation_id: str
+    raw_witness_hash: str
+    availability: str
+    locator: str
+    fetched_at: str
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": "lawvm.fi_historical_source_observation.internal.v1",
+            "work_id": self.work_id,
+            "source_role": self.source_role,
+            "source_record_id": self.source_record_id,
+            "manifestation_id": self.manifestation_id,
+            "raw_witness_hash": self.raw_witness_hash,
+            "availability": self.availability,
+            "locator": self.locator,
+            "fetched_at": self.fetched_at,
+            "authorizes_mutation": False,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiHistoricalSourceBundle:
+    """SM-H1's checked historical source-account/bundle result.
+
+    Optional owner fields are empty only for the explicit blocked/uncheckable
+    paths.  A successful result carries both the event-only
+    ``SourceHistoryAccount`` and the richer ``SourceAccount``/``SourceHistoryBundle``
+    owners; no current selection is supplied and no correction semantics are
+    guessed.
+    """
+
+    status: FiHistoricalSourceBundleStatus
+    affecting_work_id: str
+    affected_work_id: str
+    affecting_role: str
+    affected_role: str
+    observations: tuple[FiHistoricalSourceObservation, ...]
+    residuals: tuple[FiHistoricalSourceResidual, ...]
+    source_history_account: SourceHistoryAccount | None = None
+    source_account: SourceAccount | None = None
+    source_account_head: SourceAccountHead | None = None
+    source_account_expected: SourceAccountExpectedUniverse | None = None
+    account_check: SourceAccountCheckResult | None = None
+    policy: SourceHistoryPolicy | None = None
+    selection: SourceSelectionResult | None = None
+    historical_bundle: SourceHistoryBundle | None = None
+    historical_check: SourceBundleCheckResult | None = None
+    production_adapter: SourceHistoryProductionAdapter | None = None
+    occurrence_crosswalk: FiSourceOccurrenceCrosswalk | None = None
+    currentness: FiHistoricalCurrentnessStatus = (
+        FiHistoricalCurrentnessStatus.NOT_COMPUTED
+    )
+    correction_semantics: FiHistoricalCorrectionStatus = (
+        FiHistoricalCorrectionStatus.NOT_COMPUTED
+    )
+    declared_source_account_head: SourceAccountHead | None = None
+    rule_id: str = FI_HISTORICAL_SOURCE_RULE_ID
+    bundle_id: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.status, FiHistoricalSourceBundleStatus):
+            raise FiHistoricalSourceBundleError("historical bundle status is not registered")
+        if type(self.observations) is not tuple or any(
+            type(item) is not FiHistoricalSourceObservation for item in self.observations
+        ):
+            raise FiHistoricalSourceBundleError("historical observations must be typed")
+        if type(self.residuals) is not tuple or any(
+            type(item) is not FiHistoricalSourceResidual for item in self.residuals
+        ):
+            raise FiHistoricalSourceBundleError("historical residuals must be typed")
+        if not isinstance(self.currentness, FiHistoricalCurrentnessStatus):
+            raise FiHistoricalSourceBundleError("currentness status is not registered")
+        if not isinstance(
+            self.correction_semantics, FiHistoricalCorrectionStatus
+        ):
+            raise FiHistoricalSourceBundleError(
+                "correction semantics status is not registered"
+            )
+        if type(self.rule_id) is not str or not self.rule_id.strip():
+            raise FiHistoricalSourceBundleError("historical bundle rule_id is required")
+        object.__setattr__(self, "residuals", _fi_unique_residuals(self.residuals))
+        object.__setattr__(
+            self,
+            "bundle_id",
+            leaf_hash("fi_historical_source_bundle", self._body(include_id=False)),
+        )
+
+    @property
+    def valid(self) -> bool:
+        """Whether the bounded historical claim still verifies locally."""
+
+        if self.status is not FiHistoricalSourceBundleStatus.CHECKED_HISTORICAL:
+            return False
+        if any(item.blocking for item in self.residuals):
+            return False
+        if self.source_account is None or self.source_account_head is None:
+            return False
+        if self.source_history_account is None or not self.source_history_account.valid:
+            return False
+        if self.source_account_head != derive_source_account_head(self.source_account):
+            return False
+        if self.account_check is None or not self.account_check.valid:
+            return False
+        if self.historical_bundle is None or self.historical_check is None:
+            return False
+        if self.historical_check.status is not SourceBundleCheckStatus.CHECKABLE:
+            return False
+        if self.production_adapter is None:
+            return False
+        if self.occurrence_crosswalk is None:
+            return False
+        return not any(
+            item.blocking for item in verify_fi_historical_source_bundle(self)
+        )
+
+    @property
+    def account_head(self) -> int | None:
+        return (
+            self.source_account_head.source_ledger_head
+            if self.source_account_head is not None
+            else None
+        )
+
+    @property
+    def source_bundle(self) -> SourceHistoryBundle | None:
+        """Compatibility alias for callers using the substrate shorthand."""
+
+        return self.historical_bundle
+
+    def _body(self, *, include_id: bool) -> dict[str, JsonValue]:
+        body: dict[str, JsonValue] = {
+            "schema": "lawvm.fi_historical_source_bundle.internal.v1",
+            "rule_id": self.rule_id,
+            "status": self.status.value,
+            "affecting_work_id": self.affecting_work_id,
+            "affected_work_id": self.affected_work_id,
+            "affecting_role": self.affecting_role,
+            "affected_role": self.affected_role,
+            "observations": [item.to_canonical_dict() for item in self.observations],
+            "source_history_account": (
+                {
+                    "root": self.source_history_account.root,
+                    "head_sequence": self.source_history_account.head_sequence,
+                    "events": [
+                        event.to_canonical_dict()
+                        for event in self.source_history_account.events
+                    ],
+                }
+                if self.source_history_account is not None
+                else None
+            ),
+            "source_account": (
+                {
+                    "account_head": self.source_account.head.to_canonical_dict(),
+                    "source_record_ids": list(self.source_account.source_record_ids),
+                    "manifestation_ids": sorted(
+                        item.manifestation_id for item in self.source_account.manifestations
+                    ),
+                    "coordinate_ids": sorted(
+                        item.coordinate_id for item in self.source_account.coordinates
+                    ),
+                    "revision_ids": sorted(
+                        item.revision_id for item in self.source_account.revisions
+                    ),
+                    "event_ids": sorted(
+                        item.event_id for item in self.source_account.events
+                    ),
+                }
+                if self.source_account is not None
+                else None
+            ),
+            "source_account_head": (
+                self.source_account_head.to_canonical_dict()
+                if self.source_account_head is not None
+                else None
+            ),
+            "source_account_expected": (
+                self.source_account_expected.to_canonical_dict()
+                if self.source_account_expected is not None
+                else None
+            ),
+            "account_check": (
+                self.account_check.to_canonical_dict()
+                if self.account_check is not None
+                else None
+            ),
+            "policy": self.policy.to_canonical_dict() if self.policy is not None else None,
+            "selection": (
+                self.selection.to_canonical_dict() if self.selection is not None else None
+            ),
+            "historical_bundle": (
+                self.historical_bundle.to_canonical_dict()
+                if self.historical_bundle is not None
+                else None
+            ),
+            "historical_check": (
+                self.historical_check.to_canonical_dict()
+                if self.historical_check is not None
+                else None
+            ),
+            "production_adapter": (
+                self.production_adapter.to_canonical_dict()
+                if self.production_adapter is not None
+                else None
+            ),
+            "occurrence_crosswalk": (
+                self.occurrence_crosswalk.to_canonical_dict()
+                if self.occurrence_crosswalk is not None
+                else None
+            ),
+            "currentness": self.currentness.value,
+            "correction_semantics": self.correction_semantics.value,
+            "declared_source_account_head": (
+                self.declared_source_account_head.to_canonical_dict()
+                if self.declared_source_account_head is not None
+                else None
+            ),
+            "residuals": [item.to_canonical_dict() for item in self.residuals],
+            "authorizes_mutation": False,
+            "replay_authorized": False,
+            "grants_execution_permit": False,
+        }
+        if include_id:
+            body["bundle_id"] = self.bundle_id
+        return body
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return self._body(include_id=True)
+
+
+def _fi_residual(
+    code: FiHistoricalSourceResidualCode,
+    subject: str,
+    detail: str,
+    *,
+    blocking: bool = True,
+    evidence_refs: tuple[str, ...] = (),
+) -> FiHistoricalSourceResidual:
+    return FiHistoricalSourceResidual(
+        code=code,
+        subject=subject,
+        detail=detail,
+        blocking=blocking,
+        evidence_refs=tuple(sorted(evidence_refs)),
+    )
+
+
+def _fi_ordered_inputs(
+    observations: tuple[FiHistoricalSourceInput, ...] | list[FiHistoricalSourceInput],
+) -> tuple[FiHistoricalSourceInput, ...]:
+    if type(observations) not in (tuple, list) or any(
+        type(item) is not FiHistoricalSourceInput for item in observations
+    ):
+        raise FiHistoricalSourceBundleError(
+            "observations must be tuple/list of exact FiHistoricalSourceInput values"
+        )
+    return tuple(
+        sorted(
+            observations,
+            key=lambda item: (
+                item.work_id,
+                item.role_value,
+                item.locator,
+                item.fetched_at,
+                item.observed_raw_witness_hash or "",
+            ),
+        )
+    )
+
+
+def _fi_manifestation_parts(
+    item: FiHistoricalSourceInput,
+    residuals: list[FiHistoricalSourceResidual],
+) -> tuple[SourceRecord, SourceManifestation] | None:
+    digest = item.observed_raw_witness_hash
+    if digest is None:
+        residuals.append(
+            _fi_residual(
+                FiHistoricalSourceResidualCode.SOURCE_DIGEST_MISSING,
+                item.work_id,
+                "raw bytes are unavailable and no committed raw_witness_hash was supplied",
+            )
+        )
+        return None
+    if item.raw_bytes is not None and item.raw_witness_hash is not None:
+        if item.raw_witness_hash != digest:
+            residuals.append(
+                _fi_residual(
+                    FiHistoricalSourceResidualCode.BYTE_DIGEST_MISMATCH,
+                    item.work_id,
+                    "supplied raw_witness_hash does not re-derive from caller-owned bytes",
+                )
+            )
+    if not item.locator.strip() or not item.fetched_at.strip() or not item.media_type.strip():
+        residuals.append(
+            _fi_residual(
+                FiHistoricalSourceResidualCode.SOURCE_METADATA_MISSING,
+                item.work_id,
+                "locator, fetched_at, and media_type are required source observations",
+            )
+        )
+        return None
+    record = SourceRecord(
+        jurisdiction="fi",
+        keeper="finlex",
+        logical_kind=LogicalKind.ACT_XML,
+        logical_key=item.work_id,
+        work_id_hint=item.work_id,
+    )
+    manifestation = SourceManifestation(
+        source_record_id=record.source_record_id,
+        raw_witness_hash=digest,
+        media_type=item.media_type,
+        fetched_at=item.fetched_at,
+        locator=Locator(
+            scheme="farchive",
+            value=item.locator,
+            byte_count=len(item.raw_bytes) if item.raw_bytes is not None else None,
+        ),
+        availability=item.availability_value,
+    )
+    return record, manifestation
+
+
+def _fi_verify_occurrence_anchor(
+    occurrence: FiHistoricalSourceOccurrence | None,
+    affecting: FiHistoricalSourceInput,
+    residuals: list[FiHistoricalSourceResidual],
+) -> bool:
+    if occurrence is None:
+        residuals.append(
+            _fi_residual(
+                FiHistoricalSourceResidualCode.ANCHOR_MISSING,
+                affecting.work_id,
+                "the exact production occurrence/source anchor was not supplied",
+            )
+        )
+        return False
+    anchor = occurrence.source_anchor
+    if anchor is None:
+        residuals.append(
+            _fi_residual(
+                FiHistoricalSourceResidualCode.ANCHOR_MISSING,
+                occurrence.occurrence_id,
+                "the existing FI production operation has no byte source anchor",
+            )
+        )
+        return False
+    if anchor.source_artifact_id != affecting.work_id:
+        residuals.append(
+            _fi_residual(
+                FiHistoricalSourceResidualCode.ANCHOR_ARTIFACT_MISMATCH,
+                occurrence.occurrence_id,
+                "source anchor artifact does not equal the affecting work id",
+                evidence_refs=(anchor.source_artifact_id, affecting.work_id),
+            )
+        )
+        return False
+    if affecting.raw_bytes is None:
+        residuals.append(
+            _fi_residual(
+                FiHistoricalSourceResidualCode.BYTES_UNAVAILABLE,
+                occurrence.occurrence_id,
+                "source anchor cannot be re-verified because affecting bytes are unavailable",
+                blocking=False,
+                evidence_refs=(affecting.work_id,),
+            )
+        )
+        return False
+    end = anchor.byte_offset + anchor.byte_len
+    if anchor.byte_offset < 0 or anchor.byte_len <= 0 or end > len(affecting.raw_bytes):
+        residuals.append(
+            _fi_residual(
+                FiHistoricalSourceResidualCode.ANCHOR_RANGE_INVALID,
+                occurrence.occurrence_id,
+                "source anchor byte span lies outside the affecting artifact",
+            )
+        )
+        return False
+    quote = affecting.raw_bytes[anchor.byte_offset:end]
+    if _fi_sha256(quote) != anchor.quote_hash:
+        residuals.append(
+            _fi_residual(
+                FiHistoricalSourceResidualCode.ANCHOR_QUOTE_MISMATCH,
+                occurrence.occurrence_id,
+                "source anchor quote_hash does not re-derive from exact affecting bytes",
+                evidence_refs=(anchor.quote_hash, _fi_sha256(quote)),
+            )
+        )
+        return False
+    return True
+
+
+def _fi_empty_bundle(
+    *,
+    observations: tuple[FiHistoricalSourceInput, ...],
+    residuals: list[FiHistoricalSourceResidual],
+    occurrence: FiHistoricalSourceOccurrence | None,
+    declared_source_account_head: SourceAccountHead | None,
+) -> FiHistoricalSourceBundle:
+    projected = tuple(
+        FiHistoricalSourceObservation(
+            work_id=item.work_id,
+            source_role=item.role_value,
+            source_record_id="",
+            manifestation_id="",
+            raw_witness_hash=item.observed_raw_witness_hash or "",
+            availability=item.availability_value,
+            locator=item.locator,
+            fetched_at=item.fetched_at,
+        )
+        for item in observations
+    )
+    return FiHistoricalSourceBundle(
+        status=(
+            FiHistoricalSourceBundleStatus.UNCHECKABLE
+            if any(item.code is FiHistoricalSourceResidualCode.BYTES_UNAVAILABLE for item in residuals)
+            else FiHistoricalSourceBundleStatus.BLOCKED
+        ),
+        affecting_work_id=FI_HISTORICAL_AFFECTING_WORK_ID,
+        affected_work_id=FI_HISTORICAL_AFFECTED_WORK_ID,
+        affecting_role=(
+            next((item.role_value for item in observations if item.work_id == FI_HISTORICAL_AFFECTING_WORK_ID), "")
+        ),
+        affected_role=(
+            next((item.role_value for item in observations if item.work_id == FI_HISTORICAL_AFFECTED_WORK_ID), "")
+        ),
+        observations=projected,
+        residuals=tuple(residuals),
+        occurrence_crosswalk=None,
+        declared_source_account_head=declared_source_account_head,
+    )
+
+
+def build_fi_historical_source_bundle(
+    observations: tuple[FiHistoricalSourceInput, ...] | list[FiHistoricalSourceInput],
+    *,
+    occurrence: FiHistoricalSourceOccurrence | None,
+    declared_source_account_head: SourceAccountHead | None = None,
+    corpus_version: str = FI_HISTORICAL_SOURCE_CORPUS_VERSION,
+    policy_id: str = FI_HISTORICAL_SOURCE_POLICY_ID,
+) -> FiHistoricalSourceBundle:
+    """Build the exact, read-only FI 2021/978→2022/526 source witness.
+
+    This function consumes source bytes and the existing source-anchor
+    occurrence; it does not parse legal prose, infer correction semantics, or
+    select a current source.  Input order is not semantic: event sequence and
+    all emitted roots are derived from stable source identities.
+    """
+
+    ordered = _fi_ordered_inputs(observations)
+    residuals: list[FiHistoricalSourceResidual] = []
+    expected = {
+        FI_HISTORICAL_AFFECTING_WORK_ID: SourceRole.AMENDMENT.value,
+        FI_HISTORICAL_AFFECTED_WORK_ID: SourceRole.ENACTED.value,
+    }
+    if len(ordered) != 2:
+        residuals.append(
+            _fi_residual(
+                FiHistoricalSourceResidualCode.INPUT_COUNT,
+                FI_HISTORICAL_SOURCE_RULE_ID,
+                "the bounded witness requires exactly one affecting and one affected observation",
+            )
+        )
+    seen_keys: set[tuple[str, str, str, str, str]] = set()
+    seen_work_ids: set[str] = set()
+    for item in ordered:
+        key = (
+            item.work_id,
+            item.role_value,
+            item.locator,
+            item.fetched_at,
+            item.observed_raw_witness_hash or "",
+        )
+        if key in seen_keys or item.work_id in seen_work_ids:
+            residuals.append(
+                _fi_residual(
+                    FiHistoricalSourceResidualCode.DUPLICATE_OBSERVATION,
+                    item.work_id,
+                    "the same manifestation observation was supplied more than once",
+                )
+            )
+        seen_keys.add(key)
+        seen_work_ids.add(item.work_id)
+        expected_role = expected.get(item.work_id)
+        if expected_role is None:
+            residuals.append(
+                _fi_residual(
+                    FiHistoricalSourceResidualCode.WORK_ID_MISMATCH,
+                    item.work_id,
+                    "source observation is outside the pinned 2021/978→2022/526 witness",
+                )
+            )
+        elif not item.role_value:
+            residuals.append(
+                _fi_residual(
+                    FiHistoricalSourceResidualCode.ROLE_MISSING,
+                    item.work_id,
+                    "the source role is required and may not be inferred from the work id",
+                )
+            )
+        elif item.role_value != expected_role:
+            residuals.append(
+                _fi_residual(
+                    FiHistoricalSourceResidualCode.ROLE_MISMATCH,
+                    item.work_id,
+                    f"expected source role {expected_role!r}, observed {item.role_value!r}",
+                )
+            )
+    by_work: dict[str, FiHistoricalSourceInput] = {}
+    for item in ordered:
+        if item.work_id in by_work:
+            continue
+        by_work[item.work_id] = item
+    if set(by_work) != set(expected):
+        residuals.append(
+            _fi_residual(
+                FiHistoricalSourceResidualCode.WORK_ID_MISMATCH,
+                FI_HISTORICAL_SOURCE_RULE_ID,
+                "both pinned affecting and affected work ids must be observed exactly once",
+            )
+        )
+    affecting = by_work.get(FI_HISTORICAL_AFFECTING_WORK_ID)
+    affected = by_work.get(FI_HISTORICAL_AFFECTED_WORK_ID)
+    if affecting is None or affected is None:
+        return _fi_empty_bundle(
+            observations=ordered,
+            residuals=residuals,
+            occurrence=occurrence,
+            declared_source_account_head=declared_source_account_head,
+        )
+    if not affecting.role_value or not affected.role_value:
+        # A missing role is a typed source-plane residual, not a reason to
+        # invent a substrate role merely to make the account constructor run.
+        return _fi_empty_bundle(
+            observations=ordered,
+            residuals=residuals,
+            occurrence=occurrence,
+            declared_source_account_head=declared_source_account_head,
+        )
+    if (
+        affecting.raw_bytes is not None
+        and affected.raw_bytes is not None
+        and affecting.raw_bytes == affected.raw_bytes
+    ):
+        residuals.append(
+            _fi_residual(
+                FiHistoricalSourceResidualCode.SAME_BYTES_TWO_OBSERVATIONS,
+                FI_HISTORICAL_SOURCE_RULE_ID,
+                "distinct affecting/affected observations carry identical bytes; they are not deduplicated",
+            )
+        )
+    if occurrence is None:
+        residuals.append(
+            _fi_residual(
+                FiHistoricalSourceResidualCode.OCCURRENCE_ID_MISSING,
+                FI_HISTORICAL_SOURCE_RULE_ID,
+                "the existing operation occurrence/effect crosswalk is required",
+            )
+        )
+    else:
+        _fi_verify_occurrence_anchor(occurrence, affecting, residuals)
+
+    parts: list[tuple[SourceRecord, SourceManifestation]] = []
+    for item in (affecting, affected):
+        part = _fi_manifestation_parts(item, residuals)
+        if part is None:
+            return _fi_empty_bundle(
+                observations=ordered,
+                residuals=residuals,
+                occurrence=occurrence,
+                declared_source_account_head=declared_source_account_head,
+            )
+        parts.append(part)
+    affecting_record, affecting_manifestation = parts[0]
+    affected_record, affected_manifestation = parts[1]
+
+    anchor_ok = not any(
+        item.code
+        in {
+            FiHistoricalSourceResidualCode.ANCHOR_MISSING,
+            FiHistoricalSourceResidualCode.ANCHOR_ARTIFACT_MISMATCH,
+            FiHistoricalSourceResidualCode.ANCHOR_RANGE_INVALID,
+            FiHistoricalSourceResidualCode.ANCHOR_QUOTE_MISMATCH,
+            FiHistoricalSourceResidualCode.BYTES_UNAVAILABLE,
+        }
+        for item in residuals
+    )
+
+    coordinates: list[SourceUnitCoordinate] = []
+    revisions: list[SourceUnitRevision] = []
+    manifestations = (affecting_manifestation, affected_manifestation)
+    records = (affecting_record, affected_record)
+    for record, manifestation, item in (
+        (affecting_record, affecting_manifestation, affecting),
+        (affected_record, affected_manifestation, affected),
+    ):
+        coordinate = SourceUnitCoordinate(
+            source_record_id=record.source_record_id,
+            work_id=item.work_id,
+            unit_kind="fi_xml_source",
+            unit_key="whole-artifact",
+            source_role=item.role_value,
+        )
+        coordinates.append(coordinate)
+        source_anchor_hash = manifestation.raw_witness_hash
+        if (
+            item is affecting
+            and occurrence is not None
+            and occurrence.source_anchor is not None
+            and anchor_ok
+        ):
+            source_anchor_hash = occurrence.source_anchor.quote_hash
+        revisions.append(
+            SourceUnitRevision(
+                coordinate_id=coordinate.coordinate_id,
+                manifestation_id=manifestation.manifestation_id,
+                extraction_profile_id=FI_HISTORICAL_RAW_EXTRACTION_PROFILE,
+                semantic_text_hash=manifestation.raw_witness_hash,
+                structure_root=leaf_hash(
+                    "fi_source_structure_observation",
+                    {"raw_witness_hash": manifestation.raw_witness_hash},
+                ),
+                semantic_metadata_root=leaf_hash(
+                    "fi_source_metadata_observation",
+                    {"work_id": item.work_id, "source_role": item.role_value},
+                ),
+                source_anchor_hash=source_anchor_hash,
+                extraction_basis="raw_bytes_observation",
+                source_evidence_refs=(record.source_record_id, manifestation.manifestation_id),
+            )
+        )
+
+    event_rows: list[ManifestationObservationEvent] = []
+    for sequence, (record, manifestation) in enumerate(
+        sorted(zip(records, manifestations, strict=True), key=lambda pair: pair[0].source_record_id),
+        start=1,
+    ):
+        refs = (record.source_record_id, manifestation.manifestation_id)
+        event_rows.append(
+            ManifestationObservationEvent(
+                account_seq=sequence,
+                source_record_id=record.source_record_id,
+                manifestation_id=manifestation.manifestation_id,
+                source_evidence_refs=refs,
+            )
+        )
+    source_account = SourceAccount(
+        records=tuple(sorted(records, key=lambda item: item.source_record_id)),
+        manifestations=tuple(sorted(manifestations, key=lambda item: item.manifestation_id)),
+        coordinates=tuple(sorted(coordinates, key=lambda item: item.coordinate_id)),
+        revisions=tuple(sorted(revisions, key=lambda item: item.revision_id)),
+        events=tuple(event_rows),
+    )
+    source_account_head = source_account.account_head
+    if declared_source_account_head is not None and declared_source_account_head != source_account_head:
+        residuals.append(
+            _fi_residual(
+                FiHistoricalSourceResidualCode.FORGED_HEAD,
+                FI_HISTORICAL_SOURCE_RULE_ID,
+                "declared SourceAccountHead does not match the freshly derived source-account head",
+                evidence_refs=(
+                    declared_source_account_head.source_account_root,
+                    source_account_head.source_account_root,
+                ),
+            )
+        )
+
+    # Keep the checker population as a separate declaration over the source
+    # observations and their primitive projections.  It deliberately does not
+    # read ``source_account.source_*_ids``; the checker therefore still detects
+    # a future account-construction omission.  The retained expected head is a
+    # comparison fact, not an authority-bearing permit.
+    expected_universe = SourceAccountExpectedUniverse(
+        source_record_ids=tuple(item.source_record_id for item in sorted(records, key=lambda row: row.source_record_id)),
+        manifestation_ids=tuple(item.manifestation_id for item in sorted(manifestations, key=lambda row: row.manifestation_id)),
+        coordinate_ids=tuple(item.coordinate_id for item in sorted(coordinates, key=lambda row: row.coordinate_id)),
+        revision_ids=tuple(item.revision_id for item in sorted(revisions, key=lambda row: row.revision_id)),
+        delta_account_ids=(),
+        correction_event_ids=(),
+        events=tuple(
+            SourceAccountExpectedEvent(event.account_seq, event.event_id)
+            for event in event_rows
+        ),
+        expected_head=source_account_head,
+    )
+    account_check = check_source_account(
+        SourceAccountCheckInput(account=source_account, expected=expected_universe)
+    )
+    if not account_check.valid:
+        residuals.append(
+            _fi_residual(
+                FiHistoricalSourceResidualCode.ACCOUNT_CHECK_FAILED,
+                FI_HISTORICAL_SOURCE_RULE_ID,
+                "independent source-account checker did not verify the declared primitive population",
+                evidence_refs=tuple(item.residual_id for item in account_check.issues),
+            )
+        )
+
+    source_history_events_list: list[EventEnvelope] = []
+    for event in event_rows:
+        source_history_events_list.append(
+            EventEnvelope.create(
+                sequence=event.account_seq,
+                kind=event.kind.value,
+                subject_id=event.manifestation_id,
+                payload=event.to_canonical_dict(),
+                predecessor=(
+                    source_history_events_list[-1].event_id
+                    if source_history_events_list
+                    else None
+                ),
+            )
+        )
+    source_history_events = tuple(source_history_events_list)
+    source_history_account = SourceHistoryAccount(events=source_history_events)
+    residuals.extend(
+        _fi_residual(
+            FiHistoricalSourceResidualCode.ACCOUNT_CHECK_FAILED,
+            "source_history_account",
+            "event-only source-history account has residuals",
+            evidence_refs=tuple(item.residual_id for item in source_history_account.residuals),
+        )
+        for _ in (source_history_account.residuals,)
+        if source_history_account.residuals
+    )
+
+    policy = SourceHistoryPolicy(
+        policy_id=policy_id,
+        mode=SourcePolicyMode.PINNED,
+        require_available_bytes=True,
+        require_complete_delta=True,
+        comparison_only=False,
+    )
+    pinned = PinnedSelection(
+        manifestations=tuple(
+            SourceMembership(record.source_record_id, manifestation.manifestation_id)
+            for record, manifestation in sorted(
+                zip(records, manifestations, strict=True), key=lambda pair: pair[0].source_record_id
+            )
+        ),
+        revisions=tuple(
+            RevisionMembership(coordinate.coordinate_id, revision.revision_id)
+            for coordinate in sorted(coordinates, key=lambda row: row.coordinate_id)
+            for revision in revisions
+            if revision.coordinate_id == coordinate.coordinate_id
+        ),
+        correction_event_ids=(),
+    )
+    selection = select_sources(source_account, policy, pinned=pinned)
+    historical_bundle: SourceHistoryBundle | None = None
+    historical_check: SourceBundleCheckResult | None = None
+    production_adapter: SourceHistoryProductionAdapter | None = None
+    if selection.status is SourceSelectionStatus.SELECTED:
+        historical_bundle = freeze_bundle(
+            selection,
+            corpus_version=corpus_version,
+            checkable_under_policy=policy,
+            comparison_only=False,
+        )
+        historical_check = check_bundle(source_account, historical_bundle, policy)
+        if historical_check.status is not SourceBundleCheckStatus.CHECKABLE:
+            residuals.append(
+                _fi_residual(
+                    FiHistoricalSourceResidualCode.BUNDLE_CHECK_FAILED,
+                    historical_bundle.bundle_id,
+                    "historical source bundle did not pass the substrate bundle checker",
+                    evidence_refs=tuple(item.residual_id for item in historical_check.residuals),
+                )
+            )
+        production_adapter = build_source_history_production_adapter(
+            source_account,
+            policy,
+            selection=selection,
+            historical_bundle=historical_bundle,
+            changes=(),
+        )
+    else:
+        residuals.extend(
+            _fi_residual(
+                FiHistoricalSourceResidualCode.BYTES_UNAVAILABLE,
+                item.subject,
+                item.detail,
+                blocking=False,
+                evidence_refs=item.source_evidence_refs,
+            )
+            for item in selection.residuals
+            if item.code.value in {"source_policy_missing_bytes", "source_policy_unknown_availability"}
+        )
+
+    occurrence_crosswalk: FiSourceOccurrenceCrosswalk | None = None
+    if occurrence is not None and occurrence.source_anchor is not None and anchor_ok:
+        anchor = occurrence.source_anchor
+        affecting_revision = next(
+            revision
+            for revision in revisions
+            if revision.manifestation_id == affecting_manifestation.manifestation_id
+        )
+        occurrence_crosswalk = FiSourceOccurrenceCrosswalk(
+            occurrence_id=occurrence.occurrence_id,
+            effect_id=occurrence.effect_id,
+            source_artifact_id=anchor.source_artifact_id,
+            manifestation_id=affecting_manifestation.manifestation_id,
+            source_unit_revision_id=affecting_revision.revision_id,
+            byte_offset=anchor.byte_offset,
+            byte_len=anchor.byte_len,
+            quote_hash=anchor.quote_hash,
+            source_anchor=anchor,
+        )
+
+    residuals.extend(
+        (
+            _fi_residual(
+                FiHistoricalSourceResidualCode.CURRENTNESS_NOT_COMPUTED,
+                FI_HISTORICAL_SOURCE_RULE_ID,
+                "no current source selection was supplied; historical currentness remains not_computed",
+                blocking=False,
+            ),
+            _fi_residual(
+                FiHistoricalSourceResidualCode.CORRECTION_NOT_COMPUTED,
+                FI_HISTORICAL_SOURCE_RULE_ID,
+                "no correction instrument or transition semantics were supplied; correction status remains not_computed",
+                blocking=False,
+            ),
+        )
+    )
+    blocking = any(item.blocking for item in residuals)
+    uncheckable = selection.status is SourceSelectionStatus.UNCHECKABLE
+    status = (
+        FiHistoricalSourceBundleStatus.BLOCKED
+        if blocking
+        else FiHistoricalSourceBundleStatus.UNCHECKABLE
+        if uncheckable
+        else FiHistoricalSourceBundleStatus.CHECKED_HISTORICAL
+    )
+    projected_observations = tuple(
+        FiHistoricalSourceObservation(
+            work_id=item.work_id,
+            source_role=item.role_value,
+            source_record_id=record.source_record_id,
+            manifestation_id=manifestation.manifestation_id,
+            raw_witness_hash=manifestation.raw_witness_hash,
+            availability=manifestation.availability,
+            locator=manifestation.locator.value,
+            fetched_at=manifestation.fetched_at,
+        )
+        for item, (record, manifestation) in zip(
+            (affecting, affected),
+            (parts[0], parts[1]),
+            strict=True,
+        )
+    )
+    return FiHistoricalSourceBundle(
+        status=status,
+        affecting_work_id=FI_HISTORICAL_AFFECTING_WORK_ID,
+        affected_work_id=FI_HISTORICAL_AFFECTED_WORK_ID,
+        affecting_role=affecting.role_value,
+        affected_role=affected.role_value,
+        observations=projected_observations,
+        residuals=tuple(residuals),
+        source_history_account=source_history_account,
+        source_account=source_account,
+        source_account_head=source_account_head,
+        source_account_expected=expected_universe,
+        account_check=account_check,
+        policy=policy,
+        selection=selection,
+        historical_bundle=historical_bundle,
+        historical_check=historical_check,
+        production_adapter=production_adapter,
+        occurrence_crosswalk=occurrence_crosswalk,
+        declared_source_account_head=declared_source_account_head,
+    )
+
+
+def build_fi_historical_source_bundle_from_operation(
+    *,
+    affecting_bytes: bytes | None,
+    affected_bytes: bytes | None,
+    operation: LegalOperation,
+    affecting_locator: str,
+    affected_locator: str,
+    affecting_fetched_at: str,
+    affected_fetched_at: str,
+    affecting_availability: Availability | str | None = None,
+    affected_availability: Availability | str | None = None,
+    declared_source_account_head: SourceAccountHead | None = None,
+) -> FiHistoricalSourceBundle:
+    """Bind one operation from the existing FI source-anchor production path.
+
+    The operation has already been parsed/lowered by the frontend.  This
+    helper only reads its typed ``OperationSource.source_anchor`` and existing
+    operation-identity projection; it never rescans source prose or mints a
+    fallback occurrence identity.
+    """
+
+    if type(operation) is not LegalOperation:
+        raise FiHistoricalSourceBundleError("operation must be exactly LegalOperation")
+    source = operation.source
+    if source is None:
+        raise FiHistoricalSourceBundleError(
+            "production operation has no typed OperationSource"
+        )
+    projection = project_operation_identity(operation)
+    if projection.occurrence_id is None:
+        raise FiHistoricalSourceBundleError(
+            "production operation did not produce a typed occurrence identity"
+        )
+    occurrence = FiHistoricalSourceOccurrence(
+        occurrence_id=projection.occurrence_id,
+        effect_id=projection.effect_id,
+        source_anchor=source.source_anchor,
+    )
+    return build_fi_historical_source_bundle(
+        (
+            FiHistoricalSourceInput(
+                work_id=FI_HISTORICAL_AFFECTING_WORK_ID,
+                source_role=SourceRole.AMENDMENT,
+                raw_bytes=affecting_bytes,
+                locator=affecting_locator,
+                fetched_at=affecting_fetched_at,
+                availability=affecting_availability,
+            ),
+            FiHistoricalSourceInput(
+                work_id=FI_HISTORICAL_AFFECTED_WORK_ID,
+                source_role=SourceRole.ENACTED,
+                raw_bytes=affected_bytes,
+                locator=affected_locator,
+                fetched_at=affected_fetched_at,
+                availability=affected_availability,
+            ),
+        ),
+        occurrence=occurrence,
+        declared_source_account_head=declared_source_account_head,
+    )
+
+
+def verify_fi_historical_source_bundle(
+    bundle: FiHistoricalSourceBundle,
+) -> tuple[FiHistoricalSourceResidual, ...]:
+    """Re-check the adapter result without trusting its status or head field."""
+
+    if type(bundle) is not FiHistoricalSourceBundle:
+        raise FiHistoricalSourceBundleError(
+            "bundle must be exactly FiHistoricalSourceBundle"
+        )
+    residuals = list(bundle.residuals)
+    if bundle.source_history_account is not None:
+        history_residuals = bundle.source_history_account.residuals
+        if history_residuals:
+            residuals.append(
+                _fi_residual(
+                    FiHistoricalSourceResidualCode.ACCOUNT_CHECK_FAILED,
+                    bundle.bundle_id,
+                    "stored SourceHistoryAccount no longer passes its structural checker",
+                    evidence_refs=tuple(item.residual_id for item in history_residuals),
+                )
+            )
+    account = bundle.source_account
+    if account is not None and bundle.source_account_head is not None:
+        fresh_head = derive_source_account_head(account)
+        if fresh_head != bundle.source_account_head:
+            residuals.append(
+                _fi_residual(
+                    FiHistoricalSourceResidualCode.FORGED_HEAD,
+                    bundle.bundle_id,
+                    "stored SourceAccountHead no longer matches source-account primitives",
+                    evidence_refs=(
+                        bundle.source_account_head.source_account_root,
+                        fresh_head.source_account_root,
+                    ),
+                )
+            )
+    if bundle.account_check is not None and not bundle.account_check.result_root_matches_body():
+        residuals.append(
+            _fi_residual(
+                FiHistoricalSourceResidualCode.ACCOUNT_CHECK_FAILED,
+                bundle.bundle_id,
+                "stored source-account checker result root does not match its body",
+            )
+        )
+    if (
+        account is not None
+        and bundle.historical_bundle is not None
+        and bundle.policy is not None
+    ):
+        fresh_check = check_bundle(account, bundle.historical_bundle, bundle.policy)
+        if fresh_check.status is not SourceBundleCheckStatus.CHECKABLE:
+            residuals.append(
+                _fi_residual(
+                    FiHistoricalSourceResidualCode.BUNDLE_CHECK_FAILED,
+                    bundle.bundle_id,
+                    "stored historical bundle no longer passes the substrate checker",
+                    evidence_refs=tuple(item.residual_id for item in fresh_check.residuals),
+                )
+            )
+    return _fi_unique_residuals(residuals)
+
+
 FiReplaySourceHistoryQualificationResult: TypeAlias = (
     FiReplaySourceHistoryQualification
 )
 
 
 __all__ = [
+    "FI_HISTORICAL_AFFECTED_WORK_ID",
+    "FI_HISTORICAL_AFFECTING_WORK_ID",
+    "FI_HISTORICAL_RAW_EXTRACTION_PROFILE",
+    "FI_HISTORICAL_SOURCE_CORPUS_VERSION",
+    "FI_HISTORICAL_SOURCE_POLICY_ID",
+    "FI_HISTORICAL_SOURCE_RULE_ID",
     "FI_REPLAY_SOURCE_HISTORY_RULE_ID",
+    "FiHistoricalCorrectionStatus",
+    "FiHistoricalCurrentnessStatus",
+    "FiHistoricalSourceBundle",
+    "FiHistoricalSourceBundleError",
+    "FiHistoricalSourceBundleStatus",
+    "FiHistoricalSourceInput",
+    "FiHistoricalSourceObservation",
+    "FiHistoricalSourceOccurrence",
+    "FiHistoricalSourceResidual",
+    "FiHistoricalSourceResidualCode",
+    "FiSourceOccurrenceCrosswalk",
     "FiReplaySourceHistoryCommitment",
     "FiReplaySourceHistoryObservation",
     "FiReplaySourceHistoryOwnerRequirement",
@@ -568,5 +1984,8 @@ __all__ = [
     "FiReplaySourceHistoryQualificationStatus",
     "FiReplaySourceLabel",
     "FiReplaySourceLabelKind",
+    "build_fi_historical_source_bundle",
+    "build_fi_historical_source_bundle_from_operation",
     "qualify_fi_replay_source_history",
+    "verify_fi_historical_source_bundle",
 ]
