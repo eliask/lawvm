@@ -1822,6 +1822,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_divergence_heuristics.py",
         "test_frontier.py",
         "test_fi_gold_tool.py",
+        "test_fi_pipeline_gold_batch.py",
         "test_fi_metadata.py",
         "test_parser_smell_inventory.py",
         "test_refs_bench.py",
@@ -2314,6 +2315,9 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/parse_bench.py",
         "src/lawvm/tools/refs_bench.py",
         "src/lawvm/tools/seeded_fault_study.py",
+        # E3 FI pipeline-capture batch account; observation-only production
+        # path, kept beside the existing bench inventory tools.
+        "src/lawvm/tools/fi_pipeline_gold_batch.py",
     ),
     ("tools_runtime_io",): (
         "src/lawvm/tools/_parallel_corpus.py",

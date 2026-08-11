@@ -97,6 +97,7 @@ the architecture, keep it explanatory.
 - [JURISDICTION_CLI_TOOLING_CONTRACT.md](JURISDICTION_CLI_TOOLING_CONTRACT.md)
 - [ACCIDENTAL_COMPLEXITY_TEST_EVIDENCE_CENSUS_2026-08-11.md](ACCIDENTAL_COMPLEXITY_TEST_EVIDENCE_CENSUS_2026-08-11.md) — descriptive E1 test-evidence census; observation-only and retains unclassified residuals
 - [ACCIDENTAL_COMPLEXITY_E2_FI_MUTATION_MATRIX_2026-08-11.md](ACCIDENTAL_COMPLEXITY_E2_FI_MUTATION_MATRIX_2026-08-11.md) — descriptive E2 FI mutation matrix; witness-linked and retains manual frontiers
+- [ACCIDENTAL_COMPLEXITY_E3_FI_BATCH_ACCOUNTING_2026-08-11.md](ACCIDENTAL_COMPLEXITY_E3_FI_BATCH_ACCOUNTING_2026-08-11.md) — descriptive E3 FI capture-batch account; records population, bounded selection, stable witnesses, and typed availability/outcomes
 
 ## Theory and Long-Term Design
 
