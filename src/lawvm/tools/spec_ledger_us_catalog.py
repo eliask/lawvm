@@ -1708,6 +1708,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "Law recorded on the op source; a blank source identity mints no authorization "
         "proof and remains an explicit authority gap."
     ),
+    "us_apply_content_identical_text_noop": (
+        "A typed US text operation whose normalized materialization is content-identical "
+        "to the input is recorded as an idempotent no-op, emits no write receipt, and "
+        "never counts as a landed mutation."
+    ),
     # --- Statutes-at-Large import hygiene (older public laws) -------------------------
     "us_statute_import_volume_unreachable": (
         "A Statutes-at-Large volume USLM document could not be fetched from govinfo — "
@@ -2350,6 +2355,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_temporal_keeper_coordinate_missing": US_CONFIDENCE_HEURISTIC,
     "us_temporal_same_moment_conflict_blocked": US_CONFIDENCE_CERTAIN,
     "us_temporal_coordinate_date_shape": US_CONFIDENCE_CERTAIN,
+    "us_apply_content_identical_text_noop": US_CONFIDENCE_CERTAIN,
     "us_originating_work_identity": US_CONFIDENCE_CERTAIN,
     "us_underlying_act_coordinate": US_CONFIDENCE_CERTAIN,
     "us_underlying_act_effect": US_CONFIDENCE_CERTAIN,

@@ -54,7 +54,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Generic, Literal, Optional, Protocol, TypeVar, cast
+from typing import ClassVar, Generic, Literal, Optional, Protocol, TypeVar, cast
 
 from lawvm.core.char_span_metric import (
     CharSpanBoundaryVerdict,
@@ -111,6 +111,8 @@ __all__ = [
     "IR_STATUTE_PATH_METRIC",
     "MaterializeResult",
     "Materializer",
+    "NoOpRecord",
+    "ApplyOutcome",
     "BoundaryMode",
     "ApplyFailure",
     "RecoveryAction",
@@ -638,6 +640,50 @@ class _IRStatutePathMetric:
 IR_STATUTE_PATH_METRIC: _IRStatutePathMetric = _IRStatutePathMetric()
 
 
+# ── Typed idempotent outcome evidence ────────────────────────────────────────
+
+
+@dataclass(frozen=True, slots=True)
+class NoOpRecord:
+    """Evidence that a materializer intentionally produced an idempotent no-op.
+
+    This carrier is deliberately non-authorizing. The apply seam still asks the
+    profile's independent region metric whether a write landed; a no-op record
+    can explain an empty region but can never turn a changed candidate into an
+    accepted mutation.
+    """
+
+    rule_id: str
+    reason_code: str
+    idempotent: bool = True
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("rule_id", self.rule_id),
+            ("reason_code", self.reason_code),
+        ):
+            if type(value) is not str or not value.strip() or value != value.strip():
+                raise ValueError(
+                    f"NoOpRecord.{name} must be canonical non-empty text"
+                )
+        if type(self.idempotent) is not bool:
+            raise TypeError("NoOpRecord.idempotent must be a boolean")
+        if not self.idempotent:
+            raise ValueError("NoOpRecord requires an explicit idempotent contract")
+
+
+@dataclass(frozen=True, slots=True)
+class ApplyOutcome:
+    """Small, additive outcome projection for the universal apply seam."""
+
+    no_op_record: NoOpRecord | None = None
+
+    def __post_init__(self) -> None:
+        if self.no_op_record is not None and type(self.no_op_record) is not NoOpRecord:
+            raise TypeError("ApplyOutcome.no_op_record must be NoOpRecord or None")
+
+
 # ── Materializer: the per-op tree mutation (frontend-pluggable) ───────────────
 
 
@@ -669,6 +715,9 @@ class MaterializeResult(Generic[State]):
     * ``declared_recovery_prefixes`` / ``declared_recovery_rule_ids`` — legacy
       compatibility evidence. They never authorize boundary widening and cause
       a typed rejected-declaration finding when used without paired allowances.
+    * ``no_op`` — optional typed evidence that the operation intentionally
+      produced an idempotent, zero-write result; the independent region metric
+      remains authoritative for landed reality.
     """
 
     new_state: State
@@ -680,6 +729,12 @@ class MaterializeResult(Generic[State]):
     #: Paired path→rule ownership carriers. Every metric admits only allowances
     #: accepted by the profile's exact-operation, exact-state validator.
     declared_recovery_allowances: tuple[DeclaredMutationAllowance, ...] = ()
+    #: Typed, non-authorizing evidence for an intentionally idempotent no-op.
+    no_op: NoOpRecord | None = None
+
+    def __post_init__(self) -> None:
+        if self.no_op is not None and type(self.no_op) is not NoOpRecord:
+            raise TypeError("MaterializeResult.no_op must be NoOpRecord or None")
 
 
 # A Materializer is the frontend per-op tree dispatch: ``(before_state, op) ->
@@ -1394,6 +1449,9 @@ class AppliedOp(Generic[State]):
     #: occupancy witness, made a valid transition or the profile models no
     #: occupancy).
     observations: tuple[Finding, ...] = ()
+    #: Additive typed outcome projection. ``no_op_record`` is evidence only;
+    #: replay authority remains owned by the seam's metric and invariant gates.
+    outcome: ApplyOutcome = field(default_factory=ApplyOutcome)
 
 
 def apply_op(
@@ -1500,6 +1558,7 @@ def apply_op(
                 new_state=base_state,
                 findings=result.findings,
                 applied=False,
+                no_op=result.no_op,
             )
 
     new_state = result.new_state
@@ -2013,6 +2072,7 @@ def apply_op(
         # The SEPARATE observe lane: the universal ExecutionAuthorization
         # firewall-hole witness, ADDITIVE and never folded into ``findings``.
         observations=observations,
+        outcome=ApplyOutcome(no_op_record=result.no_op),
     )
 
 
