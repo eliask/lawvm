@@ -38,6 +38,7 @@ from lawvm.substrate.source_history import (
     SourceUnitCoordinate,
     SourceUnitDeltaAccount,
     SourceUnitRevision,
+    UnitDeltaRelation,
     UnitCorrespondence,
     UnitRevisionDesignationEvent,
 )
@@ -720,13 +721,55 @@ def _check_references(account: SourceAccount) -> list[SourceAccountCheckIssue]:
             if type(correspondence) is not UnitCorrespondence:
                 issues.append(_issue(SourceAccountCheckCode.UNSUPPORTED_ROW, delta.delta_account_id, "delta contains an unsupported correspondence row"))
                 continue
+            if type(correspondence.relation) is not UnitDeltaRelation:
+                issues.append(
+                    _issue(
+                        SourceAccountCheckCode.UNSUPPORTED_ROW,
+                        delta.delta_account_id,
+                        "delta correspondence relation is outside the closed vocabulary",
+                    )
+                )
+                continue
             old_seen.extend(correspondence.old_revision_ids)
             new_seen.extend(correspondence.new_revision_ids)
-            if correspondence.relation.value == "unclassified":
+            if correspondence.relation is UnitDeltaRelation.UNCLASSIFIED:
                 issues.append(_issue(SourceAccountCheckCode.DELTA_CLOSURE, correspondence.correspondence_id, "unclassified unit correspondence remains blocking"))
             for revision_id in (*correspondence.old_revision_ids, *correspondence.new_revision_ids):
                 if revision_id not in revisions:
                     issues.append(_issue(SourceAccountCheckCode.DELTA_CLOSURE, revision_id, "delta correspondence references an absent revision"))
+            if correspondence.relation is UnitDeltaRelation.EQUIVALENT:
+                if len(correspondence.old_revision_ids) != 1 or len(correspondence.new_revision_ids) != 1:
+                    issues.append(
+                        _issue(
+                            SourceAccountCheckCode.DELTA_CLOSURE,
+                            delta.delta_account_id,
+                            "equivalent unit correspondence must retain exactly one old and one new revision",
+                        )
+                    )
+                    continue
+                old_revision = revisions.get(correspondence.old_revision_ids[0])
+                new_revision = revisions.get(correspondence.new_revision_ids[0])
+                if old_revision is not None and new_revision is not None:
+                    old_commitment = (
+                        old_revision.semantic_text_hash,
+                        old_revision.structure_root,
+                        old_revision.semantic_metadata_root,
+                    )
+                    new_commitment = (
+                        new_revision.semantic_text_hash,
+                        new_revision.structure_root,
+                        new_revision.semantic_metadata_root,
+                    )
+                    if old_commitment != new_commitment:
+                        issues.append(
+                            _issue(
+                                SourceAccountCheckCode.DELTA_CLOSURE,
+                                correspondence.correspondence_id,
+                                "equivalent unit correspondence changes a semantic commitment",
+                                correspondence.old_revision_ids[0],
+                                correspondence.new_revision_ids[0],
+                            )
+                        )
         if len(old_seen) != len(set(old_seen)) or set(old_seen) != set(delta.old_revision_ids):
             issues.append(_issue(SourceAccountCheckCode.DELTA_CLOSURE, delta.delta_account_id, "old revision population is not exactly covered"))
         if len(new_seen) != len(set(new_seen)) or set(new_seen) != set(delta.new_revision_ids):

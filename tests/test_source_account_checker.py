@@ -22,6 +22,7 @@ from lawvm.substrate.source_history import (
     SourceAccount,
     SourceUnitCoordinate,
     SourceUnitRevision,
+    UnitDeltaRelation,
     UnitRevisionDesignationEvent,
 )
 
@@ -260,5 +261,44 @@ def test_checker_rejects_malformed_primitive_population_as_typed_residual() -> N
     assert result.has_code(SourceAccountCheckCode.UNSUPPORTED_ROW)
     assert result.actual_head is None
     assert result.actual_universe_root is None
+    assert result.replay_authorized is False
+    assert result.authorizes_mutation is False
+
+
+def test_checker_rejects_equivalent_delta_with_changed_revision_commitment() -> None:
+    """An externally matching ID universe cannot bless a semantic change."""
+
+    from tests.test_source_history import _correction_vertical_fixture
+
+    account, _policy, delta, _correction = _correction_vertical_fixture(
+        include_correction=False
+    )
+    tampered_delta = replace(
+        delta,
+        correspondences=(
+            replace(delta.correspondences[0], relation=UnitDeltaRelation.EQUIVALENT),
+        ),
+    )
+    tampered = replace(account, delta_accounts=(tampered_delta,))
+    expected = SourceAccountExpectedUniverse(
+        source_record_ids=tuple(item.source_record_id for item in tampered.records),
+        manifestation_ids=tuple(item.manifestation_id for item in tampered.manifestations),
+        coordinate_ids=tuple(item.coordinate_id for item in tampered.coordinates),
+        revision_ids=tuple(item.revision_id for item in tampered.revisions),
+        delta_account_ids=tuple(item.delta_account_id for item in tampered.delta_accounts),
+        correction_event_ids=tuple(
+            item.correction_event_id for item in tampered.corrections
+        ),
+        events=tuple(
+            SourceAccountExpectedEvent(event.account_seq, event.event_id)
+            for event in tampered.events
+        ),
+    )
+
+    result = check_source_account(SourceAccountCheckInput(tampered, expected))
+
+    assert result.status is SourceAccountCheckStatus.MISMATCH
+    assert result.has_code(SourceAccountCheckCode.DELTA_CLOSURE)
+    assert any("semantic commitment" in issue.detail for issue in result.issues)
     assert result.replay_authorized is False
     assert result.authorizes_mutation is False
