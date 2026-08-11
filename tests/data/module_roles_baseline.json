@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 102,
+    "dead": 100,
     "live": 1387,
     "test_only_live": 39
   },
   "replay_counts": {
     "exercised": 237,
-    "cold": 273,
-    "in_scope": 510
+    "cold": 275,
+    "in_scope": 512
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -64,8 +64,6 @@
     "lawvm.finland.llm_backends.vision_producer",
     "lawvm.finland.materialization_totality",
     "lawvm.finland.normalize_fallback_heuristic_census",
-    "lawvm.finland.operation_account_qualification",
-    "lawvm.finland.operation_outcome_qualification",
     "lawvm.finland.pilot_candidate_universe_checker",
     "lawvm.finland.recovery_rule_registry",
     "lawvm.finland.references.annotation_reliability_census",
@@ -490,6 +488,7 @@
     "lawvm.finland.canonical_budget_line_registry": false,
     "lawvm.finland.chapter_seed": true,
     "lawvm.finland.chapter_seed_targets": true,
+    "lawvm.finland.cited_scope_artifact": false,
     "lawvm.finland.citation_routing": true,
     "lawvm.finland.claim_kinds": false,
     "lawvm.finland.claim_kinds.inline_statute_resolution": false,
@@ -615,6 +614,7 @@
     "lawvm.finland.johtolause.lower_clause_ast": true,
     "lawvm.finland.johtolause.lower_surface": false,
     "lawvm.finland.johtolause.meta_parse": true,
+    "lawvm.finland.johtolause.named_row_residue": false,
     "lawvm.finland.johtolause.parsed_op_clause_ast": true,
     "lawvm.finland.johtolause.provenance_span": true,
     "lawvm.finland.johtolause.rule_registry": false,

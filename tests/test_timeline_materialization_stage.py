@@ -48,7 +48,7 @@ from lawvm.core.timeline import (
 from lawvm.core.timeline_results import (
     MaterializationCoverage,
     MaterializationResult,
-    MATERIALIZATION_MISSING_COVERAGE_CERTIFICATE_RESIDUAL_REASON,
+    MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
     materialization_result_to_stage_account,
 )
 from lawvm.core.timeline_materialization import (
@@ -368,7 +368,7 @@ def test_missing_materialization_certificate_withholds_totality() -> None:
     assert staged.coverage.is_partition() is False
     blocking = [residual for residual in staged.residuals if residual.blocking]
     assert [residual.reason for residual in blocking] == [
-        MATERIALIZATION_MISSING_COVERAGE_CERTIFICATE_RESIDUAL_REASON
+        MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON
     ]
     with pytest.raises(BundleSelfCheckError):
         _require_clean_materialization_stage(staged)

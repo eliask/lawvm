@@ -177,6 +177,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Read-only NZ second-family source-history crosswalk; version labels
         # and diffs remain evidence while substrate owners stay blocked.
         "test_new_zealand_source_history_qualification.py",
+        # Archive-backed source-history account; source/evidence-plane only.
+        "test_new_zealand_source_history_adapter.py",
         "test_nz_legal_text_compose.py",
     ),
     "new_zealand_effects": (
@@ -1997,7 +1999,10 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "core_discipline_gates",
         "core_ir_contracts",
     ),
-    "scripts/inventory_complexity.py": ("core_discipline_gates",),
+    "scripts/inventory_complexity.py": (
+        "core_discipline_gates",
+        "core_ir_contracts",
+    ),
     "tests/data/frozen_residue_sensor_baseline.json": ("core_discipline_gates",),
     # The broad UK baseline is a UK replay diagnostic producer and its D10
     # classification audit is exercised by the shared Finland guard-liveness

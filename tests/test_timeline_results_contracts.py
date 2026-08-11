@@ -9,7 +9,7 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline import materialize_pit_ex
 from lawvm.core.timeline_results import (
-    MATERIALIZATION_MISSING_COVERAGE_CERTIFICATE_RESIDUAL_REASON,
+    MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
     MaterializationLineageDecision,
     MaterializationLineagePlan,
     MaterializationCoverage,
@@ -294,7 +294,7 @@ def test_materialization_wire_artifact_marks_missing_certificate_as_partial() ->
 
     assert artifact.processing_status.kind == "partial"
     assert artifact.processing_status.blockers == (
-        MATERIALIZATION_MISSING_COVERAGE_CERTIFICATE_RESIDUAL_REASON,
+        MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
     )
 
 

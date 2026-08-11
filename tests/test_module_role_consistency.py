@@ -3,7 +3,7 @@
 Makes "is this module dead / who consumes it" a committed, CI-enforced FACT
 instead of folklore.  Mirrors ``tests/test_deprecated_callsite_ratchet.py``: a
 production scanner (``scripts/inventory_module_roles.py``) derives the role of
-every ``src/lawvm`` module from the import graph (BFS from the five real
+every ``src/lawvm`` module from the import graph (BFS from the canonical
 ``[project.scripts]`` entrypoints, augmented with the non-import registry edges),
 a committed baseline (``tests/data/module_roles_baseline.json``) snapshots the
 ``dead`` and ``test_only_live`` populations, and this test FAILS if either
@@ -24,8 +24,10 @@ Assertions (the design's "highest-ROI first build", §7):
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from scripts import inventory_module_roles as _INV
@@ -33,10 +35,9 @@ from scripts import inventory_module_roles as _INV
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # Modules that are derived-``dead`` for a deliberate reason and not (yet) in the
-# baseline.  Empty today: the baseline IS the acknowledged dead population, and
-# the monotone rule already forbids growth.  This allowlist exists so a module
-# can be intentionally retained dead WITHOUT re-baselining (e.g. a freshly added
-# frontier module pending wiring), with the reason recorded here.
+# baseline.  The monotone rule forbids unowned growth; the explicit frontier
+# records below add the owner, expiry, and deletion trigger for any intentional
+# exception without widening the baseline.
 DEAD_ALLOWLIST: dict[str, str] = {
     # ``lawvm.tools.fi_appendix_vision_screen`` is no longer here — its
     # ``scan_garble`` is now statically imported by ``fi_appendix_structure`` (a
@@ -162,6 +163,63 @@ DEAD_ALLOWLIST: dict[str, str] = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class FrontierOwnership:
+    """Time-bounded ownership for an intentionally non-production module.
+
+    A frontier row is an accounting record, not replay authority.  It names
+    the stop condition, the evidence already banked, the parity/replacement
+    seam, and the deletion trigger so a test-support lane cannot become an
+    unowned permanent exception.
+    """
+
+    module: str
+    classification: Literal["dead", "test_only_live"]
+    owner: str
+    expires_on: date
+    stop_condition: str
+    banked_artifact: str
+    parity_or_replacement: str
+    deletion_trigger: str
+
+
+FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
+    FrontierOwnership(
+        module="lawvm.core.performance_dossier",
+        classification="dead",
+        owner="complexity-reduction/performance-evidence",
+        expires_on=date(2026, 9, 30),
+        stop_condition="Stop extending the detached parity dossier until a canonical performance consumer is named.",
+        banked_artifact="tests/test_performance_dossier.py",
+        parity_or_replacement="The dossier remains an observation-only parity carrier; the canonical output account owns replay semantics.",
+        deletion_trigger="Delete the carrier and its tests when the canonical performance consumer replaces this detached comparison seam.",
+    ),
+    FrontierOwnership(
+        module="lawvm.core.performance_manifest",
+        classification="test_only_live",
+        owner="complexity-reduction/performance-evidence",
+        expires_on=date(2026, 9, 30),
+        stop_condition="Stop adding manifest fields until the bounded runtime artifact consumer is settled.",
+        banked_artifact="tests/test_performance_manifest.py",
+        parity_or_replacement="Runtime artifact tests exercise the manifest round-trip without granting legal-state authority.",
+        deletion_trigger="Delete or wire the manifest through the canonical benchmark runner before the expiry date.",
+    ),
+)
+
+# Keep the existing dead-set accounting contract while requiring every new
+# frontier to carry the richer ownership record above.
+DEAD_ALLOWLIST.update(
+    {
+        row.module: (
+            f"{row.owner}; expires {row.expires_on.isoformat()}; "
+            f"{row.deletion_trigger}"
+        )
+        for row in FRONTIER_OWNERSHIP
+        if row.classification == "dead"
+    }
+)
+
+
 def _load_baseline() -> dict[str, Any]:
     path = _REPO_ROOT / _INV.BASELINE_PATH
     assert path.exists(), (
@@ -219,18 +277,44 @@ class TestBaselineIntegrity:
             + "\n  ".join(_STATE["parse_failures"])
         )
 
-    @pytest.mark.xfail(
-        reason='Pre-existing: entrypoint-root baseline drifted with the LawVM Semantic HTTP API slice (commit 0f106ae4c) + API/UK commits; not the bilingual work. Module-role owner lane fixes.',
-        strict=False,
-    )
     def test_entrypoint_roots_present(self) -> None:
-        # The six [project.scripts] roots must resolve to real modules; a
+        # The canonical [project.scripts] roots must resolve to real modules; a
         # vanished root would silently shrink the live set.
-        assert len(_STATE["roots"]) == 6, (
-            f"Expected 6 [project.scripts] entrypoint roots, got "
+        assert len(_STATE["roots"]) == 7, (
+            f"Expected 7 [project.scripts] entrypoint roots, got "
             f"{_STATE['roots']}. A removed/renamed entrypoint would silently "
             "shrink the live set."
         )
+
+    def test_frontier_ownership_is_explicit_and_time_bounded(self) -> None:
+        assert FRONTIER_OWNERSHIP
+        modules = {row.module for row in FRONTIER_OWNERSHIP}
+        assert len(modules) == len(FRONTIER_OWNERSHIP)
+        for row in FRONTIER_OWNERSHIP:
+            record = _STATE["modules"].get(row.module)
+            assert record is not None, f"frontier module is missing: {row.module}"
+            assert record["classification"] == row.classification, (
+                f"frontier role drift for {row.module}: expected "
+                f"{row.classification}, got {record['classification']}"
+            )
+            assert row.expires_on >= date.today(), (
+                f"frontier ownership expired for {row.module}; either wire/delete "
+                "the module or renew it with a reviewed stop condition"
+            )
+            for field_name in (
+                "owner",
+                "stop_condition",
+                "banked_artifact",
+                "parity_or_replacement",
+                "deletion_trigger",
+            ):
+                assert getattr(row, field_name).strip(), (
+                    f"frontier ownership field {field_name} is empty for {row.module}"
+                )
+            assert (_REPO_ROOT / row.banked_artifact).exists(), (
+                f"frontier banked artifact is missing for {row.module}: "
+                f"{row.banked_artifact}"
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -270,7 +354,12 @@ class TestMonotoneShrinkOnly:
         baseline = _load_baseline()
         baseline_tol = set(baseline["test_only_live"])
         current_tol = set(_STATE["test_only_live"])
-        new_tol = sorted(current_tol - baseline_tol)
+        frontier_tol = {
+            row.module
+            for row in FRONTIER_OWNERSHIP
+            if row.classification == "test_only_live"
+        }
+        new_tol = sorted(current_tol - baseline_tol - frontier_tol)
         if new_tol:
             pytest.fail(
                 "\n[MODULE-ROLE RATCHET] NEW test-only-live module(s) — built and "
