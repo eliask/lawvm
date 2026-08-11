@@ -349,6 +349,30 @@ def test_ordinary_lowering_finding_is_a_typed_evidence_row() -> None:
     assert pack.summary()["total_evidence_rows"] == 4
 
 
+def test_lowering_finding_identity_distinguishes_reused_instruction_paths() -> None:
+    """Distinct typed source witnesses cannot collapse on a reused USLM path."""
+    findings = tuple(
+        USAmendatoryFinding(
+            rule_id="us_amendatory_target_unresolved",
+            message="target remains unresolved",
+            statute_id="PL 116-260",
+            instruction_id="/us/pl/116/260/dEE/tII/s212/b/1",
+            raw_text=text,
+        )
+        for text in ("(1) first source unit", "(1) second source unit")
+    )
+    rows = build_single_window_evidence_pack(
+        replace(_build_report(), lowering_findings=findings)
+    ).evidence_rows()
+    lowering_ids = {
+        row.to_dict()["finding_id"]
+        for row in rows
+        if row.to_dict().get("family") == "lowering"
+    }
+    assert len(lowering_ids) == 2
+    assert all(":witness-" in finding_id for finding_id in lowering_ids)
+
+
 def test_oracle_editorial_note_finding_is_a_typed_evidence_row() -> None:
     """Bounded OLRC note witnesses remain queryable without an oracle repair."""
     finding = USDryRunOracleEditorialFinding(

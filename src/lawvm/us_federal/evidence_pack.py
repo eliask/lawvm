@@ -44,6 +44,7 @@ this module introduces no new rule ids.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from collections import Counter
 from dataclasses import dataclass
@@ -489,6 +490,26 @@ def _lowering_finding(
         or finding.statute_id
         or finding.rule_id
     )
+    # USLM instruction paths are normally stable, but a malformed or converted
+    # source can reuse one path for distinct source units.  Keep the typed path as
+    # the primary discriminator and add a content-addressed witness suffix when
+    # the finding carries one; this distinguishes real source occurrences without
+    # inventing a row ordinal or changing replay authority.
+    if finding.raw_text or finding.target_phrase or finding.target_href:
+        witness = json.dumps(
+            {
+                "statute_id": finding.statute_id,
+                "instruction_id": finding.instruction_id,
+                "target_phrase": finding.target_phrase,
+                "target_href": finding.target_href,
+                "raw_text": finding.raw_text,
+                "rule_id": finding.rule_id,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        finding_key = f"{finding_key}:witness-{hashlib.sha256(witness).hexdigest()}"
     return CorpusFindingEvidenceRow(
         finding_id=f"us-dry-run:{window['key']}:lowering:{finding_key}:{finding.rule_id}",
         frontend_id=_FRONTEND_ID,
