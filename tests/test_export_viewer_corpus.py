@@ -15,7 +15,7 @@ from lawvm.tools import export_viewer_corpus as exporter
 from lawvm.tools.export_transition_graph import ExportStats
 from lawvm.tools.transition_graph_jurisdictions import transition_graph_task_scope
 from lawvm.finland import title_metadata
-from tests.api_support import make_synthetic_family_db
+from tests.api_support import make_synthetic_family_db, make_synthetic_transition_db
 
 
 def _stats(path: Path, work_id: str) -> ExportStats:
@@ -651,6 +651,83 @@ def test_family_segments_replace_duplicate_standalone_manifest_entries(
     payload = json.loads(manifest.read_text(encoding="utf-8"))
     assert payload["manifest_entry_count"] == 1
     assert [row["schema"] for row in payload["statutes"]] == ["statute-family-graph.v1"]
+
+
+def test_promoted_successor_edges_auto_build_family_manifest_owner(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """The corpus export composes complete explicit edge components once."""
+
+    monkeypatch.setattr(
+        exporter,
+        "_work_ids_by_language",
+        lambda **_: {"fi": ("1/2000", "2/2020")},
+    )
+    adapter = exporter._adapter_for("fi")
+    monkeypatch.setattr(
+        exporter,
+        "_profile_for_jurisdiction",
+        lambda *_args: (adapter, object()),
+    )
+    monkeypatch.setattr(exporter, "_runner_for_jurisdiction", lambda *_args: object())
+
+    def fake_export(work_id: str, out_path: Path, **_kwargs) -> ExportStats:
+        stats = _stats(Path(out_path), work_id)
+        Path(out_path).unlink()
+        make_synthetic_transition_db(Path(out_path), statute_id=work_id)
+        return dataclasses.replace(stats, db_size_bytes=Path(out_path).stat().st_size)
+
+    monkeypatch.setattr(exporter, "export_transition_graph", fake_export)
+
+    def fake_family_export(*, family_id, out_path, **_kwargs) -> None:
+        make_synthetic_family_db(Path(out_path), family_id=family_id)
+
+    monkeypatch.setattr(exporter, "export_statute_family_db", fake_family_export)
+    edge_path = tmp_path / "successor-edges.jsonl"
+    edge_path.write_text(
+        json.dumps(
+            {
+                "predecessor_work_id": "1/2000",
+                "successor_work_id": "2/2020",
+                "effective_from": "2020-01-01",
+                "witness_id": "finlex:test",
+                "witness_text": "the source names the successor",
+                "rule_id": "test.successor",
+            }
+        ) + "\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "db"
+    manifest = tmp_path / "manifest.json"
+    result = exporter.export_viewer_corpus(
+        out_dir=out_dir,
+        manifest_path=manifest,
+        languages=("fi",),
+        successor_edges=edge_path,
+        workers=1,
+    )
+
+    assert result.requested_count == 2
+    assert result.family_entry_count == 1
+    assert result.family_bundled_work_count == 2
+    assert result.family_failures == ()
+    assert result.family_residuals == ()
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    assert payload["family_bundling"]["rule_id"] == (
+        "viewer.statute_family.auto_bundle.explicit_edges.v1"
+    )
+    assert payload["family_bundled_work_count"] == 2
+    assert len(payload["statutes"]) == 1
+    assert payload["statutes"][0]["schema"] == "statute-family-graph.v1"
+    assert {segment["work_id"] for segment in payload["statutes"][0]["segments"]} == {
+        "1/2000",
+        "2/2020",
+    }
+    # Bundling is a manifest projection: the independently exported segment
+    # graphs remain on disk for audit/rebuild and are not deleted.
+    assert (out_dir / "fi" / "2000" / "fi-1-2000.db").is_file()
+    assert (out_dir / "fi" / "2020" / "fi-2-2020.db").is_file()
 
 
 def test_uk_adapter_accepts_explicit_work_list_without_fi_assumptions(tmp_path: Path) -> None:
