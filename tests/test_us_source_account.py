@@ -8,12 +8,14 @@ from lawvm.us_federal.source_account import (
     SOURCE_ACCOUNT_BLOCKED_RULE_ID,
     SOURCE_ACCOUNT_PARTIAL_RULE_ID,
     SOURCE_MANIFESTATION_RELATIONSHIP_RULE_ID,
+    SOURCE_MANIFESTATION_RELATIONSHIP_TARGET_RULE_ID,
     USSourceRequest,
     USSourceRole,
     USSourceStatus,
     USSourceWindowStatus,
     build_source_account,
     relationship_finding,
+    relationship_target_finding,
 )
 from lawvm.us_federal.sources import plaw_locator
 
@@ -84,6 +86,26 @@ def test_secondary_manifestation_without_relationship_stays_residual() -> None:
         "slip", "us://slip/1", USSourceRole.SLIP_LAW_HTML, relation_to="pl-1"
     )
     assert relationship_finding(related) is None
+
+
+def test_relationship_target_must_name_a_requested_source() -> None:
+    request = USSourceRequest(
+        "slip",
+        "us://slip/1",
+        USSourceRole.SLIP_LAW_HTML,
+        relation_to="missing-primary",
+    )
+    assert relationship_target_finding(request, {"slip"}) == (
+        SOURCE_MANIFESTATION_RELATIONSHIP_TARGET_RULE_ID
+    )
+    account, _ = build_source_account((request,), lambda _locator: b"slip")
+    manifestation = account.manifestations[0]
+    assert manifestation.relationship_rule_id == SOURCE_MANIFESTATION_RELATIONSHIP_TARGET_RULE_ID
+    assert "missing-primary" in manifestation.relationship_message
+    assert any(
+        finding.startswith(SOURCE_MANIFESTATION_RELATIONSHIP_TARGET_RULE_ID + ":")
+        for finding in account.findings
+    )
 
 
 def test_source_account_carries_relationship_finding_on_manifestation_and_account() -> None:

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+from dataclasses import replace as dataclass_replace
 from enum import StrEnum
 from typing import Callable, Iterable, Mapping
 
@@ -26,6 +27,9 @@ SOURCE_ACCOUNT_PARTIAL_RULE_ID = "us_source_account_partial_window"
 SOURCE_ACCOUNT_BLOCKED_RULE_ID = "us_source_account_required_source_blocked"
 SOURCE_MANIFESTATION_RELATIONSHIP_RULE_ID = (
     "us_source_account_manifestation_relationship_unproved"
+)
+SOURCE_MANIFESTATION_RELATIONSHIP_TARGET_RULE_ID = (
+    "us_source_account_manifestation_relationship_target_unresolved"
 )
 
 
@@ -115,7 +119,14 @@ class USSourceManifestation:
             raise TypeError("status must be USSourceStatus")
         expected_relationship = relationship_finding(self.request)
         if expected_relationship is None:
-            if self.relationship_rule_id or self.relationship_message:
+            allowed = {
+                "",
+                SOURCE_MANIFESTATION_RELATIONSHIP_TARGET_RULE_ID,
+            }
+            if self.relationship_rule_id not in allowed or (
+                self.relationship_rule_id == SOURCE_MANIFESTATION_RELATIONSHIP_TARGET_RULE_ID
+                and not self.request.relation_to
+            ):
                 raise ValueError(
                     "relationship finding is not allowed for a related/primary manifestation"
                 )
@@ -231,10 +242,12 @@ def build_source_account(
     their concrete boundary rather than being collapsed into "unavailable".
     """
 
+    requested = tuple(requests)
+    requested_ids = frozenset(request.source_id for request in requested)
     manifestations: list[USSourceManifestation] = []
     available: dict[str, bytes] = {}
     findings: list[str] = []
-    for request in requests:
+    for request in requested:
         relationship_rule = relationship_finding(request)
         if relationship_rule is not None:
             findings.append(
@@ -271,6 +284,28 @@ def build_source_account(
             )
         )
 
+    resolved_manifestations: list[USSourceManifestation] = []
+    for manifestation in manifestations:
+        relationship_rule = relationship_target_finding(
+            manifestation.request,
+            requested_ids,
+        )
+        if relationship_rule is not None:
+            manifestation = dataclass_replace(
+                manifestation,
+                relationship_rule_id=relationship_rule,
+                relationship_message=(
+                    f"secondary manifestation relates to unknown source "
+                    f"{manifestation.request.relation_to!r}"
+                ),
+            )
+            findings.append(
+                f"{relationship_rule}:source {manifestation.request.source_id} "
+                f"names absent relation target {manifestation.request.relation_to!r}"
+            )
+        resolved_manifestations.append(manifestation)
+    manifestations = resolved_manifestations
+
     unavailable = [row for row in manifestations if not row.available]
     if unavailable:
         findings.append(
@@ -301,3 +336,21 @@ def relationship_finding(request: USSourceRequest) -> str | None:
     if request.relation_to:
         return None
     return SOURCE_MANIFESTATION_RELATIONSHIP_RULE_ID
+
+
+def relationship_target_finding(
+    request: USSourceRequest,
+    source_ids: Iterable[str],
+) -> str | None:
+    """Return a residual when a declared relation names no requested source.
+
+    Relation existence is an acquisition-account fact, not semantic equivalence.
+    A source may be unavailable while still being a valid relation target; only
+    an absent source identity is classified here.
+    """
+
+    if not request.relation_to:
+        return None
+    if request.relation_to in frozenset(source_ids):
+        return None
+    return SOURCE_MANIFESTATION_RELATIONSHIP_TARGET_RULE_ID

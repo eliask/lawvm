@@ -2012,6 +2012,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A secondary official manifestation without an explicit relationship to its "
         "primary source remains an evidence residual, never an inferred fallback."
     ),
+    "us_source_account_manifestation_relationship_target_unresolved": (
+        "A declared official-manifestation relationship whose target source identity "
+        "was not requested remains an acquisition residual; the account never treats "
+        "an unknown relation target as proof of equivalence."
+    ),
     # --- ClauseAST shadow migration --------------------------------------------------
     "us_clause_ast_shadow_conversion": (
         "Incumbent typed amendatory instructions are wrapped in one hierarchical "
