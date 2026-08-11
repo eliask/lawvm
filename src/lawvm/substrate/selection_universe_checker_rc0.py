@@ -35,9 +35,11 @@ from lawvm.substrate.selection_certification_rc import (
     build_selection_candidate_universe_root_rc0,
 )
 from lawvm.substrate.selection import (
+    FiniteBlockerSet,
     FiniteSelectionDataset,
     FiniteSelectionIndex,
     FiniteSelectionError,
+    FiniteSelectionRow,
 )
 from lawvm.substrate.roots import leaf_hash
 
@@ -869,6 +871,10 @@ class FiniteSelectionCheckCodeRC0(StrEnum):
     )
     CELL_DOMAIN_MISMATCH = "FINITE_SELECTION.CELL_DOMAIN_MISMATCH"
     ROW_DERIVATION_MISMATCH = "FINITE_SELECTION.ROW_DERIVATION_MISMATCH"
+    BLOCKER_SET_MISMATCH = "FINITE_SELECTION.BLOCKER_SET_MISMATCH"
+    BLOCK_REASON_PROJECTION_MISMATCH = (
+        "FINITE_SELECTION.BLOCK_REASON_PROJECTION_MISMATCH"
+    )
     CANDIDATE_SET_MISMATCH = "FINITE_SELECTION.CANDIDATE_SET_MISMATCH"
     CANDIDATE_POPULATION_MISMATCH = "FINITE_SELECTION.CANDIDATE_POPULATION_MISMATCH"
     BINDING_MISMATCH = "FINITE_SELECTION.BINDING_MISMATCH"
@@ -1071,6 +1077,64 @@ def _finite_check_issue(
     )
 
 
+def _finite_compare_blocker_set(
+    subject: str,
+    claimed_row: FiniteSelectionRow,
+    expected_row: FiniteSelectionRow,
+) -> list[FiniteSelectionCheckIssueRC0]:
+    """Compare semantic blocker records and their legacy display projection."""
+
+    issues: list[FiniteSelectionCheckIssueRC0] = []
+    claimed_blockers = claimed_row.blocker_set
+    expected_blockers = expected_row.blocker_set
+    if not isinstance(claimed_blockers, FiniteBlockerSet) or not isinstance(
+        expected_blockers, FiniteBlockerSet
+    ):
+        issues.append(
+            _finite_check_issue(
+                FiniteSelectionCheckCodeRC0.BLOCKER_SET_MISMATCH,
+                f"{subject}.blocker_set",
+                "claimed or externally expected blocker set is malformed",
+                expected=type(expected_blockers).__name__,
+                actual=type(claimed_blockers).__name__,
+            )
+        )
+        return issues
+    if claimed_blockers != expected_blockers:
+        issues.append(
+            _finite_check_issue(
+                FiniteSelectionCheckCodeRC0.BLOCKER_SET_MISMATCH,
+                f"{subject}.blocker_set",
+                "claimed blocker records differ from externally expected records",
+                expected=expected_blockers.blocker_set_id,
+                actual=claimed_blockers.blocker_set_id,
+            )
+        )
+    claimed_reason = claimed_row.block_reason
+    expected_reason = expected_row.block_reason
+    if claimed_reason != claimed_blockers.display_reason:
+        issues.append(
+            _finite_check_issue(
+                FiniteSelectionCheckCodeRC0.BLOCK_REASON_PROJECTION_MISMATCH,
+                f"{subject}.block_reason",
+                "claimed block_reason is not the registered blocker-set display projection",
+                expected=claimed_blockers.display_reason,
+                actual=claimed_reason,
+            )
+        )
+    if expected_reason != expected_blockers.display_reason:
+        issues.append(
+            _finite_check_issue(
+                FiniteSelectionCheckCodeRC0.BLOCK_REASON_PROJECTION_MISMATCH,
+                f"{subject}.expected_block_reason",
+                "externally expected block_reason is not the registered blocker-set display projection",
+                expected=expected_blockers.display_reason,
+                actual=expected_reason,
+            )
+        )
+    return issues
+
+
 def _finite_compare_claimed_index(
     claimed: FiniteSelectionIndex,
     expected: FiniteSelectionIndex,
@@ -1102,6 +1166,13 @@ def _finite_compare_claimed_index(
                     actual=claimed_row.row_id,
                 )
             )
+        issues.extend(
+            _finite_compare_blocker_set(
+                f"{cell_id}.row",
+                claimed_row,
+                expected_row,
+            )
+        )
         claimed_candidates = claimed.candidate_sets.get(cell_id)
         expected_candidates = expected.candidate_sets.get(cell_id)
         if claimed_candidates is None or expected_candidates is None:
@@ -1123,6 +1194,27 @@ def _finite_compare_claimed_index(
                     actual=claimed_candidates.candidate_set_id,
                 )
             )
+        claimed_by_fact = {
+            candidate.fact_id: candidate
+            for candidate in claimed_candidates.candidates
+        }
+        expected_by_fact = {
+            candidate.fact_id: candidate
+            for candidate in expected_candidates.candidates
+        }
+        for fact_id in sorted(set(claimed_by_fact) & set(expected_by_fact)):
+            claimed_candidate = claimed_by_fact[fact_id]
+            expected_candidate = expected_by_fact[fact_id]
+            if claimed_candidate.blocker_set != expected_candidate.blocker_set:
+                issues.append(
+                    _finite_check_issue(
+                        FiniteSelectionCheckCodeRC0.BLOCKER_SET_MISMATCH,
+                        f"{cell_id}.candidate:{fact_id}.blocker_set",
+                        "claimed candidate blocker records differ from externally expected records",
+                        expected=expected_candidate.blocker_set.blocker_set_id,
+                        actual=claimed_candidate.blocker_set.blocker_set_id,
+                    )
+                )
         claimed_population = claimed.cell_fact_population_roots.get(cell_id)
         expected_population = expected.cell_fact_population_roots.get(cell_id)
         if claimed_population != expected_population:

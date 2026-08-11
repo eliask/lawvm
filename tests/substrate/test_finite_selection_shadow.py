@@ -10,6 +10,8 @@ from lawvm.substrate.selection import (
     FINITE_SELECTION_RULE_ID,
     PROFILE_GOVERNING_TEXT,
     FiniteApplicabilityFact,
+    FiniteBlockerRecord,
+    FiniteBlockerSet,
     FiniteCandidateRecord,
     FiniteCandidateSet,
     FiniteCandidateDisposition,
@@ -338,6 +340,93 @@ def test_temporal_and_residual_uncertainty_blocks_with_typed_reasons() -> None:
     assert bound_row.status is FiniteSelectionStatus.SELECTED
 
 
+def test_incomparable_blockers_retain_exact_facts_and_residuals() -> None:
+    temporal = _fact("event", temporal_kind="event_bound")
+    residual = _fact(
+        "residual",
+        residual_refs=("residual:expiry", "residual:unknown"),
+    )
+    expiry = FiniteResidualDisposition(
+        residual_id="residual:expiry",
+        profile_id=PROFILE_GOVERNING_TEXT,
+        effect=FiniteResidualEffect.BLOCKS,
+        block_reason="expiry_unverified",
+    )
+
+    index = derive_finite_selection_index(
+        _dataset((temporal, residual), residual_dispositions=(expiry,))
+    )
+    row = _only_row(index)
+    candidate_set = index.candidate_sets[row.cell.cell_id]
+
+    assert row.status is FiniteSelectionStatus.BLOCKED
+    assert len(row.blocker_set.records) == 3
+    assert row.block_reason == row.blocker_set.display_reason
+    assert row.block_reason == "event_bound_unresolved"
+    assert row.blocker_set == candidate_set.blocker_set
+    assert {
+        (record.fact_id, record.reason, record.residual_refs)
+        for record in row.blocker_set.records
+    } == {
+        (temporal.fact_id, "event_bound_unresolved", ()),
+        (residual.fact_id, "expiry_unverified", ("residual:expiry",)),
+        (residual.fact_id, "source_policy_unclassified", ("residual:unknown",)),
+    }
+    assert row.blocker_set.records == tuple(
+        sorted(
+            row.blocker_set.records,
+            key=lambda record: (record.reason, record.fact_id, record.residual_refs),
+        )
+    )
+
+
+def test_blocker_set_and_roots_are_permutation_invariant() -> None:
+    temporal = _fact("event", temporal_kind="event_bound")
+    residual = _fact("residual", residual_refs=("residual:unknown",))
+    first = derive_finite_selection_index(_dataset((temporal, residual)))
+    second = derive_finite_selection_index(_dataset((residual, temporal)))
+
+    first_row = _only_row(first)
+    second_row = _only_row(second)
+    assert first.finite_index_root == second.finite_index_root
+    assert first_row.blocker_set == second_row.blocker_set
+    assert first_row.row_id == second_row.row_id
+
+
+def test_block_reason_is_only_the_registered_display_projection() -> None:
+    row = _only_row(
+        derive_finite_selection_index(
+            _dataset((_fact("event", temporal_kind="event_bound"),))
+        )
+    )
+
+    with pytest.raises(FiniteSelectionError, match="display projection"):
+        replace(row, block_reason="source_policy_unclassified")
+    with pytest.raises(FiniteSelectionError, match="blocker records"):
+        replace(row, blocker_set=FiniteBlockerSet())
+
+
+def test_candidate_blocker_records_bind_their_exact_fact() -> None:
+    fact = _fact("event", temporal_kind="event_bound")
+    with pytest.raises(FiniteSelectionError, match="candidate fact_id"):
+        FiniteCandidateRecord(
+            fact_id=fact.fact_id,
+            node_version_id=fact.node_version_id,
+            rail=fact.rail,
+            disposition=FiniteCandidateDisposition.TEMPORAL_UNRESOLVED,
+            eligible=False,
+            rejected_reason="typed temporal basis unresolved: event_bound_unresolved",
+            blocker_set=FiniteBlockerSet(
+                (
+                    FiniteBlockerRecord(
+                        fact_id="fact:foreign",
+                        reason="event_bound_unresolved",
+                    ),
+                )
+            ),
+        )
+
+
 def test_qualifying_residual_is_policy_derived_and_retained_on_selected_row() -> None:
     fact = _fact("qualified", residual_refs=("residual:expiry",))
     disposition = FiniteResidualDisposition(
@@ -407,6 +496,38 @@ def test_finite_checker_result_commitment_rejects_post_construction_status_tampe
 
     assert result.result_root_matches_body() is False
     assert result.valid is False
+
+
+def test_finite_checker_rejects_tampered_blocker_records() -> None:
+    dataset = _dataset((_fact("event", temporal_kind="event_bound"),))
+    claimed = derive_finite_selection_index(dataset)
+    # Keep a separate typed expected object so the nested mutation below does
+    # not alter both sides of the checker comparison through shared fixtures.
+    expected = derive_finite_selection_index(dataset)
+    anchor = FiniteSelectionTrustAnchorRC0.from_index(
+        expected,
+        externally_owned=True,
+    )
+    cell_id = next(iter(claimed.rows))
+    candidate = claimed.candidate_sets[cell_id].candidates[0]
+    # Simulate a decoded carrier whose nested blocker set was changed after
+    # the candidate/index commitments were computed.  The checker must retain
+    # the exact blocker-set residual instead of accepting row/root parity.
+    object.__setattr__(candidate, "blocker_set", FiniteBlockerSet())
+
+    result = check_finite_selection_universe_rc0(
+        FiniteSelectionCheckInputRC0(
+            dataset=dataset,
+            claimed_index=claimed,
+            expected_index=expected,
+            trust_anchor=anchor,
+        )
+    )
+
+    assert result.status is FiniteSelectionVerificationStatusRC0.MISMATCH
+    assert result.has_code(FiniteSelectionCheckCodeRC0.BLOCKER_SET_MISMATCH)
+    assert result.replay_authorized is False
+    assert result.selection_authorized is False
 
 
 def test_checker_requires_external_anchor_and_detects_row_and_population_tamper() -> None:

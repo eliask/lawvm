@@ -16,6 +16,7 @@ from typing import ClassVar, Mapping, Sequence
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 from lawvm.substrate.roots import leaf_hash
 from lawvm.substrate.selection import (
+    FINITE_BLOCKER_DISPLAY_RULE_ID,
     FiniteSelectionIndex,
     FiniteSelectionRow,
     FiniteSelectionStatus,
@@ -451,14 +452,16 @@ def _compare_rows(
                 actual=repr(sorted(finite.required_scope_dimensions)),
             )
         )
-    if legacy.block_reason != finite.block_reason:
+    finite_display_reason = finite.blocker_set.display_reason
+    if legacy.block_reason != finite_display_reason:
         issues.append(
             SelectionParityIssue(
                 SelectionParityIssueCode.BLOCK_REASON_MISMATCH,
                 subject,
-                "block reason differs under the crosswalk",
+                "legacy block_reason differs from the finite blocker-set display projection "
+                f"under {FINITE_BLOCKER_DISPLAY_RULE_ID}",
                 expected=legacy.block_reason,
-                actual=finite.block_reason,
+                actual=finite_display_reason,
             )
         )
 

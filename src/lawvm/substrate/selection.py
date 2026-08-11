@@ -1342,6 +1342,7 @@ def build_selection_index_roots(
 FINITE_SELECTION_RULE_ID = "lawvm.selection.finite.v1"
 FINITE_CELL_RULE_ID = "lawvm.selection_cell.finite.v1"
 FINITE_CANDIDATE_COMPLETION_RULE_ID = "lawvm.selection_candidate_universe.finite.v1"
+FINITE_BLOCKER_DISPLAY_RULE_ID = "lawvm.selection_blocker_display.finite.v1"
 
 
 class FiniteSelectionError(SelectionError):
@@ -1926,6 +1927,78 @@ class FiniteResidualDisposition:
 
 
 @dataclass(frozen=True, slots=True)
+class FiniteBlockerRecord:
+    """One exact witness for a finite-selection blocker.
+
+    A blocker is attached to the fact that made a cell non-selectable and,
+    when the reason came from residual policy, to the exact residuals that
+    caused it.  The record is semantic evidence; ``block_reason`` remains a
+    compatibility/display projection selected by ``FINITE_BLOCKER_DISPLAY_RULE_ID``.
+    """
+
+    fact_id: str
+    reason: str
+    residual_refs: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "fact_id", _finite_token(self.fact_id, "blocker.fact_id"))
+        object.__setattr__(self, "reason", _finite_token(self.reason, "blocker.reason"))
+        if self.reason not in BLOCK_REASONS:
+            raise FiniteSelectionError(f"unknown blocker reason {self.reason!r}")
+        object.__setattr__(self, "residual_refs", _finite_tokens(self.residual_refs, "blocker.residual_ref"))
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": "lawvm.selection_blocker_record.finite.v1",
+            "fact_id": self.fact_id,
+            "reason": self.reason,
+            "residual_refs": list(self.residual_refs),
+        }
+
+    @property
+    def blocker_id(self) -> str:
+        return leaf_hash("selection_blocker_record_finite", self.to_canonical_dict())
+
+
+@dataclass(frozen=True, slots=True)
+class FiniteBlockerSet:
+    """Canonical set of incomparable blockers for one fact or selection cell."""
+
+    records: tuple[FiniteBlockerRecord, ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.records) is not tuple:
+            raise TypeError("blocker_set.records must be a tuple")
+        if any(type(record) is not FiniteBlockerRecord for record in self.records):
+            raise TypeError("blocker_set.records must contain FiniteBlockerRecord")
+        ordered = tuple(
+            sorted(
+                self.records,
+                key=lambda record: (record.reason, record.fact_id, record.residual_refs),
+            )
+        )
+        if len(set(ordered)) != len(ordered):
+            raise FiniteSelectionError("blocker set contains duplicate records")
+        object.__setattr__(self, "records", ordered)
+
+    @property
+    def display_reason(self) -> str | None:
+        """Legacy ``block_reason`` projection; never the semantic blocker set."""
+
+        return self.records[0].reason if self.records else None
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": "lawvm.selection_blocker_set.finite.v1",
+            "records": [record.to_canonical_dict() for record in self.records],
+        }
+
+    @property
+    def blocker_set_id(self) -> str:
+        return leaf_hash("selection_blocker_set_finite", self.to_canonical_dict())
+
+
+@dataclass(frozen=True, slots=True)
 class FinitePrecedenceOverride:
     winner_fact_id: str
     loser_fact_id: str
@@ -2108,6 +2181,7 @@ class FiniteCandidateRecord:
     missing_scope_dimensions: tuple[str, ...] = ()
     blocking_residual_refs: tuple[str, ...] = ()
     qualifying_residual_refs: tuple[str, ...] = ()
+    blocker_set: FiniteBlockerSet = field(default_factory=FiniteBlockerSet)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "fact_id", _finite_token(self.fact_id, "candidate.fact_id"))
@@ -2129,6 +2203,30 @@ class FiniteCandidateRecord:
             raise FiniteSelectionError("candidate named an unsupported scope dimension")
         object.__setattr__(self, "blocking_residual_refs", _finite_tokens(self.blocking_residual_refs, "candidate.blocking_residual_ref"))
         object.__setattr__(self, "qualifying_residual_refs", _finite_tokens(self.qualifying_residual_refs, "candidate.qualifying_residual_ref"))
+        if not isinstance(self.blocker_set, FiniteBlockerSet):
+            raise TypeError("candidate.blocker_set must be FiniteBlockerSet")
+        if any(
+            record.fact_id != self.fact_id
+            for record in self.blocker_set.records
+        ):
+            raise FiniteSelectionError(
+                "candidate blocker records must bind the candidate fact_id"
+            )
+        blocker_residual_refs = tuple(
+            sorted(
+                {
+                    residual_ref
+                    for record in self.blocker_set.records
+                    for residual_ref in record.residual_refs
+                }
+            )
+        )
+        if blocker_residual_refs != self.blocking_residual_refs:
+            raise FiniteSelectionError(
+                "candidate blocker residual refs must equal its blocker-set refs"
+            )
+        if self.eligible and self.blocker_set.records:
+            raise FiniteSelectionError("eligible candidate cannot carry blocker records")
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -2141,6 +2239,7 @@ class FiniteCandidateRecord:
             "missing_scope_dimensions": list(self.missing_scope_dimensions),
             "blocking_residual_refs": list(self.blocking_residual_refs),
             "qualifying_residual_refs": list(self.qualifying_residual_refs),
+            "blocker_set": self.blocker_set.to_canonical_dict(),
         }
 
 
@@ -2174,6 +2273,18 @@ class FiniteCandidateSet:
     @property
     def candidate_set_id(self) -> str:
         return leaf_hash("selection_candidate_set_finite", self.to_canonical_dict())
+
+    @property
+    def blocker_set(self) -> FiniteBlockerSet:
+        """All candidate blockers, canonically sorted for the cell."""
+
+        return FiniteBlockerSet(
+            tuple(
+                record
+                for candidate in self.candidates
+                for record in candidate.blocker_set.records
+            )
+        )
 
     @property
     def fact_population_root(self) -> str:
@@ -2218,6 +2329,7 @@ class FiniteSelectionRow:
     block_reason: str | None = None
     qualifying_residual_refs: tuple[str, ...] = ()
     decision_basis: FiniteDecisionBasis | None = None
+    blocker_set: FiniteBlockerSet = field(default_factory=FiniteBlockerSet)
 
     def __post_init__(self) -> None:
         if not isinstance(self.cell, FiniteSelectionCell):
@@ -2235,13 +2347,25 @@ class FiniteSelectionRow:
             if self.block_reason not in BLOCK_REASONS:
                 raise FiniteSelectionError("row block reason is outside the closed vocabulary")
         object.__setattr__(self, "qualifying_residual_refs", _finite_tokens(self.qualifying_residual_refs, "row.qualifying_residual_ref"))
+        if not isinstance(self.blocker_set, FiniteBlockerSet):
+            raise TypeError("row.blocker_set must be FiniteBlockerSet")
         if self.status is FiniteSelectionStatus.SELECTED and self.selected_node_version_id is None:
             raise FiniteSelectionError("selected row requires selected_node_version_id")
         if self.status is not FiniteSelectionStatus.SELECTED and self.selected_node_version_id is not None:
             raise FiniteSelectionError("non-selected row cannot carry selected_node_version_id")
-        if self.status is FiniteSelectionStatus.BLOCKED and self.block_reason is None:
-            raise FiniteSelectionError("blocked row requires block_reason")
-        if self.status is not FiniteSelectionStatus.BLOCKED and self.block_reason is not None:
+        if self.status is FiniteSelectionStatus.BLOCKED:
+            if not self.blocker_set.records:
+                raise FiniteSelectionError("blocked row requires blocker records")
+            display_reason = self.blocker_set.display_reason
+            if self.block_reason is None:
+                object.__setattr__(self, "block_reason", display_reason)
+            elif self.block_reason != display_reason:
+                raise FiniteSelectionError(
+                    "row block_reason must equal the blocker-set display projection"
+                )
+        elif self.blocker_set.records:
+            raise FiniteSelectionError("blocker records are valid only for blocked rows")
+        elif self.block_reason is not None:
             raise FiniteSelectionError("block_reason is valid only for blocked rows")
         if self.status is FiniteSelectionStatus.AMBIGUOUS_MISSING_SCOPE and not self.required_scope_dimensions:
             raise FiniteSelectionError("ambiguous_missing_scope row requires dimensions")
@@ -2268,6 +2392,8 @@ class FiniteSelectionRow:
             "candidate_set_hash": self.candidate_set_id,
             "required_scope_dimensions": list(self.required_scope_dimensions),
             "block_reason": self.block_reason,
+            "blocker_set": self.blocker_set.to_canonical_dict(),
+            "block_reason_projection_rule": FINITE_BLOCKER_DISPLAY_RULE_ID,
             "qualifying_residual_refs": list(self.qualifying_residual_refs),
             "decision_basis": self.decision_basis.to_canonical_dict() if self.decision_basis else None,
         }
@@ -2509,6 +2635,10 @@ class FiniteSelectionIndex:
                 raise FiniteSelectionError("finite index map key differs from cell identity")
             if row.candidate_set_id != candidate_sets[cell_id].candidate_set_id:
                 raise FiniteSelectionError("finite row does not bind its candidate set")
+            if row.blocker_set != candidate_sets[cell_id].blocker_set:
+                raise FiniteSelectionError(
+                    "finite row blocker set differs from its candidate blocker set"
+                )
             if populations[cell_id] != candidate_sets[cell_id].fact_population_root:
                 raise FiniteSelectionError("finite population root differs from candidate set")
         for field_name in (
@@ -2620,7 +2750,7 @@ def _finite_candidate_base(
     profile: FiniteSelectionProfile,
     query: FiniteScopeQuery,
     fact: FiniteApplicabilityFact,
-) -> tuple[FiniteCandidateRecord, str | None, tuple[str, ...]]:
+) -> tuple[FiniteCandidateRecord, FiniteBlockerSet, tuple[str, ...]]:
     """Derive one candidate record and any load-bearing blocker witnesses."""
 
     if not fact.effect_interval.covers(cell.effect_interval):
@@ -2633,7 +2763,7 @@ def _finite_candidate_base(
                 eligible=False,
                 rejected_reason="typed fact effect interval does not cover the atomic effect cell",
             ),
-            None,
+            FiniteBlockerSet(),
             (),
         )
     if not fact.account_interval.covers(cell.account_interval):
@@ -2646,7 +2776,7 @@ def _finite_candidate_base(
                 eligible=False,
                 rejected_reason="typed fact account interval does not cover the atomic account cell",
             ),
-            None,
+            FiniteBlockerSet(),
             (),
         )
     if profile.require_enactment and not fact.enactment_interval.covers(cell.effect_interval):
@@ -2659,7 +2789,7 @@ def _finite_candidate_base(
                 eligible=False,
                 rejected_reason="registered profile requires enactment interval coverage",
             ),
-            None,
+            FiniteBlockerSet(),
             (),
         )
     if fact.rail not in profile.allowed_rails:
@@ -2672,12 +2802,15 @@ def _finite_candidate_base(
                 eligible=False,
                 rejected_reason="registered profile excludes the fact rail",
             ),
-            None,
+            FiniteBlockerSet(),
             (),
         )
 
     temporal_reason = _finite_temporal_block_reason(dataset, fact.temporal_basis)
     if temporal_reason is not None:
+        blocker_set = FiniteBlockerSet(
+            (FiniteBlockerRecord(fact_id=fact.fact_id, reason=temporal_reason),)
+        )
         return (
             FiniteCandidateRecord(
                 fact_id=fact.fact_id,
@@ -2685,14 +2818,23 @@ def _finite_candidate_base(
                 rail=fact.rail,
                 disposition=FiniteCandidateDisposition.TEMPORAL_UNRESOLVED,
                 eligible=False,
-                rejected_reason=f"typed temporal basis unresolved: {temporal_reason}",
+                rejected_reason=f"typed temporal basis unresolved: {blocker_set.display_reason}",
+                blocker_set=blocker_set,
             ),
-            temporal_reason,
+            blocker_set,
             (),
         )
 
     scope = evaluate_finite_scope(fact.scope_predicate, query)
     if scope.unsupported:
+        blocker_set = FiniteBlockerSet(
+            (
+                FiniteBlockerRecord(
+                    fact_id=fact.fact_id,
+                    reason="scope_predicate_unsupported",
+                ),
+            )
+        )
         return (
             FiniteCandidateRecord(
                 fact_id=fact.fact_id,
@@ -2701,8 +2843,9 @@ def _finite_candidate_base(
                 disposition=FiniteCandidateDisposition.SCOPE_UNSUPPORTED,
                 eligible=False,
                 rejected_reason="typed scope predicate is unsupported",
+                blocker_set=blocker_set,
             ),
-            "scope_predicate_unsupported",
+            blocker_set,
             (),
         )
     if scope.missing_dimensions:
@@ -2716,7 +2859,7 @@ def _finite_candidate_base(
                 rejected_reason="query omits a constrained scope dimension",
                 missing_scope_dimensions=scope.missing_dimensions,
             ),
-            None,
+            FiniteBlockerSet(),
             (),
         )
     if not scope.matched:
@@ -2729,28 +2872,42 @@ def _finite_candidate_base(
                 eligible=False,
                 rejected_reason="supplied scope does not satisfy typed predicate",
             ),
-            None,
+            FiniteBlockerSet(),
             (),
         )
 
     blocking: list[str] = []
     qualifying: list[str] = []
     disposition_ids: list[str] = []
-    block_reason: str | None = None
+    blocking_by_reason: dict[str, list[str]] = {}
     dispositions = dataset.disposition_by_key
     for residual_id in fact.residual_refs:
         disposition = dispositions.get((profile.profile_id, residual_id))
         if disposition is None:
             blocking.append(residual_id)
-            block_reason = block_reason or "source_policy_unclassified"
+            blocking_by_reason.setdefault("source_policy_unclassified", []).append(residual_id)
             continue
         disposition_ids.append(disposition.disposition_id)
         if disposition.effect is FiniteResidualEffect.BLOCKS:
             blocking.append(residual_id)
-            block_reason = block_reason or disposition.block_reason
+            if disposition.block_reason is None:
+                raise FiniteSelectionError(
+                    "blocking residual disposition unexpectedly lacks block_reason"
+                )
+            blocking_by_reason.setdefault(disposition.block_reason, []).append(residual_id)
         elif disposition.effect is FiniteResidualEffect.QUALIFIES:
             qualifying.append(residual_id)
     if blocking:
+        blocker_set = FiniteBlockerSet(
+            tuple(
+                FiniteBlockerRecord(
+                    fact_id=fact.fact_id,
+                    reason=reason,
+                    residual_refs=tuple(residual_refs),
+                )
+                for reason, residual_refs in blocking_by_reason.items()
+            )
+        )
         return (
             FiniteCandidateRecord(
                 fact_id=fact.fact_id,
@@ -2760,12 +2917,13 @@ def _finite_candidate_base(
                 eligible=False,
                 rejected_reason=(
                     "typed residual policy blocks candidate: "
-                    f"{block_reason or 'source_policy_unclassified'}"
+                    f"{blocker_set.display_reason}"
                 ),
                 blocking_residual_refs=tuple(sorted(blocking)),
                 qualifying_residual_refs=tuple(sorted(qualifying)),
+                blocker_set=blocker_set,
             ),
-            block_reason or "source_policy_unclassified",
+            blocker_set,
             tuple(sorted(disposition_ids)),
         )
     return (
@@ -2777,7 +2935,7 @@ def _finite_candidate_base(
             eligible=True,
             qualifying_residual_refs=tuple(sorted(qualifying)),
         ),
-        None,
+        FiniteBlockerSet(),
         tuple(sorted(disposition_ids)),
     )
 
@@ -2964,16 +3122,13 @@ def derive_finite_selection_cell(
         )
     )
     records: dict[str, FiniteCandidateRecord] = {}
-    blockers: list[tuple[str, str]] = []
     disposition_refs: set[str] = set()
     for fact in potential:
-        record, block_reason, used_disposition_refs = _finite_candidate_base(
+        record, _blocker_set, used_disposition_refs = _finite_candidate_base(
             dataset, cell, profile, query, fact
         )
         records[fact.fact_id] = record
         disposition_refs.update(used_disposition_refs)
-        if block_reason is not None:
-            blockers.append((block_reason, fact.fact_id))
 
     missing_dimensions = tuple(
         sorted(
@@ -3024,6 +3179,14 @@ def derive_finite_selection_cell(
                     disposition=FiniteCandidateDisposition.PRECEDENCE_CONFLICT,
                     eligible=False,
                     rejected_reason="no unique proved maximal candidate",
+                    blocker_set=FiniteBlockerSet(
+                        (
+                            FiniteBlockerRecord(
+                                fact_id=fact.fact_id,
+                                reason="same_day_precedence_unresolved",
+                            ),
+                        )
+                    ),
                 )
             elif fact.fact_id in dominated_ids:
                 records[fact.fact_id] = replace(
@@ -3039,15 +3202,15 @@ def derive_finite_selection_cell(
         override_refs=override_refs,
         disposition_refs=disposition_refs,
     )
-    if blockers:
-        reason = sorted(blockers, key=lambda item: (item[0], item[1]))[0][0]
+    blocker_set = candidate_set.blocker_set
+    if blocker_set.records:
         return (
             FiniteSelectionRow(
                 cell=cell,
                 status=FiniteSelectionStatus.BLOCKED,
                 candidate_set_id=candidate_set.candidate_set_id,
-                block_reason=reason,
                 decision_basis=basis,
+                blocker_set=blocker_set,
             ),
             candidate_set,
         )
@@ -3068,8 +3231,8 @@ def derive_finite_selection_cell(
                 cell=cell,
                 status=FiniteSelectionStatus.BLOCKED,
                 candidate_set_id=candidate_set.candidate_set_id,
-                block_reason="same_day_precedence_unresolved",
                 decision_basis=basis,
+                blocker_set=blocker_set,
             ),
             candidate_set,
         )

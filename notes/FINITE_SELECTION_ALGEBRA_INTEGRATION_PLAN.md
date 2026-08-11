@@ -55,6 +55,23 @@ cannot remain a positive result.  Guard-liveness is pinned by
 and the corresponding source/checker tests.  This is evidence-accounting
 only; it does not add an independent finite-universe owner, public schema,
 selection authority, replay authority, or AF3--AF6 capability.
+
+**Multiple-blocker conservation guard (2026-08-12):** Finite blocked rows now
+carry a canonical `FiniteBlockerSet` of typed records, each bound to the exact
+candidate fact and (when applicable) its residual references.  Candidate and
+row roots commit the complete set; `block_reason` remains only the explicit
+`FINITE_BLOCKER_DISPLAY_RULE_ID` compatibility projection.  The independent
+finite checker compares both row- and candidate-level blocker sets, so a
+post-construction blocker tamper or a dropped incomparable reason is a typed
+`BLOCKER_SET_MISMATCH`, not a lexical winner.  Guard-liveness and permutation
+invariance are pinned by
+`tests/substrate/test_finite_selection_shadow.py::test_incomparable_blockers_retain_exact_facts_and_residuals`,
+`test_blocker_set_and_roots_are_permutation_invariant`,
+`test_candidate_blocker_records_bind_their_exact_fact`, and
+`test_finite_checker_rejects_tampered_blocker_records`.  This is a local
+selection/evidence conservation repair; FI and second-frontend expected
+universes, public schema, selection/replay authority, and AF3--AF6 remain
+open.
 > **Declared-surface guard (2026-08-11):** The FS5 checker now compares the
 > externally supplied expected-index cell domain with the typed dataset
 > question surface (`dataset.cells()`). An expected index that omits a
