@@ -115,6 +115,10 @@ from lawvm.finland.johtolause import (
     extract_legal_ops_from_parse_result as extract_johtolause_legal_ops_from_parse_result,
     parse_clause as parse_johtolause_clause,
 )
+from lawvm.finland.johtolause.api import (
+    ClauseParserEvidenceTape,
+    prepare_clause_parser_evidence,
+)
 from lawvm.finland.johtolause.surface_model import (
     SurfaceTargetVersionBinding,
     SurfaceWitness,
@@ -6923,6 +6927,12 @@ def normalize_and_compile_ops(
     # Normalize typography before any structural parsing: em-dash → en-dash,
     # horizontal space variants (NBSP, thin space, etc.) → plain space.
     johto = _normalize_fi_parse_text(johto)
+    # The post-parse supplement family all consumes the same typed parser
+    # evidence tape.  Build it once at this phase waist and pass it through;
+    # each supplement retains a standalone fallback for non-production callers.
+    parser_evidence: ClauseParserEvidenceTape | None = (
+        prepare_clause_parser_evidence(johto)
+    )
     _allows_additive_subsection_fallback = "sellaisena kuin se on" in johto.lower()
 
     parse_result_local = parse_result
@@ -7129,6 +7139,7 @@ def normalize_and_compile_ops(
             johto,
             scope_id=amendment_id,
             findings_out=frontend_findings_out,
+            parser_evidence=parser_evidence,
         )
         sectionless_body_payload = None
         if source_model is not None and len(ops) == 1:
@@ -7162,6 +7173,7 @@ def normalize_and_compile_ops(
             ops,
             johto,
             sectionless_body_payload=sectionless_body_payload,
+            parser_evidence=parser_evidence,
         )
         ops = _tag_numbered_table_target_clause_ops(ops, johto)
         ops = _supplement_item_and_moment_clause_ops(ops, johto)
@@ -7182,6 +7194,7 @@ def normalize_and_compile_ops(
         johto,
         amendment_id=amendment_id,
         findings_out=frontend_findings_out,
+        parser_evidence=parser_evidence,
     )
     ops, osalta_findings = _supplement_sparse_osalta_row_omission_repeals(
         ops,
@@ -7274,6 +7287,7 @@ def normalize_and_compile_ops(
         johto,
         amendment_id=amendment_id,
         findings_out=frontend_findings_out,
+        parser_evidence=parser_evidence,
     )
     ops = list(item_shift_tagging.ops)
     for residual in item_shift_tagging.residuals:
