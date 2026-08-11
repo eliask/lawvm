@@ -39,6 +39,7 @@ from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.body_coverage import BodyCoveragePayloadRef
 from lawvm.finland.source_coordinate_lexer import lex_finlex_source_coordinates
 from lawvm.finland.source_normalize import (
     SourceNormalizationProfile,
@@ -361,6 +362,48 @@ def test_payload_binding_uses_open_payload_language_for_exact_inventory_identity
     assert binding.payload_expression_ref.expression.language.value == "en"
     assert "payload_language_reference_parser_unavailable" in binding.proof_refs
     assert binding.replay_authorized is False
+
+
+def test_coverage_payload_lookup_emits_exact_binding_for_recovery() -> None:
+    """A body-driven recovery payload keeps its typed source receipt."""
+
+    fi = """
+    <akomaNtoso><act><preamble><p>lisätään 1 § seuraavasti:</p></preamble>
+      <body><section><num>1 §</num><content><p>finsk</p></content></section></body>
+    </act></akomaNtoso>
+    """.encode()
+    sv = """
+    <akomaNtoso><act><preamble><formula name="enactingClause">
+      <p>en ny 1 § fogas till lagen (1/2000):</p>
+    </formula></preamble>
+      <body><section><num>1 §</num><content><p>svensk payload</p></content></section></body>
+    </act></akomaNtoso>
+    """.encode()
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2002/1300",
+        source_bytes=fi,
+        payload_tree=etree.fromstring(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+    source_ref = next(
+        unit.payload_ref
+        for unit in model.body_coverage_units()
+        if unit.kind == "section"
+    )
+    assert isinstance(source_ref, BodyCoveragePayloadRef)
+
+    lookup = model.lookup_payload_ir_for_coverage_ref(source_ref)
+
+    assert lookup.lookup_status == "unique"
+    assert lookup.payload_ir is not None
+    assert lookup.payload_binding is not None
+    assert lookup.payload_binding.binding_status is PayloadRealizationBindingStatus.PROVED
+    assert lookup.payload_binding.relation is PayloadRealizationRelation.IDENTICAL_ADDRESS
+    assert str(lookup.payload_binding.legal_target) == "section:1"
+    assert "coverage_payload_ref_unique" in lookup.payload_binding.proof_refs
+    assert lookup.payload_binding.payload_subtree_digest is not None
 
 
 def test_swedish_source_reference_parser_expands_ranges_and_coordinate_lists() -> None:

@@ -1109,6 +1109,57 @@ def test_sv_replay_terminal_account_prefers_nearest_section_binding_for_nested_o
         store.close()
 
 
+def test_sv_replay_terminal_account_proves_uncovered_body_payload() -> None:
+    """A recovered body INSERT is closed by its coverage-source binding."""
+
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.expression_lane import (
+        ExpressionLaneSourceMissing,
+        FinlandExpressionLane,
+    )
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True), cache_only=True
+    )
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            lane.source_pair(store, "2002/1300")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 2002/1300 FI/SV expression pair")
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1985/434",
+                mode="official_consolidation",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            )
+        )
+        row = next(
+            row
+            for row in replay.products.fi_sv_effect_terminal_account
+            if row.source_statute == "2002/1300" and row.op_id == "uncovered_insert_1"
+        )
+        assert row.status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+        assert row.payload_binding_status is not None
+        assert row.payload_binding_status.value == "PROVED"
+        assert row.payload_binding_ref.endswith(":coverage:section_1:section_1")
+    finally:
+        store.close()
+
+
 def test_sv_replay_terminal_account_reconciles_historical_scoped_sections() -> None:
     """Real 1993/1058 witness for FI leaf bindings under scoped replay paths."""
 

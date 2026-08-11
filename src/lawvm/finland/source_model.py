@@ -2018,6 +2018,120 @@ class AmendmentSourceModel:
             return None
         return content_digest_witness(etree.tostring(entry.el, encoding="utf-8"))
 
+    def _coverage_payload_subtree_digest(self, unit_id: str) -> DigestWitness | None:
+        """Return the digest for one body-coverage payload entry.
+
+        Coverage ids and observed-inventory ids are intentionally separate
+        namespaces.  Recovery consumes the former, so it must not ask the
+        observed index for a digest and then silently downgrade an otherwise
+        exact source witness when the ids happen to differ.
+        """
+        entry = self._source_payload_ir_index().coverage_entries_by_unit_id.get(unit_id)
+        if entry is None:
+            return None
+        return content_digest_witness(etree.tostring(entry.el, encoding="utf-8"))
+
+    def payload_realization_binding_for_coverage_ref(
+        self,
+        source_ref: BodyCoveragePayloadRef,
+    ) -> PayloadRealizationBinding | None:
+        """Build an evidence binding for an exact body-coverage payload.
+
+        Uncovered-body recovery is source-body driven: unlike the ordinary
+        FI-effect binding path, its target is not required to appear in the FI
+        ClauseAST.  The coverage reference itself is the typed source witness;
+        no prose or positional fitting is introduced here.  The binding is
+        emitted only for a paired payload expression, where the expression
+        language and source identity are already explicit on this model.
+        """
+        if (
+            self.payload_tree is None
+            or self.payload_language is None
+            or source_ref.unit_kind not in {"part", "chapter", "section"}
+        ):
+            return None
+
+        matching_units = self._coverage_units_by_payload_ref_id().get(
+            source_ref.unit_id,
+            (),
+        )
+        body_lookup = self.lookup_body_unit(
+            source_ref.unit_kind,
+            source_ref.label,
+            target_chapter=source_ref.chapter,
+            target_part=source_ref.part,
+        )
+        payload_ir, _cross_heading_ir = self._source_payload_ir_index().coverage_payload(
+            source_ref.unit_id
+        )
+        legal_target = self._lookup_effect_target(
+            source_ref.unit_kind,
+            source_ref.label,
+            source_ref.chapter,
+            source_ref.part,
+        )
+        digest = self._coverage_payload_subtree_digest(source_ref.unit_id)
+
+        status = PayloadRealizationBindingStatus.PROVED
+        relation = PayloadRealizationRelation.IDENTICAL_ADDRESS
+        proof_refs: tuple[str, ...] = (
+            "coverage_payload_ref_unique",
+            "coverage_payload_inventory_exact",
+        )
+        residual = ""
+        if len(matching_units) != 1:
+            status = (
+                PayloadRealizationBindingStatus.MISSING
+                if not matching_units
+                else PayloadRealizationBindingStatus.AMBIGUOUS
+            )
+            relation = PayloadRealizationRelation.AMBIGUOUS
+            proof_refs = ()
+            residual = (
+                "coverage payload reference is missing"
+                if not matching_units
+                else "coverage payload reference resolves to more than one unit"
+            )
+        elif body_lookup.lookup_status != "unique":
+            status = (
+                PayloadRealizationBindingStatus.MISSING
+                if body_lookup.lookup_status == "missing"
+                else PayloadRealizationBindingStatus.AMBIGUOUS
+            )
+            relation = PayloadRealizationRelation.AMBIGUOUS
+            proof_refs = ()
+            residual = (
+                "coverage payload body unit is missing"
+                if body_lookup.lookup_status == "missing"
+                else "coverage payload body unit is ambiguous"
+            )
+        elif payload_ir is None:
+            status = PayloadRealizationBindingStatus.MISSING
+            relation = PayloadRealizationRelation.AMBIGUOUS
+            proof_refs = ()
+            residual = "coverage payload subtree is missing"
+        elif digest is None:
+            status = PayloadRealizationBindingStatus.UNRESOLVED
+            relation = PayloadRealizationRelation.AMBIGUOUS
+            proof_refs = ()
+            residual = "coverage payload subtree has no digest witness"
+
+        return PayloadRealizationBinding(
+            effect_occurrence_id=f"{self.source_ref}:coverage:{source_ref.unit_id}",
+            legal_target=legal_target,
+            payload_expression_ref=ExpressionAddressRef(
+                expression=self._payload_expression_ref(),
+                address=legal_target,
+            ),
+            payload_source_address=legal_target,
+            payload_source_unit_id=source_ref.unit_id,
+            relation=relation,
+            binding_status=status,
+            payload_subtree_digest=digest if status is PayloadRealizationBindingStatus.PROVED else None,
+            proof_refs=proof_refs,
+            blocking_residual=residual,
+        )
+
     def payload_realization_binding(
         self,
         target_unit_kind: TargetUnitKind | str,
@@ -2941,6 +3055,7 @@ class AmendmentSourceModel:
         payload_ir, cross_heading_ir = self._source_payload_ir_index().coverage_payload(
             source_ref.unit_id
         )
+        payload_binding = self.payload_realization_binding_for_coverage_ref(source_ref)
         return SourcePayloadLookupResult(
             lookup_status="unique" if payload_ir is not None else "missing",
             query=query,
@@ -2949,6 +3064,7 @@ class AmendmentSourceModel:
             payload_basis="coverage_payload_ref" if payload_ir is not None else "none",
             payload_ir=payload_ir,
             cross_heading_ir=cross_heading_ir,
+            payload_binding=payload_binding,
         )
 
     def find_payload_ir(
