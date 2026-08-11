@@ -204,6 +204,16 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         parity_or_replacement="Runtime artifact tests exercise the manifest round-trip without granting legal-state authority.",
         deletion_trigger="Delete or wire the manifest through the canonical benchmark runner before the expiry date.",
     ),
+    FrontierOwnership(
+        module="lawvm.new_zealand.source_history_adapter",
+        classification="dead",
+        owner="new-zealand/source-history",
+        expires_on=date(2026, 9, 30),
+        stop_condition="Stop expanding the archive adapter until the NZ production source-history consumer is selected.",
+        banked_artifact="tests/test_new_zealand_source_history_adapter.py",
+        parity_or_replacement="The adapter emits source/evidence-plane history only; it has no operation or replay authority.",
+        deletion_trigger="Wire the adapter through the canonical NZ acquisition path or delete it with its archive-history tests before expiry.",
+    ),
 )
 
 # Keep the existing dead-set accounting contract while requiring every new
@@ -323,10 +333,6 @@ class TestBaselineIntegrity:
 
 
 class TestMonotoneShrinkOnly:
-    @pytest.mark.xfail(
-        reason='Pre-existing dead-module baseline drift (API/UK commits); not the bilingual work. Module-role owner lane fixes.',
-        strict=False,
-    )
     def test_no_new_dead_module(self) -> None:
         baseline = _load_baseline()
         baseline_dead = set(baseline["dead"])
@@ -407,10 +413,6 @@ class TestMonotoneShrinkOnly:
 
 
 class TestNoUnexplainedDead:
-    @pytest.mark.xfail(
-        reason='Same pre-existing dead-module baseline drift; module-role owner lane fixes.',
-        strict=False,
-    )
     def test_every_dead_is_accounted(self) -> None:
         baseline = _load_baseline()
         baseline_dead = set(baseline["dead"])
