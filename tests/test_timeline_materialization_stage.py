@@ -48,6 +48,7 @@ from lawvm.core.timeline import (
 from lawvm.core.timeline_results import (
     MaterializationCoverage,
     MaterializationResult,
+    MATERIALIZATION_MISSING_COVERAGE_CERTIFICATE_RESIDUAL_REASON,
     materialization_result_to_stage_account,
 )
 from lawvm.core.timeline_materialization import (
@@ -304,6 +305,31 @@ def test_degraded_materialization_account_carries_a_blocking_violation() -> None
 def test_degraded_materialization_forbids_clean_guard() -> None:
     """The load-bearing branch fires on a degraded materialization."""
     staged = materialization_result_to_stage_account(_degraded_materialization_result())
+    with pytest.raises(BundleSelfCheckError):
+        _require_clean_materialization_stage(staged)
+
+
+def test_missing_materialization_certificate_withholds_totality() -> None:
+    """A result without its denominator cannot become a clean stage account."""
+    statute = IRStatute(
+        statute_id="test/missing-certificate",
+        title="Missing certificate",
+        body=IRNode(kind=IRNodeKind.BODY, label=None, text="", children=()),
+    )
+    result = MaterializationResult(
+        materialization_status="materialized",
+        statute=statute,
+    )
+
+    staged = materialization_result_to_stage_account(result)
+
+    assert staged.coverage.violation == 1
+    assert staged.coverage.totality_claimed is False
+    assert staged.coverage.is_partition() is False
+    blocking = [residual for residual in staged.residuals if residual.blocking]
+    assert [residual.reason for residual in blocking] == [
+        MATERIALIZATION_MISSING_COVERAGE_CERTIFICATE_RESIDUAL_REASON
+    ]
     with pytest.raises(BundleSelfCheckError):
         _require_clean_materialization_stage(staged)
 
