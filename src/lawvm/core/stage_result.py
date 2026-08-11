@@ -292,8 +292,17 @@ class CoverageCertificate:
 
     @property
     def is_clean(self) -> bool:
-        """The target invariant: no ``violation`` (unowned signal-bearing) items."""
-        return self.violation == 0
+        """Whether this account proves a complete, signal-free partition.
+
+        A zero ``violation`` count is not sufficient for a clean claim: an
+        open or arithmetically incomplete account can have no *known* signal
+        while still omitting unaccounted units.  Totality is therefore part of
+        the clean predicate, so consumers that branch on ``is_clean`` cannot
+        accidentally treat an uncertified denominator as clean.  The explicit
+        :meth:`is_partition` check also preserves the ``totality_claimed``
+        guard for producers that intentionally leave an account open.
+        """
+        return self.is_partition() and self.violation == 0
 
 
 #: The identity (empty) coverage certificate — total-accounting "nothing to
