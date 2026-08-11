@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -17,11 +19,18 @@ from lawvm.us_federal.evidence_pack import USEvidencePackReport
 from lawvm.us_federal.measurement import (
     MEASUREMENT_DUPLICATE_ROW_RULE_ID,
     MEASUREMENT_PARITY_RULE_ID,
+    MEASUREMENT_MERGE_RULE_ID,
+    MEASUREMENT_WINDOW_SLICE_RULE_ID,
+    MeasurementWindowSelection,
     SourceOccurrenceStatus,
     build_measurement_account,
     corpus_digest,
+    load_measurement_account,
+    main,
+    merge_measurement_accounts,
     measurement_row_from_evidence,
     project_compact,
+    select_measurement_windows,
     verify_measurement_artifacts,
     verify_compact_full_parity,
     write_measurement_artifacts,
@@ -242,6 +251,129 @@ def test_corpus_digest_is_exact_bytes(tmp_path: Path) -> None:
     path.write_bytes(b"title,before,after\n10,2020,2022\n")
     assert corpus_digest(path).startswith("sha256:")
     assert corpus_digest(path) == corpus_digest(path)
+
+
+def test_measurement_window_slice_uses_strict_half_open_bounds() -> None:
+    windows = (_window(), BenchWindow(
+        title=11,
+        before_year=2020,
+        after_year=2022,
+        include=True,
+        window_law_count=1,
+        prior_edition_years=(),
+        note="synthetic second",
+    ))
+    selected = select_measurement_windows(windows, start_index=1, end_index=2)
+    assert tuple(window.key for window in selected) == ("title11:2020->2022",)
+    with pytest.raises(ValueError, match=MEASUREMENT_WINDOW_SLICE_RULE_ID):
+        select_measurement_windows(windows, start_index=0, end_index=3)
+
+
+def test_measurement_account_merge_is_keyed_and_marks_completeness(tmp_path: Path) -> None:
+    corpus = tmp_path / "corpus.csv"
+    corpus.write_text(
+        "title,before,after,include,laws,prior,note\n"
+        "10,2020,2022,true,1,,first\n"
+        "11,2020,2022,true,1,,second\n",
+        encoding="utf-8",
+    )
+    first_window = _window()
+    second_window = BenchWindow(
+        title=11,
+        before_year=2020,
+        after_year=2022,
+        include=True,
+        window_law_count=1,
+        prior_edition_years=(),
+        note="synthetic second",
+    )
+    first = build_measurement_account(
+        BenchReport(corpus_path=str(corpus), results=[
+            WindowResult(window=first_window, window_status=WindowStatus.EVALUATED)
+        ]),
+        USEvidencePackReport(window_reports=()),
+        commit="same",
+        corpus_digest_value=corpus_digest(corpus),
+        archive_digest_value="sha256:archive",
+        command="slice",
+        window_selection=MeasurementWindowSelection(2, (first_window.key,)),
+    )
+    second = build_measurement_account(
+        BenchReport(corpus_path=str(corpus), results=[
+            WindowResult(window=second_window, window_status=WindowStatus.EVALUATED)
+        ]),
+        USEvidencePackReport(window_reports=()),
+        commit="same",
+        corpus_digest_value=corpus_digest(corpus),
+        archive_digest_value="sha256:archive",
+        command="slice",
+        window_selection=MeasurementWindowSelection(2, (second_window.key,)),
+    )
+    merged = merge_measurement_accounts((second, first), corpus_path=corpus)
+    assert tuple(window.key for window in merged.windows) == (
+        first_window.key,
+        second_window.key,
+    )
+    assert merged.window_selection.complete
+    assert merged.window_selection.selected_window_keys == (
+        first_window.key,
+        second_window.key,
+    )
+    assert merged.compact_full_parity.ok
+
+    duplicate = build_measurement_account(
+        BenchReport(corpus_path=str(corpus), results=[
+            WindowResult(window=first_window, window_status=WindowStatus.EVALUATED)
+        ]),
+        USEvidencePackReport(window_reports=()),
+        commit="same",
+        corpus_digest_value=corpus_digest(corpus),
+        archive_digest_value="sha256:archive",
+        command="slice",
+    )
+    with pytest.raises(ValueError, match=MEASUREMENT_MERGE_RULE_ID):
+        merge_measurement_accounts((first, duplicate), corpus_path=corpus)
+
+    first_full = tmp_path / "first.full.json"
+    first_compact = tmp_path / "first.compact.json"
+    second_full = tmp_path / "second.full.json"
+    second_compact = tmp_path / "second.compact.json"
+    merged_full = tmp_path / "merged.full.json"
+    merged_compact = tmp_path / "merged.compact.json"
+    write_measurement_artifacts(first, full_path=first_full, compact_path=first_compact)
+    write_measurement_artifacts(second, full_path=second_full, compact_path=second_compact)
+    assert main(
+        [
+            "--corpus",
+            str(corpus),
+            "--merge-full",
+            str(second_full),
+            str(first_full),
+            "--full",
+            str(merged_full),
+            "--compact",
+            str(merged_compact),
+        ]
+    ) == 0
+    verification = verify_measurement_artifacts(merged_full, merged_compact)
+    assert verification.ok
+
+
+def test_measurement_account_loader_reproves_embedded_projection(tmp_path: Path) -> None:
+    account = build_measurement_account(
+        BenchReport(corpus_path="synthetic.csv", results=[]),
+        USEvidencePackReport(window_reports=()),
+        commit="deadbeef",
+        corpus_digest_value="sha256:corpus",
+        archive_digest_value="sha256:archive",
+        command="synthetic",
+    )
+    full = tmp_path / "full.json"
+    compact = tmp_path / "compact.json"
+    write_measurement_artifacts(account, full_path=full, compact_path=compact)
+    loaded = load_measurement_account(full)
+    assert loaded.compact_full_parity.ok
+    assert loaded.window_selection.complete
 
 
 def test_persisted_full_compact_artifacts_are_verified_without_replay(tmp_path: Path) -> None:

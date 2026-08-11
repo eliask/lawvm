@@ -23,7 +23,7 @@ import hashlib
 import json
 import unicodedata
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence, cast
@@ -34,6 +34,7 @@ from lawvm.core.evidence_contracts import (
 )
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 from lawvm.us_federal.bench import (
+    BenchWindow,
     BenchReport,
     WindowResult,
     WindowStatus,
@@ -50,6 +51,8 @@ MEASUREMENT_SCHEMA = "us_federal.measurement.v1"
 MEASUREMENT_PARITY_RULE_ID = "us_measurement_compact_full_parity"
 MEASUREMENT_DUPLICATE_ROW_RULE_ID = "us_measurement_duplicate_row_identity"
 SOURCE_OCCURRENCE_INCOMPLETE_RULE_ID = "us_measurement_source_occurrence_span_unavailable"
+MEASUREMENT_WINDOW_SLICE_RULE_ID = "us_measurement_window_slice"
+MEASUREMENT_MERGE_RULE_ID = "us_measurement_account_merge"
 
 
 class MeasurementRowKind(StrEnum):
@@ -163,6 +166,52 @@ class MeasurementWindow:
             "source_requested": self.source_requested,
             "source_available": self.source_available,
             "source_unavailable": self.source_unavailable,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class MeasurementWindowSelection:
+    """Corpus-keyed selection account for one measurement tranche.
+
+    Window keys, rather than list positions, are persisted so a resumed run
+    cannot silently attach a result to a different corpus row after an edit.
+    ``corpus_window_count`` is the number of rows in the source corpus; the
+    selection is complete only when every corpus row is represented exactly
+    once.  This carrier is evidence metadata and grants no replay authority.
+    """
+
+    corpus_window_count: int
+    selected_window_keys: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.corpus_window_count) is not int or self.corpus_window_count < 0:
+            raise ValueError(
+                f"{MEASUREMENT_WINDOW_SLICE_RULE_ID}: corpus_window_count must be non-negative"
+            )
+        if any(type(key) is not str or not key.strip() for key in self.selected_window_keys):
+            raise ValueError(
+                f"{MEASUREMENT_WINDOW_SLICE_RULE_ID}: selected window keys must be non-empty text"
+            )
+        if len(set(self.selected_window_keys)) != len(self.selected_window_keys):
+            raise ValueError(
+                f"{MEASUREMENT_WINDOW_SLICE_RULE_ID}: duplicate selected window key"
+            )
+
+    @property
+    def selected_count(self) -> int:
+        return len(self.selected_window_keys)
+
+    @property
+    def complete(self) -> bool:
+        return self.selected_count == self.corpus_window_count
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "rule_id": MEASUREMENT_WINDOW_SLICE_RULE_ID,
+            "corpus_window_count": self.corpus_window_count,
+            "selected_window_count": self.selected_count,
+            "selected_window_keys": list(self.selected_window_keys),
+            "complete": self.complete,
         }
 
 
@@ -353,6 +402,9 @@ class USMeasurementAccount:
     summary: MeasurementSummary
     compact_rows: tuple[CompactMeasurementRow, ...]
     compact_full_parity: MeasurementParity
+    window_selection: MeasurementWindowSelection = field(
+        default_factory=lambda: MeasurementWindowSelection(0, ())
+    )
 
     def to_jsonable(self) -> dict[str, JsonValue]:
         return {
@@ -367,6 +419,7 @@ class USMeasurementAccount:
             "rows": [row.to_jsonable() for row in self.rows],
             "compact_rows": [row.to_jsonable() for row in self.compact_rows],
             "compact_full_parity": self.compact_full_parity.to_jsonable(),
+            "window_selection": self.window_selection.to_jsonable(),
         }
 
 
@@ -521,6 +574,38 @@ def corpus_digest(path: Path) -> str:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def select_measurement_windows(
+    windows: Sequence[BenchWindow],
+    *,
+    start_index: int = 0,
+    end_index: int | None = None,
+) -> tuple[BenchWindow, ...]:
+    """Select a deterministic corpus tranche using half-open bounds.
+
+    The bounds are execution controls only; the returned account persists the
+    stable :attr:`BenchWindow.key` values so a resumed tranche cannot be
+    mistaken for a different row after corpus reordering.  Out-of-range bounds
+    are rejected rather than silently clamped.
+    """
+
+    total = len(windows)
+    if type(start_index) is not int or start_index < 0:
+        raise ValueError(
+            f"{MEASUREMENT_WINDOW_SLICE_RULE_ID}: start_index must be non-negative"
+        )
+    stop = total if end_index is None else end_index
+    if type(stop) is not int or stop < 0:
+        raise ValueError(
+            f"{MEASUREMENT_WINDOW_SLICE_RULE_ID}: end_index must be non-negative"
+        )
+    if start_index > stop or stop > total:
+        raise ValueError(
+            f"{MEASUREMENT_WINDOW_SLICE_RULE_ID}: slice [{start_index}:{stop}] "
+            f"is outside corpus length {total}"
+        )
+    return tuple(windows[start_index:stop])
+
+
 def archive_digest(archive: UsArchiveReader, locators: Iterable[str] | None = None) -> str:
     """Digest selected archive bytes in canonical locator order.
 
@@ -610,6 +695,20 @@ def _artifact_text(mapping: Mapping[str, object], key: str, *, label: str) -> st
     value = mapping.get(key)
     if not isinstance(value, str):
         raise ValueError(f"{MEASUREMENT_PARITY_RULE_ID}: {label}.{key} must be text")
+    return value
+
+
+def _artifact_int(mapping: Mapping[str, object], key: str, *, label: str) -> int:
+    value = mapping.get(key)
+    if type(value) is not int:
+        raise ValueError(f"{MEASUREMENT_MERGE_RULE_ID}: {label}.{key} must be an integer")
+    return value
+
+
+def _artifact_bool(mapping: Mapping[str, object], key: str, *, label: str) -> bool:
+    value = mapping.get(key)
+    if type(value) is not bool:
+        raise ValueError(f"{MEASUREMENT_MERGE_RULE_ID}: {label}.{key} must be boolean")
     return value
 
 
@@ -707,6 +806,245 @@ def _rows_from_compact_artifact(
     return tuple(result)
 
 
+def _windows_from_full_artifact(
+    payload: Mapping[str, object],
+) -> tuple[MeasurementWindow, ...]:
+    raw_windows = payload.get("windows")
+    if not isinstance(raw_windows, list):
+        raise ValueError(f"{MEASUREMENT_MERGE_RULE_ID}: full artifact windows must be a list")
+    result: list[MeasurementWindow] = []
+    for index, raw in enumerate(raw_windows):
+        window = _artifact_mapping(raw, label=f"full.windows[{index}]")
+        try:
+            result.append(
+                MeasurementWindow(
+                    key=_artifact_text(window, "key", label=f"full.windows[{index}]"),
+                    title=_artifact_int(window, "title", label=f"full.windows[{index}]"),
+                    before_year=_artifact_int(window, "before_year", label=f"full.windows[{index}]"),
+                    after_year=_artifact_int(window, "after_year", label=f"full.windows[{index}]"),
+                    include=_artifact_bool(window, "include", label=f"full.windows[{index}]"),
+                    status=_artifact_text(window, "status", label=f"full.windows[{index}]"),
+                    skip_rule_id=_artifact_text(
+                        window, "skip_rule_id", label=f"full.windows[{index}]"
+                    ),
+                    derived_window_law_count=_artifact_int(
+                        window, "derived_window_law_count", label=f"full.windows[{index}]"
+                    ),
+                    oracle_changed=_artifact_int(
+                        window, "oracle_changed", label=f"full.windows[{index}]"
+                    ),
+                    claimed=_artifact_int(window, "claimed", label=f"full.windows[{index}]"),
+                    agreements=_artifact_int(
+                        window, "agreements", label=f"full.windows[{index}]"
+                    ),
+                    partial=_artifact_bool(window, "partial", label=f"full.windows[{index}]"),
+                    source_status=_artifact_text(
+                        window, "source_status", label=f"full.windows[{index}]"
+                    ),
+                    source_requested=_artifact_int(
+                        window, "source_requested", label=f"full.windows[{index}]"
+                    ),
+                    source_available=_artifact_int(
+                        window, "source_available", label=f"full.windows[{index}]"
+                    ),
+                    source_unavailable=_artifact_int(
+                        window, "source_unavailable", label=f"full.windows[{index}]"
+                    ),
+                )
+            )
+        except (TypeError, ValueError, KeyError) as exc:
+            raise ValueError(
+                f"{MEASUREMENT_MERGE_RULE_ID}: invalid full window at index {index}"
+            ) from exc
+    return tuple(result)
+
+
+def _window_selection_from_full_artifact(
+    payload: Mapping[str, object],
+    windows: Sequence[MeasurementWindow],
+) -> MeasurementWindowSelection:
+    raw = payload.get("window_selection")
+    if raw is None:
+        return MeasurementWindowSelection(len(windows), tuple(window.key for window in windows))
+    selection = _artifact_mapping(raw, label="full.window_selection")
+    count = selection.get("corpus_window_count")
+    keys = selection.get("selected_window_keys")
+    if type(count) is not int or not isinstance(keys, list) or any(
+        type(key) is not str for key in keys
+    ):
+        raise ValueError(
+            f"{MEASUREMENT_WINDOW_SLICE_RULE_ID}: invalid persisted window selection"
+        )
+    parsed = MeasurementWindowSelection(
+        count,
+        tuple(cast(str, key) for key in keys),
+    )
+    actual = tuple(window.key for window in windows)
+    if parsed.selected_window_keys != actual:
+        raise ValueError(
+            f"{MEASUREMENT_WINDOW_SLICE_RULE_ID}: selection keys do not match full windows"
+        )
+    return parsed
+
+
+def load_measurement_account(full_path: Path) -> USMeasurementAccount:
+    """Load and locally re-prove one persisted full measurement artifact.
+
+    The embedded compact projection is checked against the full rows before the
+    account can participate in a merge.  This keeps a stale or hand-edited
+    tranche visible instead of laundering it into a new aggregate.
+    """
+
+    try:
+        payload = _artifact_mapping(
+            json.loads(full_path.read_text(encoding="utf-8")),
+            label="full artifact",
+        )
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"{MEASUREMENT_MERGE_RULE_ID}: artifact read failed") from exc
+    schema = _artifact_text(payload, "schema", label="full artifact")
+    commit = _artifact_text(payload, "commit", label="full artifact")
+    corpus = _artifact_text(payload, "corpus_digest", label="full artifact")
+    archive = _artifact_text(payload, "archive_digest", label="full artifact")
+    command = _artifact_text(payload, "command", label="full artifact")
+    windows = _windows_from_full_artifact(payload)
+    rows = _rows_from_full_artifact(payload)
+    compact_raw = payload.get("compact_rows")
+    compact = _rows_from_compact_artifact({"rows": compact_raw})
+    parity = verify_compact_full_parity(rows, compact)
+    if not parity.ok:
+        raise ValueError(
+            f"{MEASUREMENT_MERGE_RULE_ID}: persisted full artifact compact parity is blocked"
+        )
+    return USMeasurementAccount(
+        schema=schema,
+        commit=commit,
+        corpus_digest=corpus,
+        archive_digest=archive,
+        command=command,
+        windows=windows,
+        rows=rows,
+        summary=_summary(windows, rows),
+        compact_rows=compact,
+        compact_full_parity=parity,
+        window_selection=_window_selection_from_full_artifact(payload, windows),
+    )
+
+
+def merge_measurement_accounts(
+    accounts: Sequence[USMeasurementAccount],
+    *,
+    corpus_path: Path | None = None,
+) -> USMeasurementAccount:
+    """Merge disjoint keyed measurement tranches with identity proofs.
+
+    All accounts must share schema, commit, corpus digest, archive digest, and
+    command.  Window and row identities must be disjoint.  If ``corpus_path``
+    is supplied, its current key order controls the merged artifact and its
+    bytes must match the tranche corpus digest; a changed corpus therefore
+    blocks resume instead of silently reassigning a slice.
+    """
+
+    if not accounts:
+        raise ValueError(f"{MEASUREMENT_MERGE_RULE_ID}: at least one account is required")
+    if any(not isinstance(account, USMeasurementAccount) for account in accounts):
+        raise TypeError(f"{MEASUREMENT_MERGE_RULE_ID}: accounts must be typed measurement accounts")
+    first = accounts[0]
+    for account in accounts[1:]:
+        if (
+            account.schema != first.schema
+            or account.commit != first.commit
+            or account.corpus_digest != first.corpus_digest
+            or account.archive_digest != first.archive_digest
+            or account.command != first.command
+        ):
+            raise ValueError(
+                f"{MEASUREMENT_MERGE_RULE_ID}: tranche metadata digests or command differ"
+            )
+        if not account.compact_full_parity.ok:
+            raise ValueError(
+                f"{MEASUREMENT_MERGE_RULE_ID}: an input tranche lacks compact/full parity"
+            )
+    if not first.compact_full_parity.ok:
+        raise ValueError(
+            f"{MEASUREMENT_MERGE_RULE_ID}: an input tranche lacks compact/full parity"
+        )
+
+    window_by_key: dict[str, MeasurementWindow] = {}
+    for account in accounts:
+        for window in account.windows:
+            if window.key in window_by_key:
+                raise ValueError(
+                    f"{MEASUREMENT_MERGE_RULE_ID}: duplicate window key {window.key!r}"
+                )
+            window_by_key[window.key] = window
+
+    if corpus_path is not None:
+        expected_digest = corpus_digest(corpus_path)
+        if expected_digest != first.corpus_digest:
+            raise ValueError(
+                f"{MEASUREMENT_MERGE_RULE_ID}: corpus bytes do not match tranche digest"
+            )
+        corpus_windows = load_corpus(corpus_path)
+        corpus_keys = tuple(window.key for window in corpus_windows)
+        unknown = sorted(set(window_by_key) - set(corpus_keys))
+        if unknown:
+            raise ValueError(
+                f"{MEASUREMENT_MERGE_RULE_ID}: tranche contains keys outside corpus: {unknown[:5]!r}"
+            )
+        ordered_keys = tuple(key for key in corpus_keys if key in window_by_key)
+        corpus_count = len(corpus_keys)
+    else:
+        ordered_keys = tuple(sorted(window_by_key))
+        declared_counts = {
+            account.window_selection.corpus_window_count
+            for account in accounts
+            if account.window_selection.corpus_window_count
+        }
+        if len(declared_counts) > 1:
+            raise ValueError(
+                f"{MEASUREMENT_MERGE_RULE_ID}: tranche corpus window counts differ"
+            )
+        corpus_count = next(iter(declared_counts), len(ordered_keys))
+
+    row_ids: set[str] = set()
+    rows_by_window: dict[str, list[MeasurementRow]] = {}
+    unscoped_rows: list[MeasurementRow] = []
+    for account in accounts:
+        for row in account.rows:
+            if row.row_id in row_ids:
+                raise ValueError(
+                    f"{MEASUREMENT_MERGE_RULE_ID}: duplicate row identity {row.row_id!r}"
+                )
+            row_ids.add(row.row_id)
+            if row.window_key in window_by_key:
+                rows_by_window.setdefault(row.window_key, []).append(row)
+            else:
+                unscoped_rows.append(row)
+    merged_rows = tuple(
+        row
+        for key in ordered_keys
+        for row in rows_by_window.get(key, ())
+    ) + tuple(unscoped_rows)
+    merged_windows = tuple(window_by_key[key] for key in ordered_keys)
+    compact = project_compact(merged_rows)
+    parity = verify_compact_full_parity(merged_rows, compact)
+    selection = MeasurementWindowSelection(corpus_count, ordered_keys)
+    return USMeasurementAccount(
+        schema=first.schema,
+        commit=first.commit,
+        corpus_digest=first.corpus_digest,
+        archive_digest=first.archive_digest,
+        command=first.command,
+        windows=merged_windows,
+        rows=merged_rows,
+        summary=_summary(merged_windows, merged_rows),
+        compact_rows=compact,
+        compact_full_parity=parity,
+        window_selection=selection,
+    )
+
+
 def verify_measurement_artifacts(
     full_path: Path,
     compact_path: Path,
@@ -793,6 +1131,7 @@ def build_measurement_account(
     corpus_digest_value: str,
     archive_digest_value: str,
     command: str,
+    window_selection: MeasurementWindowSelection | None = None,
 ) -> USMeasurementAccount:
     """Join a bench report and evidence pack into one typed account."""
 
@@ -800,6 +1139,18 @@ def build_measurement_account(
     rows = tuple(_measurement_row(row) for row in evidence_pack.evidence_rows())
     compact = project_compact(rows)
     parity = verify_compact_full_parity(rows, compact)
+    selection = window_selection or MeasurementWindowSelection(
+        len(windows), tuple(window.key for window in windows)
+    )
+    window_keys = tuple(window.key for window in windows)
+    if selection.selected_window_keys != window_keys:
+        raise ValueError(
+            f"{MEASUREMENT_WINDOW_SLICE_RULE_ID}: selection keys do not match bench windows"
+        )
+    if selection.corpus_window_count < len(window_keys):
+        raise ValueError(
+            f"{MEASUREMENT_WINDOW_SLICE_RULE_ID}: corpus count is smaller than selected windows"
+        )
     return USMeasurementAccount(
         schema=MEASUREMENT_SCHEMA,
         commit=commit,
@@ -811,6 +1162,7 @@ def build_measurement_account(
         summary=_summary(windows, rows),
         compact_rows=compact,
         compact_full_parity=parity,
+        window_selection=selection,
     )
 
 
@@ -821,6 +1173,8 @@ def build_measurement_from_archive(
     commit: str,
     command: str,
     workers: int = 1,
+    start_index: int = 0,
+    end_index: int | None = None,
     manifestation_ladders_by_window: Mapping[
         str, Sequence[USOfficialManifestationLadder]
     ] | None = None,
@@ -833,7 +1187,15 @@ def build_measurement_from_archive(
     persisted measurement path from silently dropping Stage 3 source roles.
     """
 
-    windows = load_corpus(corpus_path)
+    all_windows = load_corpus(corpus_path)
+    windows = select_measurement_windows(
+        all_windows,
+        start_index=start_index,
+        end_index=end_index,
+    )
+    window_selection = MeasurementWindowSelection(
+        len(all_windows), tuple(window.key for window in windows)
+    )
     if workers > 1:
         bench = run_bench_parallel(
             windows,
@@ -865,6 +1227,7 @@ def build_measurement_from_archive(
         corpus_digest_value=corpus_digest(corpus_path),
         archive_digest_value=archive_digest(archive),
         command=command,
+        window_selection=window_selection,
     )
 
 
@@ -901,16 +1264,48 @@ def write_measurement_artifacts(
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Build a typed U.S. bench measurement account")
     parser.add_argument("--corpus", type=Path, default=Path("us/bench/us_bench_corpus.csv"))
-    parser.add_argument("--commit", required=True)
+    parser.add_argument("--commit", default="")
     parser.add_argument("--command", default="python -m lawvm.us_federal.measurement")
     parser.add_argument("--workers", type=int, default=1)
-    parser.add_argument("--full", type=Path, required=True)
-    parser.add_argument("--compact", type=Path, required=True)
+    parser.add_argument("--start-index", type=int, default=0)
+    parser.add_argument("--end-index", type=int, default=None)
+    parser.add_argument(
+        "--full",
+        type=Path,
+        help="Output full artifact (required for a normal run and merge)",
+    )
+    parser.add_argument(
+        "--compact",
+        type=Path,
+        help="Output compact artifact (required for a normal run and merge)",
+    )
+    parser.add_argument(
+        "--merge-full",
+        type=Path,
+        nargs="+",
+        help="Merge one or more previously verified full tranche artifacts",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
+    if args.merge_full:
+        if args.full is None or args.compact is None:
+            raise SystemExit("--merge-full requires --full and --compact outputs")
+        merged = merge_measurement_accounts(
+            tuple(load_measurement_account(path) for path in args.merge_full),
+            corpus_path=args.corpus,
+        )
+        write_measurement_artifacts(
+            merged,
+            full_path=args.full,
+            compact_path=args.compact,
+        )
+        print(json.dumps(merged.summary.to_jsonable(), sort_keys=True))
+        return 0 if merged.compact_full_parity.ok else 2
+    if not args.commit or args.full is None or args.compact is None:
+        raise SystemExit("normal measurement requires --commit, --full, and --compact")
     archive = open_us_federal_farchive(readonly=True)
     try:
         account = build_measurement_from_archive(
@@ -919,6 +1314,8 @@ def main(argv: list[str] | None = None) -> int:
             commit=args.commit,
             command=args.command,
             workers=args.workers,
+            start_index=args.start_index,
+            end_index=args.end_index,
         )
     finally:
         archive.close()
