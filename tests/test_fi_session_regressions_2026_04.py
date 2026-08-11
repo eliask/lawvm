@@ -2426,7 +2426,8 @@ def test_2014_527_2026_178_section_225_binds_item_payload_to_scoped_subsection()
     exact_item_rows = [
         operation
         for operation in legal_operations
-        if operation.source.statute_id == "2026/178"
+        if operation.source is not None
+        and operation.source.statute_id == "2026/178"
         and operation.target.path[:2]
         == (("chapter", "20"), ("section", "225"))
         and operation.target.path[-1][0] == "paragraph"
