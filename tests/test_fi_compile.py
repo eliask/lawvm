@@ -6277,6 +6277,103 @@ def test_group_surface_keeps_coordinated_item_operations_with_ordinary_elaborato
     )
 
 
+def test_group_surface_preserves_paired_local_slots_for_late_intro_target() -> None:
+    """Paired payload slots stay distinct when FI targets a later moment."""
+    from lawvm.core.expression_account import LanguageTag
+    from lawvm.finland.compile_group_surface import (
+        BuildGroupSurfaceRequest,
+        build_group_surface,
+    )
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    def _body(first_text: str, intro_text: str) -> etree._Element:
+        return etree.fromstring(
+            f"""
+            <act xmlns="urn:test"><body><hcontainer name="statuteProvisionsWrapper">
+              <chapter><num>4 luku</num><section><num>22 §</num>
+                <subsection><num>1</num>
+                  <paragraph><num>1)</num><content>{first_text}</content></paragraph>
+                </subsection>
+                <subsection><num>2</num>
+                  <intro><p>{intro_text}</p></intro>
+                  <paragraph><num>2)</num><content>second payload</content></paragraph>
+                </subsection>
+              </section></chapter>
+            </hcontainer></body></act>
+            """
+        )
+
+    operation_tree = _body("finnish first", "finnish intro")
+    payload_tree = _body("swedish first", "paired intro")
+    operations = [
+        AmendmentOp(
+            op_id="paired-item-1",
+            op_type=OpType.REPLACE,
+            target_section="22",
+            target_chapter="4",
+            target_unit_kind="section",
+            target_paragraph=1,
+            target_item="1",
+            source_statute="2004/1317",
+        ),
+        AmendmentOp(
+            op_id="paired-intro-5",
+            op_type=OpType.REPLACE,
+            target_section="22",
+            target_chapter="4",
+            target_unit_kind="section",
+            target_paragraph=5,
+            target_special="johd",
+            source_statute="2004/1317",
+        ),
+        AmendmentOp(
+            op_id="paired-item-2",
+            op_type=OpType.REPLACE,
+            target_section="22",
+            target_chapter="4",
+            target_unit_kind="section",
+            target_paragraph=5,
+            target_item="2",
+            source_statute="2004/1317",
+        ),
+    ]
+    source_model = AmendmentSourceModel.from_tree(
+        operation_tree,
+        source_ref="2004/1317",
+        source_bytes=etree.tostring(operation_tree),
+        payload_tree=payload_tree,
+        payload_source_bytes=etree.tostring(payload_tree),
+        payload_language=LanguageTag(value="sv"),
+    )
+
+    result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=operations,
+            amendment_group_ops=tuple(operations),
+            target_unit_kind="section",
+            target_norm="22",
+            target_chapter="4",
+            target_part=None,
+            source_model=source_model,
+        )
+    )
+
+    body = result.output.body_ir
+    assert body is not None
+    subsections = [
+        child for child in body.children if child.kind is IRNodeKind.SUBSECTION
+    ]
+    assert [child.label for child in subsections] == ["1", "2"]
+    assert irnode_to_text(subsections[1]).find("paired intro") >= 0
+    finding = next(
+        finding
+        for finding in result.findings()
+        if finding.kind == "ELAB.PAIRED_EXPRESSION_EXPLICIT_SUBSECTION_BOUNDARIES"
+    )
+    assert finding.detail["payload_language"] == "sv"
+    assert finding.detail["disposition"] == "preserved_explicit_source_slots"
+
+
 def test_lower_group_binds_complete_insert_payload_after_exact_vacating_relabel() -> None:
     from lawvm.core.payload_elaboration import PayloadCompletenessWitness
     from lawvm.finland.compile_group_lowering import (

@@ -41,6 +41,84 @@ _SOURCE_PAYLOAD_WRAPPER_SCOPE_REBOUND = (
 _TYPED_DESCENDANT_PAYLOAD_PROJECTION = (
     "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION"
 )
+_PAIRED_EXPRESSION_EXPLICIT_SUBSECTION_BOUNDARIES = (
+    "ELAB.PAIRED_EXPRESSION_EXPLICIT_SUBSECTION_BOUNDARIES"
+)
+
+
+def _paired_payload_requires_explicit_subsection_boundaries(
+    *,
+    source_model: AmendmentSourceModel,
+    payload: IRNode | None,
+    group_ops: list[AmendmentOp],
+) -> bool:
+    """Prove when a paired payload's labelled slots must remain separate.
+
+    A parallel-language body can serialize two explicit subsection slots with
+    local labels (``1``, ``2``) while the Finnish ClauseAST targets a later
+    live moment (for example ``5 mom``).  The generic numeric-list transport
+    normalizer would otherwise fold the second slot into the first before the
+    typed item/intro bindings consume it.  Preserve the boundaries only when
+    the paired source is explicit and every item target has one unique typed
+    item witness in the payload; a missing or repeated witness stays on the
+    ordinary conservative path.
+    """
+    if (
+        source_model.payload_tree is None
+        or source_model.payload_language is None
+        or source_model.payload_language.value == "fi"
+        or payload is None
+        or payload.kind is not IRNodeKind.SECTION
+    ):
+        return False
+
+    source_slots = tuple(
+        child for child in payload.children if child.kind is IRNodeKind.SUBSECTION
+    )
+    if len(source_slots) < 2:
+        return False
+
+    item_ops = tuple(
+        op
+        for op in group_ops
+        if (
+            op.target_cols.target_paragraph is not None
+            and op.target_cols.target_item
+            and not op.target_cols.target_special
+            and op.op_type in {OpType.REPLACE, OpType.INSERT}
+        )
+    )
+    if not item_ops:
+        return False
+
+    for op in item_ops:
+        matches = tuple(
+            slot
+            for slot in source_slots
+            if payload_slot_contains_typed_item(
+                slot, str(op.target_cols.target_item or "")
+            )
+        )
+        if len(matches) != 1:
+            return False
+
+    slot_labels = {
+        _norm_num_token(str(slot.label or ""))
+        for slot in source_slots
+        if _norm_num_token(str(slot.label or ""))
+    }
+    target_paragraphs = {
+        str(op.target_cols.target_paragraph)
+        for op in item_ops
+        if op.target_cols.target_paragraph is not None
+    }
+    # The rule is needed only when the legal target numbering is not the
+    # local payload numbering.  Same-numbered dense lists remain eligible for
+    # the incumbent transport normalizer.
+    return any(
+        _norm_num_token(target) not in slot_labels
+        for target in target_paragraphs
+    )
 
 
 def _project_typed_descendant_item_payload(
@@ -847,11 +925,47 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
     )
     if descendant_projection_finding is not None:
         surface_findings.append(descendant_projection_finding)
+    paired_boundary_preservation = (
+        _paired_payload_requires_explicit_subsection_boundaries(
+            source_model=request.source_model,
+            payload=muutos_ir,
+            group_ops=group_ops,
+        )
+    )
+    if paired_boundary_preservation:
+        surface_findings.append(
+            Finding(
+                kind=_PAIRED_EXPRESSION_EXPLICIT_SUBSECTION_BOUNDARIES,
+                role="observation",
+                stage="_build_group_surface",
+                detail={
+                    "rule_id": _PAIRED_EXPRESSION_EXPLICIT_SUBSECTION_BOUNDARIES,
+                    "disposition": "preserved_explicit_source_slots",
+                    "payload_language": request.source_model.payload_language.value
+                    if request.source_model.payload_language is not None
+                    else "",
+                    "target_unit_kind": target_unit_kind,
+                    "target_norm": target_norm,
+                    "target_chapter": target_chapter or "",
+                    "op_ids": tuple(str(op.op_id or "") for op in group_ops),
+                    "payload_slot_labels": tuple(
+                        str(child.label or "")
+                        for child in muutos_ir.children
+                        if child.kind is IRNodeKind.SUBSECTION
+                    )
+                    if muutos_ir is not None
+                    else (),
+                    "strict_disposition": "record_exact_typed_scope",
+                },
+                source_statute=source_statute,
+                blocking=False,
+            )
+        )
     preserve_explicit_subsection_boundaries = (
         descendant_projection_finding is not None
         and descendant_projection_finding.detail.get("disposition")
         == "projected_exact_typed_item_slots"
-    )
+    ) or paired_boundary_preservation
     if muutos_ir is not None and source_statute:
         muutos_ir, _ = normalize_source_ir(
             muutos_ir,
