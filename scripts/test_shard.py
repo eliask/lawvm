@@ -1489,7 +1489,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_lens_references.py",
         "test_fi_lens_temporal_actor.py",
         "test_fi_lens_token_migration.py",
-        "test_fi_mine_eu_nicknames.py",
         "test_fi_morph_analyze_open.py",
         "test_fi_case_frame.py",
         "test_fi_case_frame_group.py",
@@ -2093,7 +2092,6 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/eu_reference_report.py",
         "src/lawvm/tools/eu_replay.py",
         "src/lawvm/tools/eu_reul.py",
-        "src/lawvm/tools/mine_eu_nicknames.py",
     ),
     ("evidence", "tools_cli_debug"): (
         "src/lawvm/tools/_evidence_helpers.py",
