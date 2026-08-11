@@ -15,7 +15,7 @@ not an invitation to recover semantics from raw text after the typed waist.
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as dataclass_replace
 from enum import StrEnum
 from typing import Mapping
 
@@ -108,6 +108,8 @@ class ClauseASTTarget:
     origin: ClauseASTScopeOrigin = ClauseASTScopeOrigin.UNRESOLVED
     inherited_from: str = ""
     scope_stack: tuple[LegalAddress, ...] = ()
+    resolution_rule_id: str = ""
+    antecedent_span: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         if self.address is not None and self.address not in self.candidates:
@@ -116,6 +118,15 @@ class ClauseASTTarget:
             raise ValueError("inherited target must name its antecedent node")
         if self.origin is ClauseASTScopeOrigin.UNRESOLVED and self.address is not None:
             raise ValueError("unresolved target cannot carry an address")
+        if self.antecedent_span is not None:
+            if (
+                type(self.antecedent_span) is not tuple
+                or len(self.antecedent_span) != 2
+                or any(type(value) is not int for value in self.antecedent_span)
+                or self.antecedent_span[0] < 0
+                or self.antecedent_span[1] <= self.antecedent_span[0]
+            ):
+                raise ValueError("antecedent_span must be a non-empty half-open span")
 
     def to_jsonable(self) -> dict[str, JsonValue]:
         return {
@@ -124,6 +135,10 @@ class ClauseASTTarget:
             "origin": self.origin.value,
             "inherited_from": self.inherited_from,
             "scope_stack": [str(scope) for scope in self.scope_stack],
+            "resolution_rule_id": self.resolution_rule_id,
+            "antecedent_span": (
+                list(self.antecedent_span) if self.antecedent_span is not None else None
+            ),
         }
 
 
@@ -181,6 +196,11 @@ class ClauseASTNode:
     member_ids: tuple[str, ...] = ()
     exception_targets: tuple[LegalAddress, ...] = ()
     residual_rule_ids: tuple[str, ...] = ()
+    # Source hierarchy is distinct from the execution parent (which remains the
+    # document/instruction/operation containment above).  These IDs are derived
+    # from the typed instruction identity path; they never authorize replay.
+    source_parent_id: str = ""
+    source_child_ids: tuple[str, ...] = ()
 
     def to_jsonable(self) -> dict[str, JsonValue]:
         return {
@@ -199,6 +219,8 @@ class ClauseASTNode:
             "member_ids": list(self.member_ids),
             "exception_targets": [str(target) for target in self.exception_targets],
             "residual_rule_ids": list(self.residual_rule_ids),
+            "source_parent_id": self.source_parent_id,
+            "source_child_ids": list(self.source_child_ids),
         }
 
 
@@ -542,21 +564,44 @@ def _target_for_instruction(
     operation: LegalOperation | None,
     *,
     previous: tuple[str, LegalAddress] | None,
+    source_parent: tuple[str, LegalAddress] | None = None,
 ) -> ClauseASTTarget:
     address = operation.target if operation is not None else instruction.target_address
     if address is not None:
         origin = ClauseASTScopeOrigin.EXPLICIT
         inherited_from = ""
+        resolution_rule_id = ""
+        antecedent_span: tuple[int, int] | None = None
         witness = operation.parse_witness if operation is not None else instruction.parse_witness
         if witness is not None and witness.resolution is not None:
-            origin = ClauseASTScopeOrigin.INHERITED
-            inherited_from = previous[0] if previous is not None else instruction.instruction_id
+            origin = (
+                ClauseASTScopeOrigin.INHERITED
+                if source_parent is not None
+                else ClauseASTScopeOrigin.RELATIVE
+            )
+            inherited_from = (
+                source_parent[0]
+                if source_parent is not None
+                else instruction.instruction_id
+            )
+            resolution_rule_id = witness.resolution.resolver_rule_id
+            antecedent_span = witness.resolution.antecedent_span
         return ClauseASTTarget(
             address=address,
             candidates=(address,),
             origin=origin,
             inherited_from=inherited_from,
             scope_stack=_scope_stack(address),
+            resolution_rule_id=resolution_rule_id,
+            antecedent_span=antecedent_span,
+        )
+    if source_parent is not None:
+        return ClauseASTTarget(
+            address=source_parent[1],
+            candidates=(source_parent[1],),
+            origin=ClauseASTScopeOrigin.INHERITED,
+            inherited_from=source_parent[0],
+            scope_stack=_scope_stack(source_parent[1]),
         )
     if previous is not None:
         return ClauseASTTarget(
@@ -567,6 +612,31 @@ def _target_for_instruction(
             scope_stack=_scope_stack(previous[1]),
         )
     return ClauseASTTarget(address=None, origin=ClauseASTScopeOrigin.UNRESOLVED)
+
+
+def _source_parent_raw_id(
+    instruction_id: str,
+    prior_instruction_ids: tuple[str, ...],
+) -> str:
+    """Return the nearest typed source-path ancestor, if one is present.
+
+    USLM instruction identities are slash-delimited source paths (for example
+    ``.../s1/a/1``).  The suffix used for a fan-out member (``@...``) is not a
+    source path component.  This is an observation-only hierarchy projection;
+    it does not parse prose or select a target from the live legal tree.
+    """
+
+    current = instruction_id.split("@", 1)[0].rstrip("/")
+    if "/" not in current:
+        return ""
+    candidates = tuple(
+        candidate
+        for candidate in prior_instruction_ids
+        if candidate
+        and candidate != instruction_id
+        and current.startswith(candidate.rstrip("/") + "/")
+    )
+    return max(candidates, key=len, default="")
 
 
 def _node_residuals(
@@ -611,6 +681,9 @@ def build_clause_ast_from_report(
     residuals: list[str] = []
     previous_target: tuple[str, LegalAddress] | None = None
     previous_by_group: dict[str, str] = {}
+    prior_source_ids: list[str] = []
+    source_nodes_by_id: dict[str, str] = {}
+    source_targets_by_id: dict[str, LegalAddress] = {}
     duplicate_instruction_ids = _duplicate_instruction_ids(report)
     duplicate_operation_ids = _duplicate_operation_ids(report)
     for index, instruction in enumerate(report.instructions):
@@ -627,7 +700,23 @@ def build_clause_ast_from_report(
             duplicate_instruction_ids=duplicate_instruction_ids,
         )
         instruction_id = f"{root_id}:instruction:{instruction_key}"
-        target = _target_for_instruction(instruction, operation, previous=previous_target)
+        raw_instruction_id = instruction.instruction_id.strip()
+        source_parent_raw_id = _source_parent_raw_id(
+            raw_instruction_id,
+            tuple(prior_source_ids),
+        )
+        source_parent_node_id = source_nodes_by_id.get(source_parent_raw_id, "")
+        source_parent_target = (
+            (source_parent_node_id, source_targets_by_id[source_parent_raw_id])
+            if source_parent_node_id and source_parent_raw_id in source_targets_by_id
+            else None
+        )
+        target = _target_for_instruction(
+            instruction,
+            operation,
+            previous=previous_target,
+            source_parent=source_parent_target,
+        )
         if instruction_id in node_ids:
             raise ValueError(
                 f"{CLAUSE_AST_IDENTITY_COLLISION_RULE_ID}: duplicate instruction "
@@ -649,6 +738,8 @@ def build_clause_ast_from_report(
                 origin=target.origin,
                 inherited_from=target.inherited_from,
                 scope_stack=_scope_stack(member.target),
+                resolution_rule_id=target.resolution_rule_id,
+                antecedent_span=target.antecedent_span,
             )
             member_span = _source_span(
                 instruction,
@@ -717,10 +808,34 @@ def build_clause_ast_from_report(
             child_ids=tuple(member_ids),
             member_ids=tuple(member_ids),
             residual_rule_ids=residual_rule_ids,
+            source_parent_id=source_parent_node_id,
         )
         nodes.append(instruction_node)
         node_ids.add(instruction_id)
+        if raw_instruction_id:
+            prior_source_ids.append(raw_instruction_id)
+            source_nodes_by_id.setdefault(raw_instruction_id, instruction_node.node_id)
+            if target.address is not None:
+                source_targets_by_id.setdefault(raw_instruction_id, target.address)
         previous_target = (instruction_node.node_id, target.address) if target.address else previous_target
+
+    source_children: dict[str, list[str]] = {}
+    for node in nodes:
+        if node.kind is not ClauseASTNodeKind.INSTRUCTION or not node.source_parent_id:
+            continue
+        source_children.setdefault(node.source_parent_id, []).append(node.node_id)
+    if source_children:
+        nodes = [
+            (
+                dataclass_replace(
+                    node,
+                    source_child_ids=tuple(source_children.get(node.node_id, ())),
+                )
+                if node.kind is ClauseASTNodeKind.INSTRUCTION
+                else node
+            )
+            for node in nodes
+        ]
     # Attach children to the immutable root after all instruction IDs are known.
     root = nodes[0]
     nodes[0] = ClauseASTNode(
