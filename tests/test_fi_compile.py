@@ -6200,6 +6200,83 @@ def test_group_surface_keeps_ambiguous_typed_descendant_slots_visible() -> None:
     assert "lawvm_payload_surface_projection" not in result.output.body_ir.attrs
 
 
+def test_group_surface_keeps_coordinated_item_operations_with_ordinary_elaborator() -> None:
+    """Several item ops in one group must not project only one source slot."""
+    from lawvm.finland.compile_group_surface import BuildGroupSurfaceRequest, build_group_surface
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    muutos_tree = etree.fromstring(
+        """
+        <act xmlns="urn:test">
+          <body>
+            <hcontainer name="statuteProvisionsWrapper">
+              <chapter>
+                <num>20 luku</num>
+                <section>
+                  <num>225 §</num>
+                  <subsection>
+                    <num>1</num>
+                    <paragraph><num>7</num><content>first coordinated payload</content></paragraph>
+                  </subsection>
+                  <subsection>
+                    <num>2</num>
+                    <paragraph><num>8</num><content>second coordinated payload</content></paragraph>
+                  </subsection>
+                </section>
+              </chapter>
+            </hcontainer>
+          </body>
+        </act>
+        """
+    )
+    operations = [
+        AmendmentOp(
+            op_id="item-7-coordinated",
+            op_type=OpType.REPLACE,
+            target_section="225",
+            target_unit_kind="section",
+            target_chapter="20",
+            target_paragraph=1,
+            target_item="7",
+            source_statute="2026/178",
+        ),
+        AmendmentOp(
+            op_id="item-8-coordinated",
+            op_type=OpType.REPLACE,
+            target_section="225",
+            target_unit_kind="section",
+            target_chapter="20",
+            target_paragraph=2,
+            target_item="8",
+            source_statute="2026/178",
+        ),
+    ]
+
+    result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=operations,
+            amendment_group_ops=tuple(operations),
+            target_unit_kind="section",
+            target_norm="225",
+            target_chapter="20",
+            target_part=None,
+            source_model=AmendmentSourceModel.from_tree(
+                muutos_tree,
+                source_ref="2026/178",
+            ),
+        )
+    )
+
+    assert result.output.body_ir is not None
+    body_text = irnode_to_text(result.output.body_ir)
+    assert "first coordinated payload" in body_text
+    assert "second coordinated payload" in body_text
+    assert not any(
+        finding.kind == "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION"
+        for finding in result.findings()
+    )
+
+
 def test_lower_group_binds_complete_insert_payload_after_exact_vacating_relabel() -> None:
     from lawvm.core.payload_elaboration import PayloadCompletenessWitness
     from lawvm.finland.compile_group_lowering import (

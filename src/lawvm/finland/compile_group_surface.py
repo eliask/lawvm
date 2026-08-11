@@ -92,6 +92,13 @@ def _project_typed_descendant_item_payload(
         for op in group_ops
     ):
         return payload, None
+    # A coordinated group with several item operations may span independent
+    # source moments.  Its slot ownership must stay with the ordinary
+    # elaborator; projecting one slot from that group would hide the other
+    # operation's source witness.  The narrow projection rule owns one typed
+    # descendant operation at a time.
+    if len(item_ops) != 1:
+        return payload, None
 
     source_slots = tuple(
         (index, child)
