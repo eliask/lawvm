@@ -6640,7 +6640,7 @@ def test_cited_scope_direct_parse_witness_skips_recursive_compiler(
     monkeypatch.setattr(
         frontend_compile,
         "extract_johtolause_legal_ops_from_parse_result",
-        lambda _result: (legal_op,),
+        lambda _result, diagnostics_out=None: (legal_op,),
     )
     assert frontend_compile._direct_cited_section_scopes_from_parse_result(
         parse_result

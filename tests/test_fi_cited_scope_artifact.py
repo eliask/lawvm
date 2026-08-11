@@ -233,7 +233,7 @@ def test_direct_cited_scope_lane_reads_typed_address_without_shell_conversion(
     monkeypatch.setattr(
         frontend_compile,
         "extract_johtolause_legal_ops_from_parse_result",
-        lambda _result: (legal_op,),
+        lambda _result, diagnostics_out=None: (legal_op,),
     )
     monkeypatch.setattr(
         frontend_compile.AmendmentOp,
@@ -278,7 +278,7 @@ def test_production_cited_scope_lane_uses_artifact_before_recursive_compiler(
     monkeypatch.setattr(
         frontend_compile,
         "extract_johtolause_legal_ops_from_parse_result",
-        lambda _result: (legal_op,),
+        lambda _result, diagnostics_out=None: (legal_op,),
     )
     monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
     monkeypatch.setattr(
@@ -334,7 +334,10 @@ def test_production_cited_scope_lane_uses_unique_source_body_for_whole_insert(
 
     extract_calls = 0
 
-    def _extract(_result: object) -> tuple[LegalOperation, ...]:
+    def _extract(
+        _result: object,
+        diagnostics_out: list[object] | None = None,
+    ) -> tuple[LegalOperation, ...]:
         nonlocal extract_calls
         extract_calls += 1
         return (legal_op,)
@@ -375,3 +378,102 @@ def test_production_cited_scope_lane_uses_unique_source_body_for_whole_insert(
 
     assert result == {"9": (None, "2")}
     assert extract_calls == 1
+
+
+def test_cited_scope_recursive_lane_reuses_typed_operation_product(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fallback compiler receives the same typed extraction product."""
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+    )
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "9"),)),
+    )
+    extracted = 0
+    observed: dict[str, object] = {}
+
+    def _extract(
+        _result: object,
+        diagnostics_out: list[object] | None = None,
+    ) -> tuple[LegalOperation, ...]:
+        nonlocal extracted
+        extracted += 1
+        return (legal_op,)
+
+    def _preflight(**kwargs: object) -> bool:
+        observed["preflight_ops"] = kwargs["legal_ops"]
+        return True
+
+    def _normalize(*_args: object, **kwargs: object) -> SimpleNamespace:
+        observed["product"] = kwargs["precomputed_legal_operation_product"]
+        return SimpleNamespace(
+            output=(
+                SimpleNamespace(
+                    op_type=OpType.REPLACE,
+                    target_cols=SimpleNamespace(
+                        target_unit_kind="section",
+                        target_section="9",
+                        target_part=None,
+                        target_chapter="2",
+                    )
+                ),
+            )
+        )
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return b"<body><chapter><num>2</num><section><num>9</num></section></chapter></body>"
+
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        _extract,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_direct_cited_section_scopes_from_parse_result",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cited_scope_artifact_projection",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cited_scope_preflight_has_candidate",
+        _preflight,
+    )
+    monkeypatch.setattr(frontend_compile, "normalize_and_compile_ops", _normalize)
+    frontend_compile._cited_scope_cache.clear()
+    try:
+        result = frontend_compile._compiled_cited_section_scopes(
+            cited_id="2018/575",
+            amendment_id="1993/1501",
+            parent_id="1968/360",
+            master=_master(),
+        )
+    finally:
+        frontend_compile._cited_scope_cache.clear()
+
+    product = observed["product"]
+    assert result == {"9": (None, "2")}
+    assert extracted == 1
+    assert observed["preflight_ops"] == (legal_op,)
+    assert isinstance(product, frontend_compile._LegalOperationProduct)
+    assert product.operations == (legal_op,)
+    assert product.lowering_diagnostics == ()

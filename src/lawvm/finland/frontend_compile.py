@@ -2193,6 +2193,33 @@ class _CitedScopeCacheKey:
     parse_totality_policy_key: str
 
 
+@dataclass(frozen=True, slots=True)
+class _LegalOperationProduct:
+    """Parser-owned legal operations plus their lowering receipts.
+
+    A cited-scope query and the incumbent recursive compiler consume the same
+    parse result.  Keep the operation tuple and its typed lowering diagnostics
+    together so the query can inspect it once and the full compiler can reuse
+    it without losing the diagnostics that normally accompany extraction.
+    This is an internal, source-stage carrier; it never grants replay
+    authority.
+    """
+
+    operations: tuple[LegalOperation, ...]
+    lowering_diagnostics: tuple[ClauseAstLoweringDiagnostic, ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.operations) is not tuple or not all(
+            isinstance(operation, LegalOperation) for operation in self.operations
+        ):
+            raise TypeError("legal operation product operations must be a tuple")
+        if type(self.lowering_diagnostics) is not tuple or not all(
+            isinstance(diagnostic, ClauseAstLoweringDiagnostic)
+            for diagnostic in self.lowering_diagnostics
+        ):
+            raise TypeError("legal operation product diagnostics must be a tuple")
+
+
 _cited_scope_cache: OrderedDict[_CitedScopeCacheKey, _CitedScopeMap] = OrderedDict()
 _cited_effective_date_cache: OrderedDict[str, str | None] = OrderedDict()
 _REINSTATEMENT_SECTION_LIST_FRAGMENT = (
@@ -2279,6 +2306,7 @@ def _cited_scope_preflight_has_candidate(
     cited_johto: str,
     cited_tree: "etree._Element",
     master: "ReplayState",
+    legal_ops: Sequence[LegalOperation] | None = None,
 ) -> bool:
     """Prove that the cited-scope compiler has a typed scope candidate.
 
@@ -2307,18 +2335,28 @@ def _cited_scope_preflight_has_candidate(
         for parsed_op in parsed_ops
     ):
         return True
-    legal_ops = extract_johtolause_legal_ops_from_parse_result(cited_parse_result)
-    if not legal_ops:
+    typed_legal_ops = (
+        tuple(legal_ops)
+        if legal_ops is not None
+        else tuple(extract_johtolause_legal_ops_from_parse_result(cited_parse_result))
+    )
+    if not typed_legal_ops:
         return True
-    legal_ops = _strip_unjustified_chapter_scope_from_unique_sections(
-        legal_ops,
+    normalized_legal_ops = _strip_unjustified_chapter_scope_from_unique_sections(
+        list(typed_legal_ops),
         cited_johto,
         master,
     )
-    legal_ops = _assign_chapter_scope_from_johtolause(legal_ops, cited_johto, master)
-    legal_ops = _assign_scope_from_renumber_destinations(legal_ops)
+    normalized_legal_ops = _assign_chapter_scope_from_johtolause(
+        normalized_legal_ops,
+        cited_johto,
+        master,
+    )
+    normalized_legal_ops = _assign_scope_from_renumber_destinations(
+        normalized_legal_ops
+    )
     ops: list[AmendmentOp] = []
-    for index, legal_op in enumerate(legal_ops):
+    for index, legal_op in enumerate(normalized_legal_ops):
         ops.extend(AmendmentOp.from_lo(legal_op, index))
     if not ops or any(op.target_cols.target_unit_kind != "section" for op in ops):
         return True
@@ -2584,18 +2622,29 @@ def _compiled_cited_section_scopes(
         cited_johto,
         parse_totality_policy,
     )
-    typed_legal_ops: tuple[LegalOperation, ...] | None = None
+    typed_legal_product: _LegalOperationProduct | None = None
     if (
         cited_parse_result.parse_error is None
         and not cited_parse_result.used_legacy_fallback
         and not cited_parse_result.residuals
     ):
-        typed_legal_ops = tuple(
-            extract_johtolause_legal_ops_from_parse_result(cited_parse_result)
+        lowering_diagnostics: list[ClauseAstLoweringDiagnostic] = []
+        typed_legal_product = _LegalOperationProduct(
+            operations=tuple(
+                extract_johtolause_legal_ops_from_parse_result(
+                    cited_parse_result,
+                    diagnostics_out=lowering_diagnostics,
+                )
+            ),
+            lowering_diagnostics=tuple(lowering_diagnostics),
         )
     direct_scopes = _direct_cited_section_scopes_from_parse_result(
         cited_parse_result,
-        legal_ops=typed_legal_ops,
+        legal_ops=(
+            typed_legal_product.operations
+            if typed_legal_product is not None
+            else None
+        ),
     )
     if direct_scopes is not None:
         _store_cited_scope_cache(cache_key, direct_scopes)
@@ -2607,7 +2656,11 @@ def _compiled_cited_section_scopes(
         source_bytes=xml_bytes,
         parse_result=cited_parse_result,
         master=master,
-        legal_ops=typed_legal_ops,
+        legal_ops=(
+            typed_legal_product.operations
+            if typed_legal_product is not None
+            else None
+        ),
     )
     if artifact_scopes is not None:
         _store_cited_scope_cache(cache_key, artifact_scopes)
@@ -2621,6 +2674,11 @@ def _compiled_cited_section_scopes(
         cited_johto=cited_johto,
         cited_tree=cited_tree,
         master=master,
+        legal_ops=(
+            typed_legal_product.operations
+            if typed_legal_product is not None
+            else None
+        ),
     ):
         _store_cited_scope_cache(cache_key, {})
         if topology_cache is not None and topology_key is not None:
@@ -2650,6 +2708,7 @@ def _compiled_cited_section_scopes(
             parse_result=cited_parse_result,
             parse_totality_policy=parse_totality_policy,
             source_model=cited_source_model,
+            precomputed_legal_operation_product=typed_legal_product,
         )
     finally:
         _CITED_SCOPE_COMPILATION_DEPTH.reset(depth_token)
@@ -6716,6 +6775,7 @@ def normalize_and_compile_ops(
     amendment_metadata: _AmendmentTreeMetadata | None = None,
     source_model: "AmendmentSourceModel | None" = None,
     parse_totality_policy: ParseTotalityPolicy | None = None,
+    precomputed_legal_operation_product: _LegalOperationProduct | None = None,
 ) -> "PhaseResult[List[AmendmentOp]]":
     """Normalize PEG output and compile to AmendmentOps.
 
@@ -6866,12 +6926,23 @@ def normalize_and_compile_ops(
     _allows_additive_subsection_fallback = "sellaisena kuin se on" in johto.lower()
 
     parse_result_local = parse_result
+    if precomputed_legal_operation_product is not None and parse_result_local is None:
+        raise ValueError(
+            "precomputed legal operations require the owning ClauseParseResult"
+        )
     prechecked_legal_ops: List[LegalOperation] | None = None
     parser_has_structural_targets = False
     # Rank-17: collect typed receipts for clause nodes the ingress seam cannot
     # lower (MetaClause/ItemShiftClause/NamedRowClause) so they stop being a
     # silent drop. Filled by whichever extraction call actually runs.
     _ingress_lowering_diagnostics: List[ClauseAstLoweringDiagnostic] = []
+    if precomputed_legal_operation_product is not None:
+        prechecked_legal_ops = list(
+            precomputed_legal_operation_product.operations
+        )
+        _ingress_lowering_diagnostics.extend(
+            precomputed_legal_operation_product.lowering_diagnostics
+        )
     if used_preamble_body_fallback:
         if parse_result_local is None:
             parse_result_local = _parse_clause_for_frontend_compile(
@@ -6879,9 +6950,10 @@ def normalize_and_compile_ops(
                 statute_id=parent_id or amendment_id,
                 parse_totality_policy=resolved_parse_totality_policy,
             )
-        prechecked_legal_ops = extract_johtolause_legal_ops_from_parse_result(
-            parse_result_local, diagnostics_out=_ingress_lowering_diagnostics
-        )
+        if prechecked_legal_ops is None:
+            prechecked_legal_ops = extract_johtolause_legal_ops_from_parse_result(
+                parse_result_local, diagnostics_out=_ingress_lowering_diagnostics
+            )
         parser_has_structural_targets = _parser_produced_structural_targets(prechecked_legal_ops)
 
     peg_skip_for_sec1_repeal_list = used_preamble_body_fallback and _sec1_fallback_peg_skip_required(
