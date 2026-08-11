@@ -9,6 +9,10 @@ from lawvm.finland.replay_horizon import ReplayHorizonRequest, choose_replay_hor
 
 
 def _future_repeal_request(*, as_of: str) -> ReplayHorizonRequest:
+    compiled_op: dict[str, object] = {
+        "source_statute": "2005/886",
+        "action": "repeal",
+    }
     source = OperationSource(
         statute_id="2005/886",
         effective="2006-01-01",
@@ -33,9 +37,7 @@ def _future_repeal_request(*, as_of: str) -> ReplayHorizonRequest:
             }
         ],
         oracle_version_amendment_id="2005/886",
-        compiled_ops=(
-            {"source_statute": "2005/886", "action": "repeal"},
-        ),
+        compiled_ops=(compiled_op,),
         legal_operations=(legal_operation,),
         oracle_reflected_section_original_versions=(),
         oracle_single_future_repeal_overlay_versions=(),
