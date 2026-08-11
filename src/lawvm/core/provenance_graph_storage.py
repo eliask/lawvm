@@ -66,6 +66,9 @@ PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID = (
 )
 PROVENANCE_EDGE_PAYLOAD_SHAPE_RULE_ID = "provenance_graph.edge_payload_shape"
 PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID = "provenance_graph.json_mapping_shape"
+PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID = "provenance_graph.node_required_field"
+PROVENANCE_EDGE_REQUIRED_FIELD_RULE_ID = "provenance_graph.edge_required_field"
+PROVENANCE_SNAPSHOT_REQUIRED_FIELD_RULE_ID = "provenance_graph.snapshot_required_field"
 
 
 # ---------------------------------------------------------------------------
@@ -96,6 +99,73 @@ def _required_json_mapping_entry(
     index: int,
 ) -> dict[str, Any]:
     return _required_json_mapping(value, owner=f"{owner}[{index}]")
+
+
+def _required_json_field(
+    payload: Mapping[str, Any],
+    field_name: str,
+    *,
+    owner: str,
+    rule_id: str,
+) -> Any:
+    if field_name not in payload:
+        raise ValueError(
+            f"{owner} is missing required field {field_name!r}; "
+            f"rule_id={rule_id}"
+        )
+    return payload[field_name]
+
+
+def _required_json_string(
+    payload: Mapping[str, Any],
+    field_name: str,
+    *,
+    owner: str,
+    rule_id: str,
+) -> str:
+    value = _required_json_field(
+        payload,
+        field_name,
+        owner=owner,
+        rule_id=rule_id,
+    )
+    if not isinstance(value, str):
+        raise TypeError(
+            f"{owner}.{field_name} must be a string; "
+            f"got {type(value).__name__}; rule_id={rule_id}"
+        )
+    if not value.strip():
+        raise ValueError(
+            f"{owner}.{field_name} must be non-empty; rule_id={rule_id}"
+        )
+    return value
+
+
+def _required_json_string_list(
+    payload: Mapping[str, Any],
+    field_name: str,
+    *,
+    owner: str,
+    rule_id: str,
+) -> list[str]:
+    value = _required_json_field(
+        payload,
+        field_name,
+        owner=owner,
+        rule_id=rule_id,
+    )
+    if not isinstance(value, list):
+        raise TypeError(
+            f"{owner}.{field_name} must be a JSON list; "
+            f"got {type(value).__name__}; rule_id={rule_id}"
+        )
+    for index, item in enumerate(value):
+        if not isinstance(item, str) or not item.strip():
+            raise TypeError(
+                f"{owner}.{field_name}[{index}] must be a non-empty string; "
+                f"rule_id={rule_id}"
+            )
+    return value
 
 
 def _serialize_assertion(a: ProvenanceAssertion) -> dict[str, Any]:
@@ -457,16 +527,54 @@ def _serialize_node(n: GraphNode) -> dict[str, Any]:
 
 def _deserialize_node(d: dict[str, Any]) -> GraphNode:
     d = _required_json_mapping(d, owner="GraphNode payload")
-    ref_d = _required_json_mapping(d["artifact_ref"], owner="GraphNode.artifact_ref")
-    return GraphNode(
-        node_id=d["node_id"],
-        node_type=d["node_type"],
-        artifact_ref=ArtifactRef(
-            artifact_type=ref_d["artifact_type"],
-            artifact_id=ref_d["artifact_id"],
-            content_hash=ref_d["content_hash"],
+    ref_d = _required_json_mapping(
+        _required_json_field(
+            d,
+            "artifact_ref",
+            owner="GraphNode payload",
+            rule_id=PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
         ),
-        payload_hash=d["payload_hash"],
+        owner="GraphNode.artifact_ref",
+    )
+    return GraphNode(
+        node_id=_required_json_string(
+            d,
+            "node_id",
+            owner="GraphNode payload",
+            rule_id=PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
+        ),
+        node_type=_required_json_string(
+            d,
+            "node_type",
+            owner="GraphNode payload",
+            rule_id=PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
+        ),
+        artifact_ref=ArtifactRef(
+            artifact_type=_required_json_string(
+                ref_d,
+                "artifact_type",
+                owner="GraphNode.artifact_ref",
+                rule_id=PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
+            ),
+            artifact_id=_required_json_string(
+                ref_d,
+                "artifact_id",
+                owner="GraphNode.artifact_ref",
+                rule_id=PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
+            ),
+            content_hash=_required_json_string(
+                ref_d,
+                "content_hash",
+                owner="GraphNode.artifact_ref",
+                rule_id=PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
+            ),
+        ),
+        payload_hash=_required_json_string(
+            d,
+            "payload_hash",
+            owner="GraphNode payload",
+            rule_id=PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
+        ),
     )
 
 
@@ -491,10 +599,30 @@ def _deserialize_edge(d: dict[str, Any]) -> GraphEdge:
         )
     payload = _required_json_mapping(payload, owner="GraphEdge.payload")
     return GraphEdge(
-        edge_id=d["edge_id"],
-        edge_type=d["edge_type"],
-        src_node_id=d["src_node_id"],
-        dst_node_id=d["dst_node_id"],
+        edge_id=_required_json_string(
+            d,
+            "edge_id",
+            owner="GraphEdge payload",
+            rule_id=PROVENANCE_EDGE_REQUIRED_FIELD_RULE_ID,
+        ),
+        edge_type=_required_json_string(
+            d,
+            "edge_type",
+            owner="GraphEdge payload",
+            rule_id=PROVENANCE_EDGE_REQUIRED_FIELD_RULE_ID,
+        ),
+        src_node_id=_required_json_string(
+            d,
+            "src_node_id",
+            owner="GraphEdge payload",
+            rule_id=PROVENANCE_EDGE_REQUIRED_FIELD_RULE_ID,
+        ),
+        dst_node_id=_required_json_string(
+            d,
+            "dst_node_id",
+            owner="GraphEdge payload",
+            rule_id=PROVENANCE_EDGE_REQUIRED_FIELD_RULE_ID,
+        ),
         payload=payload,
     )
 
@@ -678,9 +806,24 @@ class GraphStore:
     def read_graph(self, snapshot_hash: str) -> ProvenanceGraph:
         """Read a ProvenanceGraph by snapshot_hash.  Hard-fails on hash mismatch."""
         snapshot_path = self._snapshots_dir() / f"{snapshot_hash}.json"
-        d = self._read_json(snapshot_path)
-        nodes = tuple(self.read_node(node_id) for node_id in d["nodes"])
-        edges = tuple(self.read_edge(edge_id) for edge_id in d["edges"])
+        d = _required_json_mapping(
+            self._read_json(snapshot_path),
+            owner="ProvenanceGraph snapshot",
+        )
+        node_ids = _required_json_string_list(
+            d,
+            "nodes",
+            owner="ProvenanceGraph snapshot",
+            rule_id=PROVENANCE_SNAPSHOT_REQUIRED_FIELD_RULE_ID,
+        )
+        edge_ids = _required_json_string_list(
+            d,
+            "edges",
+            owner="ProvenanceGraph snapshot",
+            rule_id=PROVENANCE_SNAPSHOT_REQUIRED_FIELD_RULE_ID,
+        )
+        nodes = tuple(self.read_node(node_id) for node_id in node_ids)
+        edges = tuple(self.read_edge(edge_id) for edge_id in edge_ids)
         canonical = _graph_snapshot_canonical(nodes, edges)
         recomputed = _sha256(canonical)
         if recomputed != snapshot_hash:
@@ -692,7 +835,12 @@ class GraphStore:
             nodes=nodes,
             edges=edges,
             snapshot_hash=recomputed,
-            attestation_kind_registry_hash=d.get("attestation_kind_registry_hash", ""),
+            attestation_kind_registry_hash=_required_json_string(
+                d,
+                "attestation_kind_registry_hash",
+                owner="ProvenanceGraph snapshot",
+                rule_id=PROVENANCE_SNAPSHOT_REQUIRED_FIELD_RULE_ID,
+            ),
         )
 
     def write_registry(self) -> None:

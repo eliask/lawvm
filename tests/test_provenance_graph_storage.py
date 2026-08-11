@@ -36,12 +36,16 @@ from lawvm.core.provenance_graph_storage import (
     PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID,
     PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID,
     PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID,
+    PROVENANCE_EDGE_REQUIRED_FIELD_RULE_ID,
     PROVENANCE_EDGE_PAYLOAD_SHAPE_RULE_ID,
     PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID,
+    PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
+    PROVENANCE_SNAPSHOT_REQUIRED_FIELD_RULE_ID,
     GraphStore,
     _deserialize_edge,
     _deserialize_assertion,
     _deserialize_attestation,
+    _deserialize_node,
     _serialize_assertion,
     _serialize_attestation,
 )
@@ -350,6 +354,50 @@ def test_edge_deserializer_rejects_scalar_payload() -> None:
 
     with pytest.raises(TypeError, match=PROVENANCE_EDGE_PAYLOAD_SHAPE_RULE_ID):
         _deserialize_edge(payload)
+
+
+def test_node_deserializer_rejects_missing_required_fields() -> None:
+    payload = {
+        "node_id": "node-1",
+        "node_type": "assertion",
+        "artifact_ref": {
+            "artifact_type": "assertion",
+            "artifact_id": "node-1",
+            "content_hash": "node-1",
+        },
+        "payload_hash": "node-1",
+    }
+    del payload["artifact_ref"]
+
+    with pytest.raises(ValueError, match=PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID):
+        _deserialize_node(payload)
+
+
+def test_edge_deserializer_rejects_missing_required_fields() -> None:
+    payload = {
+        "edge_id": "edge-1",
+        "edge_type": "validates",
+        "src_node_id": "source-1",
+        "dst_node_id": "target-1",
+        "payload": {},
+    }
+    del payload["edge_type"]
+
+    with pytest.raises(ValueError, match=PROVENANCE_EDGE_REQUIRED_FIELD_RULE_ID):
+        _deserialize_edge(payload)
+
+
+def test_graph_deserializer_rejects_missing_snapshot_fields(tmp_path: Path) -> None:
+    store = GraphStore(tmp_path)
+    (graph,) = _make_simple_graph()
+    store.write_graph(graph)
+    snapshot_path = tmp_path / "snapshots" / f"{graph.snapshot_hash}.json"
+    payload = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    del payload["nodes"]
+    snapshot_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=PROVENANCE_SNAPSHOT_REQUIRED_FIELD_RULE_ID):
+        store.read_graph(graph.snapshot_hash)
 
 
 def test_store_read_missing_raises_file_not_found(tmp_path: Path) -> None:
