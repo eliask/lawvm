@@ -119,6 +119,12 @@ FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID = (
     "fi.body.chapter_declared_move_replace.v1"
 )
 FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_TAG = "body_chapter_declared_move_replace"
+FI_CROSS_VERB_MOVE_RETARGET_PROJECTION_RULE_ID = (
+    "fi.timeline.cross_verb_move_retarget_projection.v1"
+)
+_FI_CROSS_VERB_MOVE_RETARGET_RESOLUTION_RULE_ID = (
+    "fi.surface_resolution.cross_verb_move_retarget.v1"
+)
 FI_PERMANENT_SECTION_REINSERT_PROOF_RULE_ID = (
     "fi.section_insert.permanent_reinsert_tombstone.v1"
 )
@@ -985,6 +991,7 @@ def _canonical_lo_binding_failure_reason(
     expected_target_special: FacetKind | None = None,
     expected_template_action: StructuralAction | None = None,
     allow_declared_move_replace: bool = False,
+    allow_represented_cross_verb_move_retarget: bool = False,
 ) -> str | None:
     """Bind the reused canonical operation to resolved target and source."""
 
@@ -1049,7 +1056,14 @@ def _canonical_lo_binding_failure_reason(
         or template.move_destination is not None
         or template.text_patch is not None
     ):
-        if not allow_declared_move_replace:
+        represented_cross_verb_move_retarget = (
+            allow_represented_cross_verb_move_retarget
+            and _cross_verb_move_retarget_is_represented(
+                rop,
+                expected_target_path=expected_target_path,
+            )
+        )
+        if not allow_declared_move_replace and not represented_cross_verb_move_retarget:
             return "canonical_operation_unowned_semantic_rider"
     if expected_destination is not None:
         typed_move = (
@@ -1085,6 +1099,49 @@ def _canonical_lo_binding_failure_reason(
         ):
             return "canonical_operation_destination_identity_mismatch"
     return None
+
+
+def _cross_verb_move_retarget_is_represented(
+    rop: ResolvedOp,
+    *,
+    expected_target_path: tuple[tuple[str, str], ...],
+) -> bool:
+    """Prove that a cross-verb move rider is already represented in the target.
+
+    FI's ``muutetaan ... §`` / ``siirretään muutettu ... § ... lukuun``
+    construction is lowered to one section replacement.  The second verb's
+    typed resolution witness patches the canonical target to the destination
+    chapter, while ``move_destination`` remains as an evidence rider.  The
+    timeline projection may strip that rider only when the parent and target
+    paths agree exactly and the named resolution witness binds the same
+    section label.  A bare or mismatched rider remains an unowned semantic
+    change.
+    """
+
+    template = rop.op.lo
+    if (
+        template is None
+        or template.action is not StructuralAction.REPLACE
+        or template.destination is not None
+        or template.move_destination is None
+        or len(expected_target_path) < 2
+        or tuple(template.target.path) != expected_target_path
+        or tuple(template.move_destination.path) != expected_target_path[:-1]
+    ):
+        return False
+    parse_witness = template.parse_witness
+    if parse_witness is None or parse_witness.resolution is None:
+        return False
+    resolution = parse_witness.resolution
+    if resolution.resolver_rule_id != _FI_CROSS_VERB_MOVE_RETARGET_RESOLUTION_RULE_ID:
+        return False
+    context = resolution.context
+    if context is None:
+        return False
+    return (
+        context.get("resolution_kind") == "cross_verb_move_retarget"
+        and context.get("resolution_detail") == expected_target_path[-1][1]
+    )
 
 
 def _root_level_descendant_fallback_target_matches(
@@ -7679,6 +7736,7 @@ def emit_landed_exact_timeline_ops(
                 allow_declared_move_replace=(
                     declared_move_replace_payload is not None
                 ),
+                allow_represented_cross_verb_move_retarget=True,
             )
             if binding_reason is not None:
                 reason = f"landed_exact_{binding_reason}"
@@ -7948,6 +8006,8 @@ def emit_landed_exact_timeline_ops(
                 ),
                 anchor=None,
                 destination=None,
+                move_destination=None,
+                text_patch=None,
                 source=source,
                 group_id=f"finland-johto:{amendment_id}",
                 provenance_tags=tuple(
@@ -7965,6 +8025,16 @@ def emit_landed_exact_timeline_ops(
                             *(
                                 (FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID,)
                                 if declared_move_replace_authorized
+                                else ()
+                            ),
+                            *(
+                                (
+                                    FI_CROSS_VERB_MOVE_RETARGET_PROJECTION_RULE_ID,
+                                )
+                                if _cross_verb_move_retarget_is_represented(
+                                    rop,
+                                    expected_target_path=target_path,
+                                )
                                 else ()
                             ),
                             *(

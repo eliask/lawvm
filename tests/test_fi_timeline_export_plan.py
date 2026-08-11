@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace as dc_replace
 
 import pytest
 
-from tests.corpus_pin_helpers import pinned_replay
+from tests.corpus_pin_helpers import pinned_replay, replay_xml_for_test
 
 import lawvm.finland.apply_group_replay as apply_group_replay
 from lawvm.core.compile_result import SourcePathology
@@ -23,7 +23,7 @@ from lawvm.core.timeline_temporal_events import (
     build_temporal_event_selection_account,
 )
 from lawvm.core.write_receipt import DivergenceKind, receipt_address_string
-from lawvm.core.parse_witness import ParseWitness
+from lawvm.core.parse_witness import ParseWitness, ResolutionWitness
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.payload_elaboration import PayloadCompletenessWitness
 from lawvm.core.provenance import MigrationEvent
@@ -88,6 +88,7 @@ from lawvm.finland.replay_history_emission import (
     FI_COMPLETE_SECTION_FACET_NOOP_ACCOUNT_RULE_ID,
     FI_FRAGMENTARY_SECTION_FACET_NOOP_ACCOUNT_RULE_ID,
     FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID,
+    FI_CROSS_VERB_MOVE_RETARGET_PROJECTION_RULE_ID,
     FI_SECTION_INSERT_CHAPTER_MERGE_ABSORB_PROJECTION_RULE_ID,
     FI_UNSCOPED_CHAPTER_REPEAL_PARENT_LANDING_RULE_ID,
     _has_unproved_semantic_projection_attrs,
@@ -3087,6 +3088,142 @@ def _landed_section_replace_carried_heading_fixture() -> tuple[
         apply_sequence=1,
     )
     return rop, evidence
+
+
+def _landed_cross_verb_move_retarget_fixture() -> tuple[
+    ResolvedOp,
+    AppliedGroupMemberEvidence,
+]:
+    target_path = (("chapter", "9"), ("section", "85b"))
+    parent_path = target_path[:-1]
+    source = OperationSource(
+        statute_id="2099/retarget",
+        effective="2099-01-01",
+        raw_text=(
+            "muutetaan 85 b §, siirretään muutettu 85 b § 9 lukuun."
+        ),
+    )
+    before = _section("85b", _subsection("1", _content("old wording")))
+    payload = _section("85b", _subsection("1", _content("new wording")))
+    move_destination = LegalAddress(path=parent_path)
+    parse_witness = ParseWitness(
+        rule_id="fi.test.cross_verb_move_retarget",
+        resolution=ResolutionWitness(
+            resolver_rule_id=(
+                "fi.surface_resolution.cross_verb_move_retarget.v1"
+            ),
+            context={
+                "resolution_kind": "cross_verb_move_retarget",
+                "resolution_detail": "85b",
+            },
+        ),
+    )
+    op = AmendmentOp(
+        op_id="replace-cross-verb-85b",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="85b",
+        target_chapter="9",
+        source_statute=source.statute_id,
+        move_clause_target_unit_kind="chapter",
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=target_path),
+        payload=payload,
+        source=source,
+        parse_witness=parse_witness,
+        witness_rule_id="fi.test.cross_verb_move_retarget",
+        move_destination=move_destination,
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="85b",
+        target_chapter="9",
+        target_address=LegalAddress(path=target_path),
+        op_source=source,
+    )
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="test_cross_verb_move_retarget",
+        action="replace",
+        bound_target_path=target_path,
+        landed_primary_path=target_path,
+        replaced_paths=(target_path,),
+        pre_hashes={
+            receipt_address_string(target_path): structural_subtree_hash(before)
+        },
+        post_hashes={
+            receipt_address_string(target_path): structural_subtree_hash(payload)
+        },
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=ObservedWriteAudit(
+            op_id=op.op_id,
+            observed_changed_paths=(target_path,),
+            receipt_declared_paths=(target_path,),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="clean",
+        ),
+        path_states=(AppliedPathState(target_path, before, payload),),
+        full_tree_before=_body(before),
+        full_tree_after=_body(payload),
+        apply_sequence=1,
+    )
+    return rop, evidence
+
+
+def test_landed_exact_projects_typed_cross_verb_move_retarget() -> None:
+    rop, evidence = _landed_cross_verb_move_retarget_fixture()
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emitted = emit_landed_exact_timeline_ops(
+        [rop],
+        (evidence,),
+        rows,
+        "2099/retarget",
+        "Cross-verb retarget",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+
+    assert emitted == frozenset({rop.op_id})
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].target.path == (("chapter", "9"), ("section", "85b"))
+    assert rows[0].move_destination is None
+    assert FI_CROSS_VERB_MOVE_RETARGET_PROJECTION_RULE_ID in rows[0].provenance_tags
+
+
+def test_2010_290_cross_verb_retarget_has_timeline_effect() -> None:
+    result = replay_xml_for_test("2010/290", mode="official_consolidation", quiet=True)
+    target_path = (("chapter", "9"), ("section", "85b"))
+    address = next(
+        address for address in result.products.timelines if address.path == target_path
+    )
+    assert any(
+        version.source is not None
+        and version.source.statute_id == "2020/575"
+        for version in result.products.timelines[address].versions
+    )
+    assert not any(
+        row.get("source_statute") == "2020/575"
+        and row.get("code") == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        for row in result.source_pathology_rows()
+    )
 
 
 def test_landed_exact_accepts_complete_section_replace_carried_heading() -> None:
