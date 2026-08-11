@@ -1246,3 +1246,31 @@ This closes one source-elaboration → legal-state target-identity seam under
 UK-TOT-019/021/026.  It does not broaden table matching, infer a container
 from raw text after the typed source matcher, or make the diagnostic string an
 authority carrier.
+
+### v313 UK definition-child insertion target carrier (2026-08-11)
+
+The definition-child structural-sibling lowerer previously rebuilt its parent,
+anchor, connector, and inserted-item addresses from ``section``/
+``subsection`` strings in a dynamic source carrier.  That path could discard an
+explicit body/supplements coordinate or sparse duplicate-parent ordinals after
+the canonical target parser had already produced a typed address.  The compiler
+now pairs this family with the parsed ``LegalAddress`` before lowering; the
+lowerer retains the root and all surviving parent ordinals on every emitted
+target and records identity-token witnesses in its observation.  A missing or
+scope-mismatched typed target is a blocking, conserved carrier residual rather
+than a path-only fallback.
+
+Evidence and gates:
+
+- production-shaped duplicate/root carrier witness proves an inserted item
+  retains ``root="body"`` and parent ordinals ``0=2,1=3``;
+- wrong-section target witness proves the canonical lowerer emits
+  ``typed_target_carrier_scope_mismatch`` and no operation;
+- existing body/regulation/subsection definition-child compile → replay
+  witnesses remain green; focused definition-child set: 18 passed; targeted
+  Ruff/Ty clean.
+
+This closes one source → legal-state target-carrier seam under
+UK-TOT-019/024/025.  It does not infer definition ownership from raw text,
+transfer a leaf ordinal to a new child, or promote the serialized source
+carrier strings to authority.

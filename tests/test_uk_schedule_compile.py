@@ -7347,6 +7347,7 @@ def test_compile_exact_definition_child_structural_sibling_insert_in_subsection(
     assert rows[0]["anchor_target"] == "section:336/subsection:1/item:aa"
     assert rows[0]["blocking"] is False
 
+
     base = IRStatute(
         statute_id="ukpga/1990/8",
         title="Test Act",
@@ -7401,6 +7402,135 @@ def test_compile_exact_definition_child_structural_sibling_insert_in_subsection(
     assert [row.kind for row in adjudications] == [
         "uk_replay_definition_child_structural_sibling_insert_applied",
     ]
+
+
+def test_definition_child_insert_carries_typed_target_root_and_parent_ordinals(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production lowerer must not rebuild the definition parent from strings."""
+    extracted_el = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}" id="section-201-duplicate">
+          <Pnumber>201</Pnumber>
+          <P1para>
+            <Text>In section 336(1) in the definition of “local authority” after paragraph (aa) insert—
+            ab the London Fire and Emergency Planning Authority; .</Text>
+          </P1para>
+        </P1>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_definition_child_typed_target_carrier",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2009-02-12",
+        affected_uri="/id/ukpga/1990/8/section/336/subsection/1",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1990",
+        affected_number="8",
+        affected_provisions="s. 336(1)",
+        affecting_uri="/id/ukpga/2008/29/section/201",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2008",
+        affecting_number="29",
+        affecting_provisions="s. 201",
+        affecting_title="Planning Act 2008",
+        in_force_dates=[{"date": "2009-02-12", "prospective": "false"}],
+    )
+    original_parse = effect_compiler_mod._parse_affected_target
+
+    def parse_with_duplicate_target(ref: str) -> LegalAddress:
+        parsed = original_parse(ref)
+        if ref == "s. 336(1)":
+            return dc_replace(parsed, root="body", ordinals=((0, 2), (1, 3)))
+        return parsed
+
+    monkeypatch.setattr(effect_compiler_mod, "_parse_affected_target", parse_with_duplicate_target)
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].target == LegalAddress(
+        path=(("section", "336"), ("subsection", "1"), ("item", "ab")),
+        root="body",
+        ordinals=((0, 2), (1, 3)),
+    )
+    lowered = next(
+        row
+        for row in lowering_records
+        if row["rule_id"] == "uk_effect_definition_child_structural_sibling_insert_lowered"
+    )
+    assert lowered["typed_target"] == "@body section:336/subsection:1[ordinals:0=2,1=3]"
+
+
+def test_definition_child_insert_blocks_typed_target_scope_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A source carrier cannot retarget a different typed section occurrence."""
+    extracted_el = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}" id="section-201-mismatch">
+          <Pnumber>201</Pnumber>
+          <P1para>
+            <Text>In section 336(1) in the definition of “local authority” after paragraph (aa) insert—
+            ab the London Fire and Emergency Planning Authority; .</Text>
+          </P1para>
+        </P1>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_definition_child_typed_target_mismatch",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2009-02-12",
+        affected_uri="/id/ukpga/1990/8/section/336/subsection/1",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1990",
+        affected_number="8",
+        affected_provisions="s. 336(1)",
+        affecting_uri="/id/ukpga/2008/29/section/201",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2008",
+        affecting_number="29",
+        affecting_provisions="s. 201",
+        affecting_title="Planning Act 2008",
+        in_force_dates=[{"date": "2009-02-12", "prospective": "false"}],
+    )
+    original_parse = effect_compiler_mod._parse_affected_target
+
+    def parse_wrong_target(ref: str) -> LegalAddress:
+        parsed = original_parse(ref)
+        if ref == "s. 336(1)":
+            return LegalAddress(
+                path=(("section", "337"), ("subsection", "1")),
+                root="body",
+                ordinals=((0, 2), (1, 3)),
+            )
+        return parsed
+
+    monkeypatch.setattr(effect_compiler_mod, "_parse_affected_target", parse_wrong_target)
+    lowering_records: list[dict[str, Any]] = []
+
+    assert compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        lowering_rejections_out=lowering_records,
+    ) == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"]
+        == "uk_effect_definition_child_structural_sibling_insert_payload_shape_rejected"
+    )
+    assert rejection["reason_code"] == "typed_target_carrier_scope_mismatch"
+    assert rejection["blocking"] is True
 
 
 def test_compile_definition_child_structural_sibling_insert_with_separate_subsection_context() -> None:

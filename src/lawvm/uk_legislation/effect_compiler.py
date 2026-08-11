@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass, replace as dc_replace
 from typing import Any, Optional, cast
 
-from lawvm.core.ir import LegalOperation
+from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.semantic_types import StructuralAction, legacy_text_action_value
 from lawvm.uk_legislation.addressing import (
     _addr_leaf_label,
@@ -892,6 +892,18 @@ def _compile_effect_to_ir_ops_impl(
         source_root=source_root,
         affected_provisions=effect.affected_provisions,
     )
+    definition_child_target: LegalAddress | None = None
+    definition_child_target_refs = _split_metadata_provisions(effect.affected_provisions)
+    if len(definition_child_target_refs) == 1:
+        try:
+            definition_child_target = canonicalize_uk_address(
+                _parse_affected_target(definition_child_target_refs[0])
+            )
+        except ValueError:
+            # The canonical target parser owns malformed-reference rejection;
+            # this source-family seam records a typed missing-target residual
+            # in the lowerer rather than rebuilding from carrier strings.
+            definition_child_target = None
     if action == "insert" and definition_child_structural_insert is not None:
         if not isinstance(definition_child_structural_insert, Mapping):
             ops = lower_uk_definition_child_structural_sibling_insert(
@@ -902,6 +914,7 @@ def _compile_effect_to_ir_ops_impl(
                 definition_child_insert=cast(
                     Mapping[str, Any], definition_child_structural_insert
                 ),
+                target=definition_child_target,
                 effect_witness=effect_witness,
                 extraction_witness=extraction_witness,
                 lowering_rejections_out=lowering_rejections_out,
@@ -977,6 +990,7 @@ def _compile_effect_to_ir_ops_impl(
             extracted_text=extracted_text,
             sequence=sequence,
             definition_child_insert=definition_child_structural_insert,
+            target=definition_child_target,
             effect_witness=effect_witness,
             extraction_witness=extraction_witness,
             lowering_rejections_out=lowering_rejections_out,

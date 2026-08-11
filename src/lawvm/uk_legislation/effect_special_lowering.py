@@ -16,6 +16,7 @@ from lawvm.core.ir import (
 )
 from lawvm.core.ir_helpers import irnode_from_dict
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_records import (
     _append_uk_effect_lowering_observation,
@@ -558,6 +559,7 @@ def lower_uk_definition_child_structural_sibling_insert(
     extracted_text: Optional[str],
     sequence: int,
     definition_child_insert: Mapping[str, Any],
+    target: LegalAddress | None,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
@@ -684,11 +686,72 @@ def lower_uk_definition_child_structural_sibling_insert(
                         "payload_witness": str(payload)[:400],
                     },
                 )
+    parent_path: tuple[tuple[str, str], ...] = (
+        ("section", str(definition_child_insert["section"])),
+    )
+    subsection = str(definition_child_insert.get("subsection") or "").strip()
+    if subsection:
+        parent_path = (*parent_path, ("subsection", subsection))
+    if target is None:
+        return _reject_payload_shape(
+            "typed_target_carrier_missing",
+            (
+                "The source-proved definition-child sibling carrier could not be "
+                "paired with the canonical parsed LegalAddress target; no path-only "
+                "definition child target may cross the lowering waist."
+            ),
+            {
+                "carrier_field": "target",
+                "carrier_field_type": "missing",
+                "carrier_field_witness": str(definition_child_insert.get("target_ref") or "")[:400],
+            },
+        )
+    if target.root not in (None, "body") or target.path[: len(parent_path)] != parent_path:
+        return _reject_payload_shape(
+            "typed_target_carrier_scope_mismatch",
+            (
+                "The canonical parsed LegalAddress does not name the source-proved "
+                "body definition parent; lowering must not rebuild a target from "
+                "section/subsection strings or cross a compartment root."
+            ),
+            {
+                "carrier_field": "target",
+                "carrier_field_type": type(target).__name__,
+                "carrier_field_witness": legal_address_identity_token(target),
+                "expected_parent_path": parent_path,
+            },
+        )
+    parent_ordinals = tuple(
+        (index, ordinal)
+        for index, ordinal in target.ordinals
+        if index < len(parent_path)
+    )
+    parent_coordinate = LegalAddress(
+        path=parent_path,
+        ordinals=parent_ordinals,
+        root=target.root,
+    )
+    preceding_target = LegalAddress(
+        path=(*parent_path, ("item", str(definition_child_insert["anchor_label"]))),
+        ordinals=parent_ordinals,
+        root=parent_coordinate.root,
+    )
     rule_id = str(definition_child_insert.get("rule_id") or UK_DEFINITION_CHILD_STRUCTURAL_SIBLING_INSERT_RULE_ID)
     tail_connector = (
         tail_connector_raw.strip().lower()
         if isinstance(tail_connector_raw, str)
         else ""
+    )
+    lowering_detail = {
+        key: value
+        for key, value in definition_child_insert.items()
+        if key != "rule_id"
+    }
+    lowering_detail.update(
+        {
+            "typed_target": legal_address_identity_token(parent_coordinate),
+            "typed_anchor_target": legal_address_identity_token(preceding_target),
+        }
     )
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
@@ -717,11 +780,7 @@ def lower_uk_definition_child_structural_sibling_insert(
         effect=effect,
         extracted_el=extracted_el,
         extracted_text=extracted_text,
-        detail={
-            key: value
-            for key, value in definition_child_insert.items()
-            if key != "rule_id"
-        },
+        detail=lowering_detail,
     )
     src = OperationSource(
         statute_id=effect.affecting_act_id,
@@ -730,17 +789,8 @@ def lower_uk_definition_child_structural_sibling_insert(
         raw_text=extraction_witness.extracted_text,
     )
     custom_ops: list[LegalOperation] = []
-    parent_path: tuple[tuple[str, str], ...] = (
-        ("section", str(definition_child_insert["section"])),
-    )
-    subsection = str(definition_child_insert.get("subsection") or "").strip()
-    if subsection:
-        parent_path = (*parent_path, ("subsection", subsection))
-    preceding_target = LegalAddress(
-        path=(*parent_path, ("item", str(definition_child_insert["anchor_label"])))
-    )
     if tail_connector:
-        connector_target = LegalAddress(path=parent_path)
+        connector_target = parent_coordinate
         connector_selector = (
             "TEXT_IN_DEFINITION_CHILD_PARAGRAPH_"
             f"{definition_child_insert['definition_term']}{US}"
@@ -798,7 +848,9 @@ def lower_uk_definition_child_structural_sibling_insert(
         )
     for payload_index, payload in enumerate(payloads_raw):
         payload_target = LegalAddress(
-            path=(*parent_path, ("item", str(payload["label"])))
+            path=(*parent_path, ("item", str(payload["label"]))),
+            ordinals=parent_ordinals,
+            root=parent_coordinate.root,
         )
         payload_text = str(payload["text"])
         if tail_connector and payload_index == len(payloads_raw) - 1:
