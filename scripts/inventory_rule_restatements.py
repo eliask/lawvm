@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+"""Enumerate rule restatement surfaces without creating a new rule owner.
+
+This is the bounded A2 observation lane.  It starts from the existing
+``FINDING_REGISTRY`` and probes the maintained consumers that repeat or project
+its meaning: strict disposition, production liveness, codec/projection,
+schema, shard ownership, and documentation.  The report is evidence only;
+neither the probe list nor its JSON projection can authorize replay or strict
+behavior.
+
+The first scope is the three FI apply-guard findings covered by the A1 envelope.
+The scope is intentionally small so an owner can be selected and the exact
+parity obligations reviewed before any mechanical view generation is allowed.
+Unknown codes and unreadable probe files fail loudly.  A missing probe anchor is
+reported as a typed ``not_measured`` row rather than silently becoming an empty
+success.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal, Sequence
+
+from lawvm.core.observation_registry import FINDING_REGISTRY
+from lawvm.substrate.canonical_json import JsonValue
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+SCHEMA_ID = "lawvm.rule_restatement_inventory"
+SCHEMA_VERSION = 1
+CANONICAL_OWNER = "lawvm.core.observation_registry.FINDING_REGISTRY"
+
+RestatementCategory = Literal[
+    "registration",
+    "strict_disposition",
+    "liveness",
+    "codec",
+    "schema_listing",
+    "shard_ownership",
+    "projection",
+    "documentation",
+]
+SurfaceStatus = Literal["measured", "not_measured"]
+SurfaceRole = Literal[
+    "canonical_owner",
+    "derived_consumer",
+    "production_witness",
+    "schema_contract",
+    "coverage_mapping",
+    "normative_documentation",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class SurfaceProbe:
+    """One reviewed source anchor used to measure a restatement surface."""
+
+    category: RestatementCategory
+    path: str
+    anchor: str
+    role: SurfaceRole
+    source_reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class SurfaceEvidence:
+    """Typed evidence for one category/code pair."""
+
+    finding_code: str
+    category: RestatementCategory
+    path: str
+    anchor: str
+    role: SurfaceRole
+    status: SurfaceStatus
+    line: int | None
+    literal_reference_lines: tuple[int, ...]
+    source_reason: str
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RuleRestatementInventory:
+    """Observation-only report over one bounded finding-code scope."""
+
+    schema_id: str
+    schema_version: int
+    authority: Literal["observation_only"]
+    canonical_owner: str
+    finding_codes: tuple[str, ...]
+    surfaces: tuple[SurfaceEvidence, ...]
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        """Return the report projection; this is not a replay carrier."""
+
+        rows: list[JsonValue] = []
+        for surface in self.surfaces:
+            rows.append(
+                {
+                    "finding_code": surface.finding_code,
+                    "category": surface.category,
+                    "path": surface.path,
+                    "anchor": surface.anchor,
+                    "role": surface.role,
+                    "status": surface.status,
+                    "line": surface.line,
+                    "literal_reference_lines": list(surface.literal_reference_lines),
+                    "source_reason": surface.source_reason,
+                    "reason": surface.reason,
+                }
+            )
+        return {
+            "schema_id": self.schema_id,
+            "schema_version": self.schema_version,
+            "authority": self.authority,
+            "canonical_owner": self.canonical_owner,
+            "finding_codes": list(self.finding_codes),
+            "surfaces": rows,
+        }
+
+
+DEFAULT_FINDING_CODES: tuple[str, ...] = (
+    "APPLY.GRANULARITY_ESCALATION_AT_OP",
+    "APPLY.PAYLOAD_SMUGGLING_AT_OP",
+    "APPLY.UNSTATED_MIGRATION_AT_OP",
+)
+
+
+# This is an observation probe list, not a registry.  It records the existing
+# owners/consumers that must be considered before A2 can generate a mechanical
+# view.  A probe can be ``not_measured``; that state is deliberately visible.
+SURFACE_PROBES: tuple[SurfaceProbe, ...] = (
+    SurfaceProbe(
+        "registration",
+        "src/lawvm/core/observation_registry.py",
+        "FINDING_REGISTRY",
+        "canonical_owner",
+        "the core registry documents itself as the single finding authority",
+    ),
+    SurfaceProbe(
+        "strict_disposition",
+        "src/lawvm/core/compile_result.py",
+        'default_enforcement in ("strict_fail", "hard_fail")',
+        "derived_consumer",
+        "strict verdict selection reads the registered enforcement metadata",
+    ),
+    SurfaceProbe(
+        "liveness",
+        "tests/test_fi_guard_liveness.py",
+        "FIRE_DRILLS",
+        "production_witness",
+        "FI guard-liveness drills partition blocking registry codes",
+    ),
+    SurfaceProbe(
+        "codec",
+        "src/lawvm/tools/certificate_bundle.py",
+        "build_disposition_matrix",
+        "derived_consumer",
+        "certificate disposition rows derive from FINDING_REGISTRY",
+    ),
+    SurfaceProbe(
+        "schema_listing",
+        "notes/CERTIFICATE_SCHEMA_V0.md",
+        "schema: lawvm.certificate.v0",
+        "schema_contract",
+        "the certificate schema is a separate documented contract",
+    ),
+    SurfaceProbe(
+        "shard_ownership",
+        "scripts/test_shard.py",
+        "test_fi_guard_liveness.py",
+        "coverage_mapping",
+        "the shard map owns execution coverage for the liveness witness",
+    ),
+    SurfaceProbe(
+        "projection",
+        "src/lawvm/finland/replay_findings.py",
+        "spec.default_enforcement",
+        "derived_consumer",
+        "replay findings project registry enforcement into a typed finding",
+    ),
+    SurfaceProbe(
+        "documentation",
+        "notes/LAWVM_PIPELINE_CONTRACT.md",
+        "FINDING_REGISTRY",
+        "normative_documentation",
+        "the pipeline contract states the registry/liveness obligation",
+    ),
+)
+
+
+def _validated_codes(codes: Sequence[str]) -> tuple[str, ...]:
+    normalized = tuple(sorted(set(codes)))
+    if not normalized:
+        raise ValueError(
+            "at least one finding code is required; "
+            "rule_id=rule_restatement_inventory.scope"
+        )
+    unknown = tuple(code for code in normalized if code not in FINDING_REGISTRY)
+    if unknown:
+        raise ValueError(
+            f"finding code(s) are absent from {CANONICAL_OWNER}: {list(unknown)!r}; "
+            "rule_id=rule_restatement_inventory.scope"
+        )
+    return normalized
+
+
+def _read_probe(repo_root: Path, probe: SurfaceProbe) -> str:
+    path = repo_root / probe.path
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError(
+            f"cannot read restatement probe {path}: {type(exc).__name__}: {exc}; "
+            "rule_id=rule_restatement_inventory.probe_read"
+        ) from exc
+
+
+def measure_surface(
+    repo_root: Path,
+    finding_code: str,
+    probe: SurfaceProbe,
+) -> SurfaceEvidence:
+    """Measure one source anchor and preserve missing-anchor uncertainty."""
+
+    text = _read_probe(repo_root, probe)
+    lines = text.splitlines()
+    anchor_line = next(
+        (index for index, line in enumerate(lines, start=1) if probe.anchor in line),
+        None,
+    )
+    literal_lines = tuple(
+        index for index, line in enumerate(lines, start=1) if finding_code in line
+    )
+    if anchor_line is None:
+        return SurfaceEvidence(
+            finding_code=finding_code,
+            category=probe.category,
+            path=probe.path,
+            anchor=probe.anchor,
+            role=probe.role,
+            status="not_measured",
+            line=None,
+            literal_reference_lines=literal_lines,
+            source_reason=probe.source_reason,
+            reason=(
+                "reviewed probe anchor is absent; no empty-success interpretation "
+                "is permitted"
+            ),
+        )
+    return SurfaceEvidence(
+        finding_code=finding_code,
+        category=probe.category,
+        path=probe.path,
+        anchor=probe.anchor,
+        role=probe.role,
+        status="measured",
+        line=anchor_line,
+        literal_reference_lines=literal_lines,
+        source_reason=probe.source_reason,
+    )
+
+
+def build_inventory(
+    *, repo_root: Path = _REPO_ROOT,
+    finding_codes: Sequence[str] = DEFAULT_FINDING_CODES,
+) -> RuleRestatementInventory:
+    """Build the bounded report from the existing canonical registry."""
+
+    codes = _validated_codes(finding_codes)
+    surfaces = tuple(
+        measure_surface(repo_root, code, probe)
+        for code in codes
+        for probe in SURFACE_PROBES
+    )
+    return RuleRestatementInventory(
+        schema_id=SCHEMA_ID,
+        schema_version=SCHEMA_VERSION,
+        authority="observation_only",
+        canonical_owner=CANONICAL_OWNER,
+        finding_codes=codes,
+        surfaces=surfaces,
+    )
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--code",
+        dest="finding_codes",
+        action="append",
+        help="finding code to include (repeatable; defaults to the A1 FI scope)",
+    )
+    parser.add_argument(
+        "--repo-root",
+        type=Path,
+        default=_REPO_ROOT,
+        help="repository root containing the reviewed source probes",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="emit the observation-only report as deterministic JSON",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        inventory = build_inventory(
+            repo_root=args.repo_root,
+            finding_codes=args.finding_codes or DEFAULT_FINDING_CODES,
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(inventory.to_jsonable(), ensure_ascii=True, sort_keys=True))
+    else:
+        measured = sum(surface.status == "measured" for surface in inventory.surfaces)
+        total = len(inventory.surfaces)
+        print(
+            f"schema={inventory.schema_id}.v{inventory.schema_version}; "
+            f"authority={inventory.authority}; codes={len(inventory.finding_codes)}; "
+            f"surfaces_measured={measured}/{total}; canonical_owner={inventory.canonical_owner}"
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

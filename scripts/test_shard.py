@@ -886,6 +886,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # A1 prerequisite census: count repeated production-path FI apply-drill
         # envelopes before any declarative harness refactor.
         "test_inventory_guard_drill_repetitions.py",
+        # A2 observation-only owner/restatement census; it must not become a
+        # second finding registry or authority spine.
+        "test_inventory_rule_restatements.py",
         # E1 test-evidence census: reviewed metadata plus explicit
         # unclassified residuals.  This is observation-only and does not
         # authorize replay or test deletion.
@@ -2020,6 +2023,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "core_ir_contracts",
     ),
     "scripts/inventory_guard_drill_repetitions.py": ("core_discipline_gates",),
+    # A2 rule-restatement inventory is a read-only projection over the existing
+    # FINDING_REGISTRY owner; keep its focused tests in the discipline shard.
+    "scripts/inventory_rule_restatements.py": ("core_discipline_gates",),
     "tests/data/frozen_residue_sensor_baseline.json": ("core_discipline_gates",),
     # The broad UK baseline is a UK replay diagnostic producer and its D10
     # classification audit is exercised by the shared Finland guard-liveness

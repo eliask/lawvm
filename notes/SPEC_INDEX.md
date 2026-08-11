@@ -99,6 +99,7 @@ the architecture, keep it explanatory.
 - [ACCIDENTAL_COMPLEXITY_E2_FI_MUTATION_MATRIX_2026-08-11.md](ACCIDENTAL_COMPLEXITY_E2_FI_MUTATION_MATRIX_2026-08-11.md) — descriptive E2 FI mutation matrix; witness-linked and retains manual frontiers
 - [ACCIDENTAL_COMPLEXITY_E3_FI_BATCH_ACCOUNTING_2026-08-11.md](ACCIDENTAL_COMPLEXITY_E3_FI_BATCH_ACCOUNTING_2026-08-11.md) — descriptive E3 FI capture-batch account; records population, bounded selection, stable witnesses, and typed availability/outcomes
 - [ACCIDENTAL_COMPLEXITY_A1_GUARD_DRILL_CENSUS_2026-08-11.md](ACCIDENTAL_COMPLEXITY_A1_GUARD_DRILL_CENSUS_2026-08-11.md) — descriptive A1 prerequisite census; records the repeated FI apply-drill seam without granting harness or replay authority
+- [ACCIDENTAL_COMPLEXITY_A2_RULE_RESTATEMENT_INVENTORY_2026-08-11.md](ACCIDENTAL_COMPLEXITY_A2_RULE_RESTATEMENT_INVENTORY_2026-08-11.md) — descriptive A2 owner-selection inventory; maps FI finding restatement surfaces without minting a second registry or authority spine
 
 ## Theory and Long-Term Design
 
