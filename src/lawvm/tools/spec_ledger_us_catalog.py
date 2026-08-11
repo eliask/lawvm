@@ -1518,6 +1518,82 @@ _US_RULE_SPECS: Dict[str, str] = {
         "permanent edition could not be proven — an ambiguous temporal residual, not a "
         "reversion claim."
     ),
+    "us_temporal_operation_disposition_account": (
+        "Every US legal operation receives exactly one typed temporal disposition and "
+        "the account retains blocked rows instead of dropping unsupported timing lanes."
+    ),
+    "us_temporal_source_missing": (
+        "An operation without typed source provenance remains unresolved; source absence "
+        "never defaults the operation to immediate effect."
+    ),
+    "us_temporal_effective_date_scheduled": (
+        "A proved future effective date is recorded as scheduled at a selected as-of "
+        "coordinate rather than applied early."
+    ),
+    "us_temporal_condition_pending": (
+        "A conditional operation without a typed resolution fact remains pending and "
+        "cannot acquire replay authority from source prose alone."
+    ),
+    "us_temporal_applicability_unresolved": (
+        "An operation with scoped applicability is held pending until a typed fact proves "
+        "the exact scope; a missing or false fact is retained as a residual."
+    ),
+    "us_temporal_temporary_expired": (
+        "An operation with an exclusive expiry cutoff is classified expired at or after "
+        "that cutoff unless a typed saved-case fact applies."
+    ),
+    "us_temporal_saved_case_overlay": (
+        "A typed saved-case fact retains a temporary effect beyond expiry only within its "
+        "validity horizon."
+    ),
+    "us_temporal_temporary_overlay_active": (
+        "A temporary operation is classified active only between its typed effective and "
+        "exclusive expiry coordinates."
+    ),
+    "us_temporal_immediate_at_enactment": (
+        "A commenced operation with no future effective date or expiry is classified "
+        "immediate at or after its enacted/effective coordinate."
+    ),
+    "us_temporal_disposition_totality": (
+        "Malformed or incomplete temporal source facts remain a named unresolved record "
+        "and never fall through to an unstated default."
+    ),
+    "us_temporal_temporary_overlay": (
+        "A temporary provision is materialized as an overlay over a retained permanent "
+        "background, with explicit selection and lineage evidence."
+    ),
+    "us_temporal_sunset_reversion_materialized": (
+        "A proven sunset classification becomes a content-bearing temporary overlay whose "
+        "expiry selects the permanent background and emits the lineage event witness."
+    ),
+    "us_temporal_overlay_content_unresolved": (
+        "An overlay with missing content is withheld at materialization; no text is "
+        "synthesized from an oracle or raw note."
+    ),
+    "us_temporal_keeper_coordinate": (
+        "A keeper comparison records release-point and legal-time coordinates as separate "
+        "typed evidence rather than treating a year label as a complete state."
+    ),
+    "us_temporal_keeper_legal_commensurability": (
+        "Text comparison proceeds only when title, keeper group, legal time, scope, "
+        "condition, expiry, and saved-case coordinates are equal."
+    ),
+    "us_temporal_keeper_incommensurate": (
+        "Mismatched keeper roles, titles, or comparison groups are blocked before any "
+        "oracle/text comparison is attempted."
+    ),
+    "us_temporal_keeper_coordinate_missing": (
+        "Unknown keeper roles or otherwise incomplete coordinate evidence remain an "
+        "unresolved comparison residual."
+    ),
+    "us_temporal_same_moment_conflict_blocked": (
+        "An existing typed same-moment incompatible payload blocks temporal comparison "
+        "before text equality can influence adjudication."
+    ),
+    "us_temporal_coordinate_date_shape": (
+        "Temporal coordinate dates are accepted only as exact real YYYY-MM-DD values; "
+        "malformed dates remain a named source-shape failure."
+    ),
     # --- PL import hygiene ------------------------------------------------------------
     "us_plaw_import_unrecognized_member": (
         "A Public Law USLM member element was not a recognized importable unit — "
@@ -2191,6 +2267,25 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_nonpositive_target_via_paren": US_CONFIDENCE_HEURISTIC,
     "us_nonpositive_target_via_href": US_CONFIDENCE_HEURISTIC,
     "us_sunset_temporary_provision_reverted_to_prior_permanent": US_CONFIDENCE_HEURISTIC,
+    "us_temporal_operation_disposition_account": US_CONFIDENCE_CERTAIN,
+    "us_temporal_source_missing": US_CONFIDENCE_CERTAIN,
+    "us_temporal_effective_date_scheduled": US_CONFIDENCE_CERTAIN,
+    "us_temporal_condition_pending": US_CONFIDENCE_HEURISTIC,
+    "us_temporal_applicability_unresolved": US_CONFIDENCE_HEURISTIC,
+    "us_temporal_temporary_expired": US_CONFIDENCE_CERTAIN,
+    "us_temporal_saved_case_overlay": US_CONFIDENCE_HEURISTIC,
+    "us_temporal_temporary_overlay_active": US_CONFIDENCE_CERTAIN,
+    "us_temporal_immediate_at_enactment": US_CONFIDENCE_CERTAIN,
+    "us_temporal_disposition_totality": US_CONFIDENCE_CERTAIN,
+    "us_temporal_temporary_overlay": US_CONFIDENCE_CERTAIN,
+    "us_temporal_sunset_reversion_materialized": US_CONFIDENCE_HEURISTIC,
+    "us_temporal_overlay_content_unresolved": US_CONFIDENCE_CERTAIN,
+    "us_temporal_keeper_coordinate": US_CONFIDENCE_CERTAIN,
+    "us_temporal_keeper_legal_commensurability": US_CONFIDENCE_CERTAIN,
+    "us_temporal_keeper_incommensurate": US_CONFIDENCE_CERTAIN,
+    "us_temporal_keeper_coordinate_missing": US_CONFIDENCE_HEURISTIC,
+    "us_temporal_same_moment_conflict_blocked": US_CONFIDENCE_CERTAIN,
+    "us_temporal_coordinate_date_shape": US_CONFIDENCE_CERTAIN,
     "us_section_redesignate_relabel": US_CONFIDENCE_HEURISTIC,
 }
 
