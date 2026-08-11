@@ -5,6 +5,7 @@ from dataclasses import replace
 from typing import Any, Optional
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_container, _addr_leaf_kind
 from lawvm.uk_legislation.heading_facets import _is_heading_only_ref
 from lawvm.uk_legislation.replay_text import _compact_normalized_text
@@ -211,7 +212,7 @@ def _schedule_list_entry_selector_from_parts(
         "anchor_text": anchor_text,
         "inserted_text": inserted_text,
         "target_ref": target_ref,
-        "target": str(target),
+        "target": legal_address_identity_token(target),
     }
 
 
@@ -433,7 +434,7 @@ def _uk_connector_preceding_child_list_entry_substitution_selector(
         "inserted_text": inserted_body,
         "inserted_label": _clean_num(label_match.group("label")),
         "target_ref": target_ref,
-        "target": str(target),
+        "target": legal_address_identity_token(target),
         "entry_carrier_family": "non_schedule_local_list",
         "source_anchor_form": "connector_preceding_child",
         "heading_text": _strip_schedule_entry_phrase(match.group("heading")),
@@ -588,7 +589,7 @@ def _uk_schedule_list_entry_repeal_selector(
                     "rule_id": UK_SCHEDULE_LIST_ENTRY_REPEAL_RULE_ID,
                     "anchors": list(anchors),
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "entry_carrier_family": "non_schedule_local_list",
                     "source_anchor_form": "type_label",
                 }
@@ -620,7 +621,7 @@ def _uk_schedule_list_entry_repeal_selector(
                     "rule_id": UK_SCHEDULE_LIST_ENTRY_REPEAL_RULE_ID,
                     "anchors": [anchor],
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "entry_carrier_family": "non_schedule_local_list",
                     "source_anchor_form": "local_entry_relating_to",
                 }
@@ -638,7 +639,7 @@ def _uk_schedule_list_entry_repeal_selector(
             "rule_id": UK_SCHEDULE_LIST_ENTRY_REPEAL_RULE_ID,
             "anchors": list(anchors),
             "target_ref": target_ref,
-            "target": str(target),
+                    "target": legal_address_identity_token(target),
             "entry_carrier_family": "non_schedule_local_list",
             "source_anchor_form": "exception_label",
         }
@@ -693,7 +694,7 @@ def _uk_schedule_list_entry_repeal_selector(
         "rule_id": UK_SCHEDULE_LIST_ENTRY_REPEAL_RULE_ID,
         "anchors": list(anchors),
         "target_ref": target_ref,
-        "target": str(target),
+        "target": legal_address_identity_token(target),
     }
     if match is not None and "in schedule" in match.group(0).lower():
         selector["source_anchor_form"] = "repeal_table_schedule_entries"
@@ -786,7 +787,7 @@ def _uk_schedule_list_entry_replace_selector(
                 "replacement_text": replacement_texts[0],
                 "replacement_texts": replacement_texts,
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_anchor_form": "plural_quoted_entries_relating_to",
                 "replacement_payload_form": "index_entry_section_ref_sequence",
             }
@@ -837,6 +838,6 @@ def _uk_schedule_list_entry_replace_selector(
         "replacement_text": replacement,
         "replacement_texts": replacement_texts,
         "target_ref": target_ref,
-        "target": str(target),
+        "target": legal_address_identity_token(target),
         **({"source_anchor_form": source_anchor_form} if source_anchor_form else {}),
     }

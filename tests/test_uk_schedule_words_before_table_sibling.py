@@ -9,6 +9,7 @@ observation so the consumed sibling effect is visible in the lowering census.
 """
 from __future__ import annotations
 
+import json
 from typing import Any, Iterable, cast
 
 from lxml import etree as ET
@@ -106,6 +107,46 @@ def test_base_target_lowers_series_without_deferral_observation() -> None:
     assert result.ops
     assert result.ops[0].action is StructuralAction.REPLACE
     assert not any(r.get("rule_id") == _DEFERRAL_RULE_ID for r in records)
+
+
+def test_words_before_table_projection_preserves_root_and_ordinals() -> None:
+    records: list[dict[str, Any]] = []
+    effect = _effect()
+    block = _block("161", "161A", "161B")
+    extracted_text = "".join(cast(Iterable[str], block.itertext()))
+    result = _try_lower_schedule_words_before_table_substitution(
+        effect=effect,
+        action="substitute",
+        effect_type="words substituted",
+        t_str="schedule-1-paragraph-161",
+        target=LegalAddress(
+            path=(("schedule", "1"), ("paragraph", "161")),
+            root="supplements",
+            ordinals=((0, 2),),
+        ),
+        extracted_el=block,
+        extracted_text=extracted_text,
+        sequence=0,
+        effect_witness=_uk_effect_witness(effect, authority_layer="AFFECTING_ACT_TEXT"),
+        extraction_witness=_uk_extraction_witness(
+            effect,
+            extracted_el=block,
+            extracted_text=extracted_text,
+            metadata_fallback_used=False,
+        ),
+        original_targets_str=["schedule-1-paragraph-161"],
+        lowering_rejections_out=records,
+    )
+
+    assert result.ops
+    projection = next(
+        json.loads(tag)
+        for tag in result.ops[0].provenance_tags
+        if tag.startswith("{")
+    )
+    assert projection["target"] == (
+        "@supplements schedule:1/paragraph:161[ordinals:0=2]"
+    )
 
 
 def test_sibling_target_emits_deferral_observation_not_silent_drop() -> None:

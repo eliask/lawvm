@@ -1612,3 +1612,28 @@ This closes one source-elaboration → legal-state child-range identity seam
 under UK-TOT-001/019/024/025.  It does not infer an inserted subsection from
 raw prose, recover trailing labels from lossy paths, or promote a serialized
 target token to replay authority.
+
+### v325 UK schedule selector identity projections (2026-08-12)
+
+The schedule-list and schedule-special lowerers still rendered typed target
+addresses with ``str(target)`` in selector/provenance mappings.  Ordinary
+addresses were byte-compatible, but a duplicate schedule/section occurrence
+could lose its sparse ordinal frame as the source evidence crossed into the
+lowering sidecar.  The schedule selector and schedule lowerer families now use
+the shared ``legal_address_identity_token`` for every target projection.  The
+change is evidence-only: replay continues to consume the typed operation
+target, and no serialized selector string grants mutation authority.
+
+Evidence and gates:
+
+- words-before-table production lowerer preserves an explicit supplements root
+  and parent ordinal in its provenance target projection;
+- connector-preceding-child selector preserves an explicit body root and
+  ordinal in its typed target projection;
+- ordinary rootless selector output remains byte-compatible;
+- schedule compiler plus sibling-deferral tests: 1,503 passed; targeted
+  Ruff/Ty and ``git diff --check`` clean.
+
+This closes one evidence/projection identity seam under UK-TOT-001/019/024/025.
+It does not use selector text to resolve a live target or infer a schedule
+occurrence from source prose.

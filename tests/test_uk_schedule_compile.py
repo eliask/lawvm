@@ -52173,6 +52173,25 @@ def test_compile_connector_preceding_child_substitution_splits_connector_and_chi
     )
 
 
+def test_schedule_connector_selector_preserves_address_identity_token() -> None:
+    target = LegalAddress(
+        path=(("section", "558"),),
+        root="body",
+        ordinals=((0, 2),),
+    )
+    selector = effect_schedule_lowering_mod._uk_connector_preceding_child_list_entry_substitution_selector(
+        target_ref="s. 558",
+        target=target,
+        extracted_text=(
+            "Under the heading \u201cType 2\u201d, for \u201cor\u201d preceding paragraph "
+            "(c) substitute— bb section 96 of the Charities Act 2011, or ."
+        ),
+    )
+
+    assert selector is not None
+    assert selector["target"] == "@body section:558[ordinals:0=2]"
+
+
 @pytest.mark.parametrize(
     ("connector_selector", "reason_code"),
     [
