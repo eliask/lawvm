@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools.uk_structural_comparison_v2 import (
     UKComparisonDisposition,
@@ -93,6 +93,23 @@ def test_rooted_snapshot_keeps_body_and_supplement_same_labels_distinct() -> Non
     assert any(address.root == "body" for address in keys)
     assert any(address.root == "supplements" for address in keys)
     assert not snapshot.collisions
+
+
+def test_supplement_root_uses_its_legal_schedule_path() -> None:
+    schedule = IRNode(
+        kind=IRNodeKind.SCHEDULE,
+        label="1",
+        attrs={"eId": "schedule-1"},
+        children=(_section("1", "Schedule text", eid="schedule-section-1"),),
+    )
+
+    snapshot = snapshot_from_ir(_statute(body_children=(), supplements=(schedule,)))
+
+    addresses = {node.key.address for node in snapshot.nodes}
+    assert LegalAddress(path=(("schedule", "1"),), root="supplements") in addresses
+    assert LegalAddress(
+        path=(("schedule", "1"), ("section", "1")), root="supplements"
+    ) in addresses
 
 
 def test_duplicate_same_label_is_collision_not_traversal_order_winner() -> None:

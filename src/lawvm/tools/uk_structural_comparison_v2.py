@@ -281,9 +281,16 @@ def snapshot_from_ir(statute: IRStatute) -> UKComparisonSnapshot:
     ):
         candidates.append(_surface_for_node(statute.statute_id, node, address))
     for supplement in statute.supplements:
+        # A schedule/annex is a real root node in the supplements compartment,
+        # not an anonymous container.  Its legal address therefore starts with
+        # its own kind/label (``schedule:1``), matching replay targets and
+        # preserving duplicate-label collisions at that rooted path.  Body is
+        # the sole synthetic statute root and intentionally remains at ``()``.
+        supplement_path = ((supplement.kind.value, _node_label(supplement)),)
         for node, address in _iter_rooted_nodes(
             supplement,
             root_name="supplements",
+            parent_path=supplement_path,
         ):
             candidates.append(_surface_for_node(statute.statute_id, node, address))
 

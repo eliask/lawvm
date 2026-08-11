@@ -329,10 +329,11 @@ def test_collision_is_not_resolved_by_first_node() -> None:
     collision_row = next(
         row
         for row in account.rows
-        if row.key.address == LegalAddress(path=(), root="supplements")
+        if row.key.address
+        == LegalAddress(path=(("schedule", "1"),), root="supplements")
     )
     assert collision_row.terminal is UKDivergenceTerminal.COMPARISON_IDENTITY_COLLISION
     assert collision_row.key.address == LegalAddress(
-        path=(),
+        path=(("schedule", "1"),),
         root="supplements",
     )
