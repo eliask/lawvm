@@ -71,6 +71,14 @@ _NS = {"u": USLM_NS}
 # finding id flags anything left unlowered.
 # ---------------------------------------------------------------------------
 RULE_STRIKE_INSERT = "us_amend_strike_insert"
+# A source-owned compound whose typed members are one exact structural strike,
+# optional terminal-punctuation replacement/redesignation, and a sibling node
+# insertion.  The lowerer emits every member in source order and stamps one
+# atomic group id; malformed or paragraph-level variants remain on the existing
+# held-out residual lane.
+RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND = (
+    "us_amend_strike_insert_structural_compound"
+)
 # A narrow strike/insert form whose OLD operand is quoted but whose NEW operand
 # is an unquoted, bounded section reference (for example, ``striking
 # “section 5338(i)” and inserting section 5338(f)``). The parser requires the
@@ -7653,6 +7661,505 @@ _STRIKE_UNIT_INSERT_NODE_RE = re.compile(
     rf"(?:\s+new)?\s+(?:{_KIND_WORDS})s?\b",
     re.IGNORECASE,
 )
+# A narrow typed compound lane for the three witnessed forms where a structural
+# sibling insertion is accompanied by one exact child-level edit.  The scanner
+# below is the single source-language recognizer: it proves the target ladder,
+# quoted operands, and direct typed payload children before minting ops.
+@dataclass(frozen=True, slots=True)
+class _StructuralCompoundAnchor:
+    """One source-owned insertion anchor and its typed payload family."""
+
+    chain: tuple[tuple[str, str], ...]
+    payload_kind: str
+    prefix_end: int
+
+
+@dataclass(frozen=True, slots=True)
+class _StructuralCompoundStrike:
+    """One parsed child strike in source order."""
+
+    chain: tuple[tuple[str, str], ...]
+    old: str | None
+    period: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _StructuralCompoundRedesignate:
+    """One parsed child redesignation in source order."""
+
+    source_chain: tuple[tuple[str, str], ...]
+    destination_chain: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _StructuralStrikeInsertCompound:
+    """Typed members of one narrow strike/insert structural compound."""
+
+    patches: tuple[tuple[LegalAddress, TextPatchSpec], ...]
+    renumber_pairs: tuple[tuple[LegalAddress, LegalAddress], ...]
+    anchor: LegalAddress
+    target: LegalAddress
+    payload: IRNode
+    payload_kind: str
+
+
+def _structural_compound_skip_space(text: str, cursor: int) -> int:
+    while cursor < len(text) and text[cursor].isspace():
+        cursor += 1
+    return cursor
+
+
+def _structural_compound_word_at(
+    text: str,
+    cursor: int,
+    word: str,
+) -> int | None:
+    """Consume one case-insensitive grammar word at ``cursor``."""
+
+    start = _structural_compound_skip_space(text, cursor)
+    end = start + len(word)
+    if text[start:end].casefold() != word.casefold():
+        return None
+    if end < len(text) and text[end].isalnum():
+        return None
+    return end
+
+
+def _structural_compound_words(
+    text: str,
+    cursor: int,
+    words: tuple[str, ...],
+) -> int | None:
+    for word in words:
+        next_cursor = _structural_compound_word_at(text, cursor, word)
+        if next_cursor is None:
+            return None
+        cursor = next_cursor
+    return cursor
+
+
+def _structural_compound_plural_kind_at(
+    text: str,
+    cursor: int,
+    kind: str,
+) -> int | None:
+    """Consume a singular/plural structural kind (``subclause(s)``)."""
+
+    start = _structural_compound_skip_space(text, cursor)
+    end = start + len(kind)
+    if text[start:end].casefold() != kind.casefold():
+        return None
+    if end < len(text) and text[end].casefold() == "s":
+        end += 1
+    if end < len(text) and text[end].isalnum():
+        return None
+    return end
+
+
+def _structural_compound_next_word(
+    text: str,
+    word: str,
+    cursor: int,
+) -> int | None:
+    """Find the next whole grammar word without rescanning through regex variants."""
+
+    folded = text.casefold()
+    needle = word.casefold()
+    while True:
+        position = folded.find(needle, cursor)
+        if position < 0:
+            return None
+        before_ok = position == 0 or not folded[position - 1].isalnum()
+        end = position + len(needle)
+        after_ok = end == len(folded) or not folded[end].isalnum()
+        if before_ok and after_ok:
+            return position
+        cursor = position + 1
+
+
+def _structural_compound_reference_at(
+    text: str,
+    cursor: int,
+) -> tuple[tuple[tuple[str, str], ...], int] | None:
+    """Parse ``subparagraph (D)`` / ``clause (ii)(II)`` as one typed ladder."""
+
+    start = _structural_compound_skip_space(text, cursor)
+    for kind in ("subparagraph", "subclause", "clause"):
+        kind_end = _structural_compound_word_at(text, start, kind)
+        if kind_end is None:
+            continue
+        cursor = _structural_compound_skip_space(text, kind_end)
+        labels: list[str] = []
+        while cursor < len(text) and text[cursor] == "(":
+            close = text.find(")", cursor + 1)
+            if close < 0:
+                return None
+            label = text[cursor + 1 : close]
+            if not label or any(
+                not (character.isascii() and character.isalnum())
+                for character in label
+            ):
+                return None
+            labels.append(label)
+            cursor = _structural_compound_skip_space(text, close + 1)
+        if not labels:
+            return None
+        first_level = _USC_LEVELS.index(kind)
+        if first_level + len(labels) > len(_USC_LEVELS):
+            return None
+        chain = tuple(
+            (_USC_LEVELS[first_level + offset], label)
+            for offset, label in enumerate(labels)
+        )
+        return chain, cursor
+    return None
+
+
+def _structural_compound_anchor(raw_text: str) -> _StructuralCompoundAnchor | None:
+    """Parse the one source anchor before the typed quoted-content payload."""
+
+    cursor = 0
+    while True:
+        candidates = tuple(
+            (position, word)
+            for word in ("inserting", "adding")
+            if (position := _structural_compound_next_word(raw_text, word, cursor))
+            is not None
+        )
+        if not candidates:
+            return None
+        action_start, action_word = min(candidates)
+        action_end = _structural_compound_word_at(raw_text, action_start, action_word)
+        if action_end is None:
+            return None
+        after_end = _structural_compound_words(raw_text, action_end, ("after",))
+        reference = (
+            _structural_compound_reference_at(raw_text, after_end)
+            if after_end is not None
+            else None
+        )
+        if reference is not None:
+            chain, reference_end = reference
+            marker_end = _structural_compound_words(
+                raw_text,
+                reference_end,
+                ("the", "following", "new"),
+            )
+            if marker_end is not None:
+                for payload_kind in ("subparagraph", "subclause"):
+                    payload_end = _structural_compound_plural_kind_at(
+                        raw_text,
+                        marker_end,
+                        payload_kind,
+                    )
+                    if payload_end is None:
+                        continue
+                    if payload_end == len(raw_text) or not raw_text[
+                        payload_end
+                    ].isalnum():
+                        return _StructuralCompoundAnchor(
+                            chain=chain,
+                            payload_kind=payload_kind,
+                            prefix_end=action_start,
+                        )
+        cursor = action_end
+
+
+def _structural_compound_strike_at(
+    text: str,
+    cursor: int,
+) -> tuple[_StructuralCompoundStrike, int] | None:
+    action_end = _structural_compound_word_at(text, cursor, "striking")
+    if action_end is None:
+        return None
+    cursor = _structural_compound_skip_space(text, action_end)
+    old: str | None
+    period = False
+    if cursor < len(text) and text[cursor] in {'"', "“"}:
+        opening = text[cursor]
+        closing = '"' if opening == '"' else "”"
+        close = text.find(closing, cursor + 1)
+        if close < 0:
+            return None
+        old = text[cursor + 1 : close]
+        phrase_end = _structural_compound_words(
+            text,
+            close + 1,
+            ("at", "the", "end", "of"),
+        )
+        if phrase_end is None:
+            return None
+        cursor = phrase_end
+    else:
+        old = None
+        period = True
+        phrase_end = _structural_compound_words(
+            text,
+            cursor,
+            ("the", "period", "at", "the", "end", "of"),
+        )
+        if phrase_end is None:
+            return None
+        cursor = phrase_end
+    reference = _structural_compound_reference_at(text, cursor)
+    if reference is None:
+        return None
+    chain, reference_end = reference
+    return _StructuralCompoundStrike(chain=chain, old=old, period=period), reference_end
+
+
+def _structural_compound_redesignate_at(
+    text: str,
+    cursor: int,
+) -> tuple[_StructuralCompoundRedesignate, int] | None:
+    action_end = _structural_compound_word_at(text, cursor, "redesignating")
+    if action_end is None:
+        return None
+    source = _structural_compound_reference_at(text, action_end)
+    if source is None:
+        return None
+    source_chain, source_end = source
+    as_end = _structural_compound_words(text, source_end, ("as",))
+    if as_end is None:
+        return None
+    destination = _structural_compound_reference_at(text, as_end)
+    if destination is None:
+        return None
+    destination_chain, destination_end = destination
+    return (
+        _StructuralCompoundRedesignate(
+            source_chain=source_chain,
+            destination_chain=destination_chain,
+        ),
+        destination_end,
+    )
+
+
+def _structural_compound_actions(
+    prefix: str,
+) -> tuple[_StructuralCompoundStrike | _StructuralCompoundRedesignate, ...] | None:
+    """Scan one compound prefix once, preserving each typed action in source order."""
+
+    cursor = 0
+    parsed: list[_StructuralCompoundStrike | _StructuralCompoundRedesignate] = []
+    while True:
+        candidates = tuple(
+            position
+            for word in ("striking", "redesignating")
+            if (position := _structural_compound_next_word(prefix, word, cursor))
+            is not None
+        )
+        if not candidates:
+            break
+        position = min(candidates)
+        if (
+            _structural_compound_next_word(prefix, "striking", position)
+            == position
+        ):
+            parsed_strike = _structural_compound_strike_at(prefix, position)
+            if parsed_strike is None:
+                return None
+            action, cursor = parsed_strike
+        else:
+            parsed_redesignate = _structural_compound_redesignate_at(prefix, position)
+            if parsed_redesignate is None:
+                return None
+            action, cursor = parsed_redesignate
+        parsed.append(action)
+    return tuple(parsed)
+
+
+def _structural_compound_address(
+    base: LegalAddress,
+    chain: tuple[tuple[str, str], ...],
+) -> LegalAddress | None:
+    """Attach a source-named child chain to the resolved typed host."""
+
+    if not chain or not base.path:
+        return None
+    first_kind, first_label = chain[0]
+    first_level = _USC_LEVELS.index(first_kind)
+    base_kind = base.leaf_kind()
+    base_level = _USC_LEVELS.index(base_kind) if base_kind in _USC_LEVELS else -1
+    if base_level > first_level:
+        return None
+    if base_level == first_level:
+        if base.leaf_label().casefold() != first_label.casefold():
+            return None
+        suffix = chain[1:]
+        prefix = base.path
+    else:
+        suffix = chain
+        prefix = base.path
+    for offset, (kind, _label) in enumerate(suffix, start=(1 if base_level == first_level else 0)):
+        expected_level = first_level + offset
+        if expected_level >= len(_USC_LEVELS) or kind != _USC_LEVELS[expected_level]:
+            return None
+    return LegalAddress(path=(*prefix, *suffix))
+
+
+def _parse_structural_strike_insert_compound(
+    *,
+    raw_text: str,
+    quoted: list[str],
+    actions: list[str],
+    payload_node: IRNode | None,
+    source_unit: ET.Element | None,
+    address: LegalAddress,
+) -> _StructuralStrikeInsertCompound | None:
+    """Prove the narrow structural compound before it receives replay authority.
+
+    The parser is deliberately limited to the witnessed subparagraph/subclause
+    family.  Paragraph-level compounds (including the existing negative fixture)
+    remain typed residuals until they have the same exact child-boundary proof.
+    """
+
+    if payload_node is None or not payload_node.text or source_unit is None:
+        return None
+    anchor_witness = _structural_compound_anchor(raw_text)
+    if anchor_witness is None:
+        return None
+    payload_kind = anchor_witness.payload_kind
+    anchor = _structural_compound_address(address, anchor_witness.chain)
+    if anchor is None or anchor.leaf_kind() not in _USC_LEVELS:
+        return None
+    prefix = raw_text[: anchor_witness.prefix_end]
+    parsed_actions = _structural_compound_actions(prefix)
+    if parsed_actions is None:
+        return None
+    strikes = tuple(
+        action
+        for action in parsed_actions
+        if isinstance(action, _StructuralCompoundStrike)
+    )
+    redesignates = tuple(
+        action
+        for action in parsed_actions
+        if isinstance(action, _StructuralCompoundRedesignate)
+    )
+    if len(strikes) != actions.count("delete"):
+        return None
+    insert_count = actions.count("insert")
+    # The structural splice owns one insert action.  A period strike may also
+    # carry a second, typed insert action for the replacement punctuation (as in
+    # ``striking the period ... and inserting \"; and\"``); no other compound
+    # may smuggle an additional insertion through this lane.
+    period_strikes = tuple(strike for strike in strikes if strike.period)
+    quoted_strikes = tuple(strike for strike in strikes if not strike.period)
+    if insert_count not in {1, 2} or (insert_count == 2 and not period_strikes):
+        return None
+    if len(redesignates) != actions.count("redesignate"):
+        return None
+    if len(redesignates) > 1:
+        return None
+    if len(quoted) != (2 if period_strikes else 1):
+        return None
+    if period_strikes and len(period_strikes) != 1:
+        return None
+    if not period_strikes and len(quoted_strikes) != 1:
+        return None
+
+    payload_members = _quoted_content_structural_members_for_kind(
+        source_unit,
+        kind=payload_kind,
+    )
+    if payload_members is None or len(payload_members) != len(payload_node.children):
+        return None
+    payload_labels: list[str] = []
+    for child, member in zip(payload_node.children, payload_members, strict=True):
+        child_kind = str(child.attrs.get("source_kind", child.kind.value)).casefold()
+        member_label = member.label or ""
+        if (
+            child_kind != payload_kind
+            or not child.label
+            or child.label.casefold() != member_label.casefold()
+            or not member_label
+        ):
+            return None
+        payload_labels.append(member_label)
+    if len(set(label.casefold() for label in payload_labels)) != len(payload_labels):
+        return None
+    if any(
+        label.casefold() == anchor.leaf_label().casefold()
+        for label in payload_labels
+    ):
+        return None
+
+    anchor_parent = anchor.parent()
+    if anchor_parent is None:
+        return None
+    patches: list[tuple[LegalAddress, TextPatchSpec]] = []
+    for strike in strikes:
+        target = _structural_compound_address(
+            address,
+            strike.chain,
+        )
+        if target is None or target.parent() != anchor_parent:
+            return None
+        if strike.period:
+            patches.append(
+                (
+                    target,
+                    TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=TextSelector(
+                            match_text=".",
+                            occurrence=0,
+                            occurrence_mode="Last",
+                        ),
+                        replacement=quoted[1],
+                    ),
+                )
+            )
+        else:
+            if not quoted or (strike.old or "").strip() != quoted[0].strip():
+                return None
+            patches.append(
+                (
+                    target,
+                    TextPatchSpec(
+                        kind=TextPatchKindEnum.DELETE,
+                        selector=TextSelector(match_text=quoted[0]),
+                    ),
+                )
+            )
+    if not patches:
+        return None
+
+    renumber_pairs: list[tuple[LegalAddress, LegalAddress]] = []
+    if redesignates:
+        redesignate = redesignates[0]
+        source = _structural_compound_address(
+            address,
+            redesignate.source_chain,
+        )
+        destination = _structural_compound_address(
+            address,
+            redesignate.destination_chain,
+        )
+        if source is None or destination is None:
+            return None
+        if (
+            source == destination
+            or source.parent() != anchor_parent
+            or destination.parent() != anchor_parent
+            or source.leaf_kind() != payload_kind
+            or destination.leaf_kind() != payload_kind
+        ):
+            return None
+        renumber_pairs.append((source, destination))
+
+    target = LegalAddress(
+        path=(*anchor_parent.path, (payload_kind, payload_labels[0]))
+    )
+    return _StructuralStrikeInsertCompound(
+        patches=tuple(patches),
+        renumber_pairs=tuple(renumber_pairs),
+        anchor=anchor,
+        target=target,
+        payload=payload_node,
+        payload_kind=payload_kind,
+    )
 # "striking paragraph (3) and inserting the following: '(3) ...'" — a single named
 # structural sub-unit is removed and one new unit spliced in its place.  The new unit
 # is not separately named in the prose (it is the quotedContent payload), so this is
@@ -11290,6 +11797,85 @@ def _lower_instruction(
                         extra_ops.extend(lowered_group[1:])
                         address = strike_insert_list.targets[0]
                         witness_rule_id = RULE_STRIKE_INSERT_UNIT_LIST
+        elif (
+            _INSERT_NODE_AFTER_RE.search(raw_text) is not None
+            and (
+                structural_compound := _parse_structural_strike_insert_compound(
+                    raw_text=raw_text,
+                    quoted=quoted,
+                    actions=actions,
+                    payload_node=payload_node,
+                    source_unit=source_unit,
+                    address=address,
+                )
+            )
+            is not None
+        ):
+            # The source owns an ordered compound: exact child-level strike(s),
+            # an optional redesignation, and one typed sibling insertion.  Keep
+            # every member in the source order and pass the complete group
+            # through the shared atomicity transform so no partial compound can
+            # reach replay.
+            members: list[LegalOperation] = []
+            for index, (patch_target, patch) in enumerate(
+                structural_compound.patches
+            ):
+                members.append(
+                    _make_op(
+                        StructuralAction.TEXT_PATCH,
+                        rule_id=RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
+                        operation_id=f"{instruction_id}#p{index}",
+                        text_patch=patch,
+                        target=patch_target,
+                        extra_provenance_tags=(
+                            RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
+                        ),
+                    )
+                )
+            for index, (from_address, to_address) in enumerate(
+                structural_compound.renumber_pairs
+            ):
+                members.append(
+                    _make_op(
+                        StructuralAction.RENUMBER,
+                        rule_id=RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
+                        operation_id=f"{instruction_id}#r{index}",
+                        target=from_address,
+                        destination=to_address,
+                        extra_provenance_tags=(
+                            RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
+                        ),
+                    )
+                )
+            members.append(
+                _make_op(
+                    StructuralAction.INSERT,
+                    rule_id=RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
+                    operation_id=f"{instruction_id}#i0",
+                    payload=structural_compound.payload,
+                    anchor=structural_compound.anchor,
+                    target=structural_compound.target,
+                    extra_provenance_tags=(
+                        RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
+                        RULE_INSERT_NODE_EXPLICIT_SUBUNIT_SCOPE,
+                    ),
+                )
+            )
+            lowered_group = _lower_atomic_group(
+                instruction_id,
+                accepted_members=tuple(members),
+            )
+            if lowered_group is None:
+                finding = _finding(
+                    COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
+                    "typed structural strike/insert compound failed atomic "
+                    "member adjudication; the whole group is held",
+                )
+            else:
+                op = lowered_group[0]
+                extra_ops.extend(lowered_group[1:])
+                address = structural_compound.patches[0][0]
+                witness_rule_id = RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND
         elif _INSERT_NODE_AFTER_RE.search(raw_text) is not None:
             finding = _finding(
                 COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
