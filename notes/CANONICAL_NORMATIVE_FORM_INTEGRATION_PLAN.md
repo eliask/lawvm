@@ -61,6 +61,17 @@
 > selected-state owner commitment, the report now retains and re-hashes that
 > exact root (rather than only a presence bit); this is evidence binding only
 > and does not qualify CNF or enter the public schema.
+> **Explicit selected-state owner crosswalk (2026-08-11):** The selected-state
+> qualification seam now accepts an optional, re-derivable crosswalk whose rows
+> join an ephemeral materialized-node handle to the existing observation-only
+> `ProvisionEntityId`/`ProvisionIncarnationId` carriers and an owner-supplied
+> occupancy. Optional `AddressAssignmentId`, identity-schema crosswalk, and
+> operation-identity crosswalks remain locator/lineage/effect evidence; they
+> cannot manufacture a missing row. Crosswalk-only lineage or operation evidence
+> therefore remains blocked, and direct bindings that disagree with crosswalk
+> rows emit a typed mismatch rather than relying on order. No FI/UK replay
+> product currently supplies these rows, so this closes the exact hand-off
+> contract without claiming a frontend qualification or changing replay state.
 > **CNF semantic-carrier shape guard (2026-08-11):** The CNF2 foundation now
 > rejects lookalike facet, attribute, extension, projected-unit, disposition,
 > witness, and residual rows at construction rather than allowing an
