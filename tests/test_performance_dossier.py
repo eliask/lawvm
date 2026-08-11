@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 
 from lawvm.core.performance_dossier import (
     DossierPartName,
+    OrderSemantics,
     PerformanceDossier,
     canonical_json_bytes,
     canonical_multiset_json_bytes,
@@ -12,8 +15,11 @@ from lawvm.core.performance_dossier import (
 
 
 def _dossier(*, findings: bytes = b"findings") -> PerformanceDossier:
-    payloads = {
-        name: (findings if name is DossierPartName.FINDINGS else name.value.encode(), "ordered")
+    payloads: dict[DossierPartName, tuple[bytes, OrderSemantics]] = {
+        name: (
+            findings if name is DossierPartName.FINDINGS else name.value.encode(),
+            cast(OrderSemantics, "ordered"),
+        )
         for name in DossierPartName
     }
     return PerformanceDossier.from_mapping(
@@ -38,7 +44,9 @@ def test_dossier_round_trip_and_missing_part_rejection() -> None:
         PerformanceDossier.from_mapping(
             subject_id="fi:1992/1535",
             semantic_input_root="a" * 64,
-            payloads={DossierPartName.VALUE: (b"x", "ordered")},
+            payloads={
+                DossierPartName.VALUE: (b"x", cast(OrderSemantics, "ordered"))
+            },
         )
 
 
@@ -51,7 +59,7 @@ def test_canonical_multiset_is_order_independent_but_ordered_bytes_are_not() -> 
 
 def test_dossier_rejects_wrong_part_order_and_duplicate_json_keys() -> None:
     dossier = _dossier()
-    rows = list(dossier.to_wire()["parts"])
+    rows = cast(list[dict[str, object]], dossier.to_wire()["parts"])
     assert isinstance(rows, list)
     rows[0], rows[1] = rows[1], rows[0]
     wire = dict(dossier.to_wire())

@@ -26,6 +26,10 @@ from lawvm.core.statute_facets import statute_title_address
 from lawvm.core.provenance import ExpiryOverride
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline import materialize_pit_ex
+from lawvm.core.timeline_materialization import (
+    _active_for_transparent_carrier,
+    _build_active_child_overrides,
+)
 from lawvm.core.timeline_invariants import (
     TimelineInvariantViolation,
     check_all_timeline_invariants,
@@ -1145,6 +1149,82 @@ def test_materialization_routes_transparent_carrier_descendant_without_duplicati
     )
     assert not any("TIMELINE_WITHOUT_IR" in item for item in consistency)
     assert not any("ACTIVE_DESCENDANT_NOT_MATERIALIZED" in item for item in consistency)
+
+
+def test_transparent_carrier_candidate_index_matches_full_active_scan() -> None:
+    """The candidate index is only a narrowing pass, never a new selector."""
+
+    parent_address = _addr(("section", "10"), ("paragraph", "2"))
+    unique_carrier = IRNode(
+        kind=IRNodeKind.SUBPARAGRAPH,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBPARAGRAPH,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="carrier child"),),
+            ),
+        ),
+    )
+    ambiguous_carrier = IRNode(
+        kind=IRNodeKind.SUBPARAGRAPH,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBPARAGRAPH,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="duplicate child"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBPARAGRAPH,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="second duplicate"),),
+            ),
+        ),
+    )
+    selected_child = _addr(
+        ("section", "10"),
+        ("paragraph", "2"),
+        ("subparagraph", "2"),
+    )
+    outside_child = _addr(
+        ("section", "11"),
+        ("paragraph", "2"),
+        ("subparagraph", "2"),
+    )
+    ordinal_child = LegalAddress(
+        path=selected_child.path,
+        ordinals=((len(selected_child.path) - 1, 2),),
+    )
+    active: dict[LegalAddress, IRNode | None] = {
+        selected_child: IRNode(kind=IRNodeKind.SUBPARAGRAPH, label="2"),
+        outside_child: IRNode(kind=IRNodeKind.SUBPARAGRAPH, label="2"),
+        ordinal_child: IRNode(kind=IRNodeKind.SUBPARAGRAPH, label="2"),
+    }
+
+    reference = _active_for_transparent_carrier(
+        unique_carrier,
+        parent_address,
+        active,
+    )
+    indexed = _active_for_transparent_carrier(
+        unique_carrier,
+        parent_address,
+        active,
+        active_child_overrides=_build_active_child_overrides(active),
+    )
+    ambiguous_reference = _active_for_transparent_carrier(
+        ambiguous_carrier,
+        parent_address,
+        active,
+    )
+    ambiguous_indexed = _active_for_transparent_carrier(
+        ambiguous_carrier,
+        parent_address,
+        active,
+        active_child_overrides=_build_active_child_overrides(active),
+    )
+
+    assert indexed == reference == {selected_child: active[selected_child]}
+    assert ambiguous_indexed == ambiguous_reference == {}
 
 
 def test_complete_parent_snapshot_does_not_mask_newer_descendant() -> None:

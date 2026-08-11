@@ -1857,6 +1857,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "the algorithmic frontier and redesignation-as-relabel is a believed editorial "
         "convention the OLRC could render differently."
     ),
+    "us_apply_content_identical_text_noop": (
+        "When a typed US text operation materializes bytes identical to the running "
+        "section state, the apply seam records a named idempotent no-op for evidence "
+        "and conservation; it emits no write receipt and never grants replay authority."
+    ),
 }
 
 # rule_id -> confidence tier. Amendatory lowering + dry-run text-mismatch are

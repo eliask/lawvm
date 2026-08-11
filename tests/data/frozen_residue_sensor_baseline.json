@@ -91,18 +91,18 @@
       "src/lawvm/estonia/peg.py": 8,
       "src/lawvm/finland/delegation.py": 1,
       "src/lawvm/finland/kumotaan.py": 3,
-      "src/lawvm/finland/metadata.py": 2,
+      "src/lawvm/finland/metadata.py": 1,
       "src/lawvm/finland/normalize.py": 1,
       "src/lawvm/finland/references/defined_terms.py": 1,
       "src/lawvm/finland/references/eu_transposition.py": 1,
       "src/lawvm/substrate/locus_links.py": 1
     }
   },
-  "grand_total": 428,
+  "grand_total": 427,
   "totals": {
     "clause_boundary_dup": 53,
     "multi_finditer_same_src": 108,
     "per_op_fstring_regex": 248,
-    "span_overlap_dedup": 19
+    "span_overlap_dedup": 18
   }
 }

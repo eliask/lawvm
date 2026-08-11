@@ -35,10 +35,29 @@ from lawvm.core.timeline_selection import content_is_repeal_placeholder
 SPARSE_PRESERVED_TAIL_ATTR = "lawvm_sparse_preserved_tail"
 SPARSE_PARENT_OVERLAY_POLICY = "sparse_parent_overlay_preserve_tail"
 
-_ActiveChildOverrides = dict[
-    LegalAddress,
-    dict[LegalAddress, Optional[IRNode]],
-]
+_ActivePrefixKey = tuple[str | None, TreePath]
+
+
+@dataclass(frozen=True, slots=True)
+class _ActiveChildOverrides:
+    """Read-only lookup tables for one materialization active-map snapshot.
+
+    ``by_parent`` preserves the existing direct-child lookup.  ``by_prefix``
+    is an exact, conservative candidate index for transparent-carrier
+    routing: it only narrows the addresses that must still pass the original
+    ``LegalAddress.has_prefix`` and structural-match checks.  It never selects
+    a node or grants replay authority, and callers retain the active-map
+    membership check for subset maps passed during recursive overlay.
+    """
+
+    by_parent: Mapping[
+        LegalAddress,
+        Mapping[LegalAddress, Optional[IRNode]],
+    ]
+    by_prefix: Mapping[
+        _ActivePrefixKey,
+        tuple[tuple[LegalAddress, Optional[IRNode]], ...],
+    ]
 _MATERIALIZATION_SELECTION_STATUSES = frozenset(
     {
         "selected",
@@ -312,7 +331,9 @@ def _merge_sparse_overlay_over_base(
     active_direct_child_overrides = {
         address.path[-1]: content
         for address, content in (
-            active_child_overrides.get(parent_address, {}) if active_child_overrides is not None else {}
+            active_child_overrides.by_parent.get(parent_address, {})
+            if active_child_overrides is not None
+            else {}
         ).items()
         if address.ordinal_at(len(parent_address.path)) is None
     }
@@ -518,6 +539,8 @@ def _active_for_transparent_carrier(
     carrier: IRNode,
     parent_address: LegalAddress,
     active: Mapping[LegalAddress, Optional[IRNode]],
+    *,
+    active_child_overrides: _ActiveChildOverrides | None = None,
 ) -> dict[LegalAddress, Optional[IRNode]]:
     """Select active descendants represented below an unlabeled carrier.
 
@@ -532,7 +555,23 @@ def _active_for_transparent_carrier(
 
     parent_depth = len(parent_address.path)
     selected: dict[LegalAddress, Optional[IRNode]] = {}
-    for address, content in active.items():
+    indexed_candidates = (
+        active_child_overrides.by_prefix.get(
+            (parent_address.root, parent_address.path)
+        )
+        if active_child_overrides is not None
+        else None
+    )
+    candidate_items = (
+        active.items()
+        if indexed_candidates is None
+        else (
+            (address, content)
+            for address, content in indexed_candidates
+            if address in active
+        )
+    )
+    for address, content in candidate_items:
         if address.ordinals or not address.has_prefix(parent_address):
             continue
         relative_path = address.path[parent_depth:]
@@ -719,7 +758,14 @@ def _active_ordinal_path_prefixes(
 def _build_active_child_overrides(
     active: dict[LegalAddress, Optional[IRNode]],
 ) -> _ActiveChildOverrides:
-    by_parent: _ActiveChildOverrides = {}
+    by_parent: dict[
+        LegalAddress,
+        dict[LegalAddress, Optional[IRNode]],
+    ] = {}
+    by_prefix: dict[
+        _ActivePrefixKey,
+        list[tuple[LegalAddress, Optional[IRNode]]],
+    ] = {}
     for address, content in active.items():
         parent = address.parent()
         if parent is None:
@@ -727,7 +773,13 @@ def _build_active_child_overrides(
                 continue
             parent = LegalAddress(path=(), root=address.root)
         by_parent.setdefault(parent, {})[address] = content
-    return by_parent
+        for depth in range(len(address.path) + 1):
+            prefix_key = (address.root, address.path[:depth])
+            by_prefix.setdefault(prefix_key, []).append((address, content))
+    return _ActiveChildOverrides(
+        by_parent=by_parent,
+        by_prefix={key: tuple(items) for key, items in by_prefix.items()},
+    )
 
 
 def apply_overlays(
@@ -757,7 +809,9 @@ def apply_overlays(
             if len(addr.path) == parent_len + 1 and addr.parent() == parent_address
         )
     else:
-        direct_child_items = tuple(active_child_overrides.get(parent_address, {}).items())
+        direct_child_items = tuple(
+            active_child_overrides.by_parent.get(parent_address, {}).items()
+        )
     child_overrides = {
         addr.path[-1]: child_content
         for addr, child_content in direct_child_items
@@ -836,6 +890,7 @@ def apply_overlays(
                     child,
                     parent_address,
                     active,
+                    active_child_overrides=active_child_overrides,
                 )
                 if transparent_active:
                     transparent_prefixes = _active_path_prefixes(transparent_active)
@@ -1373,6 +1428,7 @@ def overlay_on_container(
                 c,
                 parent_address,
                 active,
+                active_child_overrides=active_child_overrides,
             )
             if transparent_active:
                 inner = overlay_on_container(
@@ -1437,7 +1493,8 @@ def overlay_on_container(
         ]
     else:
         direct_child_items = [
-            (addr.path[-1], addr) for addr in active_child_overrides.get(parent_address, {})
+            (addr.path[-1], addr)
+            for addr in active_child_overrides.by_parent.get(parent_address, {})
         ]
     for _key, addr in sorted(
         direct_child_items,

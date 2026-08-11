@@ -327,7 +327,7 @@ _MATERIALIZATION_QUERY_TYPES = frozenset({"governing", "in_force"})
 MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON = (
     "materialization_degraded_missing_scope"
 )
-MATERIALIZATION_MISSING_COVERAGE_CERTIFICATE_RESIDUAL_REASON = (
+MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON = (
     "materialization_missing_coverage_certificate"
 )
 
@@ -749,7 +749,7 @@ class MaterializationResult:
             # residual rule used by the StageResult adapter so all output waists
             # fail closed consistently.
             account_blockers.append(
-                MATERIALIZATION_MISSING_COVERAGE_CERTIFICATE_RESIDUAL_REASON
+                MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON
             )
         blockers = (*account_blockers, *blockers)
         status = ProcessingStatus(kind="partial", blockers=blockers) if blockers else ProcessingStatus(kind="complete")
@@ -894,7 +894,7 @@ def materialization_result_to_stage_account(
         residuals.append(
             Residual(
                 kind="unowned_violation",
-                reason=MATERIALIZATION_MISSING_COVERAGE_CERTIFICATE_RESIDUAL_REASON,
+                reason=MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
                 scope=result.statute.statute_id,
                 text=(
                     "Materialization result has no coverage certificate; "
