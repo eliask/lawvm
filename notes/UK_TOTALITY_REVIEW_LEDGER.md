@@ -1637,3 +1637,30 @@ Evidence and gates:
 This closes one evidence/projection identity seam under UK-TOT-001/019/024/025.
 It does not use selector text to resolve a live target or infer a schedule
 occurrence from source prose.
+
+### v326 UK secondary source-evidence identity projections (2026-08-12)
+
+The remaining UK source elaboration and payload-normalization helpers carried
+typed target evidence through ``str(LegalAddress)`` projections.  Those
+details are not replay permits, but they are part of the causal account and
+could erase a duplicate-label occurrence or compartment root before a finding
+was persisted.  Payload identity diagnostics, definition-fragment and
+fragment-context observations, source payload/sibling/table carriers, and
+source-text reclassification details now use the shared
+``legal_address_identity_token``.  Optional refined targets retain their
+explicit empty representation when no refinement exists; ordinary rootless
+addresses remain byte-compatible.
+
+Evidence and gates:
+
+- production-shaped pseudo-definition source observation preserves the full
+  original and refined root/ordinal identity tokens;
+- payload identity, address metadata, source-fragment, and foreign-source-id
+  regressions: 40 passed;
+- full UK schedule compiler: 1,499 passed; replay/adjudication plus action
+  family shard: 434 passed; targeted Ruff/Ty and ``git diff --check`` clean.
+
+This closes the audited secondary source-evidence projection tranche under
+UK-TOT-001/019/024/025.  It does not reinterpret source text, widen a target,
+or turn an evidence token into replay authority; remaining path-only tooling
+and projection sites stay visible in the inventory for later classification.

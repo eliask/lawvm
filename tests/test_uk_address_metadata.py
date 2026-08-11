@@ -13,6 +13,7 @@ from lawvm.uk_legislation.effect_special_lowering import _address_from_serialize
 from lawvm.uk_legislation.replay_target_diagnostics import _uk_recovery_target
 from lawvm.uk_legislation.replay_target_lookup import _target_resolution_address_for_node
 from lawvm.uk_legislation.source_definition_fragments import (
+    lower_metadata_pseudo_definition_entry_insertions,
     _pseudo_definition_base_target,
     _pseudo_definition_child_target_parts,
 )
@@ -53,6 +54,62 @@ def test_serialized_address_identity_token_rejects_malformed_ordinals() -> None:
     ):
         with pytest.raises(ValueError):
             _address_from_serialized_path(token)
+
+
+def test_source_definition_projection_preserves_target_identity_token() -> None:
+    target = LegalAddress(
+        path=(
+            ("section", "10"),
+            ("subsection", "1"),
+            ("paragraph", "defn"),
+            ("paragraph", "term"),
+        ),
+        root="body",
+        ordinals=((0, 2), (1, 3)),
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_definition_projection_identity",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2025-01-01",
+        affected_uri="/id/ukpga/2020/1",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="1",
+        affected_provisions="s. 10(1)",
+        affecting_uri="/id/uksi/2025/1",
+        affecting_class="UnitedKingdomStatutoryInstrument",
+        affecting_year="2025",
+        affecting_number="1",
+        affecting_provisions="reg. 1",
+        affecting_title="Test Regulations",
+        in_force_dates=[{"date": "2025-01-01", "prospective": "false"}],
+    )
+    extracted_el = ET.fromstring(
+        """
+        <P3 xmlns="http://www.legislation.gov.uk/namespaces/legislation">
+          <Text>after the definition of “term” insert— “new term” means a new term;</Text>
+        </P3>
+        """
+    )
+    records: list[dict[str, object]] = []
+
+    result = lower_metadata_pseudo_definition_entry_insertions(
+        effect=effect,
+        action="insert",
+        target=target,
+        target_ref="s. 10(1) defn term",
+        extracted_el=extracted_el,
+        extracted_text="after the definition of “term” insert— “new term” means a new term;",
+        lowering_rejections_out=records,
+    )
+
+    assert result is not None
+    assert records[0]["original_target"] == (
+        "@body section:10/subsection:1/paragraph:defn/paragraph:term[ordinals:0=2,1=3]"
+    )
+    assert records[0]["target"] == "@body section:10/subsection:1[ordinals:0=2,1=3]"
 
 
 def test_compile_rejects_path_only_anchor_when_target_has_duplicate_ordinal(

@@ -13,6 +13,7 @@ from lxml import etree as ET
 from typing import Any, NamedTuple, Optional
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_leaf_kind, _addr_leaf_label
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_records import _append_uk_effect_lowering_observation
@@ -135,7 +136,7 @@ def reclassify_word_level_structural_subsection_omission(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             **detail,
         },
     )
@@ -209,7 +210,7 @@ def _word_level_structural_child_substitution(
             "source_parent_kind": target_kind,
             "source_parent_label": target_label,
             "target_refinement": "effect_parent_plus_source_child",
-            "refined_target": str(refined_target),
+            "refined_target": legal_address_identity_token(refined_target),
         }, refined_target
     return None
 
@@ -283,8 +284,12 @@ def reclassify_word_level_structural_child_substitution(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
-            "refined_target": str(refined_target) if refined_target is not None else "",
+            "target": legal_address_identity_token(target),
+            "refined_target": (
+                legal_address_identity_token(refined_target)
+                if refined_target is not None
+                else ""
+            ),
             **detail,
         },
     )
@@ -788,7 +793,7 @@ def lower_quote_only_word_omission(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 **child_qualified_omission,
             },
         )
@@ -850,8 +855,12 @@ def lower_quote_only_word_omission(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "original_target": str(target),
-                    "refined_target": str(refined_target),
+                    "original_target": legal_address_identity_token(target),
+                    "refined_target": (
+                        legal_address_identity_token(refined_target)
+                        if refined_target is not None
+                        else ""
+                    ),
                     "source_child_kind": child_qualified_final_omission.get(
                         "source_child_kind", ""
                     ),
@@ -875,8 +884,8 @@ def lower_quote_only_word_omission(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(omission_target),
-                "original_target": str(target),
+                "target": legal_address_identity_token(omission_target),
+                "original_target": legal_address_identity_token(target),
                 "occurrence": -1,
                 **child_qualified_final_omission,
             },
@@ -924,7 +933,7 @@ def lower_quote_only_word_omission(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "definition_term": quote_only_definition_omission.definition_term,
                 "source_parent_id": quote_only_definition_omission.source_parent_id,
             },

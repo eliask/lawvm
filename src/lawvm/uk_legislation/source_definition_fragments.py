@@ -6,6 +6,7 @@ from lxml import etree as ET
 from typing import Any, NamedTuple, Optional
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.definition_grammar import (
     predicate_substring_regex,
     predicate_substrings,
@@ -532,8 +533,8 @@ def lower_metadata_pseudo_definition_entry_insertions(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "original_target": str(target),
-            "target": str(base_target),
+            "original_target": legal_address_identity_token(target),
+            "target": legal_address_identity_token(base_target),
             "text_match": str(fragment.get("original") or ""),
             "replacement": str(fragment.get("replacement") or ""),
             "source_anchor_definition_term": str(
@@ -636,7 +637,7 @@ def lower_metadata_pseudo_definition_entry_range_insertions(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(base_target),
+                "target": legal_address_identity_token(base_target),
                 "text_match": str(fragment.get("original") or ""),
                 "replacement": str(fragment.get("replacement") or ""),
                 "source_anchor_definition_term": str(
@@ -679,7 +680,7 @@ def lower_metadata_pseudo_definition_entry_range_insertions(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(base_target),
+                "target": legal_address_identity_token(base_target),
                 "inserted_text": str(entry.get("inserted_text") or ""),
                 "source_row_id": str(entry.get("source_row_id") or ""),
                 "source_row_text": str(entry.get("source_row_text") or ""),
@@ -718,7 +719,7 @@ def lower_metadata_pseudo_definition_entry_range_insertions(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(base_target),
+                "target": legal_address_identity_token(base_target),
                 "unsupported_rows": tuple(unsupported_rows),
             },
         )
@@ -781,8 +782,8 @@ def lower_metadata_pseudo_definition_child_substitution(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "original_target": str(target),
-            "target": str(target_parts.base_target),
+            "original_target": legal_address_identity_token(target),
+            "target": legal_address_identity_token(target_parts.base_target),
             "source_definition_term": target_parts.term,
             "source_child_label": target_parts.child_label,
             "text_match": text_match,
@@ -830,8 +831,8 @@ def refine_source_definition_child_target(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "original_target": str(target),
-            "refined_target": str(refined_target),
+            "original_target": legal_address_identity_token(target),
+            "refined_target": legal_address_identity_token(refined_target),
             "source_definition_term": str(fragment.get("source_definition_term") or ""),
             "source_child_label": str(fragment.get("source_child_label") or ""),
         },
@@ -880,7 +881,7 @@ def append_source_definition_fragment_observations(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "source_parent_id": str(source_definition_fragment.get("source_parent_id") or ""),
                 "source_definition_term": str(source_definition_fragment.get("source_definition_term") or ""),
                 "source_unscoped_match_text": str(
@@ -929,7 +930,7 @@ def append_source_definition_fragment_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "source_parent_id": str(definition_entry_context_fragment.get("source_parent_id") or ""),
                     "source_anchor_definition_term": str(
                         definition_entry_context_fragment.get("source_anchor_definition_term") or ""
@@ -966,7 +967,7 @@ def append_source_definition_fragment_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "source_anchor_definition_term": str(
                         definition_entry_context_fragment.get(
                             "source_anchor_definition_term"
@@ -1020,7 +1021,7 @@ def append_source_definition_fragment_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "source_parent_id": str(definition_entry_context_fragment.get("source_parent_id") or ""),
                     "source_original_definition_term": str(
                         definition_entry_context_fragment.get("source_original_definition_term") or ""
@@ -1047,7 +1048,7 @@ def append_source_definition_fragment_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "source_parent_id": str(definition_entry_context_fragment.get("source_parent_id") or ""),
                     "source_definition_term": str(
                         definition_entry_context_fragment.get("source_definition_term") or ""
@@ -1088,7 +1089,7 @@ def append_source_definition_fragment_observations(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "source_parent_id": str(definition_entry_context_fragment.get("source_parent_id") or ""),
                     "source_definition_term": str(
                         definition_entry_context_fragment.get("source_definition_term") or ""
@@ -1709,7 +1710,7 @@ def lower_source_carried_definition_child_text_omission(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+                "target": legal_address_identity_token(target),
             "source_parent_id": str(detail.get("source_parent_id") or ""),
             "source_definition_term": str(detail.get("source_definition_term") or ""),
             "source_child_label": str(detail.get("source_child_label") or ""),
@@ -1790,7 +1791,7 @@ def lower_source_carried_definition_child_at_end_insert(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(lowered_target),
+            "target": legal_address_identity_token(lowered_target),
             "source_parent_id": str(detail.get("source_parent_id") or ""),
             "source_definition_term": str(detail.get("source_definition_term") or ""),
             "source_child_label": str(detail.get("source_child_label") or ""),

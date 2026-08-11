@@ -5,6 +5,7 @@ from lxml import etree as ET
 from typing import Any, Optional
 
 from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.addressing import _addr_container, _addr_leaf_kind, _addr_leaf_label
 from lawvm.uk_legislation.canonicalize import uk_kind_matches
@@ -291,7 +292,7 @@ def _substituted_series_new_sibling_insert_detail(
     return {
         "original_target_ref": anchor_refs[0],
         "target_ref": target_ref,
-        "target": str(target),
+        "target": legal_address_identity_token(target),
         "source_payload_kind": str(content_ir.get("kind") or "") if content_ir else "",
         "source_payload_label": str(content_ir.get("label") or "") if content_ir else "",
     }
@@ -345,7 +346,7 @@ def _substituted_series_pre_anchor_sibling_insert_detail(
     return {
         "original_target_ref": anchor_refs[0],
         "target_ref": target_ref,
-        "target": str(target),
+        "target": legal_address_identity_token(target),
         "anchor_index": str(anchor_index),
         "target_index": str(target_index),
         "source_payload_kind": str(content_ir.get("kind") or "") if content_ir else "",
