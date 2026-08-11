@@ -43,6 +43,8 @@ from lawvm.core.ir import (
 )
 from lawvm.core.provenance import MigrationEvent, SourceAnchor, unique_byte_run_text_positions
 from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.write_receipt import WriteReceipt
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.uk_grafter import _LEG_NS as _LEG_NS
 
@@ -1948,6 +1950,8 @@ class UKReplayPipeline:
         oracle_alignment_events_out: Optional[list[dict[str, Any]]] = None,
         mutation_events_out: Optional[list[MutationEvent]] = None,
         migration_events_out: Optional[list[MigrationEvent]] = None,
+        write_receipts_out: Optional[list[WriteReceipt]] = None,
+        write_audits_out: Optional[list[ObservedWriteAudit]] = None,
     ) -> IRStatute:
         from lawvm.uk_legislation.strict_profile import active_uk_strict_profile
 
@@ -2007,6 +2011,8 @@ class UKReplayPipeline:
             lo_ops_out=timeline_snapshot_sink,
             adjudications_out=adjudications_out,
             mutation_events_out=effective_mutation_events_out,
+            write_receipts_out=write_receipts_out,
+            write_audits_out=write_audits_out,
         )
         prepared_ops = _prepare_replay_uk_ops(
             ops,

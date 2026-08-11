@@ -27,7 +27,10 @@ from lawvm.core.ir import (
     TextPatchSpec,
     TextSelector,
 )
-from lawvm.core.observed_write_audit import build_observed_write_audit
+from lawvm.core.observed_write_audit import (
+    ObservedWriteAudit,
+    build_observed_write_audit,
+)
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.statute_tree_paths import (
     diff_ir_statute_paths_identity_pruned,
@@ -132,6 +135,24 @@ def test_replay_uk_ops_emits_one_receipt_per_applied_op() -> None:
     ]
     for r in receipts:
         assert r.divergence_explained is True
+
+
+def test_replay_uk_ops_emits_independent_write_audits_with_receipts() -> None:
+    statute = _statute(_section("1", "alpha"))
+    ops = [_text_replace_op("op-1", "1", "alpha", "ALPHA")]
+    receipts: list[WriteReceipt] = []
+    audits: list[ObservedWriteAudit] = []
+
+    replay_uk_ops(
+        statute,
+        ops,
+        write_receipts_out=receipts,
+        write_audits_out=audits,
+    )
+
+    assert [audit.op_id for audit in audits] == ["op-1"]
+    assert audits[0].audit_status == "clean"
+    assert audits[0].observed_changed_paths == audits[0].receipt_declared_paths
 
 
 def test_replay_uk_ops_is_grounding_neutral() -> None:

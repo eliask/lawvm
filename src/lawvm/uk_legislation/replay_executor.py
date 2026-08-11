@@ -28,6 +28,10 @@ from lawvm.core.statute_tree_paths import (
     statute_forest_root_path,
 )
 from lawvm.core.mutation_events import DeclaredMutationAllowance, MutationEvent
+from lawvm.core.observed_write_audit import (
+    ObservedWriteAudit,
+    build_observed_write_audit,
+)
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
@@ -288,6 +292,7 @@ class UKReplayExecutor(
         adjudications_out: Optional[List[CompileAdjudication]] = None,
         mutation_events_out: Optional[list[MutationEvent]] = None,
         write_receipts_out: Optional[list[WriteReceipt]] = None,
+        write_audits_out: Optional[list[ObservedWriteAudit]] = None,
     ):
         # Sub-PR C (mutable_ir Wave N3d): store the input ``IRStatute`` directly.
         # All downstream mutation now goes through
@@ -309,6 +314,7 @@ class UKReplayExecutor(
         # the caller into additive per-op receipts (the §2.7 grounding-neutral
         # debug stream shape, mirroring ``mutation_events_out`` / ``lo_ops_out``).
         self.write_receipts_out = write_receipts_out
+        self.write_audits_out = write_audits_out
         self._current_mutation_op: Optional[LegalOperation] = None
         # Replay-owned physical paths touched by the current op. The timeline
         # snapshot channel uses these only when ``lo_ops_out`` is requested;
@@ -535,6 +541,11 @@ class UKReplayExecutor(
             if self.write_receipts_out is not None
             else None
         )
+        write_audit_start = (
+            len(self.write_audits_out)
+            if self.write_audits_out is not None
+            else None
+        )
         snapshot_start = len(self.lo_ops_out) if self.lo_ops_out is not None else None
         repealed_prefixes_before = set(self._repealed_target_prefixes)
         text_patch_targets_before = {
@@ -748,6 +759,8 @@ class UKReplayExecutor(
                 del self.mutation_events_out[mutation_event_start:]
             if write_receipt_start is not None and self.write_receipts_out is not None:
                 del self.write_receipts_out[write_receipt_start:]
+            if write_audit_start is not None and self.write_audits_out is not None:
+                del self.write_audits_out[write_audit_start:]
             if snapshot_start is not None and self.lo_ops_out is not None:
                 del self.lo_ops_out[snapshot_start:]
             self._repealed_target_prefixes = repealed_prefixes_before
@@ -775,6 +788,14 @@ class UKReplayExecutor(
             receipt = emit_uk_op_receipt(before_snapshot, after_snapshot, replay_op)
             if receipt is not None:
                 self.write_receipts_out.append(receipt)
+                if self.write_audits_out is not None:
+                    self.write_audits_out.append(
+                        build_observed_write_audit(
+                            before_snapshot,
+                            after_snapshot,
+                            receipt,
+                        )
+                    )
 
     def _declare_uk_recovery_path(
         self,
@@ -1958,6 +1979,7 @@ def replay_uk_ops(
     mutation_events_out: Optional[list[MutationEvent]] = None,
     migration_events_out: Optional[list[MigrationEvent]] = None,
     write_receipts_out: Optional[list[WriteReceipt]] = None,
+    write_audits_out: Optional[list[ObservedWriteAudit]] = None,
     replay_phase_timings_out: Optional[dict[str, float]] = None,
     applied_op_ids_out: Optional[set[str]] = None,
     applied_op_id_counts_out: Optional["Counter[str]"] = None,
@@ -2005,6 +2027,10 @@ def replay_uk_ops(
                     op (skipped ops emit none — the adjudication carries the
                     witness). Additive evidence: passing the sink does NOT change
                     the replayed statute (the §2.7 grounding-neutral invariant).
+        write_audits_out:
+                    Optional list to collect independent observed-vs-declared
+                    audits for each emitted write receipt. This is additive
+                    evidence and never authorizes replay.
         replay_phase_timings_out:
                     Optional accumulator for replay preparation, per-action
                     apply, and replay finalization timing diagnostics.
@@ -2138,6 +2164,7 @@ def replay_uk_ops(
         adjudications_out=adjudications_out,
         mutation_events_out=effective_mutation_events_out,
         write_receipts_out=write_receipts_out,
+        write_audits_out=write_audits_out,
     )
     _mark_replay_phase("replay_executor_init")
     # ── Seam loop (design §3.1, Wave 5): apply each prepared op through the

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import re
 import hashlib
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -35,14 +36,24 @@ from lawvm.tools.uk_divergence_account import (
     UKDivergenceSourceWitness,
     build_uk_divergence_account_for_snapshots,
 )
+from lawvm.tools.uk_accepted_subset_audit import (
+    UKAcceptedOperationEvidence,
+    UKAcceptedSubsetAudit,
+    build_uk_accepted_subset_audit,
+)
 from lawvm.tools.uk_structural_comparison_v2 import (
     UKComparisonDisposition,
+    UKComparisonNodeKey,
     UKComparisonRow,
     compare_snapshots,
     comparison_counts,
     snapshot_from_ir,
 )
 from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
+from lawvm.uk_legislation.effect_accounting import _effect_id_for_op
+from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.write_receipt import WriteReceipt
 from lawvm.uk_legislation.source_state import classify_uk_statute_xml_content
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -445,6 +456,7 @@ def dump_uk_statute(
     db_path: Path | None = None,
     comparison_version: str = "v2",
     divergence_account_out: list[UKDivergenceAccount] | None = None,
+    accepted_subset_audit_out: list[UKAcceptedSubsetAudit] | None = None,
 ) -> str:
     """Compute replay-vs-oracle EID+text diff for one UK statute.
 
@@ -459,6 +471,9 @@ def dump_uk_statute(
         divergence_account_out: optional evidence sink for the typed causal
             account.  The account is projection-only and does not alter the
             rendered legacy/v2 review output.
+        accepted_subset_audit_out: optional evidence sink for the checker-derived
+            accepted-operation certificate. A missing coordinate or source
+            linkage is retained as a blocking audit result.
     """
     from farchive import Farchive
     from lawvm.tools.uk_replay import _archive_url_for_statute
@@ -483,6 +498,9 @@ def dump_uk_statute(
     lowering_rejections: list[dict[str, Any]] = []
     authority_rejections: list[dict[str, Any]] = []
     effect_accounts: list[UKEffectFeedAccountHead] = []
+    mutation_events: list[MutationEvent] = []
+    write_receipts: list[WriteReceipt] = []
+    write_audits: list[ObservedWriteAudit] = []
 
     with Farchive(resolved_db) as archive:
         # 1. Load enacted base
@@ -543,7 +561,12 @@ def dump_uk_statute(
             effect_diagnostics_out=effect_diagnostics,
             lowering_rejections_out=lowering_rejections,
             authority_rejections_out=authority_rejections,
-            effect_account_out=effect_accounts if divergence_account_out is not None else None,
+            effect_account_out=(
+                effect_accounts
+                if divergence_account_out is not None
+                or accepted_subset_audit_out is not None
+                else None
+            ),
         )
 
         # 4. Apply ops
@@ -553,6 +576,9 @@ def dump_uk_statute(
             eid_map=eid_map,
             text_map=text_map,
             allow_oracle_alignment=not source_first,
+            mutation_events_out=mutation_events if accepted_subset_audit_out is not None else None,
+            write_receipts_out=write_receipts if accepted_subset_audit_out is not None else None,
+            write_audits_out=write_audits if accepted_subset_audit_out is not None else None,
         )
 
     if divergence_account_out is not None:
@@ -571,6 +597,83 @@ def dump_uk_statute(
                 oracle_ir,
                 source=source,
                 effect_account=effect_accounts[0] if effect_accounts else None,
+                commensurability=None,
+            )
+        )
+
+    if accepted_subset_audit_out is not None:
+        account = effect_accounts[0] if effect_accounts else None
+        source_effect_ids = (
+            tuple(record.effect_id for record in account.records)
+            if account is not None
+            else ()
+        )
+        op_by_id: dict[str, list[Any]] = {}
+        for op in ops:
+            op_by_id.setdefault(op.op_id, []).append(op)
+        receipt_counts = Counter(receipt.op_id for receipt in write_receipts)
+        rejected_ids: list[str] = []
+        for op in ops:
+            if receipt_counts.get(op.op_id, 0):
+                receipt_counts[op.op_id] -= 1
+            else:
+                rejected_ids.append(op.op_id)
+        evidence_rows: list[UKAcceptedOperationEvidence] = []
+        for receipt in write_receipts:
+            # Structural review does not yet receive a legal-state coordinate;
+            # keep the accepted lane visibly blocked instead of fabricating a
+            # digest or widening the evidence carrier with an empty value.
+            if not effect_accounts:
+                continue
+            candidates = op_by_id.get(receipt.op_id, [])
+            if len(candidates) != 1 or account is None:
+                continue
+            op = candidates[0]
+            effect_id = _effect_id_for_op(op, source_effect_ids)
+            if effect_id is None:
+                continue
+            occurrences = tuple(
+                occurrence
+                for occurrence in account.occurrences
+                if occurrence.effect_id == effect_id
+            )
+            matching_events = tuple(
+                event
+                for event in mutation_events
+                if event.op_id == receipt.op_id
+            )
+            matching_audits = tuple(
+                audit for audit in write_audits if audit.op_id == receipt.op_id
+            )
+            if (
+                len(occurrences) != 1
+                or len(matching_events) != 1
+                or len(matching_audits) != 1
+            ):
+                continue
+            evidence_rows.append(
+                UKAcceptedOperationEvidence(
+                    operation_id=receipt.op_id,
+                    target=UKComparisonNodeKey(
+                        statute_id=statute_id,
+                        address=op.target,
+                    ),
+                    source_effect_id=effect_id,
+                    source_occurrence_id=occurrences[0].occurrence_id,
+                    source_account_root=account.account_root,
+                    coordinate_digest="",
+                    receipt=receipt,
+                    write_audit=matching_audits[0],
+                    mutation_event=matching_events[0],
+                )
+            )
+        accepted_subset_audit_out.append(
+            build_uk_accepted_subset_audit(
+                tuple(op.op_id for op in ops),
+                accepted_operation_ids=tuple(receipt.op_id for receipt in write_receipts),
+                rejected_operation_ids=tuple(rejected_ids),
+                evidence=tuple(evidence_rows),
+                source_account=account,
                 commensurability=None,
             )
         )
