@@ -59,6 +59,7 @@ from lawvm.finland.future_repeal_prescan import (
     PreScanRepealTargetsSinks,
 )
 from lawvm.finland.helpers import _fi_label_postprocessor, _parse_iso_date
+from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
@@ -80,6 +81,7 @@ from lawvm.finland.expression_lane import (
     FinlandExpressionSourcePair,
     require_expression_source_reader,
 )
+from lawvm.finland.source_normalize import SourceNormalizationProfile
 from lawvm.finland.statute_id import (
     bind_fi_base_work_identity,
     engine_statute_id,
@@ -557,10 +559,16 @@ def prepare_replay_plan(
         label_postprocessor = _sv_label_postprocessor_for_expression_lane(
             expression_lane, label_postprocessor
         )
+        normalization_profile = (
+            SourceNormalizationProfile.EXPRESSION_PAYLOAD
+            if expression_lane.payload_language is not FinlandExpressionLanguage.FI
+            else SourceNormalizationProfile.NATIVE_FINLEX
+        )
         ctx = StatuteContext.from_xml_with_body_source(
             metadata_xml_bytes=orig_bytes,
             body_xml_bytes=payload_body_bytes,
             label_postprocessor=label_postprocessor,
+            normalization_profile=normalization_profile,
         )
     else:
         ctx = StatuteContext.from_xml(orig_bytes, label_postprocessor)

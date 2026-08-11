@@ -11,7 +11,7 @@ from lxml import etree
 import pytest
 
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.observation_registry import get_finding_spec
@@ -40,6 +40,10 @@ from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.source_coordinate_lexer import lex_finlex_source_coordinates
+from lawvm.finland.source_normalize import (
+    SourceNormalizationProfile,
+    normalize_source_ir,
+)
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.structural_source import (
     normalize_finlex_part_cross_heading_text,
@@ -115,6 +119,164 @@ def test_paired_base_context_keeps_metadata_and_body_sources_separate() -> None:
     assert ctx.issue_date == "2015-02-03"
     assert "svensk text" in irnode_to_text(ctx.base_ir)
     assert "finsk text" not in irnode_to_text(ctx.base_ir)
+
+
+def test_expression_payload_profile_preserves_unowned_paragraph_peers() -> None:
+    """A paired body keeps source peers instead of applying FI-only repairs.
+
+    The source has two unnumbered paragraphs before an explicit numbered item
+    and one unnumbered paragraph after it.  Native-FI normalization historically
+    assigns positional labels, absorbs the tail, and prunes the resulting
+    normalized duplicate.  The expression-payload profile keeps every source
+    unit, leaves positional coordinates unresolved, and still preserves the
+    explicit item coordinate used by FI operations.
+    """
+
+    fi = b"""
+    <akomaNtoso><act><meta><docNumber>359/2015</docNumber>
+      <docTitle>FI title</docTitle></meta><body>
+      <section><num>1</num></section>
+    </body></act></akomaNtoso>
+    """
+    sv = b"""
+    <akomaNtoso><act><body><section><num>1</num><subsection><num>1</num>
+      <paragraph><content><p>source peer one</p></content></paragraph>
+      <paragraph><content><p>source peer two</p></content></paragraph>
+      <paragraph><num>1.</num><content><p>explicit item.</p></content></paragraph>
+      <paragraph><content><p>source tail peer</p></content></paragraph>
+    </subsection></section></body></act></akomaNtoso>
+    """
+
+    ctx = StatuteContext.from_xml_with_body_source(
+        metadata_xml_bytes=fi,
+        body_xml_bytes=sv,
+        normalization_profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+    )
+    section = next(child for child in ctx.base_ir.children if child.label == "1")
+    paragraphs: list[IRNode] = []
+    pending = list(section.children)
+    while pending:
+        node = pending.pop()
+        if node.kind is IRNodeKind.PARAGRAPH:
+            paragraphs.append(node)
+        pending.extend(node.children)
+
+    # XML ingest may split a terminal peer into a following subsection before
+    # the normalization waist; the source text must still survive and the
+    # explicit item must remain bound.
+    assert len(paragraphs) >= 3
+    assert any(paragraph.label is None for paragraph in paragraphs)
+    assert any(paragraph.label == "1." for paragraph in paragraphs)
+    assert all(
+        paragraph.attrs.get("lawvm_source_positional_label")
+        for paragraph in paragraphs
+        if paragraph.label is None
+    )
+    text = irnode_to_text(section)
+    assert all(marker in text for marker in ("source peer one", "explicit item", "source tail peer"))
+    assert not any(
+        fact.kind_value in {"base_tail_prose_absorb", "base_duplicate_sibling_drop"}
+        for fact in ctx.source_normalization_facts
+    )
+    assert any(
+        fact.kind_value == "base_expression_payload_positional_label_unresolved"
+        for fact in ctx.source_normalization_facts
+    )
+
+
+def test_native_profile_retains_fi_tail_repair_contract() -> None:
+    """The explicit payload profile does not weaken the native-FI default."""
+
+    numbered = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1."),
+            IRNode(kind=IRNodeKind.CONTENT, text="explicit item."),
+        ),
+    )
+    tail = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="native tail repair"),),
+    )
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="1",
+                        children=(numbered, tail),
+                    ),
+                ),
+            ),
+        ),
+    )
+    _normalized, facts = normalize_source_ir(body, "359/2015-fixture")
+
+    assert any(
+        fact.kind_value == "base_tail_prose_absorb" for fact in facts
+    )
+
+
+def test_real_sv_expression_payload_keeps_1993_1709_long_list() -> None:
+    """The motivating SV base body is not collapsed by FI tail repair."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            pair = lane.source_pair(store, "1993/1709")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1993/1709 pair")
+
+        payload_tree = lane.normalized_payload_tree(pair.payload_bytes)
+        ctx = StatuteContext.from_xml_with_body_source(
+            metadata_xml_bytes=pair.operation_bytes,
+            body_xml_bytes=etree.tostring(payload_tree, encoding="utf-8"),
+            normalization_profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+        )
+
+        sections: list[IRNode] = []
+        pending = list(ctx.base_ir.children)
+        while pending:
+            node = pending.pop()
+            if node.kind is IRNodeKind.SECTION:
+                sections.append(node)
+            pending.extend(node.children)
+        section = next(node for node in sections if node.label == "1")
+        subsection = next(
+            child
+            for child in section.children
+            if child.kind is IRNodeKind.SUBSECTION
+        )
+        paragraphs = [
+            child
+            for child in subsection.children
+            if child.kind is IRNodeKind.PARAGRAPH
+        ]
+
+        assert len(paragraphs) >= 280
+        text = irnode_to_text(subsection)
+        assert "Acetylalfametylfentanyl" in text
+        assert "beredningar som innehåller" in text
+        assert not any(
+            fact.kind_value in {"base_tail_prose_absorb", "base_duplicate_sibling_drop"}
+            for fact in ctx.source_normalization_facts
+        )
+        assert any(
+            fact.kind_value == "base_expression_payload_positional_label_unresolved"
+            for fact in ctx.source_normalization_facts
+        )
+    finally:
+        store.close()
 
 
 def test_expression_lane_pair_seam_is_payload_language_explicit() -> None:
