@@ -1125,3 +1125,26 @@ Evidence and gates:
 This closes one duplicate-ordinal text-accounting seam under UK-TOT-019/021/026.
 The broader LegalAddress constructor/projection inventory and remaining
 manual/source frontiers remain open.
+
+### v308 UK duplicate-ordinal text-patch ordering (2026-08-11)
+
+The UK same-target text-patch preimage-chain ordering helper still grouped
+operations with ``str(LegalAddress)`` after the replay side-channel history
+had been made ordinal-aware.  Two distinct duplicate-labelled targets could
+therefore share one dependency graph: exact chains on both targets were
+reported as ambiguous and left in source order.  Ordering now keys the graph
+with the core ``legal_address_identity_token``, preserving sparse occurrence
+ordinals while keeping ordinary display-compatible keys unchanged.
+
+Evidence and gates:
+
+- production ordering witness with two duplicate section/subsection targets,
+  each carrying a unique exact chain; both chains order independently and no
+  cross-target ambiguity finding is emitted;
+- ``tests/test_uk_schedule_compile.py``: 1,483 passed;
+  ``tests/test_uk_replay_adjudications.py``: 416 passed;
+- targeted Ruff/Ty and diff checks clean.
+
+This closes a second duplicate-ordinal text-accounting seam under
+UK-TOT-019/021/026.  It does not change source precedence, grant replay
+authority to a display/projection key, or resolve any manual/source frontier.

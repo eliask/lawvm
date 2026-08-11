@@ -59116,6 +59116,66 @@ def test_order_uk_text_patch_preimage_chains_blocks_ambiguous_exact_chain() -> N
     assert observations[0]["strict_disposition"] == "block"
 
 
+def test_order_uk_text_patch_preimage_chains_preserves_duplicate_target_identity() -> None:
+    """Duplicate same-labelled targets must not share a preimage-chain graph."""
+
+    first_target = LegalAddress(
+        (("section", "4"), ("subsection", "1")),
+        ordinals=((0, 1), (1, 1)),
+    )
+    second_target = LegalAddress(
+        (("section", "4"), ("subsection", "1")),
+        ordinals=((0, 2), (1, 1)),
+    )
+
+    def _patch_op(
+        op_id: str,
+        target: LegalAddress,
+        match_text: str,
+        replacement: str,
+        sequence: int,
+    ) -> LegalOperation:
+        return LegalOperation(
+            op_id=op_id,
+            sequence=sequence,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=_replace_patch(match_text, replacement),
+            source=OperationSource(
+                statute_id="ssi/2001/duplicate-targets",
+                title="Order",
+                effective="2024-01-01",
+            ),
+        )
+
+    first_later = _patch_op(
+        "first-later", first_target, "shared amount", "first final", 1
+    )
+    second_later = _patch_op(
+        "second-later", second_target, "shared amount", "second final", 2
+    )
+    second_earlier = _patch_op(
+        "second-earlier", second_target, "second old", "shared amount", 3
+    )
+    first_earlier = _patch_op(
+        "first-earlier", first_target, "first old", "shared amount", 4
+    )
+    observations: list[dict[str, Any]] = []
+
+    ordered = _order_uk_text_patch_preimage_chains(
+        [first_later, second_later, second_earlier, first_earlier],
+        lowering_observations_out=observations,
+    )
+
+    ordered_ids = [op.op_id for op in ordered]
+    assert ordered_ids.index("first-earlier") < ordered_ids.index("first-later")
+    assert ordered_ids.index("second-earlier") < ordered_ids.index("second-later")
+    assert [row["rule_id"] for row in observations] == [
+        "uk_effect_text_patch_preimage_chain_ordered",
+        "uk_effect_text_patch_preimage_chain_ordered",
+    ]
+
+
 def test_uk_source_provision_order_treats_single_letters_as_alpha_not_roman() -> None:
     refs = ["reg. 17(7)(d)", "reg. 17(7)(c)", "reg. 17(7)(a)(ii)", "reg. 17(7)(a)(i)"]
 
