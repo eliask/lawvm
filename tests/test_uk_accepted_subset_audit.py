@@ -298,6 +298,8 @@ def test_tampered_certificate_root_is_not_proof_complete() -> None:
     assert tampered.certificate_valid is False
     assert tampered.accepted_proof_complete is False
     assert tampered.to_dict()["certificate_valid"] is False
+    assert tampered.derived_status is UKAcceptedSubsetStatus.BLOCKED
+    assert tampered.to_dict()["status"] == UKAcceptedSubsetStatus.BLOCKED.value
 
 
 def test_accepted_subset_rejects_unrooted_receipt_or_event_target() -> None:

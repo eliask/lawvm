@@ -757,6 +757,23 @@ Evidence and gates:
   tools shard (857 passed, 5 skipped, 2 xpassed), UK shard (5,701 passed,
   3 skipped), and release hygiene green (330.768s total).
 
+### v296 UK checker-derived accepted status (2026-08-11)
+
+The accepted-subset certificate surface now derives its public status from the
+current certificate validity, accounting partition, blocking findings, and
+write-audit qualification.  A stale or tampered stored ``exact`` claim is
+serialized as ``blocked`` and cannot make ``accepted_proof_complete`` true;
+empty universes remain ``unsupported`` and qualified landed audits remain
+``qualified``.  The authored status remains inside the certificate payload so
+the downgrade is itself detectable and reproducible.
+
+Evidence and gates:
+
+- tampered-root regression asserts checker-derived ``blocked`` in both the
+  carrier and serialized projection;
+- accepted-subset audit module: 11 passed;
+- targeted Ruff and Ty checks clean.
+
 ### v295 UK accepted-evidence lane conservation (2026-08-11)
 
 The accepted-subset checker now classifies every supplied evidence row against

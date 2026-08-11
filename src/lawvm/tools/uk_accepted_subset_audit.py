@@ -188,7 +188,7 @@ class UKAcceptedSubsetAudit:
     @property
     def accepted_proof_complete(self) -> bool:
         return (
-            self.status in {
+            self.derived_status in {
                 UKAcceptedSubsetStatus.EXACT,
                 UKAcceptedSubsetStatus.QUALIFIED,
             }
@@ -196,6 +196,31 @@ class UKAcceptedSubsetAudit:
             and self.certificate_valid
             and not any(finding.blocking for finding in self.findings)
         )
+
+    @property
+    def derived_status(self) -> UKAcceptedSubsetStatus:
+        """Return the checker-derived publication status.
+
+        ``status`` is retained as the builder's covered claim for certificate
+        reproducibility.  Consumers must use this property (or ``to_dict``),
+        because a tampered/stale certificate or newly attached blocking finding
+        must downgrade the public result even when the stored claim says
+        ``exact``.
+        """
+
+        if not self.operation_ids:
+            return UKAcceptedSubsetStatus.UNSUPPORTED
+        if (
+            not self.certificate_valid
+            or not self.accounting_complete
+            or any(finding.blocking for finding in self.findings)
+        ):
+            return UKAcceptedSubsetStatus.BLOCKED
+        if any(
+            item.write_audit.audit_status == "qualified" for item in self.evidence
+        ):
+            return UKAcceptedSubsetStatus.QUALIFIED
+        return UKAcceptedSubsetStatus.EXACT
 
     @property
     def certificate_valid(self) -> bool:
@@ -211,7 +236,7 @@ class UKAcceptedSubsetAudit:
     def to_dict(self) -> dict[str, object]:
         return {
             "rule_id": UK_ACCEPTED_SUBSET_CHECKER_RULE_ID,
-            "status": self.status.value,
+            "status": self.derived_status.value,
             "operation_ids": list(self.operation_ids),
             "accepted_operation_ids": list(self.accepted_operation_ids),
             "rejected_operation_ids": list(self.rejected_operation_ids),
