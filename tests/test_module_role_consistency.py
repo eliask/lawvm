@@ -214,6 +214,26 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         parity_or_replacement="The adapter emits source/evidence-plane history only; it has no operation or replay authority.",
         deletion_trigger="Wire the adapter through the canonical NZ acquisition path or delete it with its archive-history tests before expiry.",
     ),
+    FrontierOwnership(
+        module="lawvm.tools.fi_pipeline_gold_batch",
+        classification="dead",
+        owner="complexity-reduction/fi-batch-accounting",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop extending the observation-only runner until a saved capture/source "
+            "population exists for exact predecessor parity."
+        ),
+        banked_artifact="notes/ACCIDENTAL_COMPLEXITY_E3_FI_BATCH_ACCOUNTING_2026-08-11.md",
+        parity_or_replacement=(
+            "Run the batch runner and the historical FI gold predecessor on the same "
+            "saved population and compare exact case ids, check rows, and outcome classes."
+        ),
+        deletion_trigger=(
+            "Delete the runner and its tests, or wire it to the canonical verification "
+            "consumer, after saved-run parity and before expiry; never promote it merely "
+            "to satisfy import reach."
+        ),
+    ),
 )
 
 # Keep the existing dead-set accounting contract while requiring every new
