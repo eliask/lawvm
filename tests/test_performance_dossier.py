@@ -4,6 +4,7 @@ import pytest
 
 from lawvm.core.performance_dossier import (
     DossierPartName,
+    OrderSemantics,
     PerformanceDossier,
     canonical_json_bytes,
     canonical_multiset_json_bytes,
@@ -12,8 +13,9 @@ from lawvm.core.performance_dossier import (
 
 
 def _dossier(*, findings: bytes = b"findings") -> PerformanceDossier:
+    ordered: OrderSemantics = "ordered"
     payloads = {
-        name: (findings if name is DossierPartName.FINDINGS else name.value.encode(), "ordered")
+        name: (findings if name is DossierPartName.FINDINGS else name.value.encode(), ordered)
         for name in DossierPartName
     }
     return PerformanceDossier.from_mapping(
@@ -51,7 +53,9 @@ def test_canonical_multiset_is_order_independent_but_ordered_bytes_are_not() -> 
 
 def test_dossier_rejects_wrong_part_order_and_duplicate_json_keys() -> None:
     dossier = _dossier()
-    rows = list(dossier.to_wire()["parts"])
+    raw_rows = dossier.to_wire()["parts"]
+    assert isinstance(raw_rows, list)
+    rows = list(raw_rows)
     assert isinstance(rows, list)
     rows[0], rows[1] = rows[1], rows[0]
     wire = dict(dossier.to_wire())
