@@ -2954,6 +2954,7 @@ def test_landed_exact_accepts_source_completeness_markers_stripped_from_state() 
     )
     target = ("section", "5 marker")
     target_path = (target,)
+    assert evidence.write_receipt is not None
     marker_receipt = dc_replace(
         evidence.write_receipt,
         post_hashes={receipt_address_string(target_path): structural_subtree_hash(landed)},
@@ -2983,6 +2984,7 @@ def test_landed_exact_accepts_source_completeness_markers_stripped_from_state() 
     assert pathologies == []
     assert len(rows) == 1
     assert rows[0].payload == landed
+    assert rows[0].payload is not None
     assert "lawvm_tail_policy" not in rows[0].payload.attrs
 
 
@@ -3123,6 +3125,7 @@ def test_landed_exact_rejects_changed_carried_heading() -> None:
         landed,
         children=(landed.children[0], changed_heading, *landed.children[2:]),
     )
+    assert evidence.write_receipt is not None
     hostile_evidence = dc_replace(
         evidence,
         path_states=(AppliedPathState(path, evidence.path_states[0].before_node, hostile),),
