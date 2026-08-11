@@ -1686,6 +1686,7 @@ def lower_uk_definition_child_range_substitution(
     extracted_text: Optional[str],
     sequence: int,
     definition_child_range: Mapping[str, Any],
+    target: LegalAddress | None,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
@@ -1734,7 +1735,7 @@ def lower_uk_definition_child_range_substitution(
             },
         )
     try:
-        target = _parse_affected_target(target_ref)
+        target_evidence = _parse_affected_target(target_ref)
     except (TypeError, ValueError) as exc:
         return _reject_payload_shape(
             "malformed_target_reference",
@@ -1746,6 +1747,38 @@ def lower_uk_definition_child_range_substitution(
                 "target_ref_witness": target_ref[:400],
                 "exception_type": type(exc).__name__,
                 "exception": str(exc),
+            },
+        )
+    if target is None:
+        return _reject_payload_shape(
+            "typed_target_carrier_missing",
+            (
+                "The source-proved definition-child range carrier could not be "
+                "paired with the canonical affected LegalAddress; no path-only "
+                "parent text patch may acquire replay authority."
+            ),
+            {
+                "carrier_field": "target",
+                "carrier_field_type": "missing",
+                "carrier_field_witness": target_ref[:400],
+            },
+        )
+    if (
+        not _typed_root_compatible(target_evidence.root, target.root)
+        or target_evidence.path != target.path
+    ):
+        return _reject_payload_shape(
+            "typed_target_carrier_scope_mismatch",
+            (
+                "The source-proved definition-child range target reference does not "
+                "match the canonical affected LegalAddress; lowering cannot "
+                "rebuild a parent from the serialized path."
+            ),
+            {
+                "carrier_field": "target_ref",
+                "carrier_field_type": type(target).__name__,
+                "carrier_field_witness": legal_address_identity_token(target),
+                "target_ref_witness": legal_address_identity_token(target_evidence),
             },
         )
     fragments_raw = definition_child_range.get("fragments")
@@ -1815,9 +1848,12 @@ def lower_uk_definition_child_range_substitution(
         extracted_el=extracted_el,
         extracted_text=extracted_text,
         detail={
-            key: value
-            for key, value in definition_child_range.items()
-            if key != "rule_id"
+            **{
+                key: value
+                for key, value in definition_child_range.items()
+                if key != "rule_id"
+            },
+            "typed_target": legal_address_identity_token(target),
         },
     )
     src = OperationSource(

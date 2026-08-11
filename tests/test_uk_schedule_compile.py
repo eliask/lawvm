@@ -18685,6 +18685,107 @@ def test_compile_definition_child_range_substitution_lowers_same_label_children(
     )
 
 
+def test_definition_child_range_substitution_preserves_typed_target_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}" id="section-127-range-frame">
+          <Pnumber>61</Pnumber>
+          <Text>61 In section 127(7), for paragraphs (a) to (c) of the definition of “Northern Ireland department”, substitute— a the Department for Communities; b the Department of Finance; c the Department for the Economy. .</Text>
+        </P1>
+        """
+    )
+    effect = dc_replace(
+        _minimal_uk_effect(
+            "uk_test_definition_child_range_typed_frame",
+            affected_provisions="s. 127(7)",
+            affecting_provisions="Sch. 6 para. 61",
+        ),
+        effect_type="words substituted",
+    )
+    original_parse = effect_compiler_mod._parse_affected_target
+
+    def parse_with_frame(ref: str) -> LegalAddress:
+        parsed = original_parse(ref)
+        if ref == "s. 127(7)":
+            return dc_replace(parsed, root="body", ordinals=((0, 3), (1, 4)))
+        return parsed
+
+    monkeypatch.setattr(effect_compiler_mod, "_parse_affected_target", parse_with_frame)
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 3
+    assert all(
+        op.target == LegalAddress(
+            path=(("section", "127"), ("subsection", "7")),
+            root="body",
+            ordinals=((0, 3), (1, 4)),
+        )
+        for op in ops
+    )
+    lowered = next(
+        row
+        for row in lowering_records
+        if row["rule_id"] == "uk_effect_definition_child_range_substitution_text_patch"
+    )
+    assert lowered["typed_target"] == "@body section:127/subsection:7[ordinals:0=3,1=4]"
+
+
+def test_definition_child_range_substitution_blocks_typed_target_scope_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}" id="section-127-range-mismatch">
+          <Pnumber>61</Pnumber>
+          <Text>61 In section 127(7), for paragraphs (a) to (c) of the definition of “Northern Ireland department”, substitute— a the Department for Communities; b the Department of Finance; c the Department for the Economy. .</Text>
+        </P1>
+        """
+    )
+    effect = dc_replace(
+        _minimal_uk_effect(
+            "uk_test_definition_child_range_typed_mismatch",
+            affected_provisions="s. 127(7)",
+            affecting_provisions="Sch. 6 para. 61",
+        ),
+        effect_type="words substituted",
+    )
+    original_parse = effect_compiler_mod._parse_affected_target
+
+    def parse_wrong_target(ref: str) -> LegalAddress:
+        if ref == "s. 127(7)":
+            return LegalAddress(
+                path=(("section", "128"), ("subsection", "7")),
+                root="body",
+                ordinals=((0, 3), (1, 4)),
+            )
+        return original_parse(ref)
+
+    monkeypatch.setattr(effect_compiler_mod, "_parse_affected_target", parse_wrong_target)
+    lowering_records: list[dict[str, Any]] = []
+
+    assert compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        lowering_rejections_out=lowering_records,
+    ) == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"]
+        == "uk_effect_definition_child_range_substitution_payload_shape_rejected"
+    )
+    assert rejection["reason_code"] == "typed_target_carrier_scope_mismatch"
+    assert rejection["blocking"] is True
+
+
 @pytest.mark.parametrize(
     ("carrier", "reason_code"),
     [

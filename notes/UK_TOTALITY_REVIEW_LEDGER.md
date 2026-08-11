@@ -1335,3 +1335,30 @@ Evidence and gates:
 This closes one definition-entry source → legal-state target reduction under
 UK-TOT-019/024/025.  It does not infer definition ownership from raw text,
 transfer a leaf ordinal, or widen a replacement to the containing subsection.
+
+### v316 UK definition-child range substitution target carrier (2026-08-12)
+
+The same-label definition-child range substitution lowerer previously reparsed
+its carrier ``target_ref`` and used that rootless address for every bounded
+text patch.  The compiler now pairs the range carrier with the canonical
+affected ``LegalAddress``.  The serialized target reference remains a
+consistency witness (body-root omission is accepted only as the display form
+of an explicit body root); path or compartment disagreement, and missing
+typed targets, are blocking conserved residuals.  All range patches therefore
+retain the selected root and sparse parent ordinals without changing the
+bounded-child selector semantics.
+
+Evidence and gates:
+
+- production-shaped three-child range witness preserves explicit body root and
+  parent ordinals on every text-patch target;
+- wrong-section target witness emits
+  ``typed_target_carrier_scope_mismatch`` and no patch operations;
+- existing range substitution, malformed-carrier, and structured replay
+  witnesses remain green; focused range family: 9 passed; full schedule
+  compiler: 1,491 passed; replay/adjudication shard: 420 passed; targeted
+  Ruff/Ty and diff checks clean.
+
+This closes one definition-entry range source → evidence/legal-state carrier
+under UK-TOT-019/024/025.  It does not widen child selectors, infer a range
+from raw prose, or let a display target authorize replay.

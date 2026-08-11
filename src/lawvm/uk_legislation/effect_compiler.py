@@ -873,6 +873,7 @@ def _compile_effect_to_ir_ops_impl(
             extracted_text=extracted_text,
             sequence=sequence,
             definition_child_range=definition_child_range,
+            target=typed_effect_target,
             effect_witness=effect_witness,
             extraction_witness=extraction_witness,
             lowering_rejections_out=lowering_rejections_out,
