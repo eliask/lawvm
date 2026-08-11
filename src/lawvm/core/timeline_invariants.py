@@ -398,20 +398,43 @@ def _resolve_nodes_at_path(
     ir_node: IRNode | IRStatute,
     path: tuple[tuple[str, str], ...],
 ) -> tuple[IRNode, ...]:
-    """Resolve materialized nodes by kind/label path, not only flat addressed indexes."""
+    """Resolve nodes through the same transparent-carrier rule as addressing.
+
+    ``_collect_addressed_nodes`` intentionally does not add an unlabeled
+    structural carrier to a ``LegalAddress`` path.  A path resolver that only
+    follows direct children would therefore disagree with the identity model
+    and report a node missing (or force materialization to duplicate it beside
+    the carrier).  Descend through unlabeled children while consuming the
+    current path component; never cross a labeled node whose kind/label does
+    not match the component.
+    """
     if not path:
         return _materialization_roots(ir_node)
     frontier = list(_materialization_roots(ir_node))
     for kind, label in path:
         next_frontier: list[IRNode] = []
         for node in frontier:
-            for child in node.children:
-                if _kind_str(child.kind) == kind and (child.label or "") == label:
-                    next_frontier.append(child)
+            _collect_transparent_path_step(node, kind, label, next_frontier)
         frontier = next_frontier
         if not frontier:
             return ()
     return tuple(frontier)
+
+
+def _collect_transparent_path_step(
+    node: IRNode,
+    kind: str,
+    label: str,
+    output: list[IRNode],
+) -> None:
+    """Collect one path component while crossing unlabeled carriers."""
+
+    for child in node.children:
+        if _kind_str(child.kind) == kind and (child.label or "") == label:
+            output.append(child)
+            continue
+        if child.label is None:
+            _collect_transparent_path_step(child, kind, label, output)
 
 
 def _normalized_ir_text(node: IRNode) -> str:
