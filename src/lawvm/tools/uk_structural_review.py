@@ -56,7 +56,12 @@ from lawvm.uk_legislation.effect_accounting import _effect_id_for_op
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.write_receipt import WriteReceipt
-from lawvm.uk_legislation.source_state import classify_uk_statute_xml_content
+from lawvm.uk_legislation.source_state import (
+    UKStatuteLegalTreeStatus,
+    UKStatuteXmlContentStatus,
+    UKStatuteXmlContentState,
+    classify_uk_statute_xml_content,
+)
 from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
     UKCheckpointCommensurabilityStatus,
@@ -519,7 +524,9 @@ def _coordinate_guarded_comparison(
     """Select the assurance comparison without ever running blocked rows."""
 
     if replay_coordinate is None and oracle_coordinate is None:
-        return None
+        if commensurability is None:
+            return None
+        return UKCoordinateComparison(commensurability=commensurability, rows=())
     if replay_coordinate is None or oracle_coordinate is None:
         return UKCoordinateComparison(
             commensurability=(
@@ -539,6 +546,28 @@ def _coordinate_guarded_comparison(
         replay_coordinate=replay_coordinate,
         oracle_coordinate=oracle_coordinate,
     )
+
+
+def _source_state_block_reason(
+    state: UKStatuteXmlContentState,
+    *,
+    require_nonempty: bool,
+) -> str | None:
+    """Return a typed source-admission reason, never an empty-tree guess."""
+
+    if state.xml_content_status is not UKStatuteXmlContentStatus.AVAILABLE:
+        return f"{state.xml_content_status.value}:{state.legal_tree_status.value}"
+    if require_nonempty and not state.usable_as_replay_base:
+        return f"enacted_base_not_replayable:{state.legal_tree_status.value}"
+    if state.legal_tree_status in {
+        UKStatuteLegalTreeStatus.METADATA_ONLY,
+        UKStatuteLegalTreeStatus.SCHEMA_UNSUPPORTED,
+        UKStatuteLegalTreeStatus.MALFORMED,
+        UKStatuteLegalTreeStatus.WRONG_MANIFESTATION,
+        UKStatuteLegalTreeStatus.UNREADABLE,
+    }:
+        return f"oracle_manifestation_not_legal_tree:{state.legal_tree_status.value}"
+    return None
 
 
 def dump_uk_statute(
@@ -631,6 +660,16 @@ def dump_uk_statute(
                 f"=== {statute_id} — UK structural review ERROR ===\n"
                 f"Enacted XML missing from archive: {enacted_url}\n"
             )
+        base_source_state = classify_uk_statute_xml_content(base_bytes)
+        base_block_reason = _source_state_block_reason(
+            base_source_state,
+            require_nonempty=True,
+        )
+        if base_block_reason is not None:
+            return (
+                f"=== {statute_id} — UK structural review SOURCE_BLOCKED ===\n"
+                f"Enacted source is not admitted as a replay base: {base_block_reason}\n"
+            )
         base_ir = parse_uk_statute_ir_bytes(
             base_bytes,
             statute_id=statute_id,
@@ -652,6 +691,26 @@ def dump_uk_statute(
                 f"=== {statute_id} — UK structural review ERROR ===\n"
                 f"Oracle XML missing from archive: {oracle_url}\n"
             )
+        oracle_source_state = classify_uk_statute_xml_content(oracle_bytes)
+        oracle_block_reason = _source_state_block_reason(
+            oracle_source_state,
+            require_nonempty=False,
+        )
+        if oracle_block_reason is not None:
+            if coordinate_commensurability is None:
+                coordinate_commensurability = UKCheckpointCommensurability(
+                    left_digest="",
+                    right_digest="",
+                    status=UKCheckpointCommensurabilityStatus.UNKNOWN,
+                    mismatched_dimensions=("source_manifestation",),
+                    reason=oracle_block_reason,
+                )
+            else:
+                coordinate_commensurability = _block_coordinate(
+                    coordinate_commensurability,
+                    dimension="source_manifestation",
+                    reason=oracle_block_reason,
+                )
         if (
             oracle_coordinate is not None
             and coordinate_commensurability is not None
@@ -737,11 +796,10 @@ def dump_uk_statute(
             )
 
     if divergence_account_out is not None:
-        source_state = classify_uk_statute_xml_content(oracle_bytes)
         source = UKDivergenceSourceWitness(
             statute_id=statute_id,
             status=UKDivergenceSourceStatus.from_legal_tree_status(
-                source_state.legal_tree_status
+                oracle_source_state.legal_tree_status
             ),
             locator=oracle_url,
             body_sha256=hashlib.sha256(oracle_bytes).hexdigest(),
