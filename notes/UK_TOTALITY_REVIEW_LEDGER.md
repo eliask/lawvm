@@ -1722,3 +1722,25 @@ Evidence and gates:
 This is an additive W0B projection closure under UK-TOT-001/019/024/025.  The
 remaining path-only diagnostic/projection sites stay catalogued and are not
 silently treated as replay targets.
+
+### v329 UK target-prelude resolution identity (2026-08-12)
+
+The central UK target-prelude gate still projected typed metadata/refined
+targets through the display string, including ``TargetResolutionCoverage``
+candidate/selected fields.  Rooted or duplicate-label targets could therefore
+lose their compartment or sparse occurrence witness in the causal lowering
+record even though the live operation retained it.  All target-prelude
+observations and target-resolution projections now use the shared lossless
+identity token; raw ``t_str`` remains the source citation where it is the
+authoritative surface witness.
+
+Evidence and gates:
+
+- production-shaped numbered schedule-entry refinement preserves supplements
+  root and parent ordinals in both original and refined target evidence;
+- address metadata plus schedule compiler: 1,543 passed; targeted Ruff/Ty
+  clean;
+- committed as ``80783e77d``.
+
+This closes the target-prelude portion of the W0B evidence inventory.  It does
+not use a projection token as a resolver input or widen any source target.
