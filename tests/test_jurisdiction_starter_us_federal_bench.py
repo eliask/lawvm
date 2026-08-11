@@ -59,6 +59,9 @@ class _FakeArchive:
     def locators(self, pattern: str = "%") -> list[str]:
         return list(self._blobs)
 
+    def close(self) -> None:
+        return None
+
 
 def _synthetic_archive() -> _FakeArchive:
     return _FakeArchive(
@@ -291,6 +294,29 @@ def test_run_bench_defaults_to_partial_source_accounting() -> None:
     assert result.source_account.unavailable_count == 1
     assert report.aggregate()["windows_partial"] == 1
     assert report.aggregate()["windows_evaluated"] == 0
+
+
+def test_parallel_serial_fallback_preserves_explicit_strict_source_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    archive = _FakeArchive(
+        {
+            "us://usc/2023/title99.htm": BEFORE_HTM,
+            "us://usc/2024/title99.htm": AFTER_HTM,
+        }
+    )
+    monkeypatch.setattr(
+        "lawvm.us_federal.bench.open_us_federal_farchive",
+        lambda readonly=True: archive,
+    )
+    report = run_bench_parallel(
+        [_synthetic_window()],
+        workers=1,
+        corpus_path="fixture",
+        allow_partial_sources=False,
+    )
+    assert report.results[0].window_status is WindowStatus.SKIPPED
+    assert report.results[0].skip_rule_id
 
 
 def test_run_bench_aggregates_evaluated_and_records_excluded_windows() -> None:

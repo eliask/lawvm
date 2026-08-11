@@ -981,7 +981,12 @@ def run_bench_parallel(
     if workers <= 1 or len(window_list) <= 1:
         archive = open_us_federal_farchive(readonly=True)
         try:
-            return run_bench(archive, window_list, corpus_path=corpus_path)
+            return run_bench(
+                archive,
+                window_list,
+                corpus_path=corpus_path,
+                allow_partial_sources=allow_partial_sources,
+            )
         finally:
             archive.close()
 
