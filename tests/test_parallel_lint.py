@@ -356,7 +356,6 @@ def test_run_streams_jsonl_and_summary(tmp_path: Path) -> None:
     summary = run(
         tmp_path,
         languages=("fi", "sv"),
-        kinds=(KIND_CITATION,),
         workers=1,
         output=output,
     )

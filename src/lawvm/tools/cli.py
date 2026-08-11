@@ -5296,9 +5296,12 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     )
     parallel_lint_p.add_argument(
         "--kinds",
-        default="all",
+        default="citation",
         metavar="KIND,...",
-        help="comma-separated invariant kinds or 'all': citation,decimal,integer,symbol,date",
+        help=(
+            "comma-separated invariant kinds or 'all' (default: citation); "
+            "optional exploratory kinds: decimal,integer,symbol,date"
+        ),
     )
     parallel_lint_p.add_argument(
         "--workers",
