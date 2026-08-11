@@ -153,6 +153,25 @@ def test_account_report_rejects_stale_outcome_root() -> None:
         )
 
 
+def test_account_adapter_rejects_supplied_outcome_report_for_other_batch() -> None:
+    account_report = qualify_fi_operation_accounts(_closed_batch())
+    outcome_report = account_report.outcome_report
+    assert outcome_report is not None
+    object.__setattr__(
+        outcome_report,
+        "report_root",
+        leaf_hash("test.fi.account.outcome.foreign-batch", "root"),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="does not reproduce the exact FI batch outcomes",
+    ):
+        qualify_fi_operation_accounts(
+            _closed_batch(), outcome_report=outcome_report
+        )
+
+
 def test_fi_report_requires_closed_batch_subject() -> None:
     # A missing after-state is not representable by a normal closed occurrence;
     # the adapter refuses an untyped/non-closed subject rather than
