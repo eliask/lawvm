@@ -882,6 +882,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # is a measurement/projection contract, not replay authority; keep its
         # deterministic fixture tests beside the other architecture ratchets.
         "test_inventory_complexity.py",
+        # A1 prerequisite census: count repeated production-path FI apply-drill
+        # envelopes before any declarative harness refactor.
+        "test_inventory_guard_drill_repetitions.py",
         # E1 test-evidence census: reviewed metadata plus explicit
         # unclassified residuals.  This is observation-only and does not
         # authorize replay or test deletion.
@@ -2012,6 +2015,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "core_discipline_gates",
         "core_ir_contracts",
     ),
+    "scripts/inventory_guard_drill_repetitions.py": ("core_discipline_gates",),
     "tests/data/frozen_residue_sensor_baseline.json": ("core_discipline_gates",),
     # The broad UK baseline is a UK replay diagnostic producer and its D10
     # classification audit is exercised by the shared Finland guard-liveness
