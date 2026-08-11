@@ -15,16 +15,48 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
-from typing import Literal, Mapping, TypeAlias
+from typing import (
+    TYPE_CHECKING,
+    Callable,
+    Generic,
+    Literal,
+    Mapping,
+    Protocol,
+    TypeAlias,
+    TypeVar,
+)
+
+from lawvm.core.performance_manifest import PerformanceRunManifest
+
+if TYPE_CHECKING:
+    from lawvm.core.stage_artifact_compare import StageArtifactComparison
 
 
 CacheStatus: TypeAlias = Literal["hit", "miss", "rejected"]
 STORE_SCHEMA = "lawvm.stage_artifact_store.v1"
 IDENTITY_SCHEMA = "lawvm.stage_artifact_identity.v1"
 ARTIFACT_SCHEMA = "lawvm.stage_artifact.v1"
+RUNTIME_SCHEMA = "lawvm.stage_artifact_runtime.v1"
+
+
+class StageCacheScope(StrEnum):
+    """The explicitly selected lifetime of one stage artifact cache."""
+
+    NONE = "none"
+    REQUEST = "request"
+    PROCESS = "process"
+    SAME_REVISION_DISK = "same_revision_disk"
+
+
+RuntimeCacheStatus: TypeAlias = Literal["disabled", "hit", "miss", "rejected"]
+ParityStatus: TypeAlias = Literal["not_checked", "equivalent", "mismatch"]
+ServedResult: TypeAlias = Literal["reference"]
+PayloadT = TypeVar("PayloadT")
 
 
 def _require_root(name: str, value: str) -> str:
@@ -347,6 +379,29 @@ class LocalStageArtifactStore:
             return CacheExplanation("rejected", identity.digest, "identity_mismatch")
         return CacheExplanation("hit", identity.digest, "artifact_verified", artifact)
 
+    def _publish_locked(
+        self,
+        artifact: StageArtifact,
+        path: Path,
+        encoded: bytes,
+    ) -> Path:
+        fd, temporary_name = tempfile.mkstemp(
+            prefix=f"{artifact.identity.digest}.", suffix=".tmp", dir=self.tmp
+        )
+        temporary = Path(temporary_name)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(encoded)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, path)
+        finally:
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
+        return path
+
     def write(self, artifact: StageArtifact) -> Path:
         """Publish an artifact atomically after deterministic self-validation."""
 
@@ -379,22 +434,38 @@ class LocalStageArtifactStore:
                         f"{expected_key} ({fields or 'canonical_bytes'})"
                     )
                 return path
-            fd, temporary_name = tempfile.mkstemp(
-                prefix=f"{expected_key}.", suffix=".tmp", dir=self.tmp
-            )
-            temporary = Path(temporary_name)
-            try:
-                with os.fdopen(fd, "wb") as handle:
-                    handle.write(encoded)
-                    handle.flush()
-                    os.fsync(handle.fileno())
-                os.replace(temporary, path)
-            finally:
-                try:
-                    temporary.unlink()
-                except FileNotFoundError:
-                    pass
-        return path
+            return self._publish_locked(artifact, path, encoded)
+
+    def repair_rejected(
+        self,
+        artifact: StageArtifact,
+        observed: "CacheExplanation",
+    ) -> Path:
+        """Repair a semantically rejected record without hiding races."""
+
+        expected_key = artifact.identity.digest
+        path = self._path(expected_key)
+        self.manifests.mkdir(parents=True, exist_ok=True)
+        self.tmp.mkdir(parents=True, exist_ok=True)
+        encoded = artifact.canonical_bytes()
+        observed_bytes = (
+            observed.artifact.canonical_bytes()
+            if observed.status == "hit" and observed.artifact is not None
+            else None
+        )
+        with self._publication_lock(expected_key):
+            current = self.read(artifact.identity)
+            if current.status == "hit":
+                assert current.artifact is not None
+                current_bytes = current.artifact.canonical_bytes()
+                if current_bytes == encoded:
+                    return path
+                if observed_bytes is None or current_bytes != observed_bytes:
+                    raise StageArtifactDeterminismError(
+                        "stage artifact changed while rejected record was being repaired: "
+                        f"{expected_key}"
+                    )
+            return self._publish_locked(artifact, path, encoded)
 
     def explain(self, identity: StageArtifactIdentity) -> CacheExplanation:
         """Stable alias for tooling and future ``lawvm cache explain`` wiring."""
@@ -402,11 +473,557 @@ class LocalStageArtifactStore:
         return self.read(identity)
 
 
+class StagePayloadCodec(Protocol[PayloadT]):
+    """Explicit serializer/decoder for one typed stage payload."""
+
+    payload_schema: str
+
+    def encode(self, value: PayloadT) -> bytes:
+        """Encode a validated payload deterministically."""
+
+    def decode(self, raw: bytes) -> PayloadT:
+        """Decode one payload, failing closed on malformed bytes."""
+
+    def validate(self, value: PayloadT) -> None:
+        """Validate the typed payload's local semantic shape."""
+
+
+class StageArtifactComparator(Protocol):
+    """Complete-envelope comparator supplied by the owning phase."""
+
+    def __call__(
+        self,
+        expected: StageArtifact,
+        actual: StageArtifact,
+    ) -> "StageArtifactComparison":
+        """Return every parity difference, not only the first one."""
+
+
+class StageArtifactCache(Protocol):
+    """Minimal cache seam used by the reference-gated runtime."""
+
+    def read(self, identity: StageArtifactIdentity) -> CacheExplanation:
+        """Read one exact identity without granting authority."""
+
+    def write(self, artifact: StageArtifact) -> Path | None:
+        """Publish one complete artifact atomically or deterministically."""
+
+    def repair_rejected(
+        self,
+        artifact: StageArtifact,
+        observed: CacheExplanation,
+    ) -> Path | None:
+        """Replace a record rejected by the caller's typed validator."""
+
+
+def _normalize_stage_dependencies(
+    values: tuple[tuple[str, str], ...],
+) -> tuple[tuple[str, str], ...]:
+    normalized: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for role, root in values:
+        normalized_role = _require_root("StageSpec.dependency_roots.role", role)
+        normalized_root = _require_root(
+            f"StageSpec.dependency_roots[{normalized_role}]", root
+        )
+        if normalized_role in seen:
+            raise ValueError(
+                f"StageSpec.dependency_roots roles must be unique: {normalized_role!r}"
+            )
+        seen.add(normalized_role)
+        normalized.append((normalized_role, normalized_root))
+    return tuple(sorted(normalized))
+
+
+@dataclass(frozen=True, slots=True)
+class StageSpec(Generic[PayloadT]):
+    """Registration contract for one cacheable compiler waist.
+
+    The spec is deliberately a registry record rather than a decorator.  It
+    names the input/output schemas, all identity roots, cache lifetime, and
+    the typed hooks needed to validate and compare a complete six-plane
+    artifact.  The hooks are runtime configuration; none is serialized into a
+    manifest or persisted in the local CAS.
+    """
+
+    stage_id: str
+    stage_schema: str
+    input_schema: str
+    output_schema: str
+    implementation_root: str
+    semantic_input_root: str
+    evidence_binding_root: str
+    policy_root: str
+    profile_root: str
+    dependency_roots: tuple[tuple[str, str], ...]
+    cache_scope: StageCacheScope
+    authority_revalidation_required: bool
+    codec: StagePayloadCodec[PayloadT]
+    validator: Callable[[StageArtifact], None]
+    comparator: StageArtifactComparator
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "stage_id",
+            "stage_schema",
+            "input_schema",
+            "output_schema",
+            "implementation_root",
+            "semantic_input_root",
+            "evidence_binding_root",
+            "policy_root",
+            "profile_root",
+        ):
+            object.__setattr__(
+                self,
+                field_name,
+                _require_root(f"StageSpec.{field_name}", getattr(self, field_name)),
+            )
+        if not isinstance(self.cache_scope, StageCacheScope):
+            raise TypeError("StageSpec.cache_scope must be StageCacheScope")
+        if type(self.authority_revalidation_required) is not bool:
+            raise TypeError("StageSpec.authority_revalidation_required must be bool")
+        dependencies = _normalize_stage_dependencies(tuple(self.dependency_roots))
+        object.__setattr__(self, "dependency_roots", dependencies)
+        payload_schema = self.codec.payload_schema
+        if type(payload_schema) is not str or not payload_schema.strip():
+            raise ValueError("StageSpec.codec.payload_schema must be non-empty text")
+        if payload_schema != self.output_schema:
+            raise ValueError(
+                "StageSpec.output_schema must equal StageSpec.codec.payload_schema"
+            )
+        if not callable(self.validator) or not callable(self.comparator):
+            raise TypeError("StageSpec.validator and comparator must be callable")
+
+    def identity_for(self, manifest: PerformanceRunManifest) -> StageArtifactIdentity:
+        """Build a same-revision identity without including worker/process data."""
+
+        if not isinstance(manifest, PerformanceRunManifest):
+            raise TypeError("StageSpec.identity_for expects PerformanceRunManifest")
+        dependencies = list(self.dependency_roots)
+        manifest_roots = [
+            ("manifest.repository_tree", manifest.repository_tree_root),
+            ("manifest.git_commit", manifest.git_commit),
+            ("manifest.dirty_diff", manifest.dirty_diff_root),
+            ("manifest.dependency_lock", manifest.dependency_lock_root),
+            ("manifest.python_abi", manifest.python_abi),
+            ("manifest.source_bundle", manifest.source_bundle_root),
+        ]
+        manifest_roots.extend(
+            (f"manifest.stage_profile.{name}", root)
+            for name, root in manifest.stage_profile_roots
+        )
+        manifest_roots.extend(
+            (f"manifest.policy.{name}", root) for name, root in manifest.policy_roots
+        )
+        manifest_roots.extend(
+            (f"manifest.registry.{name}", root)
+            for name, root in manifest.registry_roots
+        )
+        dependencies.extend(manifest_roots)
+        return StageArtifactIdentity(
+            stage_id=self.stage_id,
+            # Input/output schema ids are identity-bearing.  Keeping them in
+            # the canonical stage-schema field avoids widening the v1 envelope
+            # while ensuring an input-schema change cannot hit an old result.
+            stage_schema=(
+                f"{self.stage_schema}|input:{self.input_schema}|output:{self.output_schema}"
+            ),
+            implementation_root=self.implementation_root,
+            semantic_input_root=self.semantic_input_root,
+            evidence_binding_root=self.evidence_binding_root,
+            policy_root=self.policy_root,
+            profile_root=self.profile_root,
+            dependency_roots=tuple(dependencies),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class StageRunMetrics:
+    """Per-run accounting for cache behavior and reference parity."""
+
+    cache_scope: StageCacheScope
+    cache_status: RuntimeCacheStatus
+    reference_runs: int
+    cache_reads: int
+    cache_writes: int
+    parity_checks: int
+    parity_status: ParityStatus
+    retained_bytes: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.cache_scope, StageCacheScope):
+            raise TypeError("StageRunMetrics.cache_scope must be StageCacheScope")
+        if self.cache_status not in {"disabled", "hit", "miss", "rejected"}:
+            raise ValueError("StageRunMetrics.cache_status is invalid")
+        if self.parity_status not in {"not_checked", "equivalent", "mismatch"}:
+            raise ValueError("StageRunMetrics.parity_status is invalid")
+        for field_name in (
+            "reference_runs",
+            "cache_reads",
+            "cache_writes",
+            "parity_checks",
+            "retained_bytes",
+        ):
+            value = getattr(self, field_name)
+            if isinstance(value, bool) or type(value) is not int or value < 0:
+                raise ValueError(f"StageRunMetrics.{field_name} must be non-negative")
+        if self.reference_runs != 1:
+            raise ValueError("StageRunMetrics.reference_runs must be exactly one")
+        if self.cache_status == "disabled" and self.cache_reads:
+            raise ValueError("disabled cache cannot report a read")
+        if self.parity_status == "not_checked" and self.parity_checks:
+            raise ValueError("unchecked parity cannot report a parity check")
+        if self.parity_status != "not_checked" and self.parity_checks != 1:
+            raise ValueError("checked parity must report exactly one parity check")
+
+
+@dataclass(frozen=True, slots=True)
+class StageRuntimeTotals:
+    """Monotone aggregate counters for one runtime instance."""
+
+    runs: int
+    reference_runs: int
+    cache_reads: int
+    cache_hits: int
+    cache_misses: int
+    cache_rejections: int
+    cache_writes: int
+    parity_checks: int
+    parity_mismatches: int
+    retained_bytes: int
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "runs",
+            "reference_runs",
+            "cache_reads",
+            "cache_hits",
+            "cache_misses",
+            "cache_rejections",
+            "cache_writes",
+            "parity_checks",
+            "parity_mismatches",
+            "retained_bytes",
+        ):
+            value = getattr(self, field_name)
+            if isinstance(value, bool) or type(value) is not int or value < 0:
+                raise ValueError(f"StageRuntimeTotals.{field_name} must be non-negative")
+
+
+@dataclass(frozen=True, slots=True)
+class StageRunResult:
+    """Reference result plus the complete cache/parity account."""
+
+    identity: StageArtifactIdentity
+    artifact: StageArtifact
+    cache_explanation: CacheExplanation | None
+    comparison: "StageArtifactComparison" | None
+    metrics: StageRunMetrics
+    served_result: ServedResult = "reference"
+
+    def __post_init__(self) -> None:
+        if self.artifact.identity != self.identity:
+            raise ValueError("StageRunResult artifact identity does not match result identity")
+        if self.served_result != "reference":
+            raise ValueError("StageRuntime serves only the reference result in V0")
+        if self.comparison is None and self.metrics.parity_status != "not_checked":
+            raise ValueError("checked parity requires a comparison")
+        if self.comparison is not None:
+            expected_status: ParityStatus = (
+                "equivalent" if self.comparison.equivalent else "mismatch"
+            )
+            if self.metrics.parity_status != expected_status:
+                raise ValueError("StageRunResult parity status disagrees with comparison")
+
+
+@dataclass(slots=True)
+class _MutableStageRuntimeTotals:
+    runs: int = 0
+    reference_runs: int = 0
+    cache_reads: int = 0
+    cache_hits: int = 0
+    cache_misses: int = 0
+    cache_rejections: int = 0
+    cache_writes: int = 0
+    parity_checks: int = 0
+    parity_mismatches: int = 0
+    retained_bytes: int = 0
+
+
+class StageAuthorityRevalidationRequired(RuntimeError):
+    """Raised when a stage marked authority-sensitive has no admission probe."""
+
+
+class StageAuthorityRevalidationError(RuntimeError):
+    """Typed rejection from the current exact-subject/state admission probe."""
+
+
+class StageRuntime(Generic[PayloadT]):
+    """Reference-gated exact stage runtime.
+
+    A would-be cache hit is never served in V0.  The runtime validates it,
+    recomputes the reference stage, compares complete artifacts, and returns
+    the reference artifact.  A mismatch remains visible in ``StageRunResult``;
+    it cannot silently alter legal state.  Cache misses and rejected records
+    likewise cannot alter the reference result.
+    """
+
+    def __init__(
+        self,
+        spec: StageSpec[PayloadT],
+        manifest: PerformanceRunManifest,
+        *,
+        disk_store: StageArtifactCache | None = None,
+        memory_store: StageArtifactCache | None = None,
+    ) -> None:
+        if not isinstance(spec, StageSpec):
+            raise TypeError("StageRuntime.spec must be StageSpec")
+        if not isinstance(manifest, PerformanceRunManifest):
+            raise TypeError("StageRuntime.manifest must be PerformanceRunManifest")
+        self.spec = spec
+        self.manifest = manifest
+        self.identity = spec.identity_for(manifest)
+        if spec.cache_scope is StageCacheScope.SAME_REVISION_DISK:
+            if disk_store is None:
+                raise ValueError(
+                    "same_revision_disk StageSpec requires an injected disk_store"
+                )
+            self._store = disk_store
+        elif spec.cache_scope in {StageCacheScope.REQUEST, StageCacheScope.PROCESS}:
+            self._store = memory_store or InMemoryStageArtifactStore()
+        else:
+            self._store = None
+        self._totals = _MutableStageRuntimeTotals()
+
+    def _validate_artifact(self, artifact: StageArtifact) -> None:
+        if not isinstance(artifact, StageArtifact):
+            raise TypeError("stage builder must return StageArtifact")
+        if artifact.identity != self.identity:
+            raise ValueError("stage artifact identity does not match StageSpec inputs")
+        if artifact.payload_schema != self.spec.output_schema:
+            raise ValueError("stage artifact payload schema does not match StageSpec")
+        decoded = self.spec.codec.decode(artifact.payload)
+        self.spec.codec.validate(decoded)
+        encoded = self.spec.codec.encode(decoded)
+        if type(encoded) is not bytes:
+            raise TypeError("StageSpec.codec.encode must return bytes")
+        if encoded != artifact.payload:
+            raise ValueError("stage payload is not in canonical codec encoding")
+        self.spec.validator(artifact)
+
+    def _authority_check(
+        self,
+        artifact: StageArtifact,
+        revalidator: Callable[[StageArtifact], None] | None,
+    ) -> None:
+        if not self.spec.authority_revalidation_required:
+            return
+        if revalidator is None:
+            raise StageAuthorityRevalidationRequired(
+                f"stage {self.spec.stage_id!r} requires current authority revalidation"
+            )
+        revalidator(artifact)
+
+    def _read_cache(
+        self,
+        revalidator: Callable[[StageArtifact], None] | None,
+    ) -> tuple[
+        CacheExplanation | None,
+        StageArtifact | None,
+        CacheExplanation | None,
+    ]:
+        if self._store is None:
+            return None, None, None
+        explanation = self._store.read(self.identity)
+        if explanation.status != "hit":
+            return explanation, None, explanation
+        assert explanation.artifact is not None
+        try:
+            self._validate_artifact(explanation.artifact)
+            self._authority_check(explanation.artifact, revalidator)
+        except (
+            UnicodeError,
+            ValueError,
+            TypeError,
+            StageAuthorityRevalidationError,
+        ) as exc:
+            return CacheExplanation(
+                "rejected",
+                self.identity.digest,
+                f"artifact_validation:{type(exc).__name__}",
+            ), None, explanation
+        return explanation, explanation.artifact, explanation
+
+    def explain(
+        self,
+        *,
+        authority_revalidator: Callable[[StageArtifact], None] | None = None,
+    ) -> CacheExplanation | None:
+        """Explain the exact envelope/validator state without building it."""
+
+        explanation, _, _ = self._read_cache(authority_revalidator)
+        return explanation
+
+    def run(
+        self,
+        reference_builder: Callable[[], StageArtifact],
+        *,
+        authority_revalidator: Callable[[StageArtifact], None] | None = None,
+    ) -> StageRunResult:
+        """Run one stage and return the reference result plus parity evidence."""
+
+        if not callable(reference_builder):
+            raise TypeError("StageRuntime.run expects a callable reference_builder")
+        cache_explanation, cached, observed = self._read_cache(authority_revalidator)
+        cache_status: RuntimeCacheStatus = (
+            "disabled" if cache_explanation is None else cache_explanation.status
+        )
+        reference = reference_builder()
+        self._validate_artifact(reference)
+        self._authority_check(reference, authority_revalidator)
+
+        comparison: "StageArtifactComparison" | None = None
+        parity_status: ParityStatus = "not_checked"
+        if cached is not None:
+            comparison = self.spec.comparator(cached, reference)
+            parity_status = "equivalent" if comparison.equivalent else "mismatch"
+
+        cache_writes = 0
+        if self._store is not None and cached is None:
+            if cache_explanation is not None and cache_explanation.status == "rejected":
+                assert observed is not None
+                self._store.repair_rejected(reference, observed)
+            else:
+                self._store.write(reference)
+            cache_writes = 1
+
+        retained_bytes = (
+            len(reference.payload)
+            if self.spec.cache_scope in {StageCacheScope.REQUEST, StageCacheScope.PROCESS}
+            else 0
+        )
+        metrics = StageRunMetrics(
+            cache_scope=self.spec.cache_scope,
+            cache_status=cache_status,
+            reference_runs=1,
+            cache_reads=0 if cache_explanation is None else 1,
+            cache_writes=cache_writes,
+            parity_checks=0 if comparison is None else 1,
+            parity_status=parity_status,
+            retained_bytes=retained_bytes,
+        )
+        self._totals.runs += 1
+        self._totals.reference_runs += 1
+        self._totals.cache_reads += metrics.cache_reads
+        if cache_status == "hit":
+            self._totals.cache_hits += 1
+        elif cache_status == "miss":
+            self._totals.cache_misses += 1
+        elif cache_status == "rejected":
+            self._totals.cache_rejections += 1
+        self._totals.cache_writes += cache_writes
+        self._totals.parity_checks += metrics.parity_checks
+        self._totals.parity_mismatches += int(parity_status == "mismatch")
+        self._totals.retained_bytes += retained_bytes
+        return StageRunResult(
+            identity=self.identity,
+            artifact=reference,
+            cache_explanation=cache_explanation,
+            comparison=comparison,
+            metrics=metrics,
+        )
+
+    @property
+    def totals(self) -> StageRuntimeTotals:
+        """Return an immutable snapshot of this runtime's counters."""
+
+        return StageRuntimeTotals(
+            runs=self._totals.runs,
+            reference_runs=self._totals.reference_runs,
+            cache_reads=self._totals.cache_reads,
+            cache_hits=self._totals.cache_hits,
+            cache_misses=self._totals.cache_misses,
+            cache_rejections=self._totals.cache_rejections,
+            cache_writes=self._totals.cache_writes,
+            parity_checks=self._totals.parity_checks,
+            parity_mismatches=self._totals.parity_mismatches,
+            retained_bytes=self._totals.retained_bytes,
+        )
+
+
+class InMemoryStageArtifactStore:
+    """Small process/request cache used only when explicitly injected."""
+
+    def __init__(self) -> None:
+        self._artifacts: dict[str, StageArtifact] = {}
+        self._lock = threading.RLock()
+
+    def read(self, identity: StageArtifactIdentity) -> CacheExplanation:
+        with self._lock:
+            artifact = self._artifacts.get(identity.digest)
+            if artifact is None:
+                return CacheExplanation("miss", identity.digest, "artifact_not_present")
+            if artifact.identity != identity:
+                return CacheExplanation("rejected", identity.digest, "identity_mismatch")
+            return CacheExplanation("hit", identity.digest, "artifact_verified", artifact)
+
+    def write(self, artifact: StageArtifact) -> Path | None:
+        with self._lock:
+            existing = self._artifacts.get(artifact.identity.digest)
+            if existing is not None and existing.canonical_bytes() != artifact.canonical_bytes():
+                raise StageArtifactDeterminismError(
+                    "same stage key produced different artifact: "
+                    f"{artifact.identity.digest}"
+                )
+            self._artifacts[artifact.identity.digest] = artifact
+            return None
+
+    def repair_rejected(
+        self,
+        artifact: StageArtifact,
+        observed: CacheExplanation,
+    ) -> Path | None:
+        with self._lock:
+            current = self._artifacts.get(artifact.identity.digest)
+            if current is not None:
+                current_bytes = current.canonical_bytes()
+                artifact_bytes = artifact.canonical_bytes()
+                if current_bytes == artifact_bytes:
+                    return None
+                if observed.status != "hit" or observed.artifact is None:
+                    raise StageArtifactDeterminismError(
+                        "stage artifact changed while rejected record was being repaired: "
+                        f"{artifact.identity.digest}"
+                    )
+                if current_bytes != observed.artifact.canonical_bytes():
+                    raise StageArtifactDeterminismError(
+                        "stage artifact changed while rejected record was being repaired: "
+                        f"{artifact.identity.digest}"
+                    )
+            self._artifacts[artifact.identity.digest] = artifact
+            return None
+
+
 __all__ = [
     "CacheExplanation",
+    "InMemoryStageArtifactStore",
     "LocalStageArtifactStore",
+    "ParityStatus",
+    "RuntimeCacheStatus",
     "StageArtifact",
+    "StageArtifactCache",
+    "StageArtifactComparator",
     "StageArtifactDeterminismError",
     "StageArtifactIdentity",
+    "StageAuthorityRevalidationError",
+    "StageAuthorityRevalidationRequired",
+    "StageCacheScope",
+    "StagePayloadCodec",
     "StagePlaneRoots",
+    "StageRunMetrics",
+    "StageRunResult",
+    "StageRuntime",
+    "StageRuntimeTotals",
+    "StageSpec",
 ]
