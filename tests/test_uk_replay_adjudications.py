@@ -15582,6 +15582,121 @@ def test_collect_renumber_before_insert_edges_matches_descendant_inserts() -> No
     assert edges == {"renumber-section-262": {"insert-subsection-2", "insert-subsection-3"}}
 
 
+def test_collect_renumber_before_insert_edges_preserves_root_and_ordinals() -> None:
+    """Dependency edges must not cross compartments or duplicate occurrences."""
+    from lawvm.uk_legislation.replay_prepare_ordering import (
+        _collect_renumber_before_insert_edges,
+    )
+
+    renumber = LegalOperation(
+        op_id="renumber-body-duplicate",
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(
+            path=(("section", "262"),),
+            ordinals=((0, 1),),
+            root="body",
+        ),
+        destination=LegalAddress(
+            path=(("section", "262"), ("subsection", "1")),
+            ordinals=((0, 1), (1, 1)),
+            root="body",
+        ),
+        source=_source(),
+        sequence=1,
+    )
+    matching_insert = LegalOperation(
+        op_id="insert-body-duplicate-child",
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(("section", "262"), ("subsection", "2")),
+            ordinals=((0, 1), (1, 1)),
+            root="body",
+        ),
+        source=_source(),
+        sequence=2,
+    )
+    other_occurrence = dc_replace(
+        matching_insert,
+        op_id="insert-body-other-occurrence",
+        target=LegalAddress(
+            path=(("section", "262"), ("subsection", "2")),
+            ordinals=((0, 2), (1, 1)),
+            root="body",
+        ),
+    )
+    other_root = dc_replace(
+        matching_insert,
+        op_id="insert-supplements-same-path",
+        target=LegalAddress(
+            path=(("section", "262"), ("subsection", "2")),
+            ordinals=((0, 1), (1, 1)),
+            root="supplements",
+        ),
+    )
+
+    edges = _collect_renumber_before_insert_edges(
+        [other_occurrence, other_root, matching_insert, renumber]
+    )
+
+    assert edges == {"renumber-body-duplicate": {"insert-body-duplicate-child"}}
+
+
+def test_same_source_text_patch_overlap_keeps_duplicate_targets_separate() -> None:
+    """Ordinal overlap analysis must not borrow a broader patch from a sibling occurrence."""
+    from lawvm.uk_legislation.replay_prepare_ordering import (
+        _classify_same_source_text_patch_overlaps,
+    )
+
+    statute = IRStatute(
+        statute_id="ukpga/2000/duplicate-overlap",
+        title="Duplicate overlap",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="prefix amount"),
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="prefix amount"),
+            ),
+        ),
+    )
+    executor = UKReplayExecutor(statute)
+    first_target = LegalAddress(path=(("section", "1"),), ordinals=((0, 1),))
+    second_target = LegalAddress(path=(("section", "1"),), ordinals=((0, 2),))
+
+    def _text_op(
+        op_id: str,
+        target: LegalAddress,
+        match_text: str,
+        occurrence: int,
+    ) -> LegalOperation:
+        return LegalOperation(
+            op_id=op_id,
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text=match_text, occurrence=occurrence),
+                replacement="rewritten",
+            ),
+            source=OperationSource(
+                statute_id="ukpga/2026/duplicate-overlap",
+                title="Amending Act",
+                effective="2026-01-01",
+            ),
+        )
+
+    first_ordinal = _text_op("first-ordinal", first_target, "amount", 1)
+    second_ordinal = _text_op("second-ordinal", second_target, "amount", 1)
+    second_broader = _text_op("second-broader", second_target, "prefix amount", 0)
+
+    classification = _classify_same_source_text_patch_overlaps(
+        [first_ordinal, second_ordinal, second_broader],
+        base_executor=executor,
+    )
+
+    assert classification.overlapping_op_ids == {"second-ordinal"}
+
+
 def test_order_ops_by_before_edges_respects_renumber_insert_edges() -> None:
     """Topological order places the renumber op before its descendant inserts."""
     from lawvm.uk_legislation.replay_prepare_ordering import _order_ops_by_before_edges

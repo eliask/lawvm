@@ -1172,3 +1172,26 @@ Evidence and gates:
 This closes one legal-state/recovery identity seam under UK-TOT-019/020/021/
 026.  It does not reinterpret source labels, widen repeal scope, or turn
 display strings into legal identity.
+
+### v310 UK replay-preparation dependency identity (2026-08-11)
+
+Two replay-preparation dependency lanes still compared only path tuples:
+renumber-before-insert edges could cross a body/supplements root or duplicate
+occurrence, and same-source ordinal text-patch overlap analysis could borrow a
+broader patch from a same-labelled sibling.  Both lanes now use the typed
+`LegalAddress` prefix relation/root and sparse ordinal coordinates.  The
+operation ordering graph therefore remains conservative when identity is not
+proved and no longer invents cross-target dependencies.
+
+Evidence and gates:
+
+- production preparation witnesses for matching, other-ordinal, and
+  other-root renumber/insert targets;
+- duplicate-target same-source text overlap witness: only the correct
+  occurrence is classified as overlapping;
+- targeted replay-preparation tests: 3 passed; Ruff/Ty clean; full UK replay
+  and schedule shards remain the post-commit gate.
+
+This closes one source→legal-state ordering identity seam under
+UK-TOT-019/021/026.  It does not alter source order, invent precedence, or
+authorize any previously withheld operation.

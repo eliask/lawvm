@@ -85,7 +85,7 @@ def _collect_renumber_before_insert_edges(
             # target starts with that path are strictly inside the renumbered node.
             if (
                 len(target_path) > len(source_path)
-                and target_path[: len(source_path)] == source_path
+                and op.target.has_prefix(renumber_op.target)
             ):
                 edges.setdefault(renumber_op.op_id, set()).add(op.op_id)
     return edges
@@ -102,6 +102,8 @@ class _SameSourceTextPatchGroupKey(NamedTuple):
     source_effective_date: str
     target_special: str
     target_path: TreePath
+    target_root: str
+    target_ordinals: tuple[tuple[int, int], ...]
 
 
 class _LiteralTextSpan(NamedTuple):
@@ -201,6 +203,8 @@ def _classify_same_source_text_patch_overlaps(
             source_effective_date=source.effective if source else "",
             target_special=str(op.target.special or ""),
             target_path=op.target.path,
+            target_root=op.target.root or "",
+            target_ordinals=op.target.ordinals,
         )
         grouped_text_ops.setdefault(group_key, []).append(op)
 
