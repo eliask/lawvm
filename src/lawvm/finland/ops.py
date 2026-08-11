@@ -630,13 +630,17 @@ def lo_with_scope_confidence(
     scope_confidence: ScopeConfidence | None,
 ) -> _LegalOperation:
     """Attach the Finland-local scope witness to one LegalOperation."""
-    return dc_replace(
-        lo,
-        scope_confidence=normalize_scope_confidence(
-            scope_confidence,
-            resolved_chapter=_lo_path_dict(lo).get("chapter"),
-        ),
+    normalized = normalize_scope_confidence(
+        scope_confidence,
+        resolved_chapter=_lo_path_dict(lo).get("chapter"),
     )
+    # This helper sits on a very hot normalization path.  Scope witnesses are
+    # immutable; when the requested normalized carrier is already present,
+    # returning the existing operation is exactly equivalent to
+    # ``dataclasses.replace`` and avoids rebuilding the full LegalOperation.
+    if lo.scope_confidence == normalized:
+        return lo
+    return dc_replace(lo, scope_confidence=normalized)
 
 
 def lo_with_move_destination(
@@ -901,8 +905,14 @@ def _lo_with_path_update(lo: _LegalOperation, target: Optional[LegalAddress] = N
             fields.pop(k, None)
         else:
             fields[k] = str(v)
-    new_path: Tuple[Tuple[str, str], ...] = tuple((k, fields[k]) for k in _PATH_KINDS if k in fields)
-    new_target = dc_replace(base_target, path=new_path)
+    new_path: Tuple[Tuple[str, str], ...] = tuple(
+        (k, fields[k]) for k in _PATH_KINDS if k in fields
+    )
+    new_target = (
+        base_target
+        if base_target.path == new_path
+        else dc_replace(base_target, path=new_path)
+    )
     dependency = lo.target_version_dependency
     if dependency is not None:
         dependency_fields: Dict[str, str] = {
@@ -924,13 +934,19 @@ def _lo_with_path_update(lo: _LegalOperation, target: Optional[LegalAddress] = N
             for k in _PATH_KINDS
             if k in dependency_fields
         )
-        dependency = dc_replace(
-            dependency,
-            target=dc_replace(
-                dependency.target,
-                path=dependency_path,
-            ),
-        )
+        if dependency.target.path != dependency_path:
+            dependency = dc_replace(
+                dependency,
+                target=dc_replace(
+                    dependency.target,
+                    path=dependency_path,
+                ),
+            )
+    if (
+        new_target == lo.target
+        and dependency is lo.target_version_dependency
+    ):
+        return lo_with_scope_confidence(lo, lo_scope_confidence(lo))
     return lo_with_scope_confidence(
         dc_replace(
             lo,
