@@ -2066,7 +2066,15 @@ _temporary_section_expiry_cache: dict[
 
 @dataclass(frozen=True, slots=True)
 class TemporaryProvisionExpiryOverride:
-    """Exact temporary-expiry scope for one provision facet or subsection."""
+    """Exact temporary-expiry scope for one structural provision target.
+
+    Most fixed-term clauses name a section facet/subsection, but Finnish
+    voimaantulosäännös text can also name a whole chapter (for example
+    ``2 a luku``).  The target level is explicit: exactly one of ``section``
+    or ``chapter`` is populated.  Keeping both on the same typed carrier lets
+    the source parser remain one family while preventing a bare label from
+    being interpreted at the wrong address level downstream.
+    """
 
     target_mid: str
     section: str
@@ -2074,6 +2082,19 @@ class TemporaryProvisionExpiryOverride:
     special: str | None
     expiry: dt.date
     rule_id: str
+    chapter: str | None = None
+
+    def __post_init__(self) -> None:
+        has_section = bool(self.section)
+        has_chapter = bool(self.chapter)
+        if has_section == has_chapter:
+            raise ValueError(
+                "temporary expiry override must name exactly one section or chapter"
+            )
+        if has_chapter and (self.subsection is not None or self.special is not None):
+            raise ValueError(
+                "chapter temporary expiry override cannot carry a subsection facet"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -2220,6 +2241,15 @@ _TEMPORARY_EXPIRY_SENTENCE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Chapter references in a scoped fixed-term sentence are parsed through the
+# same typed body-reference grammar as section/provision references below.  The
+# regex is only a bounded locator for the candidate span; it does not mint a
+# target or expiry on its own (AGENTS.md §1.11).
+_TEMPORARY_CHAPTER_REF_RE = re.compile(
+    r"\b\d+\s*[a-z]?\s+luku\b",
+    re.IGNORECASE,
+)
+
 # Otsikko (heading) facet detector for one section's ``N §:n …`` clause body.
 _OTSIKKO_FACET_RE = re.compile(r"\botsikko\b", flags=re.IGNORECASE)
 
@@ -2251,7 +2281,7 @@ def _temporary_provision_expiry_overrides(
         return ()
     text = _normalize_fi_parse_text(raw_text)
     overrides: list[TemporaryProvisionExpiryOverride] = []
-    seen: set[tuple[str, str, int | None, str | None, str]] = set()
+    seen: set[tuple[str, str, int | None, str | None, str, str]] = set()
 
     def _append_subject_overrides(subject: str, expiry: dt.date) -> None:
         # DATE: delegate to the canonical temporal-family expiry-date extractor.
@@ -2276,7 +2306,14 @@ def _temporary_provision_expiry_overrides(
                 continue
             # lawvm-regex: owning_parser V-expiry otsikko-facet discriminator over the already-segmented clause body
             if _OTSIKKO_FACET_RE.search(body):
-                key = (source_statute_id, section, None, "otsikko", expiry.isoformat())
+                key = (
+                    source_statute_id,
+                    section,
+                    None,
+                    "otsikko",
+                    expiry.isoformat(),
+                    "",
+                )
                 if key not in seen:
                     seen.add(key)
                     overrides.append(
@@ -2295,7 +2332,14 @@ def _temporary_provision_expiry_overrides(
                 if target.section_label != section or target.subsection_num is None:
                     continue
                 subsection = target.subsection_num
-                key = (source_statute_id, section, subsection, None, expiry.isoformat())
+                key = (
+                    source_statute_id,
+                    section,
+                    subsection,
+                    None,
+                    expiry.isoformat(),
+                    "",
+                )
                 if key in seen:
                     continue
                 seen.add(key)
@@ -2307,6 +2351,35 @@ def _temporary_provision_expiry_overrides(
                         special=None,
                         expiry=expiry,
                         rule_id="fi_temporary_exact_provision_expiry",
+                    )
+                )
+
+        # Chapter-scoped sunset clauses share this subject span with section
+        # facets (``... 18 §:n 2 momentti, 2 a luku ja 22 §:n ...``).
+        # Locate only the chapter-shaped candidate, then let the canonical
+        # provision-reference parser prove that it is a chapter target before
+        # admitting the typed override.
+        for chapter_match in _TEMPORARY_CHAPTER_REF_RE.finditer(subject):
+            chapter_targets = parse_body_provision_tail(chapter_match.group(0))
+            for target in chapter_targets:
+                if not target.chapter:
+                    continue
+                chapter = _norm_num_token(target.chapter)
+                if not chapter:
+                    continue
+                key = (source_statute_id, "", None, None, expiry.isoformat(), chapter)
+                if key in seen:
+                    continue
+                seen.add(key)
+                overrides.append(
+                    TemporaryProvisionExpiryOverride(
+                        target_mid=source_statute_id,
+                        section="",
+                        subsection=None,
+                        special=None,
+                        expiry=expiry,
+                        rule_id="fi_temporary_exact_chapter_expiry",
+                        chapter=chapter,
                     )
                 )
 

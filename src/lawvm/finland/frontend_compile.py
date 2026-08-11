@@ -44,6 +44,12 @@ _NAMED_TABLE_ROW_SINGLE_ROOT_SCOPE_RULE_ID = (
     "fi.named_table_row_single_live_unique_root_scope.v1"
 )
 
+# The parser's token span is the typed owner of an operation's source clause.
+# This rule only projects that already-owned span onto the raw amendment bytes
+# for evidence; it never derives target/action semantics and fails closed when
+# the normalized span is absent, split by markup, or repeated in the artifact.
+FI_PARSE_WITNESS_SOURCE_ANCHOR_RULE_ID = "fi.source_anchor.parse_witness_span.v1"
+
 # A cited-version sidecar can mention both language manifestations of one
 # section while the operative source expression owns one exact descendant.
 # In that shape the sidecar is provenance evidence, not a reason to discard
@@ -73,6 +79,7 @@ from lawvm.core.ir import (
     OperationSource,
     TargetVersionDependency,
 )
+from lawvm.core.provenance import SourceAnchor, compute_source_anchor
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
@@ -113,6 +120,10 @@ from lawvm.finland.johtolause import (
     ClauseParseResult,
     extract_legal_ops_from_parse_result as extract_johtolause_legal_ops_from_parse_result,
     parse_clause as parse_johtolause_clause,
+)
+from lawvm.finland.johtolause.api import (
+    ClauseParserEvidenceTape,
+    prepare_clause_parser_evidence,
 )
 from lawvm.finland.johtolause.surface_model import (
     SurfaceTargetVersionBinding,
@@ -161,6 +172,7 @@ from lawvm.finland.scope import (
     assign_scope_from_renumber_destinations as _assign_scope_from_renumber_destinations,
 )
 from lawvm.finland.scoped_section_resolver import section_paths_for_label
+from lawvm.finland.references.sections import parse_body_provision_tail
 from lawvm.finland.metadata import (
     TemporaryProvisionExpiryOverride,
     TemporarySectionExpiryOverride,
@@ -191,6 +203,10 @@ from lawvm.finland.target_selector_facades import fi_section_target, replace_tar
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _TEMPORARY_SECTION_PREFIX_RE = re.compile(r"^\s*(?:uusi|uudet)\s*", flags=re.IGNORECASE)
+_TEMPORARY_CHAPTER_TARGET_RE = re.compile(
+    r"\b(?:uusi\s+)?\d+\s*[a-z]?\s+luku\b",
+    flags=re.IGNORECASE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -4261,6 +4277,30 @@ def _retarget_letter_suffix_inserts_from_same_amendment_stem_scope(
             if current_scope == source_scope:
                 retargeted.append(op)
                 continue
+
+        # A carried chapter is still source-owned when the amendment body
+        # places this exact suffix under the same part/chapter.  The stem
+        # heuristic exists for stale wrappers and live-host guesses; it must
+        # not overwrite a typed parser scope that the source body independently
+        # corroborates.  This is the 2019/511 shape where ``lukuun uusi 1 a,
+        # 5 a ja 10 §`` inherits chapter 8 after ``8 luvun 1 §``.  Descendant
+        # edits on a same-numbered stem (for example ``1 luvun 5 §:n 1
+        # momentti``) are not whole-section owners and must not hijack it.
+        if (
+            current_witness is not None
+            and current_witness.source is ScopeResolutionSource.CARRY_FORWARD
+        ):
+            body_scope = source_model.body_section_scope(section_label)
+            if body_scope is not None:
+                body_part, body_chapter = body_scope
+                if (
+                    _norm_num_token(body_part or "")
+                    == _norm_num_token(op.target_cols.target_part or "")
+                    and _norm_num_token(body_chapter or "")
+                    == _norm_num_token(op.target_cols.target_chapter or "")
+                ):
+                    retargeted.append(op)
+                    continue
         if (
             op.target_cols.target_part == stem_part
             and op.target_cols.target_chapter == stem_chapter
@@ -4803,6 +4843,74 @@ def _amendment_tree_metadata(
     )
 
 
+def _source_anchor_from_parse_witness(
+    *,
+    source_artifact_id: str,
+    source_bytes: bytes | None,
+    parse_witness: ParseWitness | None,
+    parser_evidence: ClauseParserEvidenceTape | None,
+) -> SourceAnchor | None:
+    """Project one typed parser span onto a unique raw-source byte span.
+
+    ``ParseWitness.source_span`` is already owned by the canonical clause
+    parser.  This helper merely maps its token coordinates back to the parser's
+    normalized character tape and asks :func:`compute_source_anchor` to certify
+    the verbatim bytes.  It deliberately refuses missing/sentinel/interior
+    invalid token offsets, out-of-range spans, and ambiguous or non-contiguous
+    source text.  In particular, it must never normalize the raw artifact or
+    invent an anchor across XML markup.
+    """
+    if (
+        type(source_artifact_id) is not str
+        or not source_artifact_id.strip()
+        or type(source_bytes) is not bytes
+        or not source_bytes
+        or parse_witness is None
+        or parser_evidence is None
+        or parse_witness.source_span is None
+    ):
+        return None
+    start, end = parse_witness.source_span
+    if (
+        type(start) is not int
+        or type(end) is not int
+        or start < 0
+        or end <= start
+        or end > len(parser_evidence.parser_tokens)
+    ):
+        return None
+    selected = list(parser_evidence.parser_tokens[start:end])
+    # Annotation sentinels (for example [END]) intentionally have no character
+    # offsets.  They may bound an otherwise exact witness, but an interior
+    # sentinel would make the projected source phrase discontinuous, so refuse
+    # that case rather than splice around it.
+    while selected and selected[0].char_start < 0:
+        selected.pop(0)
+    while selected and selected[-1].char_start < 0:
+        selected.pop()
+    if not selected or any(
+        token.char_start < 0 or token.char_end <= token.char_start
+        for token in selected
+    ):
+        return None
+    char_start = selected[0].char_start
+    char_end = selected[-1].char_end
+    if (
+        char_start < 0
+        or char_end <= char_start
+        or char_end > len(parser_evidence.parser_text)
+    ):
+        return None
+    clause_text = parser_evidence.parser_text[char_start:char_end]
+    if not clause_text:
+        return None
+    return compute_source_anchor(
+        source_artifact_id=source_artifact_id,
+        raw_bytes=source_bytes,
+        clause_text=clause_text,
+    )
+
+
 def _enrich_ops_from_amendment_tree(
     ops: List[AmendmentOp],
     amendment_id: str,
@@ -4853,6 +4961,32 @@ def _enrich_ops_from_amendment_tree(
             else (expires_on_from_valid_until(expiry_date).isoformat() if expiry_date else "")
         ),
     )
+    source_bytes = source_model.source_bytes if source_model is not None else None
+    parser_evidence: ClauseParserEvidenceTape | None = None
+    parser_evidence_ready = False
+
+    def _source_for_scoped_op(scoped_op: AmendmentOp) -> OperationSource:
+        nonlocal parser_evidence, parser_evidence_ready
+        if (
+            source_bytes is None
+            or not johto
+            or scoped_op.lo is None
+            or scoped_op.lo.parse_witness is None
+        ):
+            return op_source
+        if not parser_evidence_ready:
+            parser_evidence_ready = True
+            parser_evidence = prepare_clause_parser_evidence(johto)
+        anchor = _source_anchor_from_parse_witness(
+            source_artifact_id=amendment_id,
+            source_bytes=source_bytes,
+            parse_witness=scoped_op.lo.parse_witness,
+            parser_evidence=parser_evidence,
+        )
+        if anchor is None:
+            return op_source
+        return dc_replace(op_source, source_anchor=anchor)
+
     enriched = []
     last_inferred_section_norm: str | None = None
     last_inferred_section_chapter: str | None = None
@@ -5244,13 +5378,18 @@ def _enrich_ops_from_amendment_tree(
                 ),
                 lo=rewritten_lo,
             )
+        operation_source = _source_for_scoped_op(scoped_op)
         enriched.append(
             dc_replace(
                 scoped_op,
                 source_statute=amendment_id,
                 source_issue_date=source_issue_date,
                 source_title=source_title,
-                lo=dc_replace(scoped_op.lo, source=op_source) if scoped_op.lo is not None else scoped_op.lo,
+                lo=(
+                    dc_replace(scoped_op.lo, source=operation_source)
+                    if scoped_op.lo is not None
+                    else scoped_op.lo
+                ),
             )
         )
         if enriched[-1].op_id == "":
@@ -5284,7 +5423,7 @@ def _enrich_ops_from_amendment_tree(
         if enriched[-1].lo is None and canonical_fallback_rule_id is not None:
             enriched[-1] = _bind_fallback_canonical_operation(
                 enriched[-1],
-                source=op_source,
+                source=operation_source,
                 rule_id=canonical_fallback_rule_id,
             )
         enriched_cols = enriched[-1].target_cols
@@ -5303,13 +5442,24 @@ def _enrich_ops_from_amendment_tree(
         expiry_iso = expires_on_from_valid_until(target.expiry).isoformat()
         next_patched = []
         for op in patched:
-            if (
-                _norm_num_token(op.target_cols.target_section or "") == target.section
-                and op.target_cols.target_paragraph == target.subsection
-                and op.target_cols.target_special == target.special
-                and op.lo is not None
-                and op.lo.source is not None
-            ):
+            target_matches = (
+                (
+                    op.target_cols.target_unit_kind == "chapter"
+                    and target.chapter is not None
+                    and _norm_num_token(op.target_cols.target_section or "")
+                    == _norm_num_token(target.chapter)
+                )
+                if target.chapter is not None
+                else (
+                    target.chapter is None
+                    and op.target_cols.target_unit_kind == "section"
+                    and _norm_num_token(op.target_cols.target_section or "")
+                    == target.section
+                    and op.target_cols.target_paragraph == target.subsection
+                    and op.target_cols.target_special == target.special
+                )
+            )
+            if target_matches and op.lo is not None and op.lo.source is not None:
                 next_patched.append(
                     dc_replace(
                         op,
@@ -5692,6 +5842,39 @@ def _tag_expiring_source_ops(
 # _extract_temporary_targets_from_johtolause — per-op temporary scoping
 # ---------------------------------------------------------------------------
 
+
+@dataclass(frozen=True, slots=True)
+class _TemporaryTargetScopes:
+    """Typed temporary target levels recovered from one johtolause.
+
+    ``sections`` remains iterable/equality-compatible with the former
+    ``frozenset[str]`` return so existing diagnostic callers keep their narrow
+    projection.  Chapter labels travel on their own explicitly levelled field;
+    no later stage has to infer an address level from a bare label.
+    """
+
+    sections: FrozenSet[str]
+    chapters: FrozenSet[str] = frozenset()
+
+    def __contains__(self, label: object) -> bool:
+        return label in self.sections
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.sections)
+
+    def __len__(self) -> int:
+        return len(self.sections)
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, _TemporaryTargetScopes):
+            return (
+                self.sections == other.sections
+                and self.chapters == other.chapters
+            )
+        if isinstance(other, (set, frozenset)):
+            return self.sections == other
+        return NotImplemented
+
 # "väliaikaisesti" token
 _VAALIAIKAISESTI_RE = compile_classifier_regex(r'\bväliaikaisesti\b', re.IGNORECASE, classifier_id="fi.frontend_compile.vaaliaikaisesti_re")
 # Valid Finnish section label: one or more digits followed by optional letter suffix
@@ -5740,8 +5923,8 @@ def _infer_temporary_targets_from_preceding_section_context(
 
 def _extract_temporary_targets_from_johtolause(
     johto: str,
-) -> Optional[FrozenSet[str]]:
-    """Determine which section labels are in the ``väliaikaisesti`` scope.
+) -> Optional[_TemporaryTargetScopes]:
+    """Determine which structural labels are in the temporary scope.
 
     Returns:
     - ``None``          — whole-amendment is temporary (tag ALL ops).  Returned
@@ -5750,8 +5933,8 @@ def _extract_temporary_targets_from_johtolause(
                           be parsed as valid Finnish section identifiers, which
                           happens when a statute name appears between the
                           ``väliaikaisesti`` adverb and the section numbers.
-    - ``frozenset``     — only ops whose ``target_section`` (lowercased)
-                          matches one of these labels should be tagged.
+    - ``_TemporaryTargetScopes`` — only ops whose explicitly typed target level
+      and label match one of these sets should be tagged.
 
     Algorithm:
     1. Find the first ``väliaikaisesti`` in the johtolause.
@@ -5782,6 +5965,7 @@ def _extract_temporary_targets_from_johtolause(
         return None  # caller already checked, but guard anyway
 
     all_valid_labels: set[str] = set()
+    all_valid_chapters: set[str] = set()
     # lawvm-regex: prefilter per-occurrence väliaikaisesti adverb scan over owned johto; mints no legal state
     for m_vaali in _VAALIAIKAISESTI_RE.finditer(johto):
         after_vaali = johto[m_vaali.end():]
@@ -5812,11 +5996,25 @@ def _extract_temporary_targets_from_johtolause(
 
         all_valid_labels.update(valid_labels)
 
-    if not all_valid_labels:
+        # Chapter targets use the same typed provision-reference parser as the
+        # expiry metadata path.  The regex only locates a bounded candidate;
+        # only a parser result carrying ``chapter`` is admitted.  This covers
+        # ``väliaikaisesti lakiin uusi 2 a luku`` without treating a nearby
+        # section number as a chapter by string coincidence.
+        for chapter_match in _TEMPORARY_CHAPTER_TARGET_RE.finditer(after_vaali):
+            chapter_ref = _TEMPORARY_SECTION_PREFIX_RE.sub("", chapter_match.group(0))
+            for target in parse_body_provision_tail(chapter_ref):
+                if target.chapter:
+                    all_valid_chapters.add(_norm_num_token(target.chapter))
+
+    if not all_valid_labels and not all_valid_chapters:
         # No valid section labels found from any occurrence → whole-amendment fallback
         return None
 
-    return frozenset(all_valid_labels)
+    return _TemporaryTargetScopes(
+        sections=frozenset(all_valid_labels),
+        chapters=frozenset(all_valid_chapters),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -6807,11 +7005,11 @@ def normalize_and_compile_ops(
         )
 
     # Detect väliaikainen (temporary) amendments.
-    # _temporary_targets: frozenset of section labels that are temporary, or
+    # _temporary_targets: typed section/chapter labels that are temporary, or
     #   None when the whole amendment is temporary (or when no temporariness).
     # _is_temporary_whole: True when the entire amendment is temporary
     #   (väliaikaisesti modifies the verb or the source title carries the flag).
-    _temporary_targets: Optional[FrozenSet[str]] = None
+    _temporary_targets: Optional[_TemporaryTargetScopes] = None
     _is_temporary_whole: bool = False
 
     if "väliaikais" in johto.lower():
@@ -7136,16 +7334,23 @@ def normalize_and_compile_ops(
             )
             temporary_temporal_events.extend(temp_events)
         elif _temporary_targets is not None:
-            # Section-scoped: only tag ops whose target_section is in the set
+            # Scoped: only tag ops whose typed target level/label is in the
+            # corresponding set.  A chapter label is never compared with a
+            # section field by accident.
             tagged_ops: List[AmendmentOp] = []
             for op in ops:
-                # Same root-cause asymmetry as the section_expiry_overrides
-                # stamp site above: `_temporary_targets` were normalized by
-                # `_parse_section_list_labels` (→ "21b"), so a raw ".lower()"
-                # of a spaced path label "21 b" would miss the temporary scope.
-                if _norm_num_token(op.target_cols.target_section or "") in {
-                    _norm_num_token(label) for label in _temporary_targets
-                }:
+                target_label = _norm_num_token(op.target_cols.target_section or "")
+                if op.target_cols.target_unit_kind == "chapter":
+                    in_scope = target_label in {
+                        _norm_num_token(label)
+                        for label in _temporary_targets.chapters
+                    }
+                else:
+                    in_scope = target_label in {
+                        _norm_num_token(label)
+                        for label in _temporary_targets.sections
+                    }
+                if in_scope:
                     temp_tagged, temp_events = _tag_temporary_ops(
                         [op],
                         amendment_id=amendment_id,
