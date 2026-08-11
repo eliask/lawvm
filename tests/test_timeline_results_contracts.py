@@ -82,12 +82,64 @@ def test_materialization_coverage_rejects_scalar_string_dimensions() -> None:
         )
 
 
+def test_materialization_coverage_rejects_duplicate_dimensions() -> None:
+    with pytest.raises(ValueError, match="required_dimensions must have unique dimensions"):
+        MaterializationCoverage(
+            as_of="2024-01-01",
+            query_type="governing",
+            required_dimensions=("territory", "territory"),
+        )
+
+
+@pytest.mark.parametrize(
+    ("as_of", "query_type", "match"),
+    [
+        ("not-a-date", "governing", "as_of must be an exact YYYY-MM-DD date"),
+        ("2024-02-30", "governing", "as_of must be a real calendar date"),
+        ("2024-01-01", "unknown", "query_type is not supported"),
+    ],
+)
+def test_materialization_coverage_rejects_invalid_query_rail(
+    as_of: str,
+    query_type: str,
+    match: str,
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        MaterializationCoverage(as_of=as_of, query_type=cast(Any, query_type))
+
+
+def test_materialization_coverage_accepts_base_sentinel_query_date() -> None:
+    certificate = MaterializationCoverage(as_of="0000-00-00", query_type="governing")
+
+    assert certificate.as_of == "0000-00-00"
+
+
 def test_materialization_result_rejects_scalar_string_dimensions() -> None:
     with pytest.raises(TypeError, match="required_dimensions must be an iterable of strings, not a string"):
         MaterializationResult(
             materialization_status="degraded_missing_scope",
             statute=_statute(),
             required_dimensions=cast(Any, "territory"),
+        )
+
+
+def test_materialization_result_rejects_duplicate_dimensions() -> None:
+    with pytest.raises(ValueError, match="required_dimensions must have unique dimensions"):
+        MaterializationResult(
+            materialization_status="degraded_missing_scope",
+            statute=_statute(),
+            required_dimensions=("territory", "territory"),
+        )
+
+
+def test_materialization_result_rejects_duplicate_ambiguous_addresses() -> None:
+    address = _address()
+    with pytest.raises(ValueError, match="ambiguous_addresses must have unique addresses"):
+        MaterializationResult(
+            materialization_status="degraded_missing_scope",
+            statute=_statute(),
+            required_dimensions=("territory",),
+            ambiguous_addresses=(address, address),
         )
 
 
@@ -101,6 +153,45 @@ def test_materialization_result_rejects_materialized_with_blocking_issue() -> No
 def test_materialization_result_rejects_missing_scope_without_dimensions() -> None:
     with pytest.raises(ValueError, match="required_dimensions"):
         MaterializationResult(materialization_status="degraded_missing_scope", statute=_statute())
+
+
+def _tombstone() -> TombstoneRecord:
+    return TombstoneRecord(
+        address=_address(),
+        kind=IRNodeKind.SECTION.value,
+        label="1",
+        source_statute="2024/1",
+    )
+
+
+def test_tombstone_record_rejects_unknown_kind() -> None:
+    with pytest.raises(ValueError, match="unsupported TombstoneRecord.kind"):
+        TombstoneRecord(
+            address=_address(),
+            kind="not-an-ir-node-kind",
+            label="1",
+            source_statute="2024/1",
+        )
+
+
+def test_tombstone_record_requires_kind_and_label_to_match_address_leaf() -> None:
+    with pytest.raises(ValueError, match="kind/label.*address leaf"):
+        TombstoneRecord(
+            address=_address(),
+            kind=IRNodeKind.SUBSECTION.value,
+            label="1",
+            source_statute="2024/1",
+        )
+
+
+def test_materialization_result_rejects_duplicate_tombstone_addresses() -> None:
+    tombstone = _tombstone()
+    with pytest.raises(ValueError, match="tombstones must have unique addresses"):
+        MaterializationResult(
+            materialization_status="materialized",
+            statute=_statute(),
+            tombstones=(tombstone, tombstone),
+        )
 
 
 @pytest.mark.parametrize(

@@ -6097,7 +6097,13 @@ def test_replay_xml_preserves_inserted_chapter_topology_for_2014_1429(
 ) -> None:
     body = replay_2014_1429_finlex_oracle.materialized_state.ir
 
-    chapter_labels = [child.label for child in body.children if child.kind == IRNodeKind.CHAPTER]
+    provisions = next(
+        child
+        for child in body.children
+        if child.kind is IRNodeKind.HCONTAINER
+        and child.attrs.get("name") == "statuteProvisionsWrapper"
+    )
+    chapter_labels = [child.label for child in provisions.children if child.kind == IRNodeKind.CHAPTER]
     assert "3a" in chapter_labels
     assert "5a" in chapter_labels
     assert "5b" in chapter_labels
@@ -6105,7 +6111,9 @@ def test_replay_xml_preserves_inserted_chapter_topology_for_2014_1429(
 
     def _chapter_section_labels(chapter_label: str) -> list[str]:
         chapter = next(
-            child for child in body.children if child.kind == IRNodeKind.CHAPTER and child.label == chapter_label
+            child
+            for child in provisions.children
+            if child.kind == IRNodeKind.CHAPTER and child.label == chapter_label
         )
         return [
             child.label for child in chapter.children if child.kind == IRNodeKind.SECTION and child.label is not None
@@ -6116,7 +6124,11 @@ def test_replay_xml_preserves_inserted_chapter_topology_for_2014_1429(
     assert "29f" in _chapter_section_labels("5b")
     assert "29g" in _chapter_section_labels("5b")
 
-    chapter_3a = next(child for child in body.children if child.kind == IRNodeKind.CHAPTER and child.label == "3a")
+    chapter_3a = next(
+        child
+        for child in provisions.children
+        if child.kind == IRNodeKind.CHAPTER and child.label == "3a"
+    )
     section_18a = next(
         child for child in chapter_3a.children if child.kind == IRNodeKind.SECTION and child.label == "18a"
     )
