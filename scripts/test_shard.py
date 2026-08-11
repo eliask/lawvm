@@ -849,6 +849,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_source_account_checker.py",
         "test_source_account_promotion_dependency.py",
         "test_source_history.py",
+        "test_source_acquisition_crosswalk.py",
     ),
     "properties_timeline": (
         "test_timeline_properties.py",
@@ -1374,6 +1375,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Owner-frontier guard-liveness: the UK replay fold (and optional real
         # FI ReplayResult witness) must run in the bounded CNF projection shard.
         "test_cnf_owner_frontier.py",
+        "test_cnf_selected_state_qualification.py",
     ),
     "core_materialization_invariants": (
         "test_fi_materialization_invariants.py",
