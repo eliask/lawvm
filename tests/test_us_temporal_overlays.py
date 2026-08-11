@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from lawvm.core.branch_authority import PENDING_CONDITION_STATUS, UNCOMMENCED_STATUS
+from lawvm.core.branch_authority import LegalStatus, PENDING_CONDITION_STATUS, UNCOMMENCED_STATUS
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, ProvisionVersion, ScopePredicate
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -58,14 +58,14 @@ def _source(
     enacted: str = "2024-01-01",
     effective: str = "",
     expires: str = "",
-    legal_status: str = "commenced",
+    legal_status: LegalStatus = "commenced",
 ) -> OperationSource:
     return OperationSource(
         statute_id=statute_id,
         enacted=enacted,
         effective=effective,
         expires=expires,
-        legal_status=legal_status,  # type: ignore[arg-type]
+        legal_status=legal_status,
     )
 
 

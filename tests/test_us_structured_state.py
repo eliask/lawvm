@@ -209,9 +209,12 @@ def test_structured_renumber_and_move_emit_migration_receipts() -> None:
     )
     renamed = apply_us_structured_operation(state, renumber)
     assert renamed.applied
-    assert renamed.receipt is not None
-    assert "us_structured_state_relabel_migration" in renamed.receipt.migration_rule_ids
-    assert renamed.receipt.landed_primary_path[-1] == ("subsection", "c")
+    renamed_receipt = renamed.receipt
+    assert renamed_receipt is not None
+    assert "us_structured_state_relabel_migration" in renamed_receipt.migration_rule_ids
+    renamed_path = renamed_receipt.landed_primary_path
+    assert renamed_path is not None
+    assert renamed_path[-1] == ("subsection", "c")
 
     move = LegalOperation(
         op_id="move-c-to-section2",

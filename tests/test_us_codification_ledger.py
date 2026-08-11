@@ -202,5 +202,7 @@ def test_four_projection_roles_are_exact_only_when_all_digests_match() -> None:
     assert unresolved.status is USCodificationComparisonStatus.UNRESOLVED
     assert not unresolved.comparable
 
-    missing = compare_us_codification_roles(*checkpoints[:3], checkpoints[0])
+    missing = compare_us_codification_roles(
+        checkpoints[0], checkpoints[1], checkpoints[2], checkpoints[0]
+    )
     assert missing.status is USCodificationComparisonStatus.UNRESOLVED
