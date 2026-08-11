@@ -297,6 +297,80 @@ class ClauseASTSourceNode:
 
 
 @dataclass(frozen=True, slots=True)
+class ClauseASTSourceCoverage:
+    """Closed census over source-tree nodes and their typed residuals."""
+
+    nodes_total: int
+    target_resolved: int
+    target_unresolved: int
+    explicit_targets: int
+    inherited_targets: int
+    source_spans_available: int
+    source_spans_unavailable: int
+    shared_payload_nodes: int
+    dependencies: int
+    residual_counts: tuple[tuple[str, int], ...] = ()
+
+    @classmethod
+    def from_tree(
+        cls,
+        nodes: Iterable[ClauseASTSourceNode],
+        *,
+        dependency_count: int,
+    ) -> "ClauseASTSourceCoverage":
+        node_tuple = tuple(nodes)
+        residual_counts: dict[str, int] = {}
+        for node in node_tuple:
+            for rule_id in node.residual_rule_ids:
+                residual_counts[rule_id] = residual_counts.get(rule_id, 0) + 1
+        return cls(
+            nodes_total=len(node_tuple),
+            target_resolved=sum(node.target.address is not None for node in node_tuple),
+            target_unresolved=sum(node.target.address is None for node in node_tuple),
+            explicit_targets=sum(
+                node.target.origin is ClauseASTScopeOrigin.EXPLICIT for node in node_tuple
+            ),
+            inherited_targets=sum(
+                node.target.origin is ClauseASTScopeOrigin.INHERITED for node in node_tuple
+            ),
+            source_spans_available=sum(node.source_span.available for node in node_tuple),
+            source_spans_unavailable=sum(
+                not node.source_span.available for node in node_tuple
+            ),
+            shared_payload_nodes=sum(
+                bool(node.shared_payload_group) for node in node_tuple
+            ),
+            dependencies=dependency_count,
+            residual_counts=tuple(sorted(residual_counts.items())),
+        )
+
+    @property
+    def target_resolution_fraction(self) -> float | None:
+        return (
+            self.target_resolved / self.nodes_total if self.nodes_total else None
+        )
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "nodes_total": self.nodes_total,
+            "target_resolved": self.target_resolved,
+            "target_unresolved": self.target_unresolved,
+            "target_resolution_fraction": (
+                f"{self.target_resolution_fraction:.6f}"
+                if self.target_resolution_fraction is not None
+                else None
+            ),
+            "explicit_targets": self.explicit_targets,
+            "inherited_targets": self.inherited_targets,
+            "source_spans_available": self.source_spans_available,
+            "source_spans_unavailable": self.source_spans_unavailable,
+            "shared_payload_nodes": self.shared_payload_nodes,
+            "dependencies": self.dependencies,
+            "residual_counts": dict(self.residual_counts),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class ClauseASTSourceTree:
     """A typed source-tree account used only by the ClauseAST shadow lane."""
 
@@ -333,6 +407,13 @@ class ClauseASTSourceTree:
     def node_by_source_id(self) -> Mapping[str, ClauseASTSourceNode]:
         return {node.source_id: node for node in self.nodes}
 
+    @property
+    def coverage(self) -> ClauseASTSourceCoverage:
+        return ClauseASTSourceCoverage.from_tree(
+            self.nodes,
+            dependency_count=len(self.dependencies),
+        )
+
     def to_jsonable(self) -> dict[str, JsonValue]:
         return {
             "root_id": self.root_id,
@@ -342,6 +423,7 @@ class ClauseASTSourceTree:
             "replay_authorized": False,
             "nodes": [node.to_jsonable() for node in self.nodes],
             "dependencies": [edge.to_jsonable() for edge in self.dependencies],
+            "coverage": self.coverage.to_jsonable(),
             "residual_rule_ids": list(self.residual_rule_ids),
             "truth_claim": "clause_ast_source_tree_shadow_not_replay_authority",
         }
@@ -463,6 +545,10 @@ class ClauseASTShadowResult:
     def parity_fraction(self) -> float | None:
         return self.exact_count / len(self.parity) if self.parity else None
 
+    @property
+    def source_coverage(self) -> ClauseASTSourceCoverage | None:
+        return self.ast.source_tree.coverage if self.ast.source_tree is not None else None
+
     def to_jsonable(self) -> dict[str, JsonValue | float]:
         return {
             "ast": self.ast.to_jsonable(),
@@ -471,6 +557,11 @@ class ClauseASTShadowResult:
             "residual_count": self.residual_count,
             "divergent_count": self.divergent_count,
             "parity_fraction": self.parity_fraction,
+            "source_coverage": (
+                self.source_coverage.to_jsonable()
+                if self.source_coverage is not None
+                else None
+            ),
             "replay_authorized": False,
         }
 
