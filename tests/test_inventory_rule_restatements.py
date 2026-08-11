@@ -13,6 +13,10 @@ from scripts.inventory_rule_restatements import (
     build_inventory,
     measure_surface,
 )
+from tests.fi_apply_guard_envelope import load_envelopes
+
+from lawvm.core.observation_registry import FINDING_REGISTRY
+from lawvm.tools.certificate_bundle import PROFILE_ID, build_disposition_matrix
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -67,3 +71,16 @@ def test_a2_missing_probe_anchor_is_typed_residual(tmp_path: Path) -> None:
 def test_a2_unknown_code_fails_loudly() -> None:
     with pytest.raises(ValueError, match="absent from"):
         build_inventory(repo_root=_REPO_ROOT, finding_codes=("APPLY.NOT_REGISTERED",))
+
+
+def test_a2_derived_disposition_matches_the_canonical_registry() -> None:
+    """The existing certificate view must derive, never restate, rule meaning."""
+
+    matrix = build_disposition_matrix({})
+    for envelope in load_envelopes():
+        spec = FINDING_REGISTRY.get(envelope.finding_code)
+        assert spec is not None
+        assert envelope.finding_code in matrix
+        expected = "blocks" if envelope.expected_blocking else "permits"
+        assert matrix[envelope.finding_code][PROFILE_ID] == expected
+        assert spec.default_enforcement in {"hard_fail", "strict_fail", "warn", "info"}
