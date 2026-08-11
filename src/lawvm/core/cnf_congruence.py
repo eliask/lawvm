@@ -28,7 +28,7 @@ from lawvm.core.operation_calculus import (
     OperationOutcomeSubtype,
     project_operation_identity,
 )
-from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.operation_closure import OperationFamily, operation_family
 from lawvm.substrate.canonical_json import JsonValue, semantic_hash
 from lawvm.substrate.roots import leaf_hash
 
@@ -89,6 +89,9 @@ _DOMAIN_DECLARED_FOOTPRINT = "lawvm.cnf.congruence.declared_footprint.v1"
 _DOMAIN_OBSERVED_FOOTPRINT = "lawvm.cnf.congruence.observed_footprint.v1"
 CNF4_WHOLE_NODE_REPLACE_RULE_ID: Final[str] = (
     "lawvm.cnf.congruence.whole_node_replace.v1"
+)
+CNF4_WHOLE_NODE_INSERT_RULE_ID: Final[str] = (
+    "lawvm.cnf.congruence.whole_node_insert.v1"
 )
 
 
@@ -236,11 +239,14 @@ def bind_cnf_operation_account(
 ) -> CNFOperationAccountBinding:
     """Bind the existing apply-account owner to a closed CNF4 operation.
 
-    CNF4 starts with whole-node ``REPLACE`` only.  The operation/account owner
-    supplies the typed outcome, observed tree footprint, receipt, and account
-    root; this bridge never calls replay or derives a target from text.  If
-    either projection or the operation account is blocked, the result retains
-    typed residuals and no positive transition account is manufactured.
+    CNF4 admits identity-preserving whole-node ``REPLACE`` and ``INSERT``.
+    The operation/account owner supplies the typed outcome, observed tree
+    footprint, receipt, and account root; this bridge never calls replay or
+    derives a target from text.  ``REPEAL`` remains blocked until a selected-
+    state owner supplies a typed tombstone/occupancy relation for the removed
+    intrinsic identity.  If either projection or the operation account is
+    blocked, the result retains typed residuals and no positive transition
+    account is manufactured.
     """
 
     if type(operation) is not LegalOperation:
@@ -287,16 +293,52 @@ def bind_cnf_operation_account(
                 ),
             )
         )
-    if operation.action is not StructuralAction.REPLACE or operation.payload is None:
+    family = operation_family(operation)
+    if family is OperationFamily.REPLACE_NODE:
+        if operation.payload is None:
+            residuals.append(
+                CNFCongruenceResidual(
+                    CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
+                    "CNF4 whole-node REPLACE requires an identity-preserving payload",
+                    (operation_account.identity.effect_id,),
+                )
+            )
+    elif family is OperationFamily.INSERT_NODE:
+        if operation.payload is None:
+            residuals.append(
+                CNFCongruenceResidual(
+                    CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
+                    "CNF4 whole-node INSERT requires a typed payload",
+                    (operation_account.identity.effect_id,),
+                )
+            )
+        elif (
+            operation.target.special is not None
+            or operation.text_patch is not None
+            or operation.text_split is not None
+            or operation.parameter_update is not None
+            or operation.move_destination is not None
+            or operation.payload.kind.__str__() != operation.target.leaf_kind()
+            or (operation.payload.label or "") != operation.target.leaf_label()
+        ):
+            residuals.append(
+                CNFCongruenceResidual(
+                    CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
+                    "CNF4 whole-node INSERT requires a structural payload matching the target",
+                    (operation_account.identity.effect_id,),
+                )
+            )
+    else:
         residuals.append(
             CNFCongruenceResidual(
                 CNFCongruenceResidualCode.OPERATION_FAMILY_UNSUPPORTED,
-                "CNF4 bounded bridge admits only whole-node REPLACE with a payload",
+                "CNF4 bounded bridge admits only identity-preserving whole-node REPLACE or INSERT",
                 (operation_account.identity.effect_id,),
             )
         )
-    elif (
-        operation.text_patch is not None
+    if family is OperationFamily.REPLACE_NODE and operation.payload is not None and (
+        operation.target.special is not None
+        or operation.text_patch is not None
         or operation.text_split is not None
         or operation.parameter_update is not None
         or operation.move_destination is not None
@@ -809,6 +851,7 @@ def check_cnf_operation_congruence(request: CNFCongruenceRequest) -> CNFCongruen
 
 
 __all__ = [
+    "CNF4_WHOLE_NODE_INSERT_RULE_ID",
     "CNF4_WHOLE_NODE_REPLACE_RULE_ID",
     "CNFCongruenceError",
     "CNFCongruenceRequest",

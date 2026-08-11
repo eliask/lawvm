@@ -37,6 +37,10 @@ from lawvm.core.operation_account_checker import (
     ObservationPathFrame,
     check_operation_observations,
 )
+from lawvm.core.operation_account import (
+    RECEIPT_PARENT_CHILD_LIST_RULE_ID,
+    ReceiptObservationRule,
+)
 from lawvm.core.operation_calculus import (
     NoOpRecord,
     OperationOutcomeResidual,
@@ -64,21 +68,12 @@ __all__ = [
 OPERATION_OBSERVATION_CAPTURE_RULE_ID = (
     "core.operation_observation.capture.apply_tree_diff.v1"
 )
-RECEIPT_PARENT_CHILD_LIST_RULE_ID = (
-    "core.operation_observation.receipt_parent_child_list.v1"
-)
 
 
 class ObservationCaptureSource(StrEnum):
     """The fixed source lane owned by this production capture."""
 
     APPLY_TREE_DIFF = "apply_seam_tree_diff"
-
-
-class ReceiptObservationRule(StrEnum):
-    """Named receipt-to-observation relation rules owned by this adapter."""
-
-    PARENT_CHILD_LIST = RECEIPT_PARENT_CHILD_LIST_RULE_ID
 
 
 def _validated_paths(paths: TreePaths, *, field_name: str) -> TreePaths:

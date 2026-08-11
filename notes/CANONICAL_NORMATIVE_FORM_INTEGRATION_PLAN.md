@@ -93,8 +93,8 @@ replay semantics. The production-path witness is
 `tests/test_cnf_foundation.py::test_checker_rejects_lookalike_root_carriers_before_rederivation`.
 
 **CNF4 bounded operation-owner bridge (2026-08-11):** The first closed CNF4
-family is now qualified through the existing core apply seam for
-identity-preserving whole-node `REPLACE`. `bind_cnf_operation_account` consumes
+families are now qualified through the existing core apply seam for
+identity-preserving whole-node `REPLACE` and `INSERT`. `bind_cnf_operation_account` consumes
 the exact `AppliedOp.transition_account` owner plus complete before/after CNF
 projections; it domain-separates and re-derives declared/observed footprint
 roots, binds the neutral account root, and emits no transition account when the
@@ -103,10 +103,15 @@ re-derives those roots from the supplied `NeutralTransitionAccount` instead of
 comparing unlike hashes, while retaining the legacy observation-only input
 shape for compatibility. `tests/test_cnf_congruence.py` covers the production
 `apply_op` path, a strict unsupported-attribute projection, and an unsafe
-`REPEAL` negative. This qualifies only the named whole-node replacement seam;
-text patches, relocation/renumbering, repeal, frontend corpus qualification,
-and any public/schema/authority promotion remain open. No identity, source
-universe, replay permit, or legal equivalence claim is manufactured.
+`REPEAL` negative. `INSERT` uses the apply-owned named parent-child-list
+receipt relation: the raw child-target receipt remains evidence while the
+independent parent diff is bound into the neutral account before CNF roots are
+joined. `REPEAL` remains blocked because this selected-state seam has no
+owner-supplied tombstone/occupancy relation for the removed intrinsic
+identity. Text patches, relocation/renumbering, repeal, frontend corpus
+qualification, and any public/schema/authority promotion remain open. No
+identity, source universe, replay permit, or legal equivalence claim is
+manufactured.
 
 **CNF4 exact-subject guard (2026-08-11):** The operation-account bridge now
 recomputes the intrinsic operation projection and compares both effect and
@@ -123,8 +128,8 @@ may be present; before/after state heads and CNF roots must be equal; and the
 qualified neutral operation account remains mandatory at the checker boundary.
 Tampered no-op witnesses, receipt claims, state heads, changed projections,
 and account-free checker requests retain typed residuals. The seam remains
-non-authorizing and does not broaden CNF4 to insert, repeal, text-patch, or
-relocation families. Production-path coverage is in
+non-authorizing and does not broaden CNF4 to repeal, text-patch, or relocation
+families. Production-path coverage is in
 `tests/test_cnf_congruence.py`.
 
 **CNF attribute-root determinism guard (2026-08-11):** Mapping convenience
