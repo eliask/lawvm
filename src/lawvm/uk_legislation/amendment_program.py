@@ -85,6 +85,13 @@ class UKProgramOperation:
     target_version_rule_id: str = ""
     target_version_target: LegalAddress | None = None
     target_version_source_span: tuple[int, int] | None = None
+    # ``destination`` is the canonical relocation/relabel destination.  A
+    # frontend may also carry the narrower MOVE-scope destination on
+    # ``move_destination`` (for example, a destination-scoped REPLACE).  Keep
+    # both typed addresses in the program projection: the operation key already
+    # commits this distinction, so dropping it here would make the account
+    # non-replayable as evidence.
+    move_destination: LegalAddress | None = None
 
     def __post_init__(self) -> None:
         if len(self.operation_key) != 64 or any(
@@ -255,6 +262,12 @@ class UKAmendmentProgram:
                         if operation.destination is not None
                         else ""
                     ),
+                    "move_destination": _address_payload(operation.move_destination),
+                    "move_destination_text": (
+                        str(operation.move_destination)
+                        if operation.move_destination is not None
+                        else ""
+                    ),
                     "target_version_target": _address_payload(
                         operation.target_version_target
                     ),
@@ -334,6 +347,7 @@ def _as_program_operation(op: LegalOperation) -> UKProgramOperation:
         target_version_rule_id=dependency.rule_id if dependency is not None else "",
         target_version_target=dependency.target if dependency is not None else None,
         target_version_source_span=(dependency.source_span if dependency is not None else None),
+        move_destination=op.move_destination,
     )
 
 

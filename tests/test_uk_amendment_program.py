@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -80,6 +81,52 @@ def test_program_identity_preserves_root_and_sparse_duplicate_label_ordinal() ->
     assert program.admission.conserved is True
     projected = {operation.target.root for operation in program.operations}
     assert projected == {"body", "supplements"}
+
+
+def test_program_preserves_move_destination_in_identity_and_projection() -> None:
+    target = LegalAddress(path=(("section", "1"),), root="body")
+    first_destination = LegalAddress(
+        path=(("chapter", "2"),),
+        ordinals=((0, 1),),
+        root="body",
+    )
+    second_destination = LegalAddress(
+        path=(("chapter", "3"),),
+        ordinals=((0, 1),),
+        root="body",
+    )
+    first = LegalOperation(
+        op_id="move-scope",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        move_destination=first_destination,
+        source=OperationSource(statute_id="ukpga/2020/1", effective="2020-01-01"),
+    )
+    second = LegalOperation(
+        op_id="move-scope",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        move_destination=second_destination,
+        source=OperationSource(statute_id="ukpga/2020/1", effective="2020-01-01"),
+    )
+
+    first_program = build_uk_amendment_program("ukpga/test/move-scope", (first,))
+    second_program = build_uk_amendment_program("ukpga/test/move-scope", (second,))
+
+    assert first_program.account_root != second_program.account_root
+    first_operation = first_program.operations[0]
+    assert first_operation.move_destination == first_destination
+    projected = first_program.to_dict()["operations"]
+    assert isinstance(projected, list)
+    projected_operation = cast(dict[str, object], projected[0])
+    assert projected_operation["move_destination"] == {
+        "path": [{"kind": "chapter", "label": "2"}],
+        "ordinals": [{"path_index": 0, "ordinal": 1}],
+        "root": "body",
+        "special": None,
+    }
 
 
 def test_program_reports_renumber_before_destination_reference() -> None:
