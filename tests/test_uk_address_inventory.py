@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from scripts.inventory_uk_legal_addresses import (
+    UKLegalAddressSite,
+    inventory_violations,
+    inventory_paths,
+)
+
+
+def test_inventory_catches_new_dynamic_constructor() -> None:
+    baseline = UKLegalAddressSite(
+        site_id="stable",
+        path="src/lawvm/uk_legislation/example.py",
+        line=1,
+        column=0,
+        owner="uk_legislation",
+        function="f",
+        path_shape="literal_sequence",
+        root_shape="literal_string",
+        ordinal_shape="omitted",
+        classification="typed_coordinate_replacement",
+        review_reason="reviewed",
+    )
+    current = UKLegalAddressSite(
+        site_id="new",
+        path="src/lawvm/uk_legislation/new.py",
+        line=2,
+        column=0,
+        owner="uk_legislation",
+        function="f",
+        path_shape="dynamic_name",
+        root_shape="omitted",
+        ordinal_shape="omitted",
+        classification="intentional_dynamic_source_witness",
+        review_reason="dynamic",
+    )
+
+    violations = inventory_violations((baseline, current), (baseline,))
+
+    assert len(violations) == 1
+    assert "requires review" in violations[0]
+
+
+def test_inventory_has_no_path_only_rebuilds_in_current_uk_sources() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    sites = inventory_paths(
+        (
+            repo_root / "src/lawvm/uk_legislation",
+            repo_root / "src/lawvm/tools",
+        ),
+        repo_root=repo_root,
+    )
+
+    assert not any(site.classification == "forbidden_derived_rebuild" for site in sites)
