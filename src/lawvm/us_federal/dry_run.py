@@ -2845,6 +2845,172 @@ class USDryRunSectionRow:
         }
 
 
+class USDryRunSourceOccurrenceStatus(StrEnum):
+    """Whether a lowered operation carries a proved source byte span."""
+
+    PROVED = "proved"
+    INCOMPLETE = "incomplete"
+
+
+@dataclass(frozen=True, slots=True)
+class USDryRunSourceOccurrence:
+    """Typed source-footing witness for one lowered operation.
+
+    The dry-run section row may compose several operations into one comparison
+    row.  This carrier keeps the operation-level source identity available at
+    the report waist so evidence projections can account for it without
+    re-scanning Public Law prose.  ``byte_span`` is copied from the already
+    validated core ``SourceAnchor``; an absent span remains an explicit
+    incomplete occurrence rather than an invented ordinal.
+    """
+
+    operation_id: str
+    source_artifact_id: str
+    construction_family: str
+    normalized_surface: str
+    byte_span: tuple[int, int] | None = None
+    quote_hash: str = ""
+    status: USDryRunSourceOccurrenceStatus = USDryRunSourceOccurrenceStatus.INCOMPLETE
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("operation_id", self.operation_id),
+            ("source_artifact_id", self.source_artifact_id),
+            ("construction_family", self.construction_family),
+        ):
+            if type(value) is not str or not value.strip():
+                raise ValueError(
+                    f"USDryRunSourceOccurrence.{field_name} must be non-blank"
+                )
+        if type(self.normalized_surface) is not str:
+            raise TypeError("USDryRunSourceOccurrence.normalized_surface must be str")
+        if type(self.status) is not USDryRunSourceOccurrenceStatus:
+            raise TypeError("USDryRunSourceOccurrence.status must be typed")
+        if self.byte_span is not None:
+            if (
+                type(self.byte_span) is not tuple
+                or len(self.byte_span) != 2
+                or any(type(value) is not int for value in self.byte_span)
+                or self.byte_span[0] < 0
+                or self.byte_span[1] <= self.byte_span[0]
+            ):
+                raise TypeError(
+                    "USDryRunSourceOccurrence.byte_span must be a non-empty "
+                    "half-open tuple[int, int]"
+                )
+        if self.status is USDryRunSourceOccurrenceStatus.PROVED and self.byte_span is None:
+            raise ValueError("proved source occurrence requires a byte span")
+        if self.status is USDryRunSourceOccurrenceStatus.INCOMPLETE and self.quote_hash:
+            raise ValueError("incomplete source occurrence cannot carry a quote hash")
+        object.__setattr__(self, "operation_id", self.operation_id.strip())
+        object.__setattr__(self, "source_artifact_id", self.source_artifact_id.strip())
+        object.__setattr__(self, "construction_family", self.construction_family.strip())
+        object.__setattr__(
+            self,
+            "normalized_surface",
+            " ".join(self.normalized_surface.split()),
+        )
+
+    @property
+    def source_span(self) -> str:
+        """Stable textual projection consumed by the measurement account."""
+
+        if self.byte_span is None:
+            return ""
+        start, end = self.byte_span
+        return f"{self.source_artifact_id}#byte:{start}:{end}"
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "operation_id": self.operation_id,
+            "source_artifact_id": self.source_artifact_id,
+            "source_span": self.source_span,
+            "byte_span": list(self.byte_span) if self.byte_span is not None else None,
+            "quote_hash": self.quote_hash,
+            "construction_family": self.construction_family,
+            "normalized_surface": self.normalized_surface,
+            "status": self.status.value,
+        }
+
+
+def source_occurrence_for_operation(operation: LegalOperation) -> USDryRunSourceOccurrence:
+    """Project existing typed operation provenance into the dry-run evidence waist."""
+
+    source = operation.source
+    artifact = source.statute_id.strip() if source is not None and source.statute_id else ""
+    if not artifact:
+        artifact = "unattributed"
+    anchor = source.source_anchor if source is not None else None
+    byte_span = (
+        (anchor.byte_offset, anchor.byte_offset + anchor.byte_len)
+        if anchor is not None
+        else None
+    )
+    surface = (
+        source.raw_text
+        if source is not None and source.raw_text
+        else operation.raw_text
+    )
+    if not surface and operation.text_patch is not None:
+        patch = operation.text_patch
+        surface = " ".join(
+            part
+            for part in (patch.selector.match_text, patch.replacement)
+            if part
+        )
+    return USDryRunSourceOccurrence(
+        operation_id=operation.op_id,
+        source_artifact_id=artifact,
+        construction_family=operation.witness_rule_id or operation.action.value,
+        normalized_surface=surface,
+        byte_span=byte_span,
+        quote_hash=anchor.quote_hash if anchor is not None else "",
+        status=(
+            USDryRunSourceOccurrenceStatus.PROVED
+            if anchor is not None
+            else USDryRunSourceOccurrenceStatus.INCOMPLETE
+        ),
+    )
+
+
+def build_us_dry_run_source_occurrences(
+    operations: Iterable[LegalOperation],
+) -> tuple[USDryRunSourceOccurrence, ...]:
+    """Build a stable, duplicate-preserving source-occurrence census.
+
+    The key is the typed operation id plus its source witness, never the input
+    list position.  Distinct fan-out operations therefore remain visible while
+    repeated references to the same operation are collapsed at this evidence
+    boundary.
+    """
+
+    unique: dict[
+        tuple[str, str, str, str, tuple[int, int] | None], USDryRunSourceOccurrence
+    ] = {}
+    for operation in operations:
+        occurrence = source_occurrence_for_operation(operation)
+        key = (
+            occurrence.operation_id,
+            occurrence.source_artifact_id,
+            occurrence.construction_family,
+            occurrence.normalized_surface,
+            occurrence.byte_span,
+        )
+        unique.setdefault(key, occurrence)
+    return tuple(
+        sorted(
+            unique.values(),
+            key=lambda occurrence: (
+                occurrence.operation_id,
+                occurrence.source_artifact_id,
+                occurrence.byte_span or (-1, -1),
+                occurrence.construction_family,
+                occurrence.normalized_surface,
+            ),
+        )
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class USDryRunDuplicateSectionWitness:
     """Typed source-shape witness for one duplicate annual-edition label.
@@ -3192,6 +3358,11 @@ class USDryRunReport:
     oracle_changed_sections: tuple[str, ...]
     claimed_sections: tuple[str, ...]
     boundary_proof: MutationBoundaryProof
+    # Operation-level source footing copied from the typed lowerer operations.
+    # This is evidence only; it never grants replay authority and it lets the
+    # measurement/evidence planes account for source spans without re-scanning
+    # raw Public Law text after lowering.
+    source_occurrences: tuple[USDryRunSourceOccurrence, ...] = ()
     # Every lowering-stage amendatory finding remains visible even when it does
     # not belong to one of the dry-run's specialized comparison lanes below.
     # This is evidence only; an ordinary finding never grants replay authority.
@@ -3651,6 +3822,15 @@ class USDryRunReport:
             "sections_refused": len(self.refusals),
             "section_agreements": len(agreeing),
             "section_residuals": len(residual),
+            "source_occurrence_count": len(self.source_occurrences),
+            "source_occurrence_proved_count": sum(
+                occurrence.status is USDryRunSourceOccurrenceStatus.PROVED
+                for occurrence in self.source_occurrences
+            ),
+            "source_occurrence_incomplete_count": sum(
+                occurrence.status is USDryRunSourceOccurrenceStatus.INCOMPLETE
+                for occurrence in self.source_occurrences
+            ),
             # This is the DISJOINT section projection used by the bench.  The raw
             # row counts remain available separately because one section may have
             # several residual rows or several evidence lanes.
@@ -3736,6 +3916,9 @@ class USDryRunReport:
             return payload
         payload["rows"] = [row.to_jsonable() for row in self.rows]
         payload["refusals"] = [refusal.to_jsonable() for refusal in self.refusals]
+        payload["source_occurrences"] = [
+            occurrence.to_jsonable() for occurrence in self.source_occurrences
+        ]
         payload["lowering_findings"] = [
             finding.to_jsonable() for finding in self.lowering_findings
         ]
@@ -9340,6 +9523,24 @@ def build_us_dry_run(
         claimed=claimed_tuple,
     )
 
+    # Preserve every lowered operation's source footing, including operations
+    # refused before section composition and fan-out operations whose concrete
+    # target id differs from the incumbent report operation.  The evidence
+    # carrier is built from typed operations already in memory; no raw Public
+    # Law text is re-scanned after lowering (§1.12).
+    source_operations = [
+        operation
+        for _enacted, _statute_id, _blob, lowered_report in lowered_reports
+        for operation in lowered_report.operations()
+    ]
+    source_operations.extend(
+        operation
+        for operations in section_ops.values()
+        for operation in operations
+    )
+    source_operations.extend(plan.operation for plan in section_rekey_plans)
+    source_occurrences = build_us_dry_run_source_occurrences(source_operations)
+
     return USDryRunReport(
         title=title,
         before_year=before_year,
@@ -9350,6 +9551,7 @@ def build_us_dry_run(
         oracle_changed_sections=oracle_changed,
         claimed_sections=claimed_tuple,
         boundary_proof=boundary,
+        source_occurrences=source_occurrences,
         lowering_findings=tuple(lowering_findings),
         act_section_reference_mappings=tuple(act_section_reference_mappings),
         sunset_reversions=sunset_reversions,

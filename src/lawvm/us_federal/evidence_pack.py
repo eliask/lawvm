@@ -70,6 +70,7 @@ from lawvm.us_federal.dry_run import (
     USDryRunReport,
     USDryRunRefusal,
     USDryRunSectionRow,
+    USDryRunSourceOccurrence,
 )
 from lawvm.us_federal.sunset import (
     DISPOSITION_SUNSET_REVERSION,
@@ -157,6 +158,85 @@ def _section_row_status(row: USDryRunSectionRow) -> CorpusRowStatus:
     return CorpusRowStatus.DIVERGED
 
 
+def _source_occurrences_for_row(
+    report: USDryRunReport, row: USDryRunSectionRow
+) -> tuple[USDryRunSourceOccurrence, ...]:
+    """Join a composed section row to its already-owned operation witnesses."""
+
+    operation_ids = {row.op_id}
+    if "+" in row.op_id:
+        operation_ids.update(part for part in row.op_id.split("+") if part)
+    if row.op_id.endswith("@destination"):
+        operation_ids.add(row.op_id[: -len("@destination")])
+    matches = tuple(
+        occurrence
+        for occurrence in report.source_occurrences
+        if occurrence.operation_id in operation_ids
+    )
+    return tuple(
+        sorted(
+            matches,
+            key=lambda occurrence: (
+                occurrence.operation_id,
+                occurrence.source_artifact_id,
+                occurrence.byte_span or (-1, -1),
+            ),
+        )
+    )
+
+
+def _source_occurrence_detail(
+    source_occurrences: tuple[USDryRunSourceOccurrence, ...],
+) -> dict[str, Any]:
+    """Project typed source occurrences into the shared evidence detail map."""
+
+    if not source_occurrences:
+        return {}
+    detail: dict[str, Any] = {
+        "source_occurrences": [
+            occurrence.to_jsonable() for occurrence in source_occurrences
+        ]
+    }
+    if len(source_occurrences) == 1:
+        occurrence = source_occurrences[0]
+        detail.update(
+            {
+                "source_artifact_id": occurrence.source_artifact_id,
+                "source_span": occurrence.source_span,
+                "source_span_status": occurrence.status.value,
+                "normalized_surface": occurrence.normalized_surface,
+            }
+        )
+        return detail
+
+    # A section row can compose several source operations.  Preserve a
+    # deterministic aggregate witness and only mark it proved when every
+    # member already carries a typed byte span.
+    artifacts = tuple(
+        sorted({occurrence.source_artifact_id for occurrence in source_occurrences})
+    )
+    spans = tuple(
+        occurrence.source_span
+        for occurrence in source_occurrences
+        if occurrence.source_span
+    )
+    detail["source_artifact_id"] = (
+        artifacts[0] if len(artifacts) == 1 else "compound:" + "|".join(artifacts)
+    )
+    detail["source_span"] = (
+        "|".join(spans) if len(spans) == len(source_occurrences) else ""
+    )
+    detail["source_span_status"] = (
+        "proved" if len(spans) == len(source_occurrences) else "incomplete"
+    )
+    detail["normalized_surface"] = " | ".join(
+        occurrence.normalized_surface
+        for occurrence in source_occurrences
+        if occurrence.normalized_surface
+    )
+    return detail
+
+
 def _operation_row(report: USDryRunReport, row: USDryRunSectionRow) -> CorpusOperationEvidenceRow:
     """Project one per-section dry-run row into a shared operation evidence row.
 
@@ -184,6 +264,7 @@ def _operation_row(report: USDryRunReport, row: USDryRunSectionRow) -> CorpusOpe
         "materialized_text_len": len(row.materialized_text),
         "oracle_text_len": len(row.oracle_text),
     }
+    detail.update(_source_occurrence_detail(_source_occurrences_for_row(report, row)))
     if status in (CorpusRowStatus.DIVERGED,):
         # A claim-bearing diverged status does not require finding_ids, but carry a
         # reason so the row is self-evidencing when sampled.
@@ -351,6 +432,18 @@ def _sunset_ambiguous_finding(
 def _refusal_finding(report: USDryRunReport, refusal: USDryRunRefusal) -> CorpusFindingEvidenceRow:
     """A typed refusal (no materialization attempted) carried verbatim."""
     window = _window_dict(report)
+    evidence: dict[str, Any] = {
+        "window": window,
+        "target_address": refusal.target_address,
+        "op_id": refusal.op_id,
+        "detail": dict(refusal.detail),
+    }
+    refusal_occurrences = tuple(
+        occurrence
+        for occurrence in report.source_occurrences
+        if occurrence.operation_id == refusal.op_id
+    )
+    evidence.update(_source_occurrence_detail(refusal_occurrences))
     return CorpusFindingEvidenceRow(
         finding_id=f"us-dry-run:{window['key']}:refusal:{refusal.op_id}:{refusal.rule_id}",
         frontend_id=_FRONTEND_ID,
@@ -363,12 +456,7 @@ def _refusal_finding(report: USDryRunReport, refusal: USDryRunRefusal) -> Corpus
         blocking=False,
         strict_disposition=_STRICT_WARN,
         quirks_disposition=_QUIRKS_RECORD,
-        evidence={
-            "window": window,
-            "target_address": refusal.target_address,
-            "op_id": refusal.op_id,
-            "detail": dict(refusal.detail),
-        },
+        evidence=evidence,
     )
 
 

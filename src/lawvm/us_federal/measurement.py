@@ -353,16 +353,22 @@ def _source_occurrence_for_row(
 ) -> SourceOccurrenceIdentity:
     if isinstance(row, CorpusOperationEvidenceRow):
         detail = row.detail
-        artifact = row.source_artifact_id or row.source_unit_id
-        family = row.effect_family or row.canonical_family or "operation"
-        surface = " ".join(
-            value
-            for value in (
-                _nested_string(detail, "match_text", "raw_text"),
-                _nested_string(detail, "replacement"),
-            )
-            if value
+        artifact = (
+            _nested_string(detail, "source_artifact_id")
+            or row.source_artifact_id
+            or row.source_unit_id
         )
+        family = row.effect_family or row.canonical_family or "operation"
+        surface = _nested_string(detail, "normalized_surface")
+        if not surface:
+            surface = " ".join(
+                value
+                for value in (
+                    _nested_string(detail, "match_text", "raw_text"),
+                    _nested_string(detail, "replacement"),
+                )
+                if value
+            )
         span = _nested_string(detail, "source_span", "canonical_source_span")
     else:
         detail = row.evidence

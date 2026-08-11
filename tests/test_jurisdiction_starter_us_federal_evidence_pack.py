@@ -32,6 +32,8 @@ from lawvm.us_federal.dry_run import (
     USDryRunMigrationObservation,
     USDryRunOracleEditorialFinding,
     USDryRunReport,
+    USDryRunSourceOccurrence,
+    USDryRunSourceOccurrenceStatus,
     USDryRunStructuralProjection,
     USDryRunTargetRecovery,
     USDryRunTextAnchorRecovery,
@@ -147,6 +149,49 @@ def test_lawvm_wrong_residual_row_carries_offending_text_verbatim() -> None:
     assert "15-year" not in diverged["detail"]["materialized_text"]
     assert "19-year" in diverged["detail"]["oracle_text"]
     assert diverged["detail"]["match_text"] == "15-year"
+
+
+def test_pack_projects_typed_source_occurrence_without_raw_rescan() -> None:
+    report = _build_report()
+    row = report.rows[0]
+    occurrence = USDryRunSourceOccurrence(
+        operation_id=row.op_id,
+        source_artifact_id="PLAW-99-2.xml",
+        construction_family="us_strike_insert",
+        normalized_surface="Section 10 is amended by striking and inserting",
+        byte_span=(12, 47),
+        quote_hash="sha256:" + "a" * 64,
+        status=USDryRunSourceOccurrenceStatus.PROVED,
+    )
+    report = replace(report, source_occurrences=(occurrence,))
+
+    operation = next(
+        row.to_dict()
+        for row in build_single_window_evidence_pack(report).evidence_rows()
+        if row.to_dict().get("evidence_status") == "matched"
+    )
+    detail = operation["detail"]
+    assert detail["source_artifact_id"] == "PLAW-99-2.xml"
+    assert detail["source_span"] == "PLAW-99-2.xml#byte:12:47"
+    assert detail["source_span_status"] == "proved"
+    assert detail["source_occurrences"][0]["byte_span"] == (12, 47)
+    assert detail["normalized_surface"] == (
+        "Section 10 is amended by striking and inserting"
+    )
+
+
+def test_production_dry_run_carries_operation_source_occurrence_census() -> None:
+    report = _build_report()
+    assert report.source_occurrences
+    assert report.summary()["source_occurrence_count"] == len(
+        report.source_occurrences
+    )
+    assert report.summary()["source_occurrence_proved_count"] + report.summary()[
+        "source_occurrence_incomplete_count"
+    ] == len(report.source_occurrences)
+    serialized = report.to_jsonable()["source_occurrences"]
+    assert len(serialized) == len(report.source_occurrences)
+    assert all("operation_id" in occurrence for occurrence in serialized)
 
 
 # ---------------------------------------------------------------------------
