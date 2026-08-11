@@ -37,6 +37,10 @@ from lawvm.core.manual_claims.primitive import (
     ReviewStatus,
     ValidatorStatus,
 )
+from lawvm.core.statute_family import (
+    FamilyTransitionEffect,
+    FamilyTransitionEffectEvidence,
+)
 from lawvm.tools import export_fi_refs as export_fi_refs_module
 from lawvm.tools.export_fi_refs import (
     FinlexRepealedByCandidateProjectionRow,
@@ -154,6 +158,27 @@ _XML_RADIATION_SUCCESSOR = f"""<?xml version="1.0" encoding="UTF-8"?>
 </akomaNtoso>
 """.encode("utf-8")
 
+
+def _witnessed_reference_substitution_edge() -> StatuteSuccessorEdge:
+    """Build the typed edge required by the successor-routing authority seam."""
+    return StatuteSuccessorEdge(
+        predecessor_work_id="1991/592",
+        successor_work_id="859/2018",
+        effective_from=date(2018, 12, 15),
+        witness_id="finlex:1991/592:repealed-by:859/2018",
+        witness_text="Tämä laki on kumottu lailla 859/2018.",
+        effects=(FamilyTransitionEffect.REFERENCE_SUBSTITUTION,),
+        effect_evidence=(
+            FamilyTransitionEffectEvidence(
+                effect=FamilyTransitionEffect.REFERENCE_SUBSTITUTION,
+                witness_id="finlex:1991/592:reference-substitution",
+                witness_text="references are redirected",
+                rule_id="test.reference_substitution",
+                scope="references_to_predecessor",
+            ),
+        ),
+    )
+
 _FINLEX_NS = "http://data.finlex.fi/schema/finlex"
 
 _XML_REPEALED_BY_CANDIDATE = f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -261,13 +286,7 @@ def test_successor_projection_is_export_sibling_not_fi_refs_rewrite() -> None:
     """Exporter exposes B5 successor rows without changing literal fi_refs rows."""
     statute_id = "527/2014"
     store = _DictStore({statute_id: _XML_RADIATION_SUCCESSOR})
-    edge = StatuteSuccessorEdge(
-        predecessor_work_id="1991/592",
-        successor_work_id="859/2018",
-        effective_from=date(2018, 12, 15),
-        witness_id="finlex:1991/592:repealed-by:859/2018",
-        witness_text="Tämä laki on kumottu lailla 859/2018.",
-    )
+    edge = _witnessed_reference_substitution_edge()
 
     successor_rows = _project_reference_successors_for_statute_via_graph(
         statute_id,
@@ -324,13 +343,7 @@ def test_export_reference_successors_writes_separate_artifact(
     statute_id = "527/2014"
     store = _DictStore({statute_id: _XML_RADIATION_SUCCESSOR})
     monkeypatch.setattr(export_fi_refs_module, "_load_corpus_store", lambda: store)
-    edge = StatuteSuccessorEdge(
-        predecessor_work_id="1991/592",
-        successor_work_id="859/2018",
-        effective_from=date(2018, 12, 15),
-        witness_id="finlex:1991/592:repealed-by:859/2018",
-        witness_text="Tämä laki on kumottu lailla 859/2018.",
-    )
+    edge = _witnessed_reference_substitution_edge()
 
     count = export_fi_reference_successors(
         [(1, statute_id)],
@@ -531,6 +544,18 @@ def test_explicit_promotion_claim_mints_successor_edge() -> None:
                 "Manual review: 859/2018 replaces the repealed Säteilylaki 592/1991."
             ),
             rule_id="fi.reference_successor.promoted_repealed_by_candidate",
+            effects=(FamilyTransitionEffect.REFERENCE_SUBSTITUTION,),
+            effect_evidence=(
+                FamilyTransitionEffectEvidence(
+                    effect=FamilyTransitionEffect.REFERENCE_SUBSTITUTION,
+                    witness_id="manual-review:successor:1991/592:2018/859",
+                    witness_text=(
+                        "Manual review: 859/2018 replaces the repealed Säteilylaki 592/1991."
+                    ),
+                    rule_id="fi.reference_successor.promoted_repealed_by_candidate",
+                    scope="references_to_predecessor",
+                ),
+            ),
         ),
     )
 
@@ -881,6 +906,16 @@ def test_corpus_radiation_successor_promotion_claim_promotes_reference_rows(
             witness_id="finlex:2018/859:section:200:reference-successor:1991/592",
             witness_text=claim.promotion_witness_text,
             rule_id="fi.reference_successor.promoted_repealed_by_candidate",
+            effects=(FamilyTransitionEffect.REFERENCE_SUBSTITUTION,),
+            effect_evidence=(
+                FamilyTransitionEffectEvidence(
+                    effect=FamilyTransitionEffect.REFERENCE_SUBSTITUTION,
+                    witness_id="finlex:2018/859:section:200:reference-successor:1991/592",
+                    witness_text=claim.promotion_witness_text,
+                    rule_id="fi.reference_successor.promoted_repealed_by_candidate",
+                    scope="references_to_predecessor",
+                ),
+            ),
         ),
     )
 
@@ -974,6 +1009,18 @@ def test_export_reference_successors_from_promoted_candidates(
             "witness_id": "manual-review:successor:1991/592:2018/859",
             "witness_text": "Reviewed successor relation.",
             "rule_id": "fi.reference_successor.promoted_repealed_by_candidate",
+            "effects": ["reference_substitution"],
+            "effect_evidence": [
+                {
+                    "effect": "reference_substitution",
+                    "witness_id": "manual-review:successor:1991/592:2018/859",
+                    "witness_text": "Reviewed successor relation.",
+                    "rule_id": "fi.reference_successor.promoted_repealed_by_candidate",
+                    "source_locator": "",
+                    "scope": "references_to_predecessor",
+                    "effective_until": None,
+                }
+            ],
         }
     ]
     assert (

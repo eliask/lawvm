@@ -593,6 +593,46 @@ def test_project_materialized_provisions_wrapper_unwraps_direct_sections_without
     assert [child.label for child in projected.children] == ["1", "2"]
 
 
+def test_project_materialized_provisions_wrapper_preserves_orphans_within_hierarchical_wrapper() -> None:
+    """Do not flatten a wrapper that owns parts/chapters and direct sections."""
+    section_270 = IRNode(kind=IRNodeKind.SECTION, label="270")
+    part_1 = IRNode(
+        kind=IRNodeKind.PART,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.CHAPTER, label="1"),),
+    )
+    materialized = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                children=(part_1, section_270),
+            ),
+        ),
+    )
+    replay_fold = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                attrs={"name": "statuteProvisionsWrapper"},
+                children=(part_1, section_270),
+            ),
+        ),
+    )
+
+    projected = project_materialized_provisions_wrapper(materialized, replay_fold)
+
+    assert len(projected.children) == 1
+    wrapper = projected.children[0]
+    assert wrapper.kind is IRNodeKind.HCONTAINER
+    assert [child.kind for child in wrapper.children] == [
+        IRNodeKind.PART,
+        IRNodeKind.SECTION,
+    ]
+    assert wrapper.children[-1].label == "270"
+
+
 def test_restore_replay_fold_repeal_placeholders_preserves_editorial_notice_slots() -> None:
     replay_placeholder = IRNode(
         kind=IRNodeKind.PARAGRAPH,

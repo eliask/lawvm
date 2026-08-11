@@ -756,6 +756,16 @@ def promote_repealed_by_candidates_to_successor_edges(
                 witness_id=claim.promotion_witness_id,
                 witness_text=claim.promotion_witness_text,
                 rule_id=claim.promotion_rule_id,
+                effects=(FamilyTransitionEffect.REFERENCE_SUBSTITUTION,),
+                effect_evidence=(
+                    FamilyTransitionEffectEvidence(
+                        effect=FamilyTransitionEffect.REFERENCE_SUBSTITUTION,
+                        witness_id=claim.promotion_witness_id,
+                        witness_text=claim.promotion_witness_text,
+                        rule_id=claim.promotion_rule_id,
+                        scope="references_to_predecessor",
+                    ),
+                ),
             )
         )
 
