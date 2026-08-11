@@ -721,6 +721,28 @@ def _structured_section_payload_body(
     return matches[0].text
 
 
+def _typed_payload_section_number(payload: IRNode | None) -> str | None:
+    """Return a unique section label carried by a structured INSERT payload.
+
+    The flattened USLM catchline is not always punctuation-complete (for
+    example ``§ 2350n`` without a period), while the quoted ``<num>`` child is
+    typed and stable.  This helper is only used by synthetic-before seeding;
+    it never scans prose or broadens a target beyond the operation's own
+    section address.
+    """
+    if payload is None or len(payload.children) != 1:
+        return None
+    candidate = payload.text.lstrip()
+    if candidate[:1] in {'"', "“"}:
+        candidate = candidate[1:].lstrip()
+    if not candidate.startswith("§"):
+        return None
+    child = payload.children[0]
+    if child.kind is not IRNodeKind.SECTION or not child.label:
+        return None
+    return child.label
+
+
 # Statutes-at-Large-style section catchline: ``SEC. <num>. <heading>`` (no ``§``).
 # USLM quotes a Public Law section's heading verbatim into the quotedContent
 # block, so a mis-routed INSERT (PL section X routed to the wrong USC target)
@@ -8193,6 +8215,8 @@ def build_us_dry_run(
             if op.payload is None or not op.payload.text:
                 continue
             section_number = _payload_section_number(op.payload.text)
+            if section_number is None:
+                section_number = _typed_payload_section_number(op.payload)
             if section_number is None:
                 continue
             if section_number in before_section_by_number:
