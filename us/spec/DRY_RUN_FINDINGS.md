@@ -1545,6 +1545,21 @@ condition remains owned by the temporal dry-run lane.  Synthetic positive/negati
 production-path tests and the canonical PL 116-94 lowering witness pin the
 recovery and its replay boundary.
 
+## F87 — each-place punctuation-word replacements — RESOLVED (lowering)
+
+PL 118-159 §1701(a)(23)(A) / 10 U.S.C. §1558 says to strike `“,,”` **each
+place it appears** and insert a comma. The existing punctuation-word family
+already owned the exact quoted anchor and punctuation replacement, but its
+recognizer did not admit the all-occurrence connector and its lowering path
+forced a single selector occurrence. The lowerer now admits the bounded
+`each/both place(s) it/they/such term appears/occurs` forms and carries the
+source-owned all-occurrence selector (`occurrence=-1`, `Auto`) into the typed
+patch. A free-form continuation remains the generic missing-operands residual;
+the connector cannot silently consume a compound tail. Pinned by
+`test_strike_insert_punctuation_word_honors_each_place_scope`, the negative
+`test_strike_insert_punctuation_word_rejects_unbounded_each_place_tail`, and the
+archive-backed Title 10 §1558 replay witness.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
@@ -1553,9 +1568,10 @@ recovery and its replay boundary.
    table-of-subchapters insertion whose actual §1181–§1194 section block already
    lowers separately. It must remain outside legal state because LawVM has no
    editorial table node. Across the corpus, the next agreement-yielding work is
-   still the punctuation `strike_insert` + non-quotedText strike forms in
-   `amendatory.py`'s `_classify_action` / strike branch. The dry-run sub-section
-   materialization (F8/F9b) is ready to consume those ops once lowered.
+   still the remaining punctuation `strike_insert` + non-quotedText strike forms
+   in `amendatory.py`'s `_classify_action` / strike branch (F87 closes the bounded
+   each-place punctuation-word subfamily). The dry-run sub-section materialization
+   (F8/F9b) is ready to consume those ops once lowered.
 1. **Editorial-faithfulness + sub-section levers (F6/F7/F8) — DONE.** F7 prunes
    govinfo marginal sidenotes + page stamps from the materialized payload
    (faithfulness fix); F6 folds curly/straight quote shapes in the comparison

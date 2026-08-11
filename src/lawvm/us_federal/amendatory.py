@@ -5452,8 +5452,11 @@ _PUNCT_WORD_RE = re.compile(
     # below; this bounded suffix only routes the complete source shape into the
     # existing punctuation-word family.  Without it, forms such as PL 116-92
     # §7122's ``the first place it appears`` fall through to a generic residual.
-    r"(?:\s*,?\s+(?:the\s+)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
-    r"\s+place(?:\s+where)?\s+(?:it|they)\s+(?:appears?|occurs?)(?:\s*,)?)?"
+    r"(?:"
+    r"\s*,?\s+(?:the\s+)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)"
+    r"\s+place(?:\s+where)?\s+(?:it|they)\s+(?:appears?|occurs?)(?:\s*,)?"
+    r"|\s*,?\s+(?:each|both)\s+places?\s+(?:where\s+)?(?:it|they|such\s+term)\s+(?:appears?|occurs?)(?:\s*,)?"
+    r")?"
     r"\s+and\s+inserting\s+(?:a\s+)?(?P<ins_word>semicolon|comma|period)\b"
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
@@ -11360,6 +11363,8 @@ def _lower_instruction(
             provenance = (*provenance, UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE)
         if explicit_text_occurrence is not None:
             provenance = (*provenance, EXPLICIT_TEXT_OCCURRENCE_PROVENANCE)
+        if _is_each_place_instruction(raw_text):
+            provenance = (*provenance, EACH_PLACE_APPLIES_RULE_ID)
         return provenance
 
     def _make_op(
@@ -12834,15 +12839,20 @@ def _lower_instruction(
             old = m.group("old")
             new_char = _punctuation_word_to_char(m.group("ins_word"))
             if new_char is not None:
+                apply_each_place = _is_each_place_instruction(raw_text)
                 op = _make_op(
                     StructuralAction.TEXT_PATCH,
                     rule_id=RULE_STRIKE_INSERT_PUNCT_WORD,
                     text_patch=TextPatchSpec(
                         kind=TextPatchKindEnum.REPLACE,
                         selector=(
-                            _text_selector(old, each_place=False)
+                            _text_selector(old, each_place=apply_each_place)
                             if explicit_text_occurrence is not None
-                            else _text_selector(old, each_place=False, occurrence=-1)
+                            else _text_selector(
+                                old,
+                                each_place=apply_each_place,
+                                occurrence=-1,
+                            )
                         ),
                         replacement=new_char,
                     ),

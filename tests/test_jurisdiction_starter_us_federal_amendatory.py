@@ -36,6 +36,7 @@ from lawvm.us_federal.amendatory import (
     CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID,
     RULE_COMPOUND_GROUP_ATOMIC,
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
+    EACH_PLACE_APPLIES_RULE_ID,
     EXPLICIT_TEXT_OCCURRENCE_PROVENANCE,
     DESIGNATION_STRIKE_FINDING_RULE_ID,
     HEADING_STRIKE_FINDING_RULE_ID,
@@ -15932,6 +15933,76 @@ def test_strike_insert_punctuation_word_honors_explicit_occurrence():
     assert signal_rule_id == ""
     assert disposition == ""
     assert materialized == "(d) , one; or two."
+
+
+def test_strike_insert_punctuation_word_honors_each_place_scope():
+    # PL 118-159 §1701(a)(23)(A) / 10 U.S.C. §1558 says to replace the doubled
+    # comma at *each* occurrence.  The punctuation-word family must carry that
+    # source-owned mutation scope into the typed selector rather than retaining
+    # only one occurrence.
+    body = (
+        '<section identifier="/us/pl/118/159/dA/tXVII/s1701/a/23/A">'
+        '<num value="A">(A) </num><content>'
+        '<ref href="/us/usc/t10/s1558">Section 1558 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>,,</quotedText>” each place it appears and '
+        '<amendingAction type="insert">inserting</amendingAction> a comma; and'
+        '</content></section>'
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(
+            _synthetic_plaw_with_title(
+                "To amend title 10, United States Code, and for other purposes.",
+                body,
+            ),
+            proof_title="10",
+        )
+    )
+    assert instr.action == "strike_insert_punct_word"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_PUNCT_WORD
+    patch = _patch(instr)
+    assert patch.selector.match_text == ",,"
+    assert patch.selector.occurrence == -1
+    assert patch.selector.occurrence_mode == "Auto"
+    assert EACH_PLACE_APPLIES_RULE_ID in instr.operation.provenance_tags
+    assert patch.replacement == ","
+
+    section = synthetic_usc_section(
+        title=10,
+        section="1558",
+        text="(a) One,, two,, and three.",
+    )
+    outcome = _materialize_one(
+        instr.operation,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == "(a) One, two, and three."
+
+
+def test_strike_insert_punctuation_word_rejects_unbounded_each_place_tail():
+    # A nearby prose extension is not owned by the bounded recognizer.  Do not
+    # accept the punctuation prefix and silently drop the trailing condition.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num>1.</num><content>'
+        '<ref href="/us/usc/t11/s547/b">Section 547(b) of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>,,</quotedText>” each place it appears in the following sentence and '
+        '<amendingAction type="insert">inserting</amendingAction> a comma.'
+        '</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.operation is None
+    assert instr.action == "strike_insert"
+    assert instr.witness_rule_id == STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
 
 
 def test_strike_insert_punctuation_word_malformed_occurrence_stays_residual():
