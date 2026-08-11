@@ -109,6 +109,7 @@ the architecture, keep it explanatory.
 - [ACCIDENTAL_COMPLEXITY_F4_FI_SECTION_INSERT_ACCOUNT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_F4_FI_SECTION_INSERT_ACCOUNT_2026-08-11.md) — descriptive F4 reconnaissance; bounds ordinary FI whole-section insertion and keeps descendant, duplicate-label, temporary, migration, materialization, and compatibility frontiers explicit
 - [ACCIDENTAL_COMPLEXITY_F5_FI_SECTION_REPEAL_ACCOUNT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_F5_FI_SECTION_REPEAL_ACCOUNT_2026-08-11.md) — descriptive F5 reconnaissance; bounds ordinary FI whole-section repeal and keeps tombstone, PIT, duplicate-label, temporal, descendant, and compatibility frontiers explicit
 - [ACCIDENTAL_COMPLEXITY_F6_FI_RENUMBER_MOVE_ACCOUNT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_F6_FI_RENUMBER_MOVE_ACCOUNT_2026-08-11.md) — descriptive F6 reconnaissance; bounds ordinary FI relabel/move migration and keeps restructure, collision, temporal, source-group, and compatibility frontiers explicit
+- [ACCIDENTAL_COMPLEXITY_F7_FI_HEADINGS_NAMED_ROWS_ACCOUNT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_F7_FI_HEADINGS_NAMED_ROWS_ACCOUNT_2026-08-11.md) — descriptive F7 reconnaissance; bounds typed FI heading/intro facets and named-row elaboration while retaining body, recovery, lowering, and execution-subject frontiers
 
 ## Theory and Long-Term Design
 
