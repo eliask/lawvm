@@ -25,9 +25,11 @@ from lawvm.us_federal.structured_state import (
     StructuredApplyStatus,
     StructuredDependency,
     StructuredParityStatus,
+    StructuredPilotStatus,
     apply_us_structured_operations,
     apply_us_structured_operation,
     compare_structured_after_release,
+    run_us_structured_release_point_pilot,
     source_document_to_ir,
     uslm_bytes_to_structured_state,
 )
@@ -417,6 +419,115 @@ def test_structured_batch_counts_noop_separately_from_refusal() -> None:
     assert result.refused_count == 0
     assert result.no_op_count == 1
     assert result.to_jsonable()["no_op_count"] == 1
+
+
+def test_release_point_pilot_runs_parse_apply_and_after_parity() -> None:
+    def release_xml(text: str) -> bytes:
+        return f'''<?xml version="1.0"?>
+<uscDoc xmlns="http://xml.house.gov/schemas/uslm/1.0" identifier="/us/usc/t10">
+  <main><section identifier="/us/usc/t10/s1">
+    <num value="1">&#167; 1.</num><heading>Heading</heading>
+    <subsection identifier="/us/usc/t10/s1/a"><num value="a">(a)</num>
+      <content>{text}</content>
+    </subsection>
+  </section></main>
+</uscDoc>'''.encode()
+
+    base_xml = release_xml("Old text.")
+    after_xml = release_xml("New text.")
+    base_coordinate = _coordinate(
+        base_xml,
+        role=ReleasePointRole.BASE,
+        incorporation=IncorporationAccount(),
+    )
+    base_coordinate = replace(
+        base_coordinate,
+        source_locator="us://usc-uslm/113-99/title10.xml",
+    )
+    after_coordinate = _coordinate(
+        after_xml,
+        role=ReleasePointRole.ORACLE,
+        incorporation=IncorporationAccount(incorporated=(PublicLawRef(113, 100),)),
+    )
+    after_coordinate = replace(
+        after_coordinate,
+        source_locator="us://usc-uslm/113-100/title10.xml",
+    )
+
+    class Archive:
+        def __init__(self, values: dict[str, bytes]) -> None:
+            self.values = values
+
+        def get(self, locator: str) -> bytes | None:
+            return self.values.get(locator)
+
+        def locators(self, pattern: str = "%") -> list[str]:
+            return list(self.values)
+
+    oracle_state = uslm_bytes_to_structured_state(
+        after_xml,
+        title=10,
+        coordinate=after_coordinate,
+    )
+    operation = LegalOperation(
+        op_id="pilot-replace-section",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("title", "10"), ("section", "1"))),
+        payload=oracle_state.root.children[0],
+    )
+    pilot = run_us_structured_release_point_pilot(
+        Archive(
+            {
+                base_coordinate.source_locator: base_xml,
+                after_coordinate.source_locator: after_xml,
+            }
+        ),
+        title=10,
+        candidates=(base_coordinate,),
+        after=after_coordinate,
+        required_laws=(PublicLawRef(113, 100),),
+        operations=(operation,),
+    )
+    assert pilot.status is StructuredPilotStatus.EXACT
+    assert pilot.comparable
+    assert pilot.parity is not None and pilot.parity.exact
+    assert pilot.batch is not None and pilot.batch.applied_count == 1
+    assert pilot.base_state is not None and pilot.oracle_state is not None
+    assert pilot.to_jsonable()["replay_authorized"] is False
+
+
+def test_release_point_pilot_blocks_missing_straddle_and_rejects_after_as_base() -> None:
+    xml = b'''<?xml version="1.0"?>
+<uscDoc xmlns="http://xml.house.gov/schemas/uslm/1.0" identifier="/us/usc/t10">
+  <main><section identifier="/us/usc/t10/s1"><num value="1">1</num>
+    <subsection identifier="/us/usc/t10/s1/a"><num value="a">(a)</num><content>Text</content></subsection>
+  </section></main>
+</uscDoc>'''
+    after = _coordinate(
+        xml,
+        role=ReleasePointRole.ORACLE,
+        incorporation=IncorporationAccount(incorporated=(PublicLawRef(113, 100),)),
+    )
+
+    class Archive:
+        def get(self, locator: str) -> bytes | None:
+            return xml if locator == after.source_locator else None
+
+        def locators(self, pattern: str = "%") -> list[str]:
+            return [after.source_locator]
+
+    pilot = run_us_structured_release_point_pilot(
+        Archive(),
+        title=10,
+        candidates=(after,),
+        after=after,
+        required_laws=(PublicLawRef(113, 100),),
+    )
+    assert pilot.status is StructuredPilotStatus.BLOCKED
+    assert pilot.straddle.comparable is False
+    assert pilot.base_state is None
+    assert pilot.parity is None
 
 
 def test_structured_batch_rejects_duplicate_operation_identity() -> None:

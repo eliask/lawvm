@@ -47,8 +47,11 @@ from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.us_federal.release_points import (
+    PublicLawRef,
     ReleasePointCoordinate,
     ReleasePointStraddle,
+    StraddleStatus,
+    resolve_straddle,
 )
 from lawvm.us_federal.clause_ast import ClauseAST
 from lawvm.us_federal.source_tree import (
@@ -78,6 +81,9 @@ STRUCTURED_APPLY_NOOP_RULE_ID = "us_structured_state_apply_noop"
 STRUCTURED_PARITY_RULE_ID = "us_structured_state_parity"
 STRUCTURED_PARITY_BLOCKED_RULE_ID = "us_structured_state_parity_blocked"
 STRUCTURED_PARITY_PROJECTION_RULE_ID = "us_structured_state_parity_source_footing_projection"
+STRUCTURED_PILOT_RULE_ID = "us_structured_state_release_point_pilot"
+STRUCTURED_PILOT_BLOCKED_RULE_ID = "us_structured_state_release_point_pilot_blocked"
+STRUCTURED_PILOT_REFUSED_RULE_ID = "us_structured_state_release_point_pilot_refused"
 
 _STRUCTURED_PARITY_SOURCE_ATTRS = frozenset(
     {"source_digest", "source_locator", "source_year"}
@@ -97,6 +103,15 @@ class StructuredParityStatus(StrEnum):
 
     EXACT = "exact"
     DIVERGENT = "divergent"
+    BLOCKED = "blocked"
+
+
+class StructuredPilotStatus(StrEnum):
+    """Closed outcome of the source-to-state release-point pilot."""
+
+    EXACT = "exact"
+    DIVERGENT = "divergent"
+    REFUSED = "refused"
     BLOCKED = "blocked"
 
 
@@ -261,6 +276,76 @@ class StructuredBatchResult:
             "applied_count": self.applied_count,
             "refused_count": self.refused_count,
             "no_op_count": self.no_op_count,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class StructuredReleasePointPilot:
+    """One complete, evidence-only release-point source-to-state pilot.
+
+    The pilot is intentionally a report carrier rather than a replay authority:
+    it records the admitted straddle, parsed source states, ordered apply
+    account, and after-release parity.  A missing or ambiguous prior release
+    point stops the pilot before any after tree can be used as a replay base.
+    """
+
+    title: int
+    required_laws: tuple[PublicLawRef, ...]
+    candidates: tuple[ReleasePointCoordinate, ...]
+    after: ReleasePointCoordinate
+    straddle: ReleasePointStraddle
+    status: StructuredPilotStatus
+    base_state: UscStructuredState | None = None
+    oracle_state: UscStructuredState | None = None
+    batch: StructuredBatchResult | None = None
+    parity: StructuredStateParity | None = None
+    rule_id: str = STRUCTURED_PILOT_RULE_ID
+    reason: str = ""
+
+    @property
+    def comparable(self) -> bool:
+        return self.status in {
+            StructuredPilotStatus.EXACT,
+            StructuredPilotStatus.DIVERGENT,
+            StructuredPilotStatus.REFUSED,
+        }
+
+    @property
+    def replay_authorized(self) -> bool:
+        return False
+
+    def __post_init__(self) -> None:
+        if self.title <= 0:
+            raise ValueError("StructuredReleasePointPilot.title must be positive")
+        if any(not isinstance(law, PublicLawRef) for law in self.required_laws):
+            raise TypeError("StructuredReleasePointPilot.required_laws must contain PublicLawRef values")
+        if any(not isinstance(coordinate, ReleasePointCoordinate) for coordinate in self.candidates):
+            raise TypeError("StructuredReleasePointPilot.candidates must contain ReleasePointCoordinate values")
+        if not isinstance(self.after, ReleasePointCoordinate):
+            raise TypeError("StructuredReleasePointPilot.after must be ReleasePointCoordinate")
+        if not isinstance(self.straddle, ReleasePointStraddle):
+            raise TypeError("StructuredReleasePointPilot.straddle must be ReleasePointStraddle")
+        if not isinstance(self.status, StructuredPilotStatus):
+            raise TypeError("StructuredReleasePointPilot.status must be StructuredPilotStatus")
+        if self.replay_authorized:
+            raise ValueError(f"{STRUCTURED_PILOT_RULE_ID}: pilot cannot authorize replay")
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "rule_id": self.rule_id,
+            "title": self.title,
+            "required_laws": [law.label for law in self.required_laws],
+            "candidates": [candidate.to_jsonable() for candidate in self.candidates],
+            "after": self.after.to_jsonable(),
+            "straddle": self.straddle.to_jsonable(),
+            "status": self.status.value,
+            "comparable": self.comparable,
+            "reason": self.reason,
+            "base_source_digest": self.base_state.source_digest if self.base_state else "",
+            "oracle_source_digest": self.oracle_state.source_digest if self.oracle_state else "",
+            "batch": self.batch.to_jsonable() if self.batch else None,
+            "parity": self.parity.to_jsonable() if self.parity else None,
+            "replay_authorized": False,
         }
 
 
@@ -1444,4 +1529,126 @@ def apply_us_structured_operations(
         state=current,
         results=tuple(results),
         dependencies=tuple(dependencies),
+    )
+
+
+def run_us_structured_release_point_pilot(
+    archive: UsArchiveReader,
+    *,
+    title: int,
+    candidates: Sequence[ReleasePointCoordinate],
+    after: ReleasePointCoordinate,
+    required_laws: Sequence[PublicLawRef],
+    operations: Sequence[LegalOperation] = (),
+    dependencies: Sequence[StructuredDependency] = (),
+) -> StructuredReleasePointPilot:
+    """Run one release-point source→state→parity pilot.
+
+    The source coordinate and digest are checked before parsing.  Straddle
+    admission is the first gate: if it is not exact, neither the after tree nor
+    an unproved candidate is allowed to become the replay base.  Once admitted,
+    both USLM documents are parsed through :func:`parse_uslm_title_document`,
+    operations are applied through the universal core seam, and the resulting
+    state is compared to the independent after release.
+    """
+
+    if title <= 0:
+        raise ValueError("run_us_structured_release_point_pilot.title must be positive")
+    required_input = tuple(required_laws)
+    if any(not isinstance(law, PublicLawRef) for law in required_input):
+        raise TypeError(
+            "run_us_structured_release_point_pilot required_laws must contain "
+            "PublicLawRef values"
+        )
+    required = tuple(sorted(set(required_input)))
+    candidate_tuple = tuple(candidates)
+    if any(not isinstance(coordinate, ReleasePointCoordinate) for coordinate in candidate_tuple):
+        raise TypeError("run_us_structured_release_point_pilot candidates must be ReleasePointCoordinate values")
+    if not isinstance(after, ReleasePointCoordinate):
+        raise TypeError("run_us_structured_release_point_pilot after must be ReleasePointCoordinate")
+    if after.title_code != str(title).lower():
+        straddle = ReleasePointStraddle(
+            status=StraddleStatus.INCOMMENSURATE,
+            after=after,
+            candidates=(),
+            required_laws=required,
+            reason=(
+                f"{STRUCTURED_PILOT_BLOCKED_RULE_ID}: after title {after.title_code!r} "
+                f"does not match requested title {title!r}"
+            ),
+        )
+        return StructuredReleasePointPilot(
+            title=title,
+            required_laws=required,
+            candidates=candidate_tuple,
+            after=after,
+            straddle=straddle,
+            status=StructuredPilotStatus.BLOCKED,
+            rule_id=STRUCTURED_PILOT_BLOCKED_RULE_ID,
+            reason=straddle.reason,
+        )
+
+    straddle = resolve_straddle(
+        candidate_tuple,
+        after,
+        required_laws=required,
+        title_code=str(title),
+    )
+    if not straddle.comparable or straddle.base is None:
+        return StructuredReleasePointPilot(
+            title=title,
+            required_laws=required,
+            candidates=candidate_tuple,
+            after=after,
+            straddle=straddle,
+            status=StructuredPilotStatus.BLOCKED,
+            rule_id=STRUCTURED_PILOT_BLOCKED_RULE_ID,
+            reason=straddle.reason,
+        )
+
+    base_state = structured_state_from_archive(
+        archive,
+        coordinate=straddle.base,
+        title=title,
+    )
+    oracle_state = structured_state_from_archive(
+        archive,
+        coordinate=after,
+        title=title,
+    )
+    batch = apply_us_structured_operations(
+        base_state.root,
+        tuple(operations),
+        dependencies=tuple(dependencies),
+    )
+    parity = compare_structured_after_release(
+        batch.state,
+        base_state=base_state,
+        oracle_state=oracle_state,
+        straddle=straddle,
+    )
+    if any(result.status is StructuredApplyStatus.REFUSED for result in batch.results):
+        status = StructuredPilotStatus.REFUSED
+        reason = (
+            f"{STRUCTURED_PILOT_REFUSED_RULE_ID}: one or more typed operations "
+            "were refused before after-release comparison"
+        )
+    elif parity.status is StructuredParityStatus.EXACT:
+        status = StructuredPilotStatus.EXACT
+        reason = parity.reason
+    else:
+        status = StructuredPilotStatus.DIVERGENT
+        reason = parity.reason
+    return StructuredReleasePointPilot(
+        title=title,
+        required_laws=required,
+        candidates=candidate_tuple,
+        after=after,
+        straddle=straddle,
+        status=status,
+        base_state=base_state,
+        oracle_state=oracle_state,
+        batch=batch,
+        parity=parity,
+        reason=reason,
     )
