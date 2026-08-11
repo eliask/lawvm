@@ -92,6 +92,29 @@ def test_source_missing_is_a_result_not_a_pytest_skip(tmp_path: Path) -> None:
     assert report.status_counts["pass"] == 2
 
 
+def test_non_grammar_capture_is_typed_unavailable_for_peg_check(tmp_path: Path) -> None:
+    db_path = tmp_path / "pipeline_gold.db"
+    capture = AmendmentCapture(
+        statute_id="1958/370",
+        amendment_id="2017/794",
+        preamble_raw="Muutetaan 1 §.",
+        preamble_normalized="Muutetaan 1 §.",
+        peg_ops=[],
+        extraction_path="title_fallback",
+    )
+    _store(db_path, capture)
+
+    report = run_batch(db_path, source_loader=lambda _sid: None)
+
+    peg = next(
+        result
+        for result in report.results
+        if result.check == "peg_ops_count_and_actions"
+    )
+    assert peg.status == "typed_unavailable"
+    assert peg.reason_code == "not_applicable"
+
+
 def test_selected_case_drives_real_metadata_extractor(tmp_path: Path) -> None:
     """The batch seam reaches the canonical XML extractor, not a fake skip lane."""
     preamble = "Muutetaan 1 §."

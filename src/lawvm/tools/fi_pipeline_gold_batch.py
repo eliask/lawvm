@@ -417,6 +417,18 @@ def _run_check(
         )
 
     if check == "peg_ops_count_and_actions":
+        if capture.extraction_path != "grammar":
+            return _result(
+                capture,
+                check,
+                status="typed_unavailable",
+                reason_code="not_applicable",
+                detail=(
+                    "capture used a non-grammar extraction path; PEG grammar "
+                    "parity check is not applicable"
+                ),
+                source_available=source_available,
+            )
         expected = _capture_ops(capture)
         actual = tuple(
             (operation.action.value, str(operation.target))
