@@ -180,7 +180,8 @@ def _split_head(title: str) -> tuple[str, str] | None:
 # ("verotusmenettelylaki" -> cited "verotusmenettelylain").  The citation key the
 # by-name recognizer produces ("verotusmenettelylaki") therefore never matches
 # the official title's generated keys ("verotusmenettelystä" ...), and the act
-# silently misses.  Bucket (d) of ``tools.resolution_miss_analysis``.
+# silently misses.  This is the historical miss-analysis bucket (d); the
+# registry/reverse-morphology code below is the current owner.
 #
 # To recover this we must reverse the noun's oblique case (elative ``-sta/-stä``)
 # back to the nominative — a REVERSE morphology step the generation-only M1 engine

@@ -717,14 +717,6 @@ _KNOWN_UNFIXED: dict[str, str] = {
         "Verified <0.2 ms on adversarial inputs. Static lint flags the optional "
         "two-extra-digit year group as a nested quantifier; false positive."
     ),
-    # tools
-    "src/lawvm/tools/resolution_miss_analysis.py": (
-        "_AMEND_TITLE_RE is ^-anchored on a literal statute-class keyword; the lazy "
-        "(?P<mod>.+?) is bounded ahead by the mandatory ':n' and a literal verb "
-        "alternation, so it cannot backtrack catastrophically. Verified <0.1 ms on "
-        "adversarial 8k inputs that omit the colon/verb. Static lint flags the "
-        "adjacent .+? / verb-alternation as overlapping; false positive."
-    ),
 }
 
 

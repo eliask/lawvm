@@ -2472,7 +2472,6 @@ _GENERAL_TOOL_SOURCE_PATHS = (
     "src/lawvm/tools/report_models.py",
     "src/lawvm/tools/report_query.py",
     "src/lawvm/tools/residual_ledger.py",
-    "src/lawvm/tools/resolution_miss_analysis.py",
     "src/lawvm/tools/scaffold.py",
     "src/lawvm/tools/section_keys.py",
     "src/lawvm/tools/self_consistency.py",

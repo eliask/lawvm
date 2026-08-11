@@ -137,7 +137,6 @@
     "src/lawvm/tools/recall_audit.py": 7,
     "src/lawvm/tools/reconcile.py": 1,
     "src/lawvm/tools/refs_bench.py": 9,
-    "src/lawvm/tools/resolution_miss_analysis.py": 1,
     "src/lawvm/tools/section_keys.py": 5,
     "src/lawvm/tools/self_consistency.py": 5,
     "src/lawvm/tools/spec_ledger_discovery.py": 1,
@@ -220,5 +219,5 @@
     "src/lawvm/us_federal/table3.py": 10,
     "src/lawvm/us_federal/usc_witness.py": 4
   },
-  "total_raw_re_compile": 1440
+  "total_raw_re_compile": 1439
 }
