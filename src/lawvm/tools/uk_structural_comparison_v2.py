@@ -23,6 +23,11 @@ from collections.abc import Iterable, Mapping
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.uk_legislation.state_coordinate import (
+    UKCheckpointCommensurability,
+    UKLegalStateCoordinate,
+    compare_uk_state_coordinates,
+)
 
 
 UK_COMPARISON_RULE_ID = "uk_comparison_v2.rooted_collision_total"
@@ -128,6 +133,18 @@ class UKComparisonRow:
     replay: UKNodeSurface | None
     oracle: UKNodeSurface | None
     collision: UKComparisonCollision | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UKCoordinateComparison:
+    """Comparison result guarded by an exact legal-state coordinate."""
+
+    commensurability: UKCheckpointCommensurability
+    rows: tuple[UKComparisonRow, ...]
+
+    @property
+    def comparable(self) -> bool:
+        return not self.commensurability.blocking
 
 
 def _text(value: object) -> str:
@@ -275,11 +292,9 @@ def snapshot_from_ir(statute: IRStatute) -> UKComparisonSnapshot:
         by_key[candidate.key].append(candidate)
 
     collisions: list[UKComparisonCollision] = []
-    collision_keys: set[UKComparisonNodeKey] = set()
     nodes: list[UKNodeSurface] = []
     for key, members in by_key.items():
         if len(members) > 1:
-            collision_keys.add(key)
             collisions.append(
                 UKComparisonCollision(
                     key=key,
@@ -291,7 +306,6 @@ def snapshot_from_ir(statute: IRStatute) -> UKComparisonSnapshot:
             nodes.append(members[0])
 
     # Keep the collision itself as evidence, never one arbitrary member.
-    _ = collision_keys
     return UKComparisonSnapshot(
         statute_id=statute.statute_id,
         nodes=tuple(sorted(nodes, key=lambda node: (str(node.key.address), node.raw_eid))),
@@ -351,6 +365,27 @@ def compare_snapshots(
             )
         )
     return tuple(rows)
+
+
+def compare_snapshots_at_coordinate(
+    replay: UKComparisonSnapshot,
+    oracle: UKComparisonSnapshot,
+    *,
+    replay_coordinate: UKLegalStateCoordinate,
+    oracle_coordinate: UKLegalStateCoordinate,
+) -> UKCoordinateComparison:
+    """Refuse rooted text comparison until coordinates are commensurate."""
+
+    commensurability = compare_uk_state_coordinates(
+        replay_coordinate,
+        oracle_coordinate,
+    )
+    if commensurability.blocking:
+        return UKCoordinateComparison(commensurability=commensurability, rows=())
+    return UKCoordinateComparison(
+        commensurability=commensurability,
+        rows=compare_snapshots(replay, oracle),
+    )
 
 
 def comparison_counts(rows: Iterable[UKComparisonRow]) -> Mapping[UKComparisonDisposition, int]:

@@ -7,8 +7,19 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools.uk_structural_comparison_v2 import (
     UKComparisonDisposition,
     compare_snapshots,
+    compare_snapshots_at_coordinate,
     comparison_counts,
     snapshot_from_ir,
+)
+from lawvm.uk_legislation.state_coordinate import (
+    UKCoordinateDimension,
+    UKCoordinateDimensionName,
+    UKCoordinateDimensionStatus,
+    UKEffectCheckpoint,
+    UKEffectCheckpointKind,
+    UKKeeperManifestation,
+    UKKeeperManifestationKind,
+    UKLegalStateCoordinate,
 )
 
 
@@ -24,6 +35,47 @@ def _statute(*, body_children: tuple[IRNode, ...], supplements: tuple[IRNode, ..
 def _section(label: str, text: str, *, eid: str | None = None) -> IRNode:
     attrs = {} if eid is None else {"eId": eid}
     return IRNode(kind=IRNodeKind.SECTION, label=label, text=text, attrs=attrs)
+
+
+def _coordinate(*, extent_status: UKCoordinateDimensionStatus) -> UKLegalStateCoordinate:
+    def dimension(name: UKCoordinateDimensionName, value: str = "") -> UKCoordinateDimension:
+        if extent_status is UKCoordinateDimensionStatus.UNKNOWN and name is UKCoordinateDimensionName.EXTENT:
+            return UKCoordinateDimension(name=name, status=extent_status, reason="extent not supplied")
+        return UKCoordinateDimension(
+            name=name,
+            status=(
+                UKCoordinateDimensionStatus.RESOLVED
+                if name in {UKCoordinateDimensionName.LEGAL_AS_OF, UKCoordinateDimensionName.SOURCE_CUTOFF}
+                else UKCoordinateDimensionStatus.NOT_APPLICABLE
+            ),
+            value=value if name in {UKCoordinateDimensionName.LEGAL_AS_OF, UKCoordinateDimensionName.SOURCE_CUTOFF} else "",
+            evidence_refs=(f"test:{name.value}",),
+        )
+
+    return UKLegalStateCoordinate(
+        statute_id="ukpga/test/1",
+        legal_as_of=dimension(UKCoordinateDimensionName.LEGAL_AS_OF, "2026-01-01"),
+        extent=dimension(UKCoordinateDimensionName.EXTENT, "E+W"),
+        application=dimension(UKCoordinateDimensionName.APPLICATION),
+        purpose=dimension(UKCoordinateDimensionName.PURPOSE),
+        savings=dimension(UKCoordinateDimensionName.SAVINGS),
+        expiry=dimension(UKCoordinateDimensionName.EXPIRY),
+        prospective=dimension(UKCoordinateDimensionName.PROSPECTIVE),
+        source_cutoff=dimension(UKCoordinateDimensionName.SOURCE_CUTOFF, "2026-02-01"),
+        effect_checkpoint=UKEffectCheckpoint(
+            kind=UKEffectCheckpointKind.APPLIED_ONLY,
+            account_root="a" * 64,
+            source_cutoff="2026-02-01",
+        ),
+        keeper_manifestation=UKKeeperManifestation(
+            kind=UKKeeperManifestationKind.LATEST_REVISED,
+            locator="https://example.test/latest/data.xml",
+            digest="b" * 64,
+            legal_as_of="",
+            effect_checkpoint=UKEffectCheckpointKind.APPLIED_ONLY,
+            outstanding_unapplied_effects=False,
+        ),
+    )
 
 
 def test_rooted_snapshot_keeps_body_and_supplement_same_labels_distinct() -> None:
@@ -114,3 +166,15 @@ def test_container_topology_difference_is_not_suppressed() -> None:
 
     assert comparison_counts(rows)[UKComparisonDisposition.TEXT_DIFF] == 2
     assert comparison_counts(rows)[UKComparisonDisposition.ONLY_ORACLE] == 1
+
+
+def test_coordinate_guard_blocks_unknown_state_before_text_rows() -> None:
+    snapshot = snapshot_from_ir(_statute(body_children=(_section("1", "same"),)))
+    result = compare_snapshots_at_coordinate(
+        snapshot,
+        snapshot,
+        replay_coordinate=_coordinate(extent_status=UKCoordinateDimensionStatus.UNKNOWN),
+        oracle_coordinate=_coordinate(extent_status=UKCoordinateDimensionStatus.UNKNOWN),
+    )
+    assert result.comparable is False
+    assert result.rows == ()

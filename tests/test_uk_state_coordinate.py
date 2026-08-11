@@ -1,0 +1,144 @@
+from __future__ import annotations
+
+from dataclasses import replace
+
+from lawvm.uk_legislation.effects import UKEffectRecord
+from lawvm.uk_legislation.state_coordinate import (
+    UKCheckpointCommensurabilityStatus,
+    UKCoordinateDimension,
+    UKCoordinateDimensionName,
+    UKCoordinateDimensionStatus,
+    UKEffectCheckpoint,
+    UKEffectCheckpointKind,
+    UKEffectTerminal,
+    UKKeeperManifestation,
+    UKKeeperManifestationKind,
+    UKLegalStateCoordinate,
+    compare_uk_state_coordinates,
+    derive_uk_effect_coordinate_dispositions,
+)
+from lawvm.uk_legislation.temporal_extent_totality_probe import (
+    derive_uk_temporal_extent_dispositions,
+)
+
+
+def _dimension(
+    name: UKCoordinateDimensionName,
+    value: str,
+) -> UKCoordinateDimension:
+    return UKCoordinateDimension(
+        name=name,
+        status=UKCoordinateDimensionStatus.RESOLVED,
+        value=value,
+        evidence_refs=(f"test:{name.value}",),
+    )
+
+
+def _coordinate(*, legal_as_of: str = "2026-01-01", extent: str = "E+W") -> UKLegalStateCoordinate:
+    return UKLegalStateCoordinate(
+        statute_id="ukpga/2020/17",
+        legal_as_of=_dimension(UKCoordinateDimensionName.LEGAL_AS_OF, legal_as_of),
+        extent=_dimension(UKCoordinateDimensionName.EXTENT, extent),
+        application=UKCoordinateDimension(
+            name=UKCoordinateDimensionName.APPLICATION,
+            status=UKCoordinateDimensionStatus.NOT_APPLICABLE,
+            evidence_refs=("test:application",),
+        ),
+        purpose=UKCoordinateDimension(
+            name=UKCoordinateDimensionName.PURPOSE,
+            status=UKCoordinateDimensionStatus.NOT_APPLICABLE,
+            evidence_refs=("test:purpose",),
+        ),
+        savings=UKCoordinateDimension(
+            name=UKCoordinateDimensionName.SAVINGS,
+            status=UKCoordinateDimensionStatus.NOT_APPLICABLE,
+            evidence_refs=("test:savings",),
+        ),
+        expiry=UKCoordinateDimension(
+            name=UKCoordinateDimensionName.EXPIRY,
+            status=UKCoordinateDimensionStatus.NOT_APPLICABLE,
+            evidence_refs=("test:expiry",),
+        ),
+        prospective=UKCoordinateDimension(
+            name=UKCoordinateDimensionName.PROSPECTIVE,
+            status=UKCoordinateDimensionStatus.NOT_APPLICABLE,
+            evidence_refs=("test:prospective",),
+        ),
+        source_cutoff=_dimension(UKCoordinateDimensionName.SOURCE_CUTOFF, "2026-02-01"),
+        effect_checkpoint=UKEffectCheckpoint(
+            kind=UKEffectCheckpointKind.APPLIED_ONLY,
+            account_root="a" * 64,
+            source_cutoff="2026-02-01",
+            included_effect_ids=("effect-1",),
+        ),
+        keeper_manifestation=UKKeeperManifestation(
+            kind=UKKeeperManifestationKind.POINT_IN_TIME,
+            locator="https://example.test/ukpga/2020/17/2026-01-01/data.xml",
+            digest="b" * 64,
+            legal_as_of=legal_as_of,
+            effect_checkpoint=UKEffectCheckpointKind.APPLIED_ONLY,
+            outstanding_unapplied_effects=False,
+            source_status="available",
+        ),
+    )
+
+
+def test_exact_coordinates_are_required_for_comparison() -> None:
+    left = _coordinate()
+    right = _coordinate()
+    result = compare_uk_state_coordinates(left, right)
+    assert result.status is UKCheckpointCommensurabilityStatus.EXACT
+    assert result.blocking is False
+    assert left.coordinate_digest == right.coordinate_digest
+
+
+def test_coordinate_mismatch_is_blocking_and_dimension_named() -> None:
+    result = compare_uk_state_coordinates(_coordinate(), _coordinate(extent="S"))
+    assert result.status is UKCheckpointCommensurabilityStatus.NON_COMMENSURATE
+    assert result.blocking is True
+    assert result.mismatched_dimensions == ("extent",)
+
+
+def test_unknown_coordinate_never_becomes_current_or_all_territories() -> None:
+    coordinate = _coordinate()
+    unknown_as_of = UKCoordinateDimension(
+        name=UKCoordinateDimensionName.LEGAL_AS_OF,
+        status=UKCoordinateDimensionStatus.UNKNOWN,
+        reason="keeper date was not supplied",
+    )
+    unknown = replace(coordinate, legal_as_of=unknown_as_of)
+    result = compare_uk_state_coordinates(unknown, unknown)
+    assert result.status is UKCheckpointCommensurabilityStatus.UNKNOWN
+    assert result.blocking is True
+
+
+def test_effect_coordinate_join_conserves_effects_and_marks_savings_manual() -> None:
+    effect = UKEffectRecord(
+        effect_id="effect-1",
+        effect_type="repealed",
+        applied=True,
+        requires_applied=False,
+        modified="2020-01-01",
+        affected_uri="",
+        affected_class="",
+        affected_year="",
+        affected_number="",
+        affected_provisions="section 1",
+        affecting_uri="",
+        affecting_class="",
+        affecting_year="",
+        affecting_number="",
+        affecting_provisions="",
+        affecting_title="",
+        affecting_effects_extent="E+W",
+        savings_references=[{"ref": "section 9", "uri": "", "text": ""}],
+        in_force_dates=({"date": "2020-01-01", "prospective": "false"},),
+    )
+    source_disposition = derive_uk_temporal_extent_dispositions((effect,))[0]
+    joined = derive_uk_effect_coordinate_dispositions((effect,), (source_disposition,))
+    assert len(joined) == 1
+    assert joined[0].effect_id == "effect-1"
+    assert joined[0].temporal is UKEffectTerminal.RESOLVED
+    assert joined[0].extent is UKEffectTerminal.RESOLVED
+    assert joined[0].savings is UKEffectTerminal.MANUAL_FRONTIER
+    assert joined[0].terminal is False
