@@ -8,15 +8,16 @@ not read live replay state or mutate IR.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any, List, Optional
 
 from lawvm.core.mutation_accounting import (
+    MUTATION_ACCOUNTING_HARD_CODES,
     MutationAccountingResult as ApplyMutationAccountingResult,
     MutationInvariantReport as ApplyMutationInvariantReport,
-    analyze_mutation_accounting as analyze_apply_mutation_accounting,
+    analyze_mutation_invariant_reports as _analyze_mutation_invariant_reports,
     analyze_mutation_invariant_reports as analyze_apply_mutation_invariant_reports,
-    build_mutation_invariant_reports as build_apply_mutation_invariant_reports,
-    check_mutation_accounting as check_apply_mutation_accounting,
+    build_mutation_invariant_reports as _build_mutation_invariant_reports,
     check_mutation_invariant_reports as check_apply_mutation_invariant_reports,
 )
 from lawvm.core.mutation_boundary import RenumberedTreePaths, TreePath, TreePaths
@@ -28,6 +29,73 @@ from lawvm.core.tree_ops import Path
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.ops import AmendmentOp, ResolvedOp
 from lawvm.finland.fallback_op_ids import intrinsic_operation_id_v1
+from lawvm.finland.execution_subject_adapter import (
+    FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
+)
+
+
+def build_apply_mutation_invariant_reports(
+    events: Iterable[ApplyMutationEvent],
+    *,
+    parent_boundary_helpers: frozenset[str] = frozenset(
+        {"apply_op", "_apply_legacy_dispatch"}
+    ),
+    parent_boundary_actions: frozenset[str] = frozenset({"insert", "move"}),
+) -> tuple[ApplyMutationInvariantReport, ...]:
+    """Build FI reports in the canonical legal-address coordinate frame.
+
+    FI storage may add one unlabeled body ``hcontainer`` wrapper.  It is a
+    transport coordinate, not a legal target, so project that exact prefix at
+    the shared accounting waist rather than teaching any Swedish lane about
+    wrapper-shaped addresses.
+    """
+
+    return _build_mutation_invariant_reports(
+        events,
+        parent_boundary_helpers=parent_boundary_helpers,
+        parent_boundary_actions=parent_boundary_actions,
+        strip_root_prefix=FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
+    )
+
+
+def analyze_apply_mutation_accounting(
+    events: Iterable[ApplyMutationEvent],
+    *,
+    parent_boundary_helpers: frozenset[str] = frozenset(
+        {"apply_op", "_apply_legacy_dispatch"}
+    ),
+    parent_boundary_actions: frozenset[str] = frozenset({"insert", "move"}),
+) -> list[ApplyMutationAccountingResult]:
+    """Analyze FI events after the shared wrapper-coordinate projection."""
+
+    return _analyze_mutation_invariant_reports(
+        build_apply_mutation_invariant_reports(
+            events,
+            parent_boundary_helpers=parent_boundary_helpers,
+            parent_boundary_actions=parent_boundary_actions,
+        )
+    )
+
+
+def check_apply_mutation_accounting(
+    events: Iterable[ApplyMutationEvent],
+    *,
+    parent_boundary_helpers: frozenset[str] = frozenset(
+        {"apply_op", "_apply_legacy_dispatch"}
+    ),
+    parent_boundary_actions: frozenset[str] = frozenset({"insert", "move"}),
+) -> list[str]:
+    """Return hard FI accounting violations after wrapper projection."""
+
+    return [
+        result.as_violation_string()
+        for result in analyze_apply_mutation_accounting(
+            events,
+            parent_boundary_helpers=parent_boundary_helpers,
+            parent_boundary_actions=parent_boundary_actions,
+        )
+        if result.code in MUTATION_ACCOUNTING_HARD_CODES
+    ]
 
 
 def _path_to_tuple(path: Path | None) -> TreePath | None:
