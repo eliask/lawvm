@@ -1,7 +1,21 @@
 {
-  "schema": "lawvm.uk_legal_address_inventory.v1",
-  "site_count": 51,
+  "schema": "lawvm.uk_legal_address_inventory.v2",
+  "site_count": 106,
   "sites": [
+    {
+      "classification": "projection_only",
+      "column": 11,
+      "function": "_address_payload",
+      "line": 302,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/tools/uk_accepted_subset_audit.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed address projection carries path, root, and ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "d1de6b506a07bcf03f55",
+      "site_kind": "projection"
+    },
     {
       "classification": "intentional_dynamic_source_witness",
       "column": 32,
@@ -13,7 +27,64 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "omitted",
-      "site_id": "b83af4f473cddbf5b9d7"
+      "site_id": "b83af4f473cddbf5b9d7",
+      "site_kind": "constructor"
+    },
+    {
+      "classification": "projection_only",
+      "column": 11,
+      "function": "_address_payload",
+      "line": 693,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/tools/uk_divergence_account.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed address projection carries path, root, and ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "58c3d2814946442244e7",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 11,
+      "function": "_fmt_target",
+      "line": 114,
+      "ordinal_shape": "omitted",
+      "owner": "lawvm",
+      "path": "src/lawvm/tools/uk_effect.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "path-only string projection",
+      "root_shape": "omitted",
+      "site_id": "7768c19f88ddbcbcc701",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 11,
+      "function": "_format_legal_address_path",
+      "line": 1811,
+      "ordinal_shape": "omitted",
+      "owner": "lawvm",
+      "path": "src/lawvm/tools/uk_effects.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "path-only string projection",
+      "root_shape": "omitted",
+      "site_id": "425b8e16acda86a160a0",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 27,
+      "function": "main",
+      "line": 1291,
+      "ordinal_shape": "omitted",
+      "owner": "lawvm",
+      "path": "src/lawvm/tools/uk_replay.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "path-only string projection",
+      "root_shape": "omitted",
+      "site_id": "6771c7198bc467663c60",
+      "site_kind": "projection"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -26,7 +97,8 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "9c6459b1f4eb24b2e2a8"
+      "site_id": "9c6459b1f4eb24b2e2a8",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -39,7 +111,22 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "4757abd3ad5ea6242647"
+      "site_id": "4757abd3ad5ea6242647",
+      "site_kind": "constructor"
+    },
+    {
+      "classification": "projection_only",
+      "column": 11,
+      "function": "_address_payload",
+      "line": 43,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/amendment_program.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed address projection carries path, root, and ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "7ac2ea0d2182d024667c",
+      "site_kind": "projection"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -52,7 +139,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_expression",
-      "site_id": "8b67369fd229afd5a7d4"
+      "site_id": "8b67369fd229afd5a7d4",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -65,7 +153,50 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "65ef49ab77ec7349c426"
+      "site_id": "65ef49ab77ec7349c426",
+      "site_kind": "constructor"
+    },
+    {
+      "classification": "projection_only",
+      "column": 11,
+      "function": "_default_target_path",
+      "line": 61,
+      "ordinal_shape": "omitted",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/compiled_effect_facts.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "path-only string projection",
+      "root_shape": "omitted",
+      "site_id": "99c5bbece18c438dd4a0",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 22,
+      "function": "_normalize_inserted_whole_schedule_part_p1group_wrapping::_walk",
+      "line": 364,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_payload_normalization.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "877bacc1721e698d5a3e",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 31,
+      "function": "extract_uk_structural_payload_ir",
+      "line": 930,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_payload_normalization.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "dad15881c788b8d1c047",
+      "site_kind": "address_replacement"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -78,7 +209,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "a084e93682c16277cd18"
+      "site_id": "a084e93682c16277cd18",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -91,7 +223,22 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "cd7401fc8d89d5c005ba"
+      "site_id": "cd7401fc8d89d5c005ba",
+      "site_kind": "constructor"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 17,
+      "function": "_lower_effect_target",
+      "line": 702,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_single_target_lowering.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "cb50484d9fdfc009923f",
+      "site_kind": "address_replacement"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -104,7 +251,8 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "44448c42034cf1d7ea13"
+      "site_id": "44448c42034cf1d7ea13",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -117,7 +265,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "4d5a2b943868ad50d905"
+      "site_id": "4d5a2b943868ad50d905",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -130,7 +279,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "266767abf4f89465a096"
+      "site_id": "266767abf4f89465a096",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -143,7 +293,8 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "omitted",
-      "site_id": "b75712c18419ae6eca6d"
+      "site_id": "b75712c18419ae6eca6d",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -156,7 +307,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "80e8bb727f11fadd59fd"
+      "site_id": "80e8bb727f11fadd59fd",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -169,7 +321,120 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "5ffaf824aa4a06d9b782"
+      "site_id": "5ffaf824aa4a06d9b782",
+      "site_kind": "constructor"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 11,
+      "function": "_letter_suffix_anchor_address",
+      "line": 97,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_substitution_normalization.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "fdb0cf121e2a605f0153",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 23,
+      "function": "_uk_definition_pseudo_parent_target",
+      "line": 509,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_table_lowering.py",
+      "path_shape": "dynamic_name",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "e420bcfee37a0701624a",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 24,
+      "function": "try_lower_table_column_insert",
+      "line": 571,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_table_lowering.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "7488cfa5d6f558aa2336",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 24,
+      "function": "try_lower_table_row_insert",
+      "line": 1220,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_table_lowering.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "f73ead538ac07b5e49ef",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 28,
+      "function": "try_lower_repeal_table_effect",
+      "line": 2161,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_table_lowering.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "9a66196685306882994f",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 24,
+      "function": "prepare_table_cell_text_patch_context",
+      "line": 2914,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_table_lowering.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "aae2beb3f8fbfab48ca7",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 17,
+      "function": "resolve_effect_target_context",
+      "line": 973,
+      "ordinal_shape": "preserved_by_replacement",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_target_prelude.py",
+      "path_shape": "call",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "4de21446b2dae30256ef",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 31,
+      "function": "resolve_effect_target_context",
+      "line": 1019,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_target_prelude.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "36fd38098e2bd23a1611",
+      "site_kind": "address_replacement"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -182,7 +447,36 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "f1df341650c2eb37c49f"
+      "site_id": "f1df341650c2eb37c49f",
+      "site_kind": "constructor"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 14,
+      "function": "_refine_source_carried_child_text_target",
+      "line": 2128,
+      "ordinal_shape": "preserved_by_replacement",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_text_fragment_lowering.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "21d8c90dcb3e6f0d2e08",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 28,
+      "function": "_uk_source_text_corrected_renumber_targets",
+      "line": 224,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/metadata_rewrites.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "8a3a90e7f9707d332751",
+      "site_kind": "address_replacement"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -195,7 +489,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "c42fa3af28cdf060bc38"
+      "site_id": "c42fa3af28cdf060bc38",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -208,33 +503,78 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "7b001670874edb5e24e9"
+      "site_id": "7b001670874edb5e24e9",
+      "site_kind": "constructor"
+    },
+    {
+      "classification": "projection_only",
+      "column": 25,
+      "function": "_uk_geometry_issue_detail",
+      "line": 257,
+      "ordinal_shape": "omitted",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_executor.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "path-only string projection",
+      "root_shape": "omitted",
+      "site_id": "0f8cb60933b282c83bbf",
+      "site_kind": "projection"
     },
     {
       "classification": "intentional_dynamic_source_witness",
       "column": 17,
       "function": "UKReplayExecutor::_declare_uk_resolved_target_boundary",
-      "line": 1040,
+      "line": 1043,
       "ordinal_shape": "omitted",
       "owner": "lawvm",
       "path": "src/lawvm/uk_legislation/replay_executor.py",
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "00ce71e31db8894f1afb"
+      "site_id": "00ce71e31db8894f1afb",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_dynamic_source_witness",
       "column": 17,
       "function": "UKReplayExecutor::_declare_uk_insert_parent_boundary",
-      "line": 1229,
+      "line": 1232,
       "ordinal_shape": "omitted",
       "owner": "lawvm",
       "path": "src/lawvm/uk_legislation/replay_executor.py",
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "4ebda50ceef04077395b"
+      "site_id": "4ebda50ceef04077395b",
+      "site_kind": "constructor"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 25,
+      "function": "UKReplayInvariantDiagnosticsMixin::_invariant_parent_target_roots_for_op",
+      "line": 254,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_invariant_diagnostics.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "aedfa5760c92b09d3cbf",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 22,
+      "function": "UKReplayInvariantDiagnosticsMixin::_invariant_target_roots_for_op",
+      "line": 308,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_invariant_diagnostics.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "8c38d57dceb29017459f",
+      "site_kind": "address_replacement"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -247,7 +587,8 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "39bd05207361e40b93da"
+      "site_id": "39bd05207361e40b93da",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -260,72 +601,176 @@
       "path_shape": "dynamic_expression",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "554fa9b38252c10aaf10"
+      "site_id": "554fa9b38252c10aaf10",
+      "site_kind": "constructor"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 29,
+      "function": "UKReplayRenumberApplyMixin::_apply_parent_sibling_promotion_renumber",
+      "line": 586,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_renumber_apply.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "58b144dd91288f4396cd",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 24,
+      "function": "UKReplayRepealApplyMixin::_present_parent_absent_leaf_repeal_gap",
+      "line": 150,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_repeal_apply.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "5a1d1d3eabe8fe2b6436",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 24,
+      "function": "UKReplayReplaceApplyMixin::_replace_historical_table_chain_substitution",
+      "line": 229,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_replace_apply.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "9789034a3e700719a43b",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 24,
+      "function": "UKReplayReplaceApplyMixin::_replace_definition_child_structural_substitution",
+      "line": 412,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_replace_apply.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "30ddf6c935ca30ad12bb",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 32,
+      "function": "UKReplayReplaceApplyMixin::_apply_replace_op",
+      "line": 738,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_replace_apply.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "70062ec5345e1664a2cb",
+      "site_kind": "address_replacement"
     },
     {
       "classification": "intentional_dynamic_source_witness",
       "column": 31,
       "function": "UKReplayStateMixin::_emit_top_section_snapshot",
-      "line": 2503,
+      "line": 2553,
       "ordinal_shape": "dynamic_name",
       "owner": "lawvm",
       "path": "src/lawvm/uk_legislation/replay_state.py",
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "0d60af242467130699db"
+      "site_id": "0d60af242467130699db",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_dynamic_source_witness",
       "column": 31,
       "function": "UKReplayStateMixin::_emit_top_section_snapshot",
-      "line": 2525,
+      "line": 2575,
       "ordinal_shape": "dynamic_name",
       "owner": "lawvm",
       "path": "src/lawvm/uk_legislation/replay_state.py",
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "2bda16b248690754e31d"
+      "site_id": "2bda16b248690754e31d",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_dynamic_source_witness",
       "column": 19,
       "function": "UKReplayStateMixin::_emit_top_section_snapshot",
-      "line": 2553,
+      "line": 2603,
       "ordinal_shape": "dynamic_name",
       "owner": "lawvm",
       "path": "src/lawvm/uk_legislation/replay_state.py",
       "path_shape": "literal_sequence",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "8195dc701b71b3af0aae"
+      "site_id": "8195dc701b71b3af0aae",
+      "site_kind": "constructor"
+    },
+    {
+      "classification": "projection_only",
+      "column": 44,
+      "function": "_unique_descendant_uk_tables",
+      "line": 973,
+      "ordinal_shape": "omitted",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_table_geometry.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "path-only string projection",
+      "root_shape": "omitted",
+      "site_id": "f49fe2da4f6197eaf2d3",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 11,
+      "function": "_uk_recovery_target",
+      "line": 68,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_target_diagnostics.py",
+      "path_shape": "dynamic_name",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "51b75da7d2eab2161bd6",
+      "site_kind": "address_replacement"
     },
     {
       "classification": "intentional_dynamic_source_witness",
       "column": 16,
       "function": "_target_resolution_address_for_node",
-      "line": 865,
+      "line": 892,
       "ordinal_shape": "call",
       "owner": "lawvm",
       "path": "src/lawvm/uk_legislation/replay_target_lookup.py",
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "5b5275a316cff401b66d"
+      "site_id": "5b5275a316cff401b66d",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_dynamic_source_witness",
       "column": 16,
       "function": "_target_resolution_address_for_node::_walk",
-      "line": 879,
+      "line": 906,
       "ordinal_shape": "call",
       "owner": "lawvm",
       "path": "src/lawvm/uk_legislation/replay_target_lookup.py",
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_expression",
-      "site_id": "c558de16443db230d9ae"
+      "site_id": "c558de16443db230d9ae",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -338,7 +783,64 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "c59b24d6f1bcff2cede8"
+      "site_id": "c59b24d6f1bcff2cede8",
+      "site_kind": "constructor"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 11,
+      "function": "_uk_numbered_schedule_entry_repeal_target",
+      "line": 735,
+      "ordinal_shape": "preserved_by_replacement",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/schedule_list_selectors.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "3f759605b59b9ec4dbbf",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 11,
+      "function": "_source_definition_child_refined_target",
+      "line": 449,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/source_definition_context.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "f7e7d79b6b150d730092",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 18,
+      "function": "_pseudo_definition_base_target",
+      "line": 281,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/source_definition_fragments.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "3bfbb9168f35f4e0e6f3",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 18,
+      "function": "_pseudo_definition_child_target_parts",
+      "line": 328,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/source_definition_fragments.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "236c6967f5da8bc7ed5b",
+      "site_kind": "address_replacement"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -351,7 +853,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "fa8b2fbfcc11f5d37715"
+      "site_id": "fa8b2fbfcc11f5d37715",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -364,7 +867,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "73ccb5a25fec10f863ee"
+      "site_id": "73ccb5a25fec10f863ee",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -377,7 +881,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "84c4c63a34e776b6093b"
+      "site_id": "84c4c63a34e776b6093b",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -390,7 +895,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "6c9a48751dccc9cca4b9"
+      "site_id": "6c9a48751dccc9cca4b9",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -403,7 +909,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "c57155bc19b7936fae9a"
+      "site_id": "c57155bc19b7936fae9a",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -416,7 +923,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "e3e6f4f8e277da651062"
+      "site_id": "e3e6f4f8e277da651062",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -429,7 +937,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "0ffb28300a63e846a3e4"
+      "site_id": "0ffb28300a63e846a3e4",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -442,7 +951,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "90070b555dab575d1df3"
+      "site_id": "90070b555dab575d1df3",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -455,7 +965,8 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "d13e2c637a7dd84392b6"
+      "site_id": "d13e2c637a7dd84392b6",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -468,7 +979,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "e6cd1d2c647c041a32de"
+      "site_id": "e6cd1d2c647c041a32de",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -481,7 +993,50 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "373cb44ad802d8ca5ac3"
+      "site_id": "373cb44ad802d8ca5ac3",
+      "site_kind": "constructor"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 23,
+      "function": "_source_after_paragraph_insert_connector_sibling",
+      "line": 1151,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/source_parent_payloads.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "6a9514be01eae92ef6f7",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 8,
+      "function": "_source_after_paragraph_insert_connector_sibling",
+      "line": 1176,
+      "ordinal_shape": "preserved_by_replacement",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/source_parent_payloads.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "eea3f2d8b315425949c7",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 12,
+      "function": "_source_after_paragraph_insert_connector_sibling",
+      "line": 1186,
+      "ordinal_shape": "preserved_by_replacement",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/source_parent_payloads.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "41d6df07c8478a393a94",
+      "site_kind": "address_replacement"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -494,7 +1049,64 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "d373bac88d885b00a188"
+      "site_id": "d373bac88d885b00a188",
+      "site_kind": "constructor"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 23,
+      "function": "_structural_sibling_insert_from_source",
+      "line": 114,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/source_structural_sibling.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "115ba80469c055ef67bd",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 12,
+      "function": "_structural_sibling_insert_from_source",
+      "line": 141,
+      "ordinal_shape": "preserved_by_replacement",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/source_structural_sibling.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "3dc04a59b92fd98f2e31",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 12,
+      "function": "lower_source_structural_sibling_insert",
+      "line": 189,
+      "ordinal_shape": "preserved_by_replacement",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/source_structural_sibling.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "ea154b828bb3f075e8dd",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 25,
+      "function": "_word_level_structural_child_substitution",
+      "line": 202,
+      "ordinal_shape": "preserved_by_replacement",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/source_text_reclassifications.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "8219d43bc15ed7e1d75f",
+      "site_kind": "address_replacement"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -507,7 +1119,36 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "5031689657289c3490c4"
+      "site_id": "5031689657289c3490c4",
+      "site_kind": "constructor"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 11,
+      "function": "_source_text_schedule_paragraph_target_override",
+      "line": 207,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/substitution_metadata.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "8781f73fd5aae47a312c",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 11,
+      "function": "_uk_parent_target_before_table_marker",
+      "line": 4889,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/table_selectors.py",
+      "path_shape": "call",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "89d464a1c2ac003dae10",
+      "site_kind": "address_replacement"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -520,7 +1161,162 @@
       "path_shape": "dynamic_expression",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "5fb2fd6619575890dff6"
+      "site_id": "5fb2fd6619575890dff6",
+      "site_kind": "constructor"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 20,
+      "function": "_uk_repeal_table_mixed_clause_explicitly_names_target_with_parent",
+      "line": 3256,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/table_sources.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "8ee6b1d211a293fa7269",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 25,
+      "function": "_uk_repeal_table_explicit_child_structural_targets",
+      "line": 3365,
+      "ordinal_shape": "preserved_by_replacement",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/table_sources.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "a5c8529435cd92c015cc",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 21,
+      "function": "_uk_repeal_table_explicit_child_structural_targets",
+      "line": 3382,
+      "ordinal_shape": "preserved_by_replacement",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/table_sources.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "1885cb2f059e784b02cc",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 40,
+      "function": "_uk_table_driven_repeal_table_parent_child_text_repeal_split",
+      "line": 3482,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/table_sources.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "ea7ec4bf10d318709008",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 12,
+      "function": "_uk_table_cell_mentions_target_ancestor_container",
+      "line": 4147,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/table_sources.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "dynamic_expression",
+      "site_id": "9c20526765d536592403",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 12,
+      "function": "_uk_table_cell_mentions_target_ancestor_container",
+      "line": 4161,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/table_sources.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "07d0cb0fbedd4f8273f0",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 12,
+      "function": "_uk_table_cell_mentions_target_ancestor_container",
+      "line": 4174,
+      "ordinal_shape": "call",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/table_sources.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "a443e46d630550953faf",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 38,
+      "function": "_uk_table_driven_fee_target_refinements",
+      "line": 5108,
+      "ordinal_shape": "preserved_by_replacement",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/table_sources.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "e0f02db85ba572ffc234",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 38,
+      "function": "_uk_table_driven_fee_target_refinements",
+      "line": 5119,
+      "ordinal_shape": "preserved_by_replacement",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/table_sources.py",
+      "path_shape": "dynamic_expression",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "356bb74689f9eae2d24d",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 22,
+      "function": "_source_after_insertion_anchor",
+      "line": 62,
+      "ordinal_shape": "preserved_by_replacement",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/target_anchors.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "22daece63d6158b2ada8",
+      "site_kind": "address_replacement"
+    },
+    {
+      "classification": "typed_coordinate_replacement",
+      "column": 14,
+      "function": "_source_before_insertion_anchor",
+      "line": 159,
+      "ordinal_shape": "preserved_by_replacement",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/target_anchors.py",
+      "path_shape": "literal_sequence",
+      "review_reason": "dataclass address replacement preserves the source root and sparse ordinals unless explicitly rewritten",
+      "root_shape": "preserved_by_replacement",
+      "site_id": "aa0d40a19dba10eb2cd5",
+      "site_kind": "address_replacement"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -533,7 +1329,8 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "033939cbc210fa496162"
+      "site_id": "033939cbc210fa496162",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -546,7 +1343,8 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "00b1cfa9898b560c0466"
+      "site_id": "00b1cfa9898b560c0466",
+      "site_kind": "constructor"
     },
     {
       "classification": "primary_parse_constructor",
@@ -559,7 +1357,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "frontend parser/address canonicalizer owns construction",
       "root_shape": "omitted",
-      "site_id": "c9f169827ecf45405bab"
+      "site_id": "c9f169827ecf45405bab",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -572,7 +1371,8 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "omitted",
-      "site_id": "1dd9e4f7977a8bc611cd"
+      "site_id": "1dd9e4f7977a8bc611cd",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -585,7 +1385,8 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "omitted",
-      "site_id": "4508d453832562e9c34d"
+      "site_id": "4508d453832562e9c34d",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -598,7 +1399,8 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "omitted",
-      "site_id": "5e3e3c7d587861a5be10"
+      "site_id": "5e3e3c7d587861a5be10",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -611,7 +1413,8 @@
       "path_shape": "dynamic_expression",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "14bfa7df7d894a8b8811"
+      "site_id": "14bfa7df7d894a8b8811",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -624,7 +1427,8 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "89bc6b6bfc21c84e9f8c"
+      "site_id": "89bc6b6bfc21c84e9f8c",
+      "site_kind": "constructor"
     },
     {
       "classification": "typed_coordinate_replacement",
@@ -637,7 +1441,8 @@
       "path_shape": "derived_path_attribute",
       "review_reason": "derived address preserves root and sparse ordinals at the typed seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "42f918e884037e2afb62"
+      "site_id": "42f918e884037e2afb62",
+      "site_kind": "constructor"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -650,7 +1455,22 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "5e71145e13a7fc5cae74"
+      "site_id": "5e71145e13a7fc5cae74",
+      "site_kind": "constructor"
+    },
+    {
+      "classification": "projection_only",
+      "column": 18,
+      "function": "_lowered_witness_to_payload_data",
+      "line": 52,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/witness_sidecars.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed address projection carries path, root, and ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "5e4555946aaa8b46dcad",
+      "site_kind": "projection"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -663,7 +1483,8 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "24b0c458eeaead6e7b0f"
+      "site_id": "24b0c458eeaead6e7b0f",
+      "site_kind": "constructor"
     }
   ]
 }

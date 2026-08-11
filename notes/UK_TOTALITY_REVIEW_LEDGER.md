@@ -133,7 +133,7 @@ reproduction assigns one of these states:
 
 | ID | Priority | State | Plane/phase | Finding and evidence | Smallest next checkpoint |
 |---|---:|---|---|---|---|
-| UK-TOT-001 | — | audit_hypothesis | legal-state / replay | Secondary address-bearing carriers need a complete pre-use inventory after the primary-target guard. | Produce inventory and one falsifying production-path test before changing semantics. |
+| UK-TOT-001 | — | audit_hypothesis | legal-state / replay | Secondary address-bearing carriers need a complete pre-use inventory after the primary-target guard. Direct constructors and dataclass path-replacement seams are now catalogued; string/projection carriers remain to classify. | Add the remaining projection/serialization inventory and one production-path round-trip witness before closing the audit. |
 | UK-TOT-002 | high | closed | legal-state / apply seam | The UK seam previously measured only the body, so schedule-only writes, whole-act roots, and equal-label body/supplement paths could be misreported or lose receipt coverage. A typed `IRStatute` metric now observes rooted body/supplement paths and emits concrete whole-act receipt roots. | Closed by focused metric/receipt/whole-act tests; retain the rooted coordinate contract. |
 | UK-TOT-003 | high | closed | legal-state / replay | Materializer booleans and equal copy-on-write rebuilds could disagree with landed state, leaking fresh no-op identities, mutation events, or receipts. The seam derives `applied` from the typed diff and UK rolls back all per-op side channels on an empty diff. | Closed by false-applied, identical REPLACE, empty whole-act, and no-op-followed-by-real-op production-path tests. |
 | UK-TOT-004 | high | closed | legal-state / target resolution | Explicit UK roots could be overridden by schedule path sniffing or global EID lookup, allowing a duplicate body/supplement target to mutate the wrong compartment. Explicit roots are validated, direct helpers are guarded, and EID candidates are root-scoped. | Closed by duplicate-root replay tests, including unknown-root rejection; continue auditing non-UK address carriers. |
@@ -1044,3 +1044,30 @@ Evidence and gates:
 This closes the W0C-to-measurement wiring seam only.  It does not make the
 keeper authoritative, recover PDF text, or make a noncommensurate comparison
 eligible for assurance.
+
+### v305 UK address inventory covers dataclass reconstruction seams (2026-08-11)
+
+The UK LegalAddress inventory ratchet now records direct constructors, every
+UK/UK-tool ``dc_replace``/``replace`` call that rewrites a ``path``, and the
+narrow path-to-string/JSON projection sinks.  Reconstruction sites are
+classified separately from constructors and retain a typed replacement
+classification when the dataclass operation preserves the source root and
+sparse ordinals; an explicit ``root=None`` or ``ordinals=None`` would be a
+forbidden derived rebuild.  Projection sites are explicitly non-authoritative,
+with typed path/root/ordinal JSON projections distinguished from path-only
+diagnostic strings.  Site ids remain static-audit discriminators only and are
+not legal identities.
+
+Evidence and gates:
+
+- catalog expanded from 51 constructors to 106 sites (51 constructors, 45
+  address replacements, 10 projections);
+- negative replacement witness rejects explicit compartment-root clearing;
+- production inventory asserts at least one replacement seam and zero
+  forbidden derived rebuilds;
+- inventory script ``--check`` and targeted Ruff/Ty clean.
+
+This is partial closure of UK-TOT-001/019/021/024/025/026: path comparisons
+and any carrier not represented by a direct constructor, dataclass path
+replacement, or narrow projection sink remain subject to the next inventory
+pass.

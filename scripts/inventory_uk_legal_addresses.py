@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Iterable
 
 
-SCHEMA = "lawvm.uk_legal_address_inventory.v1"
+SCHEMA = "lawvm.uk_legal_address_inventory.v2"
 DEFAULT_CATALOG = Path("notes/UK_LEGAL_ADDRESS_INVENTORY.json")
 DEFAULT_ROOTS = (
     Path("src/lawvm/uk_legislation"),
@@ -39,6 +39,7 @@ class UKLegalAddressSite:
     ordinal_shape: str
     classification: str
     review_reason: str
+    site_kind: str = "constructor"
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -52,6 +53,8 @@ def _shape(node: ast.AST | None) -> str:
     if node is None:
         return "omitted"
     if isinstance(node, ast.Constant):
+        if node.value is None:
+            return "literal_none"
         if isinstance(node.value, str):
             return "literal_string"
         return "literal"
@@ -143,6 +146,8 @@ class _AddressVisitor(ast.NodeVisitor):
         self.sites = sites
         self.owner_stack: list[str] = []
         self._call_ordinal = 0
+        self._replacement_ordinal = 0
+        self._projection_ordinal = 0
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self.owner_stack.append(node.name)
@@ -196,9 +201,157 @@ class _AddressVisitor(ast.NodeVisitor):
                     ordinal_shape=ordinal_shape,
                     classification=classification,
                     review_reason=reason,
+                    site_kind="constructor",
                 )
             )
+        elif self._is_address_replacement_call(node):
+            self._replacement_ordinal += 1
+            self._record_address_replacement(node)
+        elif self._is_path_projection_call(node):
+            self._projection_ordinal += 1
+            self._record_projection(node, reason="path-only string projection")
         self.generic_visit(node)
+
+    def visit_Dict(self, node: ast.Dict) -> None:
+        path_values = tuple(
+            value
+            for key, value in zip(node.keys, node.values, strict=True)
+            if isinstance(key, ast.Constant)
+            and key.value == "path"
+            and _contains_path_attribute(value)
+        )
+        if path_values:
+            self._projection_ordinal += 1
+            has_root = any(
+                isinstance(key, ast.Constant) and key.value == "root"
+                for key in node.keys
+            )
+            has_ordinals = any(
+                isinstance(key, ast.Constant) and key.value == "ordinals"
+                for key in node.keys
+            )
+            reason = (
+                "typed address projection carries path, root, and ordinals"
+                if has_root and has_ordinals
+                else "path-only serialization/projection is non-authoritative"
+            )
+            self._record_projection(node, reason=reason)
+        self.generic_visit(node)
+
+    @staticmethod
+    def _is_address_replacement_call(node: ast.Call) -> bool:
+        """Recognize dataclass replacement seams that rewrite an address path."""
+
+        function = node.func
+        function_name = (
+            function.id
+            if isinstance(function, ast.Name)
+            else function.attr
+            if isinstance(function, ast.Attribute)
+            else ""
+        )
+        if function_name not in {"dc_replace", "replace"}:
+            return False
+        return any(keyword.arg == "path" for keyword in node.keywords)
+
+    @staticmethod
+    def _is_path_projection_call(node: ast.Call) -> bool:
+        """Recognize narrow path-to-string projections, not semantic path use."""
+
+        function = node.func
+        function_name = (
+            function.attr
+            if isinstance(function, ast.Attribute)
+            else function.id
+            if isinstance(function, ast.Name)
+            else ""
+        )
+        return function_name == "join" and _contains_path_attribute(node)
+
+    def _record_projection(self, node: ast.Call | ast.Dict, *, reason: str) -> None:
+        site_id = hashlib.sha256(
+            f"{self.relative}:projection:{self._projection_ordinal}".encode("utf-8")
+        ).hexdigest()[:20]
+        self.sites.append(
+            UKLegalAddressSite(
+                site_id=site_id,
+                path=self.relative,
+                line=node.lineno,
+                column=node.col_offset,
+                owner=(
+                    self.relative.split("/")[1]
+                    if self.relative.startswith("src/")
+                    else "tests"
+                ),
+                function="::".join(self.owner_stack),
+                path_shape="derived_path_attribute",
+                root_shape="serialized_root_field" if "root" in reason else "omitted",
+                ordinal_shape=(
+                    "serialized_ordinal_field" if "ordinals" in reason else "omitted"
+                ),
+                classification="projection_only",
+                review_reason=reason,
+                site_kind="projection",
+            )
+        )
+
+    def _record_address_replacement(self, node: ast.Call) -> None:
+        path_node = _keyword(node, "path")
+        root_node = _keyword(node, "root")
+        ordinal_node = _keyword(node, "ordinals")
+        path_shape = _shape(path_node)
+        root_shape = (
+            _shape(root_node)
+            if root_node is not None
+            else "preserved_by_replacement"
+        )
+        ordinal_shape = (
+            _shape(ordinal_node)
+            if ordinal_node is not None
+            else "preserved_by_replacement"
+        )
+        if root_shape == "literal_none":
+            classification = "forbidden_derived_rebuild"
+            reason = "address replacement explicitly clears the compartment root"
+        elif ordinal_shape == "literal_none":
+            classification = "forbidden_derived_rebuild"
+            reason = "address replacement explicitly clears sparse ordinals"
+        else:
+            classification = "typed_coordinate_replacement"
+            reason = (
+                "dataclass address replacement preserves the source root and "
+                "sparse ordinals unless explicitly rewritten"
+            )
+        site_id = hashlib.sha256(
+            f"{self.relative}:replacement:{self._replacement_ordinal}".encode("utf-8")
+        ).hexdigest()[:20]
+        self.sites.append(
+            UKLegalAddressSite(
+                site_id=site_id,
+                path=self.relative,
+                line=node.lineno,
+                column=node.col_offset,
+                owner=(
+                    self.relative.split("/")[1]
+                    if self.relative.startswith("src/")
+                    else "tests"
+                ),
+                function="::".join(self.owner_stack),
+                path_shape=path_shape,
+                root_shape=root_shape,
+                ordinal_shape=ordinal_shape,
+                classification=classification,
+                review_reason=reason,
+                site_kind="address_replacement",
+            )
+        )
+
+
+def _contains_path_attribute(node: ast.AST) -> bool:
+    return any(
+        isinstance(candidate, ast.Attribute) and candidate.attr == "path"
+        for candidate in ast.walk(node)
+    )
 
 
 def inventory_paths(

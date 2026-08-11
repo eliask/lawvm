@@ -79,6 +79,42 @@ def test_inventory_rejects_derived_address_that_drops_sparse_ordinals() -> None:
     assert "new forbidden derived rebuild" in violations[0]
 
 
+def test_inventory_rejects_address_replacement_that_clears_root() -> None:
+    baseline = UKLegalAddressSite(
+        site_id="stable-replacement",
+        path="src/lawvm/uk_legislation/example.py",
+        line=1,
+        column=0,
+        owner="uk_legislation",
+        function="f",
+        path_shape="derived_path_attribute",
+        root_shape="preserved_by_replacement",
+        ordinal_shape="preserved_by_replacement",
+        classification="typed_coordinate_replacement",
+        review_reason="reviewed",
+        site_kind="address_replacement",
+    )
+    current = UKLegalAddressSite(
+        site_id="new-replacement",
+        path="src/lawvm/uk_legislation/new.py",
+        line=2,
+        column=0,
+        owner="uk_legislation",
+        function="f",
+        path_shape="derived_path_attribute",
+        root_shape="literal_none",
+        ordinal_shape="preserved_by_replacement",
+        classification="forbidden_derived_rebuild",
+        review_reason="clears root",
+        site_kind="address_replacement",
+    )
+
+    violations = inventory_violations((baseline, current), (baseline,))
+
+    assert len(violations) == 1
+    assert "new forbidden derived rebuild" in violations[0]
+
+
 def test_inventory_catches_a_removed_reviewed_site() -> None:
     baseline = UKLegalAddressSite(
         site_id="removed",
@@ -111,6 +147,8 @@ def test_inventory_has_no_path_only_rebuilds_in_current_uk_sources() -> None:
     )
 
     assert not any(site.classification == "forbidden_derived_rebuild" for site in sites)
+    assert any(site.site_kind == "address_replacement" for site in sites)
+    assert any(site.site_kind == "projection" for site in sites)
     assert len({site.site_id for site in sites}) == len(sites)
 
 
