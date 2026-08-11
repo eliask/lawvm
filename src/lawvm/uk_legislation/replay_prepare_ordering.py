@@ -1,11 +1,25 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, NamedTuple, Optional, Sequence
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.semantic_types import legacy_text_action_value
 from lawvm.uk_legislation.addressing import _action_name
+
+
+@dataclass(frozen=True, slots=True)
+class UKBeforeEdgeCycle:
+    """A cycle witness over the existing replay before-edge identity lane."""
+
+    operation_ids: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if len(self.operation_ids) < 2:
+            raise ValueError("before-edge cycle requires at least two operation ids")
+        if len(set(self.operation_ids)) != len(self.operation_ids):
+            raise ValueError("before-edge cycle operation ids must be unique")
 
 
 def _collect_renumber_before_insert_edges(
@@ -212,6 +226,56 @@ def _order_ops_by_before_edges(
         ops[index]
         for index in _order_op_indices_by_before_edges(ops, before_edges)
     ]
+
+
+def _find_before_edge_cycles(
+    ops: Sequence[LegalOperation],
+    before_edges: dict[str, set[str]],
+) -> tuple[UKBeforeEdgeCycle, ...]:
+    """Return deterministic cycles instead of allowing input-order fallback."""
+
+    present = {op.op_id for op in ops}
+    successors: dict[str, tuple[str, ...]] = {
+        before_id: tuple(sorted(after_id for after_id in after_ids if after_id in present))
+        for before_id, after_ids in before_edges.items()
+        if before_id in present
+    }
+    index = 0
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    indices: dict[str, int] = {}
+    lowlinks: dict[str, int] = {}
+    cycles: list[UKBeforeEdgeCycle] = []
+
+    def visit(operation_id: str) -> None:
+        nonlocal index
+        indices[operation_id] = index
+        lowlinks[operation_id] = index
+        index += 1
+        stack.append(operation_id)
+        on_stack.add(operation_id)
+        for successor in successors.get(operation_id, ()):
+            if successor not in indices:
+                visit(successor)
+                lowlinks[operation_id] = min(lowlinks[operation_id], lowlinks[successor])
+            elif successor in on_stack:
+                lowlinks[operation_id] = min(lowlinks[operation_id], indices[successor])
+        if lowlinks[operation_id] != indices[operation_id]:
+            return
+        component: list[str] = []
+        while True:
+            member = stack.pop()
+            on_stack.remove(member)
+            component.append(member)
+            if member == operation_id:
+                break
+        if len(component) > 1:
+            cycles.append(UKBeforeEdgeCycle(operation_ids=tuple(sorted(component))))
+
+    for operation_id in sorted(present):
+        if operation_id not in indices:
+            visit(operation_id)
+    return tuple(sorted(cycles, key=lambda cycle: cycle.operation_ids))
 
 
 def _order_op_indices_by_before_edges(

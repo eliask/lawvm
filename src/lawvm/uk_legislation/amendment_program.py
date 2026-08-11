@@ -1,0 +1,567 @@
+"""Typed UK amendment-program and ordering admission projection.
+
+The replay compiler already owns operation lowering and the replay preparation
+module already applies its before-edge ordering.  This module adds the missing
+accounting waist: it names each operation by a semantic digest, records why
+dependency edges exist, detects cycles/conflicting same-moment groups, and
+partitions every input operation into an admitted or blocked lane.
+
+It does not execute operations and it does not invent precedence from Python
+iteration order.  A caller may use the report to decide whether to enter the
+existing preparation/apply seam; the program itself never authorizes replay.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+import hashlib
+import json
+
+from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.semantic_types import legacy_text_action_value
+
+
+UK_AMENDMENT_PROGRAM_RULE_ID = "uk_amendment_program.typed_ordering_v1"
+
+
+class UKProgramEdgeRule(StrEnum):
+    EXPLICIT_SOURCE_ORDER = "explicit_source_order"
+    INSERT_BEFORE_SUBEDIT = "insert_before_subedit"
+    RENUMBER_BEFORE_REFERENCE = "renumber_before_reference"
+    TARGET_VERSION_DEPENDENCY = "target_version_dependency"
+
+
+class UKProgramConflictRule(StrEnum):
+    SAME_MOMENT_INCOMPATIBLE_TARGET = "same_moment_incompatible_target"
+    DUPLICATE_OPERATION_IDENTITY = "duplicate_operation_identity"
+    MISSING_TARGET_VERSION = "missing_target_version"
+
+
+@dataclass(frozen=True, slots=True)
+class UKProgramOperation:
+    """An operation plus its stable semantic identity and source context."""
+
+    operation_key: str
+    op_id: str
+    sequence: int
+    action: str
+    target: LegalAddress
+    destination: LegalAddress | None
+    source_statute_id: str
+    source_effective: str
+    group_id: str
+    witness_rule_id: str
+    target_version_source_statute_id: str = ""
+    target_version_rule_id: str = ""
+
+    def __post_init__(self) -> None:
+        if len(self.operation_key) != 64 or any(
+            char not in "0123456789abcdef" for char in self.operation_key
+        ):
+            raise ValueError("program operation_key must be lowercase SHA-256")
+        if not self.op_id.strip() or not self.action.strip():
+            raise ValueError("program operation requires op_id and action")
+
+
+@dataclass(frozen=True, slots=True)
+class UKProgramEdge:
+    """A typed before→after dependency between semantic operation keys."""
+
+    before_key: str
+    after_key: str
+    rule: UKProgramEdgeRule
+    reason: str
+    source_witness: str = ""
+
+    def __post_init__(self) -> None:
+        if self.before_key == self.after_key:
+            raise ValueError("program edge cannot connect an operation to itself")
+        if not self.reason.strip():
+            raise ValueError("program edge requires a reason")
+
+
+@dataclass(frozen=True, slots=True)
+class UKProgramConflict:
+    """A source/program group withheld from ordering admission."""
+
+    rule: UKProgramConflictRule
+    operation_keys: tuple[str, ...]
+    reason: str
+    source_witness: str = ""
+
+    def __post_init__(self) -> None:
+        if len(self.operation_keys) < 1:
+            raise ValueError("program conflict requires an operation key")
+        if len(set(self.operation_keys)) != len(self.operation_keys):
+            raise ValueError("program conflict operation keys must be unique")
+        if not self.reason.strip():
+            raise ValueError("program conflict requires a reason")
+
+
+@dataclass(frozen=True, slots=True)
+class UKProgramCycle:
+    """A deterministic cycle witness over before-edge keys."""
+
+    operation_keys: tuple[str, ...]
+    edge_rules: tuple[UKProgramEdgeRule, ...]
+
+    def __post_init__(self) -> None:
+        if len(self.operation_keys) < 2:
+            raise ValueError("program cycle requires at least two operations")
+        if len(set(self.operation_keys)) != len(self.operation_keys):
+            raise ValueError("program cycle operation keys must be unique")
+
+
+@dataclass(frozen=True, slots=True)
+class UKOrderingAdmissionReport:
+    """Conserved admission result for one amendment program."""
+
+    input_operation_count: int
+    accepted_operation_keys: tuple[str, ...]
+    rejected_operation_keys: tuple[str, ...]
+    edges: tuple[UKProgramEdge, ...]
+    conflicts: tuple[UKProgramConflict, ...]
+    cycles: tuple[UKProgramCycle, ...]
+    duplicate_operation_keys: tuple[str, ...]
+    missing_dependency_operation_keys: tuple[str, ...]
+
+    @property
+    def blocking(self) -> bool:
+        return bool(
+            self.rejected_operation_keys
+            or self.conflicts
+            or self.cycles
+            or self.duplicate_operation_keys
+            or self.missing_dependency_operation_keys
+        )
+
+    @property
+    def conserved(self) -> bool:
+        return (
+            len(self.accepted_operation_keys) + len(self.rejected_operation_keys)
+            == self.input_operation_count
+        )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "rule_id": UK_AMENDMENT_PROGRAM_RULE_ID,
+            "input_operation_count": self.input_operation_count,
+            "accepted_operation_keys": list(self.accepted_operation_keys),
+            "rejected_operation_keys": list(self.rejected_operation_keys),
+            "edges": [
+                {
+                    "before_key": edge.before_key,
+                    "after_key": edge.after_key,
+                    "rule": edge.rule.value,
+                    "reason": edge.reason,
+                    "source_witness": edge.source_witness,
+                }
+                for edge in self.edges
+            ],
+            "conflicts": [
+                {
+                    "rule": conflict.rule.value,
+                    "operation_keys": list(conflict.operation_keys),
+                    "reason": conflict.reason,
+                    "source_witness": conflict.source_witness,
+                }
+                for conflict in self.conflicts
+            ],
+            "cycles": [
+                {
+                    "operation_keys": list(cycle.operation_keys),
+                    "edge_rules": [rule.value for rule in cycle.edge_rules],
+                }
+                for cycle in self.cycles
+            ],
+            "duplicate_operation_keys": list(self.duplicate_operation_keys),
+            "missing_dependency_operation_keys": list(
+                self.missing_dependency_operation_keys
+            ),
+            "blocking": self.blocking,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class UKAmendmentProgram:
+    """Projection of source operations and their typed ordering report."""
+
+    unit_id: str
+    operations: tuple[UKProgramOperation, ...]
+    edges: tuple[UKProgramEdge, ...]
+    admission: UKOrderingAdmissionReport
+    account_root: str
+
+    def __post_init__(self) -> None:
+        if not self.unit_id.strip():
+            raise ValueError("amendment program requires unit_id")
+        if len(self.account_root) != 64 or any(
+            char not in "0123456789abcdef" for char in self.account_root
+        ):
+            raise ValueError("amendment program account_root must be lowercase SHA-256")
+
+    @property
+    def blocking(self) -> bool:
+        return self.admission.blocking
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "rule_id": UK_AMENDMENT_PROGRAM_RULE_ID,
+            "unit_id": self.unit_id,
+            "account_root": self.account_root,
+            "operations": [
+                {
+                    "operation_key": operation.operation_key,
+                    "op_id": operation.op_id,
+                    "sequence": operation.sequence,
+                    "action": operation.action,
+                    "target": str(operation.target),
+                    "destination": (
+                        str(operation.destination)
+                        if operation.destination is not None
+                        else ""
+                    ),
+                    "source_statute_id": operation.source_statute_id,
+                    "source_effective": operation.source_effective,
+                    "group_id": operation.group_id,
+                    "witness_rule_id": operation.witness_rule_id,
+                }
+                for operation in self.operations
+            ],
+            "admission": self.admission.to_dict(),
+        }
+
+
+def _operation_key(op: LegalOperation) -> str:
+    payload_hash = structural_subtree_hash(op.payload) if op.payload is not None else ""
+    source = op.source
+    payload = {
+        "op_id": op.op_id,
+        "sequence": op.sequence,
+        "action": legacy_text_action_value(op),
+        "target": str(op.target),
+        "destination": str(op.destination) if op.destination is not None else "",
+        "move_destination": (
+            str(op.move_destination) if op.move_destination is not None else ""
+        ),
+        "source_statute_id": source.statute_id if source is not None else "",
+        "source_effective": source.effective if source is not None else "",
+        "group_id": op.group_id or "",
+        "witness_rule_id": op.witness_rule_id or "",
+        "payload_hash": payload_hash,
+        "target_version_rule_id": (
+            op.target_version_dependency.rule_id
+            if op.target_version_dependency is not None
+            else ""
+        ),
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _as_program_operation(op: LegalOperation) -> UKProgramOperation:
+    source = op.source
+    dependency = op.target_version_dependency
+    return UKProgramOperation(
+        operation_key=_operation_key(op),
+        op_id=op.op_id,
+        sequence=op.sequence,
+        action=legacy_text_action_value(op),
+        target=op.target,
+        destination=op.destination,
+        source_statute_id=source.statute_id if source is not None else "",
+        source_effective=source.effective if source is not None else "",
+        group_id=op.group_id or "",
+        witness_rule_id=op.witness_rule_id or "",
+        target_version_source_statute_id=(
+            dependency.source_statute_id if dependency is not None else ""
+        ),
+        target_version_rule_id=dependency.rule_id if dependency is not None else "",
+    )
+
+
+def _incompatible_same_moment(left: UKProgramOperation, right: UKProgramOperation) -> bool:
+    if not left.source_effective or left.source_effective != right.source_effective:
+        return False
+    if left.source_statute_id == right.source_statute_id or left.target != right.target:
+        return False
+    whole = {"repeal", "replace"}
+    return left.action in whole and right.action in whole
+
+
+def _edge(
+    before: UKProgramOperation,
+    after: UKProgramOperation,
+    rule: UKProgramEdgeRule,
+    reason: str,
+    source_witness: str = "",
+) -> UKProgramEdge:
+    return UKProgramEdge(
+        before_key=before.operation_key,
+        after_key=after.operation_key,
+        rule=rule,
+        reason=reason,
+        source_witness=source_witness,
+    )
+
+
+def _cycle_components(
+    operation_keys: tuple[str, ...],
+    edges: Sequence[UKProgramEdge],
+) -> tuple[UKProgramCycle, ...]:
+    successors: dict[str, tuple[UKProgramEdge, ...]] = defaultdict(tuple)
+    grouped: dict[str, list[UKProgramEdge]] = defaultdict(list)
+    for edge in edges:
+        grouped[edge.before_key].append(edge)
+    successors = {
+        key: tuple(sorted(rows, key=lambda edge: (edge.after_key, edge.rule.value)))
+        for key, rows in grouped.items()
+    }
+    index = 0
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    indices: dict[str, int] = {}
+    lowlinks: dict[str, int] = {}
+    components: list[UKProgramCycle] = []
+
+    def visit(key: str) -> None:
+        nonlocal index
+        indices[key] = index
+        lowlinks[key] = index
+        index += 1
+        stack.append(key)
+        on_stack.add(key)
+        for edge in successors.get(key, ()):
+            target = edge.after_key
+            if target not in indices:
+                visit(target)
+                lowlinks[key] = min(lowlinks[key], lowlinks[target])
+            elif target in on_stack:
+                lowlinks[key] = min(lowlinks[key], indices[target])
+        if lowlinks[key] != indices[key]:
+            return
+        component: list[str] = []
+        while True:
+            member = stack.pop()
+            on_stack.remove(member)
+            component.append(member)
+            if member == key:
+                break
+        if len(component) > 1:
+            members = tuple(sorted(component))
+            rules = tuple(
+                sorted(
+                    {
+                        edge.rule
+                        for edge in edges
+                        if edge.before_key in members and edge.after_key in members
+                    },
+                    key=lambda rule: rule.value,
+                )
+            )
+            components.append(UKProgramCycle(operation_keys=members, edge_rules=rules))
+
+    for key in sorted(operation_keys):
+        if key not in indices:
+            visit(key)
+    return tuple(sorted(components, key=lambda cycle: cycle.operation_keys))
+
+
+def _account_root(
+    unit_id: str,
+    operations: Sequence[UKProgramOperation],
+    edges: Sequence[UKProgramEdge],
+    admission: UKOrderingAdmissionReport,
+) -> str:
+    payload = {
+        "rule_id": UK_AMENDMENT_PROGRAM_RULE_ID,
+        "unit_id": unit_id,
+        "operations": [operation.operation_key for operation in operations],
+        "edges": [
+            {
+                "before": edge.before_key,
+                "after": edge.after_key,
+                "rule": edge.rule.value,
+                "witness": edge.source_witness,
+            }
+            for edge in edges
+        ],
+        "admission": admission.to_dict(),
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def build_uk_amendment_program(
+    unit_id: str,
+    ops: Sequence[LegalOperation],
+) -> UKAmendmentProgram:
+    """Project existing typed operations into an auditable ordering program."""
+
+    if not unit_id.strip():
+        raise ValueError("amendment program unit_id is required")
+    operations = tuple(sorted((_as_program_operation(op) for op in ops), key=lambda op: op.operation_key))
+    by_key: dict[str, UKProgramOperation] = {}
+    duplicate_keys: set[str] = set()
+    for operation in operations:
+        if operation.operation_key in by_key:
+            duplicate_keys.add(operation.operation_key)
+        else:
+            by_key[operation.operation_key] = operation
+
+    edges: set[UKProgramEdge] = set()
+    conflicts: set[UKProgramConflict] = set()
+    missing_dependencies: set[str] = set()
+    unique_operations = tuple(by_key.values())
+
+    # Explicit source sequence is meaningful only within one source act.  A
+    # sequence tie is deliberately not resolved by input order.
+    source_groups: dict[str, list[UKProgramOperation]] = defaultdict(list)
+    for operation in unique_operations:
+        if operation.source_statute_id:
+            source_groups[operation.source_statute_id].append(operation)
+    for source_id, members in source_groups.items():
+        ordered = sorted(members, key=lambda op: (op.sequence, op.operation_key))
+        for before, after in zip(ordered, ordered[1:], strict=False):
+            if before.sequence == after.sequence:
+                continue
+            edges.add(
+                _edge(
+                    before,
+                    after,
+                    UKProgramEdgeRule.EXPLICIT_SOURCE_ORDER,
+                    "source operation sequence orders adjacent units",
+                    source_witness=source_id,
+                )
+            )
+
+    for left in unique_operations:
+        for right in unique_operations:
+            if left.operation_key == right.operation_key:
+                continue
+            if (
+                left.action == "insert"
+                and right.target != left.target
+                and right.target.has_path_prefix(left.target)
+            ):
+                edges.add(
+                    _edge(
+                        left,
+                        right,
+                        UKProgramEdgeRule.INSERT_BEFORE_SUBEDIT,
+                        "a descendant edit requires its containing insertion first",
+                    )
+                )
+            if left.action == "renumber":
+                if right.target != left.target and right.target.has_path_prefix(left.target):
+                    edges.add(
+                        _edge(
+                            left,
+                            right,
+                            UKProgramEdgeRule.RENUMBER_BEFORE_REFERENCE,
+                            "a descendant reference requires the renumbered target first",
+                        )
+                    )
+                if left.destination is not None and right.target == left.destination:
+                    edges.add(
+                        _edge(
+                            left,
+                            right,
+                            UKProgramEdgeRule.RENUMBER_BEFORE_REFERENCE,
+                            "a destination reference requires the renumber to land first",
+                        )
+                    )
+        if left.target_version_source_statute_id:
+            candidates = tuple(
+                candidate
+                for candidate in unique_operations
+                if candidate.source_statute_id == left.target_version_source_statute_id
+                and candidate.target == left.target
+            )
+            if not candidates:
+                missing_dependencies.add(left.operation_key)
+            for candidate in candidates:
+                if candidate.operation_key != left.operation_key:
+                    edges.add(
+                        _edge(
+                            candidate,
+                            left,
+                            UKProgramEdgeRule.TARGET_VERSION_DEPENDENCY,
+                            "typed target-version dependency names the preimage operation",
+                            source_witness=left.target_version_rule_id,
+                        )
+                    )
+
+    for index, left in enumerate(unique_operations):
+        for right in unique_operations[index + 1 :]:
+            if _incompatible_same_moment(left, right):
+                conflicts.add(
+                    UKProgramConflict(
+                        rule=UKProgramConflictRule.SAME_MOMENT_INCOMPATIBLE_TARGET,
+                        operation_keys=tuple(sorted((left.operation_key, right.operation_key))),
+                        reason="same effective moment and target carry incompatible whole-target actions",
+                        source_witness=(
+                            f"{left.source_statute_id},{right.source_statute_id}"
+                        ),
+                    )
+                )
+    edge_tuple = tuple(
+        sorted(
+            edges,
+            key=lambda edge: (edge.before_key, edge.after_key, edge.rule.value),
+        )
+    )
+    cycles = _cycle_components(tuple(operation.operation_key for operation in unique_operations), edge_tuple)
+    blocked_keys = set(duplicate_keys) | set(missing_dependencies)
+    blocked_keys.update(key for cycle in cycles for key in cycle.operation_keys)
+    blocked_keys.update(key for conflict in conflicts for key in conflict.operation_keys)
+    accepted = tuple(
+        operation.operation_key
+        for operation in operations
+        if operation.operation_key not in blocked_keys
+    )
+    rejected = tuple(
+        operation.operation_key
+        for operation in operations
+        if operation.operation_key in blocked_keys
+    )
+    admission = UKOrderingAdmissionReport(
+        input_operation_count=len(operations),
+        accepted_operation_keys=accepted,
+        rejected_operation_keys=rejected,
+        edges=edge_tuple,
+        conflicts=tuple(
+            sorted(
+                conflicts,
+                key=lambda conflict: (conflict.rule.value, conflict.operation_keys),
+            )
+        ),
+        cycles=cycles,
+        duplicate_operation_keys=tuple(sorted(duplicate_keys)),
+        missing_dependency_operation_keys=tuple(sorted(missing_dependencies)),
+    )
+    return UKAmendmentProgram(
+        unit_id=unit_id,
+        operations=operations,
+        edges=edge_tuple,
+        admission=admission,
+        account_root=_account_root(unit_id, operations, edge_tuple, admission),
+    )
+
+
+__all__ = [
+    "UK_AMENDMENT_PROGRAM_RULE_ID",
+    "UKAmendmentProgram",
+    "UKOrderingAdmissionReport",
+    "UKProgramConflict",
+    "UKProgramConflictRule",
+    "UKProgramCycle",
+    "UKProgramEdge",
+    "UKProgramEdgeRule",
+    "UKProgramOperation",
+    "build_uk_amendment_program",
+]

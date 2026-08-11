@@ -1,0 +1,110 @@
+from __future__ import annotations
+
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.uk_legislation.amendment_program import (
+    UKProgramConflictRule,
+    UKProgramEdgeRule,
+    build_uk_amendment_program,
+)
+
+
+def _op(
+    op_id: str,
+    action: StructuralAction,
+    target: LegalAddress,
+    *,
+    sequence: int = 0,
+    source_statute: str = "ukpga/2020/1",
+    effective: str = "2020-01-01",
+    payload: IRNode | None = None,
+) -> LegalOperation:
+    return LegalOperation(
+        op_id=op_id,
+        sequence=sequence,
+        action=action,
+        target=target,
+        payload=payload,
+        source=OperationSource(
+            statute_id=source_statute,
+            effective=effective,
+        ),
+    )
+
+
+def test_program_names_insert_before_descendant_edit_and_is_permutation_stable() -> None:
+    section = LegalAddress(path=(("section", "1"),))
+    child = LegalAddress(path=(("section", "1"), ("subsection", "1")))
+    insert = _op(
+        "insert-parent",
+        StructuralAction.INSERT,
+        section,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1"),
+    )
+    edit = _op("edit-child", StructuralAction.REPLACE, child)
+
+    first = build_uk_amendment_program("ukpga/test/1", (edit, insert))
+    second = build_uk_amendment_program("ukpga/test/1", (insert, edit))
+
+    assert first.account_root == second.account_root
+    edge_rules = {(edge.before_key, edge.after_key, edge.rule) for edge in first.edges}
+    insert_key = next(item.operation_key for item in first.operations if item.op_id == insert.op_id)
+    edit_key = next(item.operation_key for item in first.operations if item.op_id == edit.op_id)
+    assert (insert_key, edit_key, UKProgramEdgeRule.INSERT_BEFORE_SUBEDIT) in edge_rules
+    assert first.admission.conserved is True
+
+
+def test_program_reports_renumber_before_destination_reference() -> None:
+    source = LegalAddress(path=(("section", "1"),))
+    destination = LegalAddress(path=(("section", "2"),))
+    renumber = LegalOperation(
+        op_id="renumber-1",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=source,
+        destination=destination,
+        source=OperationSource(statute_id="ukpga/2020/1", effective="2020-01-01"),
+    )
+    reference = _op("reference-2", StructuralAction.REPLACE, destination)
+
+    program = build_uk_amendment_program("ukpga/test/1", (reference, renumber))
+
+    assert any(edge.rule is UKProgramEdgeRule.RENUMBER_BEFORE_REFERENCE for edge in program.edges)
+
+
+def test_program_withholds_same_moment_cross_act_whole_target_conflict() -> None:
+    target = LegalAddress(path=(("section", "1"),))
+    left = _op("left", StructuralAction.REPLACE, target, source_statute="ukpga/2020/1")
+    right = _op("right", StructuralAction.REPEAL, target, source_statute="ukpga/2020/2")
+
+    program = build_uk_amendment_program("ukpga/test/1", (left, right))
+
+    assert any(
+        conflict.rule is UKProgramConflictRule.SAME_MOMENT_INCOMPATIBLE_TARGET
+        for conflict in program.admission.conflicts
+    )
+    assert program.admission.blocking is True
+    assert len(program.admission.rejected_operation_keys) == 2
+
+
+def test_program_cycle_is_blocking_and_conserved() -> None:
+    parent = LegalAddress(path=(("section", "1"),))
+    child = LegalAddress(path=(("section", "1"), ("subsection", "1")))
+    # Source sequence says edit before insert, while target ownership says the
+    # containing insert must precede its descendant edit: this is a real cycle,
+    # not an input-order accident.
+    insert = _op(
+        "insert-parent",
+        StructuralAction.INSERT,
+        parent,
+        sequence=2,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1"),
+    )
+    edit = _op("edit-child", StructuralAction.REPLACE, child, sequence=1)
+
+    program = build_uk_amendment_program("ukpga/test/1", (insert, edit))
+
+    assert program.admission.cycles
+    assert program.admission.blocking is True
+    assert program.admission.conserved is True
+    assert len(program.admission.rejected_operation_keys) == 2

@@ -34,6 +34,7 @@ UK_REPLAY_SCHEDULE_ENTRY_REPEAL_GRANULARITY_BLOCKED_RULE_ID = (
 UK_REPLAY_UNTYPED_WHOLE_CONTAINER_STRUCTURAL_BLOCKED_RULE_ID = (
     "uk_replay_untyped_whole_container_structural_blocked"
 )
+UK_REPLAY_ORDERING_CYCLE_BLOCKED_RULE_ID = "uk_replay_ordering_cycle_blocked"
 
 
 def _target_identity_text(target: object) -> str:
@@ -266,6 +267,36 @@ def append_untyped_whole_container_structural_blocked_adjudication(
             "target": str(op.target),
             "reason": "empty_children_whole_container_replace_would_clobber_children",
             "family": "source_container_replacement_payload_empty",
+            "blocking": True,
+            "strict_disposition": "block",
+            "quirks_disposition": QuirksDisposition.RECORD,
+        },
+    )
+
+
+def append_ordering_cycle_blocked_adjudication(
+    adjudications_out: Optional[list[CompileAdjudication]],
+    *,
+    op: LegalOperation,
+    cycle_operation_ids: tuple[str, ...],
+) -> CompileAdjudication:
+    """Conserve an op when its typed before-edge program contains a cycle."""
+
+    return _append_uk_replay_adjudication(
+        adjudications_out,
+        kind=UK_REPLAY_ORDERING_CYCLE_BLOCKED_RULE_ID,
+        message=(
+            "UK replay preparation withheld an operation because its typed "
+            "dependency program contains a cycle; input order is not a legal "
+            "precedence rule."
+        ),
+        op=op,
+        detail={
+            "action": legacy_text_action_value(op),
+            "target": str(op.target),
+            "cycle_operation_ids": cycle_operation_ids,
+            "reason": "typed_before_edge_cycle",
+            "family": "amendment_program_ordering",
             "blocking": True,
             "strict_disposition": "block",
             "quirks_disposition": QuirksDisposition.RECORD,
