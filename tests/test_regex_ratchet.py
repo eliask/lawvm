@@ -106,7 +106,12 @@ class TestCategoryMapIntegrity:
 
 class TestRegexRatchet:
     @pytest.mark.xfail(
-        reason='Pre-existing: un-waived semantic regex use-sites grew (+154 over baseline, mostly src/lawvm/finland/metadata.py) before the bilingual work; FI-frontend regex-owner lane fixes.',
+        reason=(
+            "Reviewed pre-existing cross-frontend regex frontier: 154 additional "
+            "un-waived sites over the frozen baseline; FI/UK/US regex-owner lanes "
+            "own removal, with review expiry 2026-09-30 (see "
+            "notes/ACCIDENTAL_COMPLEXITY_REGEX_FRONTIER_REVIEW_2026-08-11.md)."
+        ),
         strict=False,
     )
     def test_no_new_unwaived_semantic_regex(self) -> None:
@@ -170,7 +175,12 @@ class TestRegexRatchet:
             )
 
     @pytest.mark.xfail(
-        reason='Same pre-existing semantic-regex growth (finland/metadata.py); regex-owner lane fixes.',
+        reason=(
+            "Same reviewed regex frontier: legacy raw-text reach-back is 314 "
+            "sites against a 91-site ceiling; FI/UK/US owner lanes must remove "
+            "it by 2026-09-30 (see "
+            "notes/ACCIDENTAL_COMPLEXITY_REGEX_FRONTIER_REVIEW_2026-08-11.md)."
+        ),
         strict=False,
     )
     def test_legacy_escape_hatch_does_not_grow(self) -> None:
@@ -210,7 +220,11 @@ class TestRegexRatchet:
             )
 
     @pytest.mark.xfail(
-        reason='Same pre-existing semantic-regex growth (finland/metadata.py); regex-owner lane fixes.',
+        reason=(
+            "Same reviewed cross-frontend regex frontier; the current total is "
+            "154 over the frozen baseline and expires 2026-09-30 (see "
+            "notes/ACCIDENTAL_COMPLEXITY_REGEX_FRONTIER_REVIEW_2026-08-11.md)."
+        ),
         strict=False,
     )
     def test_total_unwaived_matches_baseline_invariant(self) -> None:
