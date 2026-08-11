@@ -22,7 +22,9 @@ from lawvm.us_federal.measurement import (
     corpus_digest,
     measurement_row_from_evidence,
     project_compact,
+    verify_measurement_artifacts,
     verify_compact_full_parity,
+    write_measurement_artifacts,
 )
 from lawvm.us_federal.source_account import (
     USSourceRequest,
@@ -240,3 +242,41 @@ def test_corpus_digest_is_exact_bytes(tmp_path: Path) -> None:
     path.write_bytes(b"title,before,after\n10,2020,2022\n")
     assert corpus_digest(path).startswith("sha256:")
     assert corpus_digest(path) == corpus_digest(path)
+
+
+def test_persisted_full_compact_artifacts_are_verified_without_replay(tmp_path: Path) -> None:
+    rows = (measurement_row_from_evidence(_operation()), measurement_row_from_evidence(_finding()))
+    account = build_measurement_account(
+        BenchReport(corpus_path="synthetic.csv", results=()),
+        USEvidencePackReport(window_reports=()),
+        commit="deadbeef",
+        corpus_digest_value="sha256:corpus",
+        archive_digest_value="sha256:archive",
+        command="synthetic",
+    )
+    # The account builder above intentionally has no evidence rows; build a
+    # small persisted account by replacing only its projection rows, preserving
+    # the typed parity contract.
+    account = type(account)(
+        schema=account.schema,
+        commit=account.commit,
+        corpus_digest=account.corpus_digest,
+        archive_digest=account.archive_digest,
+        command=account.command,
+        windows=account.windows,
+        rows=rows,
+        summary=account.summary,
+        compact_rows=project_compact(rows),
+        compact_full_parity=verify_compact_full_parity(rows, project_compact(rows)),
+    )
+    full = tmp_path / "full.json"
+    compact = tmp_path / "compact.json"
+    write_measurement_artifacts(account, full_path=full, compact_path=compact)
+    verification = verify_measurement_artifacts(full, compact)
+    assert verification.ok
+    assert verification.parity.ok
+
+    compact.write_text(compact.read_text(encoding="utf-8").replace('"agreement"', '"lawvm_wrong"', 1), encoding="utf-8")
+    drift = verify_measurement_artifacts(full, compact)
+    assert not drift.ok
+    assert drift.parity.disposition_mismatches == ("row-1",)

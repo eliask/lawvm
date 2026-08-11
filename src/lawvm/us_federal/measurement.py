@@ -26,7 +26,7 @@ from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
+from typing import Iterable, Mapping, Sequence, cast
 
 from lawvm.core.evidence_contracts import (
     CorpusFindingEvidenceRow,
@@ -256,6 +256,39 @@ class MeasurementParity:
             "extra_row_ids": list(self.extra_row_ids),
             "disposition_mismatches": list(self.disposition_mismatches),
             "duplicate_row_ids": list(self.duplicate_row_ids),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class MeasurementArtifactVerification:
+    """Proof that a persisted compact artifact is an exact full projection."""
+
+    parity: MeasurementParity
+    schema_match: bool
+    commit_match: bool
+    corpus_digest_match: bool
+    archive_digest_match: bool
+    rule_id: str = MEASUREMENT_PARITY_RULE_ID
+
+    @property
+    def ok(self) -> bool:
+        return (
+            self.parity.ok
+            and self.schema_match
+            and self.commit_match
+            and self.corpus_digest_match
+            and self.archive_digest_match
+        )
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "rule_id": self.rule_id,
+            "status": "proved" if self.ok else "blocked",
+            "parity": self.parity.to_jsonable(),
+            "schema_match": self.schema_match,
+            "commit_match": self.commit_match,
+            "corpus_digest_match": self.corpus_digest_match,
+            "archive_digest_match": self.archive_digest_match,
         }
 
 
@@ -563,6 +596,142 @@ def verify_compact_full_parity(
         extra_row_ids=extra,
         disposition_mismatches=mismatches,
         duplicate_row_ids=duplicate_row_ids,
+    )
+
+
+def _artifact_mapping(value: object, *, label: str) -> Mapping[str, object]:
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{MEASUREMENT_PARITY_RULE_ID}: {label} must be an object")
+    return cast(Mapping[str, object], value)
+
+
+def _artifact_text(mapping: Mapping[str, object], key: str, *, label: str) -> str:
+    value = mapping.get(key)
+    if not isinstance(value, str):
+        raise ValueError(f"{MEASUREMENT_PARITY_RULE_ID}: {label}.{key} must be text")
+    return value
+
+
+def _rows_from_full_artifact(payload: Mapping[str, object]) -> tuple[MeasurementRow, ...]:
+    raw_rows = payload.get("rows")
+    if not isinstance(raw_rows, list):
+        raise ValueError(f"{MEASUREMENT_PARITY_RULE_ID}: full artifact rows must be a list")
+    result: list[MeasurementRow] = []
+    for index, raw in enumerate(raw_rows):
+        row = _artifact_mapping(raw, label=f"full.rows[{index}]")
+        occurrence_raw = _artifact_mapping(
+            row.get("source_occurrence"), label=f"full.rows[{index}].source_occurrence"
+        )
+        try:
+            title_value = row.get("title", 0)
+            if type(title_value) is not int:
+                raise ValueError("title must be an integer")
+            occurrence = SourceOccurrenceIdentity(
+                source_artifact_id=_artifact_text(
+                    occurrence_raw, "source_artifact_id", label=f"full.rows[{index}].source_occurrence"
+                ),
+                source_span=_artifact_text(
+                    occurrence_raw, "source_span", label=f"full.rows[{index}].source_occurrence"
+                ),
+                construction_family=_artifact_text(
+                    occurrence_raw, "construction_family", label=f"full.rows[{index}].source_occurrence"
+                ),
+                normalized_surface=_artifact_text(
+                    occurrence_raw, "normalized_surface", label=f"full.rows[{index}].source_occurrence"
+                ),
+                status=SourceOccurrenceStatus(
+                    _artifact_text(occurrence_raw, "status", label=f"full.rows[{index}].source_occurrence")
+                ),
+            )
+            row_value = MeasurementRow(
+                row_id=_artifact_text(row, "row_id", label=f"full.rows[{index}]"),
+                window_key=_artifact_text(row, "window_key", label=f"full.rows[{index}]"),
+                row_kind=MeasurementRowKind(
+                    _artifact_text(row, "row_kind", label=f"full.rows[{index}]")
+                ),
+                disposition=_artifact_text(row, "disposition", label=f"full.rows[{index}]"),
+                source_occurrence=occurrence,
+                source_occurrence_key=_artifact_text(
+                    row, "source_occurrence_key", label=f"full.rows[{index}]"
+                ),
+                source_occurrence_status=SourceOccurrenceStatus(
+                    _artifact_text(row, "source_occurrence_status", label=f"full.rows[{index}]")
+                ),
+                title=title_value,
+                section_key=_artifact_text(row, "section_key", label=f"full.rows[{index}]"),
+                operation_family=_artifact_text(
+                    row, "operation_family", label=f"full.rows[{index}]"
+                ),
+                oracle_changed=bool(row.get("oracle_changed", False)),
+                evidence_status=_artifact_text(
+                    row, "evidence_status", label=f"full.rows[{index}]"
+                ),
+            )
+        except (TypeError, ValueError, KeyError) as exc:
+            raise ValueError(
+                f"{MEASUREMENT_PARITY_RULE_ID}: invalid full row at index {index}"
+            ) from exc
+        result.append(row_value)
+    return tuple(result)
+
+
+def _rows_from_compact_artifact(
+    payload: Mapping[str, object],
+) -> tuple[CompactMeasurementRow, ...]:
+    raw_rows = payload.get("rows")
+    if not isinstance(raw_rows, list):
+        raise ValueError(f"{MEASUREMENT_PARITY_RULE_ID}: compact artifact rows must be a list")
+    result: list[CompactMeasurementRow] = []
+    for index, raw in enumerate(raw_rows):
+        row = _artifact_mapping(raw, label=f"compact.rows[{index}]")
+        try:
+            result.append(
+                CompactMeasurementRow(
+                    row_id=_artifact_text(row, "row_id", label=f"compact.rows[{index}]"),
+                    disposition=_artifact_text(
+                        row, "disposition", label=f"compact.rows[{index}]"
+                    ),
+                    source_occurrence_key=_artifact_text(
+                        row, "source_occurrence_key", label=f"compact.rows[{index}]"
+                    ),
+                    row_kind=MeasurementRowKind(
+                        _artifact_text(row, "row_kind", label=f"compact.rows[{index}]")
+                    ),
+                )
+            )
+        except (TypeError, ValueError, KeyError) as exc:
+            raise ValueError(
+                f"{MEASUREMENT_PARITY_RULE_ID}: invalid compact row at index {index}"
+            ) from exc
+    return tuple(result)
+
+
+def verify_measurement_artifacts(
+    full_path: Path,
+    compact_path: Path,
+) -> MeasurementArtifactVerification:
+    """Verify persisted full/compact artifacts without re-running the bench."""
+
+    try:
+        full_payload = _artifact_mapping(
+            json.loads(full_path.read_text(encoding="utf-8")), label="full artifact"
+        )
+        compact_payload = _artifact_mapping(
+            json.loads(compact_path.read_text(encoding="utf-8")), label="compact artifact"
+        )
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"{MEASUREMENT_PARITY_RULE_ID}: artifact read failed") from exc
+    full_rows = _rows_from_full_artifact(full_payload)
+    compact_rows = _rows_from_compact_artifact(compact_payload)
+    parity = verify_compact_full_parity(full_rows, compact_rows)
+    return MeasurementArtifactVerification(
+        parity=parity,
+        schema_match=full_payload.get("schema") == compact_payload.get("schema"),
+        commit_match=full_payload.get("commit") == compact_payload.get("commit"),
+        corpus_digest_match=full_payload.get("corpus_digest")
+        == compact_payload.get("corpus_digest"),
+        archive_digest_match=full_payload.get("archive_digest")
+        == compact_payload.get("archive_digest"),
     )
 
 
