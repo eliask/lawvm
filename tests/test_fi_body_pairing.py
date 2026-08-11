@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import lxml.etree as etree
 
+from lawvm.finland import body_pairing as body_pairing_module
 from lawvm.core.clause_ast import (
     ClauseAST,
     LabelAmend,
@@ -145,6 +146,26 @@ class TestBuildObservedBodyInventory:
         wrapper = xml.find(".//{*}hcontainer")
         assert wrapper is not None
         assert [child.tag.rsplit("}", 1)[-1] for child in wrapper] == ["section", "subsection", "section"]
+
+    def test_nested_subsections_use_no_orphan_clone_path(self, monkeypatch) -> None:
+        """A normal section body must not pay for the orphan-only deep copy."""
+        xml = _make_amendment_xml(
+            """
+      <section>
+        <num>2 §</num>
+        <subsection><num>1</num><content><p>Ensimmäinen.</p></content></subsection>
+        <subsection><num>2</num><content><p>Toinen.</p></content></subsection>
+      </section>
+            """
+        )
+
+        def fail_deepcopy(_value):
+            raise AssertionError("normal section body should not be deep-copied")
+
+        monkeypatch.setattr(body_pairing_module.copy, "deepcopy", fail_deepcopy)
+        inventory = build_observed_body_inventory(xml)
+
+        assert [(unit.kind, unit.label) for unit in inventory] == [("section", "2")]
 
     def test_sections_in_chapters(self) -> None:
         xml = _make_amendment_xml(

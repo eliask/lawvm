@@ -194,14 +194,28 @@ def _is_pseudo_chapter_marker_section(raw_num: str) -> bool:
 
 
 def _body_with_orphan_subsections_attached(body: etree._Element) -> etree._Element:
-    """Return a cloned body with wrapper-level orphan subsections attached.
+    """Return a body view with wrapper-level orphan subsections attached.
 
     Some older Finlex amendment bodies encode sparse continuation payloads as
     sibling ``subsection`` elements after the owning ``section`` under
     ``statuteProvisionsWrapper``. The source tree is left untouched; this
     inventory-only view lets payload pairing see the subsection under the
-    section whose label owns it.
+    section whose label owns it.  The common no-orphan shape is returned as
+    the original read-only element; a detached clone is made only when the
+    typed structural witness says an attachment is needed.
     """
+    # ``_attach`` treats a subsection as orphaned only when the immediately
+    # preceding *element* sibling is a section (and then keeps attaching a
+    # contiguous run).  Finding the first member of each such run is therefore
+    # a sound existence prefilter: a false positive merely retains the old
+    # detached-copy path, while a false negative could lose payload ownership.
+    # Keep this as a structural XPath over the source tree; it does not inspect
+    # prose or authorize a legal operation.
+    if not body.xpath(
+        ".//*[local-name()=\"subsection\" and "
+        "preceding-sibling::*[1][local-name()=\"section\"]]"
+    ):
+        return body
     cloned = copy.deepcopy(body)
 
     def _attach(parent: etree._Element) -> None:
