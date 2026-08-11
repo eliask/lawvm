@@ -29,6 +29,7 @@ from lawvm.core.apply_seam import (
     apply_op,
 )
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import TreePath, diff_ir_paths_identity_pruned
 from lawvm.core.phase_result import Finding
 from lawvm.core.tree_ops import (
@@ -45,7 +46,10 @@ from lawvm.core.tree_ops import (
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.substrate.canonical_json import JsonValue
-from lawvm.us_federal.release_points import ReleasePointCoordinate
+from lawvm.us_federal.release_points import (
+    ReleasePointCoordinate,
+    ReleasePointStraddle,
+)
 from lawvm.us_federal.clause_ast import ClauseAST
 from lawvm.us_federal.source_tree import (
     UscSection,
@@ -71,6 +75,13 @@ STRUCTURED_MOVE_RULE_ID = "us_structured_state_move_destination"
 STRUCTURED_DEPENDENCY_RULE_ID = "us_structured_state_dependency_unresolved"
 STRUCTURED_APPLY_SEAM_REJECTED_RULE_ID = "us_structured_state_apply_seam_rejected"
 STRUCTURED_APPLY_NOOP_RULE_ID = "us_structured_state_apply_noop"
+STRUCTURED_PARITY_RULE_ID = "us_structured_state_parity"
+STRUCTURED_PARITY_BLOCKED_RULE_ID = "us_structured_state_parity_blocked"
+STRUCTURED_PARITY_PROJECTION_RULE_ID = "us_structured_state_parity_source_footing_projection"
+
+_STRUCTURED_PARITY_SOURCE_ATTRS = frozenset(
+    {"source_digest", "source_locator", "source_year"}
+)
 
 
 class StructuredApplyStatus(StrEnum):
@@ -79,6 +90,14 @@ class StructuredApplyStatus(StrEnum):
     APPLIED = "applied"
     REFUSED = "refused"
     NO_OP = "no_op"
+
+
+class StructuredParityStatus(StrEnum):
+    """Closed outcome of a commensurability-gated structured comparison."""
+
+    EXACT = "exact"
+    DIVERGENT = "divergent"
+    BLOCKED = "blocked"
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +136,46 @@ class UscStructuredState:
             "statute": self.statute.to_jsonable_dict(),
             "source_digest": self.source_digest,
             "findings": [finding.to_jsonable() for finding in self.findings],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class StructuredStateParity:
+    """Evidence-only comparison of a replayed root against an after release.
+
+    The comparison is admitted only after :class:`ReleasePointStraddle` proves
+    one base and one oracle coordinate for the same required Public Law set.
+    The result never selects or rewrites replay state; it records the structural
+    difference for adjudication.
+    """
+
+    status: StructuredParityStatus
+    rule_id: str
+    reason: str
+    base_source_digest: str
+    oracle_source_digest: str
+    replayed_tree_digest: str = ""
+    oracle_tree_digest: str = ""
+    changed_paths: tuple[TreePath, ...] = ()
+    projection_rule_id: str = STRUCTURED_PARITY_PROJECTION_RULE_ID
+
+    @property
+    def exact(self) -> bool:
+        return self.status is StructuredParityStatus.EXACT
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "status": self.status.value,
+            "rule_id": self.rule_id,
+            "reason": self.reason,
+            "base_source_digest": self.base_source_digest,
+            "oracle_source_digest": self.oracle_source_digest,
+            "replayed_tree_digest": self.replayed_tree_digest,
+            "oracle_tree_digest": self.oracle_tree_digest,
+            "projection_rule_id": self.projection_rule_id,
+            "changed_paths": [
+                _path_to_jsonable(path) or [] for path in self.changed_paths
+            ],
         }
 
 
@@ -615,6 +674,100 @@ def structured_state_from_archive(
             f"{STRUCTURED_SOURCE_UNAVAILABLE_RULE_ID}: {coordinate.source_locator}"
         )
     return uslm_bytes_to_structured_state(data, title=title, coordinate=coordinate)
+
+
+def _structured_parity_projection(node: IRNode) -> IRNode:
+    """Drop only source-footing attrs before comparing legal-state structure."""
+
+    return IRNode(
+        kind=node.kind,
+        label=node.label,
+        text=node.text,
+        attrs={
+            key: value
+            for key, value in node.attrs.items()
+            if key not in _STRUCTURED_PARITY_SOURCE_ATTRS
+        },
+        children=tuple(_structured_parity_projection(child) for child in node.children),
+    )
+
+
+def compare_structured_after_release(
+    replayed_root: IRNode,
+    *,
+    base_state: UscStructuredState,
+    oracle_state: UscStructuredState,
+    straddle: ReleasePointStraddle,
+) -> StructuredStateParity:
+    """Compare one structured replay result to a commensurate after release.
+
+    Source digests are checked before the tree diff.  A blocked or mismatched
+    straddle remains a typed comparison residual; no oracle text is used as a
+    replacement state or as a target-resolution fallback.
+    """
+
+    base_coordinate = straddle.base
+    if not straddle.comparable or base_coordinate is None:
+        return StructuredStateParity(
+            status=StructuredParityStatus.BLOCKED,
+            rule_id=STRUCTURED_PARITY_BLOCKED_RULE_ID,
+            reason=(
+                f"{STRUCTURED_PARITY_BLOCKED_RULE_ID}: release-point straddle "
+                f"is not comparable ({straddle.status.value})"
+            ),
+            base_source_digest=base_state.source_digest,
+            oracle_source_digest=oracle_state.source_digest,
+        )
+    if base_state.source_digest != base_coordinate.digest:
+        return StructuredStateParity(
+            status=StructuredParityStatus.BLOCKED,
+            rule_id=STRUCTURED_PARITY_BLOCKED_RULE_ID,
+            reason=(
+                f"{STRUCTURED_PARITY_BLOCKED_RULE_ID}: base state digest does not "
+                "match the admitted base coordinate"
+            ),
+            base_source_digest=base_state.source_digest,
+            oracle_source_digest=oracle_state.source_digest,
+        )
+    if oracle_state.source_digest != straddle.after.digest:
+        return StructuredStateParity(
+            status=StructuredParityStatus.BLOCKED,
+            rule_id=STRUCTURED_PARITY_BLOCKED_RULE_ID,
+            reason=(
+                f"{STRUCTURED_PARITY_BLOCKED_RULE_ID}: oracle state digest does not "
+                "match the admitted after coordinate"
+            ),
+            base_source_digest=base_state.source_digest,
+            oracle_source_digest=oracle_state.source_digest,
+        )
+    replayed_projection = _structured_parity_projection(replayed_root)
+    oracle_projection = _structured_parity_projection(oracle_state.root)
+    changed_paths = diff_ir_paths_identity_pruned(
+        replayed_projection,
+        oracle_projection,
+    )
+    replayed_digest = structural_subtree_hash(replayed_projection)
+    oracle_digest = structural_subtree_hash(oracle_projection)
+    exact = not changed_paths
+    return StructuredStateParity(
+        status=(
+            StructuredParityStatus.EXACT
+            if exact
+            else StructuredParityStatus.DIVERGENT
+        ),
+        rule_id=STRUCTURED_PARITY_RULE_ID,
+        reason=(
+            "structured replay root is structurally identical to the admitted "
+            "after release"
+            if exact
+            else "structured replay differs from the admitted after release"
+        ),
+        base_source_digest=base_state.source_digest,
+        oracle_source_digest=oracle_state.source_digest,
+        replayed_tree_digest=replayed_digest,
+        oracle_tree_digest=oracle_digest,
+        changed_paths=changed_paths,
+    )
 
 
 def _tree_path_for_address(state: IRNode, address: LegalAddress) -> TreePath:

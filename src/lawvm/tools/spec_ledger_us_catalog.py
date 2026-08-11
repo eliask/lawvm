@@ -2059,6 +2059,21 @@ _US_RULE_SPECS: Dict[str, str] = {
         "idempotent no-op through the universal apply outcome carrier, without "
         "inventing a landed write or coverage claim."
     ),
+    "us_structured_state_parity": (
+        "A structured replay root is compared to an independently acquired after "
+        "release only after a proved source-digest straddle; exact and divergent "
+        "changed paths remain evidence and never rewrite replay."
+    ),
+    "us_structured_state_parity_blocked": (
+        "A structured after comparison is blocked when the release-point straddle "
+        "is missing, incommensurate, or digest-mismatched instead of using oracle "
+        "state as a replay base or fallback."
+    ),
+    "us_structured_state_parity_source_footing_projection": (
+        "Structured after parity compares legal-state structure after removing only "
+        "source locator/digest/year metadata; source-coordinate evidence remains "
+        "separately checked and is never treated as legal text."
+    ),
     # --- Classifier admission and source-manifestation adjudication ---------------
     "us_classifier_admission_matrix": (
         "The U.S. oracle/codification projection inventory is an explicit evidence "

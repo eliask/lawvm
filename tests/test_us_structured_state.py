@@ -7,8 +7,10 @@ from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, TextPatchSpec, T
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.release_points import (
     IncorporationAccount,
+    PublicLawRef,
     ReleasePointCoordinate,
     ReleasePointRole,
+    resolve_straddle,
 )
 from lawvm.us_federal.source_tree import (
     UscSourceDocument,
@@ -20,8 +22,10 @@ from lawvm.us_federal.structured_state import (
     STRUCTURED_TARGET_TITLE_RULE_ID,
     StructuredApplyStatus,
     StructuredDependency,
+    StructuredParityStatus,
     apply_us_structured_operations,
     apply_us_structured_operation,
+    compare_structured_after_release,
     source_document_to_ir,
     uslm_bytes_to_structured_state,
 )
@@ -42,14 +46,19 @@ def _source_document() -> UscSourceDocument:
     )
 
 
-def _coordinate(data: bytes) -> ReleasePointCoordinate:
+def _coordinate(
+    data: bytes,
+    *,
+    role: ReleasePointRole = ReleasePointRole.ORACLE,
+    incorporation: IncorporationAccount | None = None,
+) -> ReleasePointCoordinate:
     return ReleasePointCoordinate(
         release_label="113-100",
         title_code="10",
         source_locator="us://usc-uslm/113-100/title10.xml",
         digest="sha256:" + hashlib.sha256(data).hexdigest(),
-        role=ReleasePointRole.ORACLE,
-        incorporation=IncorporationAccount(),
+        role=role,
+        incorporation=incorporation or IncorporationAccount(),
     )
 
 
@@ -185,6 +194,90 @@ def test_uslm_bytes_to_structured_state_preserves_nested_labels() -> None:
     assert section.children[0].label == "a"
     assert section.children[0].children[0].label == "1"
     assert section.attrs["source_digest"] == _coordinate(xml).digest
+
+
+def test_structured_after_parity_requires_proved_straddle_and_preserves_residuals() -> None:
+    def release_xml(text: str) -> bytes:
+        return f'''<?xml version="1.0"?>
+<uscDoc xmlns="http://xml.house.gov/schemas/uslm/1.0" identifier="/us/usc/t10">
+  <main><section identifier="/us/usc/t10/s1">
+    <num value="1">&#167; 1.</num><heading>Heading</heading>
+    <subsection identifier="/us/usc/t10/s1/a"><num value="a">(a)</num>
+      <content>{text}</content>
+    </subsection>
+  </section></main>
+</uscDoc>'''.encode()
+
+    base_xml = release_xml("Old text.")
+    after_xml = release_xml("New text.")
+    law = PublicLawRef(113, 100)
+    base_coordinate = _coordinate(base_xml, role=ReleasePointRole.BASE)
+    after_coordinate = _coordinate(
+        after_xml,
+        role=ReleasePointRole.ORACLE,
+        incorporation=IncorporationAccount(incorporated=(law,)),
+    )
+    base_state = uslm_bytes_to_structured_state(
+        base_xml,
+        title=10,
+        coordinate=base_coordinate,
+    )
+    after_state = uslm_bytes_to_structured_state(
+        after_xml,
+        title=10,
+        coordinate=after_coordinate,
+    )
+    straddle = resolve_straddle(
+        (base_coordinate,),
+        after_coordinate,
+        required_laws=(law,),
+    )
+    assert straddle.comparable
+
+    operation = LegalOperation(
+        op_id="structured-after-replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("title", "10"), ("section", "1"))),
+        payload=after_state.root.children[0],
+    )
+    replayed = apply_us_structured_operation(base_state.root, operation)
+    assert replayed.applied
+
+    exact = compare_structured_after_release(
+        replayed.state,
+        base_state=base_state,
+        oracle_state=after_state,
+        straddle=straddle,
+    )
+    assert exact.status is StructuredParityStatus.EXACT
+    assert exact.exact
+    assert exact.changed_paths == ()
+    assert exact.replayed_tree_digest == exact.oracle_tree_digest
+
+    divergent = compare_structured_after_release(
+        base_state.root,
+        base_state=base_state,
+        oracle_state=after_state,
+        straddle=straddle,
+    )
+    assert divergent.status is StructuredParityStatus.DIVERGENT
+    assert divergent.changed_paths
+
+    blocked_after = replace(after_coordinate, role=ReleasePointRole.UNKNOWN)
+    blocked_straddle = resolve_straddle(
+        (base_coordinate,),
+        blocked_after,
+        required_laws=(law,),
+    )
+    blocked = compare_structured_after_release(
+        replayed.state,
+        base_state=base_state,
+        oracle_state=after_state,
+        straddle=blocked_straddle,
+    )
+    assert blocked.status is StructuredParityStatus.BLOCKED
+    assert blocked.changed_paths == ()
 
 
 def test_structured_insert_requires_empty_destination_and_uses_core_receipt() -> None:
