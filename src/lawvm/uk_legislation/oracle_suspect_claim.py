@@ -40,7 +40,19 @@ from dataclasses import dataclass, field
 from collections.abc import Mapping
 from typing import Any, Iterable, Optional
 
+from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.write_receipt import WriteReceipt
+from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
+from lawvm.uk_legislation.state_coordinate import (
+    UKCheckpointCommensurability,
+    UKCheckpointCommensurabilityStatus,
+)
+from lawvm.tools.uk_structural_comparison_v2 import (
+    UKComparisonDisposition,
+    UKComparisonNodeKey,
+    UKComparisonRow,
+)
 
 # ── Claim kind + rule ids ────────────────────────────────────────────────────
 ORACLE_SUSPECT_CLAIM_KIND = "oracle_suspect_feed_repeal"
@@ -60,6 +72,8 @@ CLAIM_REJECTED_ORACLE_ABSENT_RULE_ID = (
 ORACLE_SUSPECT_CLAIM_STORE_RESIDUAL_RULE_ID = (
     "uk_oracle_suspect_claim_store_residual"
 )
+ORACLE_SUSPECT_PROOF_VALIDATED_RULE_ID = "uk_oracle_suspect_proof_validated"
+ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID = "uk_oracle_suspect_proof_rejected"
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +144,157 @@ class OracleSuspectClaimValidation:
         for key in sorted(self.detail):
             row.setdefault(key, self.detail[key])
         return row
+
+
+@dataclass(frozen=True, slots=True)
+class OracleSuspectProofClaim:
+    """Exact-subject oracle-suspect claim for the post-foundation lane.
+
+    This carrier is intentionally separate from :class:`OracleSuspectClaim`.
+    Existing persisted bare-EID rows remain legacy comparison diagnostics; they
+    cannot silently graduate into a proof-bearing oracle adjudication.
+    """
+
+    claim_id: str
+    statute_id: str
+    subject: UKComparisonNodeKey
+    effect_id: str
+    source_occurrence_id: str
+    source_account_root: str
+    source_manifestation_digest: str
+    coordinate_digest: str
+    keeper_manifestation_digest: str
+    receipt_op_ids: tuple[str, ...]
+    mutation_event_ids: tuple[str, ...]
+    claimant: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.claim_id.strip() or not self.statute_id.strip():
+            raise ValueError("oracle-suspect proof requires claim_id and statute_id")
+        if self.subject.statute_id != self.statute_id:
+            raise ValueError("oracle-suspect proof subject must name the claim statute")
+        for field_name in (
+            "effect_id",
+            "source_occurrence_id",
+            "source_account_root",
+            "source_manifestation_digest",
+            "coordinate_digest",
+            "keeper_manifestation_digest",
+        ):
+            value = getattr(self, field_name)
+            if not value.strip():
+                raise ValueError(f"oracle-suspect proof requires {field_name}")
+        for field_name in (
+            "source_account_root",
+            "source_manifestation_digest",
+            "coordinate_digest",
+            "keeper_manifestation_digest",
+        ):
+            value = getattr(self, field_name)
+            if len(value) != 64 or any(char not in "0123456789abcdef" for char in value):
+                raise ValueError(f"oracle-suspect proof {field_name} must be lowercase SHA-256")
+        if not self.receipt_op_ids or any(not value.strip() for value in self.receipt_op_ids):
+            raise ValueError("oracle-suspect proof requires receipt op ids")
+        if not self.mutation_event_ids or any(not value.strip() for value in self.mutation_event_ids):
+            raise ValueError("oracle-suspect proof requires mutation event ids")
+
+
+@dataclass(frozen=True, slots=True)
+class OracleSuspectProofValidation:
+    """Typed result of exact oracle-suspect proof validation."""
+
+    claim_id: str
+    statute_id: str
+    validated: bool
+    rule_id: str
+    reason: str
+
+    def to_dict(self) -> dict[str, str | bool]:
+        return {
+            "claim_id": self.claim_id,
+            "statute_id": self.statute_id,
+            "validated": self.validated,
+            "rule_id": self.rule_id,
+            "reason": self.reason,
+        }
+
+
+def validate_oracle_suspect_proof(
+    claim: OracleSuspectProofClaim,
+    *,
+    comparison_row: UKComparisonRow,
+    commensurability: UKCheckpointCommensurability,
+    effect_account: UKEffectFeedAccountHead,
+    source_manifestation_digest: str,
+    keeper_manifestation_digest: str,
+    receipts: Iterable[WriteReceipt],
+    mutation_events: Iterable[MutationEvent],
+) -> OracleSuspectProofValidation:
+    """Validate the proof chain without changing replay or comparison state."""
+
+    def reject(reason: str) -> OracleSuspectProofValidation:
+        return OracleSuspectProofValidation(
+            claim_id=claim.claim_id,
+            statute_id=claim.statute_id,
+            validated=False,
+            rule_id=ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID,
+            reason=reason,
+        )
+
+    if comparison_row.key != claim.subject:
+        return reject("claim subject does not match the comparison row")
+    if comparison_row.disposition is not UKComparisonDisposition.ONLY_REPLAY:
+        return reject("oracle-suspect proof requires a rooted replay-only comparison row")
+    if commensurability.status is not UKCheckpointCommensurabilityStatus.EXACT:
+        return reject("oracle-suspect proof requires exact coordinate commensurability")
+    if (
+        commensurability.left_digest != claim.coordinate_digest
+        or commensurability.right_digest != claim.coordinate_digest
+    ):
+        return reject("claim coordinate digest does not match both comparison coordinates")
+    if effect_account.statute_id != claim.statute_id:
+        return reject("effect account and claim name different statutes")
+    if not effect_account.complete or effect_account.account_root != claim.source_account_root:
+        return reject("source effect account is partial or has a different root")
+    if source_manifestation_digest != claim.source_manifestation_digest:
+        return reject("source manifestation digest does not match the claim")
+    if keeper_manifestation_digest != claim.keeper_manifestation_digest:
+        return reject("keeper manifestation digest does not match the claim")
+    occurrences = tuple(
+        occurrence
+        for occurrence in effect_account.occurrences
+        if occurrence.occurrence_id == claim.source_occurrence_id
+        and occurrence.effect_id == claim.effect_id
+    )
+    if len(occurrences) != 1:
+        return reject("claim effect occurrence is absent or ambiguous in the account")
+    if not any(
+        record.effect_id == claim.effect_id for record in effect_account.records
+    ):
+        return reject("claim effect has no canonical record in the source account")
+    receipt_map = {receipt.op_id: receipt for receipt in receipts}
+    if any(op_id not in receipt_map for op_id in claim.receipt_op_ids):
+        return reject("claim is missing one or more named landed write receipts")
+    if any(not receipt_map[op_id].divergence_explained for op_id in claim.receipt_op_ids):
+        return reject("a named write receipt carries an unexplained bound-to-landed divergence")
+    event_ids = {
+        event.intrinsic_operation_id or event.op_id
+        for event in mutation_events
+        if not event.failure_reason
+    }
+    if any(event_id not in event_ids for event_id in claim.mutation_event_ids):
+        return reject("claim is missing one or more independent mutation events")
+    return OracleSuspectProofValidation(
+        claim_id=claim.claim_id,
+        statute_id=claim.statute_id,
+        validated=True,
+        rule_id=ORACLE_SUSPECT_PROOF_VALIDATED_RULE_ID,
+        reason=(
+            "exact rooted replay-only subject, commensurate coordinates, complete "
+            "source/effect account, keeper/source digests, and landed-write proof "
+            "support an oracle-suspect comparison claim"
+        ),
+    )
 
 
 def _claim_text(

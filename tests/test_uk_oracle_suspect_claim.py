@@ -18,9 +18,21 @@ from types import SimpleNamespace
 
 import pytest
 
-from lawvm.core.ir import LegalAddress
-from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress
+from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
 from lawvm.tools import uk_bench
+from lawvm.tools.uk_structural_comparison_v2 import (
+    UKComparisonDisposition,
+    UKComparisonNodeKey,
+    UKComparisonRow,
+    snapshot_from_ir,
+)
+from lawvm.uk_legislation.effect_feed_account import (
+    UKEffectFeedAccountHead,
+    build_effect_feed_account,
+)
 from lawvm.uk_legislation.oracle_suspect_claim import (
     CLAIM_REJECTED_FEED_NOT_APPLIED_RULE_ID,
     CLAIM_REJECTED_NO_REPEAL_OP_RULE_ID,
@@ -29,12 +41,19 @@ from lawvm.uk_legislation.oracle_suspect_claim import (
     CLAIM_VALIDATED_RULE_ID,
     ORACLE_SUSPECT_CLAIM_KIND,
     ORACLE_SUSPECT_CLAIM_STORE_RESIDUAL_RULE_ID,
+    ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID,
+    ORACLE_SUSPECT_PROOF_VALIDATED_RULE_ID,
     OracleSuspectClaim,
+    OracleSuspectProofClaim,
     claim_from_dict,
     validate_oracle_suspect_claim,
+    validate_oracle_suspect_proof,
     validated_oracle_suspect_eids,
 )
-
+from lawvm.uk_legislation.state_coordinate import (
+    UKCheckpointCommensurability,
+    UKCheckpointCommensurabilityStatus,
+)
 _SID = "ukpga/1949/97"
 _EFFECT = "key-2f041c004682bd263f12bd03ab983845"
 
@@ -271,3 +290,131 @@ def test_no_claim_is_empty_union() -> None:
         repeal_effect_ids_applied=(),
         oracle_eids=(),
     ) == set()
+
+
+def _proof_fixture() -> tuple[
+    OracleSuspectProofClaim,
+    UKComparisonRow,
+    UKEffectFeedAccountHead,
+    tuple[WriteReceipt, ...],
+    tuple[MutationEvent, ...],
+]:
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="live"),),
+    )
+    statute = IRStatute(statute_id=_SID, title="Fixture", body=body)
+    snapshot = snapshot_from_ir(statute)
+    key = UKComparisonNodeKey(
+        statute_id=_SID,
+        address=LegalAddress(path=(("section", "1"),), root="body"),
+    )
+    node = next(surface for surface in snapshot.nodes if surface.key == key)
+    row = UKComparisonRow(
+        key=key,
+        disposition=UKComparisonDisposition.ONLY_REPLAY,
+        replay=node,
+        oracle=None,
+    )
+    feed = (
+        '<feed xmlns="http://www.w3.org/2005/Atom" '
+        'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation" '
+        'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        '<leg:totalPages>1</leg:totalPages>'
+        '<entry><ukm:Effect EffectId="effect-1" Type="repealed" Applied="true"/>'
+        "</entry></feed>"
+    ).encode()
+    account = build_effect_feed_account(
+        _SID, (("https://example.test/data.feed", feed),)
+    )
+    occurrence = account.occurrences[0]
+    claim = OracleSuspectProofClaim(
+        claim_id="proof-1",
+        statute_id=_SID,
+        subject=key,
+        effect_id=occurrence.effect_id,
+        source_occurrence_id=occurrence.occurrence_id,
+        source_account_root=account.account_root,
+        source_manifestation_digest="a" * 64,
+        coordinate_digest="c" * 64,
+        keeper_manifestation_digest="b" * 64,
+        receipt_op_ids=("op-1",),
+        mutation_event_ids=("event-1",),
+    )
+    path = (("section", "1"),)
+    receipts = (
+        WriteReceipt(
+            op_id="op-1",
+            helper="fixture",
+            action="repeal",
+            bound_target_path=path,
+            landed_primary_path=path,
+            divergence_kind=DivergenceKind.EXACT_MATCH,
+        ),
+    )
+    events = (
+        MutationEvent(
+            op_id="op-1",
+            intrinsic_operation_id="event-1",
+            source_statute=_SID,
+            action="repeal",
+            helper="fixture",
+            outcome="repealed_node",
+        ),
+    )
+    return claim, row, account, receipts, events
+
+
+def test_oracle_suspect_proof_requires_exact_landed_chain() -> None:
+    claim, row, account, receipts, events = _proof_fixture()
+    validation = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=UKCheckpointCommensurability(
+            left_digest=claim.coordinate_digest,
+            right_digest=claim.coordinate_digest,
+            status=UKCheckpointCommensurabilityStatus.EXACT,
+        ),
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="b" * 64,
+        receipts=receipts,
+        mutation_events=events,
+    )
+    assert validation.validated is True
+    assert validation.rule_id == ORACLE_SUSPECT_PROOF_VALIDATED_RULE_ID
+
+
+def test_oracle_suspect_proof_rejects_keeper_or_receipt_mismatch() -> None:
+    claim, row, account, receipts, events = _proof_fixture()
+    coordinate = UKCheckpointCommensurability(
+        left_digest=claim.coordinate_digest,
+        right_digest=claim.coordinate_digest,
+        status=UKCheckpointCommensurabilityStatus.EXACT,
+    )
+    missing_receipt = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=coordinate,
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="wrong".ljust(64, "0"),
+        receipts=(),
+        mutation_events=events,
+    )
+    assert missing_receipt.validated is False
+    assert missing_receipt.rule_id == ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID
+    assert "keeper manifestation" in missing_receipt.reason
+
+    missing_receipt = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=coordinate,
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="b" * 64,
+        receipts=(),
+        mutation_events=events,
+    )
+    assert missing_receipt.validated is False
+    assert "landed write receipts" in missing_receipt.reason
