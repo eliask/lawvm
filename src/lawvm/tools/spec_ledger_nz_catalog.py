@@ -1089,6 +1089,10 @@ _EXTRA_NZ_RULE_SPECS: Dict[str, str] = {
         "Chain-replay refusal: the op's effective date falls after the latest archived version of the work "
         "(beyond the verified consolidation window) — replay refuses rather than extrapolating."
     ),
+    "nz_chain_replay_archived_base_version_unavailable": (
+        "Chain-replay refusal: no archived base version was available for the operation's proof window; "
+        "the op remains a typed skip rather than replaying against an invented or empty base tree."
+    ),
     "nz_chain_replay_insert_def_term_case_fold_collision_recognized": (
         "Family-D (def-term case-fold collision) -- chain-replay recognised that "
         "an INSERT op's ``def-para:<term>`` leaf targets the SAME def-term as an "
