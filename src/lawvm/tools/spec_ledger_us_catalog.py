@@ -1887,6 +1887,23 @@ _US_RULE_SPECS: Dict[str, str] = {
         "The ClauseAST shadow and its parity report are structurally prohibited from "
         "authorizing replay before parity and held-out gates are deliberately promoted."
     ),
+    # --- Structured execution/dependency seam ---------------------------------------
+    "us_structured_state_occupied_destination": (
+        "Structured insert, renumber, or move operations refuse an occupied named "
+        "destination rather than overwriting an existing legal node."
+    ),
+    "us_structured_state_relabel_migration": (
+        "A same-parent structured relabel records its source-to-destination identity "
+        "migration on the landed write receipt and refuses cross-parent rekeying."
+    ),
+    "us_structured_state_move_destination": (
+        "A structured move removes and inserts one witnessed subtree through core "
+        "tree operations, preserving the destination and migration receipt."
+    ),
+    "us_structured_state_dependency_unresolved": (
+        "A structured successor presented before its proved source predecessor is "
+        "refused with a dependency finding instead of being reordered by iteration."
+    ),
     # --- Apply receipt contract (§2.3 / §4 WriteReceipt divergence-naming) -------------
     "us_section_redesignate_relabel": (
         "A US RENUMBER (redesignation) op's per-op WriteReceipt bound_target_path "

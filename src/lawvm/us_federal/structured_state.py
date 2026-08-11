@@ -13,7 +13,7 @@ this structured seam is the only owner of the structured pilot state.
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as dataclass_replace
 from enum import StrEnum
 from typing import Mapping, Sequence
 
@@ -22,14 +22,19 @@ from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.tree_ops import (
     MissingPathError,
     WriteOutcome,
+    insert_relative_witnessed,
+    insert_sorted_witnessed,
+    move_at_witnessed,
     remove_at_witnessed,
     replace_at_witnessed,
+    resolve,
     resolve_required,
 )
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.us_federal.release_points import ReleasePointCoordinate
+from lawvm.us_federal.clause_ast import ClauseAST
 from lawvm.us_federal.source_tree import (
     UscSection,
     UscSourceDocument,
@@ -48,6 +53,10 @@ STRUCTURED_TARGET_TITLE_RULE_ID = "us_structured_state_target_title_mismatch"
 STRUCTURED_TARGET_MISSING_RULE_ID = "us_structured_state_target_missing"
 STRUCTURED_UNSUPPORTED_ACTION_RULE_ID = "us_structured_state_action_not_supported"
 STRUCTURED_TEXT_SELECTOR_RULE_ID = "us_structured_state_text_selector_unresolved"
+STRUCTURED_OCCUPIED_DESTINATION_RULE_ID = "us_structured_state_occupied_destination"
+STRUCTURED_MIGRATION_RULE_ID = "us_structured_state_relabel_migration"
+STRUCTURED_MOVE_RULE_ID = "us_structured_state_move_destination"
+STRUCTURED_DEPENDENCY_RULE_ID = "us_structured_state_dependency_unresolved"
 
 
 class StructuredApplyStatus(StrEnum):
@@ -117,6 +126,78 @@ class StructuredApplyResult:
             "audit_status": self.audit_status,
             "finding": self.finding.to_jsonable() if self.finding is not None else None,
         }
+
+
+@dataclass(frozen=True, slots=True)
+class StructuredDependency:
+    """A proved predecessor edge supplied by source elaboration."""
+
+    predecessor_op_id: str
+    successor_op_id: str
+    rule_id: str = STRUCTURED_DEPENDENCY_RULE_ID
+
+
+@dataclass(frozen=True, slots=True)
+class StructuredBatchResult:
+    """Ordered structural apply account for a dependency-checked batch."""
+
+    state: IRNode
+    results: tuple[StructuredApplyResult, ...]
+    dependencies: tuple[StructuredDependency, ...]
+
+    @property
+    def applied_count(self) -> int:
+        return sum(result.applied for result in self.results)
+
+    @property
+    def refused_count(self) -> int:
+        return len(self.results) - self.applied_count
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "results": [result.to_jsonable() for result in self.results],
+            "dependencies": [
+                {
+                    "predecessor_op_id": dependency.predecessor_op_id,
+                    "successor_op_id": dependency.successor_op_id,
+                    "rule_id": dependency.rule_id,
+                }
+                for dependency in self.dependencies
+            ],
+            "applied_count": self.applied_count,
+            "refused_count": self.refused_count,
+        }
+
+
+def structured_dependencies_from_ast(ast: ClauseAST) -> tuple[StructuredDependency, ...]:
+    """Project ClauseAST predecessor edges into the execution seam.
+
+    Only operation nodes with explicit operation IDs cross this projection.  A
+    malformed edge remains a typed dependency error instead of inventing an ID
+    from a node ordinal.
+    """
+
+    by_id = ast.node_by_id
+    dependencies: list[StructuredDependency] = []
+    for edge in ast.dependencies:
+        predecessor = by_id.get(edge.predecessor_id)
+        successor = by_id.get(edge.successor_id)
+        if predecessor is None or successor is None:
+            raise ValueError(
+                f"{STRUCTURED_DEPENDENCY_RULE_ID}: ClauseAST edge names an absent node"
+            )
+        if not predecessor.operation_id or not successor.operation_id:
+            raise ValueError(
+                f"{STRUCTURED_DEPENDENCY_RULE_ID}: ClauseAST edge lacks typed operation IDs"
+            )
+        dependencies.append(
+            StructuredDependency(
+                predecessor_op_id=predecessor.operation_id,
+                successor_op_id=successor.operation_id,
+                rule_id=edge.rule_id,
+            )
+        )
+    return tuple(dependencies)
 
 
 def _path_to_jsonable(path: TreePath | None) -> list[list[str]] | None:
@@ -489,11 +570,25 @@ def _apply_text_patch(node: IRNode, operation: LegalOperation) -> IRNode:
     )
 
 
-def _outcome_result(outcome: WriteOutcome) -> StructuredApplyResult:
+def _outcome_result(
+    outcome: WriteOutcome,
+    *,
+    migration_rule_ids: tuple[str, ...] = (),
+    recovery_rule_ids: tuple[str, ...] = (),
+    landed_primary_path: TreePath | None = None,
+) -> StructuredApplyResult:
+    receipt = outcome.receipt
+    if migration_rule_ids or recovery_rule_ids or landed_primary_path is not None:
+        receipt = dataclass_replace(
+            receipt,
+            migration_rule_ids=(*receipt.migration_rule_ids, *migration_rule_ids),
+            recovery_rule_ids=(*receipt.recovery_rule_ids, *recovery_rule_ids),
+            landed_primary_path=landed_primary_path or receipt.landed_primary_path,
+        )
     return StructuredApplyResult(
         state=outcome.tree,
         status=StructuredApplyStatus.APPLIED,
-        receipt=outcome.receipt,
+        receipt=receipt,
         audit_status=outcome.audit.audit_status,
     )
 
@@ -506,10 +601,223 @@ def _refused(state: IRNode, rule_id: str, message: str, *, section_key: str = ""
     )
 
 
+def _renamed_node(node: IRNode, label: str) -> IRNode:
+    return IRNode(
+        kind=node.kind,
+        label=label,
+        text=node.text,
+        attrs=node.attrs,
+        children=node.children,
+    )
+
+
+def _path_is_occupied(state: IRNode, path: TreePath) -> bool:
+    return resolve(state, path) is not None
+
+
+def _insert_operation(
+    state: IRNode,
+    operation: LegalOperation,
+    path: TreePath,
+) -> StructuredApplyResult:
+    payload = operation.payload
+    if payload is None:
+        return _refused(
+            state,
+            STRUCTURED_UNSUPPORTED_ACTION_RULE_ID,
+            f"{STRUCTURED_UNSUPPORTED_ACTION_RULE_ID}: insert payload is absent",
+            section_key=str(operation.target),
+        )
+    if not path:
+        return _refused(
+            state,
+            STRUCTURED_TARGET_MISSING_RULE_ID,
+            f"{STRUCTURED_TARGET_MISSING_RULE_ID}: insert target path is empty",
+            section_key=str(operation.target),
+        )
+    parent_path = path[:-1]
+    target_kind, target_label = path[-1]
+    if target_kind != payload.kind.value:
+        return _refused(
+            state,
+            STRUCTURED_TARGET_MISSING_RULE_ID,
+            f"{STRUCTURED_TARGET_MISSING_RULE_ID}: payload kind {payload.kind.value!r} "
+            f"does not match target kind {target_kind!r}",
+            section_key=str(operation.target),
+        )
+    try:
+        resolve_required(state, parent_path)
+    except MissingPathError as exc:
+        return _refused(
+            state,
+            STRUCTURED_TARGET_MISSING_RULE_ID,
+            f"{STRUCTURED_TARGET_MISSING_RULE_ID}: insert parent is absent: {exc}",
+            section_key=str(operation.target),
+        )
+    if _path_is_occupied(state, path):
+        return _refused(
+            state,
+            STRUCTURED_OCCUPIED_DESTINATION_RULE_ID,
+            f"{STRUCTURED_OCCUPIED_DESTINATION_RULE_ID}: destination {path!r} is occupied",
+            section_key=str(operation.target),
+        )
+    if operation.anchor is not None:
+        try:
+            anchor_path = _tree_path_for_address(state, operation.anchor)
+            resolve_required(state, anchor_path)
+        except (ValueError, MissingPathError) as exc:
+            return _refused(
+                state,
+                STRUCTURED_TARGET_MISSING_RULE_ID,
+                f"{STRUCTURED_TARGET_MISSING_RULE_ID}: insert anchor is unresolved: {exc}",
+                section_key=str(operation.target),
+            )
+        if anchor_path[:-1] != parent_path or anchor_path[-1][0] != target_kind:
+            return _refused(
+                state,
+                STRUCTURED_TARGET_MISSING_RULE_ID,
+                f"{STRUCTURED_TARGET_MISSING_RULE_ID}: anchor and destination do not "
+                "share an exact sibling parent",
+                section_key=str(operation.target),
+            )
+    try:
+        if operation.anchor is not None:
+            before = "before" in (operation.witness_rule_id or "")
+            outcome = insert_relative_witnessed(
+                state,
+                parent_path,
+                operation.anchor.path[-1][1],
+                payload,
+                before=before,
+                op_id=operation.op_id,
+                helper="us_structured_state.apply.insert_relative",
+            )
+        else:
+            outcome = insert_sorted_witnessed(
+                state,
+                parent_path,
+                payload,
+                op_id=operation.op_id,
+                helper="us_structured_state.apply.insert",
+            )
+    except (MissingPathError, ValueError) as exc:
+        return _refused(
+            state,
+            STRUCTURED_TARGET_MISSING_RULE_ID,
+            f"{STRUCTURED_TARGET_MISSING_RULE_ID}: insert was not admitted: {exc}",
+            section_key=str(operation.target),
+        )
+    return _outcome_result(outcome, landed_primary_path=path)
+
+
+def _renumber_operation(
+    state: IRNode,
+    operation: LegalOperation,
+    path: TreePath,
+) -> StructuredApplyResult:
+    if operation.destination is None:
+        return _refused(
+            state,
+            STRUCTURED_MIGRATION_RULE_ID,
+            f"{STRUCTURED_MIGRATION_RULE_ID}: renumber destination is absent",
+            section_key=str(operation.target),
+        )
+    try:
+        destination = _tree_path_for_address(state, operation.destination)
+        source = resolve_required(state, path)
+    except (ValueError, MissingPathError) as exc:
+        return _refused(
+            state,
+            STRUCTURED_TARGET_MISSING_RULE_ID,
+            f"{STRUCTURED_TARGET_MISSING_RULE_ID}: renumber source/destination unresolved: {exc}",
+            section_key=str(operation.target),
+        )
+    if destination[:-1] != path[:-1] or destination[-1][0] != path[-1][0]:
+        return _refused(
+            state,
+            STRUCTURED_MIGRATION_RULE_ID,
+            f"{STRUCTURED_MIGRATION_RULE_ID}: only same-parent relabels are admitted",
+            section_key=str(operation.target),
+        )
+    if destination != path and _path_is_occupied(state, destination):
+        return _refused(
+            state,
+            STRUCTURED_OCCUPIED_DESTINATION_RULE_ID,
+            f"{STRUCTURED_OCCUPIED_DESTINATION_RULE_ID}: renumber destination {destination!r} is occupied",
+            section_key=str(operation.target),
+        )
+    assert source is not None
+    outcome = replace_at_witnessed(
+        state,
+        path,
+        _renamed_node(source, destination[-1][1]),
+        op_id=operation.op_id,
+        helper="us_structured_state.apply.renumber",
+    )
+    return _outcome_result(
+        outcome,
+        migration_rule_ids=(STRUCTURED_MIGRATION_RULE_ID,),
+        landed_primary_path=destination,
+    )
+
+
+def _move_operation(
+    state: IRNode,
+    operation: LegalOperation,
+    path: TreePath,
+) -> StructuredApplyResult:
+    if operation.destination is None:
+        return _refused(
+            state,
+            STRUCTURED_MOVE_RULE_ID,
+            f"{STRUCTURED_MOVE_RULE_ID}: move destination is absent",
+            section_key=str(operation.target),
+        )
+    try:
+        destination = _tree_path_for_address(state, operation.destination)
+        resolve_required(state, destination[:-1])
+        resolve_required(state, path)
+    except (ValueError, MissingPathError) as exc:
+        return _refused(
+            state,
+            STRUCTURED_TARGET_MISSING_RULE_ID,
+            f"{STRUCTURED_TARGET_MISSING_RULE_ID}: move source/destination unresolved: {exc}",
+            section_key=str(operation.target),
+        )
+    if destination[-1][0] != path[-1][0]:
+        return _refused(
+            state,
+            STRUCTURED_MOVE_RULE_ID,
+            f"{STRUCTURED_MOVE_RULE_ID}: move destination kind differs from source",
+            section_key=str(operation.target),
+        )
+    try:
+        outcome = move_at_witnessed(
+            state,
+            path,
+            destination[:-1],
+            destination_label=destination[-1][1],
+            op_id=operation.op_id,
+            helper="us_structured_state.apply.move",
+        )
+    except (MissingPathError, ValueError) as exc:
+        rule_id = (
+            STRUCTURED_OCCUPIED_DESTINATION_RULE_ID
+            if "occupied" in str(exc)
+            else STRUCTURED_MOVE_RULE_ID
+        )
+        return _refused(state, rule_id, f"{rule_id}: {exc}", section_key=str(operation.target))
+    return _outcome_result(
+        outcome,
+        migration_rule_ids=(STRUCTURED_MOVE_RULE_ID,),
+        landed_primary_path=destination,
+    )
+
+
 def apply_us_structured_operation(state: IRNode, operation: LegalOperation) -> StructuredApplyResult:
     """Apply one supported operation through core ``tree_ops``.
 
-    The pilot supports typed replace, repeal, and text-patch operations.  Every
+    The pilot supports typed replace, repeal, insert, renumber, move, and text-patch operations.  Every
     mutation returns the core receipt/audit pair; unsupported or unresolved
     operations remain visible as typed refusals.
     """
@@ -518,15 +826,34 @@ def apply_us_structured_operation(state: IRNode, operation: LegalOperation) -> S
         path = _tree_path_for_address(state, operation.target)
     except ValueError as exc:
         return _refused(state, STRUCTURED_TARGET_TITLE_RULE_ID, str(exc))
-    try:
-        target = resolve_required(state, path)
-    except MissingPathError as exc:
-        return _refused(
-            state,
-            STRUCTURED_TARGET_MISSING_RULE_ID,
-            f"{STRUCTURED_TARGET_MISSING_RULE_ID}: {exc}",
-            section_key=str(operation.target),
-        )
+    target: IRNode | None = None
+    if operation.action is StructuralAction.INSERT:
+        try:
+            resolve_required(state, path[:-1])
+        except MissingPathError as exc:
+            return _refused(
+                state,
+                STRUCTURED_TARGET_MISSING_RULE_ID,
+                f"{STRUCTURED_TARGET_MISSING_RULE_ID}: {exc}",
+                section_key=str(operation.target),
+            )
+    else:
+        try:
+            target = resolve_required(state, path)
+        except MissingPathError as exc:
+            return _refused(
+                state,
+                STRUCTURED_TARGET_MISSING_RULE_ID,
+                f"{STRUCTURED_TARGET_MISSING_RULE_ID}: {exc}",
+                section_key=str(operation.target),
+            )
+
+    if operation.action is StructuralAction.INSERT:
+        return _insert_operation(state, operation, path)
+    if operation.action is StructuralAction.RENUMBER:
+        return _renumber_operation(state, operation, path)
+    if operation.action is StructuralAction.MOVE:
+        return _move_operation(state, operation, path)
 
     if operation.action is StructuralAction.REPLACE:
         if operation.payload is None:
@@ -556,6 +883,7 @@ def apply_us_structured_operation(state: IRNode, operation: LegalOperation) -> S
         )
     if operation.action is StructuralAction.TEXT_PATCH:
         try:
+            assert target is not None
             replacement = _apply_text_patch(target, operation)
         except ValueError as exc:
             return _refused(
@@ -579,4 +907,66 @@ def apply_us_structured_operation(state: IRNode, operation: LegalOperation) -> S
         f"{STRUCTURED_UNSUPPORTED_ACTION_RULE_ID}: action {operation.action.value!r} "
         "is outside the Stage 2 pilot",
         section_key=str(operation.target),
+    )
+
+
+def apply_us_structured_operations(
+    state: IRNode,
+    operations: Sequence[LegalOperation],
+    *,
+    dependencies: Sequence[StructuredDependency] = (),
+) -> StructuredBatchResult:
+    """Apply a source-ordered batch while enforcing proved predecessor edges.
+
+    The function never topologically reorders a caller's source stream.  A
+    successor presented before its witnessed predecessor is refused and remains
+    in the result account; this preserves the distinction between a source-order
+    dependency and Python/list iteration order.
+    """
+
+    by_successor: dict[str, tuple[StructuredDependency, ...]] = {}
+    known_ids = {operation.op_id for operation in operations}
+    for dependency in dependencies:
+        if dependency.predecessor_op_id == dependency.successor_op_id:
+            raise ValueError(f"{STRUCTURED_DEPENDENCY_RULE_ID}: self dependency")
+        if dependency.successor_op_id not in known_ids:
+            raise ValueError(
+                f"{STRUCTURED_DEPENDENCY_RULE_ID}: dependency successor "
+                f"{dependency.successor_op_id!r} is not in the batch"
+            )
+        by_successor[dependency.successor_op_id] = (
+            *by_successor.get(dependency.successor_op_id, ()),
+            dependency,
+        )
+
+    current = state
+    results: list[StructuredApplyResult] = []
+    applied_ids: set[str] = set()
+    for operation in operations:
+        blockers = tuple(
+            dependency
+            for dependency in by_successor.get(operation.op_id, ())
+            if dependency.predecessor_op_id not in applied_ids
+        )
+        if blockers:
+            result = _refused(
+                current,
+                STRUCTURED_DEPENDENCY_RULE_ID,
+                f"{STRUCTURED_DEPENDENCY_RULE_ID}: predecessor(s) "
+                + ", ".join(
+                    dependency.predecessor_op_id for dependency in blockers
+                )
+                + " must land before successor",
+                section_key=str(operation.target),
+            )
+        else:
+            result = apply_us_structured_operation(current, operation)
+            if result.applied:
+                current = result.state
+                applied_ids.add(operation.op_id)
+        results.append(result)
+    return StructuredBatchResult(
+        state=current,
+        results=tuple(results),
+        dependencies=tuple(dependencies),
     )

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
 
-from lawvm.core.ir import LegalAddress, LegalOperation, TextPatchSpec, TextSelector
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.release_points import (
     IncorporationAccount,
@@ -18,6 +19,8 @@ from lawvm.us_federal.structured_state import (
     STRUCTURED_TARGET_MISSING_RULE_ID,
     STRUCTURED_TARGET_TITLE_RULE_ID,
     StructuredApplyStatus,
+    StructuredDependency,
+    apply_us_structured_operations,
     apply_us_structured_operation,
     source_document_to_ir,
     uslm_bytes_to_structured_state,
@@ -148,3 +151,107 @@ def test_uslm_bytes_to_structured_state_preserves_nested_labels() -> None:
     assert section.children[0].label == "a"
     assert section.children[0].children[0].label == "1"
     assert section.attrs["source_digest"] == _coordinate(xml).digest
+
+
+def test_structured_insert_requires_empty_destination_and_uses_core_receipt() -> None:
+    state = source_document_to_ir(_source_document()).root
+    payload = IRNode(kind=state.children[0].children[0].kind, label="c", text="Inserted")
+    operation = LegalOperation(
+        op_id="us-structured-insert",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(("title", "10"), ("section", "1"), ("subsection", "c"))
+        ),
+        anchor=LegalAddress(
+            path=(("title", "10"), ("section", "1"), ("subsection", "b"))
+        ),
+        payload=payload,
+    )
+    result = apply_us_structured_operation(state, operation)
+    assert result.applied
+    assert result.receipt is not None
+    assert result.receipt.created_paths
+    assert [child.label for child in result.state.children[0].children] == ["a", "b", "c"]
+
+    occupied = replace(
+        operation,
+        op_id="us-structured-insert-occupied",
+        target=LegalAddress(
+            path=(("title", "10"), ("section", "1"), ("subsection", "a"))
+        ),
+    )
+    refused = apply_us_structured_operation(state, occupied)
+    assert refused.status is StructuredApplyStatus.REFUSED
+    assert refused.finding is not None
+    assert refused.finding.rule_id == "us_structured_state_occupied_destination"
+
+
+def test_structured_renumber_and_move_emit_migration_receipts() -> None:
+    first = synthetic_usc_section(
+        title=10, section="1", text="(a) A. (b) B."
+    )
+    second = synthetic_usc_section(title=10, section="2", text="(a) Other.")
+    document = UscSourceDocument(
+        title=10,
+        year="2020",
+        locator="us://usc/2020/title10.htm",
+        sections=(first, second),
+        report=UscSourceShapeReport(title=10, year="2020", section_count=2, repealed_count=0),
+    )
+    state = source_document_to_ir(document).root
+    renumber = LegalOperation(
+        op_id="renumber-b-c",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(path=(("title", "10"), ("section", "1"), ("subsection", "b"))),
+        destination=LegalAddress(path=(("title", "10"), ("section", "1"), ("subsection", "c"))),
+    )
+    renamed = apply_us_structured_operation(state, renumber)
+    assert renamed.applied
+    assert renamed.receipt is not None
+    assert "us_structured_state_relabel_migration" in renamed.receipt.migration_rule_ids
+    assert renamed.receipt.landed_primary_path[-1] == ("subsection", "c")
+
+    move = LegalOperation(
+        op_id="move-c-to-section2",
+        sequence=2,
+        action=StructuralAction.MOVE,
+        target=LegalAddress(path=(("title", "10"), ("section", "1"), ("subsection", "c"))),
+        destination=LegalAddress(path=(("title", "10"), ("section", "2"), ("subsection", "d"))),
+    )
+    moved = apply_us_structured_operation(renamed.state, move)
+    assert moved.applied
+    assert moved.receipt is not None
+    assert "us_structured_state_move_destination" in moved.receipt.migration_rule_ids
+    assert [child.label for child in moved.state.children[0].children] == ["a"]
+    assert moved.state.children[1].children[-1].label == "d"
+
+
+def test_structured_batch_refuses_reversed_dependency_without_reordering() -> None:
+    state = source_document_to_ir(_source_document()).root
+    first = LegalOperation(
+        op_id="first",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "10"), ("section", "1"), ("subsection", "a"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Old text"),
+            replacement="First text",
+        ),
+    )
+    second = replace(first, op_id="second", sequence=2, text_patch=TextPatchSpec(
+        kind=TextPatchKindEnum.REPLACE,
+        selector=TextSelector(match_text="First text"),
+        replacement="Second text",
+    ))
+    result = apply_us_structured_operations(
+        state,
+        (second, first),
+        dependencies=(StructuredDependency("first", "second"),),
+    )
+    assert result.results[0].status is StructuredApplyStatus.REFUSED
+    assert result.results[0].finding is not None
+    assert result.results[0].finding.rule_id == "us_structured_state_dependency_unresolved"
+    assert result.results[1].applied
