@@ -241,7 +241,11 @@ class StructuredBatchResult:
 
     @property
     def refused_count(self) -> int:
-        return len(self.results) - self.applied_count
+        return sum(result.status is StructuredApplyStatus.REFUSED for result in self.results)
+
+    @property
+    def no_op_count(self) -> int:
+        return sum(result.no_op for result in self.results)
 
     def to_jsonable(self) -> dict[str, JsonValue]:
         return {
@@ -256,6 +260,7 @@ class StructuredBatchResult:
             ],
             "applied_count": self.applied_count,
             "refused_count": self.refused_count,
+            "no_op_count": self.no_op_count,
         }
 
 
@@ -1392,6 +1397,10 @@ def apply_us_structured_operations(
 
     by_successor: dict[str, tuple[StructuredDependency, ...]] = {}
     known_ids = {operation.op_id for operation in operations}
+    if len(known_ids) != len(operations):
+        raise ValueError(
+            f"{STRUCTURED_DEPENDENCY_RULE_ID}: duplicate operation IDs cannot be ordered"
+        )
     for dependency in dependencies:
         if dependency.predecessor_op_id == dependency.successor_op_id:
             raise ValueError(f"{STRUCTURED_DEPENDENCY_RULE_ID}: self dependency")

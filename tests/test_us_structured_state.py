@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import replace
 import hashlib
 
+import pytest
+
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.release_points import (
@@ -389,3 +391,41 @@ def test_structured_batch_refuses_reversed_dependency_without_reordering() -> No
     assert result.results[0].finding is not None
     assert result.results[0].finding.rule_id == "us_structured_state_dependency_unresolved"
     assert result.results[1].applied
+
+
+def test_structured_batch_counts_noop_separately_from_refusal() -> None:
+    state = source_document_to_ir(_source_document()).root
+    noop = LegalOperation(
+        op_id="noop",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("title", "10"),
+                ("section", "1"),
+                ("subsection", "a"),
+            )
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Old text"),
+            replacement="Old text",
+        ),
+    )
+    result = apply_us_structured_operations(state, (noop,))
+    assert result.applied_count == 0
+    assert result.refused_count == 0
+    assert result.no_op_count == 1
+    assert result.to_jsonable()["no_op_count"] == 1
+
+
+def test_structured_batch_rejects_duplicate_operation_identity() -> None:
+    state = source_document_to_ir(_source_document()).root
+    operation = LegalOperation(
+        op_id="duplicate",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("title", "10"), ("section", "1"))),
+    )
+    with pytest.raises(ValueError, match="duplicate operation IDs"):
+        apply_us_structured_operations(state, (operation, operation))
