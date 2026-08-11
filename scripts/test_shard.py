@@ -637,6 +637,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # §1.10 guard-liveness tests for scripts/diff_pdf_xml_corrigenda.py.
         "test_diff_pdf_xml_corrigenda_fail_loud.py",
         "test_fi_guard_liveness.py",
+        "test_fi_apply_guard_envelope.py",
         "test_filter_conservation_ratchet.py",
         "test_scope_source_ratchet.py",
         "test_fi_post_process_repeal_consolidation.py",
@@ -1991,6 +1992,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # Non-test support module shared by the LawVM API test suite (not collected
     # as a test file itself); an edit must exercise the API shard.
     "tests/api_support.py": ("api",),
+    # A1 envelope helper is a test-plane adapter over the existing FI guard
+    # drills; it must stay on the same bounded replay-rules shard.
+    "tests/fi_apply_guard_envelope.py": ("finland_replay_rules",),
     # The parser-smell inventory is imported by the regex, frozen-residue,
     # classifier-wrap, and inventory tests.  Keep all of those direct owners
     # in the bounded closure; otherwise editing the sensor itself would pass
@@ -2550,6 +2554,7 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/naming_hygiene_ratchet_exceptions.json": ("core_ir_contracts",),
     "tests/data/test_epistemic_manifest_v1.json": ("core_discipline_gates", "core_ir_contracts"),
     "tests/data/fi_semantic_mutation_matrix_v1.json": ("core_surface_semantic",),
+    "tests/data/fi_apply_guard_envelopes_v1.json": ("finland_replay_rules",),
     # FI↔SV bench-corpus curation is a source census input and a bench input;
     # keep both bounded owners explicit when the generator changes.
     "scripts/curate_sv_bench_corpus.py": (
