@@ -466,6 +466,14 @@ US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID = (
 US_DRY_RUN_REFUSED_INSERT_CATCHLINE_MISMATCH_RULE_ID = (
     "us_dry_run_refused_insert_payload_catchline_section_mismatch"
 )
+# A whole-section amendment payload may carry its own enacted section catchline
+# while the annual-edition comparison surface exposes only statutory body text.
+# This is a source-owned editorial projection, never a replay rewrite: the
+# typed section target/catchline collision plus a typed structural body marker
+# must prove the cut before it is admitted.
+US_DRY_RUN_SECTION_CATCHLINE_BODY_PROJECTION_RULE_ID = (
+    "us_dry_run_section_catchline_body_projection"
+)
 # Two source-owned whole-section INSERT candidates may carry the same USC
 # catchline while supplying incompatible bodies.  This is not an orderable
 # sequence: choosing one (or concatenating both) would turn a source ambiguity
@@ -741,6 +749,100 @@ def _structured_section_payload_body(
     if len(matches) != 1:
         return None
     return matches[0].text
+
+
+@dataclass(frozen=True, slots=True)
+class _FlattenedSectionCatchlineProjection:
+    """Typed witness for a flat section-catchline/body projection.
+
+    USLM sometimes flattens a whole-section ``quotedContent`` carrier after its
+    typed child has been lost: ``§ 28. Heading. (a) Body``.  The catchline is
+    source-owned metadata while the annual-edition comparison surface begins at
+    the first typed subsection marker.  This carrier records the exact cut; it
+    is not a semantic operation and is only admitted after the structural split
+    proves the marker that follows the catchline.
+    """
+
+    body_text: str
+    catchline_text: str
+    body_marker: str
+    mode: str = "flattened_marker"
+
+
+def _project_flattened_section_catchline(
+    payload_text: str,
+    section_number: str,
+    *,
+    source_witness: str,
+) -> _FlattenedSectionCatchlineProjection | None:
+    """Project a flat ``§ <section>. <heading> (a)…`` payload to body text.
+
+    The leading ``§`` predicate is only a structural prefilter.  Admission also
+    requires the typed section parser to expose a first child node and to emit
+    its explicit ``statutory text precedes the first enumerated marker`` witness;
+    the marker token found in the carrier must equal that node's label; and the
+    operation's carried source clause must independently show the quoted
+    catchline/body boundary.  A heading/reference with no source boundary stays
+    untouched even if a parenthetical happens to look like ``(a)``.
+    """
+    candidate = payload_text or ""
+    if candidate and candidate[0] in {'"', "“"}:
+        after_quote = candidate[1:].lstrip()
+        if _payload_section_number(after_quote) == section_number:
+            candidate = after_quote
+    match = _SECTION_CATCHLINE_RE.match(candidate)
+    if match is None or match.group("num") != section_number:
+        return None
+
+    synthetic = synthetic_usc_section(
+        title=1,
+        section=section_number,
+        text=candidate,
+    )
+    nodes, findings = split_statutory_subsections(synthetic)
+    if not nodes:
+        return None
+    first = nodes[0]
+    if first.address.path[:-1] != synthetic.address.path:
+        return None
+    if not any(
+        finding.get("rule_id") == _SUBSECTION_PARSE_AMBIGUOUS
+        and finding.get("reason")
+        == "statutory text precedes the first enumerated marker"
+        for finding in findings
+    ):
+        return None
+
+    marker_scan = candidate.translate({ord(char): " " for char in '\"“”'})
+    marker = _BOUNDARY_MARKER_RE.search(marker_scan, match.end())
+    if marker is None or marker.group("token") != first.label:
+        return None
+    catchline_text = candidate[match.start() : marker.start()].strip()
+    if not catchline_text:
+        return None
+    # The source clause is an evidence witness, not a second parser: it must
+    # carry this exact section's quoted catchline and the same first marker.  A
+    # raw parenthetical elsewhere in the flattened payload cannot authorize the
+    # projection without this source-boundary proof (§1.11/§1.12).
+    section_needle = f"§ {section_number}."
+    source_boundary_proven = False
+    source_offset = source_witness.find(section_needle)
+    while source_offset >= 0:
+        body_quote = source_witness.find(
+            f"“{marker.group(0)}", source_offset + len(section_needle)
+        )
+        if body_quote >= 0:
+            source_boundary_proven = True
+            break
+        source_offset = source_witness.find(section_needle, source_offset + 1)
+    if not source_boundary_proven:
+        return None
+    body_marker = marker.group(0)
+    return _FlattenedSectionCatchlineProjection(
+        body_text=candidate[marker.start() :],
+        catchline_text=catchline_text,
+        body_marker=body_marker,
+    )
 
 
 def _typed_payload_section_number(payload: IRNode | None) -> str | None:
@@ -3351,6 +3453,38 @@ class USDryRunStructuralProjection:
 
 
 @dataclass(frozen=True, slots=True)
+class USDryRunSectionCatchlineProjection:
+    """One typed body-surface projection for a flattened section payload.
+
+    The operation remains source-faithful; this observation records that the
+    materializer removed only the matching section catchline after a structural
+    body marker was proven.  It is evidence on the projection plane, never
+    replay authorization.
+    """
+
+    op_id: str
+    target_address: str
+    section_number: str
+    catchline_text: str
+    body_marker: str
+    mode: str = "flattened_marker"
+    family: str = "section_catchline_body_projection"
+    rule_id: str = US_DRY_RUN_SECTION_CATCHLINE_BODY_PROJECTION_RULE_ID
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "op_id": self.op_id,
+            "target_address": self.target_address,
+            "section_number": self.section_number,
+            "catchline_text": self.catchline_text,
+            "body_marker": self.body_marker,
+            "mode": self.mode,
+            "family": self.family,
+            "rule_id": self.rule_id,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class USDryRunHeadingProjection:
     """One typed heading-only finding carried to the comparison surface.
 
@@ -3474,6 +3608,10 @@ class USDryRunReport:
     insert_after_tail_observations: tuple[USDryRunInsertAfterUnlabeledTailObservation, ...] = ()
     # Source-owned run-in marker projections used by child structural replaces.
     structural_projections: tuple[USDryRunStructuralProjection, ...] = ()
+    # Source-owned body-surface projections for flattened whole-section
+    # catchlines.  These observations are evidence only; they never authorize
+    # replay or mutate the typed operation payload.
+    section_catchline_projections: tuple[USDryRunSectionCatchlineProjection, ...] = ()
     # Typed heading-only findings held out by the body-text waist.  These are
     # comparison witnesses only; they never authorize heading mutation.
     heading_projections: tuple[USDryRunHeadingProjection, ...] = ()
@@ -4032,6 +4170,10 @@ class USDryRunReport:
         ]
         payload["structural_projections"] = [
             projection.to_jsonable() for projection in self.structural_projections
+        ]
+        payload["section_catchline_projections"] = [
+            projection.to_jsonable()
+            for projection in self.section_catchline_projections
         ]
         payload["heading_projections"] = [
             projection.to_jsonable() for projection in self.heading_projections
@@ -6496,6 +6638,8 @@ def _materialize_one(
     insert_after_tail_observations: list[USDryRunInsertAfterUnlabeledTailObservation]
     | None = None,
     structural_projections: list[USDryRunStructuralProjection] | None = None,
+    section_catchline_projections: list[USDryRunSectionCatchlineProjection]
+    | None = None,
     pending_rekeys: list[_PendingNodeRekey] | None = None,
     migration_observations: list[USDryRunMigrationObservation] | None = None,
     rekey_destination: bool = True,
@@ -6547,6 +6691,11 @@ def _materialize_one(
     ``structural_projections`` (mutated in place, optional) collects source-owned
     run-in ancestor-marker observations when a child REPLACE payload is projected
     onto a flattened annual-edition span.
+
+    ``section_catchline_projections`` (mutated in place, optional) collects the
+    source-owned body-surface projection used when a flat whole-section payload
+    has no typed child carrier but its first body marker is proven by the
+    structural splitter.
 
     ``idempotent_text_insertions`` (mutated in place, optional) collects typed
     no-op observations when a bounded insert-family operation's exact operand is
@@ -7679,6 +7828,27 @@ def _materialize_one(
                 )
                 if stripped is not None:
                     payload_text = stripped
+                else:
+                    flat_projection = _project_flattened_section_catchline(
+                        candidate,
+                        section_number,
+                        source_witness=(
+                            operation.source.raw_text if operation.source is not None else ""
+                        ),
+                    )
+                    if flat_projection is not None:
+                        payload_text = flat_projection.body_text
+                        if section_catchline_projections is not None:
+                            section_catchline_projections.append(
+                                USDryRunSectionCatchlineProjection(
+                                    op_id=op_id,
+                                    target_address=str(operation.target),
+                                    section_number=section_number,
+                                    catchline_text=flat_projection.catchline_text,
+                                    body_marker=flat_projection.body_marker,
+                                    mode=flat_projection.mode,
+                                )
+                            )
             # After catchline strip (or for non-catchline inserts), strip the leading
             # wrapper/body-marker smart-quote (U+201C) the converter attaches to
             # quotedContent. The published USC never carries it; keeping it as
@@ -7728,12 +7898,38 @@ def _materialize_one(
             # body to compare like-with-like (a surface projection, not a repair).
             payload_text = operation.payload.text
             section_number = _section_target_number(operation.target)
-            if section_number is not None:
+            structured_body = _structured_section_payload_body(
+                operation.payload, section_number or ""
+            )
+            if structured_body is not None:
+                payload_text = structured_body
+            elif section_number is not None:
                 stripped = strip_replacement_section_catchline(
                     payload_text, section_number
                 )
                 if stripped is not None:
                     payload_text = stripped
+                else:
+                    flat_projection = _project_flattened_section_catchline(
+                        payload_text,
+                        section_number,
+                        source_witness=(
+                            operation.source.raw_text if operation.source is not None else ""
+                        ),
+                    )
+                    if flat_projection is not None:
+                        payload_text = flat_projection.body_text
+                        if section_catchline_projections is not None:
+                            section_catchline_projections.append(
+                                USDryRunSectionCatchlineProjection(
+                                    op_id=op_id,
+                                    target_address=str(operation.target),
+                                    section_number=section_number,
+                                    catchline_text=flat_projection.catchline_text,
+                                    body_marker=flat_projection.body_marker,
+                                    mode=flat_projection.mode,
+                                )
+                            )
             materialized = payload_text
         return (materialized, "", "")
 
@@ -8168,6 +8364,7 @@ def build_us_dry_run(
         USDryRunInsertAfterUnlabeledTailObservation
     ] = []
     structural_projections: list[USDryRunStructuralProjection] = []
+    section_catchline_projections: list[USDryRunSectionCatchlineProjection] = []
     heading_projections: list[USDryRunHeadingProjection] = []
     oracle_editorial_findings: list[USDryRunOracleEditorialFinding] = []
     clause_ast_shadows: list[ClauseASTShadowResult] = []
@@ -8591,6 +8788,16 @@ def build_us_dry_run(
                 stripped = strip_replacement_section_catchline(candidate, section_number)
                 if stripped is not None:
                     candidate = stripped
+                else:
+                    flat_projection = _project_flattened_section_catchline(
+                        candidate,
+                        section_number,
+                        source_witness=(
+                            op.source.raw_text if op.source is not None else ""
+                        ),
+                    )
+                    if flat_projection is not None:
+                        candidate = flat_projection.body_text
             # Drop the leading nested-quote marker so structural markers like ``(1)``
             # are recognized by paragraph splitting (the quote is not whitespace and
             # would otherwise hide the first ``(token)`` boundary).
@@ -8791,6 +8998,7 @@ def build_us_dry_run(
                 idempotent_text_insertions=idempotent_text_insertions,
                 insert_after_tail_observations=insert_after_tail_observations,
                 structural_projections=structural_projections,
+                section_catchline_projections=section_catchline_projections,
                 pending_rekeys=pending_rekeys,
                 migration_observations=migration_observations,
                 rekey_destination=_renumber_destination_used_later(
@@ -9655,6 +9863,7 @@ def build_us_dry_run(
         idempotent_text_insertions=tuple(idempotent_text_insertions),
         insert_after_tail_observations=tuple(insert_after_tail_observations),
         structural_projections=tuple(structural_projections),
+        section_catchline_projections=tuple(section_catchline_projections),
         heading_projections=tuple(heading_projections),
         oracle_editorial_findings=tuple(oracle_editorial_findings),
         duplicate_section_witnesses=duplicate_section_witnesses,

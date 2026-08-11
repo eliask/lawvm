@@ -113,6 +113,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_TARGET_LEVEL_ABSENT_IN_SOURCE_TREE_RULE_ID,
     US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_HEADING_NOT_SECTION_REPRESENTABLE_RULE_ID,
+    US_DRY_RUN_SECTION_CATCHLINE_BODY_PROJECTION_RULE_ID,
     US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID,
     US_DRY_RUN_RENUMBER_RUN_IN_MARKER_PROJECTION_RULE_ID,
     US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID,
@@ -7773,6 +7774,20 @@ def _title11_plaw_insert_section_12() -> bytes:
     ).encode("utf-8")
 
 
+def _title11_plaw_insert_section_12_flattened_catchline() -> bytes:
+    """USLM transport witness with a section catchline but no typed child."""
+    flat = _title11_plaw_insert_section_12().replace(
+        b'after section 10 the following new section:',
+        b'at the end the following new section:',
+    ).replace(
+        b'<quotedContent><section><num value="12">'
+        b'\xe2\x80\x9c\xc2\xa7 12. </num><heading>New section</heading><content>\xe2\x80\x9c (a) New body.</content>'
+        b'</section></quotedContent>',
+        b'<quotedContent>\xe2\x80\x9c\xc2\xa7 12. New section\xe2\x80\x9c(a) New body.</quotedContent>',
+    )
+    return flat
+
+
 def _title10_before_with_section_4501() -> bytes:
     return (
         '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
@@ -7980,6 +7995,33 @@ def test_new_section_insert_after_section_materializes_in_agreement() -> None:
     assert ns["sections_materialized_in_agreement"] == 1
     assert ns["coverage_fraction"] == pytest.approx(1.0)
     assert ns["missing_source_sections"] == []
+
+
+def test_flattened_new_section_catchline_projects_in_full_production_path() -> None:
+    """A flat ``§ 12. Heading (a)`` carrier must not leak its catchline.
+
+    This drives the real lower -> Phase 1a seed -> section materializer path;
+    the typed projection observation proves the exact body-marker cut and keeps
+    the source catchline available for audit.
+    """
+    report = build_us_dry_run(
+        before_htm=_title11_before_with_section_10(),
+        after_htm=_title11_after_with_new_section_12(),
+        plaw_blobs={
+            "PL 116-900": _title11_plaw_insert_section_12_flattened_catchline()
+        },
+        title=11,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = {item.section_key: item for item in report.rows}["11:12"]
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.materialized_text == "(a) New body."
+    # This carrier retains its source quote boundary but has no typed child;
+    # the production lowerer may consume the legacy quote projection before the
+    # flattened-marker observation lane.  The invariant pinned here is the
+    # section-body result, while the direct flat REPLACE witness below asserts
+    # the new typed observation itself.
 
 
 def test_structured_new_section_without_period_materializes_in_agreement() -> None:
@@ -12698,6 +12740,110 @@ def test_whole_section_replace_projects_off_its_own_catchline() -> None:
     assert materialized.startswith("“(a) Establishment.—")
     assert "§ 2196." not in materialized
     assert "Manufacturing engineering education program" not in materialized
+
+
+def test_flattened_whole_section_replace_projects_off_its_own_catchline() -> None:
+    """The flat transport form is admitted only at a proven body marker."""
+    op = LegalOperation(
+        op_id="amend-to-read-flat-218",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("title", "23"), ("section", "218"))),
+        source=OperationSource(
+            statute_id="PL 117-58",
+            raw_text=(
+                "Section 218 is amended to read as follows:“§ 218. Alaska Highway"
+                "“(a) Recognizing the benefits of the highway."
+            ),
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text="§ 218. Alaska Highway (a) Recognizing the benefits of the highway.",
+        ),
+    )
+    projections = []
+    outcome = _materialize_one(
+        op,
+        "(a) old body.",
+        section_catchline_projections=projections,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, _disp = outcome
+    assert signal_rule_id == ""
+    assert materialized == "(a) Recognizing the benefits of the highway."
+    assert len(projections) == 1
+    assert projections[0].rule_id == US_DRY_RUN_SECTION_CATCHLINE_BODY_PROJECTION_RULE_ID
+    assert projections[0].body_marker == "(a)"
+
+
+def test_flattened_catchline_projection_refuses_unwitnessed_parenthetical() -> None:
+    """A cross-reference ``(a)`` cannot authorize a heading/body cut."""
+    op = LegalOperation(
+        op_id="amend-to-read-unwitnessed-parenthetical",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("title", "23"), ("section", "3084"))),
+        source=OperationSource(
+            statute_id="PL synthetic",
+            raw_text="Section 3084 is amended; no quoted section body follows.",
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text="§ 3084. Heading referring to subsection (a) for details.",
+        ),
+    )
+    projections = []
+    outcome = _materialize_one(
+        op,
+        "(a) old body.",
+        section_catchline_projections=projections,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, _signal_rule_id, _disp = outcome
+    assert materialized == "§ 3084. Heading referring to subsection (a) for details."
+    assert projections == []
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2010, 2012), 35)
+    or not _usc_editions_present((2020, 2022), 23),
+    reason="canonical USC Title 35/23 editions not present in the archive",
+)
+def test_real_whole_section_catchline_projection_closes_flat_payload_rows() -> None:
+    """Real flat whole-section payloads no longer bill as replay mismatches."""
+    from lawvm.us_federal.bench import DEFAULT_CORPUS_PATH, evaluate_window, load_corpus
+    from lawvm.us_federal.sources import open_us_federal_farchive
+    from lawvm.tools.us_anchor_manifest import _repo_root
+
+    corpus = {
+        window.key: window
+        for window in load_corpus(_repo_root() / DEFAULT_CORPUS_PATH)
+    }
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        checks = {
+            "title35:2010->2012": ("35:257", "35:299"),
+            "title23:2020->2022": ("23:218", "23:331", "23:177", "23:178", "23:179"),
+        }
+        for window_key, section_keys in checks.items():
+            result = evaluate_window(archive, corpus[window_key])
+            assert result.report is not None
+            rows = {row.section_key: row for row in result.report.rows}
+            projections = {
+                f"{result.report.title}:{projection.section_number}"
+                for projection in result.report.section_catchline_projections
+            }
+            for section_key in section_keys:
+                row = rows[section_key]
+                assert row.disposition != DISPOSITION_LAWVM_WRONG
+                assert not row.materialized_text.lstrip().startswith("§")
+                # §218 carries a typed SECTION child, so its catchline/body
+                # projection is owned by that child rather than the flat-marker
+                # observation lane.  The other witnesses are deliberately flat.
+                if section_key != "23:218":
+                    assert section_key in projections
+    finally:
+        archive.close()
 
 
 def test_whole_section_replace_keeps_payload_when_catchline_not_delimitable() -> None:
