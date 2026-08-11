@@ -1015,6 +1015,251 @@ class _TargetVersionBindingEvidence:
     source_span: tuple[int, int]
 
 
+@dataclass(frozen=True, slots=True)
+class _TargetVersionBindingProduct:
+    """Validated target-version evidence shared by one compile phase.
+
+    The parser-owned selector bindings are immutable source-stage evidence.
+    Keeping their validated/coalesced form separate from the mutable
+    ``AmendmentOp`` list lets the first and final selector passes reuse the
+    same proof without changing which findings or strict rejections they
+    emit.  This carrier has no replay authority.
+    """
+
+    source_snippet: str
+    source_language: TargetVersionLanguage
+    evidence_by_label: tuple[
+        tuple[str, tuple[_TargetVersionBindingEvidence, ...]],
+        ...,
+    ]
+    rejected_target_labels: frozenset[str]
+    findings: tuple[Finding, ...]
+    reject_all: bool = False
+
+    def evidence_for(
+        self,
+        target_label: str,
+    ) -> tuple[_TargetVersionBindingEvidence, ...]:
+        normalized = _norm_num_token(target_label)
+        for label, evidence in self.evidence_by_label:
+            if label == normalized:
+                return evidence
+        return ()
+
+
+def _build_target_version_binding_product(
+    *,
+    parse_result: ClauseParseResult | None,
+    amendment_id: str,
+    source_language_witness: SourceExpressionLanguageWitness | None,
+) -> _TargetVersionBindingProduct:
+    """Validate and coalesce parser-owned cited-version bindings once."""
+
+    if parse_result is None or not parse_result.target_version_bindings:
+        return _TargetVersionBindingProduct(
+            source_snippet="",
+            source_language=(
+                source_language_witness.language
+                if source_language_witness is not None
+                else TargetVersionLanguage.UNSPECIFIED
+            ),
+            evidence_by_label=(),
+            rejected_target_labels=frozenset(),
+            findings=(),
+        )
+
+    source_snippet = (
+        parse_result.clause_ast.source_text[:400]
+        if type(parse_result) is ClauseParseResult
+        else ""
+    )
+    source_language = (
+        source_language_witness.language
+        if source_language_witness is not None
+        else TargetVersionLanguage.UNSPECIFIED
+    )
+    findings: list[Finding] = []
+    reject_all = False
+    rejected_target_labels: set[str] = set()
+    label_to_binding_evidence: dict[
+        str,
+        list[_TargetVersionBindingEvidence],
+    ] = {}
+
+    for binding in parse_result.target_version_bindings:
+        if type(binding) is not SurfaceTargetVersionBinding:
+            reject_all = True
+            continue
+        if (
+            type(binding.target_labels) is not tuple
+            or not binding.target_labels
+            or any(
+                type(label) is not str or not _norm_num_token(label)
+                for label in binding.target_labels
+            )
+        ):
+            reject_all = True
+            continue
+        cited_id = _canonical_target_version_statute_id(
+            binding.cited_statute_id,
+            amendment_id=amendment_id,
+        )
+        if (
+            type(cited_id) is not str
+            or not cited_id.strip()
+            or cited_id != cited_id.strip()
+        ):
+            rejected_target_labels.update(
+                _norm_num_token(label)
+                for label in binding.target_labels
+                if _norm_num_token(label)
+            )
+            findings.append(
+                Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "A cited-version selector lacked its cited statute "
+                            "identity and affected operations were withheld."
+                        ),
+                        "reason_code": "ELAB.TARGET_VERSION_SELECTOR_SOURCE_MISSING",
+                    },
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+            )
+            continue
+        if type(binding.language) is not TargetVersionLanguage:
+            rejected_target_labels.update(
+                _norm_num_token(label)
+                for label in binding.target_labels
+                if _norm_num_token(label)
+            )
+            findings.append(
+                Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "A cited-version selector carried an invalid "
+                            "language identity and affected operations were "
+                            "withheld."
+                        ),
+                        "reason_code": "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_INVALID",
+                        "candidate_statute_id": cited_id,
+                        "source_snippet": source_snippet,
+                    },
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+            )
+            continue
+        if type(binding.construction) is not TargetVersionConstruction:
+            reject_all = True
+            continue
+        witness = binding.witness
+        if (
+            type(witness) is not SurfaceWitness
+            or type(witness.rule_id) is not str
+            or not witness.rule_id.strip()
+            or witness.rule_id != witness.rule_id.strip()
+            or witness.source_span is None
+            or type(witness.source_span) is not tuple
+            or len(witness.source_span) != 2
+            or any(type(index) is not int for index in witness.source_span)
+            or witness.source_span[0] < 0
+            or witness.source_span[1] <= witness.source_span[0]
+        ):
+            rejected_target_labels.update(
+                _norm_num_token(label)
+                for label in binding.target_labels
+                if _norm_num_token(label)
+            )
+            findings.append(
+                Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "A cited-version selector lacked its canonical "
+                            "source witness and was not promoted to ordering "
+                            "authority."
+                        ),
+                        "reason_code": "ELAB.TARGET_VERSION_SELECTOR_WITNESS_MISSING",
+                        "candidate_statute_id": cited_id,
+                    },
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+            )
+            continue
+        source_span = witness.source_span
+        if witness.rule_id != FI_TARGET_VERSION_BINDING_RULE_ID:
+            rejected_target_labels.update(
+                _norm_num_token(label)
+                for label in binding.target_labels
+                if _norm_num_token(label)
+            )
+            findings.append(
+                Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "A cited-version selector carried a noncanonical "
+                            "binding rule and was not promoted to ordering "
+                            "authority."
+                        ),
+                        "reason_code": "ELAB.TARGET_VERSION_SELECTOR_WITNESS_RULE_INVALID",
+                        "candidate_statute_id": cited_id,
+                        "candidate_rule_id": witness.rule_id,
+                        "source_snippet": source_snippet,
+                        "source_span": source_span,
+                    },
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+            )
+            continue
+        normalized_target_labels = tuple(
+            _norm_num_token(label) for label in binding.target_labels
+        )
+        evidence = _TargetVersionBindingEvidence(
+            cited_statute_id=cited_id,
+            language=binding.language,
+            construction=binding.construction,
+            target_labels=normalized_target_labels,
+            rule_id=witness.rule_id,
+            source_span=source_span,
+        )
+        for label in normalized_target_labels:
+            if label:
+                label_to_binding_evidence.setdefault(label, []).append(evidence)
+
+    evidence_by_label = tuple(
+        (
+            label,
+            _coalesce_target_version_binding_evidence(
+                tuple(dict.fromkeys(evidence))
+            ),
+        )
+        for label, evidence in sorted(label_to_binding_evidence.items())
+    )
+    return _TargetVersionBindingProduct(
+        source_snippet=source_snippet,
+        source_language=source_language,
+        evidence_by_label=evidence_by_label,
+        rejected_target_labels=frozenset(rejected_target_labels),
+        findings=tuple(findings),
+        reject_all=reject_all,
+    )
+
+
 def _canonical_target_version_statute_id(
     cited_statute_id: str,
     *,
@@ -1194,6 +1439,7 @@ def _attach_target_version_selectors(
     parse_result: ClauseParseResult | None,
     amendment_id: str,
     source_language_witness: SourceExpressionLanguageWitness | None,
+    binding_product: _TargetVersionBindingProduct | None = None,
 ) -> tuple[List[AmendmentOp], List[Finding]]:
     """Attach explicit cited-version selectors from the parsed johtolause to ops.
 
@@ -1201,196 +1447,26 @@ def _attach_target_version_selectors(
     575/2018`` carry per-target cited-version ownership. Preserve that ownership
     on the emitted section ops before supplements/fallbacks can blur it.
     """
-    if parse_result is None or not parse_result.target_version_bindings:
+    binding_product = binding_product or _build_target_version_binding_product(
+        parse_result=parse_result,
+        amendment_id=amendment_id,
+        source_language_witness=source_language_witness,
+    )
+    if (
+        not binding_product.evidence_by_label
+        and not binding_product.findings
+        and not binding_product.reject_all
+    ):
         return ops, []
-
-    source_snippet = (
-        parse_result.clause_ast.source_text[:400]
-        if type(parse_result) is ClauseParseResult
-        else ""
-    )
-    findings: List[Finding] = []
-    source_language = (
-        source_language_witness.language
-        if source_language_witness is not None
-        else TargetVersionLanguage.UNSPECIFIED
-    )
-    reject_all = False
-    rejected_target_labels: set[str] = set()
-    label_to_binding_evidence: dict[
-        str,
-        set[_TargetVersionBindingEvidence],
-    ] = {}
-    for binding in parse_result.target_version_bindings:
-        if type(binding) is not SurfaceTargetVersionBinding:
-            reject_all = True
-            continue
-        if (
-            type(binding.target_labels) is not tuple
-            or not binding.target_labels
-            or any(
-                type(label) is not str or not _norm_num_token(label)
-                for label in binding.target_labels
-            )
-        ):
-            reject_all = True
-            continue
-        cited_id = _canonical_target_version_statute_id(
-            binding.cited_statute_id,
-            amendment_id=amendment_id,
-        )
-        if (
-            type(cited_id) is not str
-            or not cited_id.strip()
-            or cited_id != cited_id.strip()
-        ):
-            rejected_target_labels.update(
-                _norm_num_token(label)
-                for label in binding.target_labels
-                if _norm_num_token(label)
-            )
-            findings.append(
-                Finding(
-                    kind="ELAB.STRICT_REJECTED_OPERATION",
-                    role="obligation",
-                    stage="frontend_compile",
-                    detail={
-                        "message": (
-                            "A cited-version selector lacked its cited statute "
-                            "identity and affected operations were withheld."
-                        ),
-                        "reason_code": (
-                            "ELAB.TARGET_VERSION_SELECTOR_SOURCE_MISSING"
-                        ),
-                    },
-                    source_statute=amendment_id,
-                    blocking=True,
-                )
-            )
-            continue
-        if type(binding.language) is not TargetVersionLanguage:
-            rejected_target_labels.update(
-                _norm_num_token(label)
-                for label in binding.target_labels
-                if _norm_num_token(label)
-            )
-            findings.append(
-                Finding(
-                    kind="ELAB.STRICT_REJECTED_OPERATION",
-                    role="obligation",
-                    stage="frontend_compile",
-                    detail={
-                        "message": (
-                            "A cited-version selector carried an invalid "
-                            "language identity and affected operations were "
-                            "withheld."
-                        ),
-                        "reason_code": (
-                            "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_INVALID"
-                        ),
-                        "candidate_statute_id": cited_id,
-                        "source_snippet": source_snippet,
-                    },
-                    source_statute=amendment_id,
-                    blocking=True,
-                )
-            )
-            continue
-        if type(binding.construction) is not TargetVersionConstruction:
-            reject_all = True
-            continue
-        witness = binding.witness
-        if (
-            type(witness) is not SurfaceWitness
-            or type(witness.rule_id) is not str
-            or not witness.rule_id.strip()
-            or witness.rule_id != witness.rule_id.strip()
-            or witness.source_span is None
-            or type(witness.source_span) is not tuple
-            or len(witness.source_span) != 2
-            or any(type(index) is not int for index in witness.source_span)
-            or witness.source_span[0] < 0
-            or witness.source_span[1] <= witness.source_span[0]
-        ):
-            rejected_target_labels.update(
-                _norm_num_token(label)
-                for label in binding.target_labels
-                if _norm_num_token(label)
-            )
-            findings.append(
-                Finding(
-                    kind="ELAB.STRICT_REJECTED_OPERATION",
-                    role="obligation",
-                    stage="frontend_compile",
-                    detail={
-                        "message": (
-                            "A cited-version selector lacked its canonical "
-                            "source witness and was not promoted to ordering "
-                            "authority."
-                        ),
-                        "reason_code": (
-                            "ELAB.TARGET_VERSION_SELECTOR_WITNESS_MISSING"
-                        ),
-                        "candidate_statute_id": cited_id,
-                    },
-                    source_statute=amendment_id,
-                    blocking=True,
-                )
-            )
-            continue
-        source_span = witness.source_span
-        if witness.rule_id != FI_TARGET_VERSION_BINDING_RULE_ID:
-            rejected_target_labels.update(
-                _norm_num_token(label)
-                for label in binding.target_labels
-                if _norm_num_token(label)
-            )
-            findings.append(
-                Finding(
-                    kind="ELAB.STRICT_REJECTED_OPERATION",
-                    role="obligation",
-                    stage="frontend_compile",
-                    detail={
-                        "message": (
-                            "A cited-version selector carried a noncanonical "
-                            "binding rule and was not promoted to ordering "
-                            "authority."
-                        ),
-                        "reason_code": (
-                            "ELAB.TARGET_VERSION_SELECTOR_WITNESS_RULE_INVALID"
-                        ),
-                        "candidate_statute_id": cited_id,
-                        "candidate_rule_id": witness.rule_id,
-                        "source_snippet": source_snippet,
-                        "source_span": source_span,
-                    },
-                    source_statute=amendment_id,
-                    blocking=True,
-                )
-            )
-            continue
-        normalized_target_labels = tuple(
-            _norm_num_token(label)
-            for label in binding.target_labels
-        )
-        for label in binding.target_labels:
-            norm = _norm_num_token(str(label or ""))
-            if not norm:
-                continue
-            label_to_binding_evidence.setdefault(norm, set()).add(
-                _TargetVersionBindingEvidence(
-                    cited_statute_id=cited_id,
-                    language=binding.language,
-                    construction=binding.construction,
-                    target_labels=normalized_target_labels,
-                    rule_id=witness.rule_id,
-                    source_span=source_span,
-                )
-            )
+    source_snippet = binding_product.source_snippet
+    findings: List[Finding] = list(binding_product.findings)
+    source_language = binding_product.source_language
+    reject_all = binding_product.reject_all
+    rejected_target_labels = set(binding_product.rejected_target_labels)
 
     if reject_all:
         return [], [
-            *findings,
+        *findings,
             *(
                 Finding(
                     kind="ELAB.STRICT_REJECTED_OPERATION",
@@ -1449,11 +1525,7 @@ def _attach_target_version_selectors(
         target_norm = _norm_num_token(op.target_cols.target_section)
         if target_norm in rejected_target_labels:
             continue
-        binding_evidence = list(
-            _coalesce_target_version_binding_evidence(
-                tuple(label_to_binding_evidence.get(target_norm, ()))
-            )
-        )
+        binding_evidence = list(binding_product.evidence_for(target_norm))
         if not binding_evidence:
             patched.append(op)
             continue
@@ -7011,6 +7083,16 @@ def normalize_and_compile_ops(
         # its place.
         frontend_findings_out.extend(parse_result_local.findings)
 
+    # Validate parser-owned target-version bindings once at this phase waist.
+    # The selector pass runs again after late supplements and fallback
+    # recovery; both passes consume this immutable product so their findings
+    # and strict-mode behaviour remain identical without rescanning bindings.
+    target_version_binding_product = _build_target_version_binding_product(
+        parse_result=parse_result_local,
+        amendment_id=amendment_id,
+        source_language_witness=tree_metadata.source_language_witness,
+    )
+
     # Dotted ``kohta`` descriptors are intentionally not lowered by the
     # generic ClauseAST bridge: their meaning belongs to the cited statute's
     # structural source, not to surface punctuation alone.  Promote only the
@@ -7119,6 +7201,7 @@ def normalize_and_compile_ops(
             parse_result=parse_result_local,
             amendment_id=amendment_id,
             source_language_witness=tree_metadata.source_language_witness,
+            binding_product=target_version_binding_product,
         )
         extend_target_version_findings(target_version_findings)
         ops, heading_scope_findings = _restore_heading_facet_for_mixed_scope_section_replaces(
@@ -7275,6 +7358,7 @@ def normalize_and_compile_ops(
         parse_result=parse_result_local,
         amendment_id=amendment_id,
         source_language_witness=tree_metadata.source_language_witness,
+        binding_product=target_version_binding_product,
     )
     extend_target_version_findings(final_target_version_findings)
     ops = _retime_ops_from_cited_version_effective_dates(
@@ -7925,6 +8009,7 @@ def normalize_and_compile_ops(
         parse_result=parse_result_local,
         amendment_id=amendment_id,
         source_language_witness=tree_metadata.source_language_witness,
+        binding_product=target_version_binding_product,
     )
     extend_target_version_findings(final_target_version_findings)
     ops = _retime_ops_from_cited_version_effective_dates(
