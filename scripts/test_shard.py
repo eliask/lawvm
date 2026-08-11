@@ -70,7 +70,6 @@ def _native_thread_env(base_env: dict[str, str] | None = None) -> dict[str, str]
 
 EXCLUDED_TESTS = {
     "test_fi_citation_routing.py": "large skip-heavy/gold-style corpus route inventory",
-    "test_fi_pipeline_gold.py": "gold corpus suite; intentionally outside bounded non-network CI",
 }
 
 SHARD_PATTERNS: dict[str, tuple[str, ...]] = {

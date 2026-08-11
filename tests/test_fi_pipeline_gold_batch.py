@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from lawvm.core.pipeline_capture import AmendmentCapture, CaptureStore
+from lawvm.tools import fi_pipeline_gold_batch as gold_batch
 from lawvm.tools.fi_pipeline_gold_batch import (
     GoldBatchDiagnostic,
     run_batch,
@@ -113,6 +114,60 @@ def test_non_grammar_capture_is_typed_unavailable_for_peg_check(tmp_path: Path) 
     )
     assert peg.status == "typed_unavailable"
     assert peg.reason_code == "not_applicable"
+
+
+def test_non_grammar_capture_is_not_reinterpreted_by_repeal_check(
+    tmp_path: Path,
+) -> None:
+    """Legacy fallback payloads stay outside the grammar-only repeal check."""
+    db_path = tmp_path / "pipeline_gold.db"
+    capture = AmendmentCapture(
+        statute_id="1958/370",
+        amendment_id="2017/794",
+        preamble_raw="Kumotaan 8 §.",
+        preamble_normalized="Kumotaan 8 §.",
+        peg_ops=[{"action": "REPEAL", "section": "8"}],
+        extraction_path="title_fallback",
+    )
+    _store(db_path, capture)
+
+    report = run_batch(db_path, source_loader=lambda _sid: None)
+
+    repeal = next(
+        result
+        for result in report.results
+        if result.check == "kumotaan_refs_overlap_peg_repeal_sections"
+    )
+    assert repeal.status == "typed_unavailable"
+    assert repeal.reason_code == "not_applicable"
+
+
+def test_historical_preamble_override_is_a_typed_observation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_path = tmp_path / "pipeline_gold.db"
+    capture = AmendmentCapture(
+        statute_id="1734/3-000",
+        amendment_id="1929/237",
+        preamble_raw="legacy-last-formula-block",
+        extraction_path="title_fallback",
+    )
+    _store(db_path, capture)
+    expected = gold_batch._HISTORICAL_PREAMBLE_OVERRIDES[
+        (capture.statute_id, capture.amendment_id)
+    ]
+    monkeypatch.setattr(gold_batch, "get_johtolause", lambda _source: expected)
+
+    report = run_batch(db_path, source_loader=lambda _sid: b"source")
+
+    result = next(
+        result
+        for result in report.results
+        if result.check == "johtolause_extraction"
+    )
+    assert result.status == "pass"
+    assert result.reason_code == "historical_capture_override"
 
 
 def test_selected_case_drives_real_metadata_extractor(tmp_path: Path) -> None:

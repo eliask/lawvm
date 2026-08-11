@@ -157,7 +157,6 @@ def test_test_shard_keeps_known_expensive_files_explicitly_excluded() -> None:
 
     assert module.EXCLUDED_TESTS == {
         "test_fi_citation_routing.py": "large skip-heavy/gold-style corpus route inventory",
-        "test_fi_pipeline_gold.py": "gold corpus suite; intentionally outside bounded non-network CI",
     }
 
 
@@ -180,10 +179,6 @@ def test_test_shard_plan_is_jsonable_and_filterable() -> None:
         {
             "file": "tests/test_fi_citation_routing.py",
             "reason": "large skip-heavy/gold-style corpus route inventory",
-        },
-        {
-            "file": "tests/test_fi_pipeline_gold.py",
-            "reason": "gold corpus suite; intentionally outside bounded non-network CI",
         },
     ]
 
@@ -1361,19 +1356,19 @@ def test_test_shard_affected_plan_explains_excluded_all_and_unknown_blocking() -
     assert module.affected_shards(
         [
             "src/lawvm/finland/frontend_compile.py",
-            "tests/test_fi_pipeline_gold.py",
+            "tests/test_fi_citation_routing.py",
         ]
     ) == ["all"]
     assert _without_path_expanded_shards(module.affected_plan(
         [
             "notes/ARCHITECTURE.md",
-            "tests/test_fi_pipeline_gold.py",
+            "tests/test_fi_citation_routing.py",
         ]
     )) == {
         "kind": "lawvm_pytest_affected_shards",
         "input_paths": [
             "notes/ARCHITECTURE.md",
-            "tests/test_fi_pipeline_gold.py",
+            "tests/test_fi_citation_routing.py",
         ],
         "shards": ["all"],
         "paths": [
@@ -1383,9 +1378,9 @@ def test_test_shard_affected_plan_explains_excluded_all_and_unknown_blocking() -
                 "reason": "documentation path has no bounded pytest shard impact",
             },
             {
-                "path": "tests/test_fi_pipeline_gold.py",
+                "path": "tests/test_fi_citation_routing.py",
                 "shards": ["all"],
-                "reason": "excluded test: gold corpus suite; intentionally outside bounded non-network CI; run all affected shards",
+                "reason": "excluded test: large skip-heavy/gold-style corpus route inventory; run all affected shards",
             },
         ],
     }
