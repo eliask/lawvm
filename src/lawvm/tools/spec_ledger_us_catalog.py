@@ -1275,6 +1275,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "resolved. When multiple nodes match the suffix, the existing §1.1 refusal "
         "fires (no silent target hijacking)."
     ),
+    "us_dry_run_target_recovery_duplicate_observation": (
+        "The running-node and running-subtree lookup lanes may observe the same "
+        "typed target recovery twice during one composition. Exact duplicate "
+        "observations are collapsed at the report boundary while the duplicate "
+        "count remains visible under this accounting rule; no legal state or replay "
+        "authority is changed."
+    ),
     "us_dry_run_recovered_subsection_target_via_case_normalized_label": (
         "A sub-section-scoped op whose typed label differs from the source marker only"
         " by canonical case/label normalization may resolve to that source node when"
@@ -2369,6 +2376,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_residual_oracle_probable_intent_substitution": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_oracle_probable_intent_substitution": US_CONFIDENCE_CERTAIN,
     "us_dry_run_recovered_bare_leaf_target_via_unique_suffix_match": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_target_recovery_duplicate_observation": US_CONFIDENCE_CERTAIN,
     "us_dry_run_recovered_subsection_target_via_case_normalized_label": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_subsection_target_via_intervening_source_container": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_text_anchor_article_variant": US_CONFIDENCE_HEURISTIC,

@@ -585,6 +585,14 @@ US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID = (
 US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID = (
     "us_dry_run_recovered_subsection_target_via_intervening_source_container"
 )
+# The running-node and running-subtree helpers can inspect the same typed
+# recovery twice while composing one operation (for example, a case-normalized
+# child followed by an each-place subtree pass).  The duplicate is one witness,
+# not two source occurrences; collapse only exact typed duplicates at the report
+# boundary and retain the count under this named accounting rule.
+US_DRY_RUN_TARGET_RECOVERY_DUPLICATE_OBSERVATION_RULE_ID = (
+    "us_dry_run_target_recovery_duplicate_observation"
+)
 US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID = (
     "us_dry_run_recovered_text_anchor_article_variant"
 )
@@ -3183,6 +3191,21 @@ class USDryRunTargetRecovery:
         }
 
 
+def _deduplicate_target_recovery_observations(
+    recoveries: Sequence[USDryRunTargetRecovery],
+) -> tuple[USDryRunTargetRecovery, ...]:
+    """Keep one row per exact typed recovery witness, preserving source order.
+
+    The materializer may visit the same resolved node through both its running
+    node and running subtree lookup.  Those visits carry the same operation,
+    target, resolved path, and rule, so treating them as separate source
+    occurrences would violate evidence-row identity.  This is an observation
+    projection only; legal state and replay authority are untouched.
+    """
+
+    return tuple(dict.fromkeys(recoveries))
+
+
 @dataclass(frozen=True, slots=True)
 class USDryRunMigrationObservation:
     """One typed same-wave renumber crosswalk observation.
@@ -3427,6 +3450,10 @@ class USDryRunReport:
     # segments). Non-blocking and non-authoritative (the dry-run surface stays
     # ``effect_execution_authorization=False``); surfaced for audit only.
     target_recoveries: tuple[USDryRunTargetRecovery, ...] = ()
+    # Exact duplicate recovery visits are collapsed at the production report
+    # boundary, but their count remains visible so the accounting normalization
+    # cannot become a silent drop.
+    target_recovery_duplicate_count: int = 0
     # Typed same-wave RENUMBER crosswalk observations. A pending destination is
     # activated only after its incumbent address is moved; this lane is evidence
     # and remains non-authoritative while the dry-run gate is closed.
@@ -3911,6 +3938,10 @@ class USDryRunReport:
                 finding.kind for finding in self.same_moment_findings
             ),
             "target_recovery_count": len(self.target_recoveries),
+            "target_recovery_duplicate_count": self.target_recovery_duplicate_count,
+            "target_recovery_duplicate_rule_id": (
+                US_DRY_RUN_TARGET_RECOVERY_DUPLICATE_OBSERVATION_RULE_ID
+            ),
             "migration_observation_count": len(self.migration_observations),
             "text_anchor_recovery_count": len(self.text_anchor_recoveries),
             "idempotent_text_insert_count": len(self.idempotent_text_insertions),
@@ -9584,6 +9615,9 @@ def build_us_dry_run(
     source_operations.extend(plan.operation for plan in section_rekey_plans)
     source_occurrences = build_us_dry_run_source_occurrences(source_operations)
 
+    unique_target_recoveries = _deduplicate_target_recovery_observations(
+        target_recoveries
+    )
     return USDryRunReport(
         title=title,
         before_year=before_year,
@@ -9599,7 +9633,10 @@ def build_us_dry_run(
         act_section_reference_mappings=tuple(act_section_reference_mappings),
         sunset_reversions=sunset_reversions,
         sunset_findings=sunset_findings,
-        target_recoveries=tuple(target_recoveries),
+        target_recoveries=unique_target_recoveries,
+        target_recovery_duplicate_count=(
+            len(target_recoveries) - len(unique_target_recoveries)
+        ),
         migration_observations=tuple(migration_observations),
         text_anchor_recoveries=tuple(text_anchor_recoveries),
         idempotent_text_insertions=tuple(idempotent_text_insertions),

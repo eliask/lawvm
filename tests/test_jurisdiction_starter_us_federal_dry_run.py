@@ -116,6 +116,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RENUMBER_RUN_IN_MARKER_PROJECTION_RULE_ID,
     US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID,
     US_DRY_RUN_SECTION_AGREES_RULE_ID,
+    US_DRY_RUN_TARGET_RECOVERY_DUPLICATE_OBSERVATION_RULE_ID,
     US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID,
     US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID,
     US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID,
@@ -146,6 +147,7 @@ from lawvm.us_federal.dry_run import (
     _replace_token_tail_in_text,
     _renumber_destination_used_later,
     _running_node_text,
+    _deduplicate_target_recovery_observations,
     _subsection_segments,
     build_us_dry_run,
     build_us_dry_run_conserved_account,
@@ -2363,6 +2365,39 @@ def test_build_us_dry_run_carries_target_recoveries_through_the_report() -> None
     # ``effect_execution_authorization`` stays False: the recovery cannot authorize replay.
     assert report.effect_execution_authorization is False
     assert payload["effect_execution_authorization"] is False
+
+
+def test_build_us_dry_run_deduplicates_recovery_visits_with_count() -> None:
+    recovery = USDryRunTargetRecovery(
+        op_id="duplicate-op",
+        target_address="title:10/section:2432/paragraph:1",
+        target_segments=(("paragraph", "1"),),
+        resolved_node_segments=(("subsection", "b"), ("paragraph", "1")),
+    )
+    report = USDryRunReport(
+        title=10,
+        before_year="2023",
+        after_year="2024",
+        statute_ids=("PL 99-9",),
+        rows=(),
+        refusals=(),
+        oracle_changed_sections=(),
+        claimed_sections=(),
+        boundary_proof=_build().boundary_proof,
+        target_recoveries=(recovery,),
+        target_recovery_duplicate_count=1,
+    )
+    assert _deduplicate_target_recovery_observations((recovery, recovery)) == (
+        recovery,
+    )
+    # The production builder performs the deduplication before constructing the
+    # report; this carrier test pins that the resulting accounting remains
+    # explicit when a duplicate visit was observed.
+    payload = report.to_jsonable(summary_only=True)
+    assert payload["summary"]["target_recovery_duplicate_count"] == 1
+    assert payload["summary"]["target_recovery_duplicate_rule_id"] == (
+        US_DRY_RUN_TARGET_RECOVERY_DUPLICATE_OBSERVATION_RULE_ID
+    )
 
 
 def test_build_us_dry_run_default_report_has_no_target_recoveries() -> None:
