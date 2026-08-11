@@ -13,20 +13,20 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "omitted",
-      "site_id": "531a32e451e3221d1163"
+      "site_id": "b83af4f473cddbf5b9d7"
     },
     {
       "classification": "intentional_dynamic_source_witness",
       "column": 14,
       "function": "_iter_rooted_nodes",
-      "line": 228,
+      "line": 342,
       "ordinal_shape": "dynamic_name",
       "owner": "lawvm",
       "path": "src/lawvm/tools/uk_structural_comparison_v2.py",
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "c9351204c20154fa3f4f"
+      "site_id": "9c6459b1f4eb24b2e2a8"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -39,7 +39,7 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "4391504cfbb2366e1f89"
+      "site_id": "4757abd3ad5ea6242647"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -52,7 +52,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_expression",
-      "site_id": "cea7363713aca1bf8a00"
+      "site_id": "8b67369fd229afd5a7d4"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -65,7 +65,7 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "9686526cdf79393de063"
+      "site_id": "65ef49ab77ec7349c426"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -78,7 +78,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "79750111ceafac447e8f"
+      "site_id": "a084e93682c16277cd18"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -91,7 +91,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "b882b8ed7beba084bc69"
+      "site_id": "cd7401fc8d89d5c005ba"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -104,7 +104,7 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "f30fb2dfcb70f941dd53"
+      "site_id": "44448c42034cf1d7ea13"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -117,7 +117,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "9c87fe3f087efba5e5dd"
+      "site_id": "4d5a2b943868ad50d905"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -130,7 +130,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "40bbe5af09678099f58d"
+      "site_id": "266767abf4f89465a096"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -143,7 +143,7 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "omitted",
-      "site_id": "eb3f4143470de3501ac3"
+      "site_id": "b75712c18419ae6eca6d"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -156,7 +156,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "7e5c953d98c77317e067"
+      "site_id": "80e8bb727f11fadd59fd"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -169,7 +169,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "6f18cf57ffd6a0f2eb96"
+      "site_id": "5ffaf824aa4a06d9b782"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -182,7 +182,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "d32ba58b4367185699f0"
+      "site_id": "f1df341650c2eb37c49f"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -195,7 +195,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "e5f4b6350f816191dabe"
+      "site_id": "c42fa3af28cdf060bc38"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -208,46 +208,46 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "69c0f7c56011185ce433"
+      "site_id": "7b001670874edb5e24e9"
     },
     {
       "classification": "intentional_dynamic_source_witness",
       "column": 17,
       "function": "UKReplayExecutor::_declare_uk_resolved_target_boundary",
-      "line": 1019,
+      "line": 1040,
       "ordinal_shape": "omitted",
       "owner": "lawvm",
       "path": "src/lawvm/uk_legislation/replay_executor.py",
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "e862f465e2b7199d7fdb"
+      "site_id": "00ce71e31db8894f1afb"
     },
     {
       "classification": "intentional_dynamic_source_witness",
       "column": 17,
       "function": "UKReplayExecutor::_declare_uk_insert_parent_boundary",
-      "line": 1208,
+      "line": 1229,
       "ordinal_shape": "omitted",
       "owner": "lawvm",
       "path": "src/lawvm/uk_legislation/replay_executor.py",
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "2f4d34a0a6991cc6bf3d"
+      "site_id": "4ebda50ceef04077395b"
     },
     {
       "classification": "intentional_dynamic_source_witness",
       "column": 11,
       "function": "_canonicalize_uk_address_aliases",
-      "line": 63,
+      "line": 65,
       "ordinal_shape": "attribute",
       "owner": "lawvm",
       "path": "src/lawvm/uk_legislation/replay_prepare.py",
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "6fdedeba16c6b4011aad"
+      "site_id": "39bd05207361e40b93da"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -260,7 +260,7 @@
       "path_shape": "dynamic_expression",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "b882d5be651a4667a62b"
+      "site_id": "554fa9b38252c10aaf10"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -273,7 +273,7 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "01cfa614f7f91aa5bdaa"
+      "site_id": "0d60af242467130699db"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -286,7 +286,7 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "01cfa614f7f91aa5bdaa"
+      "site_id": "2bda16b248690754e31d"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -299,7 +299,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "b093b06d4e595ceede49"
+      "site_id": "8195dc701b71b3af0aae"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -312,7 +312,7 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "7f2edbe41983466e6df2"
+      "site_id": "5b5275a316cff401b66d"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -325,7 +325,7 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_expression",
-      "site_id": "eee804cd381e15c04612"
+      "site_id": "c558de16443db230d9ae"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -338,7 +338,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "f1a0edff44f7d1d1fca7"
+      "site_id": "c59b24d6f1bcff2cede8"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -351,7 +351,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "93cb17638ce167f01bfb"
+      "site_id": "fa8b2fbfcc11f5d37715"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -364,7 +364,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "16af454e0abba8221fe6"
+      "site_id": "73ccb5a25fec10f863ee"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -377,7 +377,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "93cb17638ce167f01bfb"
+      "site_id": "84c4c63a34e776b6093b"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -390,7 +390,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "16af454e0abba8221fe6"
+      "site_id": "6c9a48751dccc9cca4b9"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -403,7 +403,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "93cb17638ce167f01bfb"
+      "site_id": "c57155bc19b7936fae9a"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -416,7 +416,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "16af454e0abba8221fe6"
+      "site_id": "e3e6f4f8e277da651062"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -429,7 +429,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "93cb17638ce167f01bfb"
+      "site_id": "0ffb28300a63e846a3e4"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -442,7 +442,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "16af454e0abba8221fe6"
+      "site_id": "90070b555dab575d1df3"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -455,7 +455,7 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "5e4c20d32c845fdd83a9"
+      "site_id": "d13e2c637a7dd84392b6"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -468,7 +468,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "dc80915a0fd163ee2a0e"
+      "site_id": "e6cd1d2c647c041a32de"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -481,7 +481,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "dc80915a0fd163ee2a0e"
+      "site_id": "373cb44ad802d8ca5ac3"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -494,7 +494,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "omitted",
-      "site_id": "dc80915a0fd163ee2a0e"
+      "site_id": "d373bac88d885b00a188"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -507,7 +507,7 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "2b27bd4c1edbceec234d"
+      "site_id": "5031689657289c3490c4"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -520,7 +520,7 @@
       "path_shape": "dynamic_expression",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "86f7fcc170bb502a3df8"
+      "site_id": "5fb2fd6619575890dff6"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -533,7 +533,7 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "a2b0f7003bfe9bb98249"
+      "site_id": "033939cbc210fa496162"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -546,7 +546,7 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "3c3845c179bc64c48c87"
+      "site_id": "00b1cfa9898b560c0466"
     },
     {
       "classification": "primary_parse_constructor",
@@ -559,7 +559,7 @@
       "path_shape": "literal_sequence",
       "review_reason": "frontend parser/address canonicalizer owns construction",
       "root_shape": "omitted",
-      "site_id": "0f49bb594e41b1c1e7f7"
+      "site_id": "c9f169827ecf45405bab"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -572,7 +572,7 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "omitted",
-      "site_id": "e1ea093f05cd520a5bda"
+      "site_id": "1dd9e4f7977a8bc611cd"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -585,7 +585,7 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "omitted",
-      "site_id": "1f9846cb9859bcf7584a"
+      "site_id": "4508d453832562e9c34d"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -598,7 +598,7 @@
       "path_shape": "call",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "omitted",
-      "site_id": "1f9846cb9859bcf7584a"
+      "site_id": "5e3e3c7d587861a5be10"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -611,7 +611,7 @@
       "path_shape": "dynamic_expression",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "989b207371c0d8048075"
+      "site_id": "14bfa7df7d894a8b8811"
     },
     {
       "classification": "intentional_rootless_source_witness",
@@ -624,10 +624,10 @@
       "path_shape": "literal_sequence",
       "review_reason": "rootless body/default address is explicit at this source seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "393af0878942fe6fddfd"
+      "site_id": "89bc6b6bfc21c84e9f8c"
     },
     {
-      "classification": "intentional_rootless_source_witness",
+      "classification": "typed_coordinate_replacement",
       "column": 22,
       "function": "_parent_snapshot_leaf_projection",
       "line": 950,
@@ -635,9 +635,9 @@
       "owner": "lawvm",
       "path": "src/lawvm/uk_legislation/timeline_invariants_probe.py",
       "path_shape": "derived_path_attribute",
-      "review_reason": "rootless body/default address is explicit at this source seam",
+      "review_reason": "derived address preserves root and sparse ordinals at the typed seam",
       "root_shape": "derived_root_attribute",
-      "site_id": "da99133434290c4e3dfe"
+      "site_id": "42f918e884037e2afb62"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -650,7 +650,7 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "f89fb766537aa996fb2a"
+      "site_id": "5e71145e13a7fc5cae74"
     },
     {
       "classification": "intentional_dynamic_source_witness",
@@ -663,7 +663,7 @@
       "path_shape": "dynamic_name",
       "review_reason": "dynamic constructor is retained as a reviewed source/projection seam",
       "root_shape": "dynamic_name",
-      "site_id": "ea797900c18d3dbde510"
+      "site_id": "24b0c458eeaead6e7b0f"
     }
   ]
 }

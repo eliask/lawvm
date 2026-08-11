@@ -879,3 +879,26 @@ Evidence and gates:
 This closes a proof-plane accounting seam only.  It does not promote any
 receipt, audit, or event into replay authority, and archive-backed structural
 review remains skipped where the local farchive is unavailable.
+
+### v298 UK LegalAddress inventory identity/ordinal ratchet (2026-08-11)
+
+The W0B address inventory now treats sparse ordinals as part of a derived
+address's identity.  A ``LegalAddress`` reconstructed from ``.path`` without
+preserving ordinals is classified as a forbidden derived rebuild, while a
+derived path carrying the existing root and ordinal frame is classified as a
+typed coordinate replacement.  The inventory site key is now a unique,
+deterministic per-file constructor ordinal rather than an AST-content digest;
+identical constructors therefore cannot overwrite each other in the catalog.
+The ratchet also reports reviewed sites that disappear from the current scan,
+so deletion or relocation cannot silently shrink audit coverage.
+
+Evidence and gates:
+
+- synthetic missing-ordinal and removed-site ratchet witnesses plus a
+  production inventory uniqueness assertion in
+  ``tests/test_uk_address_inventory.py``;
+- regenerated 51-site ``notes/UK_LEGAL_ADDRESS_INVENTORY.json`` catalog;
+- inventory shard: 5 passed; targeted Ruff/Ty pending in the affected gate.
+
+This is a static audit-plane improvement.  It does not make source-witness
+addresses replay authority or alter legal-state lookup.

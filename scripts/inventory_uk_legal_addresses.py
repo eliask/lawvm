@@ -89,11 +89,30 @@ def _classification(
     path: Path,
     path_shape: str,
     root_shape: str,
+    ordinal_shape: str,
 ) -> tuple[str, str]:
     if path_shape == "derived_path_attribute" and root_shape == "omitted":
         return (
             "forbidden_derived_rebuild",
             "LegalAddress is rebuilt from an existing .path without an explicit root",
+        )
+    if path_shape == "derived_path_attribute" and ordinal_shape == "omitted":
+        return (
+            "forbidden_derived_rebuild",
+            "LegalAddress is rebuilt from an existing .path without preserving sparse ordinals",
+        )
+    if path_shape == "derived_path_attribute" and root_shape not in {
+        "literal_string",
+        "derived_root_attribute",
+    }:
+        return (
+            "forbidden_derived_rebuild",
+            "LegalAddress derived identity must carry an explicit or preserved root",
+        )
+    if path_shape == "derived_path_attribute":
+        return (
+            "typed_coordinate_replacement",
+            "derived address preserves root and sparse ordinals at the typed seam",
         )
     if path_shape in {"dynamic_name", "dynamic_expression", "call"} or root_shape in {
         "dynamic_name",
@@ -123,6 +142,7 @@ class _AddressVisitor(ast.NodeVisitor):
         self.relative = relative
         self.sites = sites
         self.owner_stack: list[str] = []
+        self._call_ordinal = 0
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self.owner_stack.append(node.name)
@@ -141,6 +161,7 @@ class _AddressVisitor(ast.NodeVisitor):
 
     def visit_Call(self, node: ast.Call) -> None:
         if _is_legal_address_call(node):
+            self._call_ordinal += 1
             path_shape = _shape(_keyword(node, "path") or (node.args[0] if node.args else None))
             root_shape = _shape(_keyword(node, "root"))
             ordinal_shape = _shape(_keyword(node, "ordinals"))
@@ -148,10 +169,15 @@ class _AddressVisitor(ast.NodeVisitor):
                 path=self.source_path,
                 path_shape=path_shape,
                 root_shape=root_shape,
+                ordinal_shape=ordinal_shape,
             )
-            fingerprint = ast.dump(node, annotate_fields=True, include_attributes=False)
+            # The call AST is not an identity: two identical constructors in
+            # one function otherwise receive the same digest and one can
+            # silently replace the other in the catalogue.  A per-file source
+            # ordinal is the smallest deterministic discriminator for this
+            # static audit projection; it is not used as a legal identity.
             site_id = hashlib.sha256(
-                f"{self.relative}:{fingerprint}".encode("utf-8")
+                f"{self.relative}:{self._call_ordinal}".encode("utf-8")
             ).hexdigest()[:20]
             self.sites.append(
                 UKLegalAddressSite(
@@ -207,9 +233,18 @@ def inventory_violations(
     current: Iterable[UKLegalAddressSite],
     baseline: Iterable[UKLegalAddressSite],
 ) -> tuple[str, ...]:
-    baseline_by_id = {site.site_id: site for site in baseline}
+    current_rows = tuple(current)
+    baseline_rows = tuple(baseline)
+    baseline_by_id = {site.site_id: site for site in baseline_rows}
+    current_ids = {site.site_id for site in current_rows}
     violations: list[str] = []
-    for site in current:
+    for previous in baseline_rows:
+        if previous.site_id not in current_ids:
+            violations.append(
+                "inventory site disappeared and requires review: "
+                f"{previous.path}:{previous.line} ({previous.site_id})"
+            )
+    for site in current_rows:
         previous = baseline_by_id.get(site.site_id)
         if previous is None:
             if site.classification == "forbidden_derived_rebuild":

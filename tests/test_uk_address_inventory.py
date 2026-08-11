@@ -45,6 +45,61 @@ def test_inventory_catches_new_dynamic_constructor() -> None:
     assert "requires review" in violations[0]
 
 
+def test_inventory_rejects_derived_address_that_drops_sparse_ordinals() -> None:
+    baseline = UKLegalAddressSite(
+        site_id="stable",
+        path="src/lawvm/uk_legislation/example.py",
+        line=1,
+        column=0,
+        owner="uk_legislation",
+        function="f",
+        path_shape="derived_path_attribute",
+        root_shape="derived_root_attribute",
+        ordinal_shape="call",
+        classification="typed_coordinate_replacement",
+        review_reason="reviewed",
+    )
+    current = UKLegalAddressSite(
+        site_id="new",
+        path="src/lawvm/uk_legislation/new.py",
+        line=2,
+        column=0,
+        owner="uk_legislation",
+        function="f",
+        path_shape="derived_path_attribute",
+        root_shape="derived_root_attribute",
+        ordinal_shape="omitted",
+        classification="forbidden_derived_rebuild",
+        review_reason="drops ordinals",
+    )
+
+    violations = inventory_violations((baseline, current), (baseline,))
+
+    assert len(violations) == 1
+    assert "new forbidden derived rebuild" in violations[0]
+
+
+def test_inventory_catches_a_removed_reviewed_site() -> None:
+    baseline = UKLegalAddressSite(
+        site_id="removed",
+        path="src/lawvm/uk_legislation/example.py",
+        line=9,
+        column=0,
+        owner="uk_legislation",
+        function="f",
+        path_shape="literal_sequence",
+        root_shape="literal_string",
+        ordinal_shape="omitted",
+        classification="typed_coordinate_replacement",
+        review_reason="reviewed",
+    )
+
+    violations = inventory_violations((), (baseline,))
+
+    assert len(violations) == 1
+    assert "disappeared and requires review" in violations[0]
+
+
 def test_inventory_has_no_path_only_rebuilds_in_current_uk_sources() -> None:
     repo_root = Path(__file__).resolve().parents[1]
     sites = inventory_paths(
@@ -56,6 +111,7 @@ def test_inventory_has_no_path_only_rebuilds_in_current_uk_sources() -> None:
     )
 
     assert not any(site.classification == "forbidden_derived_rebuild" for site in sites)
+    assert len({site.site_id for site in sites}) == len(sites)
 
 
 def test_inventory_catalog_is_a_ci_ratchet() -> None:
