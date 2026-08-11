@@ -563,12 +563,11 @@ def _direct_history_notes(node: etree._Element) -> Iterable[etree._Element]:
             continue
         child_kind = _localname_of_tag(child.tag)
         if child_kind == "notes":
-            for descendant in child.iter():
-                if (
-                    isinstance(descendant.tag, str)
-                    and _localname_of_tag(descendant.tag) == "history-note"
-                ):
-                    yield descendant
+            # lxml performs the descendant QName selection in C while retaining
+            # document order for both namespaced and unnamespaced source tags.
+            # The surrounding ownership walk remains Python-owned: only notes
+            # that are direct children of this source node are attached here.
+            yield from child.iter("{*}history-note")
         elif child_kind == "history-note":
             yield child
 
