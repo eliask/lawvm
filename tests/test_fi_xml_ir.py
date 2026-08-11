@@ -1,4 +1,5 @@
 from lxml import etree
+from typing import cast
 
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.tree_ops import check_invariants
@@ -143,16 +144,26 @@ def test_fi_real_2011_266_splits_inline_paragraph_continuation() -> None:
     xml = get_corpus_store().read_source("2011/266")
     assert xml is not None
     root = etree.fromstring(xml)
+    paragraph_elements = cast(
+        list[etree._Element],
+        root.xpath("//*[local-name()='paragraph']"),
+    )
     candidate = next(
         paragraph
-        for paragraph in root.xpath("//*[local-name()='paragraph']")
-        if "hakemuksen tutkittavaksi" in " ".join("".join(paragraph.itertext()).split())
+        for paragraph in paragraph_elements
+        if "hakemuksen tutkittavaksi" in " ".join(
+            "".join(str(fragment) for fragment in paragraph.itertext()).split()
+        )
         and paragraph.xpath(
             "following-sibling::*[local-name()='paragraph'][1]"
             "/*[local-name()='num'][starts-with(normalize-space(.), '5')]"
         )
     )
-    subsection_el = candidate.xpath("ancestor::*[local-name()='subsection'][1]")[0]
+    subsection_candidates = cast(
+        list[etree._Element],
+        candidate.xpath("ancestor::*[local-name()='subsection'][1]"),
+    )
+    subsection_el = subsection_candidates[0]
 
     subsection = fi_xml_to_ir_node(subsection_el, _fi_label_postprocessor)
     paragraphs = [child for child in subsection.children if child.kind == IRNodeKind.PARAGRAPH]
