@@ -6,6 +6,9 @@ has been replaced with a narrow ``except ValueError``.  On a caught failure the
 loop now emits ``uk_effect_fee_target_refinement_failed`` via
 ``_append_uk_effect_lowering_observation`` so the silent fallback is visible
 and strict-mode callers can gate on it.
+The target prelude now owns the canonical ``LegalAddress`` before this loop,
+so these tests inject failure at the table-driven refinement helper rather
+than sabotaging that earlier typed target carrier.
 
 AGENTS.md obligations covered:
   §1.10  narrow try-except in non-test code
@@ -60,11 +63,11 @@ def _fee_target_effect(
 
 
 # ===========================================================================
-# Test 1 — Synthetic positive: ValueError in _parse_affected_target
+# Test 1 — Synthetic positive: ValueError in table-driven refinement
 # ===========================================================================
 
 def test_fee_target_refinement_value_error_emits_observation() -> None:
-    """When _parse_affected_target raises ValueError, the observation is emitted.
+    """When table-driven refinement raises ValueError, the observation is emitted.
 
     The original t_str must still appear in the lowering output path (fallback
     preserved).  The observation must be present in lowering_rejections_out.
@@ -73,7 +76,7 @@ def test_fee_target_refinement_value_error_emits_observation() -> None:
     effect = _fee_target_effect()
 
     with patch(
-        "lawvm.uk_legislation.effect_compiler._parse_affected_target",
+        "lawvm.uk_legislation.effect_compiler._uk_table_driven_fee_target_refinements",
         side_effect=ValueError("synthetic malformed target for test"),
     ):
         compile_effect_to_ir_ops(
@@ -98,7 +101,7 @@ def test_fee_target_refinement_observation_has_witness_fields() -> None:
     effect = _fee_target_effect(affected_provisions="s. 5(3)")
 
     with patch(
-        "lawvm.uk_legislation.effect_compiler._parse_affected_target",
+        "lawvm.uk_legislation.effect_compiler._uk_table_driven_fee_target_refinements",
         side_effect=ValueError("bad path element"),
     ):
         compile_effect_to_ir_ops(
@@ -121,7 +124,7 @@ def test_fee_target_refinement_observation_has_witness_fields() -> None:
     assert obs["input_t_str"] == "s. 5(3)", (
         f"input_t_str must be the original target string; got {obs['input_t_str']!r}"
     )
-    assert obs["failed_helper"] == "parse_affected_target", (
+    assert obs["failed_helper"] == "table_driven_refinement", (
         f"failed_helper must identify which helper raised; got {obs['failed_helper']!r}"
     )
     assert "bad path element" in obs["exc_message"], (
@@ -139,7 +142,7 @@ def test_fee_target_refinement_observation_strict_disposition_is_block() -> None
     effect = _fee_target_effect()
 
     with patch(
-        "lawvm.uk_legislation.effect_compiler._parse_affected_target",
+        "lawvm.uk_legislation.effect_compiler._uk_table_driven_fee_target_refinements",
         side_effect=ValueError("strict mode test"),
     ):
         compile_effect_to_ir_ops(
@@ -170,11 +173,11 @@ def test_fee_target_refinement_observation_strict_disposition_is_block() -> None
 # ===========================================================================
 
 def test_fee_target_refinement_no_observation_for_valid_parse() -> None:
-    """When _parse_affected_target succeeds, no fee-target-refinement observation fires."""
+    """When target/refinement succeeds, no fee-target observation fires."""
     observations: list[dict[str, Any]] = []
     effect = _fee_target_effect(affected_provisions="s. 5(3)")
 
-    # No monkeypatch — let the real _parse_affected_target run
+    # No monkeypatch — let the real target carrier and refinement run
     compile_effect_to_ir_ops(
         effect,
         None,
@@ -195,13 +198,13 @@ def test_fee_target_refinement_runtime_error_propagates() -> None:
     """A non-ValueError exception (e.g. RuntimeError) is NOT silently caught.
 
     This is the §1.10 test: the narrow except clause must NOT swallow
-    unanticipated exception types.  If _parse_affected_target raises
+    unanticipated exception types.  If table-driven fee refinement raises
     RuntimeError, it must propagate out of compile_effect_to_ir_ops.
     """
     effect = _fee_target_effect()
 
     with patch(
-        "lawvm.uk_legislation.effect_compiler._parse_affected_target",
+        "lawvm.uk_legislation.effect_compiler._uk_table_driven_fee_target_refinements",
         side_effect=RuntimeError("unexpected internal failure for test"),
     ):
         with pytest.raises(RuntimeError, match="unexpected internal failure for test"):
