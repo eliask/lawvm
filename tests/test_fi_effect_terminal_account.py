@@ -9,6 +9,7 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.effect_terminal_account import (
     assess_fi_sv_effect_terminal_coverage,
     FiSvEffectTerminalStatus,
+    FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID,
     PayloadBindingJoinMode,
     build_fi_sv_effect_terminal_account,
 )
@@ -824,6 +825,78 @@ def test_fi_sv_effect_terminal_account_reconciles_typed_unique_scope_rewrite() -
         rows[0].payload_binding_join_mode
         is PayloadBindingJoinMode.SOURCE_SCOPE_RECONCILED
     )
+    assert rows[0].payload_binding_join_rule_id == FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID
+
+
+def test_fi_sv_effect_terminal_account_reconciles_base_scope_for_descendant() -> None:
+    """An immutable-base chapter crosswalk also covers a typed descendant."""
+
+    source_statute = "1995/1171"
+    target = LegalAddress(
+        path=(("chapter", "11"), ("section", "48"), ("subsection", "2"))
+    )
+    payload = IRNode(kind=IRNodeKind.SECTION, label="48")
+    scope = ScopeConfidence(
+        tag="chapter_scope_from_base_unique_descendant",
+        source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+        confidence=ScopeResolutionConfidence.INFERRED,
+        resolved_chapter="11",
+    )
+    resolved = ResolvedOp(
+        op=AmendmentOp(
+            op_id="replace-48-2",
+            op_type=OpType.REPLACE,
+            target_section="48",
+            target_unit_kind="section",
+            target_chapter="11",
+            target_paragraph=2,
+            source_statute=source_statute,
+            scope_provenance_tags=("chapter_scope_from_base_unique_descendant",),
+            scope_confidence=scope,
+        ),
+        muutos_ir=payload,
+        cross_ir=None,
+        amend_sub_ir=None,
+        target_norm="48",
+        target_unit_kind="section",
+        op_id="replace-48-2",
+        _op_type_seed=OpType.REPLACE,
+        _target_address_override=target,
+        _source_statute_override=source_statute,
+        scope_provenance_tags=("chapter_scope_from_base_unique_descendant",),
+        scope_confidence=scope,
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        resolved_operations=(resolved,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": source_statute,
+                "detail": {
+                    "op_id": "replace-48-2",
+                    "action_type": "replace",
+                    "target_unit_kind": "section",
+                    "target_norm": "48",
+                    "target_chapter": "11",
+                    "target_paragraph": "2",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(
+            _payload_binding_finding(
+                source_statute=source_statute,
+                target_path=(("chapter", "3"), ("section", "48")),
+                payload_source_path=(("chapter", "4"), ("section", "48")),
+                binding_ref="source-chapter-4-section-48",
+            ),
+        ),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+    assert rows[0].payload_binding_join_mode is PayloadBindingJoinMode.SOURCE_SCOPE_RECONCILED
+    assert rows[0].payload_binding_join_rule_id == FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID
 
 
 def test_fi_sv_effect_terminal_account_does_not_reconcile_unwitnessed_scope_alias() -> None:
@@ -1085,13 +1158,18 @@ def test_sv_replay_terminal_account_reconciles_historical_scoped_sections() -> N
         assert coverage.complete
         assert coverage.terminal_row_count == coverage.expected_occurrence_count
 
-        for op_id in ("op_7", "op_43", "op_54"):
+        for op_id in ("op_7", "op_54"):
             row = rows[op_id]
             assert row.status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
             assert (
                 row.payload_binding_join_mode
                 is PayloadBindingJoinMode.UNSCOPED_SOURCE_CONTAINER
             )
+        for op_id in ("op_43", "op_46", "op_47", "op_48"):
+            row = rows[op_id]
+            assert row.status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+            assert row.payload_binding_join_mode is PayloadBindingJoinMode.SOURCE_SCOPE_RECONCILED
+            assert row.payload_binding_join_rule_id == FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID
     finally:
         store.close()
 

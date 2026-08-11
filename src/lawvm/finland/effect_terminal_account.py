@@ -19,7 +19,7 @@ from typing import cast
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding
 from lawvm.core.stage_result import Residual
-from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.ops import ResolvedOp, ScopeResolutionSource
 from lawvm.finland.helpers import (
     canonical_structural_address,
 )
@@ -33,6 +33,13 @@ FI_SV_EFFECT_TERMINAL_KIND = "APPLY.SV_EFFECT_TERMINAL"
 FI_SV_EFFECT_TERMINAL_RULE_ID = "fi.sv.effect_terminal_account.v1"
 FI_SV_EFFECT_TERMINAL_COVERAGE_KIND = "APPLY.SV_EFFECT_TERMINAL_COVERAGE"
 FI_SV_EFFECT_TERMINAL_COVERAGE_RULE_ID = "fi.sv.effect_terminal_account.coverage.v1"
+# This is an evidence-plane crosswalk only.  The FI scope resolver has already
+# selected the live target; this rule permits the terminal account to join the
+# source-model payload witness when that typed target moved chapters while
+# retaining the same section/container leaf.
+FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID = (
+    "fi.sv.payload_binding.source_live_scope_crosswalk.v1"
+)
 
 
 class FiSvEffectTerminalStatus(StrEnum):
@@ -155,6 +162,7 @@ class FiSvEffectTerminal:
     payload_source_address: LegalAddress | None = None
     payload_binding_ref: str = ""
     payload_binding_join_mode: PayloadBindingJoinMode | None = None
+    payload_binding_join_rule_id: str = ""
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -194,6 +202,8 @@ class FiSvEffectTerminal:
             )
         if type(self.payload_binding_ref) is not str:
             raise TypeError("payload_binding_ref must be str")
+        if type(self.payload_binding_join_rule_id) is not str:
+            raise TypeError("payload_binding_join_rule_id must be str")
         if self.payload_binding_join_mode is not None and type(
             self.payload_binding_join_mode
         ) is not PayloadBindingJoinMode:
@@ -242,6 +252,7 @@ class FiSvEffectTerminal:
                     if self.payload_binding_join_mode is not None
                     else ""
                 ),
+                "payload_binding_join_rule_id": self.payload_binding_join_rule_id,
             },
         }
 
@@ -279,9 +290,16 @@ class _PayloadBindingEvidence:
     source_address: LegalAddress | None
     binding_ref: str
     join_mode: PayloadBindingJoinMode
+    join_rule_id: str = ""
 
 
 _UNIQUE_SECTION_SCOPE_REWRITE_TAG = "chapter_scope_stripped_unique_section"
+_BASE_IDENTITY_SCOPE_TAGS = frozenset(
+    {
+        "chapter_scope_from_base_unique_section",
+        "chapter_scope_from_base_unique_descendant",
+    }
+)
 
 
 def _scope_reconciled_source_alias(
@@ -295,21 +313,55 @@ def _scope_reconciled_source_alias(
     FI's ClauseAST can own a source-body section under one chapter while the
     live target resolver places the same unique section under another chapter.
     The payload binding remains source-shaped; this helper only joins that
-    evidence to the already-resolved operation.  It deliberately accepts the
-    one named unique-section rewrite, not arbitrary chapter relabels or a
-    rendered-label suffix.
+    evidence to the already-resolved operation.  It accepts the named unique
+    rewrite and immutable-base scope witnesses, including descendant targets;
+    it never relabels a target or searches rendered text.
     """
 
     if source_address is None or resolved_operation is None:
         return False
     scope = resolved_operation.resolved_scope_confidence
-    if scope is None or scope.tag != _UNIQUE_SECTION_SCOPE_REWRITE_TAG:
+    if scope is None:
         return False
-    if len(source_address.path) != len(target_address.path):
+    if scope.tag == _UNIQUE_SECTION_SCOPE_REWRITE_TAG:
+        if scope.source is not ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE:
+            return False
+    elif scope.tag in _BASE_IDENTITY_SCOPE_TAGS:
+        if scope.source is not ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY:
+            return False
+    else:
+        return False
+    resolved_target = _canonical_target_address(
+        resolved_operation.resolved_target_address
+    )
+    if resolved_target != target_address:
+        return False
+
+    # Compare body identity separately from enclosing scope.  A source-model
+    # binding owns a container (normally ``section:N``), while a descendant
+    # operation may target ``section:N/subsection:M``.  The source body must be
+    # an exact prefix of the target body; extra target descendants are already
+    # owned by the FI operation and do not authorize any sibling.
+    source_body = tuple(
+        pair for pair in source_address.path if pair[0] not in {"part", "chapter"}
+    )
+    target_body = tuple(
+        pair for pair in target_address.path if pair[0] not in {"part", "chapter"}
+    )
+    if not source_body or target_body[: len(source_body)] != source_body:
+        return False
+
+    source_scope = tuple(
+        pair for pair in source_address.path if pair[0] in {"part", "chapter"}
+    )
+    target_scope = tuple(
+        pair for pair in target_address.path if pair[0] in {"part", "chapter"}
+    )
+    if len(source_scope) != len(target_scope) or not source_scope:
         return False
     differing_scope_kinds: list[str] = []
     for source_step, target_step in zip(
-        source_address.path, target_address.path, strict=True
+        source_scope, target_scope, strict=True
     ):
         source_kind, source_label = source_step
         target_kind, target_label = target_step
@@ -320,9 +372,9 @@ def _scope_reconciled_source_alias(
         if source_kind not in {"part", "chapter"}:
             return False
         differing_scope_kinds.append(source_kind)
-    # The current FI scope rewrite is specifically a unique chapter-section
-    # crosswalk.  Keep part/chapter identity intact except for that chapter;
-    # a future broader crosswalk must earn its own rule and witness.
+    # The current FI scope crosswalk is specifically a unique chapter-section
+    # relation.  Keep part identity intact; a future broader crosswalk must
+    # earn its own typed witness and rule.
     return differing_scope_kinds == ["chapter"]
 
 
@@ -435,6 +487,11 @@ def _payload_binding_evidence(
                             if unscoped_container and not exact_or_prefix
                             else PayloadBindingJoinMode.EXACT_TARGET
                         )
+                    ),
+                    join_rule_id=(
+                        FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID
+                        if source_scope_reconciled
+                        else ""
                     ),
                 ),
             )
@@ -1536,6 +1593,9 @@ def build_fi_sv_effect_terminal_account(
                 payload_binding_join_mode=(
                     payload_binding.join_mode if payload_binding is not None else None
                 ),
+                payload_binding_join_rule_id=(
+                    payload_binding.join_rule_id if payload_binding is not None else ""
+                ),
             )
         )
 
@@ -1590,6 +1650,7 @@ def build_fi_sv_effect_terminal_account(
 __all__ = [
     "FI_SV_EFFECT_TERMINAL_KIND",
     "FI_SV_EFFECT_TERMINAL_RULE_ID",
+    "FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID",
     "FiSvEffectTerminal",
     "FiSvEffectTerminalStatus",
     "PayloadBindingJoinMode",
