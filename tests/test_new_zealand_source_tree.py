@@ -292,6 +292,28 @@ def test_parse_nz_source_document_history_iterator_keeps_namespaced_notes() -> N
     assert [note.xml_id for note in document.document_history] == ["HN-ns"]
 
 
+def test_history_note_descendant_buckets_preserve_typed_document_order() -> None:
+    """The C-level QName prefilter keeps the old bucket order and namespaces."""
+    note = etree.fromstring(
+        b'''<n:history-note xmlns:n="urn:nz" xmlns="urn:plain">
+          <n:amending-operation id="op-1">amended</n:amending-operation>
+          <amended-provision id="prov-1">Section 1</amended-provision>
+          <n:amending-operation id="op-2">replaced</n:amending-operation>
+          <unrelated>ignored</unrelated>
+        </n:history-note>'''
+    )
+
+    buckets = source_tree._history_note_descendants_by_localname(note)
+
+    assert [element.get("id") for element in buckets["amending-operation"]] == [
+        "op-1",
+        "op-2",
+    ]
+    assert [element.get("id") for element in buckets["amended-provision"]] == [
+        "prov-1"
+    ]
+
+
 def test_parse_nz_source_document_marks_end_skeleton_nodes_without_dropping_them() -> None:
     xml = b"""\
 <act>
