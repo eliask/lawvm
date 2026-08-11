@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from enum import StrEnum
 from typing import Any, cast
 
 import pytest
@@ -378,3 +379,35 @@ def test_duplicate_opless_adjudications_fail_instead_of_using_ordinals() -> None
             base_id="base/1",
             as_of="2026-01-01",
         )
+
+
+class _EvidenceStatus(StrEnum):
+    DATED = "dated"
+
+
+def test_opless_identity_accepts_typed_enum_detail_values() -> None:
+    typed = CompileAdjudication(
+        kind="temporal_status",
+        message="dated status",
+        source_statute="base/1",
+        blocking=False,
+        phase="temporal",
+        detail={"effective_status": _EvidenceStatus.DATED},
+    )
+    plain = CompileAdjudication(
+        kind="temporal_status",
+        message="dated status",
+        source_statute="base/1",
+        blocking=False,
+        phase="temporal",
+        detail={"effective_status": "dated"},
+    )
+
+    typed_row = adjudication_finding_evidence_rows(
+        (typed,), frontend_id="test", base_id="base/1", as_of="2026-01-01"
+    )[0]
+    plain_row = adjudication_finding_evidence_rows(
+        (plain,), frontend_id="test", base_id="base/1", as_of="2026-01-01"
+    )[0]
+
+    assert typed_row.finding_id == plain_row.finding_id

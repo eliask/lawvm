@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any, Iterable, Mapping, cast, overload
 
 from lawvm.core.diagnostic_records import (
@@ -283,6 +284,12 @@ def _canonical_identity_value(value: Any, *, path: str) -> object:
     representation (or falling back to an ordinal).
     """
 
+    if isinstance(value, Enum):
+        # Enum carriers are typed semantic values, but their stable identity
+        # is the value that crosses the evidence/projection boundary. Recurse
+        # so non-scalar enum values remain subject to the same strict shape
+        # checks as ordinary detail values.
+        return _canonical_identity_value(value.value, path=f"{path}.value")
     if value is None or type(value) in (str, int, float, bool):
         return value
     if isinstance(value, Mapping):
