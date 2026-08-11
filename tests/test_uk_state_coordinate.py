@@ -95,6 +95,53 @@ def test_exact_coordinates_are_required_for_comparison() -> None:
     assert left.coordinate_digest == right.coordinate_digest
 
 
+def test_commensurability_ignores_evidence_and_keeper_manifestation_identity() -> None:
+    left = _coordinate()
+    right = replace(
+        left,
+        extent=replace(left.extent, evidence_refs=("independent-source:extent",)),
+        keeper_manifestation=replace(
+            left.keeper_manifestation,
+            kind=UKKeeperManifestationKind.LATEST_REVISED,
+            locator="https://keeper.example/revised.xml",
+            digest="c" * 64,
+            legal_as_of="",
+            source_status="revised-keeper",
+        ),
+    )
+
+    result = compare_uk_state_coordinates(left, right)
+
+    assert result.comparable is True
+    assert result.status is UKCheckpointCommensurabilityStatus.EXACT
+    assert result.mismatched_dimensions == ()
+    assert "extent" in result.matched_dimensions
+    assert left.coordinate_digest != right.coordinate_digest
+
+
+def test_outstanding_keeper_effects_block_even_matching_legal_dimensions() -> None:
+    coordinate = _coordinate()
+    outstanding = replace(
+        coordinate,
+        keeper_manifestation=replace(
+            coordinate.keeper_manifestation,
+            outstanding_unapplied_effects=True,
+        ),
+    )
+
+    result = compare_uk_state_coordinates(coordinate, outstanding)
+
+    assert result.status is UKCheckpointCommensurabilityStatus.NON_COMMENSURATE
+    assert result.comparable is False
+    assert result.mismatched_dimensions == (
+        "keeper_manifestation.outstanding_unapplied_effects",
+    )
+    assert result.blocking_findings == (
+        "uk_state_coordinate.dimension_mismatch",
+        "uk_state_coordinate.keeper_outstanding_unapplied_effects",
+    )
+
+
 def test_coordinate_mismatch_is_blocking_and_dimension_named() -> None:
     result = compare_uk_state_coordinates(_coordinate(), _coordinate(extent="S"))
     assert result.status is UKCheckpointCommensurabilityStatus.NON_COMMENSURATE

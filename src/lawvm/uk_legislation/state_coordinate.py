@@ -27,6 +27,12 @@ UK_STATE_COORDINATE_RULE_ID = "uk_state_coordinate.typed_commensurability_v1"
 UK_EFFECT_COORDINATE_DIMENSION_SOURCE_MISSING_RULE_ID = (
     "uk_state_coordinate.effect_dimension_source_missing"
 )
+UK_KEEPER_OUTSTANDING_EFFECTS_RULE_ID = (
+    "uk_state_coordinate.keeper_outstanding_unapplied_effects"
+)
+UK_COORDINATE_DIMENSION_MISMATCH_RULE_ID = (
+    "uk_state_coordinate.dimension_mismatch"
+)
 
 
 class UKCoordinateDimensionName(StrEnum):
@@ -296,10 +302,36 @@ class UKCheckpointCommensurability:
     status: UKCheckpointCommensurabilityStatus
     mismatched_dimensions: tuple[str, ...] = ()
     reason: str = ""
+    matched_dimensions: tuple[str, ...] = ()
+    blocking_findings: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "left_digest",
+            "right_digest",
+            "reason",
+        ):
+            if type(getattr(self, field_name)) is not str:
+                raise TypeError(f"{field_name} must be text")
+        for field_name in (
+            "mismatched_dimensions",
+            "matched_dimensions",
+            "blocking_findings",
+        ):
+            values = tuple(getattr(self, field_name))
+            if any(type(value) is not str or not value.strip() for value in values):
+                raise ValueError(f"{field_name} must contain non-empty text")
+            object.__setattr__(self, field_name, values)
 
     @property
     def blocking(self) -> bool:
         return self.status is not UKCheckpointCommensurabilityStatus.EXACT
+
+    @property
+    def comparable(self) -> bool:
+        """Whether the two legal-state values may be compared."""
+
+        return not self.blocking
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -309,7 +341,10 @@ class UKCheckpointCommensurability:
             "status": self.status.value,
             "mismatched_dimensions": list(self.mismatched_dimensions),
             "reason": self.reason,
+            "matched_dimensions": list(self.matched_dimensions),
+            "blocking_findings": list(self.blocking_findings),
             "blocking": self.blocking,
+            "comparable": self.comparable,
         }
 
 
@@ -326,44 +361,76 @@ def compare_uk_state_coordinates(
             status=UKCheckpointCommensurabilityStatus.NON_COMMENSURATE,
             mismatched_dimensions=("statute_id",),
             reason="coordinates name different statutes",
+            blocking_findings=(UK_COORDINATE_DIMENSION_MISMATCH_RULE_ID,),
         )
-    names = tuple(dimension.name.value for dimension in left.dimensions)
-    mismatches = [
-        name
-        for name, left_dimension, right_dimension in zip(
-            names, left.dimensions, right.dimensions, strict=True
+    mismatches: list[str] = []
+    matched: list[str] = []
+    unknown: list[str] = []
+    for left_dimension, right_dimension in zip(
+        left.dimensions, right.dimensions, strict=True
+    ):
+        name = left_dimension.name.value
+        semantic_match = (
+            left_dimension.name is right_dimension.name
+            and left_dimension.status is right_dimension.status
+            and left_dimension.value == right_dimension.value
         )
-        if left_dimension != right_dimension
-    ]
+        if not semantic_match:
+            mismatches.append(name)
+        elif left_dimension.terminal:
+            matched.append(name)
+        else:
+            unknown.append(name)
     if left.effect_checkpoint != right.effect_checkpoint:
         mismatches.append("effect_checkpoint")
-    if left.keeper_manifestation != right.keeper_manifestation:
-        mismatches.append("keeper_manifestation")
+    else:
+        matched.append("effect_checkpoint")
+
+    # Keeper source identity is evidence, not the legal-state value.  Locator,
+    # digest, source status, and manifestation kind may legitimately differ
+    # between replay and keeper sides.  An outstanding unapplied effect is
+    # different: it proves the keeper is not at the requested checkpoint.
+    if (
+        left.keeper_manifestation.outstanding_unapplied_effects
+        or right.keeper_manifestation.outstanding_unapplied_effects
+    ):
+        mismatches.append("keeper_manifestation.outstanding_unapplied_effects")
+        blocking_findings = (UK_KEEPER_OUTSTANDING_EFFECTS_RULE_ID,)
+    else:
+        blocking_findings = ()
     if mismatches:
+        blocking_findings = tuple(
+            dict.fromkeys(
+                (
+                    UK_COORDINATE_DIMENSION_MISMATCH_RULE_ID,
+                    *blocking_findings,
+                )
+            )
+        )
         return UKCheckpointCommensurability(
             left_digest=left.coordinate_digest,
             right_digest=right.coordinate_digest,
             status=UKCheckpointCommensurabilityStatus.NON_COMMENSURATE,
             mismatched_dimensions=tuple(mismatches),
             reason="legal-state coordinate dimensions differ",
+            matched_dimensions=tuple(matched),
+            blocking_findings=blocking_findings,
         )
-    if not left.fully_specified or not right.fully_specified:
+    if unknown or not left.fully_specified or not right.fully_specified:
         return UKCheckpointCommensurability(
             left_digest=left.coordinate_digest,
             right_digest=right.coordinate_digest,
             status=UKCheckpointCommensurabilityStatus.UNKNOWN,
-            mismatched_dimensions=tuple(
-                dimension.name.value
-                for dimension in left.dimensions + right.dimensions
-                if not dimension.terminal
-            ),
+            mismatched_dimensions=tuple(dict.fromkeys(unknown)),
             reason="at least one coordinate dimension is not terminal",
+            matched_dimensions=tuple(matched),
         )
     return UKCheckpointCommensurability(
         left_digest=left.coordinate_digest,
         right_digest=right.coordinate_digest,
         status=UKCheckpointCommensurabilityStatus.EXACT,
         reason="all legal-state dimensions and source checkpoints agree",
+        matched_dimensions=tuple(matched),
     )
 
 
@@ -692,6 +759,8 @@ def derive_uk_effect_coordinate_dispositions(
 __all__ = [
     "UK_STATE_COORDINATE_RULE_ID",
     "UK_EFFECT_COORDINATE_DIMENSION_SOURCE_MISSING_RULE_ID",
+    "UK_KEEPER_OUTSTANDING_EFFECTS_RULE_ID",
+    "UK_COORDINATE_DIMENSION_MISMATCH_RULE_ID",
     "UKCheckpointCommensurability",
     "UKCheckpointCommensurabilityStatus",
     "UKCoordinateDimension",

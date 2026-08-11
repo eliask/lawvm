@@ -13,6 +13,7 @@ Integration tests (require data/uk_legislation.farchive):
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,7 @@ from lawvm.tools.uk_structural_review import (
     _bucket_eid,
     _classify_eids,
     _coordinate_guarded_comparison,
+    _keeper_pit_date,
     _normalize_text,
     _render_diff,
 )
@@ -153,6 +155,35 @@ def test_coordinate_guard_runs_rows_only_for_matching_exact_coordinates() -> Non
     assert result is not None
     assert result.comparable is True
     assert result.rows
+
+
+def test_keeper_pit_date_uses_its_own_typed_date() -> None:
+    coordinate = _review_coordinate()
+    pit = replace(
+        coordinate,
+        keeper_manifestation=replace(
+            coordinate.keeper_manifestation,
+            kind=UKKeeperManifestationKind.POINT_IN_TIME,
+            legal_as_of="2026-01-01",
+        ),
+    )
+
+    assert _keeper_pit_date(pit) == "2026-01-01"
+    assert _keeper_pit_date(coordinate) is None
+
+
+def test_keeper_pit_date_rejects_mismatch_instead_of_replaying_date() -> None:
+    coordinate = _review_coordinate()
+    mismatched = replace(
+        coordinate,
+        keeper_manifestation=replace(
+            coordinate.keeper_manifestation,
+            kind=UKKeeperManifestationKind.POINT_IN_TIME,
+            legal_as_of="2025-12-31",
+        ),
+    )
+
+    assert _keeper_pit_date(mismatched) is None
 
 
 # ---------------------------------------------------------------------------

@@ -503,6 +503,31 @@ def _coordinate_pit_date(coordinate: UKLegalStateCoordinate | None) -> str | Non
     return dimension.value if _ISO_DATE_RE.fullmatch(dimension.value) else None
 
 
+def _keeper_pit_date(coordinate: UKLegalStateCoordinate | None) -> str | None:
+    """Return the keeper's own PIT date, never the replay date by fallback.
+
+    The keeper manifestation is a separate evidence plane.  A PIT keeper must
+    carry a valid date that agrees with the legal-state ``legal_as_of``
+    dimension; otherwise the caller must block the comparison rather than
+    fetching the replay's date and silently comparing a different snapshot.
+    """
+
+    if coordinate is None:
+        return None
+    manifestation = coordinate.keeper_manifestation
+    if manifestation.kind is not UKKeeperManifestationKind.POINT_IN_TIME:
+        return None
+    manifestation_date = manifestation.legal_as_of
+    coordinate_date = _coordinate_pit_date(coordinate)
+    if (
+        not _ISO_DATE_RE.fullmatch(manifestation_date)
+        or coordinate_date is None
+        or manifestation_date != coordinate_date
+    ):
+        return None
+    return manifestation_date
+
+
 def _block_coordinate(
     current: UKCheckpointCommensurability,
     *,
@@ -512,12 +537,22 @@ def _block_coordinate(
     """Preserve a coordinate mismatch while adding a verified source witness."""
 
     mismatches = tuple(dict.fromkeys((*current.mismatched_dimensions, dimension)))
+    blocking_findings = tuple(
+        dict.fromkeys(
+            (
+                *current.blocking_findings,
+                "uk_state_coordinate.source_manifestation_blocked",
+            )
+        )
+    )
     return UKCheckpointCommensurability(
         left_digest=current.left_digest,
         right_digest=current.right_digest,
         status=UKCheckpointCommensurabilityStatus.NON_COMMENSURATE,
         mismatched_dimensions=mismatches,
         reason=reason,
+        matched_dimensions=current.matched_dimensions,
+        blocking_findings=blocking_findings,
     )
 
 
@@ -660,13 +695,35 @@ def dump_uk_statute(
 
     with Farchive(resolved_db) as archive:
         replay_pit_date = _coordinate_pit_date(replay_coordinate)
-        oracle_pit_date = (
-            replay_pit_date
-            if oracle_coordinate is not None
+        oracle_pit_date = _keeper_pit_date(oracle_coordinate)
+        if (
+            oracle_coordinate is not None
             and oracle_coordinate.keeper_manifestation.kind
             is UKKeeperManifestationKind.POINT_IN_TIME
-            else None
-        )
+            and oracle_pit_date is None
+        ):
+            reason = (
+                "keeper PIT manifestation date is missing, invalid, or differs "
+                "from the typed legal_as_of coordinate"
+            )
+            if coordinate_commensurability is None:
+                coordinate_commensurability = UKCheckpointCommensurability(
+                    left_digest=(
+                        replay_coordinate.coordinate_digest
+                        if replay_coordinate is not None
+                        else ""
+                    ),
+                    right_digest=oracle_coordinate.coordinate_digest,
+                    status=UKCheckpointCommensurabilityStatus.NON_COMMENSURATE,
+                    mismatched_dimensions=("keeper_manifestation.legal_as_of",),
+                    reason=reason,
+                )
+            else:
+                coordinate_commensurability = _block_coordinate(
+                    coordinate_commensurability,
+                    dimension="keeper_manifestation.legal_as_of",
+                    reason=reason,
+                )
         # 1. Load enacted base
         enacted_url = _archive_url_for_statute(statute_id, pit_date=None, enacted=True)
         base_bytes = archive.get(enacted_url)
