@@ -134,6 +134,12 @@ from lawvm.finland.totalization_table import FI_TOTALIZATION_TABLE
 from lawvm.substrate.canonical_json import nfc
 
 if TYPE_CHECKING:
+    from lawvm.finland.operation_account_qualification import (
+        FiOperationAccountQualificationReport,
+    )
+    from lawvm.finland.operation_outcome_qualification import (
+        FiOperationOutcomeQualificationReport,
+    )
     from lawvm.finland.promotion_dependency import FiPromotionDependencyEvidence
 
 _COVERAGE_UNIT = "account_local_execution_subject_members"
@@ -289,6 +295,33 @@ class FiPromotionApplyBatchClosed:
         return build_fi_promotion_dependency_evidence(
             execution_subject_root=self.execution_subject_root,
             occurrences=self.ordered_occurrences,
+        )
+
+    @property
+    def operation_outcome_qualification(
+        self,
+    ) -> "FiOperationOutcomeQualificationReport":
+        """Return the evidence-only terminal-outcome qualification for this batch."""
+
+        from lawvm.finland.operation_outcome_qualification import (
+            qualify_fi_operation_outcomes,
+        )
+
+        return qualify_fi_operation_outcomes(self)
+
+    @property
+    def operation_account_qualification(
+        self,
+    ) -> "FiOperationAccountQualificationReport":
+        """Return the evidence-only actual-operation qualification for this batch."""
+
+        from lawvm.finland.operation_account_qualification import (
+            qualify_fi_operation_accounts,
+        )
+
+        return qualify_fi_operation_accounts(
+            self,
+            outcome_report=self.operation_outcome_qualification,
         )
 
 

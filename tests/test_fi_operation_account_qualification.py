@@ -49,13 +49,16 @@ def _closed_batch() -> FiPromotionApplyBatchClosed:
 
 
 def test_real_fi_apply_occurrence_is_checked_from_snapshots_and_receipt() -> None:
-    report = qualify_fi_operation_accounts(_closed_batch())
+    batch = _closed_batch()
+    report = qualify_fi_operation_accounts(batch)
 
     assert report.status is FiOperationAccountQualificationStatus.BLOCKED
     assert report.outcome_report_bound
     assert report.outcome_report is not None
     assert report.outcome_report_status == "qualified"
     assert report.outcome_report_root == report.outcome_report.report_root
+    assert batch.operation_outcome_qualification.report_root == report.outcome_report_root
+    assert batch.operation_account_qualification.report_root == report.report_root
     assert report.authorizes_mutation is False
     assert report.replay_authorized is False
     assert report.grants_execution_permit is False

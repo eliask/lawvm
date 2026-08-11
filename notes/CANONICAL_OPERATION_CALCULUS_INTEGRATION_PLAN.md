@@ -121,6 +121,17 @@ blocker, and unbound/foreign crosswalk rejection.  Stable source/occurrence
 identity, independent non-landed account facts, full family coverage, and
 second-frontend qualification remain open.
 
+**Closed-batch qualification wiring (2026-08-11):** The exact
+`FiPromotionApplyBatchClosed` owner now exposes lazy
+`operation_outcome_qualification` and `operation_account_qualification`
+properties.  Both delegate to the existing adapters over the retained closed
+occurrence tuple; the account property passes the batch-bound outcome report
+through the exact crosswalk.  These properties add no stored/public fields,
+do not rerun apply, and retain `replay_authorized=False` and
+`authorizes_mutation=False`.  The production-path witness is part of
+`tests/test_fi_operation_account_qualification.py` and checks that both
+property roots match the direct adapter results.
+
 # Canonical Operation Calculus — Integration and Delegation Plan
 
 ## 1. Decision
