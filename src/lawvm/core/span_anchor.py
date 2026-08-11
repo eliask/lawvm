@@ -66,6 +66,7 @@ _NON_ANCHORABLE_KINDS: FrozenSet[IRNodeKind] = frozenset(
         IRNodeKind.SCHEDULE,
         IRNodeKind.SCHEDULE_ENTRY,
         IRNodeKind.APPENDIX,
+        IRNodeKind.ANNEX,
         IRNodeKind.BLOCK,
         IRNodeKind.HCONTAINER,
         IRNodeKind.NUM,
