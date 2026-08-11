@@ -21,7 +21,7 @@ import json
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import date, datetime
-from typing import Any, Literal, Mapping, cast
+from typing import Any, Literal, Mapping, Self, SupportsIndex, cast
 
 from lawvm.core.frozen_values import FrozenDict
 
@@ -52,10 +52,10 @@ class FrozenList(list[Any]):
     def extend(self, values: object) -> None:
         raise TypeError("FrozenList is immutable")
 
-    def insert(self, index: int, value: Any) -> None:
+    def insert(self, index: SupportsIndex, value: Any) -> None:
         raise TypeError("FrozenList is immutable")
 
-    def pop(self, index: int = -1) -> Any:
+    def pop(self, index: SupportsIndex = -1) -> Any:
         raise TypeError("FrozenList is immutable")
 
     def remove(self, value: Any) -> None:
@@ -70,7 +70,7 @@ class FrozenList(list[Any]):
     def __iadd__(self, values: object) -> "FrozenList":
         raise TypeError("FrozenList is immutable")
 
-    def __imul__(self, count: int) -> "FrozenList":
+    def __imul__(self, count: SupportsIndex) -> Self:
         raise TypeError("FrozenList is immutable")
 
     def copy(self) -> "FrozenList":
