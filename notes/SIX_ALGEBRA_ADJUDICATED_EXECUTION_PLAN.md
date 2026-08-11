@@ -995,6 +995,32 @@ current integration head before every launch.
 | 11 | AF-G0 | BLOCKED through tasks 8–10 | serial adjudication | Sol + human | Documentation/gate commit only |
 | 12 | AF3–AF6 | BLOCKED | none | Sol convergence + human ratification | No code until gate opens |
 
+### 17.1 Live execution snapshot (2026-08-11)
+
+The queue above was written before the first real verticals ran. The live
+snapshot was evaluated at integration head `6a9f65e75` and recorded by
+documentation commit `131789547`; the semantic states remain current:
+
+| Task | Live state | Evidence / next safe move |
+|---|---|---|
+| A0 | complete, no code change | Reachability audit found no projection/public-claim/CNF/selection path into apply and no AF3–AF6 constructor path. |
+| SM-H1 | integrated | `5fa848465`; real FI `2021/978 → 2022/526` historical bundle/account and source-anchor crosswalk; currentness/correction remain `not_computed`. |
+| CO-R1 | blocked | `CO_R1_EXECUTION_SUBJECT_OWNER_UNAVAILABLE_2022_526`; ordinary FI replay lacks an exact `ExecutionSubjectMember`/`ResolverBindingAccountRecord` and apply-boundary occurrence owner. |
+| CO-R2 | blocked by CO-R1 | Do not promote producer-composed neutral accounts or receipt/projection joins; wait for a real apply-owned primitive path. |
+| FS-R1 | blocked by CO-R2 | Existing partition/selection carriers remain conservative; no real closed transition population is admitted. |
+| ID-R1 | residual integrated | `c251f23db`; selected-state identity/occupancy is explicitly `identity_not_computed` where no replay/timeline owner exists. |
+| CNF-R1 | blocked | Requires a usable FS dossier and owner-bound selected state; no identity-bearing CNF is minted. |
+| PC-R1 | preparation complete, real atom blocked | Evaluator/lifecycle can remain conservative; no claim is evaluated without CO-R2/CNF roots and exact claim context. |
+| SM-C1 | evidence-audit blocked | Official corrigendum/currentness owner, immutable before/after source revisions, and live source-head ownership are absent; retain typed `not_computed` residuals. |
+| UK-X1 | read-only qualification blocked | Existing UK effect-owner report is conservative; no shared schema is changed before an FI E1 vertical. |
+| STORE-D1 | blocked | No generic semantic event store until real source + claim consumers and a reviewed ADR exist. |
+| AF-G0 / AF3–AF6 | blocked | Authority/finality prerequisites remain absent; no authority, namespace, durable CAS, or finality code is permitted. |
+
+This snapshot supersedes the creation-time “State” column for dispatch. It is
+not a new authority or schema contract. Safe parallel work remains limited to
+measurement, cache/index shadowing, frontend-local evidence, and negative tests;
+semantic promotion is serialized at the owners named above.
+
 ## 18. Definition of “genuinely blocked on all lanes”
 
 The program is genuinely blocked only when every ready task above satisfies a
