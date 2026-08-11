@@ -2341,6 +2341,8 @@ def _cited_scope_preflight_has_candidate(
 
 def _direct_cited_section_scopes_from_parse_result(
     parse_result: "ClauseParseResult",
+    *,
+    legal_ops: Sequence[LegalOperation] | None = None,
 ) -> dict[str, tuple[str | None, str | None]] | None:
     """Project an unambiguous explicit section scope without recursive replay.
 
@@ -2359,8 +2361,12 @@ def _direct_cited_section_scopes_from_parse_result(
         or parse_result.residuals
     ):
         return None
-    legal_ops = extract_johtolause_legal_ops_from_parse_result(parse_result)
-    if not legal_ops:
+    typed_legal_ops = (
+        tuple(legal_ops)
+        if legal_ops is not None
+        else tuple(extract_johtolause_legal_ops_from_parse_result(parse_result))
+    )
+    if not typed_legal_ops:
         return None
     supported_actions = {
         StructuralAction.REPLACE,
@@ -2372,7 +2378,7 @@ def _direct_cited_section_scopes_from_parse_result(
         StructuralAction.TEXT_PATCH,
     }
     section_scopes: dict[str, tuple[str | None, str | None]] = {}
-    for legal_op in legal_ops:
+    for legal_op in typed_legal_ops:
         # Preserve the conversion boundary's fail-loud repeal-payload check
         # even though this read-only scope query no longer constructs an
         # AmendmentOp shell.  Unknown actions decline to the incumbent
@@ -2432,6 +2438,7 @@ def _cited_scope_artifact_projection(
     source_bytes: bytes,
     parse_result: "ClauseParseResult",
     master: "ReplayState",
+    legal_ops: Sequence[LegalOperation] | None = None,
 ) -> dict[str, tuple[str | None, str | None]] | None:
     """Project the narrow cited-scope artifact against one live topology.
 
@@ -2449,11 +2456,15 @@ def _cited_scope_artifact_projection(
         or parse_result.residuals
     ):
         return None
-    legal_ops = extract_johtolause_legal_ops_from_parse_result(parse_result)
+    typed_legal_ops = (
+        tuple(legal_ops)
+        if legal_ops is not None
+        else tuple(extract_johtolause_legal_ops_from_parse_result(parse_result))
+    )
     body_chapter_scopes: dict[tuple[str, str | None], str] | None = None
     if any(
         _is_unscoped_whole_section_insert_legal_operation(legal_op)
-        for legal_op in legal_ops
+        for legal_op in typed_legal_ops
     ):
         # This model is a call-local source-stage witness.  Only its compact
         # unique chapter facts cross into the detached artifact; the XML root
@@ -2467,7 +2478,7 @@ def _cited_scope_artifact_projection(
             source_bytes=source_bytes,
         )
         body_chapter_scopes = {}
-        for legal_op in legal_ops:
+        for legal_op in typed_legal_ops:
             if not _is_unscoped_whole_section_insert_legal_operation(legal_op):
                 continue
             section_labels = tuple(
@@ -2488,7 +2499,7 @@ def _cited_scope_artifact_projection(
     artifact = CitedVersionScopeArtifact.from_legal_operations(
         cited_id=cited_id,
         source_bytes=source_bytes,
-        operations=legal_ops,
+        operations=typed_legal_ops,
         body_chapter_scopes=body_chapter_scopes,
     )
     projection = project_cited_scope_artifact(
@@ -2573,7 +2584,19 @@ def _compiled_cited_section_scopes(
         cited_johto,
         parse_totality_policy,
     )
-    direct_scopes = _direct_cited_section_scopes_from_parse_result(cited_parse_result)
+    typed_legal_ops: tuple[LegalOperation, ...] | None = None
+    if (
+        cited_parse_result.parse_error is None
+        and not cited_parse_result.used_legacy_fallback
+        and not cited_parse_result.residuals
+    ):
+        typed_legal_ops = tuple(
+            extract_johtolause_legal_ops_from_parse_result(cited_parse_result)
+        )
+    direct_scopes = _direct_cited_section_scopes_from_parse_result(
+        cited_parse_result,
+        legal_ops=typed_legal_ops,
+    )
     if direct_scopes is not None:
         _store_cited_scope_cache(cache_key, direct_scopes)
         if topology_cache is not None and topology_key is not None:
@@ -2584,6 +2607,7 @@ def _compiled_cited_section_scopes(
         source_bytes=xml_bytes,
         parse_result=cited_parse_result,
         master=master,
+        legal_ops=typed_legal_ops,
     )
     if artifact_scopes is not None:
         _store_cited_scope_cache(cache_key, artifact_scopes)

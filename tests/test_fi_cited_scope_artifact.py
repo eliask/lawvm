@@ -273,7 +273,7 @@ def test_production_cited_scope_lane_uses_artifact_before_recursive_compiler(
     monkeypatch.setattr(
         frontend_compile,
         "_direct_cited_section_scopes_from_parse_result",
-        lambda _result: None,
+        lambda _result, **_kwargs: None,
     )
     monkeypatch.setattr(
         frontend_compile,
@@ -332,15 +332,22 @@ def test_production_cited_scope_lane_uses_unique_source_body_for_whole_insert(
                 b"<content>new</content></section></chapter></body>"
             )
 
+    extract_calls = 0
+
+    def _extract(_result: object) -> tuple[LegalOperation, ...]:
+        nonlocal extract_calls
+        extract_calls += 1
+        return (legal_op,)
+
     monkeypatch.setattr(
         frontend_compile,
         "_direct_cited_section_scopes_from_parse_result",
-        lambda _result: None,
+        lambda _result, **_kwargs: None,
     )
     monkeypatch.setattr(
         frontend_compile,
         "extract_johtolause_legal_ops_from_parse_result",
-        lambda _result: (legal_op,),
+        _extract,
     )
     monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
     monkeypatch.setattr(
@@ -367,3 +374,4 @@ def test_production_cited_scope_lane_uses_unique_source_body_for_whole_insert(
         frontend_compile._cited_scope_cache.clear()
 
     assert result == {"9": (None, "2")}
+    assert extract_calls == 1
