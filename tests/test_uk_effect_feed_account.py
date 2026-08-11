@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from lawvm.uk_legislation.effect_feed_account import (
+    UK_EFFECT_ACCOUNT_OCCURRENCE_ID_MISSING_RULE_ID,
     UKEffectFeedConvergenceStatus,
     UKEffectPageResponse,
     acquire_convergent_effect_feed,
@@ -94,6 +95,21 @@ def test_account_occurrences_keep_duplicate_effect_rows_before_dedup() -> None:
     # canonical record.
     assert len(account.occurrences) == 2
     assert len(account.records) == 1
+
+
+def test_account_blocks_occurrence_without_canonical_effect_id() -> None:
+    page_one = "https://example.test/data.feed"
+    account = build_effect_feed_account(
+        "ukpga/2020/17",
+        ((page_one, _feed(total_pages="1", effect_id="")),),
+    )
+
+    assert len(account.occurrences) == 1
+    assert account.occurrences[0].effect_id == ""
+    assert account.complete is False
+    assert UK_EFFECT_ACCOUNT_OCCURRENCE_ID_MISSING_RULE_ID in (
+        account.parse_rejection_rules
+    )
 
 
 def test_live_acquisition_requires_page_one_convergence() -> None:

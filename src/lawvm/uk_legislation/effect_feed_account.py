@@ -30,6 +30,12 @@ from lawvm.uk_legislation.effects import (
 
 
 UK_EFFECT_ACCOUNT_RULE_ID = "uk_effect_feed_account.immutable_head_v1"
+UK_EFFECT_ACCOUNT_OCCURRENCE_ID_MISSING_RULE_ID = (
+    "uk_effect_feed_account.occurrence_id_missing"
+)
+UK_EFFECT_ACCOUNT_OCCURRENCE_UNPARSED_RULE_ID = (
+    "uk_effect_feed_account.occurrence_unparsed"
+)
 
 
 class UKEffectFeedConvergenceStatus(StrEnum):
@@ -120,6 +126,7 @@ class UKEffectFeedAccountHead:
     def complete(self) -> bool:
         """Return whether this account can be treated as a complete source set."""
 
+        record_ids = frozenset(record.effect_id for record in self.records)
         return (
             self.generation.complete
             and self.convergence_status
@@ -130,6 +137,11 @@ class UKEffectFeedAccountHead:
             and not self.parse_rejection_rules
             and all(
                 witness.payload_valid for witness in self.page_witnesses
+            )
+            and all(
+                occurrence.effect_id
+                and occurrence.effect_id in record_ids
+                for occurrence in self.occurrences
             )
         )
 
@@ -355,20 +367,25 @@ def build_effect_feed_account(
             statute_id=statute_id,
         )
     )
-    rejection_rules = tuple(
-        sorted(
-            {
-                str(row.get("rule_id"))
-                for row in parse_rejections
-                if row.get("blocking") is True
-                and isinstance(row.get("rule_id"), str)
-                and row.get("rule_id")
-            }
-        )
-    )
-    record_digests = tuple(_record_digest(record) for record in records)
     page_tuple = tuple(page_witnesses)
     occurrence_tuple = tuple(occurrences)
+    rejection_rule_set = {
+        str(row.get("rule_id"))
+        for row in parse_rejections
+        if row.get("blocking") is True
+        and isinstance(row.get("rule_id"), str)
+        and row.get("rule_id")
+    }
+    record_ids = frozenset(record.effect_id for record in records)
+    if any(not occurrence.effect_id for occurrence in occurrence_tuple):
+        rejection_rule_set.add(UK_EFFECT_ACCOUNT_OCCURRENCE_ID_MISSING_RULE_ID)
+    if any(
+        occurrence.effect_id and occurrence.effect_id not in record_ids
+        for occurrence in occurrence_tuple
+    ):
+        rejection_rule_set.add(UK_EFFECT_ACCOUNT_OCCURRENCE_UNPARSED_RULE_ID)
+    rejection_rules = tuple(sorted(rejection_rule_set))
+    record_digests = tuple(_record_digest(record) for record in records)
     root = _account_root(
         statute_id=statute_id,
         page_witnesses=page_tuple,
