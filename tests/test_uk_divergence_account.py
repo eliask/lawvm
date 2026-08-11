@@ -4,6 +4,7 @@ import json
 from typing import cast
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
+from lawvm.core.assumption_register import assumption_register_root
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.semantic_types import IRNodeKind
@@ -28,6 +29,7 @@ from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
     UKCheckpointCommensurabilityStatus,
 )
+from lawvm.uk_legislation.uk_assumptions import build_uk_assumption_register
 
 
 def _statute(*children: IRNode) -> IRStatute:
@@ -99,6 +101,43 @@ def test_exact_agreement_has_a_terminal_and_stable_account_root() -> None:
     assert first.accounting_complete is True
     assert first.rows[0].terminal is UKDivergenceTerminal.AGREEMENT_EXACT
     assert first.account_root == second.account_root
+
+
+def test_divergence_account_commits_the_uk_assumption_register_root() -> None:
+    statute = _statute(_section("1", "same"))
+    account = build_uk_divergence_account_for_snapshots(
+        statute,
+        statute,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+    )
+
+    expected = assumption_register_root(build_uk_assumption_register())
+    assert account.assumption_register_root == expected
+    assert account.to_dict()["assumption_register_root"] == expected
+
+
+def test_divergence_account_root_changes_when_assumption_root_changes() -> None:
+    statute = _statute(_section("1", "same"))
+    default = build_uk_divergence_account_for_snapshots(
+        statute,
+        statute,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+    )
+    alternate = build_uk_divergence_account_for_snapshots(
+        statute,
+        statute,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+        assumptions=(),
+    )
+
+    assert alternate.assumption_register_root != default.assumption_register_root
+    assert alternate.account_root != default.account_root
 
 
 def test_snapshot_entry_point_reuses_rooted_comparison_owner() -> None:

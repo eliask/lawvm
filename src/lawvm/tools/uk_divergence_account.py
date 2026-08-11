@@ -20,6 +20,10 @@ import hashlib
 import json
 from collections.abc import Sequence
 
+from lawvm.core.assumption_register import AssumptionRegister
+from lawvm.core.assumption_register import (
+    assumption_register_root as compute_assumption_register_root,
+)
 from lawvm.core.ir import IRStatute, LegalAddress
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
@@ -32,6 +36,7 @@ from lawvm.uk_legislation.oracle_suspect_claim import (
     OracleSuspectProofValidation,
     validate_oracle_suspect_proof,
 )
+from lawvm.uk_legislation.uk_assumptions import build_uk_assumption_register
 from lawvm.uk_legislation.source_state import UKStatuteLegalTreeStatus
 from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
@@ -276,9 +281,17 @@ class UKDivergenceAccount:
     effect_account_root: str
     effect_account_complete: bool
     commensurability: UKCheckpointCommensurability
+    assumption_register_root: str
     rows: tuple[UKDivergenceRow, ...]
     conservation: UKDivergenceConservation
     account_root: str
+
+    def __post_init__(self) -> None:
+        if not self.assumption_register_root.startswith("sha256:"):
+            raise ValueError(
+                "divergence account requires a content-addressed UK assumption "
+                "register root"
+            )
 
     @property
     def accounting_complete(self) -> bool:
@@ -295,6 +308,7 @@ class UKDivergenceAccount:
             "account_root": self.account_root,
             "effect_account_root": self.effect_account_root,
             "effect_account_complete": self.effect_account_complete,
+            "assumption_register_root": self.assumption_register_root,
             "source": {
                 "status": self.source.status.value,
                 "locator": self.source.locator,
@@ -581,6 +595,7 @@ def build_uk_divergence_account(
     source: UKDivergenceSourceWitness,
     effect_account: UKEffectFeedAccountHead | None,
     commensurability: UKCheckpointCommensurability | None,
+    assumptions: Sequence[AssumptionRegister] | None = None,
     node_evidence: Sequence[UKDivergenceNodeEvidence] = (),
     oracle_suspect_claims: Sequence[OracleSuspectProofClaim] = (),
     keeper_manifestation_digest: str = "",
@@ -615,6 +630,9 @@ def build_uk_divergence_account(
     if effect_account is not None and effect_account.statute_id != source.statute_id:
         raise ValueError("effect account and source witness must name one statute")
     coordinate = commensurability or _missing_coordinate()
+    resolved_assumption_root = compute_assumption_register_root(
+        build_uk_assumption_register() if assumptions is None else assumptions
+    )
 
     evidence_by_key: dict[UKComparisonNodeKey, UKDivergenceNodeEvidence] = {}
     duplicate_evidence: set[UKComparisonNodeKey] = set()
@@ -763,6 +781,7 @@ def build_uk_divergence_account(
         },
         "effect_account_root": effect_account.account_root if effect_account is not None else "",
         "effect_account_complete": effect_account.complete if effect_account is not None else False,
+        "assumption_register_root": resolved_assumption_root,
         "keeper_manifestation_digest": keeper_manifestation_digest,
         "commensurability": coordinate.to_dict(),
         "rows": [
@@ -816,6 +835,7 @@ def build_uk_divergence_account(
         effect_account_root=(effect_account.account_root if effect_account is not None else ""),
         effect_account_complete=(effect_account.complete if effect_account is not None else False),
         commensurability=coordinate,
+        assumption_register_root=resolved_assumption_root,
         rows=tuple(entries),
         conservation=conservation,
         account_root=_digest_payload(root_payload),
@@ -829,6 +849,7 @@ def build_uk_divergence_account_for_snapshots(
     source: UKDivergenceSourceWitness,
     effect_account: UKEffectFeedAccountHead | None,
     commensurability: UKCheckpointCommensurability | None,
+    assumptions: Sequence[AssumptionRegister] | None = None,
     node_evidence: Sequence[UKDivergenceNodeEvidence] = (),
     oracle_suspect_claims: Sequence[OracleSuspectProofClaim] = (),
     keeper_manifestation_digest: str = "",
@@ -854,6 +875,7 @@ def build_uk_divergence_account_for_snapshots(
         source=source,
         effect_account=effect_account,
         commensurability=commensurability,
+        assumptions=assumptions,
         node_evidence=node_evidence,
         oracle_suspect_claims=oracle_suspect_claims,
         keeper_manifestation_digest=keeper_manifestation_digest,

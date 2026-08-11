@@ -32,7 +32,8 @@ object so a missing or surplus declared non-guarantee is detectable, not folklor
 WHAT THIS DOES **NOT** YET DO (honesty boundary — see the core module docstring):
 v0 is HAND-CURATED. It does not auto-discover assumptions from prose or scan the
 suite's ``xfail`` markers. ``expires_when`` is human-readable, not machine-evaluable.
-The root is not yet wired into the pack manifest / compile dossier, and the UK
+The root is wired into the UK typed divergence dossier/account as detached
+evidence; broader pack-manifest integration remains open. The UK
 ``notes/UK_*.md`` specs are not in
 :data:`~lawvm.core.must_trace.MUST_TRACE_IN_SCOPE_FILES` (UK specs use lowercase
 ``must`` only — —

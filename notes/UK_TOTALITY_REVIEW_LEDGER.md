@@ -902,3 +902,24 @@ Evidence and gates:
 
 This is a static audit-plane improvement.  It does not make source-witness
 addresses replay authority or alter legal-state lookup.
+
+### v299 UK divergence dossier assumption-root binding (2026-08-11)
+
+The typed UK divergence account now carries the deterministic root of the
+declared UK assumption register.  Every account produced through the rooted
+comparison builder records the same content-addressed boundary set in its
+projection and account root; a caller may supply a separately witnessed root
+for an explicitly pinned run by supplying its typed assumption set, but a
+missing root is never represented as an empty or author-set clean claim.  The
+root remains evidence-plane metadata and
+does not enter replay state, node identity, or mutation authorization.
+
+Evidence and gates:
+
+- default and alternate-root production-builder witnesses in
+  ``tests/test_uk_divergence_account.py``;
+- targeted UK divergence-account and assumption-register tests;
+- targeted Ruff and Ty checks.
+
+This closes one W3 dossier-provenance seam only.  It does not make any declared
+assumption false, remove a manual/source frontier, or authorize replay.
