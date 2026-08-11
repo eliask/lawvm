@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from lawvm.core.evidence_contracts import (
+    CorpusFindingEvidenceRow,
+    CorpusOperationEvidenceRow,
+    CorpusRowStatus,
+)
+from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.us_federal.bench import BenchReport, BenchWindow, WindowResult, WindowStatus
+from lawvm.us_federal.evidence_pack import USEvidencePackReport
+from lawvm.us_federal.measurement import (
+    MEASUREMENT_PARITY_RULE_ID,
+    SourceOccurrenceStatus,
+    build_measurement_account,
+    corpus_digest,
+    measurement_row_from_evidence,
+    project_compact,
+    verify_compact_full_parity,
+)
+
+
+def _window() -> BenchWindow:
+    return BenchWindow(
+        title=10,
+        before_year=2020,
+        after_year=2022,
+        include=True,
+        window_law_count=1,
+        prior_edition_years=(),
+        note="synthetic",
+    )
+
+
+def _operation() -> CorpusOperationEvidenceRow:
+    return CorpusOperationEvidenceRow(
+        row_id="row-1",
+        frontend_id="us_federal",
+        source_artifact_id="PLAW-118publ5.xml",
+        source_unit_id="10:1",
+        source_locator="title10:2020->2022",
+        effect_family="replace",
+        canonical_family="replace",
+        evidence_status=CorpusRowStatus.MATCHED,
+        strict_disposition="warn",
+        quirks_disposition=QuirksDisposition.RECORD_RESIDUAL_WITHOUT_REPAIRING_TO_ORACLE,
+        detail={
+            "window": {"key": "title10:2020->2022", "title": 10},
+            "section_key": "10:1",
+            "disposition": "agreement",
+            "oracle_changed": True,
+            "match_text": "old text",
+            "replacement": "new text",
+            "source_span": "plaw:118-5#section-2/quote-1",
+        },
+    )
+
+
+def _finding() -> CorpusFindingEvidenceRow:
+    return CorpusFindingEvidenceRow(
+        finding_id="finding-1",
+        frontend_id="us_federal",
+        family="source_footing_gap",
+        rule_id="us_missing_source",
+        phase="dry_run",
+        message="source unavailable",
+        source_artifact_id="PLAW-118publ6.xml",
+        source_unit_id="10:2",
+        strict_disposition="warn",
+        quirks_disposition=QuirksDisposition.RECORD_RESIDUAL_WITHOUT_REPAIRING_TO_ORACLE,
+        evidence={
+            "window": {"key": "title10:2020->2022", "title": 10},
+            "section_key": "10:2",
+            "disposition": "missing_source",
+            "oracle_changed": True,
+        },
+    )
+
+
+def test_source_occurrence_is_content_addressed_and_span_status_is_explicit() -> None:
+    operation = measurement_row_from_evidence(_operation())
+    finding = measurement_row_from_evidence(_finding())
+    assert operation.source_occurrence_status is SourceOccurrenceStatus.PROVED
+    assert finding.source_occurrence_status is SourceOccurrenceStatus.INCOMPLETE
+    assert operation.source_occurrence_key.startswith("sha256:")
+    assert operation.source_occurrence_key == operation.source_occurrence.key
+    assert operation.row_id != finding.row_id
+
+
+def test_compact_full_parity_detects_disposition_drift() -> None:
+    rows = (measurement_row_from_evidence(_operation()), measurement_row_from_evidence(_finding()))
+    compact = project_compact(rows)
+    proof = verify_compact_full_parity(rows, compact)
+    assert proof.rule_id == MEASUREMENT_PARITY_RULE_ID
+    assert proof.ok
+
+    changed = tuple(
+        compact_row
+        if compact_row.row_id != "row-1"
+        else type(compact_row)(
+            row_id=compact_row.row_id,
+            disposition="lawvm_wrong",
+            source_occurrence_key=compact_row.source_occurrence_key,
+            row_kind=compact_row.row_kind,
+        )
+        for compact_row in compact
+    )
+    drift = verify_compact_full_parity(rows, changed)
+    assert not drift.ok
+    assert drift.disposition_mismatches == ("row-1",)
+
+
+def test_measurement_account_preserves_skipped_window_and_census_counts() -> None:
+    window = _window()
+    evaluated = WindowResult(
+        window=window,
+        window_status=WindowStatus.EVALUATED,
+        oracle_changed=2,
+        agreements=1,
+        report=None,
+    )
+    skipped_window = BenchWindow(
+        title=11,
+        before_year=2020,
+        after_year=2022,
+        include=True,
+        window_law_count=1,
+        prior_edition_years=(),
+        note="missing archive",
+    )
+    skipped = WindowResult(
+        window=skipped_window,
+        window_status=WindowStatus.SKIPPED,
+        skip_rule_id="us_bench_window_edition_not_in_archive",
+        derived_window_laws=("PL 118-5",),
+    )
+    account = build_measurement_account(
+        BenchReport(corpus_path="synthetic.csv", results=[evaluated, skipped]),
+        USEvidencePackReport(window_reports=()),
+        commit="deadbeef",
+        corpus_digest_value="sha256:corpus",
+        archive_digest_value="sha256:archive",
+        command="synthetic",
+    )
+    assert account.summary.windows_total == 2
+    assert account.summary.windows_evaluated == 1
+    assert account.summary.windows_skipped == 1
+    assert account.summary.oracle_changed_sections == 2
+    assert account.windows[1].skip_rule_id == "us_bench_window_edition_not_in_archive"
+    assert account.compact_full_parity.ok
+
+
+def test_corpus_digest_is_exact_bytes(tmp_path: Path) -> None:
+    path = tmp_path / "corpus.csv"
+    path.write_bytes(b"title,before,after\n10,2020,2022\n")
+    assert corpus_digest(path).startswith("sha256:")
+    assert corpus_digest(path) == corpus_digest(path)

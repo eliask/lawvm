@@ -68,7 +68,7 @@ from lawvm.uk_legislation.heading_facets import (
 from lawvm.uk_legislation.lowering_records import _append_uk_effect_lowering_observation
 from lawvm.uk_legislation.nlp_parser import (
     UK_MIXED_BODY_HEADING_INSERT_SPLIT_RULE_ID,
-    parse_fragment_substitution,
+    parse_fragment_substitution_typed,
 )
 from lawvm.uk_legislation.source_amendment_program_fragments import (
     _fragment_substitution_amendment_program_inserted_parent_child_insert,
@@ -669,7 +669,7 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
     # parses into ZERO fragments (``infer_source_payload_from_target`` reuses
     # the whole body). Only whole-body-fallback rows may reach the D1 block.
     source_routes_to_text_patch = bool(
-        parse_fragment_substitution(" ".join((extracted_text or "").split()))
+        parse_fragment_substitution_typed(" ".join((extracted_text or "").split()))
     )
     if reject_untyped_foreign_payload_whole_provision_replace(
         effect=effect,
