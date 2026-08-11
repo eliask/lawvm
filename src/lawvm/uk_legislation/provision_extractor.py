@@ -240,37 +240,25 @@ def _build_extraction_context(
     parent_map: dict[ET._Element, ET._Element] = {}
     exact_id_map: dict[str, ET._Element] = {}
     sequence_map: dict[tuple[str, ...], ET._Element] = {}
-    # ``iterwalk`` keeps the traversal in the same document order as
-    # ``root.iter()`` while exposing parent/child boundaries in C.  The former
-    # implementation ran a second Python loop over every child to populate
-    # ``parent_map``; on large affecting-act roots that edge walk dominated the
-    # context build.  A stack of start events produces the identical direct
-    # parent relation and preserves first-wins ordering for both ID indexes.
-    stack: list[ET._Element] = []
-    for event, el in ET.iterwalk(
-        root,
-        events=("start", "end", "comment", "pi"),
-    ):
-        if event == "start":
-            if stack:
-                parent_map[el] = stack[-1]
-            el_id = el.get("id") or el.get("Id")
-            if el_id:
-                norm_el_id = _norm_prov_ref(el_id)
-                if norm_el_id and norm_el_id not in exact_id_map:
-                    exact_id_map[norm_el_id] = el
-                seq = _get_id_sequence(el_id)
-                if seq and seq not in sequence_map:
-                    sequence_map[seq] = el
-            stack.append(el)
-        elif event == "end":
-            stack.pop()
-        elif stack:
-            # ``root.iter()`` (the former implementation) includes comments
-            # and processing instructions in the parent map.  iterwalk only
-            # surfaces those nodes when their events are requested, and they
-            # do not alter the element stack.
-            parent_map[el] = stack[-1]
+    # ``root.iter()`` is a C-level document-order traversal.  Asking each
+    # yielded node for its direct parent avoids the Python event/stack loop
+    # that previously dominated large affecting-act roots.  It also includes
+    # comments and processing instructions, matching the old iterwalk event
+    # set; only ordinary elements participate in the ID indexes.
+    for el in root.iter():
+        parent = el.getparent()
+        if parent is not None:
+            parent_map[el] = parent
+        if not isinstance(el.tag, str):
+            continue
+        el_id = el.get("id") or el.get("Id")
+        if el_id:
+            norm_el_id = _norm_prov_ref(el_id)
+            if norm_el_id and norm_el_id not in exact_id_map:
+                exact_id_map[norm_el_id] = el
+            seq = _get_id_sequence(el_id)
+            if seq and seq not in sequence_map:
+                sequence_map[seq] = el
     ctx = UKExtractionContext(parent_map, exact_id_map, sequence_map)
     _EXTRACTION_CONTEXT_CACHE[root] = ctx
     return ctx
