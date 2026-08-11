@@ -756,11 +756,19 @@ def promote_repealed_by_candidates_to_successor_edges(
                 witness_id=claim.promotion_witness_id,
                 witness_text=claim.promotion_witness_text,
                 rule_id=claim.promotion_rule_id,
+                # A reviewed ``ReferenceSuccessorPromotionClaim`` is not a
+                # generic lifecycle edge: its subject is the routing of
+                # literal references from the predecessor to the successor.
+                # Carry that claim across the typed effect waist instead of
+                # relying on the generic edge witness (which the dated
+                # reference resolver must deliberately ignore).
                 effects=(FamilyTransitionEffect.REFERENCE_SUBSTITUTION,),
                 effect_evidence=(
                     FamilyTransitionEffectEvidence(
                         effect=FamilyTransitionEffect.REFERENCE_SUBSTITUTION,
-                        witness_id=claim.promotion_witness_id,
+                        witness_id=(
+                            f"{claim.promotion_witness_id}:reference-substitution"
+                        ),
                         witness_text=claim.promotion_witness_text,
                         rule_id=claim.promotion_rule_id,
                         scope="references_to_predecessor",

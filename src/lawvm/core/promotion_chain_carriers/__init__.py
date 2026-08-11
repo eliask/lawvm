@@ -58,6 +58,10 @@ from .hashing import (
 from .materiality import operation_materiality_body
 from .mint import mint_execution_permit
 from .source_set import SourceWitnessRecord, SourceWitnessSet
+from .source_account_dependency import (
+    SourceAccountPromotionDependency,
+    adapt_source_account_to_promotion,
+)
 from .transition_account_validation import (
     AccountLocalLandedEvidence,
     AccountLocalMutationBoundaryEvidence,
@@ -141,6 +145,8 @@ __all__ = [
     "ResidualDispositionStatus",
     "SourceWitnessRecord",
     "SourceWitnessSet",
+    "SourceAccountPromotionDependency",
+    "adapt_source_account_to_promotion",
     "TransitionSelectionCoordinates",
     "AccountLocalLandedEvidence",
     "AccountLocalMutationBoundaryEvidence",

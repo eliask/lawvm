@@ -1184,9 +1184,41 @@ def is_segmentation_displacement_neutralized(
 def _register_fi_oracle_comparison():
     from lawvm.semantic.projection import (
         register_oracle_text_normalizer,
+        register_oracle_structural_projector,
         register_presentation_structural_diff_detector,
     )
+    from lawvm.finland.oracle_projection import project_finlex_oracle_structure
+    from lawvm.sweden.inline_repeal_stub import (
+        extract_swedish_repeal_target_range,
+        is_swedish_editorial_repeal_text,
+    )
+
+    def _sv_editorial_slot_resolver(node):
+        if node.kind != "item":
+            return ()
+        wording = next(
+            (facet.text for facet in node.facets if facet.kind == "wording"),
+            node.text,
+        )
+        if not is_swedish_editorial_repeal_text(wording, "item"):
+            return ()
+        return tuple(
+            str(label) for label in extract_swedish_repeal_target_range(wording)
+        )
+
+    def _project_sv_oracle_structure(node, filtered_children):
+        return project_finlex_oracle_structure(
+            node,
+            filtered_children,
+            editorial_slot_resolver=_sv_editorial_slot_resolver,
+        )
+
     register_oracle_text_normalizer("fi", normalize_finlex_oracle_comparison_text)
     register_presentation_structural_diff_detector("fi", is_presentation_structural_diff)
+    # Swedish expressions share the FI structural grammar.  The language key
+    # selects the oracle surface only; it must not create a second Swedish
+    # replay/address resolver.  The established FI oracle projection remains
+    # on its incumbent path until an equivalent FI corpus migration is gated.
+    register_oracle_structural_projector("sv", _project_sv_oracle_structure)
 
 _register_fi_oracle_comparison()

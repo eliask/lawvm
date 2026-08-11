@@ -15,6 +15,7 @@ from lawvm.finland.johtolause.dotted_target_resolution import (
 from lawvm.finland.johtolause.surface_resolve import ResolvedTargetRef
 from lawvm.finland.ops import get_replay_profile
 from lawvm.finland.statute import ReplayState
+from tests.corpus_pin_helpers import pinned_replay
 
 
 def _dotted_source_ir(*, include_target: bool = True) -> IRNode:
@@ -143,3 +144,98 @@ def test_dotted_subparagraph_repeal_preserves_parent_item_and_siblings() -> None
         "lawvm_repeal_placeholder"
         not in state.ir.children[0].children[0].children[0].children[0].attrs
     )
+
+
+def test_dotted_subparagraph_repeal_counts_only_subparagraph_children() -> None:
+    """An unlabeled intro carrier must not shift the replacement ordinal."""
+
+    target = IRNode(kind=IRNodeKind.SUBPARAGRAPH, label="2", text="Target")
+    sibling = IRNode(kind=IRNodeKind.SUBPARAGRAPH, label="3", text="Keep")
+    paragraph = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="3",
+        children=(IRNode(kind=IRNodeKind.INTRO, text="3.3."), target, sibling),
+    )
+    subsection = IRNode(kind=IRNodeKind.SUBSECTION, label="3", children=(paragraph,))
+    section = IRNode(kind=IRNodeKind.SECTION, label="1", children=(subsection,))
+    state = ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=(section,)))
+    view = _ItemApplyView(
+        op_type="REPEAL",
+        source_statute="2007/180",
+        source_effective="2007-02-22",
+        target_unit_kind="section",
+        target_section="1",
+        target_paragraph=3,
+        target_item="32",
+        target_subitem="2",
+        target_special=None,
+        post_repeal_item_shift_label=None,
+        post_repeal_item_shift_effect=None,
+        witness_rule_id=DOTTED_SOURCE_PROOF_RULE_ID,
+    )
+
+    result = _apply_item_repeal(
+        state,
+        view,
+        (("section", "1"),),
+        section,
+        [subsection],
+        get_replay_profile("official_consolidation"),
+        "dotted-intro-ordinal-test",
+    )
+
+    assert result is not None
+    live_parent = result.ir.children[0].children[0].children[0]
+    live_subitems = [
+        child for child in live_parent.children if child.kind is IRNodeKind.SUBPARAGRAPH
+    ]
+    assert [child.label for child in live_subitems] == ["2", "3"]
+    assert live_subitems[0].attrs.get("lawvm_repeal_placeholder") == "1"
+    assert live_subitems[1].text == "Keep"
+
+
+def test_real_2002_1000_dotted_repeal_reaches_pit_materialization() -> None:
+    replay = pinned_replay(
+        "2002/1000",
+        mode="official_consolidation",
+        as_of="2026-08-10",
+        quiet=True,
+    )
+    folded = replay.replay_fold_state.find_section("1")
+    materialized = replay.materialized_state.find_section("1")
+    assert folded is not None
+    assert materialized is not None
+
+    folded_subsection = next(
+        child
+        for child in folded.children
+        if child.kind is IRNodeKind.SUBSECTION and child.label == "3"
+    )
+    folded_paragraph = next(
+        child
+        for child in folded_subsection.children
+        if child.kind is IRNodeKind.PARAGRAPH and child.label == "3"
+    )
+    folded_subitems = [
+        child
+        for child in folded_paragraph.children
+        if child.kind is IRNodeKind.SUBPARAGRAPH
+    ]
+    assert [child.label for child in folded_subitems] == ["1", "2", "3"]
+    assert folded_subitems[1].attrs.get("lawvm_repeal_placeholder") == "1"
+
+    materialized_subsection = next(
+        child
+        for child in materialized.children
+        if child.kind is IRNodeKind.SUBSECTION and child.label == "3"
+    )
+    materialized_paragraph = next(
+        child
+        for child in materialized_subsection.children
+        if child.kind is IRNodeKind.PARAGRAPH and child.label == "3"
+    )
+    assert [
+        child.label
+        for child in materialized_paragraph.children
+        if child.kind is IRNodeKind.SUBPARAGRAPH
+    ] == ["1", "3"]

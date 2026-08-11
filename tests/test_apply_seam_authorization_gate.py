@@ -173,9 +173,17 @@ def test_observe_lane_is_separate_from_production_findings() -> None:
         source_statute="act/2025",
     )
     assert applied.applied
-    # The firewall-hole witness lives in the SEPARATE observe lane.
-    assert len(applied.observations) == 1
-    obs = applied.observations[0]
+    # The firewall-hole witness lives in the SEPARATE observe lane.  Other
+    # typed apply observations (for example operation-closure accounting) may
+    # share that lane; assert the authorization witness itself is total rather
+    # than making the lane's cardinality a semantic contract.
+    authorization_observations = tuple(
+        finding
+        for finding in applied.observations
+        if finding.kind == REPLAY_AUTHORIZATION_PROOF_OBSERVED_FINDING_CODE
+    )
+    assert len(authorization_observations) == 1
+    obs = authorization_observations[0]
     assert isinstance(obs, Finding)
     assert obs.kind == REPLAY_AUTHORIZATION_PROOF_OBSERVED_FINDING_CODE
     assert obs.role == "observation"
@@ -204,7 +212,14 @@ def test_skipped_op_emits_no_observation() -> None:
         source_statute="act/2025",
     )
     assert not applied.applied
-    assert applied.observations == ()
+    # Closure is checked before target resolution and may emit a typed
+    # observation even when the materializer later records a non-mutating
+    # skip.  The authorization-hole witness must still be absent because no
+    # write landed.
+    assert all(
+        finding.kind != REPLAY_AUTHORIZATION_PROOF_OBSERVED_FINDING_CODE
+        for finding in applied.observations
+    )
 
 
 def test_resolved_authorization_closes_the_gate() -> None:

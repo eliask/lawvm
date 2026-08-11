@@ -911,11 +911,18 @@ def _apply_dotted_subparagraph_repeal(
         return state
     subsection_index = exact_subsections[0]
     subsection = subsecs[subsection_index]
+    # ``replace_nth`` indexes only children of the requested kind.  Keep the
+    # ordinal in that same filtered coordinate space: this source shape carries
+    # an ``intro`` sibling before the numbered subparagraphs, so using the raw
+    # child index would replace the following subparagraph (and leave the
+    # targeted one alive).
+    paragraph_children = tuple(
+        child for child in subsection.children if child.kind is IRNodeKind.PARAGRAPH
+    )
     parent_matches = tuple(
         (index, paragraph)
-        for index, paragraph in enumerate(subsection.children)
-        if paragraph.kind is IRNodeKind.PARAGRAPH
-        and paragraph.label
+        for index, paragraph in enumerate(paragraph_children)
+        if paragraph.label
         and normalized_label_key(paragraph.label) == parent_item_norm
     )
     if len(parent_matches) != 1:
@@ -926,11 +933,13 @@ def _apply_dotted_subparagraph_repeal(
         )
         return state
     parent_index, parent = parent_matches[0]
+    subparagraph_children = tuple(
+        child for child in parent.children if child.kind is IRNodeKind.SUBPARAGRAPH
+    )
     subitem_matches = tuple(
         (index, child)
-        for index, child in enumerate(parent.children)
-        if child.kind is IRNodeKind.SUBPARAGRAPH
-        and child.label
+        for index, child in enumerate(subparagraph_children)
+        if child.label
         and normalized_label_key(child.label) == subitem_norm
     )
     if len(subitem_matches) != 1:

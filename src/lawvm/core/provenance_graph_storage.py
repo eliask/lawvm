@@ -25,7 +25,7 @@ import json
 from collections.abc import Mapping
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from lawvm.core.build_consumption import (
     BuildRecord,
@@ -66,6 +66,11 @@ PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID = (
 )
 PROVENANCE_EDGE_PAYLOAD_SHAPE_RULE_ID = "provenance_graph.edge_payload_shape"
 PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID = "provenance_graph.json_mapping_shape"
+PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID = "provenance_graph.node_required_field"
+PROVENANCE_EDGE_REQUIRED_FIELD_RULE_ID = "provenance_graph.edge_required_field"
+PROVENANCE_SNAPSHOT_REQUIRED_FIELD_RULE_ID = "provenance_graph.snapshot_required_field"
+_PRODUCER_KINDS = frozenset({"human", "llm", "service", "script", "institution"})
+_ProducerKind = Literal["human", "llm", "service", "script", "institution"]
 
 
 # ---------------------------------------------------------------------------
@@ -89,13 +94,262 @@ def _required_json_mapping(value: object, *, owner: str) -> dict[str, Any]:
     return dict(cast(Mapping[str, Any], value))
 
 
-def _required_json_mapping_entry(
+def _required_json_field(
+    payload: Mapping[str, Any],
+    field_name: str,
+    *,
+    owner: str,
+    rule_id: str,
+) -> Any:
+    if field_name not in payload:
+        raise ValueError(
+            f"{owner} is missing required field {field_name!r}; "
+            f"rule_id={rule_id}"
+        )
+    return payload[field_name]
+
+
+def _required_json_string(
+    payload: Mapping[str, Any],
+    field_name: str,
+    *,
+    owner: str,
+    rule_id: str,
+) -> str:
+    value = _required_json_field(
+        payload,
+        field_name,
+        owner=owner,
+        rule_id=rule_id,
+    )
+    if not isinstance(value, str):
+        raise TypeError(
+            f"{owner}.{field_name} must be a string; "
+            f"got {type(value).__name__}; rule_id={rule_id}"
+        )
+    if not value.strip():
+        raise ValueError(
+            f"{owner}.{field_name} must be non-empty; rule_id={rule_id}"
+        )
+    return value
+
+
+def _required_json_string_list(
+    payload: Mapping[str, Any],
+    field_name: str,
+    *,
+    owner: str,
+    rule_id: str,
+) -> list[str]:
+    value = _required_json_field(
+        payload,
+        field_name,
+        owner=owner,
+        rule_id=rule_id,
+    )
+    if not isinstance(value, list):
+        raise TypeError(
+            f"{owner}.{field_name} must be a JSON list; "
+            f"got {type(value).__name__}; rule_id={rule_id}"
+        )
+    for index, item in enumerate(value):
+        if not isinstance(item, str) or not item.strip():
+            raise TypeError(
+                f"{owner}.{field_name}[{index}] must be a non-empty string; "
+                f"rule_id={rule_id}"
+            )
+    return value
+
+
+def _required_producer_kind(
+    payload: Mapping[str, Any],
+    field_name: str,
+    *,
+    owner: str,
+    rule_id: str,
+) -> _ProducerKind:
+    value = _required_json_string(
+        payload,
+        field_name,
+        owner=owner,
+        rule_id=rule_id,
+    )
+    if value not in _PRODUCER_KINDS:
+        raise ValueError(
+            f"{owner}.{field_name} has unsupported producer kind {value!r}; "
+            f"rule_id={rule_id}"
+        )
+    return cast(_ProducerKind, value)
+
+
+def _required_json_int_pair(
+    payload: Mapping[str, Any],
+    field_name: str,
+    *,
+    owner: str,
+    rule_id: str,
+) -> tuple[int, int]:
+    value = _required_json_field(
+        payload,
+        field_name,
+        owner=owner,
+        rule_id=rule_id,
+    )
+    if not isinstance(value, list) or len(value) != 2:
+        raise TypeError(
+            f"{owner}.{field_name} must be a JSON list of exactly two integers; "
+            f"got {type(value).__name__}; rule_id={rule_id}"
+        )
+    if any(type(item) is not int for item in value):
+        raise TypeError(
+            f"{owner}.{field_name} must contain only integers; "
+            f"rule_id={rule_id}"
+        )
+    start, end = value
+    if start < 0 or end < start:
+        raise ValueError(
+            f"{owner}.{field_name} must satisfy 0 <= start <= end; "
+            f"rule_id={rule_id}"
+        )
+    return (start, end)
+
+
+def _parse_json_iso_date(
     value: object,
     *,
     owner: str,
-    index: int,
-) -> dict[str, Any]:
-    return _required_json_mapping(value, owner=f"{owner}[{index}]")
+    field_name: str,
+    rule_id: str,
+) -> date:
+    if not isinstance(value, str) or not value.strip():
+        raise TypeError(
+            f"{owner}.{field_name} must be a non-empty ISO date string; "
+            f"got {type(value).__name__}; rule_id={rule_id}"
+        )
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(
+            f"{owner}.{field_name} must be an ISO date string; "
+            f"rule_id={rule_id}"
+        ) from exc
+
+
+def _required_json_iso_date(
+    payload: Mapping[str, Any],
+    field_name: str,
+    *,
+    owner: str,
+    rule_id: str,
+) -> date:
+    return _parse_json_iso_date(
+        _required_json_field(
+            payload,
+            field_name,
+            owner=owner,
+            rule_id=rule_id,
+        ),
+        owner=owner,
+        field_name=field_name,
+        rule_id=rule_id,
+    )
+
+
+def _required_json_iso_datetime(
+    payload: Mapping[str, Any],
+    field_name: str,
+    *,
+    owner: str,
+    rule_id: str,
+) -> datetime:
+    value = _required_json_field(
+        payload,
+        field_name,
+        owner=owner,
+        rule_id=rule_id,
+    )
+    if not isinstance(value, str) or not value.strip():
+        raise TypeError(
+            f"{owner}.{field_name} must be a non-empty ISO datetime string; "
+            f"got {type(value).__name__}; rule_id={rule_id}"
+        )
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(
+            f"{owner}.{field_name} must be an ISO datetime string; "
+            f"rule_id={rule_id}"
+        ) from exc
+
+
+def _deserialize_artifact_ref(
+    value: object,
+    *,
+    owner: str,
+    rule_id: str,
+) -> ArtifactRef:
+    ref = _required_json_mapping(value, owner=owner)
+    return ArtifactRef(
+        artifact_type=_required_json_string(
+            ref,
+            "artifact_type",
+            owner=owner,
+            rule_id=rule_id,
+        ),
+        artifact_id=_required_json_string(
+            ref,
+            "artifact_id",
+            owner=owner,
+            rule_id=rule_id,
+        ),
+        content_hash=_required_json_string(
+            ref,
+            "content_hash",
+            owner=owner,
+            rule_id=rule_id,
+        ),
+    )
+
+
+def _deserialize_source_ref(
+    value: object,
+    *,
+    owner: str,
+    rule_id: str,
+) -> SourceRef:
+    ref = _required_json_mapping(value, owner=owner)
+    return SourceRef(
+        artifact_digest=_required_json_string(
+            ref,
+            "artifact_digest",
+            owner=owner,
+            rule_id=rule_id,
+        ),
+        structural_locator=_required_json_string(
+            ref,
+            "structural_locator",
+            owner=owner,
+            rule_id=rule_id,
+        ),
+        bounded_quote_hash=_required_json_string(
+            ref,
+            "bounded_quote_hash",
+            owner=owner,
+            rule_id=rule_id,
+        ),
+        normalization_policy_id=_required_json_string(
+            ref,
+            "normalization_policy_id",
+            owner=owner,
+            rule_id=rule_id,
+        ),
+        byte_range=_required_json_int_pair(
+            ref,
+            "byte_range",
+            owner=owner,
+            rule_id=rule_id,
+        ),
+    )
 
 
 def _serialize_assertion(a: ProvenanceAssertion) -> dict[str, Any]:
@@ -208,14 +462,10 @@ def _required_attestation_mapping(
             f"ProvenanceAttestation payload is missing required field {field_name!r}; "
             f"rule_id={PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID}"
         )
-    value = payload[field_name]
-    if not isinstance(value, dict):
-        raise TypeError(
-            f"ProvenanceAttestation field {field_name!r} must be a JSON object; "
-            f"got {type(value).__name__}; "
-            f"rule_id={PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID}"
-        )
-    return value
+    return _required_json_mapping(
+        payload[field_name],
+        owner=f"ProvenanceAttestation.{field_name}",
+    )
 
 
 def _required_attestation_list(
@@ -241,54 +491,78 @@ def _deserialize_assertion(d: dict[str, Any]) -> ProvenanceAssertion:
     d = _required_json_mapping(d, owner="ProvenanceAssertion payload")
     valid_at_d = _required_assertion_mapping(d, "valid_at")
     raw_end = valid_at_d.get("end")
-    if raw_end is not None and not isinstance(raw_end, str):
-        raise TypeError(
-            "ProvenanceAssertion.valid_at.end must be an ISO date string or null; "
-            f"got {type(raw_end).__name__}; "
-            f"rule_id={PROVENANCE_ASSERTION_VALID_AT_SHAPE_RULE_ID}"
-        )
     valid_at = Interval(
-        start=date.fromisoformat(valid_at_d["start"]),
-        end=date.fromisoformat(raw_end) if raw_end is not None else None,
+        start=_required_json_iso_date(
+            valid_at_d,
+            "start",
+            owner="ProvenanceAssertion.valid_at",
+            rule_id=PROVENANCE_ASSERTION_VALID_AT_SHAPE_RULE_ID,
+        ),
+        end=(
+            _parse_json_iso_date(
+                raw_end,
+                owner="ProvenanceAssertion.valid_at",
+                field_name="end",
+                rule_id=PROVENANCE_ASSERTION_VALID_AT_SHAPE_RULE_ID,
+            )
+            if raw_end is not None
+            else None
+        ),
     )
     source_refs = tuple(
-        SourceRef(
-            artifact_digest=r["artifact_digest"],
-            structural_locator=r["structural_locator"],
-            bounded_quote_hash=r["bounded_quote_hash"],
-            normalization_policy_id=r["normalization_policy_id"],
-            byte_range=(r["byte_range"][0], r["byte_range"][1]),
+        _deserialize_source_ref(
+            raw_ref,
+            owner=f"ProvenanceAssertion.source_refs[{index}]",
+            rule_id=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID,
         )
         for index, raw_ref in enumerate(_required_assertion_list(d, "source_refs"))
-        for r in (
-            _required_json_mapping_entry(
-                raw_ref,
-                owner="ProvenanceAssertion.source_refs",
-                index=index,
-            ),
-        )
     )
     dependency_refs = tuple(
-        ArtifactRef(
-            artifact_type=r["artifact_type"],
-            artifact_id=r["artifact_id"],
-            content_hash=r["content_hash"],
+        _deserialize_artifact_ref(
+            raw_ref,
+            owner=f"ProvenanceAssertion.dependency_refs[{index}]",
+            rule_id=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID,
         )
         for index, raw_ref in enumerate(_required_assertion_list(d, "dependency_refs"))
-        for r in (
-            _required_json_mapping_entry(
-                raw_ref,
-                owner="ProvenanceAssertion.dependency_refs",
-                index=index,
-            ),
-        )
     )
+    rationale = d.get("rationale", "")
+    if not isinstance(rationale, str):
+        raise TypeError(
+            "ProvenanceAssertion.rationale must be a string; "
+            f"got {type(rationale).__name__}; "
+            f"rule_id={PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID}"
+        )
     return ProvenanceAssertion(
-        assertion_id=d["assertion_id"],
-        schema_version=d["schema_version"],
-        jurisdiction=d["jurisdiction"],
-        kind=d["kind"],
-        layer=d["layer"],
+        assertion_id=_required_json_string(
+            d,
+            "assertion_id",
+            owner="ProvenanceAssertion payload",
+            rule_id=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID,
+        ),
+        schema_version=_required_json_string(
+            d,
+            "schema_version",
+            owner="ProvenanceAssertion payload",
+            rule_id=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID,
+        ),
+        jurisdiction=_required_json_string(
+            d,
+            "jurisdiction",
+            owner="ProvenanceAssertion payload",
+            rule_id=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID,
+        ),
+        kind=_required_json_string(
+            d,
+            "kind",
+            owner="ProvenanceAssertion payload",
+            rule_id=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID,
+        ),
+        layer=_required_json_string(
+            d,
+            "layer",
+            owner="ProvenanceAssertion payload",
+            rule_id=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID,
+        ),
         scope=_required_assertion_mapping(d, "scope"),
         target=_required_assertion_mapping(d, "target"),
         value=_required_assertion_mapping(d, "value"),
@@ -297,7 +571,7 @@ def _deserialize_assertion(d: dict[str, Any]) -> ProvenanceAssertion:
         valid_at=valid_at,
         supersedes=_optional_assertion_string_tuple(d, "supersedes"),
         disputes=_optional_assertion_string_tuple(d, "disputes"),
-        rationale=d.get("rationale", ""),
+        rationale=rationale,
     )
 
 
@@ -350,26 +624,21 @@ def _serialize_attestation(a: ProvenanceAttestation) -> dict[str, Any]:
 
 def _deserialize_attestation(d: dict[str, Any]) -> ProvenanceAttestation:
     d = _required_json_mapping(d, owner="ProvenanceAttestation payload")
-    def _deser_material(m: dict[str, Any]) -> ArtifactRef | SourceRef:
-        if not isinstance(m, dict):
-            raise TypeError(
-                "ProvenanceAttestation.materials entries must be mappings; "
-                f"rule_id={PROVENANCE_MATERIAL_DISCRIMINATOR_RULE_ID}"
-            )
+    def _deser_material(index: int, raw_material: object) -> ArtifactRef | SourceRef:
+        owner = f"ProvenanceAttestation.materials[{index}]"
+        m = _required_json_mapping(raw_material, owner=owner)
         material_type = m.get("_type")
         if material_type == "ArtifactRef":
-            return ArtifactRef(
-                artifact_type=m["artifact_type"],
-                artifact_id=m["artifact_id"],
-                content_hash=m["content_hash"],
+            return _deserialize_artifact_ref(
+                m,
+                owner=owner,
+                rule_id=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID,
             )
         if material_type == "SourceRef":
-            return SourceRef(
-                artifact_digest=m["artifact_digest"],
-                structural_locator=m["structural_locator"],
-                bounded_quote_hash=m["bounded_quote_hash"],
-                normalization_policy_id=m["normalization_policy_id"],
-                byte_range=(m["byte_range"][0], m["byte_range"][1]),
+            return _deserialize_source_ref(
+                m,
+                owner=owner,
+                rule_id=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID,
             )
         raise ValueError(
             "ProvenanceAttestation.materials entry has unsupported _type "
@@ -377,39 +646,66 @@ def _deserialize_attestation(d: dict[str, Any]) -> ProvenanceAttestation:
             f"rule_id={PROVENANCE_MATERIAL_DISCRIMINATOR_RULE_ID}"
         )
 
-    producer_d = _required_json_mapping(d["producer"], owner="ProvenanceAttestation.producer")
+    producer_d = _required_attestation_mapping(d, "producer")
+    producer_public_key = producer_d.get("public_key")
+    if producer_public_key is not None and not isinstance(producer_public_key, str):
+        raise TypeError(
+            "ProvenanceAttestation.producer.public_key must be a string or null; "
+            f"got {type(producer_public_key).__name__}; "
+            f"rule_id={PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID}"
+        )
+    producer_metadata = producer_d.get("metadata", {})
+    producer_metadata = _required_json_mapping(
+        producer_metadata,
+        owner="ProvenanceAttestation.producer.metadata",
+    )
     producer = Producer(
-        producer_id=producer_d["producer_id"],
-        producer_kind=producer_d["producer_kind"],
-        public_key=producer_d.get("public_key"),
-        metadata=producer_d.get("metadata", {}),
+        producer_id=_required_json_string(
+            producer_d,
+            "producer_id",
+            owner="ProvenanceAttestation.producer",
+            rule_id=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID,
+        ),
+        producer_kind=_required_producer_kind(
+            producer_d,
+            "producer_kind",
+            owner="ProvenanceAttestation.producer",
+            rule_id=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID,
+        ),
+        public_key=producer_public_key,
+        metadata=producer_metadata,
     )
 
     sig: Signature | None = None
     if "signature" in d and d["signature"] is not None:
-        sig_d = d["signature"]
-        if not isinstance(sig_d, dict):
+        if not isinstance(d["signature"], Mapping):
             raise TypeError(
                 "ProvenanceAttestation.signature must be a JSON object or null; "
-                f"got {type(sig_d).__name__}; "
+                f"got {type(d['signature']).__name__}; "
                 f"rule_id={PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID}"
             )
-        try:
-            algorithm = sig_d["algorithm"]
-            public_key = sig_d["public_key"]
-            signature_hex = sig_d["signature_bytes"]
-        except KeyError as exc:
-            raise ValueError(
-                "ProvenanceAttestation.signature is missing required field "
-                f"{exc.args[0]!r}; "
-                f"rule_id={PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID}"
-            ) from exc
-        if not isinstance(signature_hex, str):
-            raise TypeError(
-                "ProvenanceAttestation.signature.signature_bytes must be a hex string; "
-                f"got {type(signature_hex).__name__}; "
-                f"rule_id={PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID}"
-            )
+        sig_d = _required_json_mapping(
+            d["signature"],
+            owner="ProvenanceAttestation.signature",
+        )
+        algorithm = _required_json_string(
+            sig_d,
+            "algorithm",
+            owner="ProvenanceAttestation.signature",
+            rule_id=PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID,
+        )
+        public_key = _required_json_string(
+            sig_d,
+            "public_key",
+            owner="ProvenanceAttestation.signature",
+            rule_id=PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID,
+        )
+        signature_hex = _required_json_string(
+            sig_d,
+            "signature_bytes",
+            owner="ProvenanceAttestation.signature",
+            rule_id=PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID,
+        )
         try:
             signature_bytes = bytes.fromhex(signature_hex)
         except ValueError as exc:
@@ -423,20 +719,39 @@ def _deserialize_attestation(d: dict[str, Any]) -> ProvenanceAttestation:
             signature_bytes=signature_bytes,
         )
 
-    subject_d = _required_json_mapping(d["subject"], owner="ProvenanceAttestation.subject")
-    subject = ArtifactRef(
-        artifact_type=subject_d["artifact_type"],
-        artifact_id=subject_d["artifact_id"],
-        content_hash=subject_d["content_hash"],
+    subject = _deserialize_artifact_ref(
+        _required_attestation_mapping(d, "subject"),
+        owner="ProvenanceAttestation.subject",
+        rule_id=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID,
     )
 
     return ProvenanceAttestation(
-        attestation_id=d["attestation_id"],
-        attestation_kind=d["attestation_kind"],
+        attestation_id=_required_json_string(
+            d,
+            "attestation_id",
+            owner="ProvenanceAttestation payload",
+            rule_id=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID,
+        ),
+        attestation_kind=_required_json_string(
+            d,
+            "attestation_kind",
+            owner="ProvenanceAttestation payload",
+            rule_id=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID,
+        ),
         subject=subject,
-        materials=tuple(_deser_material(m) for m in _required_attestation_list(d, "materials")),
+        materials=tuple(
+            _deser_material(index, raw_material)
+            for index, raw_material in enumerate(
+                _required_attestation_list(d, "materials")
+            )
+        ),
         producer=producer,
-        produced_at=datetime.fromisoformat(d["produced_at"]),
+        produced_at=_required_json_iso_datetime(
+            d,
+            "produced_at",
+            owner="ProvenanceAttestation payload",
+            rule_id=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID,
+        ),
         payload=_required_attestation_mapping(d, "payload"),
         signature=sig,
     )
@@ -457,16 +772,54 @@ def _serialize_node(n: GraphNode) -> dict[str, Any]:
 
 def _deserialize_node(d: dict[str, Any]) -> GraphNode:
     d = _required_json_mapping(d, owner="GraphNode payload")
-    ref_d = _required_json_mapping(d["artifact_ref"], owner="GraphNode.artifact_ref")
-    return GraphNode(
-        node_id=d["node_id"],
-        node_type=d["node_type"],
-        artifact_ref=ArtifactRef(
-            artifact_type=ref_d["artifact_type"],
-            artifact_id=ref_d["artifact_id"],
-            content_hash=ref_d["content_hash"],
+    ref_d = _required_json_mapping(
+        _required_json_field(
+            d,
+            "artifact_ref",
+            owner="GraphNode payload",
+            rule_id=PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
         ),
-        payload_hash=d["payload_hash"],
+        owner="GraphNode.artifact_ref",
+    )
+    return GraphNode(
+        node_id=_required_json_string(
+            d,
+            "node_id",
+            owner="GraphNode payload",
+            rule_id=PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
+        ),
+        node_type=_required_json_string(
+            d,
+            "node_type",
+            owner="GraphNode payload",
+            rule_id=PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
+        ),
+        artifact_ref=ArtifactRef(
+            artifact_type=_required_json_string(
+                ref_d,
+                "artifact_type",
+                owner="GraphNode.artifact_ref",
+                rule_id=PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
+            ),
+            artifact_id=_required_json_string(
+                ref_d,
+                "artifact_id",
+                owner="GraphNode.artifact_ref",
+                rule_id=PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
+            ),
+            content_hash=_required_json_string(
+                ref_d,
+                "content_hash",
+                owner="GraphNode.artifact_ref",
+                rule_id=PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
+            ),
+        ),
+        payload_hash=_required_json_string(
+            d,
+            "payload_hash",
+            owner="GraphNode payload",
+            rule_id=PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
+        ),
     )
 
 
@@ -491,10 +844,30 @@ def _deserialize_edge(d: dict[str, Any]) -> GraphEdge:
         )
     payload = _required_json_mapping(payload, owner="GraphEdge.payload")
     return GraphEdge(
-        edge_id=d["edge_id"],
-        edge_type=d["edge_type"],
-        src_node_id=d["src_node_id"],
-        dst_node_id=d["dst_node_id"],
+        edge_id=_required_json_string(
+            d,
+            "edge_id",
+            owner="GraphEdge payload",
+            rule_id=PROVENANCE_EDGE_REQUIRED_FIELD_RULE_ID,
+        ),
+        edge_type=_required_json_string(
+            d,
+            "edge_type",
+            owner="GraphEdge payload",
+            rule_id=PROVENANCE_EDGE_REQUIRED_FIELD_RULE_ID,
+        ),
+        src_node_id=_required_json_string(
+            d,
+            "src_node_id",
+            owner="GraphEdge payload",
+            rule_id=PROVENANCE_EDGE_REQUIRED_FIELD_RULE_ID,
+        ),
+        dst_node_id=_required_json_string(
+            d,
+            "dst_node_id",
+            owner="GraphEdge payload",
+            rule_id=PROVENANCE_EDGE_REQUIRED_FIELD_RULE_ID,
+        ),
         payload=payload,
     )
 
@@ -678,9 +1051,24 @@ class GraphStore:
     def read_graph(self, snapshot_hash: str) -> ProvenanceGraph:
         """Read a ProvenanceGraph by snapshot_hash.  Hard-fails on hash mismatch."""
         snapshot_path = self._snapshots_dir() / f"{snapshot_hash}.json"
-        d = self._read_json(snapshot_path)
-        nodes = tuple(self.read_node(node_id) for node_id in d["nodes"])
-        edges = tuple(self.read_edge(edge_id) for edge_id in d["edges"])
+        d = _required_json_mapping(
+            self._read_json(snapshot_path),
+            owner="ProvenanceGraph snapshot",
+        )
+        node_ids = _required_json_string_list(
+            d,
+            "nodes",
+            owner="ProvenanceGraph snapshot",
+            rule_id=PROVENANCE_SNAPSHOT_REQUIRED_FIELD_RULE_ID,
+        )
+        edge_ids = _required_json_string_list(
+            d,
+            "edges",
+            owner="ProvenanceGraph snapshot",
+            rule_id=PROVENANCE_SNAPSHOT_REQUIRED_FIELD_RULE_ID,
+        )
+        nodes = tuple(self.read_node(node_id) for node_id in node_ids)
+        edges = tuple(self.read_edge(edge_id) for edge_id in edge_ids)
         canonical = _graph_snapshot_canonical(nodes, edges)
         recomputed = _sha256(canonical)
         if recomputed != snapshot_hash:
@@ -692,7 +1080,12 @@ class GraphStore:
             nodes=nodes,
             edges=edges,
             snapshot_hash=recomputed,
-            attestation_kind_registry_hash=d.get("attestation_kind_registry_hash", ""),
+            attestation_kind_registry_hash=_required_json_string(
+                d,
+                "attestation_kind_registry_hash",
+                owner="ProvenanceGraph snapshot",
+                rule_id=PROVENANCE_SNAPSHOT_REQUIRED_FIELD_RULE_ID,
+            ),
         )
 
     def write_registry(self) -> None:

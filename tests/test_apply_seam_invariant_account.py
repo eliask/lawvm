@@ -230,7 +230,7 @@ def test_failed_materializer_claim_cannot_land_a_changed_candidate() -> None:
     assert account.receipt_totality_status == "proved"
 
 
-def test_recovery_skip_rejects_changed_failed_state() -> None:
+def test_recovery_skip_accounts_changed_failed_state() -> None:
     before = _body()
     op = _op()
 
@@ -250,21 +250,32 @@ def test_recovery_skip_rejects_changed_failed_state() -> None:
             ),
         )
 
-    with pytest.raises(ApplySeamRecoveryContractViolation) as caught:
-        apply_op(
-            before,
-            op,
-            provenance=None,
-            profile=ApplyProfile(
-                jurisdiction="syn", materializer=_failed_with_changed_state
-            ),
-        )
+    applied = apply_op(
+        before,
+        op,
+        provenance=None,
+        profile=ApplyProfile(
+            jurisdiction="syn", materializer=_failed_with_changed_state
+        ),
+    )
 
-    violation = caught.value
-    assert violation.action == "skip"
-    assert violation.failure.reason_code == "SYNTHETIC.FAILURE"
-    assert violation.failure.state is before
-    assert "preserve base state" in violation.detail
+    assert applied.new_state is before
+    assert not applied.applied
+    assert applied.write_receipt is None
+    assert applied.coverage_delta.claims == ()
+    assert applied.invariant_account.failed_candidate_write
+    assert "failed_materializer_mutation" in applied.invariant_account.invariant_rejection_codes
+    assert any(
+        getattr(finding, "kind", None) == "REPLAY_FAILED_OP_MUTATED_TREE"
+        and getattr(finding, "blocking", False)
+        for finding in applied.findings
+    )
+    assert applied.outcome.subtype.value == "failed_candidate_write"
+    assert applied.outcome.disposition.value == "rejected"
+    assert any(
+        residual.code == "SYNTHETIC.FAILURE"
+        for residual in applied.outcome.residuals
+    )
 
 
 def test_block_gate_rejects_candidate_and_preserves_its_typed_proof() -> None:

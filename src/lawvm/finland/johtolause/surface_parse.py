@@ -19,6 +19,7 @@ from typing import Any, Callable, Optional, TypeVar, cast
 from lawvm.core.semantic_types import FacetKind
 from lawvm.finland.johtolause.jolloin_pair import JolloinRenumberPair
 from lawvm.finland.johtolause.lexicon import Token, _RANGE_RE
+from lawvm.finland.johtolause.named_row_residue import find_named_row_residue
 from lawvm.finland.johtolause.surface_model import (
     BackRefArity,
     ScopeKind,
@@ -3640,29 +3641,19 @@ def _consume_including_preceding_heading_target(
 
 
 def _skip_named_row_residue(s: Stream) -> bool:
-    """Consume a post-target named-row residue like ``koodi 121``.
+    """Consume a post-target named-row residue.
 
     The structural target parser intentionally stops before the row-designator
-    tail. Mixed clauses can then continue with additional ordinary targets
-    after provenance tagging, so this residue must not block `_target_list()`
-    from reaching the next explicit target arm.
+    tail (``koodi 121`` or ``merkkiä 318 koskeva kohta``). Mixed clauses can
+    then continue with additional ordinary targets after provenance tagging, so
+    this residue must not block `_target_list()` from reaching the next explicit
+    target arm. The token recognizer is shared with the grammar-primary lane.
     """
-    saved = s.save()
-    t = s.peek()
-    if not (t and t.cat == "WORD" and t.text.lower() == "koodi"):
+    residue = find_named_row_residue(s.tokens, s.pos)
+    if residue is None:
         return False
-    s.pos += 1
-
-    saw_code = False
-    while (t := s.peek()) and t.cat in ("NUM", "LETTER", "DASH"):
-        s.pos += 1
-        saw_code = True
-
-    if saw_code:
-        return True
-
-    s.restore(saved)
-    return False
+    s.pos = residue.end
+    return True
 
 
 _PROV_ANAPHOR_WORDS = frozenset({"näistä", "niistä"})
@@ -4194,6 +4185,13 @@ def _target_list(
             if _skip_heading_residue(
                 s, allow_section_destination_residue=verb == SourceVerb.SIIRTAA
             ):
+                continue
+            # Named row descriptors can follow an otherwise valid target
+            # without a separator (``... uusi merkkiä 318 koskeva kohta ja
+            # 21 § ...``). Consume that typed residue before looking for the
+            # conjunction so the next explicit target remains reachable.
+            if _skip_named_row_residue(s):
+                s.skip_sentinels()
                 continue
             if allow_named_row_continuation and s.pos == saved:
                 _pre_span = s.pos

@@ -15,10 +15,11 @@ from lawvm.tools import export_viewer_corpus as exporter
 from lawvm.tools.export_transition_graph import ExportStats
 from lawvm.tools.transition_graph_jurisdictions import transition_graph_task_scope
 from lawvm.finland import title_metadata
-from tests.api_support import make_synthetic_family_db
+from tests.api_support import make_synthetic_family_db, make_synthetic_transition_db
 
 
 def _stats(path: Path, work_id: str) -> ExportStats:
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(f"{work_id}\n".encode())
     return ExportStats(
         statute_id=work_id,
@@ -72,6 +73,28 @@ def test_finnish_work_ids_accept_both_publisher_and_engine_orderings() -> None:
     assert exporter._canonical_fi_work_id("2004/301") == "301/2004"
     assert exporter._canonical_fi_work_id("9/2023") == "9/2023"
     assert exporter._canonical_fi_work_id("2023/9") == "9/2023"
+
+
+def test_artifact_paths_are_sharded_by_jurisdiction_and_year() -> None:
+    assert exporter._artifact_db_path(
+        Path("/tmp/viewer-data"),
+        work_id="301/2004",
+        language="fi",
+        jurisdiction="fi",
+    ) == Path("/tmp/viewer-data/fi/2004/fi-301-2004.db")
+    assert exporter._artifact_db_path(
+        Path("/tmp/viewer-data"),
+        work_id="ukpga/1998/42",
+        language="en",
+        jurisdiction="uk",
+    ) == Path("/tmp/viewer-data/uk/1998/en-ukpga-1998-42.db")
+    with pytest.raises(ValueError, match="VIEWER_ARTIFACT_SHARD_YEAR_UNRESOLVED"):
+        exporter._artifact_db_path(
+            Path("/tmp/viewer-data"),
+            work_id="not-a-statute-id",
+            language="fi",
+            jurisdiction="fi",
+        )
 
 
 def test_all_scope_enumerates_each_finlex_expression_lane_from_archive(monkeypatch) -> None:
@@ -179,8 +202,9 @@ def test_export_writes_manifest_and_accounts_failed_language_job(tmp_path: Path,
     assert result.failure_count == 1
     payload = json.loads(manifest.read_text(encoding="utf-8"))
     assert payload["schema"] == "lawvm.viewer-manifest.v2"
+    assert payload["artifact_layout"] == "jurisdiction-year-sharded.v1"
     assert payload["statutes"][0]["statute_id"] == "2000/1"
-    assert payload["statutes"][0]["db"] == "db/fi-2000-1.db"
+    assert payload["statutes"][0]["db"] == "db/fi/2000/fi-2000-1.db"
     assert payload["failures"][0]["language"] == "sv"
 
 
@@ -295,7 +319,7 @@ def test_skip_existing_reuses_valid_db_without_double_counting(tmp_path: Path, m
         lambda **_: {"fi": ("2000/1",)},
     )
     out_dir = tmp_path / "db"
-    _write_reusable_db(out_dir / "fi-2000-1.db")
+    _write_reusable_db(out_dir / "fi" / "2000" / "fi-2000-1.db")
     manifest = tmp_path / "manifest.json"
     result = exporter.export_viewer_corpus(
         out_dir=out_dir,
@@ -322,8 +346,9 @@ def test_skip_existing_invalid_db_is_failure_not_reuse(tmp_path: Path, monkeypat
         lambda **_: {"fi": ("2000/1",)},
     )
     out_dir = tmp_path / "db"
-    out_dir.mkdir()
-    (out_dir / "fi-2000-1.db").write_bytes(b"not sqlite")
+    invalid_path = out_dir / "fi" / "2000" / "fi-2000-1.db"
+    invalid_path.parent.mkdir(parents=True)
+    invalid_path.write_bytes(b"not sqlite")
     manifest = tmp_path / "manifest.json"
     result = exporter.export_viewer_corpus(
         out_dir=out_dir,
@@ -340,6 +365,42 @@ def test_skip_existing_invalid_db_is_failure_not_reuse(tmp_path: Path, monkeypat
     payload = json.loads(manifest.read_text(encoding="utf-8"))
     assert payload["manifest_entry_count"] == 0
     assert payload["failures"][0]["error_type"] in {"DatabaseError", "OperationalError"}
+
+
+def test_flat_artifact_is_not_reused_after_layout_cutover(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        exporter,
+        "_work_ids_by_language",
+        lambda **_: {"fi": ("2000/1",)},
+    )
+    adapter = exporter._adapter_for("fi")
+    monkeypatch.setattr(
+        exporter,
+        "_profile_for_jurisdiction",
+        lambda *_args: (adapter, object()),
+    )
+    monkeypatch.setattr(exporter, "_runner_for_jurisdiction", lambda *_args: object())
+    monkeypatch.setattr(
+        exporter,
+        "export_transition_graph",
+        lambda _work_id, path, **_: _stats(Path(path), "2000/1"),
+    )
+    out_dir = tmp_path / "db"
+    legacy_path = out_dir / "fi-2000-1.db"
+    _write_reusable_db(legacy_path)
+
+    result = exporter.export_viewer_corpus(
+        out_dir=out_dir,
+        manifest_path=tmp_path / "manifest.json",
+        languages=("fi",),
+        skip_existing=True,
+        workers=1,
+    )
+
+    assert result.reused_count == 0
+    assert result.exported_count == 1
+    assert (out_dir / "fi" / "2000" / "fi-2000-1.db").exists()
+    assert legacy_path.exists()
 
 
 def _write_parallel_expression_db(
@@ -426,10 +487,10 @@ def test_effective_clock_mismatch_is_recorded_as_work_clock_assumption(
     )
     out_dir = tmp_path / "db"
     _write_parallel_expression_db(
-        out_dir / "fi-1-2000.db", "FI", "fi", dates=("2000-01-01",),
+        out_dir / "fi" / "2000" / "fi-1-2000.db", "FI", "fi", dates=("2000-01-01",),
     )
     _write_parallel_expression_db(
-        out_dir / "sv-1-2000.db", "SV", "sv", dates=("1999-12-01",),
+        out_dir / "fi" / "2000" / "sv-1-2000.db", "SV", "sv", dates=("1999-12-01",),
     )
     manifest = tmp_path / "manifest.json"
     result = exporter.export_viewer_corpus(
@@ -448,7 +509,7 @@ def test_effective_clock_mismatch_is_recorded_as_work_clock_assumption(
     assert payload["manifest_entry_count"] == 1
     assert payload["clock_assumptions"][0]["rule_id"] == "viewer.expression_work_clock_assumption.v1"
     assert payload["clock_assumptions"][0]["work_id"] == "1/2000"
-    sv_meta = out_dir / "sv-1-2000.db"
+    sv_meta = out_dir / "fi" / "2000" / "sv-1-2000.db"
     with sqlite3.connect(sv_meta) as conn:
         meta = dict(conn.execute("SELECT key, value FROM meta"))
     assert json.loads(meta["change_dates"]) == ["1999-12-01", "2000-01-01"]
@@ -519,6 +580,44 @@ def test_family_auto_discovery_can_be_disabled_for_segment_rebuild(tmp_path: Pat
     assert result.family_failures == ()
 
 
+def test_family_auto_discovery_recurses_under_sharded_output(tmp_path: Path) -> None:
+    out_dir = tmp_path / "db" / "families" / "fi" / "2000"
+    out_dir.mkdir(parents=True)
+    make_synthetic_family_db(out_dir / "fi-family-test.db")
+    work_list = tmp_path / "empty.txt"
+    work_list.write_text("", encoding="utf-8")
+
+    result = exporter.export_viewer_corpus(
+        out_dir=tmp_path / "db",
+        manifest_path=tmp_path / "manifest.json",
+        languages=("fi",),
+        work_list=work_list,
+        workers=1,
+    )
+
+    assert result.family_entry_count == 1
+    assert result.family_failures == ()
+
+
+def test_family_auto_discovery_ignores_flat_cutover_paths(tmp_path: Path) -> None:
+    out_dir = tmp_path / "db"
+    out_dir.mkdir()
+    make_synthetic_family_db(out_dir / "fi-family-test.db")
+    work_list = tmp_path / "empty.txt"
+    work_list.write_text("", encoding="utf-8")
+
+    result = exporter.export_viewer_corpus(
+        out_dir=out_dir,
+        manifest_path=tmp_path / "manifest.json",
+        languages=("fi",),
+        work_list=work_list,
+        workers=1,
+    )
+
+    assert result.family_entry_count == 0
+    assert result.family_failures == ()
+
+
 def test_family_segments_replace_duplicate_standalone_manifest_entries(
     tmp_path: Path, monkeypatch,
 ) -> None:
@@ -552,6 +651,83 @@ def test_family_segments_replace_duplicate_standalone_manifest_entries(
     payload = json.loads(manifest.read_text(encoding="utf-8"))
     assert payload["manifest_entry_count"] == 1
     assert [row["schema"] for row in payload["statutes"]] == ["statute-family-graph.v1"]
+
+
+def test_promoted_successor_edges_auto_build_family_manifest_owner(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """The corpus export composes complete explicit edge components once."""
+
+    monkeypatch.setattr(
+        exporter,
+        "_work_ids_by_language",
+        lambda **_: {"fi": ("1/2000", "2/2020")},
+    )
+    adapter = exporter._adapter_for("fi")
+    monkeypatch.setattr(
+        exporter,
+        "_profile_for_jurisdiction",
+        lambda *_args: (adapter, object()),
+    )
+    monkeypatch.setattr(exporter, "_runner_for_jurisdiction", lambda *_args: object())
+
+    def fake_export(work_id: str, out_path: Path, **_kwargs) -> ExportStats:
+        stats = _stats(Path(out_path), work_id)
+        Path(out_path).unlink()
+        make_synthetic_transition_db(Path(out_path), statute_id=work_id)
+        return dataclasses.replace(stats, db_size_bytes=Path(out_path).stat().st_size)
+
+    monkeypatch.setattr(exporter, "export_transition_graph", fake_export)
+
+    def fake_family_export(*, family_id, out_path, **_kwargs) -> None:
+        make_synthetic_family_db(Path(out_path), family_id=family_id)
+
+    monkeypatch.setattr(exporter, "export_statute_family_db", fake_family_export)
+    edge_path = tmp_path / "successor-edges.jsonl"
+    edge_path.write_text(
+        json.dumps(
+            {
+                "predecessor_work_id": "1/2000",
+                "successor_work_id": "2/2020",
+                "effective_from": "2020-01-01",
+                "witness_id": "finlex:test",
+                "witness_text": "the source names the successor",
+                "rule_id": "test.successor",
+            }
+        ) + "\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "db"
+    manifest = tmp_path / "manifest.json"
+    result = exporter.export_viewer_corpus(
+        out_dir=out_dir,
+        manifest_path=manifest,
+        languages=("fi",),
+        successor_edges=edge_path,
+        workers=1,
+    )
+
+    assert result.requested_count == 2
+    assert result.family_entry_count == 1
+    assert result.family_bundled_work_count == 2
+    assert result.family_failures == ()
+    assert result.family_residuals == ()
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    assert payload["family_bundling"]["rule_id"] == (
+        "viewer.statute_family.auto_bundle.explicit_edges.v1"
+    )
+    assert payload["family_bundled_work_count"] == 2
+    assert len(payload["statutes"]) == 1
+    assert payload["statutes"][0]["schema"] == "statute-family-graph.v1"
+    assert {segment["work_id"] for segment in payload["statutes"][0]["segments"]} == {
+        "1/2000",
+        "2/2020",
+    }
+    # Bundling is a manifest projection: the independently exported segment
+    # graphs remain on disk for audit/rebuild and are not deleted.
+    assert (out_dir / "fi" / "2000" / "fi-1-2000.db").is_file()
+    assert (out_dir / "fi" / "2020" / "fi-2-2020.db").is_file()
 
 
 def test_uk_adapter_accepts_explicit_work_list_without_fi_assumptions(tmp_path: Path) -> None:

@@ -1069,6 +1069,54 @@ def drill_sparse_omission_tail_claim_group_surface() -> None:
     assert any(finding.kind == SPARSE_OMISSION_TAIL_CLAIM_RULE for finding in surface_result.findings())
 
 
+def drill_typed_descendant_payload_projection() -> None:
+    """ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION reaches surface findings."""
+    tree = etree.fromstring(
+        b"""
+        <act xmlns="urn:test"><body><hcontainer name="statuteProvisionsWrapper">
+          <chapter><num>20 luku</num><section><num>225 &#xA7;</num>
+            <subsection><num>1</num>
+              <paragraph><num>7</num><content>selected payload</content></paragraph>
+            </subsection>
+            <subsection><num>2</num>
+              <paragraph><num>8</num><content>other payload</content></paragraph>
+            </subsection>
+          </section></chapter>
+        </hcontainer></body></act>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(tree, source_ref="2026/178")
+    op = AmendmentOp(
+        op_id="guard-liveness/typed-descendant-projection",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="225",
+        target_chapter="20",
+        target_paragraph=1,
+        target_item="7",
+        source_statute="2026/178",
+    )
+    result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=[op],
+            amendment_group_ops=(op,),
+            target_unit_kind="section",
+            target_norm="225",
+            target_chapter="20",
+            target_part=None,
+            source_model=model,
+        )
+    )
+    assert result.output.body_ir is not None
+    assert "selected payload" in irnode_to_text(result.output.body_ir)
+    assert "other payload" not in irnode_to_text(result.output.body_ir)
+    assert any(
+        finding.kind == "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION"
+        and finding.detail.get("disposition") == "projected_exact_typed_item_slots"
+        for finding in result.findings()
+    )
+
+
 def drill_sparse_omission_tail_pruned_from_carrier_compile_surface() -> None:
     """ELAB.SPARSE_OMISSION_TAIL_PRUNED_FROM_CARRIER reaches compile findings.
 
@@ -2200,6 +2248,86 @@ def drill_frontend_internal_error_finland_ingress() -> None:
     )
     assert hits[0].blocking is True
     assert result.has_blocking
+
+
+def drill_dotted_subprovision_source_proof_blocked_frontend_compile() -> None:
+    """Dotted sub-provision source proof reaches the frontend ledger.
+
+    Production lane: ``normalize_and_compile_ops`` parses the real Finnish
+    clause, invokes the source-IR proof resolver, and emits a blocking finding
+    when the cited dotted descendant is absent.  The drill intentionally gives
+    the resolver a section with no ``3.3.2`` chain; it must preserve that
+    source-footing failure rather than manufacture a repeal operation.
+    """
+    from lxml import etree
+
+    amendment_tree = etree.fromstring(
+        "<akomaNtoso><act><body><section><num>1 §</num></section>"
+        "</body></act></akomaNtoso>".encode()
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1"),),
+        )
+    )
+    result = normalize_and_compile_ops(
+        "kumotaan 1 §:n 3.3.2. kohta",
+        amendment_tree,
+        master,
+        "2099/1",
+        "Dotted source-proof guard drill",
+        False,
+        parent_id="2000/1",
+    )
+    hits = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "FI.DOTTED_SUBPROVISION_SOURCE_PROOF_BLOCKED"
+    ]
+    assert hits, (
+        "dotted source-proof residual did not reach the frontend PhaseResult "
+        "finding ledger"
+    )
+    assert hits[0].role == "obligation"
+    assert hits[0].blocking is True
+    assert hits[0].detail["reason_code"] == "DOTTED_COORDINATE_CHILD_NOT_FOUND"
+    assert result.has_blocking
+
+
+def drill_coverage_claim_unmatched_totality_audit() -> None:
+    """Unmatched coverage references reach the core audit surface.
+
+    Production lane: ``assert_coverage_totality`` retains the accepted claim
+    but emits ``COVERAGE.CLAIM_UNMATCHED`` when its reference resolves in
+    neither the source nor target-unit universe.  This is the claim-reference
+    arm of the coverage-totality algebra; the drill proves that the new
+    blocking registry code is reachable from the audit producer.
+    """
+    from lawvm.core.coverage import CoverageClaim
+    from lawvm.core.coverage_totality import assert_coverage_totality
+
+    claim = CoverageClaim(
+        claim_kind="explicit",
+        target=LegalAddress(path=(("section", "999"),)),
+        covered_unit_ids=frozenset({"section_999"}),
+    )
+    observations, report = assert_coverage_totality(
+        [],
+        [],
+        [],
+        [claim],
+        source_statute="guard-liveness/coverage",
+    )
+    hits = [
+        observation
+        for observation in observations
+        if observation.kind == "COVERAGE.CLAIM_UNMATCHED"
+    ]
+    assert hits, "unmatched coverage claim did not reach the audit observation surface"
+    assert hits[0].source_statute == "guard-liveness/coverage"
+    assert hits[0].detail["covered_unit_id"] == "section_999"
+    assert report.claims == (claim,)
 
 
 def drill_lineage_cycle_replay_products_build() -> None:
@@ -4826,6 +4954,132 @@ def drill_phase_local_admission_required_apply_lane() -> None:
     )
 
 
+def drill_operation_closure_required_apply_lane() -> None:
+    """The production apply seam blocks an operation before materialization."""
+
+    from lawvm.core.apply_seam import ApplyProfile, MaterializeResult, apply_op
+
+    before = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="before"),),
+    )
+    operation = LegalOperation(
+        op_id="guard-liveness/operation-closure",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        source=OperationSource(
+            statute_id="2099/operation-closure",
+            raw_text="replace section 1",
+        ),
+    )
+    materialized = False
+
+    def must_not_run(_state: IRNode, _op: LegalOperation) -> MaterializeResult[IRNode]:
+        nonlocal materialized
+        materialized = True
+        return MaterializeResult(new_state=before)
+
+    result = apply_op(
+        before,
+        operation,
+        provenance=operation.source,
+        profile=ApplyProfile(
+            jurisdiction="guard_liveness",
+            materializer=must_not_run,
+            boundary_mode="off",
+            closure_mode="block",
+            emit_receipts=True,
+            emit_coverage=False,
+        ),
+        source_statute="2099/operation-closure",
+    )
+    emitted = [
+        finding
+        for finding in result.findings
+        if isinstance(finding, Finding)
+        and finding.kind == "APPLY.OPERATION_CLOSURE_REQUIRED"
+    ]
+    assert materialized is False
+    assert result.new_state is before
+    assert result.applied is False
+    assert result.operation_closure.is_blocked
+    assert emitted and emitted[0].blocking
+    assert "APPLY.OPERATION_CLOSURE_REQUIRED" in _verdict_barrier_codes_from_findings(
+        findings=emitted
+    )
+
+
+def drill_operation_footprint_required_apply_lane() -> None:
+    """The production apply seam blocks an undeclared sibling tree write."""
+
+    from lawvm.core import tree_ops
+    from lawvm.core.apply_seam import ApplyProfile, MaterializeResult, apply_op
+
+    before = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(kind=IRNodeKind.SECTION, label="1", text="before"),
+            IRNode(kind=IRNodeKind.SECTION, label="2", text="untouched"),
+        ),
+    )
+    replacement = IRNode(kind=IRNodeKind.SECTION, label="1", text="after")
+    operation = LegalOperation(
+        op_id="guard-liveness/operation-footprint",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=replacement,
+        source=OperationSource(
+            statute_id="2099/operation-footprint",
+            raw_text="replace section 1",
+        ),
+    )
+
+    def writes_sibling(state: IRNode, op: LegalOperation) -> MaterializeResult[IRNode]:
+        path = tree_ops.find(state, "section", op.target.leaf_label())
+        assert path is not None
+        assert op.payload is not None
+        replaced = tree_ops.replace_at(state, path, op.payload)
+        return MaterializeResult(
+            new_state=IRNode(
+                kind=replaced.kind,
+                label=replaced.label,
+                text=replaced.text,
+                attrs=replaced.attrs,
+                children=replaced.children[:-1]
+                + (IRNode(kind=IRNodeKind.SECTION, label="2", text="illegal"),),
+            )
+        )
+
+    result = apply_op(
+        before,
+        operation,
+        provenance=operation.source,
+        profile=ApplyProfile(
+            jurisdiction="guard_liveness",
+            materializer=writes_sibling,
+            boundary_mode="off",
+            footprint_mode="block",
+            emit_receipts=True,
+            emit_coverage=False,
+        ),
+        source_statute="2099/operation-footprint",
+    )
+    emitted = [
+        finding
+        for finding in result.findings
+        if isinstance(finding, Finding)
+        and finding.kind == "APPLY.OPERATION_FOOTPRINT_REQUIRED"
+    ]
+    assert result.new_state is before
+    assert result.applied is False
+    assert emitted and emitted[0].blocking
+    assert "APPLY.OPERATION_FOOTPRINT_REQUIRED" in _verdict_barrier_codes_from_findings(
+        findings=emitted
+    )
+
+
 # ---------------------------------------------------------------------------
 # Declarative fire-drill registry
 # ---------------------------------------------------------------------------
@@ -4852,12 +5106,19 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "LOWER.BODY_CHAPTER_DESCENDANT_SCOPE_CORRECTION": drill_body_chapter_descendant_scope_correction_compile_group_recovery,
     "ELAB.RESTORE_HEADING_FOR_EXPLICIT_FACET": drill_restore_heading_for_explicit_facet_group_elaboration,
     "ELAB.SPARSE_OMISSION_TAIL_CLAIM": drill_sparse_omission_tail_claim_group_surface,
+    "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION": (
+        drill_typed_descendant_payload_projection
+    ),
     "ELAB.SPARSE_OMISSION_TAIL_PRUNED_FROM_CARRIER": drill_sparse_omission_tail_pruned_from_carrier_compile_surface,
     "ELAB.SPARSE_PLAIN_SUBSECTION_SHELL_CONTINUATION_MERGE": (
         drill_sparse_plain_subsection_shell_continuation_merge_payload_elaboration
     ),
     "ELAB.REBASE_REPLACED_RENUMBER_SOURCE": drill_rebase_replaced_renumber_source_inspect_bundle,
     "PARSE.FRONTEND_INTERNAL_ERROR": drill_frontend_internal_error_parse_surface,
+    "FI.DOTTED_SUBPROVISION_SOURCE_PROOF_BLOCKED": (
+        drill_dotted_subprovision_source_proof_blocked_frontend_compile
+    ),
+    "COVERAGE.CLAIM_UNMATCHED": drill_coverage_claim_unmatched_totality_audit,
     "REPLAY_UNKNOWN_MUTATION_OUTCOME": drill_replay_unknown_mutation_outcome_apply_lane,
     "REPLAY_SKIPPED_OP_MUTATED_TREE": drill_replay_skipped_op_mutated_tree_apply_lane,
     "REPLAY_FAILED_OP_MUTATED_TREE": drill_replay_failed_op_mutated_tree_apply_lane,
@@ -4868,6 +5129,8 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "APPLY.OCCUPANCY_TRANSITION_BLOCKED": drill_occupancy_transition_blocked_apply_lane,
     "APPLY.RECEIPT_TOTALITY_REQUIRED": drill_receipt_totality_required_apply_lane,
     "APPLY.PHASE_LOCAL_ADMISSION_REQUIRED": drill_phase_local_admission_required_apply_lane,
+    "APPLY.OPERATION_CLOSURE_REQUIRED": drill_operation_closure_required_apply_lane,
+    "APPLY.OPERATION_FOOTPRINT_REQUIRED": drill_operation_footprint_required_apply_lane,
     "APPLY.FI_OCCUPANCY_POLICY_UNRESOLVED": drill_occupancy_policy_unresolved_apply_lane,
     "EVID.REPLAY_AUTHORIZATION_PROOF_REQUIRED": drill_replay_authorization_proof_required_apply_lane,
     # AM-01: typed-acceptance gate rejects a Recovered op under a strict profile.
@@ -5976,26 +6239,6 @@ NO_FIRE_DRILL_YET: Dict[str, GuardLivenessDebtEntry] = {
         "NO_FIRE_DRILL_YET to FIRE_DRILLS",
         last_reviewed="2026-06-30",
     ),
-    "COVERAGE.CLAIM_UNMATCHED": GuardLivenessDebtEntry(
-        owner="lawvm.core.coverage_totality",
-        reason="coverage-totality claim-reference residual is production-wired; needs a replay-lane "
-        "fire-drill",
-        deletion_condition="a production fire-drill drives COVERAGE.CLAIM_UNMATCHED from its live emit site "
-        "(lawvm.core.coverage_totality) into its guarded state and asserts it reaches its consumer "
-        "surface (PhaseResult finding ledger / verdict barrier code), then move it from "
-        "NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-08-11",
-    ),
-    "FI.DOTTED_SUBPROVISION_SOURCE_PROOF_BLOCKED": GuardLivenessDebtEntry(
-        owner="lawvm.finland.johtolause.dotted_target_resolution",
-        reason="dotted FI source-proof residual is production-wired; needs an unresolved-source "
-        "replay fire-drill",
-        deletion_condition="a production fire-drill drives FI.DOTTED_SUBPROVISION_SOURCE_PROOF_BLOCKED "
-        "from its live emit site (lawvm.finland.johtolause.dotted_target_resolution) into its "
-        "guarded state and asserts it reaches its consumer surface (PhaseResult finding ledger / "
-        "verdict barrier code), then move it from NO_FIRE_DRILL_YET to FIRE_DRILLS",
-        last_reviewed="2026-08-11",
-    ),
     "PROVENANCE.SOURCE_ANCHOR_MISSING": GuardLivenessDebtEntry(
         owner="lawvm.core.provenance_totality_audit",
         reason="provenance-totality audit; emit live in core/provenance_totality_audit, report-lane only, "
@@ -6294,6 +6537,10 @@ _PRODUCTION_BUILDER_CALLS = (
     # timeline join point feeding it.
     "build_provision_state_response(",
     "compile_timelines(",
+    # Coverage-totality's claim-reference audit is the production report-lane
+    # builder for COVERAGE.CLAIM_UNMATCHED. It is intentionally evidence-only,
+    # but the guard must still be reachable and inventoried.
+    "assert_coverage_totality(",
 )
 
 # Codes whose ONLY honest production surface is the strict verdict mapping (a

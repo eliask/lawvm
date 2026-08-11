@@ -47,6 +47,19 @@ def test_source_witness_rejects_non_string_metadata_keys() -> None:
         )
 
 
+def test_source_witness_rejects_nested_non_string_metadata_keys() -> None:
+    malformed = {"nested": {1: "malformed witness"}}
+
+    with pytest.raises(TypeError, match=r"source_witness\.typed_metadata_mapping"):
+        SourceWitness(source_role="source", metadata=cast(Any, malformed))
+
+    with pytest.raises(TypeError, match=r"source_witness\.typed_metadata_mapping"):
+        source_witness_from_mapping(
+            cast(Any, {"metadata": malformed}),
+            default_role="source",
+        )
+
+
 def test_source_witness_keeps_valid_empty_optional_fields() -> None:
     witness = SourceWitness(source_role="source")
     assert witness.artifact_id == ""

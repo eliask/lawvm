@@ -50,6 +50,7 @@ from lawvm.core.apply_seam import (
     ApplyProfile,
     AppliedOp,
     MaterializeResult,
+    NoOpRecord,
     apply_op,
     default_phase_local_admission,
 )
@@ -73,6 +74,7 @@ from lawvm.us_federal.dry_run import (
 __all__ = [
     "US_CHAR_SPAN_BOUNDARY_FINDING",
     "US_CHAR_SPAN_BOUNDARY_VIOLATION",
+    "US_CONTENT_IDENTICAL_NOOP_RULE_ID",
     "USMaterializeOutcome",
     "us_apply_profile",
     "apply_us_op",
@@ -88,6 +90,12 @@ __all__ = [
 US_CHAR_SPAN_BOUNDARY_FINDING = "APPLY.US_CHAR_SPAN_BOUNDARY_FINDING"
 # Block-mode companion (a strict profile promotes the escape to a barrier).
 US_CHAR_SPAN_BOUNDARY_VIOLATION = "APPLY.US_CHAR_SPAN_BOUNDARY_VIOLATION"
+
+# Typed idempotent result for a text operation whose materialized section is
+# byte-identical to its input. The no-op record is evidence/accounting only; it
+# emits no receipt and never authorizes replay.
+US_CONTENT_IDENTICAL_NOOP_RULE_ID = "us_apply_content_identical_text_noop"
+_US_CONTENT_IDENTICAL_NOOP_REASON = "content_identical_replacement"
 
 # Surface tag stamped onto the emitted observation detail.
 _US_BOUNDARY_STAGE = "apply"
@@ -185,6 +193,15 @@ def _us_materializer_factory(
         # boundary audit against the BEFORE state, so the new state's located text
         # is left ``None`` (the next op locates against its own before).
         new_text = _normalize_text(materialized)
+        if new_text == before_text:
+            return MaterializeResult(
+                new_state=state,
+                applied=False,
+                no_op=NoOpRecord(
+                    rule_id=US_CONTENT_IDENTICAL_NOOP_RULE_ID,
+                    reason_code=_US_CONTENT_IDENTICAL_NOOP_REASON,
+                ),
+            )
         return MaterializeResult(
             new_state=CharSpanState(section_text=new_text, located_node_text=None),
             applied=True,

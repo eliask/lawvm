@@ -26,7 +26,7 @@ class _FakeArchive:
 class _FakeCorpus:
     def __init__(self, oracle_paths: dict[str, str], blobs: dict[str, bytes]) -> None:
         self._oracle_paths = oracle_paths
-        self._archive = _FakeArchive(blobs)
+        self._archive: _FakeArchive | _LanguageArchive = _FakeArchive(blobs)
         self.selector_calls: list[object] = []
 
     def oracle_path_index(self, **kwargs: object):

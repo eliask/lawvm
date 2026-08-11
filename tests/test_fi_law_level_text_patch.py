@@ -199,12 +199,13 @@ class TestApplyLawLevelTextPatches:
             _mk_section("2", "sana tuossa"),
         )
         patch = _mk_law_level_patch("sana", "termi")
-        _patched, observations = _apply_law_level_text_patches_with_observations(
+        patched, observations = _apply_law_level_text_patches_with_observations(
             ir, [patch]
         )
         assert observations[0].match_count == 2
         assert observations[0].expected_match_count == 1
         assert observations[0].exact_match is False
+        assert patched is ir
 
     def test_multiple_patches_in_sequence(self):
         ir = _mk_body(

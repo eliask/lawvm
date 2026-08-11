@@ -37,6 +37,7 @@ from typing import TextIO, cast
 from lawvm.ingest.parallel_text_witness import (
     ALL_KINDS,
     InvariantSpec,
+    KIND_CITATION,
     ParallelTextDisagreement,
     cross_check_parallel_text,
 )
@@ -50,6 +51,7 @@ MAX_WORKERS = 8
 DEFAULT_MEMORY_BUDGET_MIB = 4096
 DEFAULT_WORKER_MEMORY_MIB = 768
 DEFAULT_MAX_TASKS_PER_WORKER = 8
+DEFAULT_KINDS = (KIND_CITATION,)
 
 # ``content_blobs`` contain the complete IR subtree, including structural
 # numbering/heading nodes.  This audit is deliberately about operative body
@@ -1194,7 +1196,7 @@ def run(
     *,
     languages: Sequence[str] = (),
     reference_language: str | None = None,
-    kinds: Sequence[str] = ALL_KINDS,
+    kinds: Sequence[str] = DEFAULT_KINDS,
     workers: int = 0,
     memory_budget_mib: int = DEFAULT_MEMORY_BUDGET_MIB,
     worker_memory_mib: int = DEFAULT_WORKER_MEMORY_MIB,
@@ -1290,7 +1292,7 @@ def main(args: argparse.Namespace) -> None:
         )
         if reference is not None and languages and reference not in languages:
             raise ValueError("--reference-language must be included in --languages")
-        kinds = _parse_kinds(getattr(args, "kinds", "all"))
+        kinds = _parse_kinds(getattr(args, "kinds", "citation"))
         out_path = getattr(args, "out", None)
         summary_path = getattr(args, "summary_out", None)
         output: TextIO

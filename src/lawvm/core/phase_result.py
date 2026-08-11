@@ -90,6 +90,34 @@ OBSERVATION_ROLE: FindingRole = "observation"
 OBLIGATION_ROLE: FindingRole = "obligation"
 VIOLATION_ROLE: FindingRole = "violation"
 PHASE_RESULT_DETAIL_RULE_ID = "phase_result.typed_detail_mapping"
+PHASE_RESULT_STRING_FIELD_RULE_ID = "phase_result.string_field"
+
+
+def _phase_string(
+    subject: str,
+    value: object,
+    *,
+    required: bool = True,
+) -> str:
+    """Validate a string owned by a phase-result carrier.
+
+    These fields cross the semantic phase waist, so accepting an arbitrary
+    object and relying on a later formatter would silently change the finding
+    identity or source attribution.  ``source_statute`` is optional and may
+    use the carrier's empty-string sentinel; phase and finding kinds remain
+    required and non-blank.
+    """
+
+    if not isinstance(value, str):
+        raise TypeError(
+            f"{subject} must be a string; rule_id={PHASE_RESULT_STRING_FIELD_RULE_ID}"
+        )
+    if required and not value.strip():
+        raise ValueError(
+            f"{subject} must be a non-empty string; "
+            f"rule_id={PHASE_RESULT_STRING_FIELD_RULE_ID}"
+        )
+    return value
 
 
 def _freeze_phase_detail(subject: str, detail: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -135,6 +163,13 @@ class Observation:
     source_statute: str = ""
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "kind", _phase_string("Observation.kind", self.kind))
+        object.__setattr__(self, "stage", _phase_string("Observation.stage", self.stage))
+        object.__setattr__(
+            self,
+            "source_statute",
+            _phase_string("Observation.source_statute", self.source_statute, required=False),
+        )
         validate_finding_projection(self.kind, "observation", False)
         object.__setattr__(self, "detail", _freeze_phase_detail("Observation", self.detail))
 
@@ -162,6 +197,8 @@ class Obligation:
     blocking: bool = True  # if True, output is invalid until resolved
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "kind", _phase_string("Obligation.kind", self.kind))
+        object.__setattr__(self, "stage", _phase_string("Obligation.stage", self.stage))
         validate_finding_projection(self.kind, "obligation", self.blocking)
         object.__setattr__(self, "detail", _freeze_phase_detail("Obligation", self.detail))
 
@@ -181,6 +218,13 @@ class Violation:
     source_statute: str = ""
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "kind", _phase_string("Violation.kind", self.kind))
+        object.__setattr__(self, "stage", _phase_string("Violation.stage", self.stage))
+        object.__setattr__(
+            self,
+            "source_statute",
+            _phase_string("Violation.source_statute", self.source_statute, required=False),
+        )
         validate_finding_projection(self.kind, "violation", True)
         object.__setattr__(self, "detail", _freeze_phase_detail("Violation", self.detail))
 
@@ -200,6 +244,13 @@ class Finding:
     blocking: bool = False
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "kind", _phase_string("Finding.kind", self.kind))
+        object.__setattr__(self, "stage", _phase_string("Finding.stage", self.stage))
+        object.__setattr__(
+            self,
+            "source_statute",
+            _phase_string("Finding.source_statute", self.source_statute, required=False),
+        )
         validate_finding_projection(self.kind, self.role, self.blocking)
         object.__setattr__(self, "detail", _freeze_phase_detail("Finding", self.detail))
 

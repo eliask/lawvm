@@ -47,7 +47,10 @@ from lawvm.core.target_scope import (
     TargetUnitKind,
 )
 from lawvm.core.provenance import MigrationEvent, migration_event_sort_key
-from lawvm.core.projection_rows import require_string_sequence
+from lawvm.core.projection_rows import (
+    require_string_key_mapping,
+    require_string_sequence,
+)
 from lawvm.core.temporal import TemporalEvent
 from lawvm.core.timeline_results import MaterializationLineagePlan
 from lawvm.core.timeline import (
@@ -65,6 +68,7 @@ StrictMode = Literal["strict", "quirks"]
 
 
 SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID = "source_pathology.internal_detail"
+SOURCE_PATHOLOGY_DETAIL_MAPPING_RULE_ID = "source_pathology.detail_mapping"
 
 
 def _require_bool_field(carrier_name: str, field_name: str, value: bool) -> None:
@@ -245,7 +249,13 @@ class SourcePathology:
             "target_label",
             _optional_text("SourcePathology", "target_label", self.target_label),
         )
-        object.__setattr__(self, "detail", freeze_mapping(self.detail))
+        detail = require_string_key_mapping(
+            self.detail,
+            owner="SourcePathology",
+            field_name="detail",
+            rule_id=SOURCE_PATHOLOGY_DETAIL_MAPPING_RULE_ID,
+        )
+        object.__setattr__(self, "detail", freeze_mapping(detail))
         if not self.target_unit_kind:
             if any(
                 key in self.detail

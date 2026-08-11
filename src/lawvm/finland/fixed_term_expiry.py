@@ -250,6 +250,40 @@ _COMMENCEMENT_DATE_ESSIVE_RE = compile_classifier_regex(r"(?:tulee|tuli|astuu|as
     r"([a-zäöå]+kuuta)\s+(\d{4})", re.IGNORECASE, classifier_id="fi.fixed_term_expiry.commencement_date_essive_re")
 _COMMENCEMENT_DATE_DOTTED_RE = compile_classifier_regex(r"(?:tulee|tuli|astuu|astui)\s+voimaan\s+(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})", re.IGNORECASE, classifier_id="fi.fixed_term_expiry.commencement_date_dotted_re")
 
+# The FI/SV expression lane carries the Finnish johtolause but replaces its
+# body with the Swedish authentic expression.  Consequently the authoritative
+# whole-law commencement sentence can be Swedish even though the rest of the
+# replay metadata is shared.  Keep this as one bounded, source-owned Swedish
+# recognizer beside the Finnish commencement recognizers; it only extracts a
+# typed date from an already identified whole-law sentence and never emits a
+# replay operation.
+_SWEDISH_COMMENCEMENT_DATE_RE = compile_classifier_regex(
+    r"\bträder\s+i\s+kraft\s+den\s+(\d{1,2})\s+"
+    r"(januari|februari|mars|april|maj|juni|juli|augusti|september|oktober|november|december)\s+"
+    r"(\d{4})\b",
+    re.IGNORECASE,
+    classifier_id="fi.fixed_term_expiry.swedish_commencement_date_re",
+)
+_SWEDISH_WHOLE_LAW_SUBJECT_RE = compile_classifier_regex(
+    r"\bdenna\s+(?:lag|förordning|författning)\b",
+    re.IGNORECASE,
+    classifier_id="fi.fixed_term_expiry.swedish_whole_law_subject_re",
+)
+_SWEDISH_MONTH_NUMBERS = {
+    "januari": 1,
+    "februari": 2,
+    "mars": 3,
+    "april": 4,
+    "maj": 5,
+    "juni": 6,
+    "juli": 7,
+    "augusti": 8,
+    "september": 9,
+    "oktober": 10,
+    "november": 11,
+    "december": 12,
+}
+
 
 @dataclass(frozen=True)
 class _ComputedClauseBound:
@@ -310,18 +344,31 @@ def _parse_commencement_date(sentence: str) -> Optional[dt.date]:
         dotted = match_fi_date(md.group(0), forms={FiDateForm.DOTTED})
         if dotted is not None:
             return dotted.value
+    # Swedish authentic expressions use the same legal fact with the
+    # ``träder i kraft den <day> <month> <year>`` construction.  Month names
+    # are explicitly enumerated; an unknown form remains unresolved rather
+    # than being guessed from a publication date.
+    sv = _SWEDISH_COMMENCEMENT_DATE_RE.search(sentence)
+    if sv is not None:
+        month = _SWEDISH_MONTH_NUMBERS.get(sv.group(2).lower())
+        if month is not None:
+            try:
+                return dt.date(int(sv.group(3)), month, int(sv.group(1)))
+            except ValueError:
+                return None
     return None
 
 
 def _scan_statute_commencements(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
 ) -> tuple[str, ...]:
-    """Distinct concrete whole-law commencement dates stated in this statute.
+    """Distinct concrete FI/SV whole-law commencement dates in this statute.
 
-    Scans every version sentence for a whole-law subject ("Tämä laki/asetus/
-    päätös ... tulee voimaan <date>") and collects the distinct concrete
-    dates. Used only when a duration clause lacks a same-sentence
-    commencement; more than one distinct date never resolves anything.
+    Scans every version sentence for a whole-law subject (Finnish ``Tämä
+    laki/asetus/päätös ... tulee voimaan <date>`` or Swedish ``Denna lag
+    träder i kraft den <date>``) and collects the distinct concrete dates.
+    Used only when a duration clause lacks a same-sentence commencement; more
+    than one distinct date never resolves anything.
     """
     found: set[str] = set()
     for timeline in timelines.values():
@@ -330,7 +377,13 @@ def _scan_statute_commencements(
                 continue
             normalized = _normalize_fi_parse_text(irnode_to_text(version.content))
             for sentence in _SENTENCE_SPLIT_RE.split(normalized):
-                if not _whole_law_subject_re_search(sentence):
+                if not (
+                    _whole_law_subject_re_search(sentence)
+                    or (
+                        _SWEDISH_WHOLE_LAW_SUBJECT_RE.search(sentence) is not None
+                        and _SWEDISH_COMMENCEMENT_DATE_RE.search(sentence) is not None
+                    )
+                ):
                     continue
                 date = _parse_commencement_date(sentence)
                 if date is not None:

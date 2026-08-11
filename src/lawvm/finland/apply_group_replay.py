@@ -43,6 +43,7 @@ from lawvm.finland.timeline_export_plan import (
     TIMELINE_EXPORT_ADDRESS_IDENTITY_UNSUPPORTED_REASON,
     TimelineExportMode,
     classify_timeline_export_plan,
+    partition_exact_descendant_and_renumber_members,
     partition_timeline_export_members,
 )
 
@@ -109,6 +110,16 @@ class SameEffectiveTargetPartition:
 
 
 IDEMPOTENT_CHILD_NOOP_RULE_ID = "fi.apply.idempotent_child_noop.v1"
+
+# A source group may carry an exact descendant INSERT/REPLACE together with a
+# separate typed RENUMBER member.  The two lanes have distinct proof owners:
+# the descendant row is authorized by the exact landed subtree proof, while the
+# renumber row (or its typed failure) is owned by the migration lane.  Keep this
+# partition visible as provenance rather than letting the presence of the
+# migration member demote the exact child to a broad receipt snapshot.
+FI_MIXED_EXACT_DESCENDANT_RENUMBER_PARTITION_RULE_ID = (
+    "fi.timeline.mixed_exact_descendant_renumber_partition.v1"
+)
 
 
 def _proves_exact_idempotent_child_noop(
@@ -341,6 +352,79 @@ def emit_apply_group_snapshot_if_allowed(
             group,
             supported_members,
         )
+
+    # RENUMBER is a separate migration-family action, so it must not downgrade
+    # otherwise exact descendant members to the receipt-directed parent lane.
+    # This is a deterministic typed partition: every member must be either an
+    # exact descendant INSERT/REPLACE/REPEAL or a RENUMBER.  Any third family
+    # stays on the conservative mixed/receipt path below.  The migration member
+    # is still passed through its normal emitter, which preserves a required
+    # failed renumber as a typed residual; only the exact descendants are sent
+    # to the exact subtree proof lane.
+    mixed_partition = partition_exact_descendant_and_renumber_members(
+        group.group_rops
+    )
+    if mixed_partition.is_mixed_exact_renumber:
+        candidate_rows: list[LegalOperation] = list(pre_recovery_rows)
+        pre_partition_row_count = len(candidate_rows)
+        renumber_group = _apply_group_member_subset(
+            group,
+            mixed_partition.renumber,
+        )
+        emit_landed_migration_timeline_ops(
+            renumber_group.group_rops,
+            tuple(renumber_group.member_evidence),
+            candidate_rows,
+            amendment_id,
+            source_title,
+            amendment_issue_date,
+            amendment_effective_date,
+            path_hint=group.group_path_hint,
+            migration_ledger=migration_ledger,
+            source_pathologies_out=source_pathologies_out,
+        )
+        exact_group = _apply_group_member_subset(
+            group,
+            mixed_partition.exact_descendant,
+        )
+        exact_lane_owned = emit_granular_subsection_timeline_ops(
+            state,
+            exact_group.group_rops,
+            candidate_rows,
+            amendment_id,
+            source_title,
+            amendment_issue_date,
+            amendment_effective_date,
+            apply_evidence=tuple(exact_group.member_evidence),
+            path_hint=group.group_path_hint,
+            source_pathologies_out=source_pathologies_out,
+        )
+        if not exact_lane_owned:
+            raise RuntimeError(
+                "FI_TIMELINE_EXPORT_PLAN_PARITY: mixed exact-descendant "
+                "partition was not accepted by its exact exporter"
+            )
+        # Rows created by the two partitioned lanes carry the seam witness;
+        # pre-recovery rows were emitted by an earlier dedicated owner and are
+        # intentionally left untouched.
+        for index in range(pre_partition_row_count, len(candidate_rows)):
+            candidate_rows[index] = dc_replace(
+                candidate_rows[index],
+                provenance_tags=tuple(
+                    dict.fromkeys(
+                        (
+                            *candidate_rows[index].provenance_tags,
+                            FI_MIXED_EXACT_DESCENDANT_RENUMBER_PARTITION_RULE_ID,
+                        )
+                    )
+                ),
+            )
+        candidate_rows.sort(key=lambda row: row.sequence)
+        lo_ops_out.extend(candidate_rows)
+        return _with_omission_rows(
+            SameEffectiveTargetPartition(accepted=tuple(candidate_rows))
+        )
+
     export_plan = classify_timeline_export_plan(
         group.group_rops,
         target_unit_kind=group_key.unit_kind,

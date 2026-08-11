@@ -22,10 +22,12 @@ Design:
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from datetime import date, datetime
+from enum import Enum
 from pathlib import Path
-from typing import Dict, Iterator, Optional, Sequence, Tuple
+from typing import Dict, Iterator, Optional, Sequence, Tuple, TypeVar, cast
 
 from lawvm.core.manual_claims.hashing import verify_claim_id
 from lawvm.core.manual_claims.primitive import (
@@ -48,6 +50,13 @@ from lawvm.core.manual_claims.primitive import (
 
 MANUAL_CLAIM_STRING_SEQUENCE_RULE_ID = "manual_claims.string_sequence"
 MANUAL_CLAIM_DATE_SHAPE_RULE_ID = "manual_claims.date_shape"
+MANUAL_CLAIM_DATETIME_SHAPE_RULE_ID = "manual_claims.datetime_shape"
+MANUAL_CLAIM_REQUIRED_FIELD_RULE_ID = "manual_claims.required_field"
+MANUAL_CLAIM_MAPPING_SHAPE_RULE_ID = "manual_claims.mapping_shape"
+MANUAL_CLAIM_ENUM_SHAPE_RULE_ID = "manual_claims.enum_shape"
+MANUAL_CLAIM_PAIR_SHAPE_RULE_ID = "manual_claims.pair_shape"
+MANUAL_CLAIM_IMMUTABLE_WRITE_RULE_ID = "manual_claims.immutable_write"
+_EnumT = TypeVar("_EnumT", bound=Enum)
 
 
 # ---------------------------------------------------------------------------
@@ -89,6 +98,99 @@ def _composition_to_dict(dec: ClaimCompositionDecision) -> Dict[str, object]:
 # ---------------------------------------------------------------------------
 # Deserialization helpers
 # ---------------------------------------------------------------------------
+
+
+def _required_field(
+    payload: Mapping[str, object],
+    field_name: str,
+    *,
+    owner: str,
+) -> object:
+    if field_name not in payload:
+        raise ValueError(
+            f"{owner} is missing required field {field_name!r}; "
+            f"rule_id={MANUAL_CLAIM_REQUIRED_FIELD_RULE_ID}"
+        )
+    return payload[field_name]
+
+
+def _required_mapping(value: object, *, owner: str) -> Dict[str, object]:
+    if not isinstance(value, Mapping):
+        raise TypeError(
+            f"{owner} must be a JSON object; got {type(value).__name__}; "
+            f"rule_id={MANUAL_CLAIM_MAPPING_SHAPE_RULE_ID}"
+        )
+    if any(not isinstance(key, str) for key in value):
+        raise TypeError(
+            f"{owner} must use string keys; "
+            f"rule_id={MANUAL_CLAIM_MAPPING_SHAPE_RULE_ID}"
+        )
+    return dict(cast(Mapping[str, object], value))
+
+
+def _required_string(
+    payload: Mapping[str, object],
+    field_name: str,
+    *,
+    owner: str,
+    allow_empty: bool = False,
+) -> str:
+    value = _required_field(payload, field_name, owner=owner)
+    if not isinstance(value, str):
+        raise TypeError(
+            f"{owner}.{field_name} must be a string; got {type(value).__name__}; "
+            f"rule_id={MANUAL_CLAIM_REQUIRED_FIELD_RULE_ID}"
+        )
+    if not allow_empty and not value.strip():
+        raise ValueError(
+            f"{owner}.{field_name} must be non-empty; "
+            f"rule_id={MANUAL_CLAIM_REQUIRED_FIELD_RULE_ID}"
+        )
+    return value
+
+
+def _optional_string(
+    payload: Mapping[str, object],
+    field_name: str,
+    *,
+    owner: str,
+    allow_empty: bool = True,
+) -> Optional[str]:
+    if field_name not in payload or payload[field_name] is None:
+        return None
+    value = payload[field_name]
+    if not isinstance(value, str):
+        raise TypeError(
+            f"{owner}.{field_name} must be a string or null; "
+            f"got {type(value).__name__}; "
+            f"rule_id={MANUAL_CLAIM_REQUIRED_FIELD_RULE_ID}"
+        )
+    if not allow_empty and not value.strip():
+        raise ValueError(
+            f"{owner}.{field_name} must be non-empty when present; "
+            f"rule_id={MANUAL_CLAIM_REQUIRED_FIELD_RULE_ID}"
+        )
+    return value
+
+
+def _parse_enum(
+    value: object,
+    enum_type: type[_EnumT],
+    *,
+    field_name: str,
+) -> _EnumT:
+    if not isinstance(value, str):
+        raise TypeError(
+            f"{field_name} must be a string enum value; got {type(value).__name__}; "
+            f"rule_id={MANUAL_CLAIM_ENUM_SHAPE_RULE_ID}"
+        )
+    try:
+        return enum_type(value)
+    except ValueError as exc:
+        raise ValueError(
+            f"{field_name} has unsupported enum value {value!r}; "
+            f"rule_id={MANUAL_CLAIM_ENUM_SHAPE_RULE_ID}"
+        ) from exc
 
 
 def _parse_optional_date(v: object, *, field_name: str) -> Optional[date]:
@@ -135,33 +237,94 @@ def _parse_valid_at(v: object) -> Tuple[date, Optional[date]]:
     return start, end
 
 
-def _parse_datetime(v: str) -> datetime:
-    return datetime.fromisoformat(v)
+def _parse_datetime(v: object, *, field_name: str) -> datetime:
+    if not isinstance(v, str) or not v.strip():
+        raise TypeError(
+            f"{field_name} must be a non-empty ISO datetime string; "
+            f"got {type(v).__name__}; rule_id={MANUAL_CLAIM_DATETIME_SHAPE_RULE_ID}"
+        )
+    try:
+        return datetime.fromisoformat(v)
+    except ValueError as exc:
+        raise ValueError(
+            f"{field_name} must be a valid ISO datetime string; "
+            f"rule_id={MANUAL_CLAIM_DATETIME_SHAPE_RULE_ID}"
+        ) from exc
 
 
-def _parse_producer(d: Dict) -> Producer:
+def _parse_producer(d: object) -> Producer:
+    d = _required_mapping(d, owner="ManualCompilationClaim.producer")
     return Producer(
-        producer_kind=d["producer_kind"],
-        handle=d.get("handle"),
-        model_id=d.get("model_id"),
-        timestamp=_parse_datetime(d["timestamp"]),
-        environment=d.get("environment"),
+        producer_kind=_required_string(
+            d,
+            "producer_kind",
+            owner="ManualCompilationClaim.producer",
+        ),
+        handle=_optional_string(
+            d,
+            "handle",
+            owner="ManualCompilationClaim.producer",
+        ),
+        model_id=_optional_string(
+            d,
+            "model_id",
+            owner="ManualCompilationClaim.producer",
+        ),
+        timestamp=_parse_datetime(
+            _required_field(
+                d,
+                "timestamp",
+                owner="ManualCompilationClaim.producer",
+            ),
+            field_name="ManualCompilationClaim.producer.timestamp",
+        ),
+        environment=_optional_string(
+            d,
+            "environment",
+            owner="ManualCompilationClaim.producer",
+        ),
     )
 
 
-def _parse_source_locator(d: Dict) -> SourceLocator:
+def _parse_source_locator(d: object) -> SourceLocator:
+    d = _required_mapping(d, owner="ManualCompilationClaim.cited_source_locator")
     return SourceLocator(
-        artifact_kind=d["artifact_kind"],
-        statute_id=d.get("statute_id"),
-        he_id=d.get("he_id"),
-        version_id=d.get("version_id"),
+        artifact_kind=_required_string(
+            d,
+            "artifact_kind",
+            owner="ManualCompilationClaim.cited_source_locator",
+        ),
+        statute_id=_optional_string(
+            d,
+            "statute_id",
+            owner="ManualCompilationClaim.cited_source_locator",
+        ),
+        he_id=_optional_string(
+            d,
+            "he_id",
+            owner="ManualCompilationClaim.cited_source_locator",
+        ),
+        version_id=_optional_string(
+            d,
+            "version_id",
+            owner="ManualCompilationClaim.cited_source_locator",
+        ),
     )
 
 
-def _parse_claim_scope(d: Dict) -> ClaimScope:
+def _parse_claim_scope(d: object) -> ClaimScope:
+    d = _required_mapping(d, owner="ManualCompilationClaim.claim_scope")
     return ClaimScope(
-        statute_id=d["statute_id"],
-        provision_ref=d.get("provision_ref"),
+        statute_id=_required_string(
+            d,
+            "statute_id",
+            owner="ManualCompilationClaim.claim_scope",
+        ),
+        provision_ref=_optional_string(
+            d,
+            "provision_ref",
+            owner="ManualCompilationClaim.claim_scope",
+        ),
         valid_at_start=_parse_optional_date(
             d.get("valid_at_start"), field_name="ClaimScope.valid_at_start"
         ),
@@ -182,25 +345,65 @@ def _parse_str_pairs(v: object) -> Tuple[Tuple[str, str], ...]:
     out: list[tuple[str, str]] = []
     for key, value in pairs:
         if not isinstance(value, str):
-            raise TypeError("string tuple-pair entry value must be a string")
+            raise TypeError(
+                "string tuple-pair entry value must be a string; "
+                f"rule_id={MANUAL_CLAIM_PAIR_SHAPE_RULE_ID}"
+            )
         out.append((key, value))
     return tuple(out)
 
 
 def _parse_pair_sequence(v: object) -> list[tuple[str, object]]:
     if not isinstance(v, Sequence) or isinstance(v, (str, bytes, bytearray)):
-        raise TypeError("tuple-pair field must be a sequence")
+        raise TypeError(
+            "tuple-pair field must be a sequence; "
+            f"rule_id={MANUAL_CLAIM_PAIR_SHAPE_RULE_ID}"
+        )
     out: list[tuple[str, object]] = []
     for item in v:
         if not isinstance(item, Sequence) or isinstance(item, (str, bytes, bytearray)):
-            raise TypeError("tuple-pair entries must be 2-item sequences")
+            raise TypeError(
+                "tuple-pair entries must be 2-item sequences; "
+                f"rule_id={MANUAL_CLAIM_PAIR_SHAPE_RULE_ID}"
+            )
         if len(item) != 2:
-            raise ValueError("tuple-pair entries must have exactly two items")
+            raise ValueError(
+                "tuple-pair entries must have exactly two items; "
+                f"rule_id={MANUAL_CLAIM_PAIR_SHAPE_RULE_ID}"
+            )
         key = item[0]
         if not isinstance(key, str):
-            raise TypeError("tuple-pair entry key must be a string")
+            raise TypeError(
+                "tuple-pair entry key must be a string; "
+                f"rule_id={MANUAL_CLAIM_PAIR_SHAPE_RULE_ID}"
+            )
         out.append((key, item[1]))
     return out
+
+
+def _parse_int_pair(v: object, *, field_name: str) -> Tuple[int, int]:
+    if not isinstance(v, Sequence) or isinstance(v, (str, bytes, bytearray)):
+        raise TypeError(
+            f"{field_name} must be a two-item integer sequence; "
+            f"got {type(v).__name__}; rule_id={MANUAL_CLAIM_PAIR_SHAPE_RULE_ID}"
+        )
+    if len(v) != 2:
+        raise ValueError(
+            f"{field_name} must contain exactly two items; got {len(v)}; "
+            f"rule_id={MANUAL_CLAIM_PAIR_SHAPE_RULE_ID}"
+        )
+    start, end = v
+    if type(start) is not int or type(end) is not int:
+        raise TypeError(
+            f"{field_name} must contain only integers; "
+            f"rule_id={MANUAL_CLAIM_PAIR_SHAPE_RULE_ID}"
+        )
+    if start < 0 or end < start:
+        raise ValueError(
+            f"{field_name} must satisfy 0 <= start <= end; "
+            f"rule_id={MANUAL_CLAIM_PAIR_SHAPE_RULE_ID}"
+        )
+    return (start, end)
 
 
 def _parse_optional_string_tuple(d: Dict, field_name: str) -> Tuple[str, ...]:
@@ -231,55 +434,200 @@ def _parse_optional_string_tuple(d: Dict, field_name: str) -> Tuple[str, ...]:
     return tuple(out)
 
 
-def _dict_to_claim(d: Dict) -> ManualCompilationClaim:
-    valid_at = _parse_valid_at(d["valid_at"])
+def _dict_to_claim(d: object) -> ManualCompilationClaim:
+    d = _required_mapping(d, owner="ManualCompilationClaim payload")
+    valid_at = _parse_valid_at(
+        _required_field(d, "valid_at", owner="ManualCompilationClaim payload")
+    )
     return ManualCompilationClaim(
-        claim_id=d["claim_id"],
-        schema_version=d["schema_version"],
-        jurisdiction=d["jurisdiction"],
-        claim_kind=d["claim_kind"],
-        claim_layer=ClaimLayer(d["claim_layer"]),
-        claim_scope=_parse_claim_scope(d["claim_scope"]),
-        target=_parse_tuple_pairs(d["target"]),
-        value=_parse_tuple_pairs(d["value"]),
-        source_witness_type=SourceWitnessType(d["source_witness_type"]),
-        producer=_parse_producer(d["producer"]),
-        cited_source_locator=_parse_source_locator(d["cited_source_locator"]),
-        cited_source_span=(d["cited_source_span"][0], d["cited_source_span"][1]),
-        cited_source_hash=d["cited_source_hash"],
-        dependency_fingerprint=_parse_str_pairs(d["dependency_fingerprint"]),
+        claim_id=_required_string(d, "claim_id", owner="ManualCompilationClaim payload"),
+        schema_version=_required_string(
+            d,
+            "schema_version",
+            owner="ManualCompilationClaim payload",
+        ),
+        jurisdiction=_required_string(
+            d,
+            "jurisdiction",
+            owner="ManualCompilationClaim payload",
+        ),
+        claim_kind=_required_string(
+            d,
+            "claim_kind",
+            owner="ManualCompilationClaim payload",
+        ),
+        claim_layer=_parse_enum(
+            _required_field(d, "claim_layer", owner="ManualCompilationClaim payload"),
+            ClaimLayer,
+            field_name="ManualCompilationClaim.claim_layer",
+        ),
+        claim_scope=_parse_claim_scope(
+            _required_field(d, "claim_scope", owner="ManualCompilationClaim payload")
+        ),
+        target=_parse_tuple_pairs(
+            _required_field(d, "target", owner="ManualCompilationClaim payload")
+        ),
+        value=_parse_tuple_pairs(
+            _required_field(d, "value", owner="ManualCompilationClaim payload")
+        ),
+        source_witness_type=_parse_enum(
+            _required_field(
+                d,
+                "source_witness_type",
+                owner="ManualCompilationClaim payload",
+            ),
+            SourceWitnessType,
+            field_name="ManualCompilationClaim.source_witness_type",
+        ),
+        producer=_parse_producer(
+            _required_field(d, "producer", owner="ManualCompilationClaim payload")
+        ),
+        cited_source_locator=_parse_source_locator(
+            _required_field(
+                d,
+                "cited_source_locator",
+                owner="ManualCompilationClaim payload",
+            )
+        ),
+        cited_source_span=_parse_int_pair(
+            _required_field(
+                d,
+                "cited_source_span",
+                owner="ManualCompilationClaim payload",
+            ),
+            field_name="ManualCompilationClaim.cited_source_span",
+        ),
+        cited_source_hash=_required_string(
+            d,
+            "cited_source_hash",
+            owner="ManualCompilationClaim payload",
+        ),
+        dependency_fingerprint=_parse_str_pairs(
+            _required_field(
+                d,
+                "dependency_fingerprint",
+                owner="ManualCompilationClaim payload",
+            )
+        ),
         valid_at=valid_at,
         supersedes=_parse_optional_string_tuple(d, "supersedes"),
-        supersession_delta_reason=d.get("supersession_delta_reason"),
+        supersession_delta_reason=_optional_string(
+            d,
+            "supersession_delta_reason",
+            owner="ManualCompilationClaim payload",
+        ),
         disputes=_parse_optional_string_tuple(d, "disputes"),
         requested_profiles=tuple(
-            ProfileTag(profile)
+            _parse_enum(
+                profile,
+                ProfileTag,
+                field_name="ManualCompilationClaim.requested_profiles",
+            )
             for profile in _parse_optional_string_tuple(d, "requested_profiles")
         ),
-        rationale=d["rationale"],
+        rationale=_required_string(
+            d,
+            "rationale",
+            owner="ManualCompilationClaim payload",
+            allow_empty=True,
+        ),
     )
 
 
-def _dict_to_state(d: Dict) -> ClaimState:
+def _dict_to_state(d: object) -> ClaimState:
+    d = _required_mapping(d, owner="ClaimState payload")
     return ClaimState(
-        claim_id=d["claim_id"],
-        claim_state_status=ClaimStatus(d["claim_state_status"]),
-        review_status=ReviewStatus(d["review_status"]),
-        validator_status=ValidatorStatus(d["validator_status"]),
-        confidence=ClaimConfidence(d["confidence"]),
-        last_updated=_parse_datetime(d["last_updated"]),
+        claim_id=_required_string(d, "claim_id", owner="ClaimState payload"),
+        claim_state_status=_parse_enum(
+            _required_field(d, "claim_state_status", owner="ClaimState payload"),
+            ClaimStatus,
+            field_name="ClaimState.claim_state_status",
+        ),
+        review_status=_parse_enum(
+            _required_field(d, "review_status", owner="ClaimState payload"),
+            ReviewStatus,
+            field_name="ClaimState.review_status",
+        ),
+        validator_status=_parse_enum(
+            _required_field(d, "validator_status", owner="ClaimState payload"),
+            ValidatorStatus,
+            field_name="ClaimState.validator_status",
+        ),
+        confidence=_parse_enum(
+            _required_field(d, "confidence", owner="ClaimState payload"),
+            ClaimConfidence,
+            field_name="ClaimState.confidence",
+        ),
+        last_updated=_parse_datetime(
+            _required_field(d, "last_updated", owner="ClaimState payload"),
+            field_name="ClaimState.last_updated",
+        ),
     )
 
 
-def _dict_to_event(d: Dict) -> ClaimStateEvent:
+def _dict_to_event(d: object) -> ClaimStateEvent:
+    d = _required_mapping(d, owner="ClaimStateEvent payload")
     return ClaimStateEvent(
-        claim_id=d["claim_id"],
-        event_kind=d["event_kind"],
-        timestamp=_parse_datetime(d["timestamp"]),
-        producer=_parse_producer(d["producer"]),
-        old_status=d.get("old_status"),
-        new_status=d.get("new_status"),
-        reason=d["reason"],
+        claim_id=_required_string(d, "claim_id", owner="ClaimStateEvent payload"),
+        event_kind=_required_string(d, "event_kind", owner="ClaimStateEvent payload"),
+        timestamp=_parse_datetime(
+            _required_field(d, "timestamp", owner="ClaimStateEvent payload"),
+            field_name="ClaimStateEvent.timestamp",
+        ),
+        producer=_parse_producer(
+            _required_field(d, "producer", owner="ClaimStateEvent payload")
+        ),
+        old_status=_optional_string(
+            d,
+            "old_status",
+            owner="ClaimStateEvent payload",
+        ),
+        new_status=_optional_string(
+            d,
+            "new_status",
+            owner="ClaimStateEvent payload",
+        ),
+        reason=_required_string(
+            d,
+            "reason",
+            owner="ClaimStateEvent payload",
+            allow_empty=True,
+        ),
+    )
+
+
+def _validate_claim_storage_identity(claim: ManualCompilationClaim) -> None:
+    """Reject a claim whose path identity is not its canonical content hash."""
+    try:
+        verify_claim_id(claim)
+    except ValueError as exc:
+        raise ValueError(
+            f"Manual claim cannot cross the immutable storage boundary; "
+            f"rule_id={MANUAL_CLAIM_IMMUTABLE_WRITE_RULE_ID}: {exc}"
+        ) from exc
+
+
+def _read_verified_claim(path: Path) -> ManualCompilationClaim:
+    """Read one claim file and verify its typed payload and content identity."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    claim = _dict_to_claim(data)
+    _validate_claim_storage_identity(claim)
+    return claim
+
+
+def _write_immutable_claim(path: Path, claim: ManualCompilationClaim) -> None:
+    """Create an immutable claim file, or verify an existing identical file."""
+    _validate_claim_storage_identity(claim)
+    if path.exists():
+        existing = _read_verified_claim(path)
+        if _claim_to_dict(existing) != _claim_to_dict(claim):
+            raise ValueError(
+                f"Existing immutable claim at {path} does not match the requested "
+                f"payload; rule_id={MANUAL_CLAIM_IMMUTABLE_WRITE_RULE_ID}"
+            )
+        return
+    path.write_text(
+        json.dumps(_claim_to_dict(claim), indent=2, sort_keys=True), encoding="utf-8"
     )
 
 
@@ -320,9 +668,7 @@ class ClaimStore:
         """
         self.ensure_dirs()
         path = self._objects_dir / f"{claim.claim_id}.json"
-        if not path.exists():
-            data = _claim_to_dict(claim)
-            path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+        _write_immutable_claim(path, claim)
         return path
 
     def read_claim(self, claim_id: str) -> ManualCompilationClaim:
@@ -334,10 +680,7 @@ class ClaimStore:
         path = self._objects_dir / f"{claim_id}.json"
         if not path.exists():
             raise FileNotFoundError(f"Claim not found: {claim_id}")
-        data = json.loads(path.read_text(encoding="utf-8"))
-        claim = _dict_to_claim(data)
-        verify_claim_id(claim)
-        return claim
+        return _read_verified_claim(path)
 
     def claim_exists(self, claim_id: str) -> bool:
         return (self._objects_dir / f"{claim_id}.json").exists()
@@ -363,9 +706,9 @@ class ClaimStore:
                 line = line.strip()
                 if not line:
                     continue
-                d = json.loads(line)
-                if claim_id is None or d.get("claim_id") == claim_id:
-                    yield _dict_to_event(d)
+                event = _dict_to_event(json.loads(line))
+                if claim_id is None or event.claim_id == claim_id:
+                    yield event
 
     def read_all_events(self) -> list[ClaimStateEvent]:
         return list(self.read_events())
@@ -404,9 +747,7 @@ class ClaimStore:
         kind_dir = self._by_kind_dir / claim.claim_kind
         kind_dir.mkdir(parents=True, exist_ok=True)
         path = kind_dir / f"{claim.claim_id}.json"
-        if not path.exists():
-            data = _claim_to_dict(claim)
-            path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+        _write_immutable_claim(path, claim)
         return path
 
     def list_claims_by_kind(self, claim_kind: str) -> Tuple[str, ...]:

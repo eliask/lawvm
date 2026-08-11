@@ -26,7 +26,10 @@ from typing import Any
 from lxml import etree
 
 from lawvm.core.regex_safety import compile_classifier_regex
-from lawvm.semantic.projection import register_oracle_editorial_text_detector
+from lawvm.semantic.projection import (
+    register_oracle_editorial_ordinal_extractor,
+    register_oracle_editorial_text_detector,
+)
 
 
 _SV_CITATION_RE = compile_classifier_regex(
@@ -108,10 +111,23 @@ def _parse_swedish_repeal_notice(text: str) -> _SwedishRepealNotice | None:
             ordinal_token, embedded_label = first_token.split(separator_char, 1)
             first_token = ordinal_token
             break
-    ordinal = _parse_ordinal_token(first_token)
-    if ordinal is None:
-        return None
-    first, last = ordinal
+    # Historical Finlex XML also writes a dotted nested point as
+    # ``Punkten 3.3.2. har upphävts ...``.  The semantic slot owned by this
+    # paragraph is the final printed ordinal (``2``); the enclosing coordinates
+    # remain source text and are not converted into a replay address here.
+    if first_token.rstrip(".").lower() in {"punkten", "punkt"} and tokens:
+        dotted = tokens.pop(0).rstrip(".")
+        dotted_parts = dotted.split(".")
+        if dotted_parts and all(part.isdigit() for part in dotted_parts):
+            first = last = int(dotted_parts[-1])
+            embedded_label = "punkt"
+        else:
+            return None
+    else:
+        ordinal = _parse_ordinal_token(first_token)
+        if ordinal is None:
+            return None
+        first, last = ordinal
 
     labels = {
         "punkt",
@@ -155,6 +171,13 @@ def extract_swedish_repeal_target_range(text: str) -> list[int]:
     if notice is None:
         return []
     return list(range(notice.first, notice.last + 1))
+
+
+def extract_swedish_editorial_ordinal_range(text: str) -> list[int] | None:
+    """Return the printed ordinal range, or ``None`` for non-repeal text."""
+
+    result = extract_swedish_repeal_target_range(text)
+    return result or None
 
 
 def extract_swedish_repeal_amendment_id(text: str) -> str | None:
@@ -207,11 +230,15 @@ def _detect_sv_inline_repeal_stub(node: Any) -> dict[str, Any] | None:
 
 
 register_oracle_editorial_text_detector("sv", is_swedish_editorial_repeal_text)
+register_oracle_editorial_ordinal_extractor(
+    "sv", extract_swedish_editorial_ordinal_range
+)
 
 
 __all__ = (
     "extract_swedish_repeal_amendment_id",
     "extract_swedish_repeal_target_range",
+    "extract_swedish_editorial_ordinal_range",
     "is_swedish_editorial_repeal_text",
     "_detect_sv_inline_repeal_stub",
 )

@@ -30,6 +30,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Mapping, cast
 
+from lawvm.core.frozen_values import freeze_mapping
+
 if TYPE_CHECKING:
     # Forward-only import to resolve the ``Finding`` return-annotation type
     # without introducing a circular import at module-load time.
@@ -52,6 +54,7 @@ KNOWN_OPS: frozenset[str] = frozenset({
 })
 
 EVIDENCE_POLICY_JSON_SHAPE_RULE_ID = "evidence_policy.registry_json.shape"
+EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID = "evidence_policy.carrier_shape"
 
 
 def _policy_mapping(value: object, *, field_name: str) -> dict[str, Any]:
@@ -61,6 +64,17 @@ def _policy_mapping(value: object, *, field_name: str) -> dict[str, Any]:
             f"rule_id={EVIDENCE_POLICY_JSON_SHAPE_RULE_ID}"
         )
     return dict(cast(Mapping[str, Any], value))
+
+
+def _policy_required_mapping(
+    payload: Mapping[str, Any], field_name: str
+) -> dict[str, Any]:
+    """Load a required JSON object without leaking an unclassified KeyError."""
+    if field_name not in payload:
+        raise KeyError(
+            f"{field_name} is required; rule_id={EVIDENCE_POLICY_JSON_SHAPE_RULE_ID}"
+        )
+    return _policy_mapping(payload[field_name], field_name=field_name)
 
 
 def _policy_sequence(
@@ -93,6 +107,71 @@ def _policy_string(payload: Mapping[str, Any], field_name: str) -> str:
     return value
 
 
+def _carrier_string(field_name: str, value: object) -> str:
+    """Validate one native policy identity without coercion."""
+
+    if not isinstance(value, str):
+        raise TypeError(
+            f"{field_name} must be a string; "
+            f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
+        )
+    if not value.strip():
+        raise ValueError(
+            f"{field_name} must be a non-empty string; "
+            f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
+        )
+    return value
+
+
+def _carrier_args(value: object) -> Mapping[str, Any]:
+    """Validate and snapshot a native ``PolicyExpr.args`` mapping."""
+
+    if not isinstance(value, Mapping):
+        raise ValueError("PolicyExpr.args must be a Mapping")
+    if any(not isinstance(key, str) for key in value):
+        raise TypeError(
+            "PolicyExpr.args keys must be strings; "
+            f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
+        )
+    return freeze_mapping(cast(Mapping[str, Any], value))
+
+
+def _carrier_expr_tuple(field_name: str, value: object) -> tuple["PolicyExpr", ...]:
+    """Validate one native tuple of policy expressions."""
+
+    if isinstance(value, str) or not isinstance(value, tuple):
+        raise TypeError(
+            f"{field_name} must be a tuple of PolicyExpr; "
+            f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
+        )
+    for index, item in enumerate(value):
+        if not isinstance(item, PolicyExpr):
+            raise TypeError(
+                f"{field_name}[{index}] must be a PolicyExpr; "
+                f"rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
+            )
+    return cast(tuple["PolicyExpr", ...], value)
+
+
+def _carrier_predicate_tuple(value: object) -> tuple["EvidenceGraphPredicate", ...]:
+    """Validate the registry's native predicate tuple."""
+
+    if isinstance(value, str) or not isinstance(value, tuple):
+        raise TypeError(
+            "EvidencePolicyRegistry.predicates must be a tuple of "
+            f"EvidenceGraphPredicate; rule_id={EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID}"
+        )
+    for index, item in enumerate(value):
+        if not isinstance(item, EvidenceGraphPredicate):
+            raise TypeError(
+                "EvidencePolicyRegistry.predicates[{}] must be an "
+                "EvidenceGraphPredicate; rule_id={}".format(
+                    index, EVIDENCE_POLICY_CARRIER_SHAPE_RULE_ID
+                )
+            )
+    return cast(tuple["EvidenceGraphPredicate", ...], value)
+
+
 # ---------------------------------------------------------------------------
 # PolicyExpr — declarative DSL primitive (data only)
 # ---------------------------------------------------------------------------
@@ -114,10 +193,8 @@ class PolicyExpr:
     args: Mapping[str, Json]
 
     def __post_init__(self) -> None:
-        if not isinstance(self.op, str) or not self.op:
-            raise ValueError("PolicyExpr.op must be a non-empty string")
-        if not isinstance(self.args, Mapping):
-            raise ValueError("PolicyExpr.args must be a Mapping")
+        object.__setattr__(self, "op", _carrier_string("PolicyExpr.op", self.op))
+        object.__setattr__(self, "args", _carrier_args(self.args))
 
     def canonical_dict(self) -> dict[str, Any]:
         """Return a canonical JSON-encodable dict for hashing."""
@@ -158,10 +235,26 @@ class EvidenceGraphPredicate:
     forbidden: tuple[PolicyExpr, ...] = ()
 
     def __post_init__(self) -> None:
-        if not self.predicate_id:
-            raise ValueError("EvidenceGraphPredicate.predicate_id must be non-empty")
-        if not self.claim_kind:
-            raise ValueError("EvidenceGraphPredicate.claim_kind must be non-empty")
+        object.__setattr__(
+            self,
+            "predicate_id",
+            _carrier_string("EvidenceGraphPredicate.predicate_id", self.predicate_id),
+        )
+        object.__setattr__(
+            self,
+            "claim_kind",
+            _carrier_string("EvidenceGraphPredicate.claim_kind", self.claim_kind),
+        )
+        object.__setattr__(
+            self,
+            "required",
+            _carrier_expr_tuple("EvidenceGraphPredicate.required", self.required),
+        )
+        object.__setattr__(
+            self,
+            "forbidden",
+            _carrier_expr_tuple("EvidenceGraphPredicate.forbidden", self.forbidden),
+        )
 
     def canonical_dict(self) -> dict[str, Any]:
         return {
@@ -191,12 +284,22 @@ class EvidencePolicyRegistry:
     predicates: tuple[EvidenceGraphPredicate, ...]
 
     def __post_init__(self) -> None:
-        if not self.registry_id:
-            raise ValueError("EvidencePolicyRegistry.registry_id must be non-empty")
-        if not self.registry_version:
-            raise ValueError("EvidencePolicyRegistry.registry_version must be non-empty")
-        if not self.registry_hash:
-            raise ValueError("EvidencePolicyRegistry.registry_hash must be non-empty")
+        object.__setattr__(
+            self,
+            "registry_id",
+            _carrier_string("EvidencePolicyRegistry.registry_id", self.registry_id),
+        )
+        object.__setattr__(
+            self,
+            "registry_version",
+            _carrier_string("EvidencePolicyRegistry.registry_version", self.registry_version),
+        )
+        object.__setattr__(
+            self,
+            "registry_hash",
+            _carrier_string("EvidencePolicyRegistry.registry_hash", self.registry_hash),
+        )
+        object.__setattr__(self, "predicates", _carrier_predicate_tuple(self.predicates))
 
     def get_predicate(self, predicate_id: str) -> EvidenceGraphPredicate | None:
         for p in self.predicates:
@@ -435,7 +538,7 @@ def _expr_from_dict(d: dict[str, Any]) -> PolicyExpr:
     payload = _policy_mapping(d, field_name="expression")
     return PolicyExpr(
         op=_policy_string(payload, "op"),
-        args=_policy_mapping(payload["args"], field_name="args"),
+        args=_policy_required_mapping(payload, "args"),
     )
 
 

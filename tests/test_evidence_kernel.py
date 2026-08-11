@@ -480,6 +480,65 @@ def test_retraction_taint_empty_when_no_retraction():
     assert len(findings) == 0
 
 
+@pytest.mark.parametrize("bad_build_id", (123, False, "", None))
+def test_retraction_taint_rejects_coerced_build_ids(bad_build_id: object) -> None:
+    """Malformed edge identifiers must not become taint evidence via ``str``."""
+    assertion = _make_assertion()
+    attest_retracted = _make_attestation_for(assertion, "retracted")
+    builder = GraphBuilder(attestation_kind_registry_hash_val=_reg_hash())
+    builder.add_assertion(assertion)
+    builder.add_attestation(attest_retracted)
+    builder.add_edge(
+        GraphEdge(
+            edge_id=_sha256(f"malformed-build-id:{bad_build_id!r}"),
+            edge_type="consumed_by_build",
+            src_node_id=assertion.assertion_id,
+            dst_node_id="build1",
+            payload={"build_id": bad_build_id},  # type: ignore[dict-item]
+        )
+    )
+    graph = builder.finalize()
+
+    with pytest.raises(
+        ValueError,
+        match=r"rule_id=evidence_kernel\.consumed_by_build_edge_payload",
+    ):
+        query_retraction_taint(
+            graph,
+            ("build1",),
+            {attest_retracted.attestation_id: attest_retracted},
+        )
+
+
+def test_retraction_taint_rejects_missing_build_id() -> None:
+    """A missing build id is an invalid edge, not an empty no-op query."""
+    assertion = _make_assertion()
+    attest_retracted = _make_attestation_for(assertion, "retracted")
+    builder = GraphBuilder(attestation_kind_registry_hash_val=_reg_hash())
+    builder.add_assertion(assertion)
+    builder.add_attestation(attest_retracted)
+    builder.add_edge(
+        GraphEdge(
+            edge_id=_sha256("missing-build-id"),
+            edge_type="consumed_by_build",
+            src_node_id=assertion.assertion_id,
+            dst_node_id="build1",
+            payload={},
+        )
+    )
+    graph = builder.finalize()
+
+    with pytest.raises(
+        ValueError,
+        match=r"rule_id=evidence_kernel\.consumed_by_build_edge_payload",
+    ):
+        query_retraction_taint(
+            graph,
+            ("build1",),
+            {attest_retracted.attestation_id: attest_retracted},
+        )
+
+
 # ---------------------------------------------------------------------------
 # AuthorizationResult fields
 # ---------------------------------------------------------------------------

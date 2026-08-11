@@ -597,7 +597,7 @@ function semanticNavToTarget(row, status, source) {
   const addr = (status === 'resolved') ? semanticTargetAddress(row, target) : null;
   const navigationId = preferredNavigationStatuteId(statuteId);
   if (navigationId && navigationId !== currentStatuteId) {
-    statuteSel.value = pickerStatuteId(navigationId);
+    setStatutePickerValue(navigationId);
     loadStatute(navigationId, { statute: navigationId, mode: 'law', address: addr || null });
     return;
   }
@@ -1924,15 +1924,20 @@ async function reproducibleTreeHash(live) {
 // Statute selection / loading
 // =====================================================================
 const statuteSel = document.getElementById('statute-select');
-const statuteSearch = document.createElement('input');
-statuteSearch.type = 'search';
-statuteSearch.id = 'statute-search';
-statuteSearch.autocomplete = 'off';
-statuteSearch.setAttribute('aria-controls', 'statute-select');
-const statutePicker = document.createElement('div');
-statutePicker.className = 'statute-picker';
-statuteSel.parentNode.insertBefore(statutePicker, statuteSel);
-statutePicker.append(statuteSearch, statuteSel);
+const statuteSearch = document.getElementById('statute-search');
+const statutePicker = document.getElementById('statute-picker');
+const statutePickerToggle = document.getElementById('statute-picker-toggle');
+const statutePickerList = document.getElementById('statute-picker-listbox');
+const statutePickerStatus = document.getElementById('statute-picker-status');
+const PICKER_RESULT_LIMIT = 80;
+let pickerQuery = '';
+let pickerMatches = [];
+let pickerActiveIndex = -1;
+let pickerOpen = false;
+let pickerDisplayValue = '';
+let selectedPickerId = '';
+let manifestPickerIndex = [];
+let manifestPickerVisible = [];
 let manifest = [];
 let manifestIdIndex = new Map();
 // Source-expression alternatives are a projection over independently
@@ -2122,6 +2127,7 @@ loadViewerManifest().then(parsed => {
   manifest = normalized.entries;
   manifestIdIndex = normalized.idIndex;
   expressionGroups = buildExpressionGroups(manifest);
+  rebuildManifestPickerIndex();
   statuteFamilies = parsed.families;
   // Default the UI language to the manifest's own language (first entry's lang)
   // so each sample boots in its own language — FI manifest → fi, UK manifest →
@@ -2137,34 +2143,297 @@ loadViewerManifest().then(parsed => {
   const wanted = initialEntry ? initialEntry.statute_id
     : (def.statute_id || null);
   if (wanted) {
-    statuteSel.value = pickerStatuteId(wanted);
+    setStatutePickerValue(wanted);
     loadStatute(wanted, initial ? { ...initial, statute: wanted } : null);
   }
 }).catch(e => {
   document.getElementById('app').innerHTML = `<p class="error-box">${escHtml(tr('manifestFail'))}: ${escHtml(e.message)}</p>`;
 });
 
-statuteSel.addEventListener('change', () => {
-  if (!statuteSel.value) return;
-  statuteSearch.value = '';
-  rebuildStatuteOptions();
-  const targetId = preferredNavigationStatuteId(statuteSel.value) || statuteSel.value;
-  statuteSel.value = pickerStatuteId(targetId) || statuteSel.value;
-  loadStatute(targetId);
-});
-statuteSearch.addEventListener('input', () => rebuildStatuteOptions(statuteSearch.value));
-statuteSearch.addEventListener('keydown', e => {
-  if (e.key !== 'Enter') return;
-  const exact = manifestEntryForId(statuteSearch.value);
-  const matches = filteredManifestEntries(statuteSearch.value);
-  const entry = exact || (matches.length === 1 ? matches[0] : null);
+function pickerEntryLabel(entry) {
+  if (!entry) return '';
+  const count = Number.isInteger(entry.change_count)
+    ? ` (${tr('changeDays', entry.change_count)})` : '';
+  const display = pickerExpressionEntry(entry);
+  return `${entry.statute_id} — ${expressionDisplayTitle(display, entry.title)}${count}`;
+}
+
+function pickerEntryId(entry) {
+  return String(entry && (entry.statute_id || entry.work_id) || '').trim();
+}
+
+function pickerSearchText(entry) {
+  const values = [
+    entry && entry.statute_id,
+    entry && entry.work_id,
+    entry && entry.title,
+    entry && entry.short_title,
+    entry && entry.short_name,
+    entry && entry.shortName,
+    entry && entry.lang,
+    entry && entry.jurisdiction,
+    entry && entry.aliases,
+    ...expressionDisplaySearchValues(entry),
+  ];
+  const group = sourceExpressionGroup(entry) ? expressionGroups.get(sourceExpressionGroup(entry)) : null;
+  if (group) {
+    for (const alternative of group.values()) {
+      values.push(
+        alternative && alternative.statute_id,
+        alternative && alternative.work_id,
+        alternative && alternative.title,
+        alternative && alternative.short_title,
+        alternative && alternative.short_name,
+        alternative && alternative.shortName,
+        alternative && alternative.aliases,
+      );
+    }
+  }
+  return values.flat(Infinity).filter(value => value != null && String(value).trim())
+    .map(value => String(value).toLocaleLowerCase()).join(' ');
+}
+
+function rebuildManifestPickerIndex() {
+  manifestPickerVisible = manifest.filter(entry => entry.picker_visible !== false);
+  manifestPickerIndex = manifestPickerVisible
+    .map(entry => ({ entry, searchText: pickerSearchText(entry) }));
+}
+
+function currentPickerEntry() {
+  return manifestEntryForId(selectedPickerId)
+    || manifestEntryForId(statuteSel && statuteSel.value);
+}
+
+function setPickerDisplay(entry) {
+  const id = pickerEntryId(entry);
+  selectedPickerId = id;
+  pickerDisplayValue = entry ? pickerEntryLabel(entry) : '';
+  if (statuteSearch) {
+    statuteSearch.value = pickerDisplayValue;
+    if (id) statuteSearch.dataset.statuteId = id;
+    else delete statuteSearch.dataset.statuteId;
+  }
+}
+
+function ensureCompatOption(entry) {
+  if (!statuteSel || !entry) return;
+  const id = pickerEntryId(entry);
+  let option = [...statuteSel.options].find(candidate => candidate.value === id);
+  if (!option) {
+    option = document.createElement('option');
+    option.value = id;
+    option.textContent = pickerEntryLabel(entry);
+    statuteSel.appendChild(option);
+  }
+  statuteSel.value = id;
+}
+
+function setStatutePickerValue(value) {
+  const requested = String(value || '').trim();
+  const entry = manifestEntryForId(requested)
+    || manifestEntryForId(pickerStatuteId(requested));
+  if (entry) {
+    ensureCompatOption(entry);
+    setPickerDisplay(entry);
+  } else {
+    selectedPickerId = requested;
+    pickerDisplayValue = '';
+    if (statuteSearch) {
+      statuteSearch.value = '';
+      delete statuteSearch.dataset.statuteId;
+    }
+    if (statuteSel) statuteSel.value = requested;
+  }
+  pickerQuery = '';
+  pickerActiveIndex = -1;
+}
+
+function setPickerExpanded(expanded, { restore = false } = {}) {
+  pickerOpen = Boolean(expanded);
+  if (statutePicker) statutePicker.classList.toggle('open', pickerOpen);
+  if (restore && !pickerOpen) setPickerDisplay(currentPickerEntry());
+  if (statutePickerList) statutePickerList.hidden = !pickerOpen;
+  if (statuteSearch) statuteSearch.setAttribute('aria-expanded', String(pickerOpen));
+  if (statutePickerToggle) statutePickerToggle.setAttribute('aria-expanded', String(pickerOpen));
+  if (!pickerOpen) {
+    pickerActiveIndex = -1;
+    if (statuteSearch) statuteSearch.removeAttribute('aria-activedescendant');
+  }
+}
+
+function setPickerActiveIndex(index) {
+  if (!pickerMatches.length) {
+    pickerActiveIndex = -1;
+    if (statuteSearch) statuteSearch.removeAttribute('aria-activedescendant');
+    return;
+  }
+  if (index < 0) {
+    pickerActiveIndex = -1;
+    if (statuteSearch) statuteSearch.removeAttribute('aria-activedescendant');
+    if (statutePickerList) {
+      statutePickerList.querySelectorAll('[role="option"]').forEach(option => {
+        option.classList.remove('active');
+      });
+    }
+    return;
+  }
+  pickerActiveIndex = Math.max(0, Math.min(index, pickerMatches.length - 1));
+  const options = statutePickerList
+    ? [...statutePickerList.querySelectorAll('[role="option"]')]
+    : [];
+  options.forEach((option, optionIndex) => {
+    const active = optionIndex === pickerActiveIndex;
+    option.classList.toggle('active', active);
+    if (active) option.scrollIntoView({ block: 'nearest' });
+  });
+  if (statuteSearch && options[pickerActiveIndex]) {
+    statuteSearch.setAttribute('aria-activedescendant', options[pickerActiveIndex].id);
+  }
+}
+
+function renderPickerResults(allMatches) {
+  pickerMatches = allMatches.slice(0, PICKER_RESULT_LIMIT);
+  if (!statutePickerList) return;
+  statutePickerList.replaceChildren();
+  if (!pickerMatches.length) {
+    const empty = document.createElement('div');
+    empty.className = 'statute-picker-empty';
+    empty.textContent = tr('statuteSearchNoResults');
+    statutePickerList.appendChild(empty);
+  } else {
+    pickerMatches.forEach((entry, index) => {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'statute-picker-option';
+      option.id = `statute-picker-option-${index}`;
+      option.setAttribute('role', 'option');
+      option.dataset.statuteId = pickerEntryId(entry);
+      option.setAttribute(
+        'aria-selected', String(pickerEntryId(entry) === selectedPickerId),
+      );
+      option.textContent = pickerEntryLabel(entry);
+      option.addEventListener('mousedown', event => event.preventDefault());
+      option.addEventListener('click', () => selectPickerEntry(entry));
+      statutePickerList.appendChild(option);
+    });
+  }
+  const selectedIndex = pickerMatches.findIndex(
+    entry => pickerEntryId(entry) === selectedPickerId,
+  );
+  setPickerActiveIndex(selectedIndex >= 0 ? selectedIndex : -1);
+}
+
+function selectPickerEntry(entry) {
   if (!entry) return;
-  e.preventDefault();
-  statuteSearch.value = '';
-  rebuildStatuteOptions();
-  const targetId = preferredNavigationStatuteId(entry.statute_id);
-  statuteSel.value = pickerStatuteId(targetId);
+  const targetId = preferredNavigationStatuteId(pickerEntryId(entry)) || pickerEntryId(entry);
+  setStatutePickerValue(targetId);
+  setPickerExpanded(false);
   loadStatute(targetId);
+}
+
+function rebuildStatuteOptions(query) {
+  const rawQuery = query === undefined ? pickerQuery : String(query || '');
+  pickerQuery = rawQuery;
+  const matches = filteredManifestEntries(rawQuery);
+  renderPickerResults(matches);
+  const current = currentPickerEntry();
+  const currentId = pickerEntryId(current) || selectedPickerId;
+  // Keep the native select as a bounded compatibility surface.  A 300k-row
+  // hidden select would recreate the scalability problem this combobox fixes.
+  if (statuteSel) {
+    const compatLimit = manifestPickerIndex.length <= PICKER_RESULT_LIMIT * 2
+      ? matches.length : PICKER_RESULT_LIMIT;
+    const compatEntries = matches.slice(0, compatLimit);
+    if (current && !compatEntries.some(entry => pickerEntryId(entry) === currentId)) {
+      compatEntries.unshift(current);
+    }
+    statuteSel.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = tr('chooseStatute');
+    statuteSel.appendChild(placeholder);
+    compatEntries.forEach(entry => {
+      const option = document.createElement('option');
+      option.value = pickerEntryId(entry);
+      option.textContent = pickerEntryLabel(entry);
+      statuteSel.appendChild(option);
+    });
+    statuteSel.value = currentId || '';
+  }
+  const shown = Math.min(matches.length, PICKER_RESULT_LIMIT);
+  if (statutePickerStatus) {
+    statutePickerStatus.textContent = matches.length
+      ? tr('statutePickerResults', shown, matches.length)
+      : tr('statuteSearchNoResults');
+  }
+  if (!pickerOpen && !rawQuery && current) setPickerDisplay(current);
+}
+
+function openStatutePicker() {
+  if (statuteSearch && statuteSearch.value === pickerDisplayValue) statuteSearch.select();
+  const query = statuteSearch && statuteSearch.value === pickerDisplayValue
+    ? '' : (statuteSearch ? statuteSearch.value : '');
+  setPickerExpanded(true);
+  rebuildStatuteOptions(query);
+  if (statuteSearch) statuteSearch.focus();
+}
+
+function restoreStatutePickerDisplay() {
+  setPickerExpanded(false, { restore: true });
+  pickerQuery = '';
+  rebuildStatuteOptions();
+}
+
+if (statuteSel) {
+  statuteSel.addEventListener('change', () => {
+    const entry = manifestEntryForId(statuteSel.value);
+    if (entry) selectPickerEntry(entry);
+  });
+}
+if (statutePickerToggle) statutePickerToggle.addEventListener('click', () => {
+  if (pickerOpen) restoreStatutePickerDisplay();
+  else openStatutePicker();
+});
+if (statuteSearch) {
+  statuteSearch.addEventListener('focus', () => openStatutePicker());
+  statuteSearch.addEventListener('input', () => {
+    const query = statuteSearch.value === pickerDisplayValue ? '' : statuteSearch.value;
+    if (statuteSearch.value !== pickerDisplayValue) pickerDisplayValue = '';
+    setPickerExpanded(true);
+    rebuildStatuteOptions(query);
+  });
+  statuteSearch.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      restoreStatutePickerDisplay();
+      return;
+    }
+    if (event.key === 'Tab') {
+      setPickerExpanded(false);
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!pickerOpen) openStatutePicker();
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      const start = pickerActiveIndex < 0
+        ? (delta > 0 ? -1 : pickerMatches.length) : pickerActiveIndex;
+      setPickerActiveIndex(start + delta);
+      return;
+    }
+    if (event.key !== 'Enter') return;
+    const exact = manifestEntryForId(statuteSearch.value.trim());
+    const entry = exact || pickerMatches[pickerActiveIndex]
+      || (pickerMatches.length === 1 ? pickerMatches[0] : null);
+    if (!entry) return;
+    event.preventDefault();
+    selectPickerEntry(entry);
+  });
+}
+document.addEventListener('pointerdown', event => {
+  if (pickerOpen && statutePicker && !statutePicker.contains(event.target)) {
+    restoreStatutePickerDisplay();
+  }
 });
 document.querySelectorAll('#lang-toggle button').forEach(b => {
   b.addEventListener('click', () => setUiLang(b.dataset.lang));
@@ -2346,6 +2615,7 @@ function applyLocale(statuteLang, juris) {
   const sl = document.getElementById('statute-label');
   if (sl) sl.textContent = tr('statuteLabel');
   if (statuteSearch) statuteSearch.placeholder = tr('statuteSearchPlaceholder');
+  if (statutePickerToggle) statutePickerToggle.setAttribute('aria-label', tr('statutePickerToggle'));
   const ll = document.getElementById('lang-label');
   if (ll) ll.textContent = tr('langLabel');
   const el = document.getElementById('expression-label');
@@ -2376,46 +2646,41 @@ function setUiLang(lang) {
   updateHash();
 }
 
-function filteredManifestEntries(query) {
-  const needle = String(query || '').trim().toLocaleLowerCase();
-  const visible = manifest.filter(entry => entry.picker_visible !== false);
-  if (!needle) return visible;
-  return visible.filter(entry => [
-    entry.statute_id,
-    entry.work_id,
-    entry.title,
-    entry.short_title,
-    entry.short_name,
-    entry.shortName,
-    entry.lang,
-    entry.jurisdiction,
-    ...(entry.aliases || []),
-    ...expressionDisplaySearchValues(entry),
-  ]
-    .flat(Infinity)
-    .some(value => String(value || '').toLocaleLowerCase().includes(needle)));
+function pickerVersionCount(entry) {
+  const rawCount = entry && entry.change_count;
+  if (rawCount == null || rawCount === '') return -1;
+  const count = Number(rawCount);
+  return Number.isInteger(count) && count >= 0 ? count : -1;
 }
 
-function rebuildStatuteOptions(query) {
-  if (!statuteSel) return;
-  const cur = statuteSel.value;
-  statuteSel.innerHTML = `<option value="">${escHtml(tr('chooseStatute'))}</option>`;
-  const matches = filteredManifestEntries(query);
-  if (String(query || '').trim() && !matches.length) {
-    const empty = document.createElement('option');
-    empty.disabled = true;
-    empty.textContent = tr('statuteSearchNoResults');
-    statuteSel.appendChild(empty);
-  }
-  for (const s of matches) {
-    const opt = document.createElement('option');
-    opt.value = s.statute_id;
-    const count = Number.isInteger(s.change_count) ? ` (${tr('changeDays', s.change_count)})` : '';
-    const display = pickerExpressionEntry(s);
-    opt.textContent = `${s.statute_id} — ${expressionDisplayTitle(display, s.title)}${count}`;
-    statuteSel.appendChild(opt);
-  }
-  statuteSel.value = pickerStatuteId(cur);
+function comparePickerEntries(left, right) {
+  const versionDelta = pickerVersionCount(right) - pickerVersionCount(left);
+  if (versionDelta) return versionDelta;
+  const leftId = pickerEntryId(left).toLocaleLowerCase();
+  const rightId = pickerEntryId(right).toLocaleLowerCase();
+  if (leftId < rightId) return -1;
+  if (leftId > rightId) return 1;
+  const leftTitle = String(left && left.title || '').toLocaleLowerCase();
+  const rightTitle = String(right && right.title || '').toLocaleLowerCase();
+  if (leftTitle < rightTitle) return -1;
+  if (leftTitle > rightTitle) return 1;
+  return 0;
+}
+
+function filteredManifestEntries(query) {
+  const needle = String(query || '').trim().toLocaleLowerCase();
+  const indexed = manifestPickerIndex.length
+    ? manifestPickerIndex
+    : manifestPickerVisible.length
+      ? manifestPickerVisible.map(entry => ({ entry, searchText: pickerSearchText(entry) }))
+      : manifest.filter(entry => entry.picker_visible !== false)
+      .map(entry => ({ entry, searchText: pickerSearchText(entry) }));
+  if (!needle) return manifestPickerVisible.length
+    ? manifestPickerVisible : indexed.map(row => row.entry);
+  return indexed
+    .filter(row => row.searchText.includes(needle))
+    .sort((left, right) => comparePickerEntries(left.entry, right.entry))
+    .map(row => row.entry);
 }
 
 // Manifest v1 is the historical top-level statute array. The optional family
@@ -3793,7 +4058,7 @@ async function loadStatute(statuteId, permalink) {
   if (!entry) { app.innerHTML = `<p class="error-box">${escHtml(tr('notInManifest'))}</p>`; return; }
   const canonicalId = entry.statute_id;
   currentStatuteId = canonicalId;
-  statuteSel.value = pickerStatuteId(entry);
+  setStatutePickerValue(entry.statute_id);
   updateSourceExpressionToggle();
   // The selector keeps canonical work IDs as values, but its labels follow
   // the expression just selected (for example Swedish Finlex docTitles).
@@ -3887,7 +4152,7 @@ async function loadStatute(statuteId, permalink) {
         if (!targetEntry) throw manifestDiagnostic('family_graph_point_manifest_segment_missing', desired.point_id);
         hydrateEntry = targetEntry;
         currentStatuteId = targetEntry.statute_id;
-        statuteSel.value = pickerStatuteId(targetEntry);
+        setStatutePickerValue(targetEntry.statute_id);
         activeFamilySegmentId = desired.segment_id;
         hydratePermalink = {
           statute: currentStatuteId, mode: 'law', familyPoint: desired.point_id,
@@ -4286,7 +4551,7 @@ async function activateFamilyGraphPoint(point, options) {
     src: null, hashPrefix: null, d1: null, d2: null,
   };
   if (targetId !== currentStatuteId) {
-    statuteSel.value = pickerStatuteId(targetId);
+    setStatutePickerValue(targetId);
     await loadStatute(targetId, permalink);
     return;
   }
@@ -4309,7 +4574,7 @@ function wireFamilyRail() {
       const canonicalId = canonicalManifestStatuteId(statuteId) || statuteId;
       const targetId = preferredNavigationStatuteId(canonicalId);
       if (targetId !== currentStatuteId) {
-        statuteSel.value = pickerStatuteId(targetId);
+        setStatutePickerValue(targetId);
         await loadStatute(targetId);
       }
       const pointId = btn.dataset.familyPoint;
@@ -7768,7 +8033,7 @@ function wireFamilyComparisonLinks(root) {
       const canonicalId = canonicalManifestStatuteId(statuteId) || statuteId;
       const targetId = preferredNavigationStatuteId(canonicalId);
       if (targetId !== currentStatuteId) {
-        statuteSel.value = pickerStatuteId(targetId);
+        setStatutePickerValue(targetId);
         await loadStatute(targetId);
       }
       setMode('law');
@@ -8206,7 +8471,7 @@ window.addEventListener('hashchange', () => {
   if (!canonicalId) { loadStatute(pl.statute, pl); return; }
   const canonicalPermalink = { ...pl, statute: canonicalId };
   if (canonicalId !== currentStatuteId) {
-    statuteSel.value = pickerStatuteId(canonicalId);
+    setStatutePickerValue(canonicalId);
     loadStatute(canonicalId, canonicalPermalink);
     return;
   }

@@ -35,8 +35,14 @@ def test_swedish_editorial_detector_owns_coordinate_variants() -> None:
     assert sv_stubs.is_swedish_editorial_repeal_text(
         "9 a § har upphävts genom F 9.6.2004/466 .", "section"
     )
+    assert sv_stubs.is_swedish_editorial_repeal_text(
+        "Punkten 3.3.2. har upphävts genom B 15.2.2007/180 .", "item"
+    )
     assert sv_stubs.extract_swedish_repeal_target_range(
         "2 punkten har upphävts genom F 17.12.2003/1112 ."
+    ) == [2]
+    assert sv_stubs.extract_swedish_repeal_target_range(
+        "Punkten 3.3.2. har upphävts genom B 15.2.2007/180 ."
     ) == [2]
     assert sv_stubs.extract_swedish_repeal_amendment_id(
         "6-punkten har upphävts genom L 16.6.2004/516 ."

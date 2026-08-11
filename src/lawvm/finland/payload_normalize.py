@@ -1128,6 +1128,38 @@ def _slot_ir_has_item(node: IRNode, target: str) -> bool:
     return bool(m and leaf_label_identity_key(m.group(1)) == target_key)
 
 
+def payload_slot_contains_typed_item(node: IRNode, target: str) -> bool:
+    """Return whether a payload subsection carries one typed item label.
+
+    This is the source-surface counterpart of ``_slot_ir_has_item``.  It is
+    deliberately limited to labels already owned by the parsed IR (paragraph
+    and subparagraph labels); prose-prefix guesses are not admissible when a
+    source payload is being projected to a descendant operation.
+    """
+    target_key = leaf_label_identity_key(target)
+    if not target_key:
+        return False
+    compound_match = re.fullmatch(r"(\d+)([a-z])", target_key)
+
+    def walk(current: IRNode) -> bool:
+        if current.kind in {IRNodeKind.PARAGRAPH, IRNodeKind.SUBPARAGRAPH}:
+            if current.label and leaf_label_identity_key(current.label) == target_key:
+                return True
+        if compound_match and current.kind is IRNodeKind.PARAGRAPH:
+            if current.label and leaf_label_identity_key(current.label) == compound_match.group(1):
+                subitem_key = leaf_label_identity_key(compound_match.group(2), "subitem")
+                if any(
+                    child.kind is IRNodeKind.SUBPARAGRAPH
+                    and child.label
+                    and leaf_label_identity_key(child.label, "subitem") == subitem_key
+                    for child in current.children
+                ):
+                    return True
+        return any(walk(child) for child in current.children)
+
+    return walk(node)
+
+
 def _slot_ir_has_omission(node: IRNode) -> bool:
     return any(child.kind is IRNodeKind.OMISSION for child in node.children)
 

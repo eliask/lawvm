@@ -29,6 +29,7 @@ PROOF_SURFACE_SOURCE_WITNESS_SEQUENCE_RULE_ID = (
 )
 PROOF_SURFACE_REFERENCE_SEQUENCE_RULE_ID = "proof_surfaces.reference_sequence"
 PROOF_SURFACE_ROW_STRING_RULE_ID = "proof_surfaces.row_string"
+PROOF_SURFACE_FILTER_STRING_RULE_ID = "proof_surfaces.filter_string"
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,7 +218,7 @@ def proof_surface_from_evidence_report(
         surface_kind=surface_kind or report_kind,
         jurisdiction=jurisdiction,
         source_bundle_hash=source_bundle_hash,
-        profile_id=profile_id or str(filters.get("profile") or ""),
+        profile_id=profile_id or _filter_string(filters, "profile"),
         graph_snapshot_hash=graph_snapshot_hash,
         generated_at=generated_at,
         claim_flags=_report_claim_flags(data),
@@ -451,6 +452,25 @@ def _row_string(
         raise ValueError(
             f"ProofSurface.{key} must be non-blank; "
             f"rule_id={PROOF_SURFACE_ROW_STRING_RULE_ID}"
+        )
+    return value
+
+
+def _filter_string(filters: Mapping[str, Any], key: str) -> str:
+    """Read an optional report filter without stringifying malformed data."""
+
+    value = filters.get(key)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise TypeError(
+            f"ProofSurface.filters.{key} must be a string; "
+            f"rule_id={PROOF_SURFACE_FILTER_STRING_RULE_ID}"
+        )
+    if value and not value.strip():
+        raise ValueError(
+            f"ProofSurface.filters.{key} must be non-blank; "
+            f"rule_id={PROOF_SURFACE_FILTER_STRING_RULE_ID}"
         )
     return value
 

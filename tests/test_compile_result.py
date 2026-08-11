@@ -43,6 +43,7 @@ from lawvm.core.compile_result import (
     SectionStrictVerdict,
     SourceCompletenessInfo,
     SourcePathology,
+    SOURCE_PATHOLOGY_DETAIL_MAPPING_RULE_ID,
     SOURCE_PATHOLOGY_INTERNAL_DETAIL_RULE_ID,
     _compiled_op_scope_witness,
     _compiled_op_source_statute,
@@ -179,6 +180,24 @@ def test_compile_evidence_carriers_reject_untyped_direct_metadata() -> None:
     evidence = CompiledOpEvidenceRow(source_statute="2024/1", scope_witness=witness)
     with pytest.raises(TypeError, match="CompiledOpEvidenceRow.source_statute.*string"):
         replace(evidence, source_statute=cast(Any, 1))
+
+
+def test_source_pathology_rejects_non_string_detail_keys_at_construction() -> None:
+    """The direct semantic carrier must not defer malformed detail keys to projection."""
+
+    with pytest.raises(TypeError, match=SOURCE_PATHOLOGY_DETAIL_MAPPING_RULE_ID):
+        SourcePathology(
+            code="SOURCE_PATHOLOGY",
+            message="preserve the source witness",
+            detail=cast(Any, {1: "malformed witness"}),
+        )
+
+    with pytest.raises(TypeError, match=SOURCE_PATHOLOGY_DETAIL_MAPPING_RULE_ID):
+        SourcePathology(
+            code="SOURCE_PATHOLOGY",
+            message="preserve the source witness",
+            detail=cast(Any, None),
+        )
 
 
 def test_source_pathology_internal_detail_rejects_string_smuggling() -> None:

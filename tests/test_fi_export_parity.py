@@ -81,6 +81,42 @@ _CORPUS_SUCCESSOR_PROMOTION_CLAIMS = Path(
 )
 
 
+def _reference_successor_edge(
+    *,
+    predecessor_work_id: str,
+    successor_work_id: str,
+    effective_from: date,
+    witness_id: str,
+    witness_text: str,
+    rule_id: str = "fi.reference_successor.witnessed_edge",
+    effect_witness_id: str | None = None,
+    effect_witness_text: str | None = None,
+    effect_rule_id: str | None = None,
+) -> StatuteSuccessorEdge:
+    """Build an edge explicitly admitted for literal-reference routing."""
+    effect_witness_id = effect_witness_id or f"{witness_id}:reference-substitution"
+    effect_witness_text = effect_witness_text or "the source redirects literal references"
+    effect_rule_id = effect_rule_id or "test.reference_substitution"
+    return StatuteSuccessorEdge(
+        predecessor_work_id=predecessor_work_id,
+        successor_work_id=successor_work_id,
+        effective_from=effective_from,
+        witness_id=witness_id,
+        witness_text=witness_text,
+        rule_id=rule_id,
+        effects=(FamilyTransitionEffect.REFERENCE_SUBSTITUTION,),
+        effect_evidence=(
+            FamilyTransitionEffectEvidence(
+                effect=FamilyTransitionEffect.REFERENCE_SUBSTITUTION,
+                witness_id=effect_witness_id,
+                witness_text=effect_witness_text,
+                rule_id=effect_rule_id,
+                scope="references_to_predecessor",
+            ),
+        ),
+    )
+
+
 def _assert_dict_span_slices_to_text(
     row: dict[str, Any],
     *,
@@ -535,7 +571,7 @@ def test_explicit_promotion_claim_mints_successor_edge() -> None:
     assert result.rejected_candidates == ()
     assert result.rejected_claims == ()
     assert result.accepted_edges == (
-        StatuteSuccessorEdge(
+        _reference_successor_edge(
             predecessor_work_id="1991/592",
             successor_work_id="2018/859",
             effective_from=date(2018, 12, 15),
@@ -544,18 +580,13 @@ def test_explicit_promotion_claim_mints_successor_edge() -> None:
                 "Manual review: 859/2018 replaces the repealed Säteilylaki 592/1991."
             ),
             rule_id="fi.reference_successor.promoted_repealed_by_candidate",
-            effects=(FamilyTransitionEffect.REFERENCE_SUBSTITUTION,),
-            effect_evidence=(
-                FamilyTransitionEffectEvidence(
-                    effect=FamilyTransitionEffect.REFERENCE_SUBSTITUTION,
-                    witness_id="manual-review:successor:1991/592:2018/859",
-                    witness_text=(
-                        "Manual review: 859/2018 replaces the repealed Säteilylaki 592/1991."
-                    ),
-                    rule_id="fi.reference_successor.promoted_repealed_by_candidate",
-                    scope="references_to_predecessor",
-                ),
+            effect_witness_id=(
+                "manual-review:successor:1991/592:2018/859:reference-substitution"
             ),
+            effect_witness_text=(
+                "Manual review: 859/2018 replaces the repealed Säteilylaki 592/1991."
+            ),
+            effect_rule_id="fi.reference_successor.promoted_repealed_by_candidate",
         ),
     )
 
@@ -607,13 +638,12 @@ def test_reference_successor_frontier_rows_account_for_unpromoted_candidate() ->
     )
     assert row.effect_execution_authorization is False
 
-    accepted = StatuteSuccessorEdge(
+    accepted = _reference_successor_edge(
         predecessor_work_id="1991/592",
         successor_work_id="2018/859",
         effective_from=date(2018, 12, 15),
         witness_id="manual-review:successor:1991/592:2018/859",
         witness_text="Reviewed successor relation.",
-        rule_id="fi.reference_successor.promoted_repealed_by_candidate",
     )
     assert (
         project_reference_successor_frontier_rows(
@@ -899,23 +929,19 @@ def test_corpus_radiation_successor_promotion_claim_promotes_reference_rows(
     assert promotion.rejected_candidates == ()
     assert promotion.rejected_claims == ()
     assert promotion.accepted_edges == (
-        StatuteSuccessorEdge(
+        _reference_successor_edge(
             predecessor_work_id="1991/592",
             successor_work_id="2018/859",
             effective_from=date(2018, 12, 15),
             witness_id="finlex:2018/859:section:200:reference-successor:1991/592",
             witness_text=claim.promotion_witness_text,
             rule_id="fi.reference_successor.promoted_repealed_by_candidate",
-            effects=(FamilyTransitionEffect.REFERENCE_SUBSTITUTION,),
-            effect_evidence=(
-                FamilyTransitionEffectEvidence(
-                    effect=FamilyTransitionEffect.REFERENCE_SUBSTITUTION,
-                    witness_id="finlex:2018/859:section:200:reference-successor:1991/592",
-                    witness_text=claim.promotion_witness_text,
-                    rule_id="fi.reference_successor.promoted_repealed_by_candidate",
-                    scope="references_to_predecessor",
-                ),
+            effect_witness_id=(
+                "finlex:2018/859:section:200:reference-successor:1991/592:"
+                "reference-substitution"
             ),
+            effect_witness_text=claim.promotion_witness_text,
+            effect_rule_id="fi.reference_successor.promoted_repealed_by_candidate",
         ),
     )
 
@@ -1013,7 +1039,10 @@ def test_export_reference_successors_from_promoted_candidates(
             "effect_evidence": [
                 {
                     "effect": "reference_substitution",
-                    "witness_id": "manual-review:successor:1991/592:2018/859",
+                    "witness_id": (
+                        "manual-review:successor:1991/592:2018/859:"
+                        "reference-substitution"
+                    ),
                     "witness_text": "Reviewed successor relation.",
                     "rule_id": "fi.reference_successor.promoted_repealed_by_candidate",
                     "source_locator": "",

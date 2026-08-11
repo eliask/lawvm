@@ -267,3 +267,37 @@ Remaining proof work:
 - emitter/consumer enforcement and trip-proofs;
 - certificate checker enforcement of plane-specific roots;
 - public compatibility/version migration tooling.
+
+## 9. 2026-08-11 owner-frontier audit
+
+The existing implementation has a typed descriptor/registry and a live
+projection consumer, but it does not yet have an owner-ratified public schema
+registry or a versioned consumer crosswalk.  The descriptor owner is
+`src/lawvm/core/public_claim_surface.py::PublicSchemaDescriptor` and the
+deterministic registry is `PublicSchemaRegistry`; both are explicitly
+non-authorizing.  Their current fields bind plane/authority, coverage,
+rebuild/import policy, compatibility, consumers, and roots, but they do not
+claim owner ratification or schema freeze.
+
+The narrow read-only audit
+`qualify_public_schema_projection` binds a real
+`PublicClaimProjection` schema context, accepts a caller-supplied
+`PublicSchemaConsumerCrosswalk` and a root from the existing projection
+rebuild path, and retains typed blockers for missing owner ratification,
+missing/mismatched crosswalks, missing rebuild evidence, or root mismatch.
+It always reports `schema_freeze=False`, `authorizes_mutation=False`, and
+`replay_authorized=False`; a descriptor root, projection root, rebuild root, or
+claim evaluator verdict is not promoted into authority.
+
+Guard-liveness evidence is in
+`tests/test_public_claim_integration.py::test_real_projection_consumer_retains_schema_owner_frontier`
+and
+`::test_crosswalk_is_checked_but_does_not_ratify_schema` (8 tests in the
+focused integration file pass; focused Ruff and Ty checks pass).  The first
+test exercises the actual projection and rebuild path and retains
+`SCHEMA_OWNER_RATIFICATION_MISSING` plus
+`SCHEMA_CONSUMER_CROSSWALK_MISSING`; the second proves that supplying a
+crosswalk and matching rebuild root still leaves the owner frontier blocked.
+This is qualification evidence only, not an owner decision and not a public
+schema freeze.  The remaining work is an owner decision, a total versioned
+crosswalk, and independent consumer/rebuild evidence before any freeze.
