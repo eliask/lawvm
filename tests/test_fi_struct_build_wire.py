@@ -21,17 +21,17 @@ from lawvm.core.source_document import (
     SourceDocumentNodeKind,
     SourceManifestation,
 )
-from lawvm.finland.llm_backends.vision_producer import (
+from lawvm.ingest.llm_backends.vision_producer import (
     StructPageResult,
     VisionPageProducer,
 )
-from lawvm.finland.source_document.page_elements import (
+from lawvm.ingest.page_elements import (
     EmbeddedImage,
     PageElements,
     image_blob_name,
     numbered_page_text,
 )
-from lawvm.finland.source_document.struct_wire import (
+from lawvm.ingest.struct_wire import (
     STRUCT_COMMAND_SEPARATOR,
     ImageElement,
     parse_struct_wire,
@@ -221,7 +221,7 @@ def test_node_and_text_patch_coexist_in_one_wire() -> None:
 
 
 def test_dehyphenate_joins_discretionary_hyphens_not_real_ones() -> None:
-    from lawvm.finland.source_document.page_elements import dehyphenate
+    from lawvm.ingest.page_elements import dehyphenate
 
     # pypdfium2 emits U+FFFE (and U+00AD) for a soft/discretionary hyphen; join it.
     assert dehyphenate("kriisinrat￾kaisusta") == "kriisinratkaisusta"
@@ -235,7 +235,7 @@ def test_dehyphenate_joins_discretionary_hyphens_not_real_ones() -> None:
 def test_dehyphenate_preserves_real_compound_hyphens_at_a_line_break() -> None:
     """U+FFFE (and a real hyphen+newline) is AMBIGUOUS — a real compound hyphen that fell
     at the line break must be PRESERVED, not fused into a corrupted word."""
-    from lawvm.finland.source_document.page_elements import dehyphenate
+    from lawvm.ingest.page_elements import dehyphenate
 
     # (a) ELLIPTICAL compound: hyphen + a bare conjunction whose left-member is
     # corroborated by a real hyphen elsewhere → keep the hyphen AND the space.
@@ -455,7 +455,7 @@ class _RecordingStructVision:
         return True
 
     def propose_page_struct(self, manifestation, page_num, page_elements, *, leaf_mode="span"):
-        from lawvm.finland.source_document.struct_wire import parse_struct_wire
+        from lawvm.ingest.struct_wire import parse_struct_wire
 
         self.calls.append((page_num, leaf_mode))
         wire, images = self._per_page[page_num - 1]
@@ -472,7 +472,7 @@ class _FakePageProducer:
 
 
 def test_struct_ingest_composes_pages_and_collects_images(monkeypatch) -> None:
-    import lawvm.finland.source_document.adjudicated_ingest as ai
+    import lawvm.ingest.adjudicated_ingest as ai
 
     ei = EmbeddedImage(element=_img(1), raw_bytes=b"\x89PNGdata", bit_exact_source=True)
     monkeypatch.setattr(
@@ -513,7 +513,7 @@ def _walk(node):
 
 
 def test_struct_ingest_rejects_non_struct_modality() -> None:
-    import lawvm.finland.source_document.adjudicated_ingest as ai
+    import lawvm.ingest.adjudicated_ingest as ai
 
     with pytest.raises(ValueError):
         ai.struct_document_ingest(
@@ -528,9 +528,9 @@ def test_struct_ingest_rejects_non_struct_modality() -> None:
 
 
 def test_struct_modality_folds_into_a_distinct_coexisting_cache_key(monkeypatch) -> None:
-    from lawvm.finland.llm_backends import llm_adjudicator as la
-    from lawvm.finland.llm_backends import vision_producer as vp_mod
-    from lawvm.finland.source_document.parsed_store import (
+    from lawvm.ingest.llm_backends import llm_adjudicator as la
+    from lawvm.ingest.llm_backends import vision_producer as vp_mod
+    from lawvm.ingest.parsed_store import (
         parsed_ir_locator,
         resolve_pipeline,
     )
@@ -584,7 +584,7 @@ def test_resolve_pipeline_version_folds_every_output_determining_input(monkeypat
     budgets — and stay STABLE (deterministic) otherwise. A warm store keyed on the old
     incomplete key would serve BYTE-STALE IR after any such swap; this asserts it cannot.
     """
-    from lawvm.finland.source_document.parsed_store import resolve_pipeline
+    from lawvm.ingest.parsed_store import resolve_pipeline
 
     def _version(**kw):
         return resolve_pipeline(transcription_modality="struct_span", **kw).version
@@ -639,7 +639,7 @@ def test_resolve_pipeline_defacsimile_version_folds_converge_prompt_and_l2_model
     """The converge/de-facsimile lane additionally folds the converge-refine prompt
     fingerprint (replacing ``converge.v1``) and the SERVED Level-2 adjudication model."""
     from lawvm.ingest.llm_backends import defacsimile_adjudicator as da
-    from lawvm.finland.source_document.parsed_store import resolve_pipeline
+    from lawvm.ingest.parsed_store import resolve_pipeline
 
     vp, _ = _patch_backends(monkeypatch)
     monkeypatch.setattr(da.DeFacsimileAdjudicator, "is_available", lambda self: True)
@@ -669,7 +669,7 @@ def test_resolve_pipeline_defacsimile_version_folds_converge_prompt_and_l2_model
 
 
 def test_image_locator_shares_the_ir_record_prefix() -> None:
-    from lawvm.finland.source_document.parsed_store import (
+    from lawvm.ingest.parsed_store import (
         parsed_image_locator,
         parsed_ir_locator,
     )
@@ -699,7 +699,7 @@ def test_real_embedded_image_is_content_addressed_by_sha256_of_raw_bytes() -> No
     import hashlib
 
     pytest.importorskip("pypdfium2")
-    from lawvm.finland.source_document.page_elements import PageElementProducer
+    from lawvm.ingest.page_elements import PageElementProducer
 
     pdf = _one_image_pdf()
     pe = PageElementProducer().page_elements(pdf, 1)
@@ -716,8 +716,8 @@ def test_struct_ingest_stores_image_blobs_and_stitches_the_ir_locator(tmp_path) 
     from datetime import datetime as _dt, timezone
 
     pytest.importorskip("pypdfium2")
-    from lawvm.finland.source_document.page_elements import PageElementProducer
-    from lawvm.finland.source_document.parsed_store import (
+    from lawvm.ingest.page_elements import PageElementProducer
+    from lawvm.ingest.parsed_store import (
         ParsedIrStore,
         PipelineSpec,
         parse_struct_pdf_to_ir,

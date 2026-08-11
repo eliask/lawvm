@@ -105,7 +105,7 @@ def run_he_branch(
 
     adjudicator = None
     if adjudicate:
-        from lawvm.finland.llm_backends.llm_adjudicator import LlmWorkflowAdjudicator
+        from lawvm.ingest.llm_backends.llm_adjudicator import LlmWorkflowAdjudicator
 
         adj = LlmWorkflowAdjudicator(verify_pass=False, max_tokens=700)
         if adj.is_available():

@@ -905,7 +905,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fail_loud_ratchet.py",
         # Determinism firewall (Fable 5 #5): whole-graph ratchet — no
         # replay/projection-cone module may import an LLM client
-        # (finland.llm_backends.*). Sits with the determinism/fail-loud gates.
+        # (ingest.llm_backends.* or the FI qwen backend). Sits with the
+        # determinism/fail-loud gates.
         # See notes/DETERMINISM_FIREWALL.md.
         "test_determinism_firewall.py",
         "test_confidence_control_ratchet.py",

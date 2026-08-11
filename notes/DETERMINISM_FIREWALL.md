@@ -18,15 +18,17 @@ ever create **typed candidate proposals BELOW an assurance ceiling**. It is a
 > LLM-consuming client module. The deterministic replay + projection spine must
 > not reach a live model — eager OR lazy.
 
-The fenced clients are the `lawvm.finland.llm_backends.*` modules that speak to a
-live model (llama.cpp / OpenAI-compat servers):
+The fenced clients are the neutral `lawvm.ingest.llm_backends.*` modules and the
+FI manual-claims backend that speak to a live model (llama.cpp / OpenAI-compat
+servers):
 
-- `llm_adjudicator` — producer-neutral extraction adjudicator;
-- `vision_producer` — vision transcription of page images into candidate blocks;
-- `qwen_local` — claim-proposal text backend;
-- any future sibling under `finland.llm_backends.*` (e.g. a nemotron/docling
-  client) — fenced by prefix **by default**, so a new client cannot leak in
-  before anyone updates the exact set.
+- `lawvm.ingest.llm_backends.llm_adjudicator` — producer-neutral extraction adjudicator;
+- `lawvm.ingest.llm_backends.vision_producer` — vision transcription of page images;
+- `lawvm.ingest.llm_backends.nemotron_client` and `docling_producer` — optional
+  process/extra-gated producers;
+- `lawvm.finland.llm_backends.qwen_local` — claim-proposal text backend;
+- any future sibling under either fenced prefix — caught **by default**, so a
+  new client cannot leak in before anyone updates the exact set.
 
 ## The record-caching rule
 
@@ -81,11 +83,11 @@ still counts).
   fire — and asserts the cone actually reaches the spine (>100 modules) so it
   cannot pass vacuously.
 
-**Current state (2026-07-09): the firewall HOLDS.** The only `src/` importer of an
-LLM client is `lawvm.tools.cmd_propose_claims` (a lazy `qwen_local` import), which
-is the manual-claims proposal tool and is **not** in the replay/projection cone.
-Zero offending edges; the 13 cone roots close to ~694 modules, none of which
-reaches a client.
+**Current state (2026-08-12): the firewall HOLDS.** Acquisition and comparison
+tools may import optional clients outside the protected cone; the manual-claims
+proposal tool remains one such `qwen_local` importer.  The production firewall
+scan reports zero offending edges; its 13 roots close over 956 modules, none of
+which reaches a client.
 
 ## `--affected` blind spot
 
@@ -97,7 +99,7 @@ introduced by an edit outside the firewall's own files (e.g. adding an
 the affected-mapping recognizes as firewall-relevant).
 
 Run it **explicitly after any merge** that adds/moves a module in the replay cone
-or under `finland.llm_backends`:
+or under either `ingest.llm_backends` or `finland.llm_backends`:
 
     LAWVM_CANONICAL_DATA_ROOT=... uv run pytest tests/test_determinism_firewall.py -q
 
