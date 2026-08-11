@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 from lxml import etree as ET
 from functools import lru_cache
-from typing import Any, Sequence
+from typing import Any, Iterable, Sequence, cast
 
 from lawvm.core.ir import IRNode
 from lawvm.uk_legislation.uk_grafter import _LEG_NS
@@ -160,7 +160,10 @@ def _text_content(el: ET._Element) -> str:
         return cached
     if len(el) == 0:
         return " ".join((el.text or "").split())
-    text = " ".join(" ".join(str(part) for part in el.itertext()).split())
+    # lxml's ``itertext`` yields strings; joining it directly avoids a Python
+    # generator/frame for every text fragment while preserving the old
+    # single-space join and normalization exactly.
+    text = " ".join(" ".join(cast(Iterable[str], el.itertext())).split())
     _TEXT_CONTENT_CACHE[el] = text
     return text
 

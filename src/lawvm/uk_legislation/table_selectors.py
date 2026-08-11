@@ -4,7 +4,7 @@ import functools
 import re
 from lxml import etree as ET
 from dataclasses import dataclass, replace as dc_replace
-from typing import Any, NamedTuple, Optional
+from typing import Any, Iterable, NamedTuple, Optional, cast
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
@@ -644,7 +644,10 @@ def _normalized_element_text(el: ET._Element) -> str:
     try:
         return _NORMALIZED_ELEMENT_TEXT_CACHE[el]
     except KeyError:
-        text = " ".join(" ".join(str(part) for part in el.itertext()).split()).strip()
+        # lxml's ``itertext`` yields strings for element text/tails; avoid a
+        # per-fragment ``str`` generator on the large table subtrees while
+        # retaining the exact single-space join/whitespace normalization.
+        text = " ".join(" ".join(cast(Iterable[str], el.itertext())).split())
         _NORMALIZED_ELEMENT_TEXT_CACHE[el] = text
         return text
 
