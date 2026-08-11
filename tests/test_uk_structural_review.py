@@ -359,6 +359,8 @@ def test_dump_uk_statute_basic_ukpga_1978_30() -> None:
     assert isinstance(result, str)
     assert len(result) > 0, "expected non-empty output"
     assert "ukpga/1978/30" in result, "statute id must appear in header"
+    assert "Source enacted: quality=" in result
+    assert "Source oracle: quality=" in result
 
 
 @pytest.mark.skipif(
@@ -418,3 +420,6 @@ def test_dump_uk_statute_can_emit_coordinate_blocked_causal_account() -> None:
     assert accounts[0].accounting_complete is True
     assert accounts[0].comparable is False
     assert accounts[0].account_root
+    assert accounts[0].source.requested_manifestation == "latest_revised"
+    assert accounts[0].source.source_quality_tier is not None
+    assert accounts[0].source.root_counts is not None

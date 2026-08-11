@@ -26,6 +26,7 @@ from lawvm.tools.uk_structural_comparison_v2 import (
 )
 from lawvm.uk_legislation.effect_feed_account import build_effect_feed_account
 from lawvm.uk_legislation.oracle_suspect_claim import OracleSuspectProofClaim
+from lawvm.uk_legislation.source_state import assess_uk_source_manifestation
 from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
     UKCheckpointCommensurabilityStatus,
@@ -81,6 +82,26 @@ def _exact_coordinate() -> UKCheckpointCommensurability:
         status=UKCheckpointCommensurabilityStatus.EXACT,
         reason="test coordinate is exact",
     )
+
+
+def test_source_witness_projects_typed_manifestation_assessment() -> None:
+    assessment = assess_uk_source_manifestation(
+        work_id="ukpga/test/causal",
+        requested_manifestation="latest_revised",
+        source_locator="archive://latest.xml",
+        blob=(
+            b'<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">'
+            b'<Body><P1 id="section-1">text</P1></Body></Legislation>'
+        ),
+    )
+
+    witness = UKDivergenceSourceWitness.from_assessment(assessment)
+
+    assert witness.requested_manifestation == "latest_revised"
+    assert witness.source_quality_tier is not None
+    assert witness.schema_identity.endswith("#Legislation")
+    assert witness.root_counts is not None
+    assert witness.root_counts.body_structural == 1
 
 
 def test_exact_agreement_has_a_terminal_and_stable_account_root() -> None:

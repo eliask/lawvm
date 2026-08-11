@@ -1017,3 +1017,30 @@ Evidence and gates:
 
 This closes the W0C source-status carrier seam only.  It does not recover PDF
 text, choose a manifestation, or grant metadata evidence replay authority.
+
+### v304 UK structural review consumes source manifestation assessments (2026-08-11)
+
+The UK structural-review production path now consumes the typed
+``UKSourceManifestationAssessment`` for both the enacted replay base and the
+selected oracle manifestation.  Admission/blocking comes from the assessment's
+source-owned byte/content/legal-tree decision; the review no longer rebuilds a
+second classifier decision from a lossy content state.  The dossier header
+records each manifestation's quality tier, byte/content/legal-tree statuses,
+schema identity, and body/supplements/other root counts.  The causal divergence
+source witness projects the oracle assessment's manifestation id, quality tier,
+schema, root counts, digest, and findings into the evidence account; these are
+descriptive source facts and do not grant replay authority.
+
+Evidence and gates:
+
+- source-assessment block-reason unit witnesses for metadata-only XML;
+- source-witness projection unit with a rooted parsed XML control;
+- live ``ukpga/1978/30`` structural-review production path (basic dump and
+  coordinate-blocked causal account) asserts the typed source header/witness;
+- source-state, divergence-account, and non-slow structural-review set: 67
+  passed;
+- targeted Ruff and Ty checks clean.
+
+This closes the W0C-to-measurement wiring seam only.  It does not make the
+keeper authoritative, recover PDF text, or make a noncommensurate comparison
+eligible for assurance.

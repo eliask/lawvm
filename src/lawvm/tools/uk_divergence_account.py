@@ -37,7 +37,12 @@ from lawvm.uk_legislation.oracle_suspect_claim import (
     validate_oracle_suspect_proof,
 )
 from lawvm.uk_legislation.uk_assumptions import build_uk_assumption_register
-from lawvm.uk_legislation.source_state import UKStatuteLegalTreeStatus
+from lawvm.uk_legislation.source_state import (
+    UKSourceManifestationAssessment,
+    UKSourceQualityTier,
+    UKSourceRootCounts,
+    UKStatuteLegalTreeStatus,
+)
 from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
     UKCheckpointCommensurabilityStatus,
@@ -130,6 +135,10 @@ class UKDivergenceSourceWitness:
     locator: str = ""
     body_sha256: str = ""
     finding_ids: tuple[str, ...] = ()
+    requested_manifestation: str = ""
+    source_quality_tier: UKSourceQualityTier | None = None
+    schema_identity: str = ""
+    root_counts: UKSourceRootCounts | None = None
 
     def __post_init__(self) -> None:
         if not self.statute_id.strip():
@@ -143,6 +152,31 @@ class UKDivergenceSourceWitness:
             or any(char not in "0123456789abcdef" for char in self.body_sha256)
         ):
             raise ValueError("source body_sha256 must be lowercase SHA-256")
+        if self.source_quality_tier is not None and not isinstance(
+            self.source_quality_tier, UKSourceQualityTier
+        ):
+            raise TypeError("source_quality_tier must be UKSourceQualityTier")
+
+    @classmethod
+    def from_assessment(
+        cls,
+        assessment: UKSourceManifestationAssessment,
+    ) -> "UKDivergenceSourceWitness":
+        """Project one source-plane assessment without granting authority."""
+
+        return cls(
+            statute_id=assessment.work_id,
+            status=UKDivergenceSourceStatus.from_legal_tree_status(
+                assessment.legal_tree_status
+            ),
+            locator=assessment.source_locator,
+            body_sha256=assessment.body_sha256,
+            finding_ids=tuple(finding.rule_id for finding in assessment.findings),
+            requested_manifestation=assessment.requested_manifestation,
+            source_quality_tier=assessment.source_quality_tier,
+            schema_identity=assessment.schema_identity,
+            root_counts=assessment.root_counts,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -331,6 +365,18 @@ class UKDivergenceAccount:
                 "locator": self.source.locator,
                 "body_sha256": self.source.body_sha256,
                 "finding_ids": list(self.source.finding_ids),
+                "requested_manifestation": self.source.requested_manifestation,
+                "source_quality_tier": (
+                    self.source.source_quality_tier.value
+                    if self.source.source_quality_tier is not None
+                    else None
+                ),
+                "schema_identity": self.source.schema_identity,
+                "root_counts": (
+                    self.source.root_counts.to_dict()
+                    if self.source.root_counts is not None
+                    else None
+                ),
             },
             "commensurability": self.commensurability.to_dict(),
             "rows": [
@@ -873,6 +919,18 @@ def build_uk_divergence_account(
             "locator": source.locator,
             "body_sha256": source.body_sha256,
             "finding_ids": list(source.finding_ids),
+            "requested_manifestation": source.requested_manifestation,
+            "source_quality_tier": (
+                source.source_quality_tier.value
+                if source.source_quality_tier is not None
+                else None
+            ),
+            "schema_identity": source.schema_identity,
+            "root_counts": (
+                source.root_counts.to_dict()
+                if source.root_counts is not None
+                else None
+            ),
         },
         "effect_account_root": effect_account.account_root if effect_account is not None else "",
         "effect_account_complete": effect_account.complete if effect_account is not None else False,

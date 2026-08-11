@@ -233,6 +233,29 @@ class UKSourceManifestationAssessment:
 
         return self.legal_tree_status is UKStatuteLegalTreeStatus.PARSED_NONEMPTY
 
+    def replay_base_block_reason(self, *, require_nonempty: bool) -> str | None:
+        """Return the stable source-admission reason for this manifestation.
+
+        The assessment is the source-plane owner of the byte/content/legal-tree
+        decision.  Review and replay callers must consume this decision rather
+        than reconstructing it from a lossy ``xml_content_status`` or treating a
+        byte-present envelope as an ordinary empty statute.
+        """
+
+        if self.byte_status is not UKStatuteXmlAcquisitionStatus.AVAILABLE:
+            return f"{self.byte_status.value}:{self.legal_tree_status.value}"
+        if require_nonempty and not self.replay_base_admissible:
+            return f"enacted_base_not_replayable:{self.legal_tree_status.value}"
+        if self.legal_tree_status in {
+            UKStatuteLegalTreeStatus.METADATA_ONLY,
+            UKStatuteLegalTreeStatus.SCHEMA_UNSUPPORTED,
+            UKStatuteLegalTreeStatus.MALFORMED,
+            UKStatuteLegalTreeStatus.WRONG_MANIFESTATION,
+            UKStatuteLegalTreeStatus.UNREADABLE,
+        }:
+            return f"oracle_manifestation_not_legal_tree:{self.legal_tree_status.value}"
+        return None
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "work_id": self.work_id,

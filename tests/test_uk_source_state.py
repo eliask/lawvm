@@ -181,6 +181,12 @@ def test_source_manifestation_assessment_is_complete_and_non_authoritative() -> 
     assert assessment.schema_identity.endswith("#Legislation")
     assert assessment.root_counts == UKSourceRootCounts()
     assert assessment.findings[0].blocking is True
+    assert assessment.replay_base_block_reason(require_nonempty=True) == (
+        "enacted_base_not_replayable:metadata_only"
+    )
+    assert assessment.replay_base_block_reason(require_nonempty=False) == (
+        "oracle_manifestation_not_legal_tree:metadata_only"
+    )
     assert assessment.to_dict()["source_locator"].endswith("data.xml")
 
 
