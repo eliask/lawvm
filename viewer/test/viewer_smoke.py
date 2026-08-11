@@ -182,6 +182,30 @@ with sync_playwright() as p:
           source_toggle.is_visible()
           and page.locator("#expression-toggle button").count() >= 2
           and page.locator("#lang-toggle button").count() == 3)
+    combined_picker = page.locator("#statute-search")
+    combined_picker.click()
+    combined_picker.fill("423/2003")
+    page.wait_for_selector("#statute-picker-listbox [role='option']")
+    check("statute picker is one searchable combobox",
+          combined_picker.get_attribute("role") == "combobox"
+          and page.locator("#statute-picker-toggle").count() == 1
+          and page.locator("#statute-picker-listbox").is_visible())
+    check("statute combobox bounds rendered results",
+          page.locator("#statute-picker-listbox [role='option']").count() <= 80)
+    combined_picker.fill("laki")
+    ranked_ids = page.locator("#statute-picker-listbox [role='option']").evaluate_all(
+        "options => options.map(option => option.dataset.statuteId)"
+    )
+    ranked_counts = page.evaluate(
+        "ids => ids.map(id => Number(manifestEntryForId(id)?.change_count ?? -1))",
+        ranked_ids,
+    )
+    check("picker search ranks laws with more versions first",
+          ranked_ids[:2] == ["301/2004", "527/2014"]
+          and all(ranked_counts[index] >= ranked_counts[index + 1]
+                  for index in range(len(ranked_counts) - 1)),
+          f"ids={ranked_ids[:6]} counts={ranked_counts[:6]}")
+    combined_picker.press("Escape")
     picker_values = page.locator("#statute-select option").evaluate_all(
         "options => options.map(option => option.value)"
     )

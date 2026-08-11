@@ -63,6 +63,8 @@ _DEFAULT_WORKER_MEMORY_MIB = 4096
 _DEFAULT_MEMORY_BUDGET_MIB = 8192
 _DEFAULT_MAX_TASKS_PER_WORKER = 1
 _MAX_WORKERS = 8
+_ARTIFACT_LAYOUT = "jurisdiction-year-sharded.v1"
+_FAMILY_ARTIFACT_DIRNAME = "families"
 _LANGUAGE_ALIASES = {
     "fi": "fi",
     "fi-fi": "fi",
@@ -286,6 +288,58 @@ def _work_ids_by_language(
 def _safe_db_name(work_id: str, language: str) -> str:
     raw = f"{language}-{work_id.replace('/', '-')}.db"
     return _SAFE_FILE_PART_RE.sub("-", raw)
+
+
+def _artifact_year(work_id: str, *, jurisdiction: str) -> str:
+    """Return the witnessed publication year used for artifact sharding.
+
+    This is an output-layout discriminator only; it does not authorize or
+    reinterpret legal state.  Each registered jurisdiction has an explicit id
+    grammar here so an unrecognised shape fails instead of falling into one
+    giant catch-all directory.
+    """
+
+    if jurisdiction == "fi":
+        from lawvm.finland.statute_id import split_year_num
+
+        year_num = split_year_num(work_id)
+        if year_num is None:
+            raise ValueError(
+                "VIEWER_ARTIFACT_SHARD_YEAR_UNRESOLVED: Finnish work id "
+                f"{work_id!r} has no witnessed year component"
+            )
+        year, _number = year_num
+        return year
+    if jurisdiction == "uk":
+        parts = work_id.split("/")
+        if len(parts) < 3 or not parts[1].isdigit() or len(parts[1]) != 4:
+            raise ValueError(
+                "VIEWER_ARTIFACT_SHARD_YEAR_UNRESOLVED: UK work id "
+                f"{work_id!r} has no witnessed four-digit year component"
+            )
+        return parts[1]
+    raise ValueError(
+        "VIEWER_ARTIFACT_SHARD_YEAR_UNSUPPORTED: no registered shard-year "
+        f"rule for jurisdiction {jurisdiction!r}"
+    )
+
+
+def _artifact_db_path(
+    target_dir: Path,
+    *,
+    work_id: str,
+    language: str,
+    jurisdiction: str,
+) -> Path:
+    """Return the sole generated-artifact path for one work expression.
+
+    Ordinary transition DBs intentionally have no flat-layout fallback.  The
+    jurisdiction/year directories are part of the v1 artifact layout and are
+    created by the transition-graph exporter immediately before writing.
+    """
+
+    year = _artifact_year(work_id, jurisdiction=jurisdiction)
+    return target_dir / jurisdiction / year / _safe_db_name(work_id, language)
 
 
 def _sha256(path: Path) -> str:
@@ -1828,8 +1882,11 @@ def export_viewer_corpus(
         memory_budget_mib=memory_budget_mib,
         worker_memory_mib=worker_memory_mib,
     )
-    target_dir = Path(out_dir)
-    manifest_file = Path(manifest_path)
+    # Keep filesystem paths absolute throughout orchestration.  Manifest
+    # entries remain relative to the manifest for portability, but internal
+    # reads/writes must not depend on the caller's current working directory.
+    target_dir = Path(out_dir).expanduser().resolve()
+    manifest_file = Path(manifest_path).expanduser().resolve()
 
     # Validate/composite family containers before enumerating per-work jobs.
     # A family entry is the canonical manifest owner for each of its segments;
@@ -1839,10 +1896,11 @@ def export_viewer_corpus(
     # and do not suppress the ordinary work jobs.
     explicit_family_paths = tuple(Path(path) for path in family_dbs)
     if explicit_family_paths:
-        family_paths = explicit_family_paths
+        family_paths = tuple(path.expanduser().resolve() for path in explicit_family_paths)
     elif discover_family_dbs:
+        family_root = target_dir / _FAMILY_ARTIFACT_DIRNAME
         family_paths = tuple(
-            path for path in sorted(target_dir.glob("*.db"))
+            path for path in sorted(family_root.rglob("*.db"))
             if "family" in path.name.lower()
             and _family_artifact_jurisdiction(path) in {None, jurisdiction}
         )
@@ -1904,7 +1962,12 @@ def export_viewer_corpus(
     )
     output_owners: dict[Path, tuple[str, str]] = {}
     for work_id, language in jobs:
-        db_path = target_dir / _safe_db_name(work_id, language)
+        db_path = _artifact_db_path(
+            target_dir,
+            work_id=work_id,
+            language=language,
+            jurisdiction=jurisdiction,
+        )
         owner = (work_id, language)
         previous = output_owners.setdefault(db_path, owner)
         if previous != owner:
@@ -1921,7 +1984,12 @@ def export_viewer_corpus(
 
     export_jobs: list[ViewerExportJob] = []
     for work_id, language in jobs:
-        db_path = target_dir / _safe_db_name(work_id, language)
+        db_path = _artifact_db_path(
+            target_dir,
+            work_id=work_id,
+            language=language,
+            jurisdiction=jurisdiction,
+        )
         if skip_existing and db_path.exists():
             # Existing bytes are still accounted for in the manifest.  Read
             # the certified metadata through the normal stats-independent
@@ -2032,6 +2100,7 @@ def export_viewer_corpus(
     )
     payload: dict[str, object] = {
         "schema": _MANIFEST_SCHEMA,
+        "artifact_layout": _ARTIFACT_LAYOUT,
         "generated_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
         "jurisdiction": jurisdiction,
         "languages": list(selected_languages),
@@ -2131,12 +2200,15 @@ def add_arguments(
         "--family-db", action="append", default=[], metavar="PATH",
         help=(
             "validated statute-family-graph.v1 SQLite artifact to include in the manifest "
-            "(repeatable; when omitted, family*.db files in --out-dir are discovered)"
+            "(repeatable; when omitted, family*.db files under --out-dir/families are discovered)"
         ),
     )
     parser.add_argument(
         "--no-family-discovery", action="store_true",
-        help="do not auto-discover family*.db files in --out-dir (useful when rebuilding segment inputs)",
+        help=(
+            "do not auto-discover family*.db files under --out-dir/families "
+            "(useful when rebuilding segment inputs)"
+        ),
     )
 
 
