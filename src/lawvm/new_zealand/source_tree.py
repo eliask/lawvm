@@ -398,8 +398,9 @@ def _walk_source_subtree(
     if kind in _STRUCTURAL_TAGS:
         if kind == "def-para":
             label = _first_def_term(node)
+            heading = _direct_child_text(node, "heading")
         else:
-            label = _direct_child_text(node, "label")
+            label, heading = _direct_label_and_heading_text(node)
         # ``node.attrib.get`` is read several times below (``id`` twice, plus
         # ``deletion-status``); bind the attrib mapping once so each read is a
         # single dict lookup rather than a fresh ``_attr`` frame + ``.attrib``
@@ -423,7 +424,7 @@ def _walk_source_subtree(
             xml_path=xml_path,
             source_zone=_source_zone(xml_path),
             label=label,
-            heading=_direct_child_text(node, "heading"),
+            heading=heading,
             deletion_status=attrib.get("deletion-status", ""),
             text=_legal_text(node, cache=legal_text_cache),
             history=history_witnesses,
@@ -2644,6 +2645,42 @@ def _direct_child_text(node: etree._Element, localname: str) -> str:
                 return _normalize_text(child.text or "")
             return _node_text(child)
     return ""
+
+
+def _direct_label_and_heading_text(node: etree._Element) -> tuple[str, str]:
+    """Read one structural node's direct label and heading in one scan.
+
+    The source walker needs both fields for every non-definition structural
+    node.  Keeping separate ``_direct_child_text`` calls made it traverse the
+    same direct-child list twice.  The ``*_seen`` flags preserve that helper's
+    first-match semantics even for malformed XML containing duplicate or empty
+    label/heading children: once the first matching child is observed, later
+    siblings cannot replace its value.
+    """
+    label = ""
+    heading = ""
+    label_seen = False
+    heading_seen = False
+    for child in node:
+        tag = child.tag
+        if not isinstance(tag, str):
+            continue
+        local = _localname_of_tag(tag)
+        if local == "label" and not label_seen:
+            label_seen = True
+            if len(child) == 0:
+                label = _normalize_text(child.text or "")
+            else:
+                label = _node_text(child)
+        elif local == "heading" and not heading_seen:
+            heading_seen = True
+            if len(child) == 0:
+                heading = _normalize_text(child.text or "")
+            else:
+                heading = _node_text(child)
+        if label_seen and heading_seen:
+            break
+    return label, heading
 
 
 def _first_descendant_text(node: etree._Element, localname: str) -> str:
