@@ -277,6 +277,57 @@ def test_assertion_deserializer_rejects_wrong_required_field_shape() -> None:
         _deserialize_assertion(payload)
 
 
+@pytest.mark.parametrize(
+    "field",
+    ["assertion_id", "schema_version", "jurisdiction", "kind", "layer"],
+)
+def test_assertion_deserializer_rejects_missing_scalar_fields(field: str) -> None:
+    payload = _serialize_assertion(_make_valid_assertion())
+    del payload[field]
+
+    with pytest.raises(ValueError, match=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_assertion(payload)
+
+
+def test_assertion_deserializer_rejects_missing_nested_reference_field() -> None:
+    payload = _serialize_assertion(_make_valid_assertion())
+    payload["source_refs"] = [
+        {
+            "artifact_digest": "a" * 64,
+            "structural_locator": "section:1",
+            "bounded_quote_hash": "b" * 64,
+            "normalization_policy_id": "test.v1",
+            "byte_range": [0, 12],
+        }
+    ]
+    del payload["source_refs"][0]["artifact_digest"]
+
+    with pytest.raises(ValueError, match=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_assertion(payload)
+
+
+def test_assertion_deserializer_rejects_malformed_date_and_range() -> None:
+    payload = _serialize_assertion(_make_valid_assertion())
+    payload["valid_at"]["start"] = "not-a-date"
+
+    with pytest.raises(ValueError, match=PROVENANCE_ASSERTION_VALID_AT_SHAPE_RULE_ID):
+        _deserialize_assertion(payload)
+
+    payload = _serialize_assertion(_make_valid_assertion())
+    payload["source_refs"] = [
+        {
+            "artifact_digest": "a" * 64,
+            "structural_locator": "section:1",
+            "bounded_quote_hash": "b" * 64,
+            "normalization_policy_id": "test.v1",
+            "byte_range": ["0", 12],
+        }
+    ]
+
+    with pytest.raises(TypeError, match=PROVENANCE_ASSERTION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_assertion(payload)
+
+
 def test_assertion_deserializer_rejects_scalar_root_and_nested_refs() -> None:
     with pytest.raises(TypeError, match=PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID):
         _deserialize_assertion(cast(dict[str, Any], []))
@@ -325,12 +376,56 @@ def test_attestation_deserializer_rejects_wrong_required_material_shape() -> Non
         _deserialize_attestation(payload)
 
 
+@pytest.mark.parametrize(
+    "field",
+    [
+        "attestation_id",
+        "attestation_kind",
+        "produced_at",
+        "producer",
+        "subject",
+        "materials",
+        "payload",
+    ],
+)
+def test_attestation_deserializer_rejects_missing_required_fields(field: str) -> None:
+    payload = _serialize_attestation(_make_valid_attestation())
+    del payload[field]
+
+    with pytest.raises(ValueError, match=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_attestation(payload)
+
+
+def test_attestation_deserializer_rejects_missing_nested_reference_field() -> None:
+    payload = _serialize_attestation(_attestation_with_source_material())
+    del payload["materials"][0]["artifact_digest"]
+
+    with pytest.raises(ValueError, match=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_attestation(payload)
+
+
+def test_attestation_deserializer_rejects_malformed_datetime() -> None:
+    payload = _serialize_attestation(_make_valid_attestation())
+    payload["produced_at"] = "not-a-datetime"
+
+    with pytest.raises(ValueError, match=PROVENANCE_ATTESTATION_REQUIRED_FIELD_RULE_ID):
+        _deserialize_attestation(payload)
+
+
 def test_attestation_deserializer_rejects_scalar_signature() -> None:
     """A false signature value must not silently become an unsigned attestation."""
     payload = _serialize_attestation(_make_valid_attestation())
     payload["signature"] = False
 
     with pytest.raises(TypeError, match=PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID):
+        _deserialize_attestation(payload)
+
+
+def test_attestation_deserializer_rejects_missing_signature_field() -> None:
+    payload = _serialize_attestation(_make_valid_attestation())
+    payload["signature"] = {"algorithm": "ed25519", "public_key": "pub"}
+
+    with pytest.raises(ValueError, match=PROVENANCE_ATTESTATION_SIGNATURE_SHAPE_RULE_ID):
         _deserialize_attestation(payload)
 
 
