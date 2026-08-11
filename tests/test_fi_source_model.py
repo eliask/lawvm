@@ -311,6 +311,23 @@ def test_source_model_body_lookup_returns_typed_verdicts() -> None:
     assert missing.candidates == ()
 
 
+def test_source_model_body_lookup_reuses_typed_positive_and_negative_results() -> None:
+    tree = etree.fromstring(
+        b"""
+        <akomaNtoso><act><body>
+          <chapter><num>1 luku</num><section><num>5 &#xA7;</num></section></chapter>
+        </body></act></akomaNtoso>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(tree, source_ref="2000/1")
+
+    unique = model.body_section_lookup("5", target_chapter="1")
+    missing = model.body_section_lookup("6", target_chapter="1")
+
+    assert unique is model.body_section_lookup("5", target_chapter="1")
+    assert missing is model.body_section_lookup("6", target_chapter="1")
+
+
 def test_source_model_has_source_node_uses_typed_body_lookup() -> None:
     tree = etree.fromstring(
         b"""

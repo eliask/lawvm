@@ -909,6 +909,15 @@ class AmendmentSourceModel:
         init=False,
         repr=False,
     )
+    _body_lookup_cache: dict[SourceBodyUnitQuery, SourceBodyLookupResult] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+    )
+    _body_section_scope_cache: dict[
+        SourceBodyUnitQuery,
+        tuple[str | None, str | None] | None,
+    ] = field(default_factory=dict, init=False, repr=False)
     # Sectionless-root recovery is a distinct source shape, not ordinary body
     # inventory membership. Keep its cache separate so a successful recovery
     # can never make ``lookup_payload_ir`` report a structural body node that
@@ -1158,13 +1167,16 @@ class AmendmentSourceModel:
     ) -> tuple[str | None, str | None] | None:
         """Return the unique observed body (part, chapter) scope for a section."""
         wanted = _norm_num_token(target_norm)
+        query = SourceBodyUnitQuery(unit_kind="section", label=wanted)
+        if query in self._body_section_scope_cache:
+            return self._body_section_scope_cache[query]
         scopes = self._body_inventory_index().section_scopes_by_label.get(
             wanted,
             frozenset(),
         )
-        if len(scopes) != 1:
-            return None
-        return next(iter(scopes))
+        result = next(iter(scopes)) if len(scopes) == 1 else None
+        self._body_section_scope_cache[query] = result
+        return result
 
     def body_section_chapter(self, target_norm: str) -> str | None:
         """Return the observed body chapter label for a section, if any."""
@@ -1279,6 +1291,9 @@ class AmendmentSourceModel:
             ),
             part=_norm_num_token(target_part or "") if target_part else None,
         )
+        cached = self._body_lookup_cache.get(query)
+        if cached is not None:
+            return cached
         candidates = self._body_inventory_index().units_by_lookup_key.get(
             (query.unit_kind, query.label, query.chapter, query.part),
             (),
@@ -1289,11 +1304,13 @@ class AmendmentSourceModel:
             lookup_status = "unique"
         else:
             lookup_status = "ambiguous"
-        return SourceBodyLookupResult(
+        result = SourceBodyLookupResult(
             lookup_status=lookup_status,
             query=query,
             candidates=candidates,
         )
+        self._body_lookup_cache[query] = result
+        return result
 
     def body_has_section(
         self,
