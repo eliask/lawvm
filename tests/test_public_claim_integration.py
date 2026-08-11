@@ -160,6 +160,36 @@ def test_descriptor_context_mismatch_is_not_filled_from_registry() -> None:
     assert any(item.code is SurfaceResidualCode.SCHEMA_CONTEXT_MISMATCH for item in residuals)
 
 
+def test_schema_context_binding_rejects_tampered_context_with_stale_commitment() -> None:
+    _manifest, descriptor, registry, context, _evaluation, _report = _fixture()
+    tampered = replace(context)
+    object.__setattr__(
+        tampered,
+        "bindings",
+        tuple(
+            ContextBinding(
+                binding.key,
+                _root("tampered-context")
+                if binding.key == "subject_root"
+                else binding.value,
+            )
+            for binding in context.bindings
+        ),
+    )
+
+    binding, residuals = bind_public_schema_context(
+        tampered,
+        registry,
+        descriptor.schema_id,
+    )
+
+    assert binding is None
+    assert any(
+        item.code is SurfaceResidualCode.CONTEXT_ID_MISMATCH
+        for item in residuals
+    )
+
+
 def test_real_projection_consumer_retains_schema_owner_frontier() -> None:
     manifest, descriptor, registry, context, evaluation, report = _fixture()
     projection, residuals = project_public_claim(
