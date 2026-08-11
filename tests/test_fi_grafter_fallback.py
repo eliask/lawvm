@@ -16029,6 +16029,27 @@ def test_supplement_mixed_explicit_clause_ops_recovers_skipped_targets() -> None
     )
 
 
+def test_mixed_explicit_supplement_wildcard_chapter_deduplicates_scoped_op() -> None:
+    """An unscoped clause must recognize an existing chapter-scoped op."""
+
+    ops = [
+        AmendmentOp(
+            op_id="replace_chapter_2_41_1_1",
+            op_type=OpType.REPLACE,
+            target_section="41",
+            target_kind=TargetKind.SECTION,
+            target_chapter="2",
+            target_paragraph=1,
+            target_item="1",
+        )
+    ]
+    johto = "muutetaan 41 §:n 1 momentin 1 kohta, seuraavasti:"
+
+    got = _supplement_mixed_explicit_clause_ops(ops, johto)
+
+    assert got == ops
+
+
 def test_mixed_explicit_supplement_does_not_rederive_aja_transport_repair() -> None:
     ops = [
         AmendmentOp(

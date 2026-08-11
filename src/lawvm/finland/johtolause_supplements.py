@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass, replace as dc_replace
+from dataclasses import dataclass, field, replace as dc_replace
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, List
 
@@ -1623,6 +1623,78 @@ def _parse_item_insert_clauses(johto: str) -> tuple[ItemInsertClause, ...]:
 _ANY_CHAPTER: object = object()
 
 
+@dataclass(slots=True)
+class _MixedExplicitOpIndex:
+    """Call-local presence index for the mixed-explicit supplement lane.
+
+    The supplement parser only asks whether a typed section operation is
+    already present.  Keeping exact and chapter-wildcard keys makes that
+    admission check independent of the growing operation list while retaining
+    the incumbent comparison semantics.  This index is an acceleration fact;
+    the typed ``AmendmentOp`` list remains the owner and every admitted op is
+    still emitted through the same constructor and witness fields.
+    """
+
+    exact_scoped: set[tuple[str, str, str | None, int, str | None]] = field(
+        default_factory=set
+    )
+    exact_any_chapter: set[tuple[str, str, int, str | None]] = field(
+        default_factory=set
+    )
+    whole_scoped: set[tuple[str, str, str | None]] = field(default_factory=set)
+    whole_any_chapter: set[tuple[str, str]] = field(default_factory=set)
+
+    @classmethod
+    def from_ops(cls, ops: Sequence[AmendmentOp]) -> "_MixedExplicitOpIndex":
+        index = cls()
+        for op in ops:
+            index.add(op)
+        return index
+
+    def add(self, op: AmendmentOp) -> None:
+        target = op.target_cols
+        section = target.target_section
+        if (
+            target.target_unit_kind != "section"
+            or not section
+            or target.target_special
+        ):
+            return
+        op_type = op.op_type.value
+        chapter = target.target_chapter
+        moment = target.target_paragraph or 0
+        item = target.target_item or None
+        self.exact_scoped.add((op_type, section, chapter, moment, item))
+        self.exact_any_chapter.add((op_type, section, moment, item))
+        if target.target_paragraph is None and item is None:
+            self.whole_scoped.add((op_type, section, chapter))
+            self.whole_any_chapter.add((op_type, section))
+
+    def has_exact(
+        self,
+        *,
+        op_type: str,
+        section: str,
+        moment: int,
+        item: str | None,
+        chapter: str | None | object,
+    ) -> bool:
+        if chapter is _ANY_CHAPTER:
+            return (op_type, section, moment, item) in self.exact_any_chapter
+        return (op_type, section, chapter, moment, item) in self.exact_scoped
+
+    def has_whole(
+        self,
+        *,
+        op_type: str,
+        section: str,
+        chapter: str | None | object,
+    ) -> bool:
+        if chapter is _ANY_CHAPTER:
+            return (op_type, section) in self.whole_any_chapter
+        return (op_type, section, chapter) in self.whole_scoped
+
+
 def _chapter_matches(op_chapter: str | None, chapter: str | None | object) -> bool:
     return chapter is _ANY_CHAPTER or op_chapter == chapter
 
@@ -1683,50 +1755,70 @@ def _append_unique_op(
     item: str | None = None,
     chapter: str | None = None,
     numbered_table_targets: tuple[str, ...] = (),
+    index: _MixedExplicitOpIndex | None = None,
 ) -> None:
     chapter_filter: str | None | object = chapter if chapter is not None else _ANY_CHAPTER
-    if _has_op(
-        ops,
-        op_type=op_type,
-        section=section,
-        moment=moment or 0,
-        item=item,
-        chapter=chapter_filter,
-    ):
-        return
-    if moment is None and any(
-        op.op_type == op_type
-        and op.target_cols.target_unit_kind == "section"
-        and op.target_cols.target_section == section
-        and _chapter_matches(op.target_cols.target_chapter, chapter_filter)
-        and op.target_cols.target_paragraph is None
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
-        for op in ops
-    ):
-        return
-    ops.append(
-        AmendmentOp(
-            op_id=op_id,
-            op_type=OpType(op_type),
-            **fi_section_target(
-                section,
-                chapter=chapter,
-                subsection=moment,
-                item=item,
-            ),
-            numbered_table_targets=numbered_table_targets,
-            extraction_provenance_tags=(_MIXED_EXPLICIT_TARGET_TAG,),
-            scope_provenance_tags=_scope_tags_for_chapter(chapter),
-            scope_confidence=ScopeConfidence(
-                tag="target_scope_from_mixed_explicit_clause",
-                source=ScopeResolutionSource.EXPLICIT_CHUNK,
-                confidence=ScopeResolutionConfidence.EXPLICIT,
-                resolved_chapter=chapter,
-            ),
-            witness_rule_id=_MIXED_EXPLICIT_TARGET_RULE_ID,
+    if index is not None:
+        already_present = index.has_exact(
+            op_type=op_type,
+            section=section,
+            moment=moment or 0,
+            item=item,
+            chapter=chapter_filter,
         )
+    else:
+        already_present = _has_op(
+            ops,
+            op_type=op_type,
+            section=section,
+            moment=moment or 0,
+            item=item,
+            chapter=chapter_filter,
+        )
+    if already_present:
+        return
+    if index is not None:
+        whole_section_present = index.has_whole(
+            op_type=op_type,
+            section=section,
+            chapter=chapter_filter,
+        )
+    else:
+        whole_section_present = moment is None and any(
+            op.op_type == op_type
+            and op.target_cols.target_unit_kind == "section"
+            and op.target_cols.target_section == section
+            and _chapter_matches(op.target_cols.target_chapter, chapter_filter)
+            and op.target_cols.target_paragraph is None
+            and not op.target_cols.target_item
+            and not op.target_cols.target_special
+            for op in ops
+        )
+    if moment is None and whole_section_present:
+        return
+    op = AmendmentOp(
+        op_id=op_id,
+        op_type=OpType(op_type),
+        **fi_section_target(
+            section,
+            chapter=chapter,
+            subsection=moment,
+            item=item,
+        ),
+        numbered_table_targets=numbered_table_targets,
+        extraction_provenance_tags=(_MIXED_EXPLICIT_TARGET_TAG,),
+        scope_provenance_tags=_scope_tags_for_chapter(chapter),
+        scope_confidence=ScopeConfidence(
+            tag="target_scope_from_mixed_explicit_clause",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter=chapter,
+        ),
+        witness_rule_id=_MIXED_EXPLICIT_TARGET_RULE_ID,
     )
+    ops.append(op)
+    if index is not None:
+        index.add(op)
 
 
 def _parse_item_replace_clauses(johto: str) -> tuple[ItemReplaceClause, ...]:
@@ -1906,6 +1998,7 @@ def _supplement_mixed_explicit_clause_ops(
         return ops
 
     supplemented = list(ops)
+    index = _MixedExplicitOpIndex.from_ops(supplemented)
     table_targets_by_section = _numbered_table_targets_by_section(johto)
     for idx, clause in enumerate(item_clauses):
         _append_unique_op(
@@ -1916,6 +2009,7 @@ def _supplement_mixed_explicit_clause_ops(
             chapter=clause.chapter,
             moment=clause.moment,
             item=clause.item_label,
+            index=index,
         )
     for idx, clause in enumerate(moment_clauses):
         if clause.op_type == "REPLACE" and _blocks_moment_supplement(
@@ -1932,6 +2026,7 @@ def _supplement_mixed_explicit_clause_ops(
             chapter=clause.chapter,
             moment=clause.moment,
             numbered_table_targets=clause.table_labels or table_targets_by_section.get(clause.section, ()),
+            index=index,
         )
     for idx, clause in enumerate(bare_sections):
         _append_unique_op(
@@ -1940,6 +2035,7 @@ def _supplement_mixed_explicit_clause_ops(
             op_type=OpType.REPLACE,
             section=clause.section,
             chapter=clause.chapter,
+            index=index,
         )
     return supplemented
 
