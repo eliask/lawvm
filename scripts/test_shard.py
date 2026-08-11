@@ -168,6 +168,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_new_zealand_dates.py",
         "test_new_zealand_dependencies.py",
         "test_new_zealand_html_source.py",
+        "test_new_zealand_source_artifact.py",
         "test_new_zealand_source_tree.py",
         "test_new_zealand_version_diff.py",
         "test_nz_legal_text_compose.py",
