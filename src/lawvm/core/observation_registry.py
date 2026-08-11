@@ -1349,6 +1349,26 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "quirks-mode accounting for a per-op mutation-boundary escape "
                 "(same condition as APPLY.MUTATION_BOUNDARY_VIOLATION_AT_OP, recorded not blocked)",
                 ("safety_invariant",), role="observation"),
+    FindingSpec("APPLY.OPERATION_CLOSURE_REQUIRED", "apply",
+                "violation", "hard_fail", "apply_seam",
+                "strict canonical-operation closure gate: a typed operation lacks a "
+                "family-required field or identity witness and is blocked before replay",
+                ("safety_invariant", "provenance"), role="violation"),
+    FindingSpec("APPLY.OPERATION_CLOSURE_OBSERVED", "apply",
+                "audit", "warn", "apply_seam",
+                "observe-mode canonical-operation closure residual: an incomplete typed "
+                "operation remains visible without being promoted to replay authority",
+                ("safety_invariant", "provenance"), role="observation"),
+    FindingSpec("APPLY.OPERATION_FOOTPRINT_REQUIRED", "apply",
+                "violation", "hard_fail", "apply_seam",
+                "strict declared-vs-observed operation footprint gate: the independent "
+                "write paths do not prove the typed footprint",
+                ("safety_invariant",), role="violation"),
+    FindingSpec("APPLY.OPERATION_FOOTPRINT_OBSERVED", "apply",
+                "audit", "warn", "apply_seam",
+                "observe-mode declared-vs-observed operation footprint residual: the "
+                "independent write-path comparison is incomplete or violated",
+                ("safety_invariant",), role="observation"),
     FindingSpec("APPLY.RECOVERY_ALLOWANCE_REJECTED", "apply",
                 "recovery", "warn", "apply_resolved_op",
                 "a recovery path/rule allowance was malformed, unregistered, or carried through the legacy unpaired carrier",
