@@ -182,10 +182,15 @@ adapter validates owner-supplied occupancy against the closed CNF vocabulary,
 while the owner-frontier report computes occupancy coverage separately from
 intrinsic identity coverage.  A complete identity join with malformed
 occupancy remains `PARTIAL` and emits the occupancy-specific blocker.  The
+owner-frontier check is total for malformed restored carriers as well: values
+that are not exact strings (including unhashable values) remain an occupancy
+blocker and can never fall back to the identity status.  The
 production witnesses are
 `tests/test_cnf_selected_state_adapter.py::test_identity_binding_rejects_unknown_occupancy_vocabulary`
 and
 `tests/test_cnf_owner_frontier.py::test_owner_frontier_qualifies_occupancy_independently_from_identity`.
+The malformed-carrier witness is
+`tests/test_cnf_owner_frontier.py::test_owner_frontier_rejects_unhashable_occupancy_without_identity_fallback`.
 
 **Independent-check result commitment guard (2026-08-11):** The CNF checker
 now commits its typed status/issues/root tuple in a non-authorizing

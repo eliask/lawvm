@@ -125,6 +125,40 @@ def test_owner_frontier_qualifies_occupancy_independently_from_identity() -> Non
     )
 
 
+def test_owner_frontier_rejects_unhashable_occupancy_without_identity_fallback() -> None:
+    root = _body()
+    section = root.children[0]
+    bindings = [
+        CNFNodeIdentityBinding(
+            root,
+            CNFIntrinsicIdentity("entity:body", "inc:1"),
+            "live",
+        ),
+        CNFNodeIdentityBinding(
+            section,
+            CNFIntrinsicIdentity("entity:section", "inc:1"),
+            "live",
+        ),
+    ]
+    # A persisted carrier can be malformed after construction.  The frontier
+    # must retain the identity join while classifying occupancy independently.
+    object.__setattr__(bindings[1], "occupancy", [])
+    owner = CNFSelectedStateOwnerEvidence(
+        owner_name="synthetic.unhashable-occupancy-owner",
+        materialized_root=root,
+        identity_bindings=tuple(bindings),
+    )
+
+    report = qualify_cnf_replay_owner_frontier(owner)
+
+    assert report.identity_status is CNFOwnerBindingStatus.BOUND
+    assert report.occupancy_status is CNFOwnerBindingStatus.PARTIAL
+    assert any(
+        item.code is CNFReplayOwnerFrontierCode.OCCUPANCY_OWNER_INCOMPLETE
+        for item in report.blockers
+    )
+
+
 def test_uk_replay_state_fold_exit_reports_owner_frontier() -> None:
     base = IRStatute(
         statute_id="ukpga/2026/99",

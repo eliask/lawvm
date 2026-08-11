@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Final
+from typing import ClassVar, Final, TypeGuard
 
 from lawvm.core.cnf_replay_dossier import CNFReplayContextEvidence
 from lawvm.core.cnf_foundation import CNF_OCCUPANCY_VALUES
@@ -310,6 +310,18 @@ def _binding_status(
     return CNFOwnerBindingStatus.BOUND if complete else CNFOwnerBindingStatus.PARTIAL
 
 
+def _is_typed_occupancy(value: object) -> TypeGuard[str]:
+    """Return whether an owner value belongs to the closed CNF vocabulary.
+
+    ``CNFNodeIdentityBinding`` enforces this at its construction boundary, but
+    the owner-frontier seam may inspect a binding restored by an external
+    deserializer.  Keep that second boundary total: an invalid or unhashable
+    value is an occupancy blocker, never an exception or an identity fallback.
+    """
+
+    return type(value) is str and value in CNF_OCCUPANCY_VALUES
+
+
 def _occupancy_status(
     owner: CNFSelectedStateOwnerEvidence,
     *,
@@ -331,7 +343,9 @@ def _occupancy_status(
     complete = bool(node_ids) and not malformed_links and len(bindings) == len(node_ids)
     complete = complete and len(set(binding_ids)) == len(binding_ids)
     complete = complete and set(binding_ids) == node_ids
-    complete = complete and all(binding.occupancy in CNF_OCCUPANCY_VALUES for binding in bindings)
+    complete = complete and all(
+        _is_typed_occupancy(binding.occupancy) for binding in bindings
+    )
     return CNFOwnerBindingStatus.BOUND if complete else CNFOwnerBindingStatus.PARTIAL
 
 
