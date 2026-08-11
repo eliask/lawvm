@@ -23,6 +23,8 @@ from lawvm.finland.expression_lane import (
     FinlandExpressionLane,
     require_expression_source_reader,
 )
+from lawvm.finland.johtolause.api import parse_clause
+from lawvm.finland.metadata import get_johtolause
 from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.finland.payload_realization_binding import (
     PayloadRealizationBindingStatus,
@@ -576,6 +578,36 @@ def test_real_1971_525_binds_fi_section_three_to_sv_section_eight() -> None:
         assert str(binding.legal_target) == "section:3"
         assert str(binding.payload_source_address).startswith("section:8")
         assert model.lookup_payload_ir("section", "3").lookup_status == "unique"
+    finally:
+        store.close()
+
+
+def test_real_1990_270_keeps_chained_named_row_target() -> None:
+    """The FI johtolause must retain a target after a named-row descriptor.
+
+    ``1990/270`` coordinates a section-16 insertion and then a section-21
+    insertion with the source-language tail ``uusi merkkiä 318 koskeva kohta``.
+    The descriptor is not itself a structural address, but it must not truncate
+    the following typed target before FI operations are paired with the SV body.
+    """
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    try:
+        source = store.read_source("1990/270")
+        if source is None:
+            pytest.skip("the local archive lacks the 1990/270 amendment")
+
+        parsed = parse_clause(get_johtolause(source), statute_id="1990/270")
+
+        assert parsed.parser_lane == "grammar_owned"
+        assert [op.code() for op in parsed.parsed_ops] == [
+            "M P 20 3",
+            "L P 16 4",
+            "L P 21 2",
+        ]
     finally:
         store.close()
 
