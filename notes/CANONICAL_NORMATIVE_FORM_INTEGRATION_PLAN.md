@@ -175,6 +175,14 @@ production witnesses are
 and
 `tests/test_cnf_owner_frontier.py::test_owner_frontier_qualifies_occupancy_independently_from_identity`.
 
+**Independent-check result commitment guard (2026-08-11):** The CNF checker
+now commits its typed status/issues/root tuple in a non-authorizing
+`result_root`; the public adapter re-derives that commitment before consuming
+any checker status.  A stale result is `INVALID` evidence, including when the
+tampered status would otherwise be mapped to a conservative blocker.  The
+production witness is
+`tests/test_cnf_checker.py::test_public_adapter_rejects_stale_independent_check_result_root`.
+
 # Canonical Normative Form — Integration and Delegation Plan
 
 ## 1. Decision

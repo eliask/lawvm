@@ -135,3 +135,21 @@ def test_checker_result_maps_through_public_claim_adapter_without_authority() ->
     assert result.verdict is EvaluationVerdict.BLOCKED
     assert "cnf_checker_result_owner_missing" in result.reason_codes
     assert result.authorizes_mutation is False
+
+
+def test_public_adapter_rejects_stale_independent_check_result_root() -> None:
+    projection, _profile = _projection()
+    check = check_cnf_projection_against_expected(projection, _expected(projection))
+    object.__setattr__(check, "status", CNFIndependentCheckStatus.MISMATCH)
+    context = ClaimContext(
+        ContextKind.WORK_TEXT_STATE,
+        (ContextBinding("subject_root", _root("subject")),),
+    )
+    evaluator = EvaluatorPolicyBinding(
+        AtomicClaimKind.PROJECTION_DERIVATION_VERIFIED,
+        "lawvm.test.cnf-checker:v1",
+        _root("cnf-checker-contract"),
+    )
+    result = evaluate_cnf_projection_fact(context, evaluator, check)
+    assert result.verdict is EvaluationVerdict.INVALID
+    assert result.reason_codes == ("cnf_check_result_root_mismatch",)

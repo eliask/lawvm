@@ -1038,7 +1038,9 @@ def assess_atom(
     untrusted = tuple(
         result
         for result in typed_results
-        if result.context_id == context_id and result.atom is atom and result not in matching
+        if result.context_id == context_id
+        and result.atom is atom
+        and result not in candidates
     )
     issues: list[ClaimIssue] = []
     if invalid_matching:
@@ -1432,6 +1434,16 @@ def evaluate_cnf_projection_fact(
     if type(observation) is not CNFIndependentCheckResult:
         raise PublicClaimEvaluationError(
             "CNF projection observation must be exactly CNFIndependentCheckResult"
+        )
+    if not observation.result_root_matches_body():
+        return AtomicClaimResult(
+            context_id=context.context_id,
+            atom=evaluator.atom,
+            evaluator_id=evaluator.evaluator_id,
+            evaluator_contract_root=evaluator.evaluator_contract_root,
+            verdict=EvaluationVerdict.INVALID,
+            reason_codes=("cnf_check_result_root_mismatch",),
+            evidence_roots=evidence_roots,
         )
     # The independent checker result is still a producer-side observation:
     # it carries population/account roots but no checker-owned commitment to

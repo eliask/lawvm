@@ -107,6 +107,10 @@ not freeze a public schema or grant authority.  Production witnesses are
 and
 `tests/test_cnf_replay_dossier.py::test_public_dossier_adapter_rejects_stale_dossier_root`.
 
+The CNF branch additionally requires the independent checker's own typed
+`result_root` to rederive before mapping status to a public atom; this is an
+integrity check on evidence, not a checker-context or schema ratification.
+
 **Evaluation-row body binding guard (2026-08-11):** The projection binding
 seam now compares the supplied evaluation's complete semantic body with the
 report row selected by its committed `evaluation_id`.  A stale id whose row
