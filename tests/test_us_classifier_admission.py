@@ -18,6 +18,7 @@ from lawvm.us_federal.classifier_admission import (
     digest_text,
     evaluate_classifier_admission,
     evaluate_classifier_matrix,
+    evaluate_classifier_matrix_from_measurement,
     inventory_us_classifier_rules,
     seed_us_classifier_canaries,
     source_truncation_evidence_digest,
@@ -27,6 +28,12 @@ from lawvm.us_federal.source_account import (
     USSourceRequest,
     USSourceRole,
     USSourceStatus,
+)
+from lawvm.us_federal.measurement import (
+    MEASUREMENT_SCHEMA,
+    MeasurementParity,
+    MeasurementSummary,
+    USMeasurementAccount,
 )
 
 
@@ -152,6 +159,74 @@ def test_admitted_projection_still_cannot_authorize_replay() -> None:
     assert matrix.admitted_rule_ids == (rule.rule_id,)
     assert matrix.false_accept_count == 0
     assert matrix.to_jsonable()["replay_authorized"] is False
+
+
+def test_classifier_matrix_reads_parity_from_typed_measurement_account() -> None:
+    rule, canaries = _single_rule_and_canaries()
+    rule = replace(rule, held_out_result=HeldOutResult.CLOSED)
+    proof = _proof(rule.rule_id)
+    summary = MeasurementSummary(
+        windows_total=0,
+        windows_evaluated=0,
+        windows_skipped=0,
+        windows_partial=0,
+        windows_blocked=0,
+        oracle_changed_sections=0,
+        claimed_sections=0,
+        agreements=0,
+        raw_firings=0,
+        unique_source_occurrences=0,
+        incomplete_source_occurrences=0,
+        source_requested=0,
+        source_available=0,
+        source_unavailable=0,
+        source_status_counts=(),
+        disposition_counts=(),
+        operation_family_counts=(),
+        title_class_counts=(),
+    )
+    measurement = USMeasurementAccount(
+        schema=MEASUREMENT_SCHEMA,
+        commit="synthetic",
+        corpus_digest="sha256:" + "a" * 64,
+        archive_digest="sha256:" + "b" * 64,
+        command="synthetic",
+        windows=(),
+        rows=(),
+        summary=summary,
+        compact_rows=(),
+        compact_full_parity=MeasurementParity(
+            rule_id="us_measurement_compact_full_parity",
+            full_row_count=0,
+            compact_row_count=0,
+        ),
+    )
+    matrix = evaluate_classifier_matrix_from_measurement(
+        (rule,),
+        canaries,
+        {rule.rule_id: proof},
+        measurement,
+    )
+    assert matrix.admitted_rule_ids == (rule.rule_id,)
+    assert matrix.compact_full_parity_proven
+
+    blocked_measurement = replace(
+        measurement,
+        compact_full_parity=MeasurementParity(
+            rule_id="us_measurement_compact_full_parity",
+            full_row_count=1,
+            compact_row_count=0,
+            missing_row_ids=("row-1",),
+        ),
+    )
+    blocked = evaluate_classifier_matrix_from_measurement(
+        (rule,),
+        canaries,
+        {rule.rule_id: proof},
+        blocked_measurement,
+    )
+    assert blocked.admitted_rule_ids == ()
+    assert blocked.admissions[0].compact_full_parity_proven is False
 
 
 def test_nearest_replay_bug_canary_false_accept_is_held_out() -> None:

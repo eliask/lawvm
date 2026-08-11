@@ -30,13 +30,16 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Iterable, Mapping, Sequence
 
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 from lawvm.us_federal.source_account import (
     USSourceManifestation,
     USSourceStatus,
 )
+
+if TYPE_CHECKING:
+    from lawvm.us_federal.measurement import USMeasurementAccount
 
 
 # ---------------------------------------------------------------------------
@@ -496,6 +499,33 @@ def evaluate_classifier_matrix(
     )
 
 
+def evaluate_classifier_matrix_from_measurement(
+    rules: Sequence[USClassifierRule],
+    canaries: Iterable[USClassifierCanary],
+    proofs: Mapping[str, USClassifierProjectionProof],
+    measurement: "USMeasurementAccount",
+) -> USClassifierAdmissionMatrix:
+    """Admit projections only against the current typed measurement artifact.
+
+    The compact/full parity bit is read from the measurement's own
+    :class:`MeasurementParity`; callers cannot supply a detached boolean from a
+    different run.  A blocked parity proof remains a matrix residual and never
+    becomes replay authority.
+    """
+
+    from lawvm.us_federal.measurement import USMeasurementAccount
+
+    if not isinstance(measurement, USMeasurementAccount):
+        raise TypeError("evaluate_classifier_matrix_from_measurement requires a USMeasurementAccount")
+    parity = measurement.compact_full_parity
+    return evaluate_classifier_matrix(
+        rules,
+        canaries,
+        proofs,
+        compact_full_parity_proven=parity.ok,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Current projection inventory and canary seed
 # ---------------------------------------------------------------------------
@@ -920,6 +950,7 @@ __all__ = [
     "digest_text",
     "evaluate_classifier_admission",
     "evaluate_classifier_matrix",
+    "evaluate_classifier_matrix_from_measurement",
     "inventory_us_classifier_rules",
     "seed_us_classifier_canaries",
     "source_truncation_evidence_digest",
