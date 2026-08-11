@@ -27,8 +27,16 @@ from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.scoped_section_resolver import section_paths_for_label
 
 
-ScopeFactDependence = Literal["source_explicit", "state_bound_live_unique"]
+ScopeFactDependence = Literal[
+    "source_explicit",
+    "state_bound_live_unique",
+    "source_body_unique",
+]
 ScopeProjectionStatus = Literal["complete", "declined"]
+
+_SOURCE_EXPLICIT_RULE_ID = "fi_cited_scope_source_explicit"
+_LIVE_UNIQUE_RULE_ID = "fi_cited_scope_live_unique"
+_SOURCE_BODY_UNIQUE_RULE_ID = "fi_body_chapter_scope_from_source_body"
 
 # A compact, typed view of the exact topology index needed by this artifact.
 # Paths are canonical structural paths; runtime node handles and ordinals never
@@ -57,6 +65,7 @@ class CitedScopeFact:
     operation: str
     dependence: ScopeFactDependence
     source_span: tuple[int, int] | None = None
+    rule_id: str = "fi_cited_scope_typed_target"
 
     def __post_init__(self) -> None:
         section = _norm_num_token(self.section)
@@ -71,8 +80,14 @@ class CitedScopeFact:
             object.__setattr__(self, "chapter", chapter or None)
         if type(self.operation) is not str or not self.operation:
             raise TypeError("cited scope fact operation must be a non-empty string")
-        if self.dependence not in {"source_explicit", "state_bound_live_unique"}:
+        if self.dependence not in {
+            "source_explicit",
+            "state_bound_live_unique",
+            "source_body_unique",
+        }:
             raise ValueError(f"unknown cited scope dependence: {self.dependence!r}")
+        if type(self.rule_id) is not str or not self.rule_id:
+            raise ValueError("cited scope fact rule_id must be non-empty")
         if self.source_span is not None:
             if (
                 type(self.source_span) is not tuple
@@ -185,6 +200,11 @@ class CitedVersionScopeArtifact:
                         else "state_bound_live_unique"
                     ),
                     source_span=source_span,
+                    rule_id=(
+                        _SOURCE_EXPLICIT_RULE_ID
+                        if target.target_chapter or target.target_part
+                        else _LIVE_UNIQUE_RULE_ID
+                    ),
                 )
             )
         if not facts:
@@ -206,6 +226,7 @@ class CitedVersionScopeArtifact:
         cited_id: str,
         source_bytes: bytes | None,
         operations: Iterable[LegalOperation],
+        body_chapter_scopes: Mapping[tuple[str, str | None], str] | None = None,
     ) -> "CitedVersionScopeArtifact":
         """Build the same conservative artifact directly at the typed LO waist.
 
@@ -256,19 +277,67 @@ class CitedVersionScopeArtifact:
                     reason="duplicate cited address components require full elaboration",
                 )
             descendants = set(by_kind).difference({"part", "chapter", "section"})
-            if (
+            whole_section_insert = (
                 operation.action is StructuralAction.INSERT
                 and not descendants
                 and operation.target.special is None
-            ):
-                return cls._declined(
-                    cited_id=cited_id,
-                    source_bytes=source_bytes,
-                    facts=facts,
-                    reason="whole-section insert scope is order/container dependent",
-                )
+            )
             chapter = by_kind.get("chapter", [None])[0]
             part = by_kind.get("part", [None])[0]
+            dependence: ScopeFactDependence
+            rule_id: str
+            if whole_section_insert:
+                if chapter is not None or part is not None:
+                    return cls._declined(
+                        cited_id=cited_id,
+                        source_bytes=source_bytes,
+                        facts=facts,
+                        reason="whole-section insert scope is order/container dependent",
+                    )
+                if body_chapter_scopes is None:
+                    return cls._declined(
+                        cited_id=cited_id,
+                        source_bytes=source_bytes,
+                        facts=facts,
+                        reason="whole-section insert scope lacks source-body witness",
+                    )
+                body_chapters: set[str] = set()
+                for section in _expand_section_range(sections[0]):
+                    body_chapter = body_chapter_scopes.get(
+                        (_norm_num_token(section), None)
+                    )
+                    if body_chapter is None:
+                        return cls._declined(
+                            cited_id=cited_id,
+                            source_bytes=source_bytes,
+                            facts=facts,
+                            reason="whole-section insert lacks one unique source-body chapter",
+                        )
+                    normalized_body_chapter = _norm_num_token(body_chapter)
+                    if not normalized_body_chapter:
+                        return cls._declined(
+                            cited_id=cited_id,
+                            source_bytes=source_bytes,
+                            facts=facts,
+                            reason="whole-section insert lacks one unique source-body chapter",
+                        )
+                    body_chapters.add(normalized_body_chapter)
+                if len(body_chapters) != 1:
+                    return cls._declined(
+                        cited_id=cited_id,
+                        source_bytes=source_bytes,
+                        facts=facts,
+                        reason="whole-section insert lacks one unique source-body chapter",
+                    )
+                chapter = next(iter(body_chapters))
+                dependence = "source_body_unique"
+                rule_id = _SOURCE_BODY_UNIQUE_RULE_ID
+            elif chapter is not None or part is not None:
+                dependence = "source_explicit"
+                rule_id = _SOURCE_EXPLICIT_RULE_ID
+            else:
+                dependence = "state_bound_live_unique"
+                rule_id = _LIVE_UNIQUE_RULE_ID
             source_span = (
                 operation.parse_witness.source_span
                 if operation.parse_witness is not None
@@ -281,12 +350,9 @@ class CitedVersionScopeArtifact:
                         part=part,
                         chapter=chapter,
                         operation=operation.action.value,
-                        dependence=(
-                            "source_explicit"
-                            if chapter or part
-                            else "state_bound_live_unique"
-                        ),
+                        dependence=dependence,
                         source_span=source_span,
+                        rule_id=rule_id,
                     )
                 )
         if not facts:
@@ -362,7 +428,12 @@ def project_cited_scope_artifact(
                 reason=f"section {fact.section!r} does not have one chapter path",
             )
         chapter = _norm_num_token(chapters[0])
-        if fact.dependence == "source_explicit":
+        if fact.dependence in {"source_explicit", "source_body_unique"}:
+            if fact.dependence == "source_body_unique" and fact.chapter is None:
+                return CitedScopeProjection(
+                    "declined",
+                    reason=f"section {fact.section!r} lacks source-body chapter scope",
+                )
             if fact.chapter is not None and _norm_num_token(fact.chapter) != chapter:
                 return CitedScopeProjection(
                     "declined",

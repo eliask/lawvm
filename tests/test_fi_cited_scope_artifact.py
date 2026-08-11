@@ -160,6 +160,51 @@ def test_cited_scope_artifact_reads_typed_legal_operations_without_shell_convers
     assert projection.scope_map == {"9": (None, "2")}
 
 
+def test_cited_scope_artifact_accepts_unique_source_body_scope_for_whole_insert() -> None:
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(
+            LegalOperation(
+                op_id="insert-9",
+                sequence=1,
+                action=StructuralAction.INSERT,
+                target=LegalAddress(path=(("section", "9"),)),
+            ),
+        ),
+        body_chapter_scopes={("9", None): "2"},
+    )
+
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master().provision_index,
+    )
+
+    assert artifact.complete
+    assert artifact.facts[0].dependence == "source_body_unique"
+    assert artifact.facts[0].rule_id == "fi_body_chapter_scope_from_source_body"
+    assert projection.status == "complete"
+    assert projection.scope_map == {"9": (None, "2")}
+
+
+def test_cited_scope_artifact_declines_whole_insert_without_body_scope() -> None:
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(
+            LegalOperation(
+                op_id="insert-9",
+                sequence=1,
+                action=StructuralAction.INSERT,
+                target=LegalAddress(path=(("section", "9"),)),
+            ),
+        ),
+    )
+
+    assert not artifact.complete
+    assert artifact.declined_reason == "whole-section insert scope lacks source-body witness"
+
+
 def test_production_cited_scope_lane_uses_artifact_before_recursive_compiler(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -203,6 +248,68 @@ def test_production_cited_scope_lane_uses_artifact_before_recursive_compiler(
         "normalize_and_compile_ops",
         lambda *_args, **_kwargs: pytest.fail(
             "complete cited scope artifact must not recurse through the full compiler"
+        ),
+    )
+    frontend_compile._cited_scope_cache.clear()
+    try:
+        result = frontend_compile._compiled_cited_section_scopes(
+            cited_id="2018/575",
+            amendment_id="1993/1501",
+            parent_id="1968/360",
+            master=_master(),
+        )
+    finally:
+        frontend_compile._cited_scope_cache.clear()
+
+    assert result == {"9": (None, "2")}
+
+
+def test_production_cited_scope_lane_uses_unique_source_body_for_whole_insert(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The source-body witness must be live on the real cited-scope path."""
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+    )
+    legal_op = LegalOperation(
+        op_id="insert-9",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "9"),)),
+    )
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return (
+                b"<body><chapter><num>2</num><section><num>9</num>"
+                b"<content>new</content></section></chapter></body>"
+            )
+
+    monkeypatch.setattr(
+        frontend_compile,
+        "_direct_cited_section_scopes_from_parse_result",
+        lambda _result: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result: (legal_op,),
+    )
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "normalize_and_compile_ops",
+        lambda *_args, **_kwargs: pytest.fail(
+            "complete source-body scope artifact must not recurse through the full compiler"
         ),
     )
     frontend_compile._cited_scope_cache.clear()

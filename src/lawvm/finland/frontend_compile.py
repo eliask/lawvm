@@ -183,7 +183,12 @@ from lawvm.finland.metadata import (
 
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.fallback_op_ids import mint_fallback_op_id
-from lawvm.finland.helpers import _normalize_source_part_num, _normalize_source_section_num, _norm_num_token
+from lawvm.finland.helpers import (
+    _expand_section_range,
+    _normalize_source_part_num,
+    _normalize_source_section_num,
+    _norm_num_token,
+)
 from lawvm.finland.frontend_observations import (
     _duplicate_frontend_target_observations,
     _destinationless_move_or_relabel_observations,
@@ -2410,10 +2415,46 @@ def _cited_scope_artifact_projection(
     ):
         return None
     legal_ops = extract_johtolause_legal_ops_from_parse_result(parse_result)
+    body_chapter_scopes: dict[tuple[str, str | None], str] | None = None
+    if any(
+        _is_unscoped_whole_section_insert_legal_operation(legal_op)
+        for legal_op in legal_ops
+    ):
+        # This model is a call-local source-stage witness.  Only its compact
+        # unique chapter facts cross into the detached artifact; the XML root
+        # and model are never retained by a cited-scope cache.
+        from lawvm.finland.source_model import AmendmentSourceModel
+
+        cited_tree = etree.fromstring(source_bytes)
+        cited_source_model = AmendmentSourceModel.from_tree(
+            cited_tree,
+            source_ref=cited_id,
+            source_bytes=source_bytes,
+        )
+        body_chapter_scopes = {}
+        for legal_op in legal_ops:
+            if not _is_unscoped_whole_section_insert_legal_operation(legal_op):
+                continue
+            section_labels = tuple(
+                label for kind, label in legal_op.target.path if kind == "section"
+            )
+            if len(section_labels) != 1:
+                continue
+            for section in _expand_section_range(section_labels[0]):
+                section_norm = _norm_num_token(section)
+                body_chapter = cited_source_model.unique_body_section_chapter(
+                    section_norm,
+                    target_part=None,
+                )
+                if body_chapter is not None:
+                    body_chapter_scopes[(section_norm, None)] = _norm_num_token(
+                        body_chapter
+                    )
     artifact = CitedVersionScopeArtifact.from_legal_operations(
         cited_id=cited_id,
         source_bytes=source_bytes,
         operations=legal_ops,
+        body_chapter_scopes=body_chapter_scopes,
     )
     projection = project_cited_scope_artifact(
         artifact,
@@ -2422,6 +2463,32 @@ def _cited_scope_artifact_projection(
     if projection.status != "complete":
         return None
     return projection.scope_map
+
+
+def _is_unscoped_whole_section_insert_legal_operation(
+    operation: LegalOperation,
+) -> bool:
+    """Recognize the exact typed shape eligible for source-body scope facts.
+
+    This is a structural prefilter over parser-owned addresses.  It does not
+    authorize a scope; :class:`CitedVersionScopeArtifact` validates the body
+    witness and the live topology before returning a projection.
+    """
+
+    if (
+        operation.action is not StructuralAction.INSERT
+        or operation.target.special is not None
+    ):
+        return False
+    by_kind: dict[str, list[str]] = {}
+    for kind, label in operation.target.path:
+        by_kind.setdefault(kind, []).append(label)
+    return (
+        len(by_kind.get("section", ())) == 1
+        and not by_kind.get("chapter")
+        and not by_kind.get("part")
+        and not set(by_kind).difference({"section"})
+    )
 
 
 def _compiled_cited_section_scopes(
