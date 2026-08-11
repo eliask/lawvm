@@ -968,6 +968,17 @@ def project_materialized_provisions_wrapper(materialized: IRNode, replay_fold: I
         for index, child in enumerate(materialized.children)
         if index != wrapper_index
     )
+    # A materialized body may consist solely of the provisions wrapper while
+    # that wrapper itself owns the statute's part/chapter roots.  In that
+    # shape, flattening the wrapper would silently hoist its direct orphan
+    # sections beside those roots (for example 2017/320 §270).  The fold
+    # wrapper is the only typed owner of that editorial placement, so retain
+    # it until a later projection has an explicit chapter destination.
+    if not has_hierarchical_roots and any(
+        child.kind in {IRNodeKind.PART, IRNodeKind.CHAPTER}
+        for child in wrapper.children
+    ):
+        return materialized
     if not has_hierarchical_roots:
         rebuilt = tuple(
             grandchild

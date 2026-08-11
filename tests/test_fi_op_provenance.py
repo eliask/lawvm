@@ -260,6 +260,8 @@ def test_recognizer_id_namespace_is_exhaustive_over_serialized_tag_bags() -> Non
         "follow_same_wave_migration",
         # scope_provenance_tags serialized + closed read/write set.
         "chapter_scope_from_unique_live_section",
+        "chapter_scope_from_base_unique_section",
+        "chapter_scope_from_base_unique_descendant",
         "chapter_scope_carry_forward",
         "chapter_scope_from_explicit_chunk",
         "chapter_scope_from_preamble",
