@@ -153,6 +153,9 @@ FI_ROOT_REPARENT_HEADING_PROJECTION_RULE_ID = (
 FI_COMPLETE_SECTION_FACET_NOOP_ACCOUNT_RULE_ID = (
     "fi.timeline.complete_section_facet_noop_account.v1"
 )
+FI_COMPLETE_SECTION_CARRIED_HEADING_RULE_ID = (
+    "fi.timeline.complete_section_carried_heading.v1"
+)
 
 
 def _timeline_bound_target_matches(
@@ -7405,6 +7408,7 @@ def emit_landed_exact_timeline_ops(
             reason = "landed_exact_action_unsupported"
         expired_slot_proof_valid = False
         permanent_reinsert_proof: _PermanentSectionReinsertProof | None = None
+        carried_heading_proof = False
         declared_move_replace_authorized = (
             _declared_move_replace_payload(rop) is not None
         )
@@ -7445,6 +7449,19 @@ def emit_landed_exact_timeline_ops(
                 address is not None and address.special is FacetKind.HEADING
             ):
                 canonical_payload = _canonical_exact_heading_payload(rop)
+            if (
+                action is StructuralAction.REPLACE
+                and path_state.after_node is not None
+                and canonical_payload != path_state.after_node
+            ):
+                carried_heading_proof = (
+                    _complete_payload_carried_heading_delta_is_proved(
+                        rop,
+                        evidence,
+                        target_path=target_path,
+                        landed_payload=path_state.after_node,
+                    )
+                )
             if heading_facet_insert:
                 reason = _heading_insert_transition_failure_reason(
                     evidence,
@@ -7526,6 +7543,7 @@ def emit_landed_exact_timeline_ops(
                         path_state.after_node,
                     )
                 )
+                and not carried_heading_proof
                 and not heading_facet_insert
             ):
                 reason = "landed_exact_payload_not_canonical_source"
@@ -7587,6 +7605,11 @@ def emit_landed_exact_timeline_ops(
                             *(
                                 (FI_PERMANENT_SECTION_REINSERT_PROOF_RULE_ID,)
                                 if permanent_reinsert_proof is not None
+                                else ()
+                            ),
+                            *(
+                                (FI_COMPLETE_SECTION_CARRIED_HEADING_RULE_ID,)
+                                if carried_heading_proof
                                 else ()
                             ),
                         )
@@ -8806,7 +8829,13 @@ def _complete_payload_marker_delta_is_proved(
         for key in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
         if key in canonical_payload.attrs
     }
-    if landed_markers != expected_markers or canonical_markers not in (
+    # The completeness markers belong to the source/payload proof plane.  The
+    # apply fold deliberately strips them from the landed legal-state node so
+    # they cannot leak into user-facing IR.  Therefore the canonical source
+    # may carry the exact marker pair while the landed node carries either the
+    # pair (a direct unit-test projection) or no marker at all (the production
+    # path).  Any other marker value remains a typed refusal.
+    if landed_markers not in ({}, expected_markers) or canonical_markers not in (
         {},
         expected_markers,
     ):
@@ -8853,6 +8882,100 @@ def _complete_payload_marker_delta_is_proved(
         landed_without_markers,
         proved_attrs=_COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS,
     )
+
+
+def _complete_payload_carried_heading_delta_is_proved(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    target_path: tuple[tuple[str, str], ...],
+    landed_payload: IRNode,
+) -> bool:
+    """Prove a complete section replace retained one pre-existing heading.
+
+    ``apply_structure_ops`` deliberately carries a live section heading into a
+    complete section payload that has no heading facet.  The legal-state node
+    therefore contains one child that is absent from the source payload.  This
+    is admissible at the timeline waist only when the typed before/after
+    snapshots prove that the heading was already present, unchanged, and
+    carried inside the exact target transition.  The source payload still
+    owns every non-heading child; the helper below compares those children
+    through the existing completeness-marker proof rather than rescanning raw
+    amendment prose.
+    """
+
+    template = rop.op.lo
+    witness = rop.payload_completeness
+    canonical_payload = template.payload if template is not None else None
+    if canonical_payload is None:
+        canonical_payload = _complete_whole_section_payload(rop)
+    if canonical_payload is None:
+        canonical_payload = _declared_move_replace_payload(rop)
+    if (
+        rop.resolved_action_type != "REPLACE"
+        or not rop.targets_whole_unit("section")
+        or witness is None
+        or witness.kind != "complete"
+        or witness.tail_policy != "replace_if_target_scope_requires"
+        or canonical_payload is None
+        or canonical_payload.kind is not IRNodeKind.SECTION
+        or landed_payload.kind is not IRNodeKind.SECTION
+        or any(child.kind is IRNodeKind.HEADING for child in canonical_payload.children)
+    ):
+        return False
+
+    before_tree = evidence.full_tree_before
+    after_tree = evidence.full_tree_after
+    if before_tree is None or after_tree is None:
+        return False
+    if not _proves_exact_full_tree_transition(
+        before_tree,
+        after_tree,
+        target_path=target_path,
+        action="REPLACE",
+    ):
+        return False
+    before = _resolve_canonical_receipt_path(before_tree, target_path)
+    after = _resolve_canonical_receipt_path(after_tree, target_path)
+    if (
+        before is None
+        or after is None
+        or after != landed_payload
+        or before.kind is not IRNodeKind.SECTION
+        or after.kind is not IRNodeKind.SECTION
+    ):
+        return False
+    before_headings = tuple(
+        (index, child)
+        for index, child in enumerate(before.children)
+        if child.kind is IRNodeKind.HEADING
+    )
+    after_headings = tuple(
+        (index, child)
+        for index, child in enumerate(after.children)
+        if child.kind is IRNodeKind.HEADING
+    )
+    if len(before_headings) != 1 or len(after_headings) != 1:
+        return False
+    if before_headings[0] != after_headings[0]:
+        return False
+    heading_index = after_headings[0][0]
+    num_indices = tuple(
+        index
+        for index, child in enumerate(after.children)
+        if child.kind is IRNodeKind.NUM
+    )
+    if num_indices and heading_index != num_indices[0] + 1:
+        return False
+    projected_landed = dc_replace(
+        landed_payload,
+        children=tuple(
+            child
+            for index, child in enumerate(landed_payload.children)
+            if index != heading_index
+        ),
+    )
+    return _complete_payload_marker_delta_is_proved(rop, projected_landed)
 
 
 def _intro_list_tail_moment_split_attrs_are_proved(

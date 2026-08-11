@@ -1209,6 +1209,79 @@ def test_real_fi_sv_replay_exports_complete_section_before_heading_noop() -> Non
         store.close()
 
 
+def test_real_fi_sv_replay_exports_carried_heading_complete_section() -> None:
+    """A Swedish complete section body retains its pre-existing heading.
+
+    1999/1326's Swedish section-9 body omits the heading facet while the
+    Finnish johtolause names the heading.  Apply preserves the live heading;
+    the timeline row must admit that result only through the typed
+    before/after carry proof, not by comparing the raw clause text.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "1999/1326")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1999/1326 pair")
+
+        pathologies = []
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1994/1293",
+                mode="legal_pit",
+                as_of="2026-08-10",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(source_pathologies_out=pathologies),
+        )
+        address = LegalAddress(path=(("section", "9"),))
+        timelines = result.timelines
+        assert timelines is not None
+        timeline = timelines.get(address)
+        assert timeline is not None
+        replacement_versions = [
+            version
+            for version in timeline.versions
+            if version.effective == "1999-12-30"
+            and version.source is not None
+            and version.source.statute_id == "1999/1326"
+        ]
+        assert len(replacement_versions) == 1
+        content = replacement_versions[0].content
+        assert content is not None
+        assert content.children[1].text == (
+            "Överlåtelse av gårdsbruksenhet till en förvärvare"
+        )
+        assert "Upphörandet med jordbruksproduktionen" in irnode_to_text(content)
+        assert not [
+            pathology
+            for pathology in pathologies
+            if pathology.detail.get("op_id") == "op_8"
+            and pathology.detail.get("amendment_id") == "1999/1326"
+            and pathology.detail.get("reason_code")
+            == "landed_exact_payload_not_canonical_source"
+        ]
+        section = result.materialized_state.find_section("9", None, None)
+        assert section is not None
+        assert "Upphörandet med jordbruksproduktionen" in irnode_to_text(section)
+    finally:
+        store.close()
+
+
 def test_real_replay_records_base_structure_witness_for_sv_2006_1052() -> None:
     """The missing Swedish section-2 unit stays an owned source residual."""
 

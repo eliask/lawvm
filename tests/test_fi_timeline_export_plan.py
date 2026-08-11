@@ -84,6 +84,7 @@ from lawvm.finland.replay_history_emission import (
     FI_SOURCE_COMPLETE_CHAPTER_INSERT_OCCUPIED_REPLACEMENT_RULE_ID,
     FI_SOURCE_COMPLETE_CHAPTER_INSERT_PARENT_LANDING_RULE_ID,
     FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID,
+    FI_COMPLETE_SECTION_CARRIED_HEADING_RULE_ID,
     FI_COMPLETE_SECTION_FACET_NOOP_ACCOUNT_RULE_ID,
     FI_SECTION_INSERT_CHAPTER_MERGE_ABSORB_PROJECTION_RULE_ID,
     FI_UNSCOPED_CHAPTER_REPEAL_PARENT_LANDING_RULE_ID,
@@ -2908,6 +2909,247 @@ def test_landed_exact_rejects_canonical_operation_donor_mismatch() -> None:
         assert [item.detail["reason_code"] for item in pathologies] == [
             expected_reason
         ]
+
+
+def test_landed_exact_accepts_source_completeness_markers_stripped_from_state() -> None:
+    """Source-only completeness markers must not block an exact PIT row.
+
+    The apply fold keeps ``lawvm_tail_policy`` and
+    ``lawvm_payload_completeness_kind`` on the source payload as proof, then
+    strips those non-legal attrs from the landed IR.  Timeline export must
+    compare the semantic payload after that owned marker projection while
+    continuing to reject any substantive payload difference.
+    """
+
+    rop, evidence = _landed_section_insert_fixture(
+        "5 marker",
+        op_id="insert-5-marker",
+    )
+    template = rop.op.lo
+    assert template is not None
+    canonical = template.payload
+    assert canonical is not None
+    witness = PayloadCompletenessWitness(
+        kind="complete",
+        reasons=("no_sparse_or_fragmentary_signals",),
+        tail_policy="replace_if_target_scope_requires",
+    )
+    canonical = dc_replace(
+        canonical,
+        attrs={
+            "lawvm_tail_policy": witness.tail_policy,
+            "lawvm_payload_completeness_kind": witness.kind,
+        },
+    )
+    landed = dc_replace(canonical, attrs={})
+    marker_op = dc_replace(
+        rop.op,
+        lo=dc_replace(template, payload=canonical),
+    )
+    marker_rop = dc_replace(
+        rop,
+        op=marker_op,
+        muutos_ir=canonical,
+        payload_completeness=witness,
+    )
+    target = ("section", "5 marker")
+    target_path = (target,)
+    marker_receipt = dc_replace(
+        evidence.write_receipt,
+        post_hashes={receipt_address_string(target_path): structural_subtree_hash(landed)},
+    )
+    marker_evidence = dc_replace(
+        evidence,
+        rop=marker_rop,
+        write_receipt=marker_receipt,
+        path_states=(AppliedPathState(target_path, None, landed),),
+        exact_target_state=AppliedPathState(target_path, None, landed),
+    )
+
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    emitted = emit_landed_exact_timeline_ops(
+        [marker_rop],
+        (marker_evidence,),
+        rows,
+        "2099/1",
+        "Amendment",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+
+    assert emitted == frozenset({marker_rop.op_id})
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].payload == landed
+    assert "lawvm_tail_policy" not in rows[0].payload.attrs
+
+
+def _landed_section_replace_carried_heading_fixture() -> tuple[
+    ResolvedOp,
+    AppliedGroupMemberEvidence,
+]:
+    path = (("section", "5"),)
+    source = OperationSource(
+        statute_id="2099/2",
+        effective="2099-01-01",
+        raw_text="5 § muutetaan.",
+    )
+    witness = PayloadCompletenessWitness(
+        kind="complete",
+        reasons=("no_sparse_or_fragmentary_signals",),
+        tail_policy="replace_if_target_scope_requires",
+    )
+    canonical = _section(
+        "5",
+        IRNode(kind=IRNodeKind.NUM, text="5 §"),
+        _subsection("1", _content("new content")),
+    )
+    canonical_with_markers = dc_replace(
+        canonical,
+        attrs={
+            "lawvm_tail_policy": witness.tail_policy,
+            "lawvm_payload_completeness_kind": witness.kind,
+        },
+    )
+    before = _section(
+        "5",
+        IRNode(kind=IRNodeKind.NUM, text="5 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="Existing heading"),
+        _subsection("1", _content("old content")),
+    )
+    landed = _section(
+        "5",
+        IRNode(kind=IRNodeKind.NUM, text="5 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="Existing heading"),
+        _subsection("1", _content("new content")),
+    )
+    op = AmendmentOp(
+        op_id="replace-5-carried-heading",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="5",
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=path),
+        payload=canonical_with_markers,
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.complete_section_replace"),
+        witness_rule_id="fi.test.complete_section_replace",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=canonical,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="5",
+        target_chapter=None,
+        target_address=LegalAddress(path=path),
+        op_source=source,
+        payload_completeness=witness,
+    )
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="test_landed_exact",
+        action="replace",
+        bound_target_path=path,
+        landed_primary_path=path,
+        replaced_paths=(path,),
+        pre_hashes={receipt_address_string(path): structural_subtree_hash(before)},
+        post_hashes={receipt_address_string(path): structural_subtree_hash(landed)},
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=ObservedWriteAudit(
+            op_id=op.op_id,
+            observed_changed_paths=(path,),
+            receipt_declared_paths=(path,),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="clean",
+        ),
+        path_states=(AppliedPathState(path, before, landed),),
+        full_tree_before=_body(before),
+        full_tree_after=_body(landed),
+        apply_sequence=1,
+    )
+    return rop, evidence
+
+
+def test_landed_exact_accepts_complete_section_replace_carried_heading() -> None:
+    """A live heading may survive a complete replace only with a tree witness."""
+
+    rop, evidence = _landed_section_replace_carried_heading_fixture()
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emitted = emit_landed_exact_timeline_ops(
+        [rop],
+        (evidence,),
+        rows,
+        "2099/2",
+        "Amendment",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+
+    assert emitted == frozenset({rop.op_id})
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].payload == evidence.path_states[0].after_node
+    assert FI_COMPLETE_SECTION_CARRIED_HEADING_RULE_ID in rows[0].provenance_tags
+
+
+def test_landed_exact_rejects_changed_carried_heading() -> None:
+    """The carry proof cannot authorize a newly changed heading."""
+
+    rop, evidence = _landed_section_replace_carried_heading_fixture()
+    path = (("section", "5"),)
+    assert evidence.full_tree_after is not None
+    landed = evidence.path_states[0].after_node
+    assert landed is not None
+    changed_heading = IRNode(kind=IRNodeKind.HEADING, text="Changed heading")
+    hostile = dc_replace(
+        landed,
+        children=(landed.children[0], changed_heading, *landed.children[2:]),
+    )
+    hostile_evidence = dc_replace(
+        evidence,
+        path_states=(AppliedPathState(path, evidence.path_states[0].before_node, hostile),),
+        full_tree_after=_body(hostile),
+        write_receipt=dc_replace(
+            evidence.write_receipt,
+            post_hashes={receipt_address_string(path): structural_subtree_hash(hostile)},
+        ),
+    )
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emit_landed_exact_timeline_ops(
+        [rop],
+        (hostile_evidence,),
+        rows,
+        "2099/2",
+        "Amendment",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+
+    assert rows == []
+    assert [item.detail["reason_code"] for item in pathologies] == [
+        "landed_exact_payload_not_canonical_source"
+    ]
 
 
 def test_apply_group_withholds_unowned_nonmigration_riders_and_events() -> None:
