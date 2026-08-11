@@ -1,0 +1,219 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.finland.cited_scope_artifact import (
+    CitedVersionScopeArtifact,
+    project_cited_scope_artifact,
+)
+from lawvm.finland.ops import AmendmentOp, OpType
+from lawvm.finland.statute import ReplayState
+
+
+def _master(*, chapter: str = "2", section: str = "9") -> ReplayState:
+    return ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label=chapter,
+                    children=(IRNode(kind=IRNodeKind.SECTION, label=section, children=()),),
+                ),
+            ),
+        )
+    )
+
+
+def _op(
+    *,
+    section: str = "9",
+    op_type: OpType = OpType.REPLACE,
+    chapter: str | None = None,
+) -> AmendmentOp:
+    return AmendmentOp(
+        op_id=f"{op_type.value}-{section}",
+        op_type=op_type,
+        target_unit_kind="section",
+        target_section=section,
+        target_chapter=chapter,
+    )
+
+
+def test_cited_scope_artifact_projects_one_unique_live_chapter() -> None:
+    artifact = CitedVersionScopeArtifact.from_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(_op(),),
+    )
+
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master().provision_index,
+    )
+
+    assert artifact.complete
+    assert projection.status == "complete"
+    assert projection.scope_map == {"9": (None, "2")}
+
+
+def test_cited_scope_artifact_rejects_whole_section_insert_lane() -> None:
+    artifact = CitedVersionScopeArtifact.from_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(_op(op_type=OpType.INSERT),),
+    )
+
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master().provision_index,
+    )
+
+    assert not artifact.complete
+    assert projection.status == "declined"
+    assert projection.reason is not None
+
+
+def test_cited_scope_artifact_rejects_missing_or_ambiguous_state() -> None:
+    artifact = CitedVersionScopeArtifact.from_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(_op(),),
+    )
+    missing = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master(section="10").provision_index,
+    )
+    assert missing.status == "declined"
+
+    ambiguous_master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="1",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="9", children=()),),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="2",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="9", children=()),),
+                ),
+            ),
+        )
+    )
+    ambiguous = project_cited_scope_artifact(
+        artifact,
+        provision_index=ambiguous_master.provision_index,
+    )
+    assert ambiguous.status == "declined"
+
+
+def test_cited_scope_artifact_preserves_explicit_source_scope() -> None:
+    artifact = CitedVersionScopeArtifact.from_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(_op(chapter="2"),),
+    )
+
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master().provision_index,
+    )
+
+    assert projection.status == "complete"
+    assert projection.scope_map == {"9": (None, "2")}
+
+    conflict = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master(chapter="3").provision_index,
+    )
+    assert conflict.status == "declined"
+
+
+def test_cited_scope_artifact_reads_typed_legal_operations_without_shell_conversion() -> None:
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(
+            LegalOperation(
+                op_id="replace-9",
+                sequence=1,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(path=(("chapter", "2"), ("section", "9"))),
+            ),
+        ),
+    )
+
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master().provision_index,
+    )
+
+    assert artifact.complete
+    assert projection.status == "complete"
+    assert projection.scope_map == {"9": (None, "2")}
+
+
+def test_production_cited_scope_lane_uses_artifact_before_recursive_compiler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Drive the real cited-scope resolver through the artifact seam."""
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+    )
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("chapter", "2"), ("section", "9"))),
+    )
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return b"<body><section><num>9</num></section></body>"
+
+    monkeypatch.setattr(
+        frontend_compile,
+        "_direct_cited_section_scopes_from_parse_result",
+        lambda _result: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result: (legal_op,),
+    )
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "normalize_and_compile_ops",
+        lambda *_args, **_kwargs: pytest.fail(
+            "complete cited scope artifact must not recurse through the full compiler"
+        ),
+    )
+    frontend_compile._cited_scope_cache.clear()
+    try:
+        result = frontend_compile._compiled_cited_section_scopes(
+            cited_id="2018/575",
+            amendment_id="1993/1501",
+            parent_id="1968/360",
+            master=_master(),
+        )
+    finally:
+        frontend_compile._cited_scope_cache.clear()
+
+    assert result == {"9": (None, "2")}

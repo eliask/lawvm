@@ -160,6 +160,10 @@ from lawvm.finland.scope import (
     assign_chapter_scope_from_johtolause as _assign_chapter_scope_from_johtolause,
     assign_scope_from_renumber_destinations as _assign_scope_from_renumber_destinations,
 )
+from lawvm.finland.cited_scope_artifact import (
+    CitedVersionScopeArtifact,
+    project_cited_scope_artifact,
+)
 from lawvm.finland.scoped_section_resolver import section_paths_for_label
 from lawvm.finland.metadata import (
     TemporaryProvisionExpiryOverride,
@@ -2382,6 +2386,44 @@ def _direct_cited_section_scopes_from_parse_result(
     return section_scopes or None
 
 
+def _cited_scope_artifact_projection(
+    *,
+    cited_id: str,
+    source_bytes: bytes,
+    parse_result: "ClauseParseResult",
+    master: "ReplayState",
+) -> dict[str, tuple[str | None, str | None]] | None:
+    """Project the narrow cited-scope artifact against one live topology.
+
+    This is intentionally separate from the direct explicit-scope projection:
+    the artifact records every typed section operation, then the exact current
+    provision index validates that all of them have one chapter path.  It
+    declines the shapes whose scope depends on container insertion, sibling
+    ordering, or another full-compiler recovery rule.  The caller retains the
+    incumbent recursive compiler on every decline.
+    """
+
+    if (
+        parse_result.parse_error is not None
+        or parse_result.used_legacy_fallback
+        or parse_result.residuals
+    ):
+        return None
+    legal_ops = extract_johtolause_legal_ops_from_parse_result(parse_result)
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id=cited_id,
+        source_bytes=source_bytes,
+        operations=legal_ops,
+    )
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=master.provision_index,
+    )
+    if projection.status != "complete":
+        return None
+    return projection.scope_map
+
+
 def _compiled_cited_section_scopes(
     *,
     cited_id: str,
@@ -2435,6 +2477,17 @@ def _compiled_cited_section_scopes(
         if topology_cache is not None and topology_key is not None:
             topology_cache.put(topology_key, direct_scopes)
         return direct_scopes
+    artifact_scopes = _cited_scope_artifact_projection(
+        cited_id=cited_id,
+        source_bytes=xml_bytes,
+        parse_result=cited_parse_result,
+        master=master,
+    )
+    if artifact_scopes is not None:
+        _store_cited_scope_cache(cache_key, artifact_scopes)
+        if topology_cache is not None and topology_key is not None:
+            topology_cache.put(topology_key, artifact_scopes)
+        return artifact_scopes
     cited_tree = etree.fromstring(xml_bytes)
     cited_title = _tree_title(cited_tree)
     if not _cited_scope_preflight_has_candidate(
