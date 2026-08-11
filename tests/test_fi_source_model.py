@@ -254,6 +254,26 @@ def test_source_model_body_scope_queries_use_observed_inventory() -> None:
     assert not model.body_has_pseudo_chapter_marker("2")
 
 
+def test_source_model_wrapper_scope_reuses_typed_positive_and_negative_results() -> None:
+    tree = etree.fromstring(
+        b"""
+        <akomaNtoso><act><body>
+          <chapter><num>1 luku</num><section><num>5 &#xA7;</num></section></chapter>
+        </body></act></akomaNtoso>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(tree, source_ref="2000/1")
+
+    positive = model.body_section_wrapper_scope("5")
+    assert positive == (None, "1")
+    assert model.body_section_wrapper_scope("5") is positive
+
+    missing = model.body_section_wrapper_scope("6", target_chapter="1")
+    assert missing is None
+    assert model.body_section_wrapper_scope("6", target_chapter="1") is None
+    assert len(model._body_section_wrapper_scope_cache) == 2
+
+
 def test_source_model_wrapper_scope_walk_keeps_nearest_malformed_wrapper() -> None:
     tree = etree.fromstring(
         b"""

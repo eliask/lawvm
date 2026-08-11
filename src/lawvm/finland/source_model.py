@@ -121,6 +121,14 @@ class SourceBodyUnitQuery:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceBodyWrapperScopeQuery:
+    """A normalized query for one source XML-wrapper scope fact."""
+
+    target_norm: str
+    target_chapter: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class SourceBodyLookupResult:
     """Typed verdict for a source-body inventory lookup."""
 
@@ -918,6 +926,10 @@ class AmendmentSourceModel:
         SourceBodyUnitQuery,
         tuple[str | None, str | None] | None,
     ] = field(default_factory=dict, init=False, repr=False)
+    _body_section_wrapper_scope_cache: dict[
+        SourceBodyWrapperScopeQuery,
+        tuple[str | None, str | None] | None,
+    ] = field(default_factory=dict, init=False, repr=False)
     # Sectionless-root recovery is a distinct source shape, not ordinary body
     # inventory membership. Keep its cache separate so a successful recovery
     # can never make ``lookup_payload_ir`` report a structural body node that
@@ -1352,20 +1364,27 @@ class AmendmentSourceModel:
     ) -> tuple[str | None, str | None] | None:
         """Return the unique XML-wrapper scope consistent with typed selectors."""
         wanted = _norm_num_token(target_norm)
+        query = SourceBodyWrapperScopeQuery(
+            target_norm=wanted,
+            target_chapter=(
+                _norm_num_token(target_chapter) if target_chapter is not None else None
+            ),
+        )
+        if query in self._body_section_wrapper_scope_cache:
+            return self._body_section_wrapper_scope_cache[query]
         scopes = self._body_section_wrapper_index().section_scopes_by_label.get(
             wanted,
             frozenset(),
         )
-        if target_chapter is not None:
-            wanted_chapter = _norm_num_token(target_chapter)
+        if query.target_chapter is not None:
             scopes = frozenset(
                 (part, chapter)
                 for part, chapter in scopes
-                if chapter is not None and _norm_num_token(chapter) == wanted_chapter
+                if chapter is not None and _norm_num_token(chapter) == query.target_chapter
             )
-        if len(scopes) != 1:
-            return None
-        return next(iter(scopes))
+        result = next(iter(scopes)) if len(scopes) == 1 else None
+        self._body_section_wrapper_scope_cache[query] = result
+        return result
 
     def unique_body_section_chapter(
         self,
