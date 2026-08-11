@@ -321,6 +321,129 @@ class USUnderlyingActReplay:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class USCodificationWitnessClaim:
+    """One source-owned Act claim joining replay and codification evidence."""
+
+    operation_id: str
+    originating_work: USOriginatingWorkId
+    act_key: str
+    act_section: str
+    source_citation: str
+    table3: Table3Resolution | None = None
+    nonpositive: NonPositiveTargetWitness | None = None
+    valid_from: str = ""
+    valid_until: str = ""
+    non_code: bool = False
+
+    def __post_init__(self) -> None:
+        _require_text(self.operation_id, field="USCodificationWitnessClaim.operation_id")
+        if not isinstance(self.originating_work, USOriginatingWorkId):
+            raise TypeError(
+                "USCodificationWitnessClaim.originating_work must be USOriginatingWorkId"
+            )
+        _require_text(self.act_key, field="USCodificationWitnessClaim.act_key")
+        _require_text(self.act_section, field="USCodificationWitnessClaim.act_section")
+        _require_text(self.source_citation, field="USCodificationWitnessClaim.source_citation")
+        if self.table3 is not None and not isinstance(self.table3, Table3Resolution):
+            raise TypeError("USCodificationWitnessClaim.table3 must be Table3Resolution or None")
+        if self.nonpositive is not None and not isinstance(
+            self.nonpositive, NonPositiveTargetWitness
+        ):
+            raise TypeError(
+                "USCodificationWitnessClaim.nonpositive must be NonPositiveTargetWitness or None"
+            )
+        if self.table3 is not None and self.nonpositive is not None:
+            raise ValueError(
+                f"{US_CODIFICATION_RELATION_RULE_ID}: a claim must carry one mapping witness"
+            )
+        _validate_optional_date(self.valid_from, field="USCodificationWitnessClaim.valid_from")
+        _validate_optional_date(self.valid_until, field="USCodificationWitnessClaim.valid_until")
+
+    def coordinate(self) -> USUnderlyingActCoordinate:
+        return USUnderlyingActCoordinate(
+            originating_work=self.originating_work,
+            act_key=self.act_key,
+            act_section=self.act_section,
+            source_citation=self.source_citation,
+        )
+
+    def relation(self) -> "USCodificationRelation":
+        if self.table3 is not None:
+            return relation_from_table3_resolution(
+                self.originating_work,
+                self.table3,
+                valid_from=self.valid_from,
+                valid_until=self.valid_until,
+                source_witness=self.source_citation,
+                non_code=self.non_code,
+            )
+        if self.nonpositive is not None:
+            return relation_from_nonpositive_witness(
+                self.originating_work,
+                self.nonpositive,
+                act_key=self.act_key,
+                act_section=self.act_section,
+                valid_from=self.valid_from,
+                valid_until=self.valid_until,
+            )
+        return _make_relation(
+            originating_work=self.originating_work,
+            act_key=self.act_key,
+            act_section=self.act_section,
+            status=(
+                CodificationRelationStatus.NON_CODE
+                if self.non_code
+                else CodificationRelationStatus.UNMAPPED
+            ),
+            valid_from=self.valid_from,
+            valid_until=self.valid_until,
+            source_witness=(
+                f"{US_CODIFICATION_RELATION_UNMAPPED_RULE_ID}: mapping witness absent; "
+                f"source={self.source_citation}"
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class USCodificationSourceJoin:
+    """Joined underlying-Act and codification accounts for one op batch."""
+
+    claims: tuple[USCodificationWitnessClaim, ...]
+    underlying_replay: USUnderlyingActReplay
+    relation_ledger: "USCodificationRelationLedger"
+    operation_coordinates: tuple[tuple[str, USUnderlyingActCoordinate], ...]
+
+    @property
+    def unresolved_effect_count(self) -> int:
+        return self.underlying_replay.unresolved_count
+
+    @property
+    def replay_authorized(self) -> bool:
+        return False
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "claims": [
+                {
+                    "operation_id": claim.operation_id,
+                    "act_key": claim.act_key,
+                    "act_section": claim.act_section,
+                    "originating_work": claim.originating_work.stable_id,
+                }
+                for claim in self.claims
+            ],
+            "underlying_replay": self.underlying_replay.to_jsonable(),
+            "relation_ledger": self.relation_ledger.to_jsonable(),
+            "operation_coordinates": {
+                operation_id: coordinate.coordinate_id
+                for operation_id, coordinate in self.operation_coordinates
+            },
+            "unresolved_effect_count": self.unresolved_effect_count,
+            "replay_authorized": False,
+        }
+
+
 def build_us_underlying_act_replay(
     operations: Iterable[LegalOperation],
     coordinates_by_operation: Mapping[str, USUnderlyingActCoordinate],
@@ -659,6 +782,63 @@ def build_us_codification_relation_ledger(
     return USCodificationRelationLedger(relations=relation_tuple, input_count=len(relation_tuple))
 
 
+def build_us_codification_source_join(
+    operations: Iterable[LegalOperation],
+    claims: Iterable[USCodificationWitnessClaim],
+) -> USCodificationSourceJoin:
+    """Join source-owned Act claims to replay and codification accounts.
+
+    A claim is an evidence-side mapping for one already-typed operation.  It
+    never authorizes replay, and an operation without a claim remains a
+    conserved unresolved effect in ``underlying_replay``.  Conversely, an
+    orphan claim is rejected because it would smuggle a codification row into
+    a batch that has no corresponding source operation.
+    """
+
+    operation_tuple = tuple(operations)
+    if any(not isinstance(operation, LegalOperation) for operation in operation_tuple):
+        raise TypeError("build_us_codification_source_join requires LegalOperation values")
+    operation_ids = tuple(operation.op_id for operation in operation_tuple)
+    if len(set(operation_ids)) != len(operation_ids):
+        raise ValueError(
+            f"{US_UNDERLYING_ACT_REPLAY_TOTALITY_RULE_ID}: duplicate operation id in source join"
+        )
+
+    claim_tuple = tuple(claims)
+    if any(not isinstance(claim, USCodificationWitnessClaim) for claim in claim_tuple):
+        raise TypeError(
+            "build_us_codification_source_join requires USCodificationWitnessClaim values"
+        )
+    claim_ids = tuple(claim.operation_id for claim in claim_tuple)
+    if len(set(claim_ids)) != len(claim_ids):
+        raise ValueError(
+            f"{US_UNDERLYING_ACT_REPLAY_TOTALITY_RULE_ID}: duplicate claim operation id"
+        )
+    operation_id_set = set(operation_ids)
+    orphan_ids = tuple(operation_id for operation_id in claim_ids if operation_id not in operation_id_set)
+    if orphan_ids:
+        raise ValueError(
+            f"{US_UNDERLYING_ACT_REPLAY_TOTALITY_RULE_ID}: source claim has no operation: "
+            + ",".join(orphan_ids)
+        )
+
+    coordinates_by_operation = {
+        claim.operation_id: claim.coordinate() for claim in claim_tuple
+    }
+    underlying_replay = build_us_underlying_act_replay(operation_tuple, coordinates_by_operation)
+    relation_ledger = build_us_codification_relation_ledger(
+        claim.relation() for claim in claim_tuple
+    )
+    return USCodificationSourceJoin(
+        claims=claim_tuple,
+        underlying_replay=underlying_replay,
+        relation_ledger=relation_ledger,
+        operation_coordinates=tuple(
+            sorted(coordinates_by_operation.items(), key=lambda item: item[0])
+        ),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class USCodificationCheckpoint:
     """One role-specific projection checkpoint."""
@@ -694,6 +874,40 @@ class USCodificationCheckpoint:
             "projection_digest": self.projection_digest,
             "replay_authorized": False,
         }
+
+
+def build_us_codification_checkpoint(
+    role: USCodificationRole,
+    artifact_id: str,
+    data: bytes,
+    relation_ledger: USCodificationRelationLedger,
+) -> USCodificationCheckpoint:
+    """Mint a role checkpoint from bytes and a typed relation ledger.
+
+    The artifact digest identifies the role's source/projection bytes while
+    ``projection_digest`` is derived only from the typed relation ledger.  The
+    four-role comparison can therefore report exact projection parity without
+    treating byte identity, an oracle rendering, or this checkpoint as legal
+    authority.
+    """
+
+    if not isinstance(role, USCodificationRole):
+        raise TypeError("build_us_codification_checkpoint requires USCodificationRole")
+    _require_text(artifact_id, field="build_us_codification_checkpoint.artifact_id")
+    if type(data) is not bytes:
+        raise TypeError("build_us_codification_checkpoint.data must be bytes")
+    if not isinstance(relation_ledger, USCodificationRelationLedger):
+        raise TypeError(
+            "build_us_codification_checkpoint requires USCodificationRelationLedger"
+        )
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    return USCodificationCheckpoint(
+        role=role,
+        artifact_id=artifact_id,
+        digest=digest,
+        relation_ids=tuple(relation.relation_id for relation in relation_ledger.relations),
+        projection_digest=relation_ledger.projection_digest(),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -798,12 +1012,16 @@ __all__ = [
     "USUnderlyingActEffect",
     "USUnderlyingActReplay",
     "build_us_underlying_act_replay",
+    "USCodificationWitnessClaim",
+    "USCodificationSourceJoin",
+    "build_us_codification_source_join",
     "USCodificationRelation",
     "relation_from_table3_resolution",
     "relation_from_nonpositive_witness",
     "USCodificationRelationLedger",
     "build_us_codification_relation_ledger",
     "USCodificationCheckpoint",
+    "build_us_codification_checkpoint",
     "USCodificationComparison",
     "compare_us_codification_checkpoints",
     "compare_us_codification_roles",

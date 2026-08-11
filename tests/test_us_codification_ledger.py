@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import StructuralAction
@@ -11,10 +13,14 @@ from lawvm.us_federal.codification_ledger import (
     USCodificationComparisonStatus,
     USCodificationRelationLedger,
     USCodificationRole,
+    USCodificationSourceJoin,
+    USCodificationWitnessClaim,
     USOriginatingWorkId,
     USUnderlyingActCoordinate,
     USUnderlyingEffectStatus,
+    build_us_codification_checkpoint,
     build_us_codification_relation_ledger,
+    build_us_codification_source_join,
     build_us_underlying_act_replay,
     compare_us_codification_roles,
     relation_from_nonpositive_witness,
@@ -74,6 +80,47 @@ def test_underlying_act_replay_accounts_complete_and_missing_coordinates() -> No
     assert replay.effects[1].coordinate is None
     assert replay.effects[1].status is USUnderlyingEffectStatus.UNRESOLVED
     assert not replay.replay_authorized
+
+
+def test_source_join_preserves_claimed_and_unclaimed_operations() -> None:
+    work = _work()
+    claim = USCodificationWitnessClaim(
+        operation_id="complete",
+        originating_work=work,
+        act_key="118-1",
+        act_section="2",
+        source_citation="PL 118-1 §2",
+        table3=Table3Resolution(
+            status=Table3ResolveStatus.CLASSIFIED,
+            address=_address("77e"),
+            act_key="118-1",
+            act_section="2",
+            candidates=("15:77e",),
+        ),
+    )
+    joined = build_us_codification_source_join(
+        (_operation("complete"), _operation("unclaimed")),
+        (claim,),
+    )
+    assert isinstance(joined, USCodificationSourceJoin)
+    assert joined.underlying_replay.input_count == 2
+    assert joined.unresolved_effect_count == 1
+    assert joined.relation_ledger.input_count == 1
+    assert joined.relation_ledger.relations[0].status is CodificationRelationStatus.UNIQUE
+    assert joined.operation_coordinates[0][0] == "complete"
+    assert not joined.replay_authorized
+
+
+def test_source_join_rejects_orphan_claims_without_smuggling_authority() -> None:
+    claim = USCodificationWitnessClaim(
+        operation_id="orphan",
+        originating_work=_work(),
+        act_key="118-1",
+        act_section="2",
+        source_citation="PL 118-1 §2",
+    )
+    with pytest.raises(ValueError, match="source claim has no operation"):
+        build_us_codification_source_join((_operation("actual"),), (claim,))
 
 
 def test_table3_terminal_outcomes_preserve_zero_one_many_and_non_code() -> None:
@@ -206,3 +253,28 @@ def test_four_projection_roles_are_exact_only_when_all_digests_match() -> None:
         checkpoints[0], checkpoints[1], checkpoints[2], checkpoints[0]
     )
     assert missing.status is USCodificationComparisonStatus.UNRESOLVED
+
+
+def test_checkpoint_builder_hashes_each_role_and_compares_typed_projection() -> None:
+    relation = relation_from_table3_resolution(
+        _work(),
+        Table3Resolution(
+            status=Table3ResolveStatus.CLASSIFIED,
+            address=_address("77e"),
+            act_key="118-1",
+            act_section="2",
+        ),
+    )
+    ledger = build_us_codification_relation_ledger((relation,))
+    checkpoints = tuple(
+        build_us_codification_checkpoint(
+            role,
+            f"artifact:{role.value}",
+            f"{role.value}\n".encode(),
+            ledger,
+        )
+        for role in USCodificationRole
+    )
+    assert all(checkpoint.digest.startswith("sha256:") for checkpoint in checkpoints)
+    assert all(checkpoint.relation_ids == (relation.relation_id,) for checkpoint in checkpoints)
+    assert compare_us_codification_roles(*checkpoints).status is USCodificationComparisonStatus.EXACT
