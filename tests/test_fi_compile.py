@@ -4772,6 +4772,72 @@ def test_body_scope_raw_tree_cache_is_call_local_and_root_sensitive() -> None:
     assert frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get() is None
 
 
+def test_flat_body_bracketing_index_is_call_local_and_lazy() -> None:
+    """Large normalization calls share one compact live-neighbor index."""
+    import lawvm.finland.frontend_compile as frontend_compile
+
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="4",
+                    children=tuple(
+                        IRNode(kind=IRNodeKind.SECTION, label=label)
+                        for label in ("18", "19", "20", "20a", "21", "22")
+                    ),
+                ),
+            ),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        "<body>"
+        "<section><num>19 §</num></section>"
+        "<section><num>20 §</num></section>"
+        "<section><num>20 a §</num></section>"
+        "<section><num>21 §</num></section>"
+        "</body>"
+    )
+
+    @frontend_compile.with_flat_body_scope_inference_cache
+    def resolve() -> tuple[
+        tuple[str | None, str] | None,
+        tuple[str | None, str] | None,
+        tuple[str | None, str] | None,
+        tuple[str | None, str] | None,
+        int,
+        bool,
+    ]:
+        values = tuple(
+            frontend_compile._infer_flat_body_replace_scope_from_bracketing_live_siblings(
+                op=AmendmentOp(
+                    op_type=OpType.REPLACE,
+                    target_unit_kind="section",
+                    target_section=section,
+                ),
+                muutos_tree=muutos_tree,
+                master=master,
+            )
+            for section in ("19", "20", "20a", "21")
+        )
+        cache = frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
+        assert cache is not None
+        return (
+            values[0],
+            values[1],
+            values[2],
+            values[3],
+            cache.bracketing_query_count,
+            cache.bracketing_sections_by_part_number is not None,
+        )
+
+    values = resolve()
+    assert values[:4] == ((None, "4"), (None, "4"), (None, "4"), (None, "4"))
+    assert values[4:] == (4, True)
+    assert frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get() is None
+
+
 def test_duplicate_section_scope_from_source_heading_binds_unique_live_duplicate() -> None:
     import lawvm.finland.frontend_compile as frontend_compile
     from lawvm.finland.ops import AmendmentOp

@@ -2114,6 +2114,16 @@ class _FlatBodyScopeInferenceCache:
         tuple[int, str, str | None],
         tuple[str | None, str | None] | None,
     ] = field(default_factory=OrderedDict)
+    # Compact, call-local projection of the live section topology used by the
+    # bracketing witness below.  It stores only normalized labels and
+    # (part, chapter) scopes; the IR root itself never crosses this cache
+    # boundary and therefore cannot be retained after normalization returns.
+    bracketing_master_tree_identity: int | None = field(default=None, repr=False)
+    bracketing_sections_by_part_number: dict[
+        str | None,
+        dict[int, tuple[tuple[tuple[int, int], tuple[str | None, str]], ...]],
+    ] | None = field(default=None, repr=False)
+    bracketing_query_count: int = field(default=0, repr=False)
     max_entries: int = 512
 
     def lookup(
@@ -3486,6 +3496,132 @@ def _source_body_has_flat_whole_section(
     return False
 
 
+def _flat_body_bracketing_section_index(
+    *,
+    master: "ReplayState",
+    cache: _FlatBodyScopeInferenceCache,
+) -> dict[
+    str | None,
+    dict[int, tuple[tuple[tuple[int, int], tuple[str | None, str]], ...]],
+]:
+    """Build the compact live-section index used by flat-body bracketing.
+
+    The legacy predicate walked the complete IR for every source-body
+    replacement.  Its decision depends only on section label order and the
+    enclosing part/chapter, so a call-local index is an exact sufficient
+    statistic.  The cache stores no node handles and is discarded with the
+    normalization call; a new immutable replay root gets a fresh index.
+    """
+
+    master_identity = id(master.ir)
+    if (
+        cache.bracketing_master_tree_identity == master_identity
+        and cache.bracketing_sections_by_part_number is not None
+    ):
+        return cache.bracketing_sections_by_part_number
+
+    by_part_number: dict[
+        str | None,
+        dict[int, set[tuple[tuple[int, int], tuple[str | None, str]]]],
+    ] = {}
+    stack: list[tuple[IRNode, str | None, str | None]] = [
+        (master.ir, None, None)
+    ]
+    while stack:
+        node, current_part, current_chapter = stack.pop()
+        next_part = current_part
+        next_chapter = current_chapter
+        if node.kind is IRNodeKind.PART:
+            next_part = _norm_num_token(str(node.label or "")) or None
+        elif node.kind is IRNodeKind.CHAPTER:
+            next_chapter = _norm_num_token(str(node.label or "")) or None
+        elif node.kind is IRNodeKind.SECTION and node.label and next_chapter:
+            section_norm = _norm_num_token(str(node.label))
+            section_order = _section_label_order_key(section_norm)
+            if section_order is not None:
+                by_part_number.setdefault(next_part, {}).setdefault(
+                    section_order[0],
+                    set(),
+                ).add((section_order, (next_part, next_chapter)))
+            # The reference predicate treats a labeled, chaptered section as
+            # a leaf for this witness and does not inspect nested section
+            # descendants.  Preserve that boundary exactly.
+            continue
+        # Child order is immaterial to the set-valued witness.  Reversing
+        # keeps traversal shape aligned with the old recursive walk while
+        # avoiding recursion depth on large statutes.
+        stack.extend(
+            (child, next_part, next_chapter)
+            for child in reversed(node.children)
+        )
+
+    compact = {
+        part: {
+            number: tuple(sorted(records))
+            for number, records in numbers.items()
+        }
+        for part, numbers in by_part_number.items()
+    }
+    cache.bracketing_master_tree_identity = master_identity
+    cache.bracketing_sections_by_part_number = compact
+    return compact
+
+
+def _flat_body_replace_scope_from_section_index(
+    *,
+    op: AmendmentOp,
+    master: "ReplayState",
+    cache: _FlatBodyScopeInferenceCache,
+) -> tuple[str | None, str] | None:
+    """Apply the exact two-sided bracketing proof using the compact index."""
+
+    section_norm = _norm_num_token(op.target_cols.target_section or "")
+    target_order = _section_label_order_key(section_norm)
+    if target_order is None:
+        return None
+    target_num, target_suffix_rank = target_order
+    target_part = (
+        _norm_num_token(op.target_cols.target_part)
+        if op.target_cols.target_part is not None
+        else None
+    )
+    index = _flat_body_bracketing_section_index(master=master, cache=cache)
+    part_indexes = (
+        ((target_part, index.get(target_part, {})),)
+        if target_part is not None
+        else tuple(index.items())
+    )
+    lower_by_distance: dict[tuple[int, int], set[tuple[str | None, str]]] = {}
+    upper_by_distance: dict[tuple[int, int], set[tuple[str | None, str]]] = {}
+    for _part, numbers in part_indexes:
+        for sibling_num in range(target_num - 2, target_num + 3):
+            for sibling_order, scope in numbers.get(sibling_num, ()):
+                if sibling_order == target_order:
+                    continue
+                numeric_distance = abs(sibling_num - target_num)
+                if numeric_distance == 0 or numeric_distance > 2:
+                    continue
+                bucket = (
+                    lower_by_distance
+                    if sibling_order < target_order
+                    else upper_by_distance
+                )
+                rank_distance = abs(sibling_order[1] - target_suffix_rank)
+                bucket.setdefault((numeric_distance, rank_distance), set()).add(
+                    scope
+                )
+    if not lower_by_distance or not upper_by_distance:
+        return None
+    lower_scopes = lower_by_distance[min(lower_by_distance)]
+    upper_scopes = upper_by_distance[min(upper_by_distance)]
+    if len(lower_scopes) != 1 or lower_scopes != upper_scopes:
+        return None
+    part, chapter = next(iter(lower_scopes))
+    if master.find_section_path(section_norm, chapter, part) is None:
+        return None
+    return part, chapter
+
+
 def _infer_flat_body_insert_chapter_from_bracketing_live_siblings(
     *,
     op: AmendmentOp,
@@ -3577,6 +3713,25 @@ def _infer_flat_body_replace_scope_from_bracketing_live_siblings(
         target_part=op.target_cols.target_part,
     ):
         return None
+
+    # ``normalize_and_compile_ops`` installs a call-local cache.  Use its
+    # compact topology projection so a large amendment with many flat
+    # replacements pays for one IR walk, while standalone callers retain the
+    # reference walk below.
+    cache = _FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
+    if cache is not None:
+        cache.bracketing_query_count += 1
+    # Building the compact index costs more than one legacy walk.  Delay it
+    # until this call has several distinct bracketing queries; small
+    # amendments therefore keep their existing constant profile, while the
+    # large cited/replay groups that motivated the cache amortize one index
+    # over the remaining queries.
+    if cache is not None and cache.bracketing_query_count >= 4:
+        return _flat_body_replace_scope_from_section_index(
+            op=op,
+            master=master,
+            cache=cache,
+        )
 
     target_num, target_suffix_rank = target_order
     lower_by_distance: dict[tuple[int, int], set[tuple[str | None, str]]] = {}
