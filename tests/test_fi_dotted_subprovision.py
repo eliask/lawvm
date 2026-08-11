@@ -283,12 +283,15 @@ def test_real_2002_1000_dotted_repeal_survives_explicit_sv_body_lane() -> None:
     ]
     assert folded_subitem_labels == ["1", "2", "3"]
     assert materialized_subitem_labels == ["1", "3"]
-    assert replay.products.source_adjudication.oracle_suspect == (
+    source_adjudication = replay.products.source_adjudication
+    assert source_adjudication is not None
+    assert source_adjudication.oracle_suspect == (
         "2007/180 eff 2007-02-22 > cutoff 2007-02-15"
     )
-    assert replay.products.source_adjudication.commensurability is not None
+    commensurability = source_adjudication.commensurability
+    assert commensurability is not None
     assert (
-        replay.products.source_adjudication.commensurability.status.value
+        commensurability.status.value
         == "SV_ORACLE_NEWER"
     )
     assert not any(
