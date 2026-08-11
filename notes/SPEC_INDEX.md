@@ -115,6 +115,13 @@ non-authorizing consumers whose advanced atoms remain blocked until their proof
 owners are production-live. Census, vector, and adversarial lanes can proceed
 in parallel, but shared semantic owners retain one serialized writer.
 
+- [SIX_ALGEBRA_ADJUDICATED_EXECUTION_PLAN.md](SIX_ALGEBRA_ADJUDICATED_EXECUTION_PLAN.md) —
+  adjudicated, agent-executable plan of record for the six-plan dependency
+  order, existing-owner reuse, independence/stability levels, bounded task
+  packets, merge/review gates, and the conditional AF stop boundary. It
+  authorizes reversible internal work only; public schema, durable identity,
+  source policy, and authority decisions remain owner-gated.
+
 - [CANONICAL_OPERATION_CALCULUS_INTEGRATION_PLAN.md](CANONICAL_OPERATION_CALCULUS_INTEGRATION_PLAN.md) —
   proposed, non-normative convergence plan for closed operations, intrinsic
   effect/occurrence identity, total outcomes, footprints, groups, transition

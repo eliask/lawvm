@@ -1,4 +1,9 @@
 > **Status (2026-08-11):** Proposed, non-normative implementation plan.
+> **Execution overlay:**
+> `SIX_ALGEBRA_ADJUDICATED_EXECUTION_PLAN.md` §§2, 4, 11, 17 governs PC-R1,
+> persistence design, and schema graduation. Existing evaluation and lifecycle
+> algebras are reused for one experimental checked-transition atom; durable
+> storage and outward wording remain later reviewed/owner-gated decisions.
 > **Implementation status:** declaration/evaluation/lifecycle carriers,
 > implication validation, exact-context and public-schema descriptor binding,
 > dependency disclosure, rebuildable reports/projections, and bounded lifecycle

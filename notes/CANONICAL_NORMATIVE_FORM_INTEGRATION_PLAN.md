@@ -1,4 +1,10 @@
 > **Status (2026-08-11):** Proposed, non-normative implementation plan.
+> **Execution overlay:**
+> `SIX_ALGEBRA_ADJUDICATED_EXECUTION_PLAN.md` §§2, 4, 10, 17 governs ID-R1,
+> CNF-R1, and cross-frontend graduation. Existing intrinsic identity carriers
+> and the CNF selected-state adapter are reused; the missing product is the
+> replay/timeline-owned production binding. A bounded structure/text profile
+> may proceed with explicit `entity_continuity = not_computed`.
 > **Implementation status:** the constructive CNF foundation, congruence
 > checker, independent expected-universe checker, and a narrow immutable-IR
 > selected-state adapter are present as read-only, non-authorizing projections.

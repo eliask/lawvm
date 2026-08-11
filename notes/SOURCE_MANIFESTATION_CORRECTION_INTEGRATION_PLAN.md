@@ -1,4 +1,9 @@
 > **Status (2026-08-11):** Proposed, non-normative implementation plan.
+> **Execution overlay:**
+> `SIX_ALGEBRA_ADJUDICATED_EXECUTION_PLAN.md` §§2, 4, 7, 17 governs the
+> executable SM-H1 historical FI adapter, the later SM-C1 currentness/correction
+> verticals, and schema graduation. Existing substrate source-history owners
+> must be reused; no parallel source-record algebra is authorized.
 > **Implementation status:** SM2--SM6 source-history/policy/delta/correction
 > owners and a promotion dependency crosswalk are present; SM7 has an external
 > expected-universe source-account checker; and the Sweden/SFS frontend now

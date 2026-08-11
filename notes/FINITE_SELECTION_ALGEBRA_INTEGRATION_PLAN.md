@@ -1,4 +1,10 @@
 > **Status (2026-08-11):** Proposed, non-normative implementation plan.
+> **Execution overlay:**
+> `SIX_ALGEBRA_ADJUDICATED_EXECUTION_PLAN.md` §§2, 4, 9, 17 governs
+> independence terminology, launch order, owner reuse, and the executable
+> FS-R1/FS-X1 tasks. In particular, production qualification uses a closed
+> lower-level population plus I1 constraints; a selector-derived exact expected
+> table remains parity evidence, not an independent owner.
 > **Implementation status:** FS3--FS6 finite partitions, heterogeneous
 > candidates, typed residual/precedence handling, source-bundle binding, an
 > externally anchored RC0 universe checker, and an explicit legacy-to-finite

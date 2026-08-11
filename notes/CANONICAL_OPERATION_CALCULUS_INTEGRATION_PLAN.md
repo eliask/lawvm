@@ -1,4 +1,10 @@
 > **Status (2026-08-11):** Proposed, non-normative implementation plan.
+> **Execution overlay:**
+> `SIX_ALGEBRA_ADJUDICATED_EXECUTION_PLAN.md` §§2, 4, 8, 17 governs the
+> executable CO-R1/CO-R2 critical path. The generic apply-owned observation and
+> independent checker already exist; the next task is the real anchored FI
+> replay-to-observation crosswalk and total terminal account, not another
+> checker or apply kernel.
 > **Implementation status:** CO2--CO4 and the conservative CO5 dependency
 > accounting seam are present as internal, non-authorizing carriers; the FI
 > closed-batch dependency evidence view now validates retained closed-operation
