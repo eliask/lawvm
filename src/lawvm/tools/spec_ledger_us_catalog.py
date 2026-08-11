@@ -1522,6 +1522,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "Every US legal operation receives exactly one typed temporal disposition and "
         "the account retains blocked rows instead of dropping unsupported timing lanes."
     ),
+    "us_temporal_operation_filter_conservation": (
+        "Temporal admission retains every operation in an accepted, pending, or "
+        "rejected lane and proves filter conservation instead of silently dropping "
+        "unsupported timing operations."
+    ),
     "us_temporal_source_missing": (
         "An operation without typed source provenance remains unresolved; source absence "
         "never defaults the operation to immediate effect."
@@ -2088,6 +2093,19 @@ _US_RULE_SPECS: Dict[str, str] = {
         "Structured after parity compares legal-state structure after removing only "
         "source locator/digest/year metadata; source-coordinate evidence remains "
         "separately checked and is never treated as legal text."
+    ),
+    "us_structured_state_release_point_pilot": (
+        "A release-point pilot records a typed source-to-state structured parse, apply, "
+        "and after-release comparison without authorizing replay or treating the after "
+        "release as the base state."
+    ),
+    "us_structured_state_release_point_pilot_blocked": (
+        "A missing, ambiguous, or incommensurate release-point straddle blocks the "
+        "structured comparison before an after-release state can be used as a base."
+    ),
+    "us_structured_state_release_point_pilot_refused": (
+        "A refused typed structured operation remains a visible pilot residual and "
+        "cannot be hidden by after-release parity or an oracle-derived replacement."
     ),
     # --- Classifier admission and source-manifestation adjudication ---------------
     "us_classifier_admission_matrix": (
