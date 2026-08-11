@@ -54,7 +54,7 @@ class SemanticEventAccount:
 
         if type(event) is not SemanticDiffEvent:
             raise TypeError("SemanticEventAccount.from_event expects SemanticDiffEvent")
-        heading = event.kind.startswith("heading_") or event.facet_kind == "heading"
+        heading = event.is_heading
         left_ctsf_text = ctsf_normalize_event_text(
             event.left_text,
             heading=heading,
@@ -114,7 +114,7 @@ class SemanticEventAccount:
                 raise ValueError(f"{field_name} must be a non-negative integer")
         if type(self.ctsf_equal) is not bool:
             raise TypeError("ctsf_equal must be bool")
-        heading = self.event_kind.startswith("heading_") or self.facet_kind == "heading"
+        heading = self.unit_kind == "heading" or self.facet_kind == "heading"
         expected_left_ctsf_text = ctsf_normalize_event_text(
             self.left_text,
             heading=heading,
