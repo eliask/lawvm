@@ -216,6 +216,16 @@ tampered status would otherwise be mapped to a conservative blocker.  The
 production witness is
 `tests/test_cnf_checker.py::test_public_adapter_rejects_stale_independent_check_result_root`.
 
+**Foundation-check report commitment guard (2026-08-11):** The local
+`check_cnf_projection` report now commits its exact status, issue population,
+and recomputed account root in a checker-owned `result_root`.  Its `valid`
+predicate requires an empty issue population and a matching commitment, so a
+post-construction status mutation cannot turn an invalid report into positive
+evidence.  The production-path witness is
+`tests/test_cnf_foundation.py::test_checker_report_commitment_rejects_post_construction_status_tamper`.
+This closes a local report-accounting gap only; it does not add selected-state,
+identity, source, replay, authority, or public-schema ownership.
+
 # Canonical Normative Form — Integration and Delegation Plan
 
 ## 1. Decision
