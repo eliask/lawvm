@@ -810,6 +810,35 @@ def build_clause_ast_from_report(
             residual_rule_ids=residual_rule_ids,
             source_parent_id=source_parent_node_id,
         )
+        # A typed resolver witness makes the source-parent relationship an
+        # execution-order observation: the child selector was resolved from a
+        # proved parent, so the parent operation must precede the child in any
+        # structured batch.  A bare path prefix alone is not enough to invent a
+        # dependency, and residual parents remain unlinked rather than guessed.
+        if (
+            source_parent_node_id
+            and member_ids
+            and operation is not None
+            and operation.parse_witness is not None
+            and operation.parse_witness.resolution is not None
+        ):
+            parent_node = next(
+                (node for node in nodes if node.node_id == source_parent_node_id),
+                None,
+            )
+            if parent_node is not None and parent_node.child_ids:
+                edge = ClauseASTDependency(
+                    predecessor_id=parent_node.child_ids[-1],
+                    successor_id=member_ids[0],
+                    rule_id=CLAUSE_AST_DEPENDENCY_RULE_ID,
+                    source_span=span.token_span,
+                )
+                if not any(
+                    existing.predecessor_id == edge.predecessor_id
+                    and existing.successor_id == edge.successor_id
+                    for existing in dependencies
+                ):
+                    dependencies.append(edge)
         nodes.append(instruction_node)
         node_ids.add(instruction_id)
         if raw_instruction_id:
