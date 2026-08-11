@@ -2231,6 +2231,7 @@ def _collect_sibling_effective_scopes(
 
 def _section_applicability_at_enactment_scope(
     section: ET.Element,
+    xml_parent_of: dict[ET.Element, ET.Element | None] | None = None,
 ) -> _ApplicabilityAtEnactmentScope | None:
     """Return whether one non-amendatory sibling owns the enactment applicability rule.
 
@@ -2240,10 +2241,11 @@ def _section_applicability_at_enactment_scope(
     path until a typed range carrier is available.
     """
     unit_tags = {"subsection", "paragraph", "subparagraph", "clause"}
-    xml_parent_of: dict[ET.Element, ET.Element | None] = {section: None}
-    for parent in section.iter():
-        for child in parent:
-            xml_parent_of[child] = parent
+    if xml_parent_of is None:
+        xml_parent_of = {section: None}
+        for parent in section.iter():
+            for child in parent:
+                xml_parent_of[child] = parent
     for sibling in section.iter():
         if _localname(sibling.tag) not in unit_tags:
             continue
@@ -17866,6 +17868,14 @@ def _lower_plaw_amendatory_body(
     if main is None:
         return USAmendatoryReport(statute_id=statute_id, enacted=enacted, title_targets=(), instructions=())
 
+    # Build the source-tree parent index once for this amendment body.  The
+    # applicability and act-level effective-date passes both need it; rebuilding
+    # the same index once per section was quadratic on large Title 42 windows.
+    xml_parent_of: dict[ET.Element, ET.Element | None] = {main: None}
+    for parent_elem in main.iter():
+        for child_elem in parent_elem:
+            xml_parent_of[child_elem] = parent_elem
+
     plaw_title_scope = _plaw_usc_title_scope(root)
 
     # First pass: collect all amendatory units and any explicit title references.
@@ -17895,7 +17905,10 @@ def _lower_plaw_amendatory_body(
     for section in main.iter():
         if _localname(section.tag) != "section":
             continue
-        applicability_scope = _section_applicability_at_enactment_scope(section)
+        applicability_scope = _section_applicability_at_enactment_scope(
+            section,
+            xml_parent_of,
+        )
         if applicability_scope is not None:
             applicability_scopes[section] = applicability_scope
         sibling_title_scopes.update(_sibling_title_scopes(section))
@@ -17971,10 +17984,6 @@ def _lower_plaw_amendatory_body(
     # precedence — "except as otherwise provided" is honored structurally). The
     # nearest enclosing claimed container wins (subtitle over title over main).
     if any(not rec[3] for rec in unit_records):
-        xml_parent_of: dict[ET.Element, ET.Element | None] = {main: None}
-        for parent_elem in main.iter():
-            for child_elem in parent_elem:
-                xml_parent_of[child_elem] = parent_elem
         act_scopes = _collect_act_level_effective_scopes(main, xml_parent_of)
         if act_scopes:
 
