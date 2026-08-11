@@ -1356,6 +1356,13 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Stage CAS artifacts are compile/projection-plane commitments; their
         # canonical round-trip and identity firewall belong with this shard.
         "test_stage_artifact_store.py",
+        # Performance manifests, dossiers, and runtime artifact wiring are
+        # likewise typed compile/projection accounting surfaces.  Keep their
+        # contract tests explicit so the shard validator cannot silently route
+        # a new performance lane through the unreviewed misc bucket.
+        "test_performance_manifest.py",
+        "test_performance_dossier.py",
+        "test_stage_artifact_runtime.py",
         # Read-only CNF projection and independent expected-universe checks.
         "test_cnf_checker.py",
         "test_cnf_congruence.py",
