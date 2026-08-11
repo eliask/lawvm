@@ -78,6 +78,7 @@ from lawvm.core.ir import (
     IRNode,
     LegalAddress,
     LegalOperation,
+    ParameterUpdateSpec,
     ScopePredicate,
     TargetVersionDependency,
     TextSelector,
@@ -463,6 +464,21 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
             ],
         }
 
+    parameter_update: JsonValue = None
+    if operation.parameter_update is not None:
+        if type(operation.parameter_update) is not ParameterUpdateSpec:
+            raise TypeError(
+                "LegalOperation.parameter_update must be an exact "
+                "ParameterUpdateSpec"
+            )
+        parameter_update = {
+            "rule_id": operation.parameter_update.rule_id,
+            "kind": operation.parameter_update.kind,
+            "before_value": operation.parameter_update.before_value,
+            "after_value": operation.parameter_update.after_value,
+            "source_clause_digest": operation.parameter_update.source_clause_digest,
+        }
+
     projection = {
         "op_id": operation.op_id,
         "sequence": operation.sequence,
@@ -488,6 +504,7 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
         # the boundary manifest is total even for ordinary operations, while a
         # populated split remains committed in the same operation hash.
         "text_split": text_split,
+        "parameter_update": parameter_update,
     }
     return projection
 
