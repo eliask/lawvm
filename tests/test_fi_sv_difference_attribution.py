@@ -335,6 +335,31 @@ def test_oracle_candidate_rejects_effect_after_proved_cutoff() -> None:
     assert rows[0].oracle_suspect_candidates == ()
 
 
+def test_oracle_candidate_requires_terminal_source_manifestation_witness() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2009/1182",
+            address="section:1",
+            operation_terminal_status="APPLIED_WITH_EXACT_SV_PAYLOAD",
+            oracle_commensurability=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+            source_effect_witnesses=(_oracle_candidate_effect(effective="2011-04-01"),),
+            oracle_cutoff_date="2011-06-17",
+            oracle_checkpoint_proof_id="fi.oracle_checkpoint.proof.v1:test",
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["section:1", "subsection:1"],
+                "left_text": "old wording",
+                "right_text": "new wording",
+            },
+        ),
+    )
+
+    assert rows[0].candidate_rule_ids == ()
+    assert rows[0].oracle_suspect_candidates == ()
+
+
 def test_typed_source_pathology_witness_classifies_payload_shape_gap() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(

@@ -643,6 +643,8 @@ def _oracle_suspect_candidates(
         for source_id in evidence.sv_source_manifestation_id.split("|")
         if source_id.strip()
     )
+    if not terminal_source_ids:
+        return ()
     for effect in evidence.source_effect_witnesses:
         source_provision = effect.source_provision
         target_address = effect.target_address
