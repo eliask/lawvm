@@ -183,6 +183,74 @@ def test_label_heading_and_own_text_are_separate_components() -> None:
     assert row.oracle.heading_text == "Heading"
 
 
+def test_table_surface_preserves_cell_coordinates() -> None:
+    def table(first: str, second: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.TABLE,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.ROW,
+                    children=(
+                        IRNode(kind=IRNodeKind.CELL, text=first),
+                        IRNode(kind=IRNodeKind.CELL, text=second),
+                    ),
+                ),
+            ),
+        )
+
+    replay = snapshot_from_ir(
+        _statute(body_children=(IRNode(kind=IRNodeKind.SECTION, label="1", children=(table("A", "B"),)),))
+    )
+    oracle = snapshot_from_ir(
+        _statute(body_children=(IRNode(kind=IRNodeKind.SECTION, label="1", children=(table("B", "A"),)),))
+    )
+
+    rows = compare_snapshots(replay, oracle)
+    section_row = next(
+        row for row in rows if row.key.address.leaf_kind() == "section"
+    )
+    assert section_row.disposition is UKComparisonDisposition.TEXT_DIFF
+    assert section_row.replay is not None and section_row.oracle is not None
+    assert section_row.replay.table_text == "A B"
+    assert section_row.oracle.table_text == "B A"
+    assert section_row.replay.table_cells[0].column_index == 0
+    assert section_row.oracle.table_cells[0].text == "B"
+
+
+def test_table_surface_retains_column_layout_witness() -> None:
+    def section(column_id: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.TABLE,
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.ROW,
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.CELL,
+                                    text="same",
+                                    attrs={"column_id": column_id},
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+    rows = compare_snapshots(
+        snapshot_from_ir(_statute(body_children=(section("left"),))),
+        snapshot_from_ir(_statute(body_children=(section("right"),))),
+    )
+    section_row = next(
+        row for row in rows if row.key.address.leaf_kind() == "section"
+    )
+    assert section_row.disposition is UKComparisonDisposition.TEXT_DIFF
+
+
 def test_container_topology_difference_is_not_suppressed() -> None:
     replay = snapshot_from_ir(
         _statute(body_children=(_section("1", "own", eid="s1"),))

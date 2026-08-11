@@ -70,6 +70,7 @@ class UKNodeSurface:
     heading_text: str
     own_text: str
     table_text: str
+    table_cells: tuple["UKTableCellSurface", ...]
     topology_digest: str
     structural_digest: str
 
@@ -83,6 +84,26 @@ class UKNodeSurface:
             self.own_text,
             self.table_text,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class UKTableCellSurface:
+    """A table cell with its projection coordinate and layout witnesses.
+
+    Row/column positions are comparison coordinates, not legal identity.  The
+    raw row/column attributes are retained as source witnesses when the
+    grafter supplied them; they never authorize a replay target.
+    """
+
+    table_index: int
+    row_index: int
+    column_index: int
+    kind: str
+    text: str
+    row_key: str = ""
+    column_id: str = ""
+    rowspan: str = ""
+    colspan: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,13 +243,43 @@ def _topology_digest(node: IRNode) -> str:
     return digest.hexdigest()
 
 
-def _surface_fields(node: IRNode) -> tuple[str, str, str]:
+def _surface_fields(
+    node: IRNode,
+) -> tuple[str, str, str, tuple[UKTableCellSurface, ...]]:
     headings: list[str] = []
     table_parts: list[str] = []
+    table_cells: list[UKTableCellSurface] = []
+    table_index = 0
 
     def visit(current: IRNode, *, include_table: bool) -> None:
+        nonlocal table_index
         if current.kind is IRNodeKind.HEADING:
             headings.append(current.text)
+        if current.kind is IRNodeKind.TABLE:
+            current_table_index = table_index
+            table_index += 1
+            for row_index, row in enumerate(current.children):
+                if row.kind is not IRNodeKind.ROW:
+                    continue
+                for column_index, cell in enumerate(row.children):
+                    if cell.kind not in {
+                        IRNodeKind.CELL,
+                        IRNodeKind.HEADER_CELL,
+                    }:
+                        continue
+                    table_cells.append(
+                        UKTableCellSurface(
+                            table_index=current_table_index,
+                            row_index=row_index,
+                            column_index=column_index,
+                            kind=cell.kind.value,
+                            text=cell.text,
+                            row_key=_text(cell.attrs.get("row_key")),
+                            column_id=_text(cell.attrs.get("column_id")),
+                            rowspan=_text(cell.attrs.get("rowspan")),
+                            colspan=_text(cell.attrs.get("colspan")),
+                        )
+                    )
         if include_table and current.kind in {
             IRNodeKind.CELL,
             IRNodeKind.HEADER_CELL,
@@ -239,7 +290,7 @@ def _surface_fields(node: IRNode) -> tuple[str, str, str]:
 
     for child in node.children:
         visit(child, include_table=False)
-    return " ".join(headings), node.text, " ".join(table_parts)
+    return " ".join(headings), node.text, " ".join(table_parts), tuple(table_cells)
 
 
 def _iter_rooted_nodes(
@@ -283,7 +334,7 @@ def _surface_for_node(
     node: IRNode,
     address: LegalAddress,
 ) -> UKNodeSurface:
-    heading_text, own_text, table_text = _surface_fields(node)
+    heading_text, own_text, table_text, table_cells = _surface_fields(node)
     return UKNodeSurface(
         key=UKComparisonNodeKey(statute_id=statute_id, address=address),
         kind=node.kind.value,
@@ -292,6 +343,7 @@ def _surface_for_node(
         heading_text=heading_text,
         own_text=own_text,
         table_text=table_text,
+        table_cells=table_cells,
         topology_digest=_topology_digest(node),
         structural_digest=structural_subtree_hash(node),
     )
@@ -362,7 +414,11 @@ def snapshot_from_ir(statute: IRStatute) -> UKComparisonSnapshot:
 
 
 def _surface_equal(replay: UKNodeSurface, oracle: UKNodeSurface) -> bool:
-    return replay.exact_components() == oracle.exact_components() and replay.topology_digest == oracle.topology_digest
+    return (
+        replay.exact_components() == oracle.exact_components()
+        and replay.table_cells == oracle.table_cells
+        and replay.topology_digest == oracle.topology_digest
+    )
 
 
 def compare_snapshots(
