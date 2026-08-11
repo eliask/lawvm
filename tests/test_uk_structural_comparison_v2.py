@@ -6,6 +6,7 @@ from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools.uk_structural_comparison_v2 import (
     UKComparisonDisposition,
+    UKComparisonProfile,
     compare_snapshots,
     compare_snapshots_at_coordinate,
     comparison_address_text,
@@ -159,6 +160,62 @@ def test_exact_comparison_does_not_delete_punctuation_or_whitespace() -> None:
     rows = compare_snapshots(replay, oracle)
 
     assert comparison_counts(rows)[UKComparisonDisposition.TEXT_DIFF] == 1
+
+
+def test_canonical_text_state_profile_only_normalizes_transport_text() -> None:
+    replay = snapshot_from_ir(
+        _statute(body_children=(_section("1", "café\r\ntext"),))
+    )
+    oracle = snapshot_from_ir(
+        _statute(body_children=(_section("1", "cafe\u0301\ntext"),))
+    )
+
+    exact_rows = compare_snapshots(replay, oracle)
+    canonical_rows = compare_snapshots(
+        replay,
+        oracle,
+        profile=UKComparisonProfile.CANONICAL_TEXT_STATE,
+    )
+
+    assert comparison_counts(exact_rows)[UKComparisonDisposition.TEXT_DIFF] == 1
+    assert comparison_counts(canonical_rows)[UKComparisonDisposition.TEXT_DIFF] == 0
+    section_row = next(
+        row for row in canonical_rows if row.key.address.leaf_kind() == "section"
+    )
+    assert section_row.disposition is UKComparisonDisposition.SAME
+    assert section_row.profile.rule_id.endswith("canonical_text_state")
+    assert all(
+        row.profile is UKComparisonProfile.CANONICAL_TEXT_STATE
+        for row in canonical_rows
+    )
+
+
+def test_presentation_profile_is_diagnostic_and_cannot_change_exact_verdict() -> None:
+    replay = snapshot_from_ir(
+        _statute(body_children=(_section("1", "2(9)  alpha"),))
+    )
+    oracle = snapshot_from_ir(
+        _statute(body_children=(_section("1", "29 alpha"),))
+    )
+
+    exact_rows = compare_snapshots(replay, oracle)
+    presentation_rows = compare_snapshots(
+        replay,
+        oracle,
+        profile=UKComparisonProfile.PRESENTATION_INSPECTION,
+    )
+
+    assert comparison_counts(exact_rows)[UKComparisonDisposition.TEXT_DIFF] == 1
+    assert comparison_counts(presentation_rows)[UKComparisonDisposition.TEXT_DIFF] == 0
+    section_row = next(
+        row for row in presentation_rows if row.key.address.leaf_kind() == "section"
+    )
+    assert section_row.disposition is UKComparisonDisposition.SAME
+    assert section_row.profile.rule_id.endswith("presentation_inspection")
+    assert all(
+        row.profile is UKComparisonProfile.PRESENTATION_INSPECTION
+        for row in presentation_rows
+    )
 
 
 def test_label_heading_and_own_text_are_separate_components() -> None:

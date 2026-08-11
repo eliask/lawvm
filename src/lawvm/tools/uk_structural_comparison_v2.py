@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 import hashlib
 from collections.abc import Iterable, Mapping
+import re
+import unicodedata
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -31,6 +33,11 @@ from lawvm.uk_legislation.state_coordinate import (
 
 
 UK_COMPARISON_RULE_ID = "uk_comparison_v2.rooted_collision_total"
+UK_COMPARISON_EXACT_PROFILE_RULE_ID = "uk_comparison_v2.profile.exact"
+UK_COMPARISON_CANONICAL_PROFILE_RULE_ID = "uk_comparison_v2.profile.canonical_text_state"
+UK_COMPARISON_PRESENTATION_PROFILE_RULE_ID = (
+    "uk_comparison_v2.profile.presentation_inspection"
+)
 
 
 class UKComparisonDisposition(StrEnum):
@@ -39,6 +46,34 @@ class UKComparisonDisposition(StrEnum):
     SAME = "same"
     TEXT_DIFF = "text_diff"
     COLLISION = "collision"
+
+
+class UKComparisonProfile(StrEnum):
+    """Named comparison policies; only ``EXACT`` is assurance-safe by default.
+
+    ``CANONICAL_TEXT_STATE`` applies only the proved transport-level text
+    canonicalization (Unicode NFC and line-ending normalization).  It does not
+    alter punctuation, spacing, labels, topology, or table layout witnesses.
+    ``PRESENTATION_INSPECTION`` is an explicitly diagnostic projection that may
+    collapse punctuation/whitespace; callers must not use it to authorize a
+    legal-state conclusion.
+    """
+
+    EXACT = "exact"
+    CANONICAL_TEXT_STATE = "canonical_text_state"
+    PRESENTATION_INSPECTION = "presentation_inspection"
+
+    @property
+    def rule_id(self) -> str:
+        """Stable evidence/rule identifier for the selected profile."""
+
+        if self is UKComparisonProfile.EXACT:
+            return UK_COMPARISON_EXACT_PROFILE_RULE_ID
+        if self is UKComparisonProfile.CANONICAL_TEXT_STATE:
+            return UK_COMPARISON_CANONICAL_PROFILE_RULE_ID
+        if self is UKComparisonProfile.PRESENTATION_INSPECTION:
+            return UK_COMPARISON_PRESENTATION_PROFILE_RULE_ID
+        raise ValueError(f"{UK_COMPARISON_RULE_ID}: unknown comparison profile {self!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,6 +189,7 @@ class UKComparisonRow:
     replay: UKNodeSurface | None
     oracle: UKNodeSurface | None
     collision: UKComparisonCollision | None = None
+    profile: UKComparisonProfile = UKComparisonProfile.EXACT
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +198,7 @@ class UKCoordinateComparison:
 
     commensurability: UKCheckpointCommensurability
     rows: tuple[UKComparisonRow, ...]
+    profile: UKComparisonProfile = UKComparisonProfile.EXACT
 
     @property
     def comparable(self) -> bool:
@@ -413,19 +450,84 @@ def snapshot_from_ir(statute: IRStatute) -> UKComparisonSnapshot:
     )
 
 
-def _surface_equal(replay: UKNodeSurface, oracle: UKNodeSurface) -> bool:
-    return (
-        replay.exact_components() == oracle.exact_components()
-        and replay.table_cells == oracle.table_cells
-        and replay.topology_digest == oracle.topology_digest
+_PRESENTATION_WHITESPACE_RE = re.compile(r"\s+")
+
+
+def _canonical_text(value: str) -> str:
+    """Apply only transport-level canonicalization proved safe for text."""
+
+    return unicodedata.normalize("NFC", value).replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _presentation_text(value: str) -> str:
+    """Return a diagnostic-only editorial projection of text.
+
+    This deliberately drops punctuation and folds whitespace only in the
+    presentation profile.  The result is never stored on a legal node and
+    never changes the default exact comparison.
+    """
+
+    canonical = _canonical_text(value)
+    without_punctuation = "".join(
+        character
+        for character in canonical
+        if not unicodedata.category(character).startswith("P")
+    )
+    return _PRESENTATION_WHITESPACE_RE.sub(" ", without_punctuation).strip()
+
+
+def _profile_text(value: str, profile: UKComparisonProfile) -> str:
+    if profile is UKComparisonProfile.EXACT:
+        return value
+    if profile is UKComparisonProfile.CANONICAL_TEXT_STATE:
+        return _canonical_text(value)
+    if profile is UKComparisonProfile.PRESENTATION_INSPECTION:
+        return _presentation_text(value)
+    raise ValueError(f"{UK_COMPARISON_RULE_ID}: unknown comparison profile {profile!r}")
+
+
+def _surface_equal(
+    replay: UKNodeSurface,
+    oracle: UKNodeSurface,
+    *,
+    profile: UKComparisonProfile,
+) -> bool:
+    replay_components = replay.exact_components()
+    oracle_components = oracle.exact_components()
+    if profile is UKComparisonProfile.EXACT:
+        components_equal = replay_components == oracle_components
+    else:
+        components_equal = all(
+            _profile_text(left, profile) == _profile_text(right, profile)
+            for left, right in zip(replay_components, oracle_components, strict=True)
+        )
+    if not components_equal or replay.topology_digest != oracle.topology_digest:
+        return False
+    if profile is UKComparisonProfile.EXACT:
+        return replay.table_cells == oracle.table_cells
+    if len(replay.table_cells) != len(oracle.table_cells):
+        return False
+    return all(
+        left.table_index == right.table_index
+        and left.row_index == right.row_index
+        and left.column_index == right.column_index
+        and left.kind == right.kind
+        and _profile_text(left.text, profile) == _profile_text(right.text, profile)
+        and left.row_key == right.row_key
+        and left.column_id == right.column_id
+        and left.rowspan == right.rowspan
+        and left.colspan == right.colspan
+        for left, right in zip(replay.table_cells, oracle.table_cells, strict=True)
     )
 
 
 def compare_snapshots(
     replay: UKComparisonSnapshot,
     oracle: UKComparisonSnapshot,
+    *,
+    profile: UKComparisonProfile = UKComparisonProfile.EXACT,
 ) -> tuple[UKComparisonRow, ...]:
-    """Compare rooted snapshots without normalization or first-wins lookup."""
+    """Compare rooted snapshots under one named, non-authorizing profile."""
 
     if replay.statute_id != oracle.statute_id:
         raise ValueError(
@@ -450,6 +552,7 @@ def compare_snapshots(
                     replay=replay_map.get(key),
                     oracle=oracle_map.get(key),
                     collision=collision,
+                    profile=profile,
                 )
             )
             continue
@@ -459,7 +562,7 @@ def compare_snapshots(
             disposition = UKComparisonDisposition.ONLY_ORACLE
         elif oracle_node is None:
             disposition = UKComparisonDisposition.ONLY_REPLAY
-        elif _surface_equal(replay_node, oracle_node):
+        elif _surface_equal(replay_node, oracle_node, profile=profile):
             disposition = UKComparisonDisposition.SAME
         else:
             disposition = UKComparisonDisposition.TEXT_DIFF
@@ -469,6 +572,7 @@ def compare_snapshots(
                 disposition=disposition,
                 replay=replay_node,
                 oracle=oracle_node,
+                profile=profile,
             )
         )
     return tuple(rows)
@@ -480,6 +584,7 @@ def compare_snapshots_at_coordinate(
     *,
     replay_coordinate: UKLegalStateCoordinate,
     oracle_coordinate: UKLegalStateCoordinate,
+    profile: UKComparisonProfile = UKComparisonProfile.EXACT,
 ) -> UKCoordinateComparison:
     """Refuse rooted text comparison until coordinates are commensurate."""
 
@@ -488,10 +593,15 @@ def compare_snapshots_at_coordinate(
         oracle_coordinate,
     )
     if commensurability.blocking:
-        return UKCoordinateComparison(commensurability=commensurability, rows=())
+        return UKCoordinateComparison(
+            commensurability=commensurability,
+            rows=(),
+            profile=profile,
+        )
     return UKCoordinateComparison(
         commensurability=commensurability,
-        rows=compare_snapshots(replay, oracle),
+        rows=compare_snapshots(replay, oracle, profile=profile),
+        profile=profile,
     )
 
 
