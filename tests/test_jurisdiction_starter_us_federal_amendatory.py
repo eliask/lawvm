@@ -95,6 +95,8 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
     RULE_INSERT_NESTED_SECTION_AFTER_HOST,
     RULE_INSERT_PUNCT_WORD_ANCHOR,
+    RULE_COMPOUND_PUNCTUATION_INSERT,
+    COMPOUND_PUNCTUATION_INSERT_FINDING_RULE_ID,
     SENTENCE_ANCHOR_INSERT_FINDING_RULE_ID,
     FLUSH_SENTENCE_FINDING_RULE_ID,
     FLUSH_MATTER_FINDING_RULE_ID,
@@ -14571,6 +14573,68 @@ def test_insert_punct_word_anchor_before_quoted_lowers_to_insert_before():
     assert signal_rule_id == ""
     assert disposition == ""
     assert materialized == "(b) The )2008 program applies."
+
+
+def test_compound_punct_word_children_lower_in_source_order_as_one_group():
+    # PL 115-72 §1005(b)(1)(B)(i) carries two direct item children under one
+    # subclause.  Each child owns its own typed quotedText anchor and comma
+    # insertion; the parent must not be treated as a two-quoted phrase swap.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction">'
+        '<num value="1">SEC. 1. </num><content>'
+        '<ref href="/us/usc/t11/s1228/b/1/B/i">Section 1228(b)(1)(B)(i) of title 11, '
+        'United States Code</ref> is amended by '
+        '<amendingAction type="amend">amending</amendingAction>—</content>'
+        '<subclause identifier="/us/pl/116/900/s1/I"><num value="I">(I) </num>'
+        '<chapeau>in the matter preceding paragraph (1)—</chapeau>'
+        '<item identifier="/us/pl/116/900/s1/I/aa"><num value="aa">(aa) </num>'
+        '<content>by <amendingAction type="insert">inserting</amendingAction> a comma '
+        'after “<quotedText>all debts provided for by the plan</quotedText>”; and</content>'
+        '</item><item identifier="/us/pl/116/900/s1/I/bb"><num value="bb">(bb) </num>'
+        '<content>by <amendingAction type="insert">inserting</amendingAction> a comma '
+        'after “<quotedText>allowed under section 503 of this title</quotedText>”.</content>'
+        '</item></subclause></section>'
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body)))
+    assert instr.witness_rule_id == RULE_COMPOUND_PUNCTUATION_INSERT
+    assert instr.action == "insert_after"
+    ops = tuple(op for op in (instr.operation, *instr.extra_operations) if op is not None)
+    assert len(ops) == 2
+    assert [op.op_id.rsplit("#", 1)[-1] for op in ops] == ["aa", "bb"]
+    assert [op.text_patch.selector.match_text for op in ops if op.text_patch is not None] == [
+        "all debts provided for by the plan",
+        "allowed under section 503 of this title",
+    ]
+    assert [op.text_patch.replacement for op in ops if op.text_patch is not None] == [
+        "all debts provided for by the plan,",
+        "allowed under section 503 of this title,",
+    ]
+    assert len({op.group_id for op in ops}) == 1
+    assert all(RULE_COMPOUND_PUNCTUATION_INSERT in op.provenance_tags for op in ops)
+
+
+def test_compound_punct_word_children_hold_out_mixed_action_family():
+    # Negative: one sibling is a strike, not a typed punctuation insertion.
+    # The candidate remains visible as a named residual; the generic two-operand
+    # branch must not reinterpret the siblings as one phrase replacement.
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction">'
+        '<num value="1">SEC. 1. </num><content>'
+        '<ref href="/us/usc/t11/s1228">Section 1228 of title 11</ref> is amended by '
+        '<amendingAction type="amend">amending</amendingAction>—</content>'
+        '<subclause identifier="/us/pl/116/900/s1/I"><num value="I">(I) </num>'
+        '<item identifier="/us/pl/116/900/s1/I/aa"><num value="aa">(aa) </num>'
+        '<content>by <amendingAction type="insert">inserting</amendingAction> a comma '
+        'after “<quotedText>alpha</quotedText>”; and</content></item>'
+        '<item identifier="/us/pl/116/900/s1/I/bb"><num value="bb">(bb) </num>'
+        '<content>by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>beta</quotedText>”.</content></item></subclause></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == COMPOUND_PUNCTUATION_INSERT_FINDING_RULE_ID
 
 
 def test_insert_node_after_section_with_paren_qualifier_lowers_to_insert_op():

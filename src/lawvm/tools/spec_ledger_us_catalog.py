@@ -719,6 +719,17 @@ _US_RULE_SPECS: Dict[str, str] = {
         "An 'inserting a comma/semicolon/period after/before <quoted>' instruction "
         "inserts a punctuation character at a quoted anchor without striking anything."
     ),
+    "us_amend_compound_punctuation_insert": (
+        "A parent USLM amendatory clause with multiple direct typed punctuation-insert "
+        "children lowers one exact punctuation patch per child in source order and "
+        "retains atomic grouping; it never swaps sibling anchors through the generic "
+        "two-operand branch."
+    ),
+    "us_amendatory_compound_punctuation_insert_unresolved": (
+        "A possible multi-child punctuation-insert family whose typed children do not "
+        "all prove compatible anchors remains a named refusal rather than being "
+        "reinterpreted as one phrase swap."
+    ),
     "us_amendatory_designation_anchor_insert": (
         "Classifier id for recognizing 'inserting after the designation of <unit>' "
         "or 'after the enumerator' shapes that target the OLRC editorial "
@@ -2374,6 +2385,8 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_residual_heading_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_duplicate_section_label": US_CONFIDENCE_CERTAIN,
     "us_amend_insert_punct_word_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_compound_punctuation_insert": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_compound_punctuation_insert_unresolved": US_CONFIDENCE_CERTAIN,
     "us_amendatory_designation_anchor_insert": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_designation_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_sentence_anchor_insert_not_section_representable": US_CONFIDENCE_HEURISTIC,

@@ -4135,6 +4135,18 @@ def test_real_title11_2016_2018_applicability_at_enactment_is_not_deferred() -> 
         finding.rule_id == APPLICABILITY_AT_ENACTMENT_RULE_ID
         for finding in report.lowering_findings
     )
+    # §1228's two direct typed punctuation-insert children must replay in source
+    # order as two comma patches; the prior generic two-quoted branch swapped the
+    # anchors and made LawVM wrong.  §1232 is intentionally kept separate: its
+    # remaining quote-glyph/wrapper mismatch is an oracle-suspect projection
+    # residual, not evidence for a replay quote-stripping fallback.
+    row1228 = next(row for row in report.rows if row.section_key == "11:1228")
+    assert row1228.row_status is USDryRunRowStatus.AGREE
+    assert row1228.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    row1232 = next(row for row in report.rows if row.section_key == "11:1232")
+    assert row1232.row_status is USDryRunRowStatus.RESIDUAL
+    assert row1232.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row1232.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
 
 
 @pytest.mark.skipif(

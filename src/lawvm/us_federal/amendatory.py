@@ -94,6 +94,15 @@ RULE_STRIKE_INSERT_CONTEXTUAL = "us_amend_strike_insert_contextual_anchor"
 RULE_STRIKE = "us_amend_strike"
 RULE_INSERT_AFTER = "us_amend_insert_after_anchor"
 RULE_INSERT_BEFORE = "us_amend_insert_before_anchor"
+# A compound source item may carry several typed punctuation insertions under
+# one parent clause (for example, two comma-after anchors in one subclause).
+# Keep the member family distinct from the generic two-quoted-operand swap: each
+# direct source child owns one anchor, and the emitted members retain source
+# order and atomic grouping.
+RULE_COMPOUND_PUNCTUATION_INSERT = "us_amend_compound_punctuation_insert"
+COMPOUND_PUNCTUATION_INSERT_FINDING_RULE_ID = (
+    "us_amendatory_compound_punctuation_insert_unresolved"
+)
 # A narrow insert-after form whose source leaves the OLD anchor unquoted
 # (``inserting after review the following “…”``).  The parser requires the
 # lexical anchor and the quoted replacement to match the same source clause;
@@ -6073,6 +6082,93 @@ _INSERT_PUNCT_WORD_ANCHOR_RE = re.compile(
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class _CompoundPunctuationInsert:
+    """One typed punctuation insertion owned by a direct source child."""
+
+    anchor: str
+    punctuation: str
+    where: str
+    operation_suffix: str
+
+
+def _compound_punctuation_children(
+    source_unit: ET.Element | None,
+) -> tuple[ET.Element, ...]:
+    """Return direct source children that carry their own amendatory action."""
+
+    if source_unit is None:
+        return ()
+    return tuple(
+        child
+        for child in source_unit
+        if _amending_actions(child)
+        and _localname(child.tag)
+        not in {"num", "chapeau", "quotedContent", "quotedText"}
+    )
+
+
+def _compound_punctuation_insert_candidate(source_unit: ET.Element | None) -> bool:
+    """Recognize a possible multi-child punctuation-insert family.
+
+    This is only a routing predicate.  Admission below requires one typed
+    ``quotedText`` anchor and one complete punctuation-word recognizer for
+    *every* direct action child; a partial/malformed family remains a finding.
+    """
+
+    children = _compound_punctuation_children(source_unit)
+    return len(children) >= 2 and any(
+        _INSERT_PUNCT_WORD_ANCHOR_RE.search(_text_of(child)) is not None
+        for child in children
+    )
+
+
+def _parse_compound_punctuation_inserts(
+    source_unit: ET.Element | None,
+) -> tuple[_CompoundPunctuationInsert, ...] | None:
+    """Admit a complete typed punctuation-insert child group, or return ``None``."""
+
+    children = _compound_punctuation_children(source_unit)
+    if len(children) < 2:
+        return None
+    parsed: list[_CompoundPunctuationInsert] = []
+    seen_suffixes: set[str] = set()
+    for child in children:
+        actions = _amending_actions(child)
+        quoted = _quoted_texts(child)
+        match = _INSERT_PUNCT_WORD_ANCHOR_RE.search(_text_of(child))
+        if len(actions) != 1 or actions[0].casefold() != "insert":
+            return None
+        if match is None or len(quoted) != 1:
+            return None
+        anchor = _collapse_inner_ws(match.group("anchor") or "")
+        if anchor != _collapse_inner_ws(quoted[0]):
+            return None
+        punctuation = _punct_word_to_operand_char(match.group("punct_word"))
+        if punctuation is None:
+            return None
+        source_id = (child.get("identifier") or child.get("id") or "").strip()
+        if source_id:
+            suffix = source_id.rsplit("/", 1)[-1]
+        else:
+            material = f"{_localname(child.tag)}|{_text_of(child)}|{anchor}|{punctuation}"
+            suffix = "occurrence-" + hashlib.sha256(material.encode()).hexdigest()
+        if not suffix or suffix in seen_suffixes:
+            return None
+        seen_suffixes.add(suffix)
+        parsed.append(
+            _CompoundPunctuationInsert(
+                anchor=anchor,
+                punctuation=punctuation,
+                where=(match.group("where") or "after").casefold(),
+                operation_suffix=suffix,
+            )
+        )
+    return tuple(parsed)
+
+
 # "inserting '<X>' after the term '<Y>' each place such term appears" — a
 # phrase-swap of X joined after anchor Y, applied to every occurrence of Y
 # (the ``_is_each_place_instruction`` machinery sets ``occurrence = -1``). The
@@ -11431,6 +11527,8 @@ def _lower_instruction(
     # full ladder path (they genuinely need the located node). This trades nothing:
     # the precise quoted string is the strike's real, unambiguous anchor.
     _text_strike_target = _section_scoped(address) if _has_roman_ambiguous_subsection_head(address) else None
+    compound_punctuation_inserts = _parse_compound_punctuation_inserts(source_unit)
+    compound_punctuation_candidate = _compound_punctuation_insert_candidate(source_unit)
     inverted_tail_match = _INVERTED_TAIL_STRIKE_RE.search(raw_text)
     inverted_tail_anchor_match = _INVERTED_TAIL_STRIKE_ANCHOR_RE.search(raw_text)
     inverted_tail = _parse_inverted_tail_strike_insert(inverted_tail_match, quoted)
@@ -11455,6 +11553,48 @@ def _lower_instruction(
             HEADING_INSERT_FINDING_RULE_ID,
             "heading-only insert is not section-representable; held out rather "
             "than applying its operand to statutory text",
+        )
+    elif compound_punctuation_inserts is not None:
+        # A parent source clause may contain several direct child items, each
+        # owning one punctuation-word insertion.  The child action/quotedText
+        # carriers are the semantic proof; source order is the enacted order,
+        # and the final instruction epilogue stamps one atomic group over all
+        # members.  Do not let the generic two-quoted-operand branch swap two
+        # anchors into one unrelated phrase replacement.
+        members: list[LegalOperation] = []
+        for edit in compound_punctuation_inserts:
+            replacement = (
+                _join_insert_before(edit.anchor, edit.punctuation)
+                if edit.where == "before"
+                else _join_insert_after(edit.anchor, edit.punctuation)
+            )
+            members.append(
+                _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_COMPOUND_PUNCTUATION_INSERT,
+                    operation_id=f"{instruction_id}#{edit.operation_suffix}",
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(edit.anchor),
+                        replacement=replacement,
+                    ),
+                    extra_provenance_tags=_selector_provenance(
+                        (
+                            RULE_COMPOUND_PUNCTUATION_INSERT,
+                            RULE_INSERT_PUNCT_WORD_ANCHOR,
+                        )
+                    ),
+                )
+            )
+        op = members[0]
+        extra_ops.extend(members[1:])
+        witness_rule_id = RULE_COMPOUND_PUNCTUATION_INSERT
+    elif compound_punctuation_candidate:
+        finding = _finding(
+            COMPOUND_PUNCTUATION_INSERT_FINDING_RULE_ID,
+            "compound punctuation insertion carried multiple direct source "
+            "children, but every child did not prove one typed quoted anchor and "
+            "punctuation-word operand; held out rather than swapping anchors",
         )
     elif family == "strike_insert" and _STRIKE_PUNCT_WORD_ANCHOR_RE.search(raw_text) is not None:
         # The punctuation-anchor parser found a recognizable prefix, but its
