@@ -5,7 +5,7 @@ from functools import lru_cache
 from types import SimpleNamespace
 import json
 import sys
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -1126,7 +1126,8 @@ def test_replay_plan_build_forwards_source_correction_gate(monkeypatch) -> None:
     replay_plan.build_replay_plan_inspection(Namespace(statute_id="2000/1"))
 
     assert captured["records"] == ([{"statute_id": "2000/1"}], None, None)
-    assert captured["resolver_args"][-1] is False
+    resolver_args = cast(tuple[object, ...], captured["resolver_args"])
+    assert resolver_args[-1] is False
 
 
 def test_classify_main_prints_counts(capsys, monkeypatch) -> None:
