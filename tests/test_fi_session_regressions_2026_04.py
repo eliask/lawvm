@@ -57,6 +57,7 @@ from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.johtolause.api import parse_clause
 from lawvm.finland.ops import OpType, AmendmentOp, ResolvedOp, get_replay_profile
 from lawvm.finland.replay_entrypoint import replay_xml
+from lawvm.finland.replay_history_emission import EXACT_ITEM_NODE_PROJECTION_RULE_ID
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.statute import ReplayState
@@ -2392,6 +2393,7 @@ def test_1990_650_2003_127_chapter_11a_does_not_absorb_voimaantulo_section() -> 
 def test_2014_527_2026_178_section_225_binds_item_payload_to_scoped_subsection() -> None:
     """Same-label carried items from shifted moments must not override scoped item payloads."""
     source_pathologies = []
+    legal_operations: list[LegalOperation] = []
     replay = call_replay_xml(
         replay_xml,
         request=ReplayXmlRequest(
@@ -2399,7 +2401,10 @@ def test_2014_527_2026_178_section_225_binds_item_payload_to_scoped_subsection()
             mode="official_consolidation",
             quiet=True,
         ),
-        sinks=ReplayXmlSinks(source_pathologies_out=source_pathologies),
+        sinks=ReplayXmlSinks(
+            lo_ops_out=legal_operations,
+            source_pathologies_out=source_pathologies,
+        ),
     )
 
     section_225 = replay.materialized_state.find_section("225", "20")
@@ -2418,6 +2423,25 @@ def test_2014_527_2026_178_section_225_binds_item_payload_to_scoped_subsection()
 
     assert "teollisuuspäästöportaalin perustamisesta" in item_7_text
     assert "rikkoo otsoniasetuksen 4 tai 5 artiklan" not in item_7_text
+    exact_item_rows = [
+        operation
+        for operation in legal_operations
+        if operation.source.statute_id == "2026/178"
+        and operation.target.path[:2]
+        == (("chapter", "20"), ("section", "225"))
+        and operation.target.path[-1][0] == "paragraph"
+        and operation.target.path[-1][1] in {"7", "8", "10", "11", "12"}
+    ]
+    assert {operation.target.path[-1][1] for operation in exact_item_rows} == {
+        "7",
+        "8",
+        "10",
+        "11",
+        "12",
+    }
+    assert {
+        operation.witness_rule_id for operation in exact_item_rows
+    } == {EXACT_ITEM_NODE_PROJECTION_RULE_ID}
     assert all(
         record.address != "chapter:20/section:225"
         for record in replay.products.fold_timeline_authority_residuals

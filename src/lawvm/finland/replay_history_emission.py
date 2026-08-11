@@ -1990,7 +1990,16 @@ def emit_granular_subsection_timeline_ops(
             ),
             source=source,
         )
-        if descendant_kind == "intro":
+        if descendant_kind == "item":
+            # The granular lane owns the exact parsed paragraph directly.  A
+            # coarse section witness would hide that child projection from
+            # the fold/timeline authority audit and make the parent look
+            # stale even though the child timeline is source-authorized.
+            exact_row = dc_replace(
+                exact_row,
+                witness_rule_id=EXACT_ITEM_NODE_PROJECTION_RULE_ID,
+            )
+        elif descendant_kind == "intro":
             exact_row = dc_replace(
                 exact_row,
                 witness_rule_id=EXACT_INTRO_NODE_PROJECTION_RULE_ID,

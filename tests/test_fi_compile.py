@@ -6059,6 +6059,147 @@ def test_group_surface_does_not_reuse_payload_claimed_by_another_section_op() ->
     )
 
 
+def test_group_surface_projects_unique_typed_descendant_item_slot() -> None:
+    """A descendant-only group owns only the source subsection carrying its item."""
+    from lawvm.finland.compile_group_surface import BuildGroupSurfaceRequest, build_group_surface
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    muutos_tree = etree.fromstring(
+        """
+        <act xmlns="urn:test">
+          <body>
+            <hcontainer name="statuteProvisionsWrapper">
+              <chapter>
+                <num>20 luku</num>
+                <section>
+                  <num>225 §</num>
+                  <subsection>
+                    <num>1</num>
+                    <paragraph><num>7</num><content>selected payload</content></paragraph>
+                  </subsection>
+                  <subsection>
+                    <num>2</num>
+                    <paragraph><num>8</num><content>other payload</content></paragraph>
+                  </subsection>
+                </section>
+              </chapter>
+            </hcontainer>
+          </body>
+        </act>
+        """
+    )
+    op = AmendmentOp(
+        op_id="item-7",
+        op_type=OpType.REPLACE,
+        target_section="225",
+        target_unit_kind="section",
+        target_chapter="20",
+        target_paragraph=1,
+        target_item="7",
+        source_statute="2026/178",
+    )
+
+    result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=[op],
+            amendment_group_ops=(op,),
+            target_unit_kind="section",
+            target_norm="225",
+            target_chapter="20",
+            target_part=None,
+            source_model=AmendmentSourceModel.from_tree(
+                muutos_tree,
+                source_ref="2026/178",
+            ),
+        )
+    )
+
+    assert result.output.body_ir is not None
+    assert [child.label for child in result.output.body_ir.children if child.kind is IRNodeKind.SUBSECTION] == ["1"]
+    body_text = irnode_to_text(result.output.body_ir)
+    assert "selected payload" in body_text
+    assert "other payload" not in body_text
+    finding = next(
+        finding
+        for finding in result.findings()
+        if finding.kind == "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION"
+    )
+    assert finding.detail["disposition"] == "projected_exact_typed_item_slots"
+    assert finding.detail["selected_payload_slot_labels"] == ("1",)
+    assert finding.detail["excluded_payload_slots"][0]["payload_slot_label"] == "2"
+    assert result.output.body_ir.attrs["lawvm_payload_surface_projection"] == (
+        "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION"
+    )
+
+
+def test_group_surface_keeps_ambiguous_typed_descendant_slots_visible() -> None:
+    """A repeated item label cannot silently choose one source subsection."""
+    from lawvm.finland.compile_group_surface import BuildGroupSurfaceRequest, build_group_surface
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    muutos_tree = etree.fromstring(
+        """
+        <act xmlns="urn:test">
+          <body>
+            <hcontainer name="statuteProvisionsWrapper">
+              <chapter>
+                <num>20 luku</num>
+                <section>
+                  <num>225 §</num>
+                  <subsection>
+                    <num>1</num>
+                    <paragraph><num>7</num><content>first candidate</content></paragraph>
+                  </subsection>
+                  <subsection>
+                    <num>2</num>
+                    <paragraph><num>7</num><content>second candidate</content></paragraph>
+                  </subsection>
+                </section>
+              </chapter>
+            </hcontainer>
+          </body>
+        </act>
+        """
+    )
+    op = AmendmentOp(
+        op_id="item-7-ambiguous",
+        op_type=OpType.REPLACE,
+        target_section="225",
+        target_unit_kind="section",
+        target_chapter="20",
+        target_paragraph=1,
+        target_item="7",
+        source_statute="2026/178",
+    )
+
+    result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=[op],
+            amendment_group_ops=(op,),
+            target_unit_kind="section",
+            target_norm="225",
+            target_chapter="20",
+            target_part=None,
+            source_model=AmendmentSourceModel.from_tree(
+                muutos_tree,
+                source_ref="2026/178",
+            ),
+        )
+    )
+
+    assert result.output.body_ir is not None
+    body_text = irnode_to_text(result.output.body_ir)
+    assert "first candidate" in body_text
+    assert "second candidate" in body_text
+    finding = next(
+        finding
+        for finding in result.findings()
+        if finding.kind == "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION"
+    )
+    assert finding.detail["disposition"] == "unprojected_unresolved"
+    assert "lawvm_payload_surface_projection" not in result.output.body_ir.attrs
+
+
 def test_lower_group_binds_complete_insert_payload_after_exact_vacating_relabel() -> None:
     from lawvm.core.payload_elaboration import PayloadCompletenessWitness
     from lawvm.finland.compile_group_lowering import (
