@@ -1904,6 +1904,74 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A structured successor presented before its proved source predecessor is "
         "refused with a dependency finding instead of being reordered by iteration."
     ),
+    # --- Classifier admission and source-manifestation adjudication ---------------
+    "us_classifier_admission_matrix": (
+        "The U.S. oracle/codification projection inventory is an explicit evidence "
+        "matrix containing a proposition, bounded transformation, primary witness, "
+        "positive and nearest replay-bug canaries, a falsifier, held-out result, "
+        "maximum claim, and forbidden uses; the matrix never authorizes replay."
+    ),
+    "us_classifier_rule_uninventoried": (
+        "A comparison classifier without an admission-matrix row remains an "
+        "unexplained residual and cannot be promoted into the oracle-suspect lane."
+    ),
+    "us_classifier_canary_missing": (
+        "A classifier admission row missing a required positive, nearest replay-bug, "
+        "or falsifier canary stays held out rather than inheriting authority from a "
+        "nearby rule."
+    ),
+    "us_classifier_canary_expectation_failed": (
+        "A classifier canary whose typed rule or expected disposition does not match "
+        "its matrix row is rejected as an admission proof."
+    ),
+    "us_classifier_nearest_replay_bug_canary_not_rejected": (
+        "A classifier that accepts its nearest replay-bug canary is measured as a "
+        "false accept and held out, even when a positive example closes."
+    ),
+    "us_classifier_falsifier_canary_not_rejected": (
+        "A classifier that accepts its falsifier canary remains held out and cannot "
+        "be promoted by aggregate oracle overlap."
+    ),
+    "us_classifier_projection_complete_residual_not_closed": (
+        "A proposed comparison transformation that does not close the complete "
+        "residual remains unresolved instead of being typed oracle_suspect."
+    ),
+    "us_classifier_compact_full_parity_unproved": (
+        "Classifier admission is withheld until compact and full measurement "
+        "projections preserve exact row identities and dispositions."
+    ),
+    "us_classifier_replay_authority_blocked": (
+        "Classifier and source-manifestation evidence carries an explicit blocked "
+        "replay/execution authority and cannot mint or widen a legal operation."
+    ),
+    "us_source_truncated_payload_source_manifestation": (
+        "A source-truncated payload is attributed to the source manifestation only "
+        "when a related official manifestation is available and complete."
+    ),
+    "us_source_truncated_payload_extractor": (
+        "A related official manifestation can classify extractor truncation only "
+        "when the typed extractor phase, not the source, owns the lost continuation."
+    ),
+    "us_source_truncated_payload_selector": (
+        "A source-truncated payload with a typed selector error remains a selector "
+        "residual and cannot be laundered into an editorial oracle classification."
+    ),
+    "us_source_truncated_payload_compound": (
+        "A missing sibling/member in a compound source operation is retained as a "
+        "compound omission rather than blamed on an official source manifestation."
+    ),
+    "us_source_truncated_payload_other_event_oracle_content": (
+        "Oracle continuation owned by another typed event is kept separate from "
+        "source-manifestation and extractor truncation."
+    ),
+    "us_source_truncated_payload_unresolved": (
+        "A source-truncation comparison without a complete bounded owner remains an "
+        "unresolved typed residual."
+    ),
+    "us_source_truncated_payload_manifestation_relationship_unproved": (
+        "An alternate official manifestation without an explicit relationship to "
+        "the primary source cannot prove a truncation or replace the replay base."
+    ),
     # --- Apply receipt contract (§2.3 / §4 WriteReceipt divergence-naming) -------------
     "us_section_redesignate_relabel": (
         "A US RENUMBER (redesignation) op's per-op WriteReceipt bound_target_path "
