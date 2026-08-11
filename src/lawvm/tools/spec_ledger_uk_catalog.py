@@ -69,6 +69,10 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "An effect-feed occurrence whose identity has no canonical parsed record remains conserved and blocks account completeness rather than disappearing during semantic deduplication.",
     "uk_effect_feed_account.record_integrity_invalid":
         "A post-publication mutation of a mutable effect record invalidates the account root and blocks completeness instead of silently retaining source-account authority.",
+    "uk_effect_feed_account.occurrence_version_v1":
+        "Each UK effect occurrence retains a body/record digest and explicit single-source, identical, unresolved, or conflict-blocked version status; no feed order or absent chronology silently chooses supersession.",
+    "uk.second_frontend.typed_effect_owner_audit.v1":
+        "The UK second-frontend qualification report remains a read-only blocked-owner audit over typed effect rows; it cannot grant selector, legal-state, identity, occupancy, or public-claim authority.",
     "uk_oracle_suspect_proof_validated":
         "An oracle-suspect claim is reportable only after exact rooted subject, source/account, coordinate, landed receipt, independent write audit, and mutation-event proof validate together.",
     "uk_oracle_suspect_proof_rejected":

@@ -3,6 +3,7 @@ from __future__ import annotations
 from lawvm.uk_legislation.effect_feed_account import (
     UK_EFFECT_ACCOUNT_OCCURRENCE_ID_MISSING_RULE_ID,
     UKEffectFeedConvergenceStatus,
+    UKEffectOccurrenceVersionStatus,
     UKEffectPageResponse,
     acquire_convergent_effect_feed,
     build_effect_feed_account,
@@ -73,6 +74,13 @@ def test_account_head_is_stable_under_input_fetch_order() -> None:
     assert first.complete is True
     assert first.account_root == second.account_root
     assert [occurrence.effect_id for occurrence in first.occurrences] == ["one", "two"]
+    assert [
+        version.status for version in first.occurrence_versions
+    ] == [
+        UKEffectOccurrenceVersionStatus.SINGLE_SOURCE,
+        UKEffectOccurrenceVersionStatus.SINGLE_SOURCE,
+    ]
+    assert first.occurrence_versions[0].record_digest == first.record_digests[0]
     assert first.to_dict()["occurrence_count"] == 2
 
 
@@ -102,6 +110,36 @@ def test_account_occurrences_keep_duplicate_effect_rows_before_dedup() -> None:
     # canonical record.
     assert len(account.occurrences) == 2
     assert len(account.records) == 1
+    assert all(
+        version.status is UKEffectOccurrenceVersionStatus.IDENTICAL
+        for version in account.occurrence_versions
+    )
+
+
+def test_conflicting_duplicate_versions_remain_blocked_and_witnessed() -> None:
+    page_one = "https://example.test/data.feed"
+    account = build_effect_feed_account(
+        "ukpga/2020/17",
+        ((page_one, _feed(total_pages="1", effect_id="same", extra_effect_id="same", comments="first")),),
+    )
+
+    assert account.complete is False
+    assert all(
+        version.status is UKEffectOccurrenceVersionStatus.CONFLICT_BLOCKED
+        for version in account.occurrence_versions
+    )
+    assert all(version.record_digest == "" for version in account.occurrence_versions)
+
+
+def test_missing_occurrence_identity_is_an_unresolved_version_row() -> None:
+    page_one = "https://example.test/data.feed"
+    account = build_effect_feed_account(
+        "ukpga/2020/17",
+        ((page_one, _feed(total_pages="1", effect_id="")),),
+    )
+
+    assert account.complete is False
+    assert account.occurrence_versions[0].status is UKEffectOccurrenceVersionStatus.UNRESOLVED
 
 
 def test_account_root_covers_all_source_bearing_effect_fields() -> None:

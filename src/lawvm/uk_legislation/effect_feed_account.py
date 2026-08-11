@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import Protocol
@@ -19,6 +20,8 @@ from typing import Protocol
 from lxml import etree as ET
 
 from lawvm.uk_legislation.effects import (
+    UK_EFFECT_FEED_DUPLICATE_ID_CONFLICT_RULE_ID,
+    UK_EFFECT_FEED_DUPLICATE_ID_DEDUP_RULE_ID,
     UKEffectFeedGenerationCertificate,
     UKEffectRecord,
     _effect_feed_page_number,
@@ -38,6 +41,9 @@ UK_EFFECT_ACCOUNT_OCCURRENCE_UNPARSED_RULE_ID = (
 )
 UK_EFFECT_ACCOUNT_INTEGRITY_INVALID_RULE_ID = (
     "uk_effect_feed_account.record_integrity_invalid"
+)
+UK_EFFECT_ACCOUNT_OCCURRENCE_VERSION_RULE_ID = (
+    "uk_effect_feed_account.occurrence_version_v1"
 )
 
 
@@ -110,6 +116,54 @@ class UKEffectOccurrence:
             raise ValueError(f"{UK_EFFECT_ACCOUNT_RULE_ID}: invalid occurrence position")
 
 
+class UKEffectOccurrenceVersionStatus(StrEnum):
+    """Source-account status for one occurrence/version row.
+
+    SUPERSEDED_WITH_WITNESS is intentionally not inferred by this account
+    builder: the current feed schema exposes no authoritative chronology
+    relation. A future source-owned adapter may emit it only with an explicit
+    witness; absent that witness, competing variants stay CONFLICT_BLOCKED.
+    """
+
+    SINGLE_SOURCE = "single_source"
+    IDENTICAL = "identical"
+    SUPERSEDED_WITH_WITNESS = "superseded_with_witness"
+    CONFLICT_BLOCKED = "conflict_blocked"
+    UNRESOLVED = "unresolved"
+
+
+@dataclass(frozen=True, slots=True)
+class UKEffectOccurrenceVersion:
+    """One occurrence/version witness retained before replay lowering."""
+
+    occurrence_id: str
+    effect_id: str
+    body_sha256: str
+    record_digest: str
+    modified: str
+    status: UKEffectOccurrenceVersionStatus
+
+    def __post_init__(self) -> None:
+        if not self.occurrence_id:
+            raise ValueError(
+                f"{UK_EFFECT_ACCOUNT_OCCURRENCE_VERSION_RULE_ID}: occurrence_id is required"
+            )
+        if type(self.status) is not UKEffectOccurrenceVersionStatus:
+            raise TypeError(
+                f"{UK_EFFECT_ACCOUNT_OCCURRENCE_VERSION_RULE_ID}: invalid status"
+            )
+        for field_name in ("body_sha256", "record_digest"):
+            value = getattr(self, field_name)
+            if value and (
+                len(value) != 64
+                or any(char not in "0123456789abcdef" for char in value)
+            ):
+                raise ValueError(
+                    f"{UK_EFFECT_ACCOUNT_OCCURRENCE_VERSION_RULE_ID}: "
+                    f"{field_name} must be lowercase SHA-256"
+                )
+
+
 @dataclass(frozen=True, slots=True)
 class UKEffectFeedAccountHead:
     statute_id: str
@@ -124,6 +178,7 @@ class UKEffectFeedAccountHead:
         UKEffectFeedConvergenceStatus.PINNED_OFFLINE
     )
     convergence_witnesses: tuple[str, ...] = ()
+    occurrence_versions: tuple[UKEffectOccurrenceVersion, ...] = ()
 
     @property
     def integrity_valid(self) -> bool:
@@ -149,6 +204,7 @@ class UKEffectFeedAccountHead:
             parse_rejection_rules=self.parse_rejection_rules,
             convergence_status=self.convergence_status,
             convergence_witnesses=self.convergence_witnesses,
+            occurrence_versions=self.occurrence_versions,
         )
         return expected_root == self.account_root
 
@@ -173,6 +229,23 @@ class UKEffectFeedAccountHead:
                 and occurrence.effect_id in record_ids
                 for occurrence in self.occurrences
             )
+            and len(self.occurrence_versions) == len(self.occurrences)
+            and all(
+                version.occurrence_id == occurrence.occurrence_id
+                for version, occurrence in zip(
+                    self.occurrence_versions,
+                    self.occurrences,
+                    strict=True,
+                )
+            )
+            and not any(
+                version.status
+                in {
+                    UKEffectOccurrenceVersionStatus.CONFLICT_BLOCKED,
+                    UKEffectOccurrenceVersionStatus.UNRESOLVED,
+                }
+                for version in self.occurrence_versions
+            )
             and self.integrity_valid
         )
 
@@ -196,6 +269,17 @@ class UKEffectFeedAccountHead:
                 for witness in self.page_witnesses
             ],
             "occurrence_count": len(self.occurrences),
+            "occurrence_versions": [
+                {
+                    "occurrence_id": version.occurrence_id,
+                    "effect_id": version.effect_id,
+                    "body_sha256": version.body_sha256,
+                    "record_digest": version.record_digest,
+                    "modified": version.modified,
+                    "status": version.status.value,
+                }
+                for version in self.occurrence_versions
+            ],
             "record_count": len(self.records),
             "record_digests": list(self.record_digests),
             "integrity_valid": self.integrity_valid,
@@ -258,6 +342,64 @@ def _record_digest(record: UKEffectRecord) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _occurrence_versions(
+    occurrences: tuple[UKEffectOccurrence, ...],
+    records: tuple[UKEffectRecord, ...],
+    parse_rejections: Sequence[Mapping[str, object]],
+) -> tuple[UKEffectOccurrenceVersion, ...]:
+    """Build a lossless occurrence/version ledger without choosing precedence."""
+
+    record_by_id = {
+        record.effect_id: record
+        for record in records
+        if record.effect_id
+    }
+    occurrence_counts = Counter(
+        occurrence.effect_id for occurrence in occurrences if occurrence.effect_id
+    )
+    duplicate_status: dict[str, UKEffectOccurrenceVersionStatus] = {}
+    for rejection in parse_rejections:
+        effect_id = rejection.get("effect_id")
+        rule_id = rejection.get("rule_id")
+        if not isinstance(effect_id, str) or not effect_id:
+            continue
+        if rule_id == UK_EFFECT_FEED_DUPLICATE_ID_CONFLICT_RULE_ID:
+            duplicate_status[effect_id] = (
+                UKEffectOccurrenceVersionStatus.CONFLICT_BLOCKED
+            )
+        elif (
+            rule_id == UK_EFFECT_FEED_DUPLICATE_ID_DEDUP_RULE_ID
+            and effect_id not in duplicate_status
+        ):
+            duplicate_status[effect_id] = UKEffectOccurrenceVersionStatus.IDENTICAL
+
+    rows: list[UKEffectOccurrenceVersion] = []
+    for occurrence in occurrences:
+        effect_id = occurrence.effect_id
+        record = record_by_id.get(effect_id)
+        status = duplicate_status.get(effect_id)
+        if status is None:
+            if not effect_id or record is None:
+                status = UKEffectOccurrenceVersionStatus.UNRESOLVED
+            elif occurrence_counts[effect_id] > 1:
+                # A repeated source identity with no explicit dedup receipt is
+                # not silently treated as precedence; retain it as unresolved.
+                status = UKEffectOccurrenceVersionStatus.UNRESOLVED
+            else:
+                status = UKEffectOccurrenceVersionStatus.SINGLE_SOURCE
+        rows.append(
+            UKEffectOccurrenceVersion(
+                occurrence_id=occurrence.occurrence_id,
+                effect_id=effect_id,
+                body_sha256=occurrence.body_sha256,
+                record_digest=_record_digest(record) if record is not None else "",
+                modified=record.modified if record is not None else "",
+                status=status,
+            )
+        )
+    return tuple(rows)
+
+
 def _occurrences_from_payload(
     *,
     locator: str,
@@ -300,6 +442,7 @@ def _account_root(
     parse_rejection_rules: tuple[str, ...],
     convergence_status: UKEffectFeedConvergenceStatus,
     convergence_witnesses: tuple[str, ...],
+    occurrence_versions: tuple[UKEffectOccurrenceVersion, ...],
 ) -> str:
     payload = {
         "statute_id": statute_id,
@@ -326,6 +469,17 @@ def _account_root(
                 "body_sha256": occurrence.body_sha256,
             }
             for occurrence in occurrences
+        ],
+        "occurrence_versions": [
+            {
+                "occurrence_id": version.occurrence_id,
+                "effect_id": version.effect_id,
+                "body_sha256": version.body_sha256,
+                "record_digest": version.record_digest,
+                "modified": version.modified,
+                "status": version.status.value,
+            }
+            for version in occurrence_versions
         ],
         "record_digests": list(record_digests),
         "generation": {
@@ -434,6 +588,11 @@ def build_effect_feed_account(
         rejection_rule_set.add(UK_EFFECT_ACCOUNT_OCCURRENCE_UNPARSED_RULE_ID)
     rejection_rules = tuple(sorted(rejection_rule_set))
     record_digests = tuple(_record_digest(record) for record in records)
+    occurrence_version_rows = _occurrence_versions(
+        occurrence_tuple,
+        records,
+        parse_rejections,
+    )
     root = _account_root(
         statute_id=statute_id,
         page_witnesses=page_tuple,
@@ -443,6 +602,7 @@ def build_effect_feed_account(
         parse_rejection_rules=rejection_rules,
         convergence_status=convergence_status,
         convergence_witnesses=witnesses,
+        occurrence_versions=occurrence_version_rows,
     )
     return UKEffectFeedAccountHead(
         statute_id=statute_id,
@@ -455,6 +615,7 @@ def build_effect_feed_account(
         account_root=root,
         convergence_status=convergence_status,
         convergence_witnesses=witnesses,
+        occurrence_versions=occurrence_version_rows,
     )
 
 
