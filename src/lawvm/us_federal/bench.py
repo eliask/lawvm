@@ -876,10 +876,14 @@ def run_bench(
 #     across processes. The farchive opens ``readonly=True`` so parallel readers
 #     are safe.
 #
-# Worker results carry ``report=None``: the heavy :class:`USDryRunReport` object
-# is dropped at the process boundary (the aggregate, the table and
-# ``to_jsonable`` all read only the projected scalars, so the JSON and aggregate
-# stay byte-identical). This also bounds per-worker resident memory.
+# Strict-mode worker results carry ``report=None``: the heavy
+# :class:`USDryRunReport` object is dropped at the process boundary (the
+# aggregate, the table and ``to_jsonable`` all read only the projected scalars,
+# so the JSON and aggregate stay byte-identical). The production partial-source
+# measurement lane deliberately retains reports, because the evidence pack must
+# project every available source after the process boundary; that retention is
+# explicit in :class:`_BenchShardTask` rather than an accidental serialization
+# side effect.
 
 # Hard pool-size ceiling. Each worker holds an open farchive handle and replays a
 # window at a time, so this bounds resident memory under the local Linux environment ceiling
@@ -1004,7 +1008,9 @@ def run_bench_parallel(
     read-only farchive handle) and reassembles the per-window results in corpus
     order. ``workers <= 1`` (or a corpus of <= 1 window) falls back to the serial
     :func:`run_bench` over a single shared handle, so the parallel path is always
-    a safe superset of the serial one.
+    a safe superset of the serial one. Both strict and partial-source modes are
+    eligible for parallel execution; the latter retains reports/source accounts
+    explicitly for measurement projection.
 
     Unlike :func:`run_bench`, this opens the archive itself (one handle per
     worker) rather than taking a shared handle — a SQLite connection must never
