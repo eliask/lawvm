@@ -92,7 +92,18 @@ def uk_target_lookup_root(target: LegalAddress) -> str:
     coordinate.
     """
 
-    if target.root in _UK_REPLAY_ALLOWED_ROOTS:
+    if target.root is not None:
+        if target.root not in _UK_REPLAY_ALLOWED_ROOTS:
+            # Unknown compartments are not legacy rootless witnesses.  Fail
+            # before any EID lookup can turn the malformed address into a
+            # body/supplements guess.  The normal production seam emits the
+            # typed ``root_unknown_for_uk_statute`` finding; direct resolver
+            # callers get the same fail-loud contract instead of a silent
+            # cross-compartment candidate.
+            raise ValueError(
+                "UK replay target root is not an allowed forest compartment: "
+                f"{target.root!r}"
+            )
         return target.root
     first_kind = str(target.path[0][0]).casefold() if target.path else ""
     return UK_SUPPLEMENTS_ROOT if first_kind == "schedule" else "body"

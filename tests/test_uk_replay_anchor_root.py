@@ -201,3 +201,36 @@ def test_schedule_insert_parent_eid_fallback_cannot_cross_body_root() -> None:
         item.kind == "uk_replay_schedule_paragraph_carrier_gap"
         for item in executor.adjudications_out
     )
+
+
+def test_unknown_root_is_rejected_before_replay_lookup() -> None:
+    """An unknown compartment cannot fall through to the colliding body EID."""
+
+    before = IRStatute(
+        statute_id="ukpga/2000/4",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="body"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="unknown-root-replay",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),), root="annex"),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="must not land"),
+        source=OperationSource(statute_id="ukpga/2000/5", title="Amending Act"),
+    )
+    executor = UKReplayExecutor(before, adjudications_out=[])
+
+    applied = executor.seam_apply_op(operation)
+
+    assert applied.applied is False
+    assert executor.statute is before
+    assert executor.statute.body.children[0].text == "body"
+    assert executor.adjudications_out
+    assert executor.adjudications_out[0].kind == "uk_replay_malformed_target_address"
+    assert executor.adjudications_out[0].detail["reason_code"] == (
+        "root_unknown_for_uk_statute"
+    )

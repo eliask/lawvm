@@ -971,3 +971,22 @@ Evidence and gates:
 
 This closes a W0B replay-lookup seam only.  It does not widen target recovery,
 grant global EIDs legal identity, or resolve any source/temporal frontier.
+
+### v302 UK unknown-root replay rejection (2026-08-11)
+
+The UK EID lookup helper now fails closed for an explicit compartment outside
+the typed ``body``/``supplements`` forest.  Unknown roots are no longer treated
+as rootless body witnesses; the normal replay seam emits the existing typed
+``uk_replay_malformed_target_address`` / ``root_unknown_for_uk_statute``
+diagnostic before lookup, while direct resolver callers fail loudly rather
+than receiving a cross-compartment candidate.
+
+Evidence and gates:
+
+- production ``LegalAddress(root="annex")`` replay witness proves the body
+  remains byte-identical and the malformed-target finding is conserved;
+- ``tests/test_uk_replay_anchor_root.py``: 3 passed;
+- targeted Ruff and Ty checks clean.
+
+This closes the unknown-root portion of W0B.  It does not add an annex forest,
+reinterpret rootless source witnesses, or widen any recovery rule.
