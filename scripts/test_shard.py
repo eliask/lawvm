@@ -362,6 +362,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # remain evidence while the durable source-account/universe owner is
         # explicitly blocked.
         "test_fi_source_history_qualification.py",
+        # Anchored FI historical-source bundle adapter: source/evidence-plane
+        # crosswalk qualification belongs with the existing source-history
+        # owner rather than falling into the unassigned-test residual.
+        "test_fi_source_history_adapter.py",
         # D2+D3 e2e: native-PDF SourceDocumentIR ingest + determinism firewall
         # (plan .claude/plans/calm-kindling-wand.md).
         "test_fi_source_document_pdf.py",
