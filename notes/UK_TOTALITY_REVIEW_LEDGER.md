@@ -990,3 +990,30 @@ Evidence and gates:
 
 This closes the unknown-root portion of W0B.  It does not add an annex forest,
 reinterpret rootless source witnesses, or widen any recovery rule.
+
+### v303 UK source manifestation assessment (2026-08-11)
+
+The existing UK XML content classifier now exposes a typed
+``UKSourceManifestationAssessment`` evidence carrier.  It records the work and
+requested manifestation, source locator/time, body digest, parsed schema
+identity, acquisition/content/legal-tree statuses, body/supplements/other root
+counts, source-quality tier, and a conserved typed finding.  The assessment
+derives replay-base admissibility only from ``parsed_nonempty``; metadata-only,
+malformed, schema-unsupported, unavailable, and typed-empty manifestations
+remain non-admissible without being collapsed to an ordinary empty statute.
+The builder reuses the one parsed content observation and carries no operation
+or execution authority.
+
+Evidence and gates:
+
+- metadata-only, malformed, typed-empty, and replay-base negative synthetic
+  witnesses;
+- archived production canaries for ``ukpga/1907/51``, ``ukpga/1972/70``, and
+  ``ukpga/1984/27`` (enacted XML metadata/PDF frontiers), plus a structured
+  ``ukpga/1985/66`` control;
+- source-state, acquisition-frontier, PDF-gap, and source-adjudication set:
+  421 passed;
+- targeted Ruff and Ty checks clean.
+
+This closes the W0C source-status carrier seam only.  It does not recover PDF
+text, choose a manifestation, or grant metadata evidence replay authority.

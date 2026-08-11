@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from lawvm.uk_legislation.source_state import (
     UKStatuteXmlAcquisitionStatus,
     UKStatuteXmlContentStatus,
     UKStatuteLegalTreeStatus,
     UKSourceStatus,
+    UKSourceQualityTier,
+    UKSourceRootCounts,
+    assess_uk_source_manifestation,
     classify_uk_statute_xml_acquisition,
     classify_uk_statute_xml_content,
     classify_uk_source_blob,
@@ -152,6 +157,108 @@ def test_uk_statute_xml_content_classifies_metadata_only_enacted_envelope() -> N
     assert state.has_schedules is False
     assert state.usable_as_replay_base is False
     assert state.to_dict()["xml_content_status"] == "metadata_only"
+
+
+def test_source_manifestation_assessment_is_complete_and_non_authoritative() -> None:
+    blob = b"""<?xml version="1.0"?>
+<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
+    NumberOfProvisions="0">
+  <ukm:Metadata xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata"/>
+</Legislation>"""
+
+    assessment = assess_uk_source_manifestation(
+        work_id="ukpga/1907/51",
+        requested_manifestation="enacted",
+        source_locator="https://example.test/1907/51/enacted/data.xml",
+        blob=blob,
+        retrieved_at="2026-08-11T00:00:00Z",
+    )
+
+    assert assessment.source_quality_tier is UKSourceQualityTier.METADATA_ONLY
+    assert assessment.legal_tree_status is UKStatuteLegalTreeStatus.METADATA_ONLY
+    assert assessment.replay_base_admissible is False
+    assert assessment.body_sha256
+    assert assessment.schema_identity.endswith("#Legislation")
+    assert assessment.root_counts == UKSourceRootCounts()
+    assert assessment.findings[0].blocking is True
+    assert assessment.to_dict()["source_locator"].endswith("data.xml")
+
+
+def test_source_manifestation_assessment_preserves_typed_empty_state() -> None:
+    blob = b"""<?xml version="1.0"?>
+<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
+    RestrictStartDate="2017-12-01">
+  <Body Status="Repealed"><P1 id="section-1" Status="Repealed"/></Body>
+</Legislation>"""
+
+    assessment = assess_uk_source_manifestation(
+        work_id="ukpga/1985/66",
+        requested_manifestation="latest_revised",
+        source_locator="https://example.test/1985/66/data.xml",
+        blob=blob,
+    )
+
+    assert assessment.source_quality_tier is UKSourceQualityTier.STRUCTURED_XML
+    assert (
+        assessment.legal_tree_status
+        is UKStatuteLegalTreeStatus.PARSED_EMPTY_TYPED_LEGAL_STATE
+    )
+    assert assessment.replay_base_admissible is False
+    assert assessment.findings[0].rule_id.endswith("typed_empty_legal_state")
+
+
+def test_source_manifestation_assessment_types_malformed_xml() -> None:
+    assessment = assess_uk_source_manifestation(
+        work_id="ukpga/1907/51",
+        requested_manifestation="enacted",
+        source_locator="https://example.test/malformed.xml",
+        blob=b"<Legislation>" + b"x" * 100,
+    )
+
+    assert assessment.source_quality_tier is UKSourceQualityTier.MALFORMED
+    assert assessment.legal_tree_status is UKStatuteLegalTreeStatus.MALFORMED
+    assert assessment.replay_base_admissible is False
+    assert assessment.findings[0].blocking is True
+
+
+_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+
+
+def test_real_archive_source_manifestation_canaries() -> None:
+    """The archived PDF-only Acts are typed metadata frontiers in production."""
+
+    if not _DB_PATH.exists():
+        import pytest
+
+        pytest.skip("UK farchive is not available")
+    from farchive import Farchive
+
+    from lawvm.uk_legislation.source_state import UKSourceQualityTier
+
+    with Farchive(str(_DB_PATH), readonly=True) as archive:
+        for statute_id in ("ukpga/1907/51", "ukpga/1972/70", "ukpga/1984/27"):
+            locator = f"https://www.legislation.gov.uk/{statute_id}/enacted/data.xml"
+            blob = archive.get(locator)
+            assessment = assess_uk_source_manifestation(
+                work_id=statute_id,
+                requested_manifestation="enacted",
+                source_locator=locator,
+                blob=blob,
+            )
+            assert assessment.source_quality_tier is UKSourceQualityTier.METADATA_ONLY
+            assert assessment.replay_base_admissible is False
+
+        modern_id = "ukpga/1985/66"
+        locator = f"https://www.legislation.gov.uk/{modern_id}/enacted/data.xml"
+        assessment = assess_uk_source_manifestation(
+            work_id=modern_id,
+            requested_manifestation="enacted",
+            source_locator=locator,
+            blob=archive.get(locator),
+        )
+        assert assessment.source_quality_tier is UKSourceQualityTier.STRUCTURED_XML
+        assert assessment.replay_base_admissible is True
+        assert assessment.root_counts.structural > 0
 
 
 def test_uk_enacted_blob_replay_base_usability_rejects_metadata_only() -> None:

@@ -5,6 +5,7 @@ from typing_extensions import override
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
+import hashlib
 from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import urlsplit
@@ -129,6 +130,135 @@ class UKStatuteLegalTreeStatus(StrEnum):
     UNREADABLE = "unreadable"
 
 
+class UKSourceQualityTier(StrEnum):
+    """Evidence quality of one post-parse UK manifestation."""
+
+    STRUCTURED_XML = "structured_xml"
+    METADATA_ONLY = "metadata_only"
+    SCHEMA_UNSUPPORTED = "schema_unsupported"
+    MALFORMED = "malformed"
+    SOURCE_UNAVAILABLE = "source_unavailable"
+
+
+@dataclass(frozen=True, slots=True)
+class UKSourceRootCounts:
+    """Root-partitioned structural counts from one parsed manifestation."""
+
+    body_structural: int = 0
+    body_live: int = 0
+    supplements_structural: int = 0
+    supplements_live: int = 0
+    other_structural: int = 0
+    other_live: int = 0
+
+    @property
+    def structural(self) -> int:
+        return (
+            self.body_structural
+            + self.supplements_structural
+            + self.other_structural
+        )
+
+    @property
+    def live(self) -> int:
+        return self.body_live + self.supplements_live + self.other_live
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "body_structural": self.body_structural,
+            "body_live": self.body_live,
+            "supplements_structural": self.supplements_structural,
+            "supplements_live": self.supplements_live,
+            "other_structural": self.other_structural,
+            "other_live": self.other_live,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class UKSourceManifestationFinding:
+    """Typed source/evidence finding; never a replay authorization."""
+
+    rule_id: str
+    blocking: bool
+    witness: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.rule_id.strip():
+            raise ValueError("source manifestation finding requires rule_id")
+
+
+@dataclass(frozen=True, slots=True)
+class UKSourceManifestationAssessment:
+    """Complete source-plane assessment for one requested manifestation.
+
+    The carrier is deliberately independent of ``IRStatute``.  It records
+    what was observed at acquisition/parse time and exposes a derived replay
+    base gate, but it contains no operation, target, or execution authority.
+    """
+
+    work_id: str
+    requested_manifestation: str
+    source_locator: str
+    retrieved_at: str
+    body_sha256: str
+    media_type: str
+    schema_identity: str
+    byte_status: UKStatuteXmlAcquisitionStatus
+    content_status: UKStatuteXmlContentStatus
+    legal_tree_status: UKStatuteLegalTreeStatus
+    root_counts: UKSourceRootCounts
+    source_quality_tier: UKSourceQualityTier
+    findings: tuple[UKSourceManifestationFinding, ...] = ()
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "work_id",
+            "requested_manifestation",
+            "source_locator",
+            "media_type",
+        ):
+            if not getattr(self, field_name).strip():
+                raise ValueError(
+                    f"source manifestation assessment requires {field_name}"
+                )
+        if self.body_sha256 and (
+            len(self.body_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in self.body_sha256)
+        ):
+            raise ValueError("source manifestation body_sha256 must be lowercase SHA-256")
+
+    @property
+    def replay_base_admissible(self) -> bool:
+        """True only for a parsed nonempty legal tree."""
+
+        return self.legal_tree_status is UKStatuteLegalTreeStatus.PARSED_NONEMPTY
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "work_id": self.work_id,
+            "requested_manifestation": self.requested_manifestation,
+            "source_locator": self.source_locator,
+            "retrieved_at": self.retrieved_at,
+            "body_sha256": self.body_sha256,
+            "media_type": self.media_type,
+            "schema_identity": self.schema_identity,
+            "byte_status": self.byte_status.value,
+            "content_status": self.content_status.value,
+            "legal_tree_status": self.legal_tree_status.value,
+            "root_counts": self.root_counts.to_dict(),
+            "source_quality_tier": self.source_quality_tier.value,
+            "replay_base_admissible": self.replay_base_admissible,
+            "findings": [
+                {
+                    "rule_id": finding.rule_id,
+                    "blocking": finding.blocking,
+                    "witness": finding.witness,
+                }
+                for finding in self.findings
+            ],
+        }
+
+
 class UKStatuteXmlAcquisitionStatus(StrEnum):
     """Admission state for a downloaded/cached act-level XML body."""
 
@@ -178,6 +308,8 @@ class UKStatuteXmlContentState:
     legal_tree_status: UKStatuteLegalTreeStatus = UKStatuteLegalTreeStatus.UNREADABLE
     structural_node_count: int = 0
     live_structural_node_count: int = 0
+    schema_identity: str = ""
+    root_counts: UKSourceRootCounts = UKSourceRootCounts()
 
     @property
     def usable_as_replay_base(self) -> bool:
@@ -194,6 +326,8 @@ class UKStatuteXmlContentState:
             "legal_tree_status": self.legal_tree_status.value,
             "structural_node_count": self.structural_node_count,
             "live_structural_node_count": self.live_structural_node_count,
+            "schema_identity": self.schema_identity,
+            "root_counts": self.root_counts.to_dict(),
         }
         if self.parse_error:
             row["parse_error"] = self.parse_error
@@ -314,8 +448,10 @@ def classify_uk_statute_xml_content(blob: bytes | None) -> UKStatuteXmlContentSt
         root,
         "Schedule",
     )
+    schema_identity = _uk_schema_identity(root)
     structural_node_count = 0
     live_structural_node_count = 0
+    root_counts = UKSourceRootCounts()
     if _uk_root_is_metadata_only(
         number_of_provisions, has_body=has_body, has_schedules=has_schedules
     ):
@@ -324,6 +460,7 @@ def classify_uk_statute_xml_content(blob: bytes | None) -> UKStatuteXmlContentSt
     else:
         status = UKStatuteXmlContentStatus.AVAILABLE
         structural_node_count, live_structural_node_count = _uk_legal_tree_counts(root)
+        root_counts = _uk_legal_tree_root_counts(root)
         legal_tree_status = _classify_uk_legal_tree_status(
             root,
             has_body=has_body,
@@ -343,6 +480,8 @@ def classify_uk_statute_xml_content(blob: bytes | None) -> UKStatuteXmlContentSt
         legal_tree_status=legal_tree_status,
         structural_node_count=structural_node_count,
         live_structural_node_count=live_structural_node_count,
+        schema_identity=schema_identity,
+        root_counts=root_counts,
     )
 
 
@@ -390,6 +529,95 @@ def classify_uk_statute_xml_acquisition(
     )
 
 
+def assess_uk_source_manifestation(
+    *,
+    work_id: str,
+    requested_manifestation: str,
+    source_locator: str,
+    blob: bytes | None,
+    retrieved_at: str = "",
+    media_type: str = "application/xml",
+) -> UKSourceManifestationAssessment:
+    """Build one complete post-parse source manifestation assessment.
+
+    The content classifier is invoked exactly once here.  Acquisition status,
+    schema identity, root counts, and the typed finding are derived from that
+    same parsed observation; callers must not use this carrier as replay
+    authority.
+    """
+
+    source_state = classify_uk_source_blob(blob)
+    content_state = classify_uk_statute_xml_content(blob)
+    if source_state.source_state_status is UKSourceStatus.ABSENT:
+        byte_status = UKStatuteXmlAcquisitionStatus.ABSENT
+    elif source_state.source_state_status is UKSourceStatus.TOO_SMALL:
+        byte_status = UKStatuteXmlAcquisitionStatus.TOO_SMALL
+    elif source_state.source_state_status is UKSourceStatus.MULTIPLE_CHOICES:
+        byte_status = UKStatuteXmlAcquisitionStatus.MULTIPLE_CHOICES
+    elif blob is not None and not _is_uk_xml_source_shape(blob):
+        byte_status = UKStatuteXmlAcquisitionStatus.NON_XML
+    elif content_state.xml_content_status is UKStatuteXmlContentStatus.PARSE_ERROR:
+        byte_status = UKStatuteXmlAcquisitionStatus.XML_PARSE_ERROR
+    else:
+        byte_status = UKStatuteXmlAcquisitionStatus.AVAILABLE
+
+    if byte_status in {
+        UKStatuteXmlAcquisitionStatus.NON_XML,
+        UKStatuteXmlAcquisitionStatus.XML_PARSE_ERROR,
+    }:
+        quality = UKSourceQualityTier.MALFORMED
+        finding_rule = "uk_source_manifestation.malformed"
+        finding_blocking = True
+    elif byte_status is not UKStatuteXmlAcquisitionStatus.AVAILABLE:
+        quality = UKSourceQualityTier.SOURCE_UNAVAILABLE
+        finding_rule = "uk_source_manifestation.byte_admission_blocked"
+        finding_blocking = True
+    elif content_state.xml_content_status is UKStatuteXmlContentStatus.METADATA_ONLY:
+        quality = UKSourceQualityTier.METADATA_ONLY
+        finding_rule = "uk_source_manifestation.metadata_only"
+        finding_blocking = True
+    elif content_state.legal_tree_status is UKStatuteLegalTreeStatus.MALFORMED:
+        quality = UKSourceQualityTier.MALFORMED
+        finding_rule = "uk_source_manifestation.malformed"
+        finding_blocking = True
+    elif content_state.legal_tree_status is UKStatuteLegalTreeStatus.SCHEMA_UNSUPPORTED:
+        quality = UKSourceQualityTier.SCHEMA_UNSUPPORTED
+        finding_rule = "uk_source_manifestation.schema_unsupported"
+        finding_blocking = True
+    else:
+        quality = UKSourceQualityTier.STRUCTURED_XML
+        finding_rule = (
+            "uk_source_manifestation.typed_empty_legal_state"
+            if content_state.legal_tree_status
+            is UKStatuteLegalTreeStatus.PARSED_EMPTY_TYPED_LEGAL_STATE
+            else "uk_source_manifestation.parsed_nonempty"
+        )
+        finding_blocking = False
+
+    body_sha256 = hashlib.sha256(blob).hexdigest() if blob is not None else ""
+    return UKSourceManifestationAssessment(
+        work_id=work_id,
+        requested_manifestation=requested_manifestation,
+        source_locator=source_locator,
+        retrieved_at=retrieved_at,
+        body_sha256=body_sha256,
+        media_type=media_type,
+        schema_identity=content_state.schema_identity,
+        byte_status=byte_status,
+        content_status=content_state.xml_content_status,
+        legal_tree_status=content_state.legal_tree_status,
+        root_counts=content_state.root_counts,
+        source_quality_tier=quality,
+        findings=(
+            UKSourceManifestationFinding(
+                rule_id=finding_rule,
+                blocking=finding_blocking,
+                witness=source_locator,
+            ),
+        ),
+    )
+
+
 def _uk_root_is_metadata_only(
     number_of_provisions: str, *, has_body: bool, has_schedules: bool
 ) -> bool:
@@ -431,6 +659,18 @@ _UK_INACTIVE_STATUS_VALUES = frozenset(
 )
 
 
+def _uk_schema_identity(root: ET._Element) -> str:
+    """Return the parsed root namespace/local-name identity."""
+
+    tag = root.tag
+    if not isinstance(tag, str):
+        return ""
+    if tag.startswith("{") and "}" in tag:
+        namespace, local_name = tag[1:].split("}", 1)
+        return f"{namespace}#{local_name}"
+    return tag
+
+
 def _uk_local_name(element: ET._Element) -> str:
     tag = element.tag
     if not isinstance(tag, str):
@@ -467,6 +707,50 @@ def _uk_legal_tree_counts(root: ET._Element) -> tuple[int, int]:
         if not _uk_element_is_inactive(element):
             live += 1
     return structural, live
+
+
+def _uk_legal_tree_root_counts(root: ET._Element) -> UKSourceRootCounts:
+    """Partition source-addressable nodes by body/supplements/other root."""
+
+    body_structural = body_live = 0
+    supplements_structural = supplements_live = 0
+    other_structural = other_live = 0
+    for element in root.iter():
+        if not _uk_structural_element(element):
+            continue
+        if not (element.get("eId") or element.get("id")):
+            continue
+        local_name = _uk_local_name(element)
+        root_kind = "other"
+        if local_name in {"Schedule", "Schedules"}:
+            root_kind = "supplements"
+        else:
+            for ancestor in element.iterancestors():
+                ancestor_name = _uk_local_name(ancestor)
+                if ancestor_name == "Body":
+                    root_kind = "body"
+                    break
+                if ancestor_name in {"Schedule", "Schedules"}:
+                    root_kind = "supplements"
+                    break
+        live = not _uk_element_is_inactive(element)
+        if root_kind == "body":
+            body_structural += 1
+            body_live += int(live)
+        elif root_kind == "supplements":
+            supplements_structural += 1
+            supplements_live += int(live)
+        else:
+            other_structural += 1
+            other_live += int(live)
+    return UKSourceRootCounts(
+        body_structural=body_structural,
+        body_live=body_live,
+        supplements_structural=supplements_structural,
+        supplements_live=supplements_live,
+        other_structural=other_structural,
+        other_live=other_live,
+    )
 
 
 def _uk_has_explicit_whole_act_lifecycle_marker(root: ET._Element) -> bool:
