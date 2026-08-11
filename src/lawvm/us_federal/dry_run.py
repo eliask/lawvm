@@ -8215,6 +8215,7 @@ def build_us_dry_run(
                 build_clause_ast_shadow_from_report(
                     report,
                     source_artifact_id=statute_id,
+                    source_bytes=blob,
                 )
             )
         # Minimal monkeypatched report doubles may omit this optional evidence

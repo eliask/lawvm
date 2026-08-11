@@ -1,11 +1,11 @@
 """Shadow Amendment ClauseAST for the U.S. source-language migration.
 
 This is deliberately an observation-only waist.  The incumbent USLM lowerer
-remains the sole producer of candidate ``LegalOperation`` values; this module
-wraps those typed values in a hierarchical source account so scope, source
-order, groups, payload sharing, temporal riders, and dependencies can be
-measured before any parser promotion.  No field on :class:`ClauseAST` grants
-replay authority.
+remains the sole producer of candidate ``LegalOperation`` values; the source
+tree lane parses typed hierarchy/scope/payload evidence alongside that report
+so parent declarations, inherited targets, source order, shared payloads,
+temporal riders, and dependencies can be measured before any parser promotion.
+No field on :class:`ClauseAST` grants replay authority.
 
 The shadow lane is intentionally built from ``USAmendatoryReport`` rather than
 re-scanning rendered prose.  A missing incumbent witness is a typed residual,
@@ -15,9 +15,10 @@ not an invitation to recover semantics from raw text after the typed waist.
 from __future__ import annotations
 
 import hashlib
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, replace as dataclass_replace
 from enum import StrEnum
-from typing import Mapping
+from typing import Iterable, Mapping
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, ScopePredicate
 from lawvm.core.parse_witness import ParseWitness
@@ -27,6 +28,16 @@ from lawvm.us_federal.amendatory import (
     USAmendatoryReport,
     USAmendmentInstruction,
     USInstructionStatus,
+    _amendatory_unit_children,
+    _amending_actions,
+    _collect_each_place_strike_exceptions,
+    _iter_instruction_units,
+    _localname,
+    _quoted_content_node,
+    _text_of,
+    _UniqueByteRunBody,
+    _unique_byte_run_body_records,
+    _unit_own_target,
     lower_plaw_amendatory,
 )
 
@@ -38,6 +49,10 @@ CLAUSE_AST_PARITY_RULE_ID = "us_clause_ast_shadow_parity"
 CLAUSE_AST_DEPENDENCY_RULE_ID = "us_clause_ast_source_order_dependency"
 CLAUSE_AST_REPLAY_BLOCKED_RULE_ID = "us_clause_ast_replay_authority_blocked"
 CLAUSE_AST_IDENTITY_COLLISION_RULE_ID = "us_clause_ast_source_identity_collision"
+CLAUSE_AST_SOURCE_TREE_RULE_ID = "us_clause_ast_source_tree_parser"
+CLAUSE_AST_SOURCE_TREE_PARENT_RULE_ID = "us_clause_ast_source_tree_parent_scope"
+CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID = "us_clause_ast_exception_set_unresolved"
+CLAUSE_AST_FANOUT_SCOPE_RESIDUAL_RULE_ID = "us_clause_ast_fanout_scope_projection"
 
 
 class ClauseASTNodeKind(StrEnum):
@@ -201,6 +216,10 @@ class ClauseASTNode:
     # from the typed instruction identity path; they never authorize replay.
     source_parent_id: str = ""
     source_child_ids: tuple[str, ...] = ()
+    # When a source-owned tree is available, this links the incumbent
+    # instruction/operation observation to its source clause node.  It is an
+    # evidence edge only; it never grants replay authority.
+    source_node_id: str = ""
 
     def to_jsonable(self) -> dict[str, JsonValue]:
         return {
@@ -221,6 +240,108 @@ class ClauseASTNode:
             "residual_rule_ids": list(self.residual_rule_ids),
             "source_parent_id": self.source_parent_id,
             "source_child_ids": list(self.source_child_ids),
+            "source_node_id": self.source_node_id,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ClauseASTSourceNode:
+    """One source-owned USLM clause node in the shadow parser lane.
+
+    The node carries declarations and inherited scope from the source tree,
+    not from a replayed operation.  ``target`` is an observation of the
+    parser-owned scope resolution; it is intentionally not an execution
+    capability.  ``exception_keys`` preserve the source exception algebra even
+    when a title-qualified :class:`LegalAddress` cannot be formed safely.
+    """
+
+    node_id: str
+    source_id: str
+    parent_id: str
+    source_kind: str
+    sequence: int
+    source_span: ClauseASTSourceSpan
+    declared_target: ClauseASTTarget
+    target: ClauseASTTarget
+    actions: tuple[str, ...] = ()
+    raw_text: str = ""
+    payload: IRNode | None = None
+    payload_digest: str = ""
+    temporal: ClauseASTTemporalFrame = field(default_factory=ClauseASTTemporalFrame)
+    exception_targets: tuple[LegalAddress, ...] = ()
+    exception_keys: tuple[str, ...] = ()
+    shared_payload_group: str = ""
+    child_ids: tuple[str, ...] = ()
+    residual_rule_ids: tuple[str, ...] = ()
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "node_id": self.node_id,
+            "source_id": self.source_id,
+            "parent_id": self.parent_id,
+            "source_kind": self.source_kind,
+            "sequence": self.sequence,
+            "source_span": self.source_span.to_jsonable(),
+            "declared_target": self.declared_target.to_jsonable(),
+            "target": self.target.to_jsonable(),
+            "actions": list(self.actions),
+            "raw_text": self.raw_text,
+            "payload_digest": self.payload_digest,
+            "temporal": self.temporal.to_jsonable(),
+            "exception_targets": [str(target) for target in self.exception_targets],
+            "exception_keys": list(self.exception_keys),
+            "shared_payload_group": self.shared_payload_group,
+            "child_ids": list(self.child_ids),
+            "residual_rule_ids": list(self.residual_rule_ids),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ClauseASTSourceTree:
+    """A typed source-tree account used only by the ClauseAST shadow lane."""
+
+    root_id: str
+    statute_id: str
+    source_artifact_id: str
+    nodes: tuple[ClauseASTSourceNode, ...]
+    residual_rule_ids: tuple[str, ...] = ()
+    replay_authorized: bool = False
+    mode: str = "source_tree_shadow"
+
+    def __post_init__(self) -> None:
+        if self.replay_authorized:
+            raise ValueError(
+                f"{CLAUSE_AST_REPLAY_BLOCKED_RULE_ID}: source tree cannot authorize replay"
+            )
+        ids = [node.node_id for node in self.nodes]
+        if len(ids) != len(set(ids)):
+            raise ValueError(
+                f"{CLAUSE_AST_IDENTITY_COLLISION_RULE_ID}: duplicate source-tree node id"
+            )
+        source_ids = [node.source_id for node in self.nodes]
+        if len(source_ids) != len(set(source_ids)):
+            raise ValueError(
+                f"{CLAUSE_AST_IDENTITY_COLLISION_RULE_ID}: duplicate source-tree source id"
+            )
+
+    @property
+    def node_by_id(self) -> Mapping[str, ClauseASTSourceNode]:
+        return {node.node_id: node for node in self.nodes}
+
+    @property
+    def node_by_source_id(self) -> Mapping[str, ClauseASTSourceNode]:
+        return {node.source_id: node for node in self.nodes}
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "root_id": self.root_id,
+            "statute_id": self.statute_id,
+            "source_artifact_id": self.source_artifact_id,
+            "mode": self.mode,
+            "replay_authorized": False,
+            "nodes": [node.to_jsonable() for node in self.nodes],
+            "residual_rule_ids": list(self.residual_rule_ids),
+            "truth_claim": "clause_ast_source_tree_shadow_not_replay_authority",
         }
 
 
@@ -254,6 +375,7 @@ class ClauseAST:
     residual_rule_ids: tuple[str, ...]
     replay_authorized: bool = False
     mode: str = "shadow"
+    source_tree: ClauseASTSourceTree | None = None
 
     def __post_init__(self) -> None:
         if self.replay_authorized:
@@ -276,6 +398,9 @@ class ClauseAST:
             "nodes": [node.to_jsonable() for node in self.nodes],
             "dependencies": [edge.to_jsonable() for edge in self.dependencies],
             "residual_rule_ids": list(self.residual_rule_ids),
+            "source_tree": (
+                self.source_tree.to_jsonable() if self.source_tree is not None else None
+            ),
             "truth_claim": "clause_ast_shadow_observation_not_replay_authority",
         }
 
@@ -380,6 +505,370 @@ def _payload_digest(payload: IRNode | None) -> str:
     return "sha256:" + hashlib.sha256(
         canonical_json_bytes(payload.to_jsonable_dict())
     ).hexdigest()
+
+
+def _source_tree_scope_stack(address: LegalAddress | None) -> tuple[LegalAddress, ...]:
+    """Build the explicit source scope stack without consulting live state."""
+
+    return _scope_stack(address)
+
+
+def _source_tree_target(
+    address: LegalAddress | None,
+    *,
+    origin: ClauseASTScopeOrigin,
+    inherited_from: str = "",
+) -> ClauseASTTarget:
+    if address is None:
+        return ClauseASTTarget(address=None, origin=ClauseASTScopeOrigin.UNRESOLVED)
+    return ClauseASTTarget(
+        address=address,
+        candidates=(address,),
+        origin=origin,
+        inherited_from=inherited_from,
+        scope_stack=_source_tree_scope_stack(address),
+        resolution_rule_id=(
+            CLAUSE_AST_SOURCE_TREE_PARENT_RULE_ID
+            if origin is ClauseASTScopeOrigin.INHERITED
+            else ""
+        ),
+    )
+
+
+def _source_tree_exception_addresses(
+    entries: Iterable[str],
+    *,
+    title: str,
+) -> tuple[LegalAddress, ...]:
+    """Convert the owning parser's exception keys into typed addresses.
+
+    The key grammar is produced by the U.S. each-place exception parser.  A
+    missing title leaves the key in ``exception_keys`` and deliberately yields
+    no address rather than guessing a title from a live tree.
+    """
+
+    if not title:
+        return ()
+    addresses: list[LegalAddress] = []
+    kinds = ("section", "subsection", "paragraph", "subparagraph", "clause", "subclause")
+    for entry in entries:
+        key = entry.removeprefix("first:")
+        parts = key.split(":")
+        if len(parts) < 2 or parts[0] != "s" or not parts[1]:
+            continue
+        labels = parts[2:]
+        if len(labels) >= len(kinds):
+            continue
+        path = [("title", title), ("section", parts[1])]
+        path.extend((kinds[index + 1], label) for index, label in enumerate(labels))
+        address = LegalAddress(path=tuple(path))
+        if address not in addresses:
+            addresses.append(address)
+    return tuple(addresses)
+
+
+def _source_tree_span_for_element(
+    element: ET.Element,
+    *,
+    source_artifact_id: str,
+    body_records: Iterable[_UniqueByteRunBody],
+) -> ClauseASTSourceSpan:
+    """Attach the longest already-proved source body span to one XML element."""
+
+    raw_text = _text_of(element)
+    best: _UniqueByteRunBody | None = None
+    best_len = -1
+    for record in body_records:
+        text = record.text
+        if text and text in raw_text and len(text) > best_len:
+            best = record
+            best_len = len(text)
+    anchor = best.source_anchor if best is not None else None
+    byte_span = (
+        (anchor.byte_offset, anchor.byte_offset + anchor.byte_len)
+        if anchor is not None
+        else None
+    )
+    return ClauseASTSourceSpan(
+        source_artifact_id=source_artifact_id,
+        byte_span=byte_span,
+        raw_text=raw_text,
+    )
+
+
+def _source_tree_node_key(
+    element: ET.Element,
+    *,
+    source_span: ClauseASTSourceSpan,
+    source_artifact_id: str,
+) -> str:
+    """Return a content-addressed source identity when XML gives no unique id."""
+
+    explicit = (element.get("identifier") or element.get("id") or "").strip()
+    if explicit:
+        return explicit
+    material = {
+        "source_artifact_id": source_artifact_id,
+        "kind": _localname(element.tag),
+        "source_span": source_span.to_jsonable(),
+        "surface": " ".join(source_span.raw_text.split()),
+    }
+    digest = hashlib.sha256(canonical_json_bytes(material)).hexdigest()
+    return f"source-occurrence-{digest}"
+
+
+def build_clause_ast_source_tree(
+    plaw_bytes: bytes,
+    *,
+    statute_id: str,
+    source_artifact_id: str,
+    enacted: str = "",
+    parsed_root: ET.Element | None = None,
+) -> ClauseASTSourceTree:
+    """Parse one USLM tree into a typed, observation-only source ClauseAST lane.
+
+    The parser owns source hierarchy and scope evidence by consuming the U.S.
+    frontend's typed source-tree helpers.  It does not inspect a materialized
+    statute, select a live target, or create an executable operation.  The same
+    parsed root may be supplied to the incumbent lowerer so the production
+    shadow path does not parse the XML twice.
+    """
+
+    if not statute_id.strip() or not source_artifact_id.strip():
+        raise ValueError("source-tree ClauseAST requires non-blank statute and artifact ids")
+    root = parsed_root if parsed_root is not None else ET.fromstring(plaw_bytes)
+    main = next((node for node in root.iter() if _localname(node.tag) == "main"), None)
+    root_id = f"source-ast:{statute_id}"
+    if main is None:
+        return ClauseASTSourceTree(
+            root_id=root_id,
+            statute_id=statute_id,
+            source_artifact_id=source_artifact_id,
+            nodes=(),
+            residual_rule_ids=(CLAUSE_AST_SOURCE_TREE_RULE_ID,),
+        )
+
+    parent_of: dict[ET.Element, ET.Element | None] = {main: None}
+    for parent in main.iter():
+        for child in parent:
+            parent_of[child] = parent
+
+    source_kinds = frozenset(
+        {"section", "subsection", "paragraph", "subparagraph", "clause", "subclause"}
+    )
+    source_elements = tuple(
+        element
+        for element in main.iter()
+        if _localname(element.tag) in source_kinds and _amending_actions(element)
+    )
+
+    # The source span pass is evidence-only.  It reuses the already parsed root
+    # and the shared byte-run proof; no source text is treated as replay meaning.
+    body_records = tuple(
+        _unique_byte_run_body_records(
+            plaw_bytes,
+            source_artifact_id=source_artifact_id,
+            candidate_clauses=tuple(_text_of(element) for element in source_elements),
+            root=root,
+        )
+    )
+    spans = {
+        element: _source_tree_span_for_element(
+            element,
+            source_artifact_id=source_artifact_id,
+            body_records=body_records,
+        )
+        for element in source_elements
+    }
+    explicit_counts: dict[str, int] = {}
+    for element in source_elements:
+        explicit = (element.get("identifier") or element.get("id") or "").strip()
+        if explicit:
+            explicit_counts[explicit] = explicit_counts.get(explicit, 0) + 1
+
+    source_ids: dict[ET.Element, str] = {}
+    for element in source_elements:
+        explicit = (element.get("identifier") or element.get("id") or "").strip()
+        source_id = (
+            explicit
+            if explicit and explicit_counts.get(explicit) == 1
+            else _source_tree_node_key(
+                element,
+                source_span=spans[element],
+                source_artifact_id=source_artifact_id,
+            )
+        )
+        if source_id in source_ids.values():
+            raise ValueError(
+                f"{CLAUSE_AST_IDENTITY_COLLISION_RULE_ID}: source-tree identity {source_id!r}"
+            )
+        source_ids[element] = source_id
+
+    # `_iter_instruction_units` is the owning U.S. source-scope parser.  Keep
+    # its result keyed by the actual XML element so an absent identifier cannot
+    # force a positional fallback.
+    inherited_by_element: dict[
+        ET.Element, tuple[LegalAddress | None, str, str, str]
+    ] = {}
+    section_by_element: dict[ET.Element, ET.Element] = {}
+    for section in main.iter():
+        if _localname(section.tag) != "section":
+            continue
+        for (
+            _unit_id,
+            unit,
+            inherited,
+            effective_text,
+            expires_text,
+            _inherited_via_classification,
+            _inherited_via_sibling_title,
+            scope_text,
+        ) in _iter_instruction_units(section):
+            inherited_by_element[unit] = (
+                inherited,
+                effective_text,
+                expires_text,
+                scope_text,
+            )
+            section_by_element[unit] = section
+        for element in section.iter():
+            if element in source_ids:
+                section_by_element.setdefault(element, section)
+
+    parent_ids: dict[ET.Element, str] = {}
+    for element in source_elements:
+        parent = parent_of.get(element)
+        while parent is not None and parent not in source_ids:
+            parent = parent_of.get(parent)
+        parent_ids[element] = source_ids[parent] if parent is not None else root_id
+
+    exception_entries_by_section: dict[ET.Element, frozenset[str] | None] = {}
+    for section in main.iter():
+        if _localname(section.tag) != "section":
+            continue
+        if any("strike" in action.casefold() for action in _amending_actions(section)):
+            exception_entries_by_section[section] = _collect_each_place_strike_exceptions(
+                section
+            )
+
+    nodes: list[ClauseASTSourceNode] = []
+    residuals: list[str] = [CLAUSE_AST_SOURCE_TREE_RULE_ID]
+    for sequence, element in enumerate(source_elements):
+        source_id = source_ids[element]
+        span = spans[element]
+        own_target = _unit_own_target(
+            element,
+            exclude=_amendatory_unit_children(element),
+        )
+        inherited_record = inherited_by_element.get(element)
+        inherited_address = inherited_record[0] if inherited_record is not None else None
+        parent_id = parent_ids[element]
+        declared_target = _source_tree_target(
+            own_target,
+            origin=ClauseASTScopeOrigin.EXPLICIT,
+        )
+        if own_target is not None:
+            target = declared_target
+        elif inherited_address is not None:
+            target = _source_tree_target(
+                inherited_address,
+                origin=ClauseASTScopeOrigin.INHERITED,
+                inherited_from=parent_id,
+            )
+        else:
+            target = ClauseASTTarget(address=None)
+        actions = tuple(_amending_actions(element))
+        payload = _quoted_content_node(element)
+        payload_digest = _payload_digest(payload)
+        effective_text = inherited_record[1] if inherited_record is not None else ""
+        expires_text = inherited_record[2] if inherited_record is not None else ""
+        section = section_by_element.get(element)
+        exception_entries = (
+            exception_entries_by_section.get(section)
+            if section is not None
+            and any("strike" in action.casefold() for action in actions)
+            else frozenset()
+        )
+        if exception_entries is None:
+            exception_keys: tuple[str, ...] = ()
+            exception_targets: tuple[LegalAddress, ...] = ()
+        else:
+            exception_keys = tuple(sorted(exception_entries))
+            title = (
+                target.address.path[0][1]
+                if target.address is not None and target.address.path
+                and target.address.path[0][0] == "title"
+                else ""
+            )
+            exception_targets = _source_tree_exception_addresses(
+                exception_keys,
+                title=title,
+            )
+        node_residuals: list[str] = []
+        if not span.available:
+            node_residuals.append(CLAUSE_AST_SOURCE_SPAN_RULE_ID)
+            residuals.append(CLAUSE_AST_SOURCE_SPAN_RULE_ID)
+        if target.address is None:
+            node_residuals.append(CLAUSE_AST_TARGET_RULE_ID)
+            residuals.append(CLAUSE_AST_TARGET_RULE_ID)
+        if exception_entries is None:
+            node_residuals.append(CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID)
+            residuals.append(CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID)
+        temporal = ClauseASTTemporalFrame(
+            enacted=enacted,
+            effective=effective_text,
+            expires=expires_text,
+            legal_status="source_tree_observation",
+        )
+        nodes.append(
+            ClauseASTSourceNode(
+                node_id=f"{root_id}:node:{source_id}",
+                source_id=source_id,
+                parent_id=parent_id,
+                source_kind=_localname(element.tag),
+                sequence=sequence,
+                source_span=span,
+                declared_target=declared_target,
+                target=target,
+                actions=actions,
+                raw_text=span.raw_text,
+                payload=payload,
+                payload_digest=payload_digest,
+                temporal=temporal,
+                exception_targets=exception_targets,
+                exception_keys=exception_keys,
+                residual_rule_ids=tuple(dict.fromkeys(node_residuals)),
+            )
+        )
+
+    payload_counts: dict[str, int] = {}
+    for node in nodes:
+        if node.payload_digest:
+            payload_counts[node.payload_digest] = payload_counts.get(node.payload_digest, 0) + 1
+    children: dict[str, list[str]] = {}
+    for node in nodes:
+        children.setdefault(f"{root_id}:node:{node.parent_id}", [])
+        if node.parent_id != root_id:
+            children.setdefault(f"{root_id}:node:{node.parent_id}", []).append(node.node_id)
+    nodes = [
+        dataclass_replace(
+            node,
+            child_ids=tuple(children.get(node.node_id, ())),
+            shared_payload_group=(
+                node.payload_digest
+                if node.payload_digest and payload_counts.get(node.payload_digest, 0) > 1
+                else ""
+            ),
+        )
+        for node in nodes
+    ]
+    return ClauseASTSourceTree(
+        root_id=root_id,
+        statute_id=statute_id,
+        source_artifact_id=source_artifact_id,
+        nodes=tuple(nodes),
+        residual_rule_ids=tuple(dict.fromkeys(residuals)),
+    )
 
 
 def _normalized_surface(value: str) -> str:
@@ -669,6 +1158,7 @@ def build_clause_ast_from_report(
     report: USAmendatoryReport,
     *,
     source_artifact_id: str,
+    source_tree: ClauseASTSourceTree | None = None,
 ) -> ClauseAST:
     """Wrap incumbent typed instructions in one hierarchical shadow AST."""
 
@@ -692,6 +1182,18 @@ def build_clause_ast_from_report(
     prior_source_ids: list[str] = []
     source_nodes_by_id: dict[str, str] = {}
     source_targets_by_id: dict[str, LegalAddress] = {}
+    source_nodes_by_source_id = (
+        source_tree.node_by_source_id if source_tree is not None else {}
+    )
+    source_nodes_by_surface: dict[str, tuple[ClauseASTSourceNode, ...]] = {}
+    if source_tree is not None:
+        surface_groups: dict[str, list[ClauseASTSourceNode]] = {}
+        for source_node in source_tree.nodes:
+            surface = " ".join(source_node.raw_text.split())
+            surface_groups.setdefault(surface, []).append(source_node)
+        source_nodes_by_surface = {
+            surface: tuple(nodes) for surface, nodes in surface_groups.items()
+        }
     duplicate_instruction_ids = _duplicate_instruction_ids(report)
     duplicate_operation_ids = _duplicate_operation_ids(report)
     for index, instruction in enumerate(report.instructions):
@@ -719,11 +1221,33 @@ def build_clause_ast_from_report(
             if source_parent_node_id and source_parent_raw_id in source_targets_by_id
             else None
         )
-        target = _target_for_instruction(
-            instruction,
-            operation,
-            previous=previous_target,
-            source_parent=source_parent_target,
+        source_node: ClauseASTSourceNode | None = None
+        if source_tree is not None and raw_instruction_id and "@" not in raw_instruction_id:
+            source_node = source_nodes_by_source_id.get(raw_instruction_id)
+        if source_node is None and source_tree is not None:
+            # Missing XML identifiers are linked only by an exact owned source
+            # surface plus typed target witness.  Multiple candidates remain
+            # unlinked; XML/list order is never an identity fallback.
+            normalized_raw = " ".join(
+                (instruction.raw_text or (operation.raw_text if operation is not None else "")).split()
+            )
+            candidates = tuple(
+                node
+                for node in source_nodes_by_surface.get(normalized_raw, ())
+                if node.target.address is None
+                or node.target.address == instruction.target_address
+            )
+            if len(candidates) == 1:
+                source_node = candidates[0]
+        target = (
+            source_node.target
+            if source_node is not None
+            else _target_for_instruction(
+                instruction,
+                operation,
+                previous=previous_target,
+                source_parent=source_parent_target,
+            )
         )
         if instruction_id in node_ids:
             raise ValueError(
@@ -731,6 +1255,12 @@ def build_clause_ast_from_report(
                 f"identity {instruction_id}"
             )
         residual_rule_ids = _node_residuals(instruction, span, target)
+        if source_tree is not None and "@" in raw_instruction_id:
+            residual_rule_ids = tuple(
+                dict.fromkeys(
+                    (*residual_rule_ids, CLAUSE_AST_FANOUT_SCOPE_RESIDUAL_RULE_ID)
+                )
+            )
         if residual_rule_ids:
             residuals.extend(residual_rule_ids)
         op_members = tuple(
@@ -740,14 +1270,19 @@ def build_clause_ast_from_report(
         )
         member_ids: list[str] = []
         for member in op_members:
+            member_origin = (
+                target.origin
+                if target.address is not None
+                else ClauseASTScopeOrigin.EXPLICIT
+            )
             member_target = ClauseASTTarget(
                 address=member.target,
                 candidates=(member.target,),
-                origin=target.origin,
-                inherited_from=target.inherited_from,
+                origin=member_origin,
+                inherited_from=(target.inherited_from if target.address is not None else ""),
                 scope_stack=_scope_stack(member.target),
-                resolution_rule_id=target.resolution_rule_id,
-                antecedent_span=target.antecedent_span,
+                resolution_rule_id=(target.resolution_rule_id if target.address is not None else ""),
+                antecedent_span=(target.antecedent_span if target.address is not None else None),
             )
             member_span = _source_span(
                 instruction,
@@ -780,6 +1315,7 @@ def build_clause_ast_from_report(
                 payload_digest=_payload_digest(member.payload),
                 temporal=ClauseASTTemporalFrame.from_operation(member),
                 residual_rule_ids=member_residuals,
+                source_node_id=source_node.node_id if source_node is not None else "",
             )
             nodes.append(node)
             node_ids.add(member_id)
@@ -817,6 +1353,7 @@ def build_clause_ast_from_report(
             member_ids=tuple(member_ids),
             residual_rule_ids=residual_rule_ids,
             source_parent_id=source_parent_node_id,
+            source_node_id=source_node.node_id if source_node is not None else "",
         )
         # A typed resolver witness makes the source-parent relationship an
         # execution-order observation: the child selector was resolved from a
@@ -882,7 +1419,11 @@ def build_clause_ast_from_report(
         source_span=root.source_span,
         target=root.target,
         child_ids=tuple(node.node_id for node in nodes if node.kind is ClauseASTNodeKind.INSTRUCTION),
-        residual_rule_ids=tuple(dict.fromkeys(residuals)),
+        residual_rule_ids=tuple(
+            dict.fromkeys(
+                (*residuals, *(source_tree.residual_rule_ids if source_tree is not None else ()))
+            )
+        ),
     )
     return ClauseAST(
         statute_id=report.statute_id,
@@ -890,7 +1431,12 @@ def build_clause_ast_from_report(
         root_id=root_id,
         nodes=tuple(nodes),
         dependencies=tuple(dependencies),
-        residual_rule_ids=tuple(dict.fromkeys(residuals)),
+        residual_rule_ids=tuple(
+            dict.fromkeys(
+                (*residuals, *(source_tree.residual_rule_ids if source_tree is not None else ()))
+            )
+        ),
+        source_tree=source_tree,
     )
 
 
@@ -973,18 +1519,27 @@ def build_clause_ast_shadow(
     proof_title: str = "",
     source_artifact_id: str = "",
 ) -> ClauseASTShadowResult:
-    """Run incumbent lowering and build an observation-only ClauseAST shadow."""
+    """Run one source-tree parse plus incumbent lowering into a shadow AST."""
 
     if not source_artifact_id:
         source_artifact_id = statute_id
+    parsed_root = ET.fromstring(plaw_bytes)
+    source_tree = build_clause_ast_source_tree(
+        plaw_bytes,
+        statute_id=statute_id,
+        source_artifact_id=source_artifact_id,
+        parsed_root=parsed_root,
+    )
     report = lower_plaw_amendatory(
         plaw_bytes,
         statute_id=statute_id,
         proof_title=proof_title,
+        _parsed_root=parsed_root,
     )
     return build_clause_ast_shadow_from_report(
         report,
         source_artifact_id=source_artifact_id,
+        source_tree=source_tree,
     )
 
 
@@ -992,6 +1547,8 @@ def build_clause_ast_shadow_from_report(
     report: USAmendatoryReport,
     *,
     source_artifact_id: str,
+    source_tree: ClauseASTSourceTree | None = None,
+    source_bytes: bytes | None = None,
 ) -> ClauseASTShadowResult:
     """Build the shadow from an already-owned typed report.
 
@@ -1004,5 +1561,18 @@ def build_clause_ast_shadow_from_report(
         raise TypeError("build_clause_ast_shadow_from_report requires USAmendatoryReport")
     if not source_artifact_id.strip():
         raise ValueError("source_artifact_id must be non-empty")
-    ast = build_clause_ast_from_report(report, source_artifact_id=source_artifact_id)
+    if source_tree is not None and source_bytes is not None:
+        raise ValueError("source-tree shadow accepts either source_tree or source_bytes")
+    if source_bytes is not None:
+        source_tree = build_clause_ast_source_tree(
+            source_bytes,
+            statute_id=report.statute_id,
+            source_artifact_id=source_artifact_id,
+            enacted=report.enacted,
+        )
+    ast = build_clause_ast_from_report(
+        report,
+        source_artifact_id=source_artifact_id,
+        source_tree=source_tree,
+    )
     return ClauseASTShadowResult(ast=ast, parity=compare_clause_ast_to_report(ast, report))

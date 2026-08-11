@@ -17943,9 +17943,10 @@ def lower_plaw_amendatory(
     data: bytes, *, statute_id: str = "", enacted: str = "", proof_title: str = "11",
     classification_index: Any = None,
     cross_act_effective_dates: Mapping[tuple[str, str], str] | None = None,
+    _parsed_root: ET.Element | None = None,
 ) -> USAmendatoryReport:
     """Lower one Public Law's USLM amendatory text into candidate operations."""
-    root = ET.fromstring(data)
+    root = _parsed_root if _parsed_root is not None else ET.fromstring(data)
     congress = (root.findtext(".//u:meta/u:congress", namespaces=_NS) or "").strip()
     docnum = (root.findtext(".//u:meta/u:docNumber", namespaces=_NS) or "").strip()
     approved = (root.findtext(".//u:meta/u:approvedDate", namespaces=_NS) or "").strip()

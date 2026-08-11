@@ -2074,6 +2074,22 @@ _US_RULE_SPECS: Dict[str, str] = {
         "source/typed evidence are rejected as an identity collision rather than "
         "receiving a positional suffix or silently merging in the ClauseAST."
     ),
+    "us_clause_ast_source_tree_parser": (
+        "The U.S. source-tree ClauseAST parser carries parent scope, payload, temporal "
+        "and source-span evidence in shadow mode without granting replay authority."
+    ),
+    "us_clause_ast_source_tree_parent_scope": (
+        "Inherited U.S. source scope is admitted only from the typed source-tree parent "
+        "carrier; live-tree lookup, text similarity, and incidental order are excluded."
+    ),
+    "us_clause_ast_exception_set_unresolved": (
+        "An unreadable source exception set remains a typed ClauseAST residual and is "
+        "never converted into an unconditional mutation scope."
+    ),
+    "us_clause_ast_fanout_scope_projection": (
+        "A source clause that fans into multiple incumbent operations retains its source "
+        "parent and payload evidence without selecting a fanout target by position."
+    ),
     # --- Structured execution/dependency seam ---------------------------------------
     "us_structured_state_occupied_destination": (
         "Structured insert, renumber, or move operations refuse an occupied named "

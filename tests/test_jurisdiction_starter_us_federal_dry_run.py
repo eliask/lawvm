@@ -2902,6 +2902,9 @@ def test_production_dry_run_carries_clause_ast_shadow_without_replay_authority()
     shadow = report.clause_ast_shadows[0]
     assert shadow.replay_authorized is False
     assert shadow.ast.replay_authorized is False
+    assert shadow.ast.source_tree is not None
+    assert shadow.ast.source_tree.replay_authorized is False
+    assert shadow.ast.source_tree.nodes
     summary = report.summary()
     assert summary["clause_ast_shadow_count"] == 1
     assert summary["clause_ast_shadow_replay_authorized"] is False
