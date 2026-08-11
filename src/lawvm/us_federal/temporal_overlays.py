@@ -21,6 +21,13 @@ from enum import StrEnum
 from typing import Iterable, Mapping
 
 from lawvm.core.branch_authority import COMMENCED_STATUS, PENDING_CONDITION_STATUS
+from lawvm.core.filter_result import (
+    FilterResult,
+    PendingItem,
+    RejectedItem,
+    check_filter_result_conservation,
+    FilterConservationReport,
+)
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, ProvisionVersion
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.provenance import OperationSource
@@ -53,6 +60,7 @@ US_TEMPORAL_KEEPER_COMMENSURABILITY_RULE_ID = "us_temporal_keeper_legal_commensu
 US_TEMPORAL_KEEPER_INCOMMENSURATE_RULE_ID = "us_temporal_keeper_incommensurate"
 US_TEMPORAL_KEEPER_MISSING_RULE_ID = "us_temporal_keeper_coordinate_missing"
 US_TEMPORAL_SAME_MOMENT_BLOCKED_RULE_ID = "us_temporal_same_moment_conflict_blocked"
+US_TEMPORAL_FILTER_CONSERVATION_RULE_ID = "us_temporal_operation_filter_conservation"
 
 _TEMPORAL_DATE_RULE_ID = "us_temporal_coordinate_date_shape"
 
@@ -638,6 +646,55 @@ class USTemporalAccount:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class USTemporalOperationAdmission:
+    """Lossless temporal admission result for a typed operation batch."""
+
+    account: USTemporalAccount
+    result: FilterResult[LegalOperation]
+    conservation: FilterConservationReport
+    rule_id: str = US_TEMPORAL_FILTER_CONSERVATION_RULE_ID
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.account, USTemporalAccount):
+            raise TypeError("USTemporalOperationAdmission.account must be USTemporalAccount")
+        if not isinstance(self.result, FilterResult):
+            raise TypeError("USTemporalOperationAdmission.result must be FilterResult")
+        if not isinstance(self.conservation, FilterConservationReport):
+            raise TypeError(
+                "USTemporalOperationAdmission.conservation must be FilterConservationReport"
+            )
+        if not self.conservation.is_conserved:
+            raise ValueError(
+                f"{US_TEMPORAL_FILTER_CONSERVATION_RULE_ID}: temporal operation lanes are not conserved"
+            )
+
+    @property
+    def accepted_operations(self) -> tuple[LegalOperation, ...]:
+        return self.result.accepted_items
+
+    @property
+    def replay_authorized(self) -> bool:
+        return False
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "rule_id": self.rule_id,
+            "account": self.account.to_jsonable(),
+            "accepted_operation_ids": [operation.op_id for operation in self.result.accepted_items],
+            "rejected_operation_ids": [item.item.op_id for item in self.result.rejected_items],
+            "pending_operation_ids": [item.item.op_id for item in self.result.pending_items],
+            "conservation": {
+                "input_count": self.conservation.input_count,
+                "accepted_count": self.conservation.accepted_count,
+                "rejected_count": self.conservation.rejected_count,
+                "pending_count": self.conservation.pending_count,
+                "status": self.conservation.conservation_status,
+            },
+            "replay_authorized": False,
+        }
+
+
 def build_us_temporal_account(
     operations: Iterable[LegalOperation],
     as_of: str,
@@ -667,6 +724,94 @@ def build_us_temporal_account(
         else USTemporalAccountStatus.COMPLETE
     )
     return USTemporalAccount(records=records, operation_count=len(operation_tuple), status=status)
+
+
+def build_us_temporal_operation_admission(
+    operations: Iterable[LegalOperation],
+    as_of: str,
+    *,
+    condition_resolutions: Mapping[str, USConditionResolution] | None = None,
+    applicability_resolutions: Mapping[str, USApplicabilityResolution] | None = None,
+    saved_case_resolutions: Mapping[str, USSavedCaseResolution] | None = None,
+) -> USTemporalOperationAdmission:
+    """Partition operations by typed temporal disposition without dropping any.
+
+    Immediate, active-temporary, and saved-case operations are the only values
+    admitted to the execution lane.  Scheduled and unresolved-condition rows
+    remain pending; expired and otherwise unresolved rows remain explicit
+    rejections.  The returned conservation report proves that every input
+    operation occupies exactly one lane.
+    """
+
+    operation_tuple = tuple(operations)
+    account = build_us_temporal_account(
+        operation_tuple,
+        as_of,
+        condition_resolutions=condition_resolutions,
+        applicability_resolutions=applicability_resolutions,
+        saved_case_resolutions=saved_case_resolutions,
+    )
+    records_by_id = {record.op_id: record for record in account.records}
+    if len(records_by_id) != len(operation_tuple) or {
+        operation.op_id for operation in operation_tuple
+    } != set(records_by_id):
+        raise ValueError(
+            f"{US_TEMPORAL_FILTER_CONSERVATION_RULE_ID}: operation and temporal account IDs differ"
+        )
+
+    accepted: list[LegalOperation] = []
+    rejected: list[RejectedItem[LegalOperation]] = []
+    pending: list[PendingItem[LegalOperation]] = []
+    for operation in operation_tuple:
+        record = records_by_id[operation.op_id]
+        if record.disposition in {
+            USTemporalDisposition.IMMEDIATE,
+            USTemporalDisposition.TEMPORARY_ACTIVE,
+            USTemporalDisposition.SAVED_CASE,
+        }:
+            accepted.append(operation)
+        elif record.disposition is USTemporalDisposition.SCHEDULED:
+            pending.append(
+                PendingItem(
+                    item=operation,
+                    reason=record.witness,
+                    reason_code=record.rule_id,
+                    condition="computed",
+                )
+            )
+        elif record.disposition in {
+            USTemporalDisposition.CONDITION_PENDING,
+            USTemporalDisposition.APPLICABILITY_PENDING,
+        }:
+            pending.append(
+                PendingItem(
+                    item=operation,
+                    reason=record.witness,
+                    reason_code=record.rule_id,
+                    condition="external_event",
+                )
+            )
+        else:
+            rejected.append(
+                RejectedItem(
+                    item=operation,
+                    reason=record.witness,
+                    reason_code=record.rule_id,
+                    blocking=record.disposition is USTemporalDisposition.UNRESOLVED,
+                )
+            )
+
+    result = FilterResult(
+        accepted_items=tuple(accepted),
+        rejected_items=tuple(rejected),
+        pending_items=tuple(pending),
+    )
+    conservation = check_filter_result_conservation(operation_tuple, result)
+    return USTemporalOperationAdmission(
+        account=account,
+        result=result,
+        conservation=conservation,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -843,6 +988,7 @@ __all__ = [
     "US_TEMPORAL_KEEPER_INCOMMENSURATE_RULE_ID",
     "US_TEMPORAL_KEEPER_MISSING_RULE_ID",
     "US_TEMPORAL_SAME_MOMENT_BLOCKED_RULE_ID",
+    "US_TEMPORAL_FILTER_CONSERVATION_RULE_ID",
     "USTemporalDisposition",
     "USTemporalAccountStatus",
     "USOverlaySelection",
@@ -859,6 +1005,8 @@ __all__ = [
     "derive_us_temporal_disposition",
     "USTemporalAccount",
     "build_us_temporal_account",
+    "USTemporalOperationAdmission",
+    "build_us_temporal_operation_admission",
     "USTemporaryOverlay",
     "USOverlayMaterialization",
     "materialize_us_temporary_overlay",

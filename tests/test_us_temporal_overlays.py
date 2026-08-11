@@ -25,6 +25,7 @@ from lawvm.us_federal.temporal_overlays import (
     admit_us_temporal_comparison,
     build_us_sunset_overlay,
     build_us_temporal_account,
+    build_us_temporal_operation_admission,
     compare_us_keeper_coordinates,
     derive_us_temporal_disposition,
     materialize_us_temporary_overlay,
@@ -129,6 +130,24 @@ def test_temporal_account_preserves_every_operation_and_blocked_rows() -> None:
     assert account.status.value == "blocked"
     assert not account.replay_authorized
     assert all(not record.replay_authorized for record in account.records)
+
+
+def test_temporal_operation_admission_conserves_active_pending_and_expired_lanes() -> None:
+    operations = (
+        _operation("active", source=_source()),
+        _operation("scheduled", source=_source(effective="2025-01-01")),
+        _operation("expired", source=_source(expires="2024-01-01")),
+        _operation("missing", source=None),
+    )
+    admission = build_us_temporal_operation_admission(operations, "2024-06-01")
+    assert admission.accepted_operations == (operations[0],)
+    assert tuple(item.item.op_id for item in admission.result.pending_items) == ("scheduled",)
+    assert tuple(item.item.op_id for item in admission.result.rejected_items) == (
+        "expired",
+        "missing",
+    )
+    assert admission.conservation.is_conserved
+    assert admission.to_jsonable()["replay_authorized"] is False
 
 
 def test_temporary_overlay_selects_background_active_and_expiry_reversion() -> None:
