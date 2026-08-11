@@ -848,6 +848,19 @@ def _compile_effect_to_ir_ops_impl(
         _mark_lower_phase("compile_lower_special")
         return ops
 
+    typed_effect_target: LegalAddress | None = None
+    typed_effect_target_refs = _split_metadata_provisions(effect.affected_provisions)
+    if len(typed_effect_target_refs) == 1:
+        try:
+            typed_effect_target = canonicalize_uk_address(
+                _parse_affected_target(typed_effect_target_refs[0])
+            )
+        except ValueError:
+            # The canonical target parser owns malformed-reference rejection;
+            # special lowerers emit a typed missing-target residual instead of
+            # rebuilding a target from source carrier strings.
+            typed_effect_target = None
+
     definition_child_range = source_definition_child_range_substitution(
         extracted_el=extracted_el,
         extracted_text=extracted_text,
@@ -879,6 +892,7 @@ def _compile_effect_to_ir_ops_impl(
             extracted_text=extracted_text,
             sequence=sequence,
             definition_child_substitution=definition_child_structural_substitution,
+            target=typed_effect_target,
             effect_witness=effect_witness,
             extraction_witness=extraction_witness,
             lowering_rejections_out=lowering_rejections_out,
@@ -892,18 +906,6 @@ def _compile_effect_to_ir_ops_impl(
         source_root=source_root,
         affected_provisions=effect.affected_provisions,
     )
-    typed_effect_target: LegalAddress | None = None
-    typed_effect_target_refs = _split_metadata_provisions(effect.affected_provisions)
-    if len(typed_effect_target_refs) == 1:
-        try:
-            typed_effect_target = canonicalize_uk_address(
-                _parse_affected_target(typed_effect_target_refs[0])
-            )
-        except ValueError:
-            # The canonical target parser owns malformed-reference rejection;
-            # this source-family seam records a typed missing-target residual
-            # in the lowerer rather than rebuilding from carrier strings.
-            typed_effect_target = None
     definition_child_target = typed_effect_target
     if action == "insert" and definition_child_structural_insert is not None:
         if not isinstance(definition_child_structural_insert, Mapping):

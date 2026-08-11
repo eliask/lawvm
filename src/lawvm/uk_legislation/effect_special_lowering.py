@@ -1005,6 +1005,7 @@ def lower_uk_definition_child_structural_substitution(
     extracted_text: Optional[str],
     sequence: int,
     definition_child_substitution: Mapping[str, Any],
+    target: LegalAddress | None,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
@@ -1137,6 +1138,34 @@ def lower_uk_definition_child_structural_substitution(
                 )
     payload = dict(payload_raw)
     child_label = definition_child_substitution["child_label"]
+    parent_path = (
+        ("section", str(definition_child_substitution["section"])),
+        ("subsection", str(definition_child_substitution["subsection"])),
+    )
+    try:
+        parent_coordinate = _typed_parent_coordinate(target, parent_path)
+    except ValueError as exc:
+        return _reject_payload_shape(
+            str(exc),
+            (
+                "The source-proved definition-child substitution could not be "
+                "paired with the canonical affected LegalAddress; no path-only "
+                "child target may acquire replay authority."
+            ),
+            {
+                "carrier_field": "target",
+                "carrier_field_type": type(target).__name__,
+                "carrier_field_witness": (
+                    legal_address_identity_token(target) if target is not None else ""
+                ),
+                "expected_parent_path": parent_path,
+            },
+        )
+    target = LegalAddress(
+        path=(*parent_path, ("item", str(child_label))),
+        ordinals=parent_coordinate.ordinals,
+        root=parent_coordinate.root,
+    )
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
         rule_id=rule_id,
@@ -1152,9 +1181,12 @@ def lower_uk_definition_child_structural_substitution(
         extracted_el=extracted_el,
         extracted_text=extracted_text,
         detail={
-            key: value
-            for key, value in definition_child_substitution.items()
-            if key != "rule_id"
+            **{
+                key: value
+                for key, value in definition_child_substitution.items()
+                if key != "rule_id"
+            },
+            "typed_target": legal_address_identity_token(target),
         },
     )
     src = OperationSource(
@@ -1183,13 +1215,6 @@ def lower_uk_definition_child_structural_substitution(
             "definition_child_label": child_label,
             "included_tail_connector": str(definition_child_substitution["tail_connector"]),
         },
-    )
-    target = LegalAddress(
-        path=(
-            ("section", str(definition_child_substitution["section"])),
-            ("subsection", str(definition_child_substitution["subsection"])),
-            ("item", child_label),
-        )
     )
     witness = UKLoweredOperationWitness(
         op_id=f"{effect.effect_id}_definition_child_structural_substitution",

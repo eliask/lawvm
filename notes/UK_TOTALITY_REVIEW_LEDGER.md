@@ -1308,3 +1308,30 @@ Evidence and gates:
 This closes one source-parent → legal-state target-carrier seam under
 UK-TOT-019/024/025.  It does not infer a target from raw prose, widen a
 schedule/body compartment, or transfer a leaf ordinal to an inserted child.
+
+### v315 UK definition-child structural substitution target carrier (2026-08-12)
+
+The source-owned definition-child structural substitution lowerer previously
+rebuilt the replaced child from ``section``/``subsection``/``child_label``
+strings even after the compiler had a canonical affected target.  The lowerer
+now receives that typed target, proves that the source parent is an exact
+prefix or a source-proved extension of the target, and extends it with the
+typed child label while retaining the selected root and surviving parent
+ordinals.  A missing, special/facet-mismatched, or wrong-parent target emits a
+blocking ``typed_target_carrier_*`` residual; no path-only child replacement
+is admitted.
+
+Evidence and gates:
+
+- production-shaped structural substitution witness retains explicit body
+  root and duplicate parent ordinals on the replacement target while leaving
+  the new child without an invented leaf ordinal;
+- wrong-section production-path witness emits
+  ``typed_target_carrier_scope_mismatch`` and no replacement operation;
+- existing structural substitution/replay and malformed-carrier witnesses
+  remain conserved; combined definition/after-paragraph focused set: 32
+  passed; targeted Ruff/Ty and diff checks clean.
+
+This closes one definition-entry source → legal-state target reduction under
+UK-TOT-019/024/025.  It does not infer definition ownership from raw text,
+transfer a leaf ordinal, or widen a replacement to the containing subsection.

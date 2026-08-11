@@ -18515,6 +18515,110 @@ def test_compile_definition_child_substitution_uses_bounded_definition_child_sel
     ]
 
 
+def test_definition_child_structural_substitution_preserves_typed_target_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}" id="section-36-definition-frame">
+          <Pnumber>c</Pnumber>
+          <Text>c in subsection (1), in the definition of “review partner”, for paragraph (c) (including the “or” at the end) substitute— c an integrated care board, or .</Text>
+        </P3>
+        """
+    )
+    effect = dc_replace(
+        _minimal_uk_effect(
+            "uk_test_definition_child_structural_substitution_typed_frame",
+            affected_provisions="s. 36(1)",
+            affecting_provisions="Sch. 4 para. 242(c)",
+        ),
+        effect_type="words substituted",
+    )
+    original_parse = effect_compiler_mod._parse_affected_target
+
+    def parse_with_frame(ref: str) -> LegalAddress:
+        parsed = original_parse(ref)
+        if ref == "s. 36(1)":
+            return dc_replace(parsed, root="body", ordinals=((0, 5), (1, 2)))
+        return parsed
+
+    monkeypatch.setattr(effect_compiler_mod, "_parse_affected_target", parse_with_frame)
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].target == LegalAddress(
+        path=(
+            ("section", "36"),
+            ("subsection", "1"),
+            ("item", "c"),
+        ),
+        root="body",
+        ordinals=((0, 5), (1, 2)),
+    )
+    lowered = next(
+        row
+        for row in lowering_records
+        if row["rule_id"] == "uk_effect_definition_child_structural_substitution_lowered"
+    )
+    assert lowered["typed_target"] == (
+        "@body section:36/subsection:1/item:c[ordinals:0=5,1=2]"
+    )
+
+
+def test_definition_child_structural_substitution_blocks_typed_target_scope_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}" id="section-36-definition-mismatch">
+          <Pnumber>c</Pnumber>
+          <Text>c in subsection (1), in the definition of “review partner”, for paragraph (c) (including the “or” at the end) substitute— c an integrated care board, or .</Text>
+        </P3>
+        """
+    )
+    effect = dc_replace(
+        _minimal_uk_effect(
+            "uk_test_definition_child_structural_substitution_typed_mismatch",
+            affected_provisions="s. 36(1)",
+            affecting_provisions="Sch. 4 para. 242(c)",
+        ),
+        effect_type="words substituted",
+    )
+    original_parse = effect_compiler_mod._parse_affected_target
+
+    def parse_wrong_target(ref: str) -> LegalAddress:
+        if ref == "s. 36(1)":
+            return LegalAddress(
+                path=(("section", "37"), ("subsection", "1")),
+                root="body",
+                ordinals=((0, 5), (1, 2)),
+            )
+        return original_parse(ref)
+
+    monkeypatch.setattr(effect_compiler_mod, "_parse_affected_target", parse_wrong_target)
+    lowering_records: list[dict[str, Any]] = []
+
+    assert compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        lowering_rejections_out=lowering_records,
+    ) == []
+    rejection = next(
+        row
+        for row in lowering_records
+        if row["rule_id"]
+        == "uk_effect_definition_child_structural_substitution_payload_shape_rejected"
+    )
+    assert rejection["reason_code"] == "typed_target_carrier_scope_mismatch"
+    assert rejection["blocking"] is True
+
+
 def test_compile_definition_child_range_substitution_lowers_same_label_children() -> None:
     extracted_el = ET.fromstring(
         f"""
