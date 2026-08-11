@@ -1195,3 +1195,25 @@ Evidence and gates:
 This closes one source→legal-state ordering identity seam under
 UK-TOT-019/021/026.  It does not alter source order, invent precedence, or
 authorize any previously withheld operation.
+
+### v311 UK target-recovery identity fallback (2026-08-11)
+
+The recursive-descent and source-parent substitution recovery diagnostics had
+an identity-losing last-resort fallback: when the indexed path renderer could
+not produce a selected-node address, they used ``str(target)``.  That erased
+sparse duplicate ordinals from the evidence even though the typed source
+target carried them.  Both fallbacks now use the core identity token, keeping
+root and ordinal witnesses visible without changing lookup or replay
+authority.
+
+Evidence and gates:
+
+- production-shaped source-parent recovery with the indexed renderer forced
+  unavailable retains ``@supplements …[ordinals:0=1]`` in the recovery row;
+- existing unique source-parent recovery witness remains green;
+- targeted Ruff/Ty clean; full replay-adjudication and schedule shards are
+  the post-commit gate.
+
+This closes one evidence-plane target-recovery projection seam under
+UK-TOT-020/026.  It does not broaden recursive descent or make a diagnostic
+fallback a resolver.

@@ -4657,6 +4657,59 @@ def test_executor_resolves_source_parent_range_schedule_paragraph_target_to_uniq
     )
 
 
+def test_source_parent_recovery_fallback_keeps_ordinal_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The last-resort recovery projection must not fall back to display text."""
+    import lawvm.uk_legislation.replay_target_lookup as lookup_module
+
+    statute = IRStatute(
+        statute_id="asp/2000/4",
+        title="Test Act",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(IRNode(kind=IRNodeKind.ITEM, label="d", text="old d"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    target = LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "d")),
+        ordinals=((0, 1),),
+        root="supplements",
+    )
+    op = LegalOperation(
+        op_id="uk_test_source_parent_range_identity_fallback",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        payload=IRNode(kind=IRNodeKind.ITEM, label="d", text="new d"),
+        source=_source(),
+        witness_rule_id="uk_effect_source_parent_substitution_range_payload_lowered",
+    )
+    monkeypatch.setattr(lookup_module, "_target_resolution_address_for_node", lambda *_args, **_kwargs: "")
+
+    result = executor._find_unique_schedule_item_for_source_parent_substitution_range_target(
+        target,
+        op,
+    )
+
+    assert result.node is not None and result.node.label == "d"
+    assert adjudications[0].detail["recovery_target"] == (
+        "@supplements schedule:1/paragraph:d[ordinals:0=1]"
+    )
+
+
 def test_executor_classifies_direct_section_paragraph_missing_carrier_as_source_shape() -> None:
     adjudications: list[CompileAdjudication] = []
     statute = IRStatute(

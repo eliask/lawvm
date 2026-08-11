@@ -1400,7 +1400,7 @@ class UKReplayTargetLookupMixin:
                                         path_resolver=self._tree_path_for_mutable_node,
                                         root_selector=target.root,
                                         source_address=target,
-                                    ) or str(target)
+                                    ) or legal_address_identity_token(target)
                                     _append_uk_replay_adjudication(
                                         self.adjudications_out,
                                         kind=UK_REPLAY_TARGET_RESOLVED_BY_RECURSIVE_DESCENT_RULE_ID,
@@ -1621,7 +1621,7 @@ class UKReplayTargetLookupMixin:
             path_resolver=self._tree_path_for_mutable_node,
             root_selector=target.root,
             source_address=target,
-        ) or str(target)
+        ) or legal_address_identity_token(target)
         _append_uk_replay_adjudication(
             self.adjudications_out,
             kind=_UK_REPLAY_SCHEDULE_ITEM_TARGET_FROM_PARENT_SUBSTITUTION_RULE_ID,
