@@ -1367,6 +1367,13 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Owner-frontier guard-liveness: the UK replay fold (and optional real
         # FI ReplayResult witness) must run in the bounded CNF projection shard.
         "test_cnf_owner_frontier.py",
+        # Performance manifests/dossiers and the reference-gated stage runtime
+        # are typed compile/projection artifacts.  Keep their canonical
+        # round-trip and comparator contracts beside the stage-artifact store
+        # rather than leaving newly merged tests on the implicit misc lane.
+        "test_performance_dossier.py",
+        "test_performance_manifest.py",
+        "test_stage_artifact_runtime.py",
     ),
     "core_materialization_invariants": (
         "test_fi_materialization_invariants.py",
