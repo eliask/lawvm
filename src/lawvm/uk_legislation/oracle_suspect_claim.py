@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from collections.abc import Mapping
 from typing import Any, Iterable, Optional
 
+from lawvm.core.statute_tree_paths import rooted_tree_path_from_legal_address
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.write_receipt import WriteReceipt
@@ -292,6 +293,14 @@ def validate_oracle_suspect_proof(
         return reject("claim is missing one or more named landed write receipts")
     if any(not receipt_map[op_id].divergence_explained for op_id in claim.receipt_op_ids):
         return reject("a named write receipt carries an unexplained bound-to-landed divergence")
+    expected_target_path = rooted_tree_path_from_legal_address(claim.subject.address)
+    if any(
+        receipt_map[op_id].bound_target_path != expected_target_path
+        for op_id in claim.receipt_op_ids
+    ):
+        return reject(
+            "a named write receipt is not bound to the claimed rooted comparison subject"
+        )
     audit_rows = tuple(write_audits)
     audit_ids = tuple(audit.op_id for audit in audit_rows)
     if len(set(audit_ids)) != len(audit_ids):
@@ -318,6 +327,15 @@ def validate_oracle_suspect_proof(
         return reject("claim is missing one or more independent mutation events")
     if any(event_map[event_id].op_id not in receipt_map for event_id in claim.mutation_event_ids):
         return reject("a named mutation event is not linked to a landed receipt")
+    if any(
+        event_map[event_id].resolved_target_path != expected_target_path
+        or event_map[event_id].resolved_target_ordinals
+        != claim.subject.address.ordinals
+        for event_id in claim.mutation_event_ids
+    ):
+        return reject(
+            "a named mutation event is not bound to the claimed rooted comparison subject"
+        )
     return OracleSuspectProofValidation(
         claim_id=claim.claim_id,
         statute_id=claim.statute_id,

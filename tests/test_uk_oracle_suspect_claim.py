@@ -14,6 +14,7 @@ oracle must retain each eId live. Any failing leg rejects the whole claim.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -345,21 +346,22 @@ def _proof_fixture(*, applied: bool = True) -> tuple[
         mutation_event_ids=("event-1",),
     )
     path = (("section", "1"),)
+    rooted_path = (("lawvm_root", "body"), *path)
     receipts = (
         WriteReceipt(
             op_id="op-1",
             helper="fixture",
             action="repeal",
-            bound_target_path=path,
-            landed_primary_path=path,
+            bound_target_path=rooted_path,
+            landed_primary_path=rooted_path,
             divergence_kind=DivergenceKind.EXACT_MATCH,
         ),
     )
     audits = (
         ObservedWriteAudit(
             op_id="op-1",
-            observed_changed_paths=(path,),
-            receipt_declared_paths=(path,),
+            observed_changed_paths=(rooted_path,),
+            receipt_declared_paths=(rooted_path,),
             undeclared_paths=(),
             unobserved_declared_paths=(),
             audit_status="clean",
@@ -373,6 +375,7 @@ def _proof_fixture(*, applied: bool = True) -> tuple[
             action="repeal",
             helper="fixture",
             outcome="repealed_node",
+            resolved_target_path=rooted_path,
         ),
     )
     return claim, row, account, receipts, audits, events
@@ -397,6 +400,32 @@ def test_oracle_suspect_proof_requires_exact_landed_chain() -> None:
     )
     assert validation.validated is True
     assert validation.rule_id == ORACLE_SUSPECT_PROOF_VALIDATED_RULE_ID
+
+
+def test_oracle_suspect_proof_rejects_unrooted_target_side_channels() -> None:
+    claim, row, account, receipts, audits, events = _proof_fixture()
+    unrooted = (("section", "1"),)
+    invalid_receipt = replace(receipts[0], bound_target_path=unrooted)
+    invalid_event = replace(events[0], resolved_target_path=unrooted)
+    validation = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=UKCheckpointCommensurability(
+            left_digest=claim.coordinate_digest,
+            right_digest=claim.coordinate_digest,
+            status=UKCheckpointCommensurabilityStatus.EXACT,
+        ),
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="b" * 64,
+        receipts=(invalid_receipt,),
+        write_audits=audits,
+        mutation_events=(invalid_event,),
+    )
+
+    assert validation.validated is False
+    assert validation.rule_id == ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID
+    assert "rooted comparison subject" in validation.reason
 
 
 def test_oracle_suspect_proof_rejects_duplicate_receipt_identity() -> None:
