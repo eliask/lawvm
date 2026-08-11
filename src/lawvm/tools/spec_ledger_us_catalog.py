@@ -2124,6 +2124,19 @@ _US_RULE_SPECS: Dict[str, str] = {
         "Missing, non-operation, duplicate, or otherwise invalid ClauseAST "
         "dependency endpoints remain structured findings instead of disappearing."
     ),
+    "us_structured_state_child_append": (
+        "A source-witnessed host-only structural insert unwraps exactly one typed "
+        "child and appends it through core tree operations with an occupied-path "
+        "check and a landed receipt."
+    ),
+    "us_structured_state_child_append_rejected": (
+        "A host-only structural insert whose child payload, parent kind, or source "
+        "order is not proved remains a typed refusal instead of widening to the host."
+    ),
+    "us_structured_state_payload_projection": (
+        "A structural quotedContent carrier is projected to its one typed child only "
+        "when the child source kind exactly matches the named destination kind."
+    ),
     "us_structured_state_apply_seam_rejected": (
         "A structured candidate rejected by the universal apply seam remains a "
         "typed refusal with its invariant rejection codes instead of being returned "

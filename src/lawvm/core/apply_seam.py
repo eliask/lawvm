@@ -910,6 +910,12 @@ BoundaryMode = Literal["off", "observe", "block"]
 ClosureMode = Literal["off", "observe", "block"]
 FootprintMode = Literal["off", "observe", "block"]
 
+# A frontend may own a typed structural projection whose declared target is a
+# containing host while the landed primary receipt path is one child in that
+# observed region.  The resolver receives only the already-typed operation and
+# observed diff; it may not inspect raw source text or re-resolve legal meaning.
+ReceiptLandedPathResolver = Callable[[LegalOperation, TreePaths], TreePath | None]
+
 
 # ── Coverage delta (the §3.1 coverage_delta feeding §3.3) ─────────────────────
 
@@ -992,6 +998,11 @@ class ApplyProfile(Generic[State]):
       strangler byte-identity contract (the receipt helper is the only
       jurisdiction-named string in the receipt; everything else is computed from
       the IR diff + the op).
+    * ``receipt_landed_path_resolver`` — an optional typed frontend hook for a
+      host-scoped structural operation whose primary landed node is a child in
+      the observed diff region.  The hook cannot authorize a path outside an
+      observed path prefix; ``receipt_landed_path_rule_id`` names the
+      projection rule carried on the receipt when it is used.
     """
 
     jurisdiction: str
@@ -1013,6 +1024,8 @@ class ApplyProfile(Generic[State]):
     emit_coverage: bool = True
     renumber_migration_rule_ids: tuple[str, ...] = ()
     receipt_helper_prefix: Optional[str] = None
+    receipt_landed_path_resolver: ReceiptLandedPathResolver | None = None
+    receipt_landed_path_rule_id: str = ""
     #: EV-05/FW-01/OV-01 ExecutionAuthorization OBSERVE gate resolver. Answers
     #: ``(op) -> ExecutionAuthorization | None`` per op; a mutating op whose
     #: resolver yields ``None`` (or an authorization with an empty
@@ -3203,9 +3216,30 @@ def _synthesize_receipt(
         else _legal_path_to_tree_path(op.target)
     )
 
+    projected_landed_path: TreePath | None = None
+    projection_rule_ids: tuple[str, ...] = ()
+    if profile.receipt_landed_path_resolver is not None:
+        projected_landed_path = profile.receipt_landed_path_resolver(op, changed)
+        if projected_landed_path is not None:
+            if not any(
+                projected_landed_path[: len(observed_path)] == observed_path
+                for observed_path in changed
+            ):
+                raise ValueError(
+                    "apply_op.receipt_landed_path_projection_outside_observed_region"
+                )
+            rule_id = profile.receipt_landed_path_rule_id.strip()
+            if not rule_id:
+                raise ValueError(
+                    "apply_op.receipt_landed_path_projection_rule_id_missing"
+                )
+            projection_rule_ids = (rule_id,)
+
     landed_primary_path: TreePath | None
-    if action_value in {"insert", "repeal", "replace", "text_replace"}:
+    if action_value in {"repeal", "replace", "text_replace"}:
         landed_primary_path = bound_target_path or None
+    elif action_value == "insert":
+        landed_primary_path = projected_landed_path or bound_target_path or None
     elif action_value == "renumber":
         landed_primary_path = (
             (
@@ -3227,7 +3261,11 @@ def _synthesize_receipt(
     if action_value in {"replace", "text_replace"}:
         replaced_paths = changed
     elif action_value == "insert":
-        created_paths = (bound_target_path,) if bound_target_path else ()
+        created_paths = (
+            changed
+            if projected_landed_path is not None
+            else ((bound_target_path,) if bound_target_path else ())
+        )
     elif action_value == "repeal":
         # WHOLE_ACT is represented by a synthetic forest subject in the
         # address frame, but its landed footprint is the concrete body and
@@ -3287,6 +3325,7 @@ def _synthesize_receipt(
         removed_paths=removed_paths,
         renumbered_paths=renumbered_paths,
         migration_rule_ids=migration_rule_ids,
+        fallback_rule_ids=projection_rule_ids,
         pre_hashes=pre_hashes,
         post_hashes=post_hashes,
     )

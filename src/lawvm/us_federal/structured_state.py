@@ -81,6 +81,9 @@ STRUCTURED_CLAUSE_AST_DEPENDENCY_RULE_ID = "us_structured_state_clause_ast_depen
 STRUCTURED_CLAUSE_AST_DEPENDENCY_REJECTED_RULE_ID = (
     "us_structured_state_clause_ast_dependency_rejected"
 )
+STRUCTURED_CHILD_APPEND_RULE_ID = "us_structured_state_child_append"
+STRUCTURED_CHILD_APPEND_REJECTED_RULE_ID = "us_structured_state_child_append_rejected"
+STRUCTURED_PAYLOAD_PROJECTION_RULE_ID = "us_structured_state_payload_projection"
 STRUCTURED_APPLY_SEAM_REJECTED_RULE_ID = "us_structured_state_apply_seam_rejected"
 STRUCTURED_APPLY_NOOP_RULE_ID = "us_structured_state_apply_noop"
 STRUCTURED_PARITY_RULE_ID = "us_structured_state_parity"
@@ -1083,7 +1086,11 @@ def _outcome_result(
     landed_primary_path: TreePath | None = None,
 ) -> StructuredApplyResult:
     receipt = outcome.receipt
-    if migration_rule_ids or recovery_rule_ids or landed_primary_path is not None:
+    if (
+        migration_rule_ids
+        or recovery_rule_ids
+        or landed_primary_path is not None
+    ):
         receipt = dataclass_replace(
             receipt,
             migration_rule_ids=(*receipt.migration_rule_ids, *migration_rule_ids),
@@ -1120,6 +1127,134 @@ def _path_is_occupied(state: IRNode, path: TreePath) -> bool:
     return resolve(state, path) is not None
 
 
+def _payload_source_kind(payload: IRNode) -> str:
+    """Return the source-kind witness carried by a typed payload node."""
+
+    source_kind = payload.attrs.get("source_kind")
+    return source_kind if isinstance(source_kind, str) and source_kind else payload.kind.value
+
+
+_STRUCTURAL_CHILD_PARENT_KINDS: Mapping[str, frozenset[str]] = {
+    "subsection": frozenset({"section"}),
+    "paragraph": frozenset({"subsection"}),
+    "subparagraph": frozenset({"paragraph"}),
+    "clause": frozenset({"subparagraph"}),
+    "subclause": frozenset({"clause"}),
+    "item": frozenset({"clause", "subclause"}),
+    "sub-item": frozenset({"item"}),
+}
+
+
+def _single_structural_payload_child(payload: IRNode) -> IRNode | None:
+    """Unwrap one source-owned structural child from a quoted content carrier."""
+
+    if payload.kind is not IRNodeKind.CONTENT or len(payload.children) != 1:
+        return None
+    child = payload.children[0]
+    return child if child.label and _payload_source_kind(child) in _STRUCTURAL_CHILD_PARENT_KINDS else None
+
+
+def _append_child_operation(
+    state: IRNode,
+    operation: LegalOperation,
+    host_path: TreePath,
+    payload: IRNode,
+) -> StructuredApplyResult:
+    """Append one proved structural child under an exact host target."""
+
+    child = _single_structural_payload_child(payload)
+    if child is None:
+        return _refused(
+            state,
+            STRUCTURED_CHILD_APPEND_REJECTED_RULE_ID,
+            f"{STRUCTURED_CHILD_APPEND_REJECTED_RULE_ID}: append requires one "
+            "labeled typed child in a quoted content carrier",
+            section_key=str(operation.target),
+        )
+    child_source_kind = _payload_source_kind(child)
+    host_kind = host_path[-1][0] if host_path else ""
+    if host_kind not in _STRUCTURAL_CHILD_PARENT_KINDS.get(child_source_kind, frozenset()):
+        return _refused(
+            state,
+            STRUCTURED_CHILD_APPEND_REJECTED_RULE_ID,
+            f"{STRUCTURED_CHILD_APPEND_REJECTED_RULE_ID}: child kind "
+            f"{child_source_kind!r} is not a proved child of host kind {host_kind!r}",
+            section_key=str(operation.target),
+        )
+    destination = host_path + ((child.kind.value, child.label or ""),)
+    if _path_is_occupied(state, destination):
+        return _refused(
+            state,
+            STRUCTURED_OCCUPIED_DESTINATION_RULE_ID,
+            f"{STRUCTURED_OCCUPIED_DESTINATION_RULE_ID}: append destination "
+            f"{destination!r} is occupied",
+            section_key=str(operation.target),
+        )
+    try:
+        host = resolve_required(state, host_path)
+        if any(existing.kind is not child.kind for existing in host.children):
+            return _refused(
+                state,
+                STRUCTURED_CHILD_APPEND_REJECTED_RULE_ID,
+                f"{STRUCTURED_CHILD_APPEND_REJECTED_RULE_ID}: host children have "
+                "mixed kinds, so source-order append is not proved",
+                section_key=str(operation.target),
+            )
+        if host.children:
+            anchor = host.children[-1]
+            if not anchor.label:
+                return _refused(
+                    state,
+                    STRUCTURED_CHILD_APPEND_REJECTED_RULE_ID,
+                    f"{STRUCTURED_CHILD_APPEND_REJECTED_RULE_ID}: final host child "
+                    "has no stable label for an append witness",
+                    section_key=str(operation.target),
+                )
+            outcome = insert_relative_witnessed(
+                state,
+                host_path,
+                anchor.label,
+                child,
+                before=False,
+                op_id=operation.op_id,
+                helper="us_structured_state.apply.child_append",
+            )
+        else:
+            outcome = insert_sorted_witnessed(
+                state,
+                host_path,
+                child,
+                op_id=operation.op_id,
+                helper="us_structured_state.apply.child_append",
+            )
+    except (MissingPathError, ValueError) as exc:
+        return _refused(
+            state,
+            STRUCTURED_CHILD_APPEND_REJECTED_RULE_ID,
+            f"{STRUCTURED_CHILD_APPEND_REJECTED_RULE_ID}: append was not admitted: {exc}",
+            section_key=str(operation.target),
+        )
+    return _outcome_result(
+        outcome,
+        landed_primary_path=destination,
+    )
+
+
+def _project_insert_payload(
+    payload: IRNode,
+    *,
+    target_kind: str,
+) -> IRNode | None:
+    """Project a one-child quotedContent carrier to its typed insert payload."""
+
+    if payload.kind is IRNodeKind.CONTENT:
+        child = _single_structural_payload_child(payload)
+        if child is None or _payload_source_kind(child) != target_kind:
+            return None
+        return child
+    return payload if _payload_source_kind(payload) == target_kind else None
+
+
 def _insert_operation(
     state: IRNode,
     operation: LegalOperation,
@@ -1140,16 +1275,21 @@ def _insert_operation(
             f"{STRUCTURED_TARGET_MISSING_RULE_ID}: insert target path is empty",
             section_key=str(operation.target),
         )
+    if operation.anchor == operation.target and payload.kind is IRNodeKind.CONTENT:
+        return _append_child_operation(state, operation, path, payload)
     parent_path = path[:-1]
     target_kind, target_label = path[-1]
-    if target_kind != payload.kind.value:
+    projected_payload = _project_insert_payload(payload, target_kind=target_kind)
+    if projected_payload is None:
         return _refused(
             state,
-            STRUCTURED_TARGET_MISSING_RULE_ID,
-            f"{STRUCTURED_TARGET_MISSING_RULE_ID}: payload kind {payload.kind.value!r} "
+            STRUCTURED_PAYLOAD_PROJECTION_RULE_ID,
+            f"{STRUCTURED_PAYLOAD_PROJECTION_RULE_ID}: payload kind "
+            f"{_payload_source_kind(payload)!r} "
             f"does not match target kind {target_kind!r}",
             section_key=str(operation.target),
         )
+    payload = projected_payload
     try:
         resolve_required(state, parent_path)
     except MissingPathError as exc:
@@ -1212,7 +1352,10 @@ def _insert_operation(
             f"{STRUCTURED_TARGET_MISSING_RULE_ID}: insert was not admitted: {exc}",
             section_key=str(operation.target),
         )
-    return _outcome_result(outcome, landed_primary_path=path)
+    return _outcome_result(
+        outcome,
+        landed_primary_path=path,
+    )
 
 
 def _renumber_operation(
@@ -1523,6 +1666,33 @@ def _changed_paths(before: IRNode, after: IRNode) -> tuple[TreePath, ...]:
     return diff_ir_paths_identity_pruned(before, after)
 
 
+def _structured_receipt_landed_path(
+    operation: LegalOperation,
+    observed_paths: tuple[TreePath, ...],
+) -> TreePath | None:
+    """Project a host-scoped child insert onto its unique observed child.
+
+    The callback receives only the already-typed body-relative operation and
+    the core diff.  It cannot authorize a path or infer one from source text;
+    the core receipt seam additionally rejects any path outside that observed
+    region.  Returning ``None`` leaves the ordinary bound-target receipt intact.
+    """
+
+    if (
+        operation.action is not StructuralAction.INSERT
+        or operation.anchor != operation.target
+        or operation.payload is None
+        or operation.payload.kind is not IRNodeKind.CONTENT
+    ):
+        return None
+    host_path: TreePath = tuple(operation.target.path)
+    child = _single_structural_payload_child(operation.payload)
+    if child is None or not child.label:
+        return None
+    candidate = host_path + ((child.kind.value, child.label),)
+    return candidate if any(path == host_path for path in observed_paths) else None
+
+
 def _structured_apply_profile() -> ApplyProfile[IRNode]:
     return ApplyProfile(
         jurisdiction="us_federal",
@@ -1530,6 +1700,8 @@ def _structured_apply_profile() -> ApplyProfile[IRNode]:
         boundary_mode="block",
         renumber_migration_rule_ids=(STRUCTURED_MIGRATION_RULE_ID,),
         receipt_helper_prefix="us_structured_state.apply",
+        receipt_landed_path_resolver=_structured_receipt_landed_path,
+        receipt_landed_path_rule_id=STRUCTURED_CHILD_APPEND_RULE_ID,
     )
 
 

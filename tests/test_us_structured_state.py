@@ -6,7 +6,7 @@ import hashlib
 import pytest
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, TextPatchSpec, TextSelector
-from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.provenance import OperationSource
 from lawvm.us_federal.amendatory import (
     USAmendatoryReport,
@@ -31,6 +31,9 @@ from lawvm.us_federal.source_tree import (
     synthetic_usc_section,
 )
 from lawvm.us_federal.structured_state import (
+    STRUCTURED_CHILD_APPEND_RULE_ID,
+    STRUCTURED_CHILD_APPEND_REJECTED_RULE_ID,
+    STRUCTURED_PAYLOAD_PROJECTION_RULE_ID,
     STRUCTURED_TARGET_MISSING_RULE_ID,
     STRUCTURED_TARGET_TITLE_RULE_ID,
     StructuredApplyStatus,
@@ -328,6 +331,98 @@ def test_structured_insert_requires_empty_destination_and_uses_core_receipt() ->
     assert refused.status is StructuredApplyStatus.REFUSED
     assert refused.finding is not None
     assert refused.finding.rule_id == "us_structured_state_occupied_destination"
+
+
+def test_structured_insert_projects_quoted_content_and_appends_typed_child() -> None:
+    state = source_document_to_ir(_source_document()).root
+    payload_child = IRNode(
+        kind=state.children[0].children[0].kind,
+        label="c",
+        text="(c) Appended child.",
+        attrs={"source_kind": "subsection"},
+    )
+    payload = IRNode(
+        kind=IRNodeKind.CONTENT,
+        text="(c) Appended child.",
+        children=(payload_child,),
+    )
+    host = LegalAddress(path=(("title", "10"), ("section", "1")))
+    operation = LegalOperation(
+        op_id="us-structured-child-append",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=host,
+        anchor=host,
+        payload=payload,
+        witness_rule_id="us_amend_insert_at_end_new_subunit",
+    )
+    result = apply_us_structured_operation(state, operation)
+    assert result.status is StructuredApplyStatus.APPLIED
+    assert result.receipt is not None
+    assert result.receipt.helper == "us_structured_state.apply::insert::section"
+    assert STRUCTURED_CHILD_APPEND_RULE_ID in result.receipt.named_rule_ids
+    assert result.receipt.landed_primary_path == (
+        ("section", "1"),
+        ("subsection", "c"),
+    )
+    assert result.receipt.created_paths == ((("section", "1"),),)
+    assert [child.label for child in result.state.children[0].children] == ["a", "b", "c"]
+
+    occupied = replace(
+        operation,
+        op_id="us-structured-child-append-occupied",
+        payload=replace(payload, children=(replace(payload_child, label="a"),)),
+    )
+    occupied_result = apply_us_structured_operation(state, occupied)
+    assert occupied_result.status is StructuredApplyStatus.REFUSED
+    assert occupied_result.finding is not None
+    assert occupied_result.finding.rule_id == "us_structured_state_occupied_destination"
+
+
+def test_structured_insert_rejects_malformed_child_payload_without_widening() -> None:
+    state = source_document_to_ir(_source_document()).root
+    host = LegalAddress(path=(("title", "10"), ("section", "1")))
+    malformed = LegalOperation(
+        op_id="us-structured-child-append-malformed",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=host,
+        anchor=host,
+        payload=IRNode(kind=IRNodeKind.CONTENT, text="not a structural child"),
+        witness_rule_id="us_amend_insert_at_end_new_subunit",
+    )
+    result = apply_us_structured_operation(state, malformed)
+    assert result.status is StructuredApplyStatus.REFUSED
+    assert result.finding is not None
+    assert result.finding.rule_id == STRUCTURED_CHILD_APPEND_REJECTED_RULE_ID
+
+    sibling_payload = IRNode(
+        kind=IRNodeKind.CONTENT,
+        text="(c) Appended child.",
+        children=(
+            IRNode(
+                kind=state.children[0].children[0].kind,
+                label="c",
+                text="(c) Appended child.",
+                attrs={"source_kind": "paragraph"},
+            ),
+        ),
+    )
+    sibling = replace(
+        malformed,
+        op_id="us-structured-sibling-wrong-kind",
+        target=LegalAddress(
+            path=(("title", "10"), ("section", "1"), ("subsection", "c"))
+        ),
+        anchor=LegalAddress(
+            path=(("title", "10"), ("section", "1"), ("subsection", "b"))
+        ),
+        payload=sibling_payload,
+    )
+    sibling_result = apply_us_structured_operation(state, sibling)
+    assert sibling_result.status is StructuredApplyStatus.REFUSED
+    assert sibling_result.finding is not None
+    assert sibling_result.finding.rule_id == STRUCTURED_PAYLOAD_PROJECTION_RULE_ID
 
 
 def test_structured_renumber_and_move_emit_migration_receipts() -> None:
