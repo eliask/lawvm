@@ -2907,9 +2907,13 @@ def test_production_dry_run_carries_clause_ast_shadow_without_replay_authority()
     assert shadow.ast.source_tree.nodes
     summary = report.summary()
     assert summary["clause_ast_shadow_count"] == 1
+    assert summary["clause_ast_shadow_census"]["shadows_total"] == 1
+    assert summary["clause_ast_shadow_census"]["source_node_occurrences"] > 0
+    assert summary["clause_ast_shadow_census"]["replay_authorized"] is False
     assert summary["clause_ast_shadow_replay_authorized"] is False
     payload = report.to_jsonable()
     assert payload["clause_ast_shadows"][0]["replay_authorized"] is False
+    assert payload["clause_ast_shadow_census"]["truth_claim"] == "clause_ast_shadow_census_not_replay_authority"
 
 
 def test_window_error_is_raised_for_a_missing_archive_source() -> None:

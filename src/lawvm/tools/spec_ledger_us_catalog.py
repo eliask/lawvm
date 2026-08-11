@@ -2090,6 +2090,15 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A source clause that fans into multiple incumbent operations retains its source "
         "parent and payload evidence without selecting a fanout target by position."
     ),
+    "us_clause_ast_shadow_census": (
+        "The ClauseAST shadow census conserves source-tree nodes, target-resolution "
+        "states, dependencies, residuals, and parity rows without declaring a held-out "
+        "threshold or granting replay authority."
+    ),
+    "us_clause_ast_shadow_duplicate_source_node": (
+        "Repeated source-node identities remain an explicit census residual; the shadow "
+        "aggregate never deduplicates them into an inflated unique denominator."
+    ),
     # --- Structured execution/dependency seam ---------------------------------------
     "us_structured_state_occupied_destination": (
         "Structured insert, renumber, or move operations refuse an occupied named "

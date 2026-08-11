@@ -106,6 +106,7 @@ from lawvm.us_federal.amendatory import (
 )
 from lawvm.us_federal.label_algebra import US_LABEL_ALGEBRA
 from lawvm.us_federal.clause_ast import (
+    ClauseASTShadowCensus,
     ClauseASTShadowResult,
     build_clause_ast_shadow_from_report,
 )
@@ -3514,6 +3515,15 @@ class USDryRunReport:
     lowering_sentence_strike_sections: tuple[str, ...] = ()
     effect_execution_authorization: bool = False
 
+    def clause_ast_shadow_census(self) -> ClauseASTShadowCensus:
+        """Return the closed source-tree/parity census for this report.
+
+        The census is recomputed from the typed shadow carriers.  It does not
+        inspect raw Public Law bytes or alter the incumbent dry-run result.
+        """
+
+        return ClauseASTShadowCensus.from_shadows(self.clause_ast_shadows)
+
     def sunset_reversion_section_keys(self) -> frozenset[str]:
         return frozenset(f"{self.title}:{c.section}" for c in self.sunset_reversions)
 
@@ -3963,6 +3973,7 @@ class USDryRunReport:
             "clause_ast_shadow_divergent_count": sum(
                 shadow.divergent_count for shadow in self.clause_ast_shadows
             ),
+            "clause_ast_shadow_census": self.clause_ast_shadow_census().to_jsonable(),
             "clause_ast_shadow_replay_authorized": False,
             "lowering_sentence_strike_sections": list(
                 self.lowering_sentence_strike_sections
@@ -4034,6 +4045,7 @@ class USDryRunReport:
         payload["clause_ast_shadows"] = [
             shadow.to_jsonable() for shadow in self.clause_ast_shadows
         ]
+        payload["clause_ast_shadow_census"] = self.clause_ast_shadow_census().to_jsonable()
         payload["same_moment_findings"] = [
             {
                 "kind": f.kind,

@@ -53,6 +53,8 @@ CLAUSE_AST_SOURCE_TREE_RULE_ID = "us_clause_ast_source_tree_parser"
 CLAUSE_AST_SOURCE_TREE_PARENT_RULE_ID = "us_clause_ast_source_tree_parent_scope"
 CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID = "us_clause_ast_exception_set_unresolved"
 CLAUSE_AST_FANOUT_SCOPE_RESIDUAL_RULE_ID = "us_clause_ast_fanout_scope_projection"
+CLAUSE_AST_CENSUS_RULE_ID = "us_clause_ast_shadow_census"
+CLAUSE_AST_CENSUS_DUPLICATE_NODE_RULE_ID = "us_clause_ast_shadow_duplicate_source_node"
 
 
 class ClauseASTNodeKind(StrEnum):
@@ -563,6 +565,174 @@ class ClauseASTShadowResult:
                 else None
             ),
             "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ClauseASTShadowCensus:
+    """Closed, observation-only aggregate over source-tree shadow results.
+
+    This carrier is deliberately separate from parity accuracy or replay
+    authorization.  It counts every supplied shadow, including repeated source
+    nodes, and records duplicate source-node identities as a residual instead of
+    collapsing them into a seemingly unique denominator.  The aggregate is the
+    accounting seam needed for a held-out target-resolution census; it does not
+    declare the Stage 4 threshold passed.
+    """
+
+    shadows_total: int
+    source_trees_total: int
+    source_node_occurrences: int
+    source_node_unique_occurrences: int
+    source_node_duplicate_occurrences: int
+    target_resolved: int
+    target_unresolved: int
+    explicit_targets: int
+    inherited_targets: int
+    source_spans_available: int
+    source_spans_unavailable: int
+    shared_payload_nodes: int
+    dependencies: int
+    parity_rows: int
+    parity_exact: int
+    parity_residual: int
+    parity_divergent: int
+    residual_rule_counts: tuple[tuple[str, int], ...] = ()
+    duplicate_source_node_keys: tuple[str, ...] = ()
+    replay_authorized: bool = False
+    rule_id: str = CLAUSE_AST_CENSUS_RULE_ID
+
+    def __post_init__(self) -> None:
+        if self.replay_authorized:
+            raise ValueError(
+                f"{CLAUSE_AST_REPLAY_BLOCKED_RULE_ID}: shadow census cannot authorize replay"
+            )
+        numeric_fields = (
+            ("shadows_total", self.shadows_total),
+            ("source_trees_total", self.source_trees_total),
+            ("source_node_occurrences", self.source_node_occurrences),
+            ("source_node_unique_occurrences", self.source_node_unique_occurrences),
+            ("source_node_duplicate_occurrences", self.source_node_duplicate_occurrences),
+            ("target_resolved", self.target_resolved),
+            ("target_unresolved", self.target_unresolved),
+            ("explicit_targets", self.explicit_targets),
+            ("inherited_targets", self.inherited_targets),
+            ("source_spans_available", self.source_spans_available),
+            ("source_spans_unavailable", self.source_spans_unavailable),
+            ("shared_payload_nodes", self.shared_payload_nodes),
+            ("dependencies", self.dependencies),
+            ("parity_rows", self.parity_rows),
+            ("parity_exact", self.parity_exact),
+            ("parity_residual", self.parity_residual),
+            ("parity_divergent", self.parity_divergent),
+        )
+        for name, value in numeric_fields:
+            if type(value) is not int or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer")
+        if self.source_node_duplicate_occurrences != (
+            self.source_node_occurrences - self.source_node_unique_occurrences
+        ):
+            raise ValueError(
+                f"{CLAUSE_AST_CENSUS_DUPLICATE_NODE_RULE_ID}: duplicate count mismatch"
+            )
+        if self.parity_exact + self.parity_residual + self.parity_divergent != self.parity_rows:
+            raise ValueError(
+                f"{CLAUSE_AST_CENSUS_RULE_ID}: parity counts do not conserve rows"
+            )
+
+    @classmethod
+    def from_shadows(
+        cls,
+        shadows: Iterable[ClauseASTShadowResult],
+    ) -> "ClauseASTShadowCensus":
+        """Aggregate shadows without dropping duplicate or source-less lanes."""
+
+        shadow_tuple = tuple(shadows)
+        source_trees = tuple(
+            shadow.ast.source_tree
+            for shadow in shadow_tuple
+            if shadow.ast.source_tree is not None
+        )
+        source_nodes = tuple(
+            (tree.source_artifact_id, node.node_id)
+            for tree in source_trees
+            for node in tree.nodes
+        )
+        source_node_counts: dict[tuple[str, str], int] = {}
+        for key in source_nodes:
+            source_node_counts[key] = source_node_counts.get(key, 0) + 1
+        duplicate_keys = tuple(
+            sorted(
+                f"{artifact_id}\x00{node_id}"
+                for (artifact_id, node_id), count in source_node_counts.items()
+                if count > 1
+            )
+        )
+        coverage = tuple(tree.coverage for tree in source_trees)
+        residual_counts: dict[str, int] = {}
+        for item in coverage:
+            for rule_id, count in item.residual_counts:
+                residual_counts[rule_id] = residual_counts.get(rule_id, 0) + count
+        return cls(
+            shadows_total=len(shadow_tuple),
+            source_trees_total=len(source_trees),
+            source_node_occurrences=len(source_nodes),
+            source_node_unique_occurrences=len(source_node_counts),
+            source_node_duplicate_occurrences=(
+                len(source_nodes) - len(source_node_counts)
+            ),
+            target_resolved=sum(item.target_resolved for item in coverage),
+            target_unresolved=sum(item.target_unresolved for item in coverage),
+            explicit_targets=sum(item.explicit_targets for item in coverage),
+            inherited_targets=sum(item.inherited_targets for item in coverage),
+            source_spans_available=sum(item.source_spans_available for item in coverage),
+            source_spans_unavailable=sum(
+                item.source_spans_unavailable for item in coverage
+            ),
+            shared_payload_nodes=sum(item.shared_payload_nodes for item in coverage),
+            dependencies=sum(item.dependencies for item in coverage),
+            parity_rows=sum(len(shadow.parity) for shadow in shadow_tuple),
+            parity_exact=sum(shadow.exact_count for shadow in shadow_tuple),
+            parity_residual=sum(shadow.residual_count for shadow in shadow_tuple),
+            parity_divergent=sum(shadow.divergent_count for shadow in shadow_tuple),
+            residual_rule_counts=tuple(sorted(residual_counts.items())),
+            duplicate_source_node_keys=duplicate_keys,
+        )
+
+    @property
+    def target_resolution_fraction(self) -> float | None:
+        denominator = self.target_resolved + self.target_unresolved
+        return self.target_resolved / denominator if denominator else None
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "rule_id": self.rule_id,
+            "shadows_total": self.shadows_total,
+            "source_trees_total": self.source_trees_total,
+            "source_node_occurrences": self.source_node_occurrences,
+            "source_node_unique_occurrences": self.source_node_unique_occurrences,
+            "source_node_duplicate_occurrences": self.source_node_duplicate_occurrences,
+            "duplicate_source_node_keys": list(self.duplicate_source_node_keys),
+            "target_resolved": self.target_resolved,
+            "target_unresolved": self.target_unresolved,
+            "target_resolution_fraction": (
+                f"{self.target_resolution_fraction:.6f}"
+                if self.target_resolution_fraction is not None
+                else None
+            ),
+            "explicit_targets": self.explicit_targets,
+            "inherited_targets": self.inherited_targets,
+            "source_spans_available": self.source_spans_available,
+            "source_spans_unavailable": self.source_spans_unavailable,
+            "shared_payload_nodes": self.shared_payload_nodes,
+            "dependencies": self.dependencies,
+            "parity_rows": self.parity_rows,
+            "parity_exact": self.parity_exact,
+            "parity_residual": self.parity_residual,
+            "parity_divergent": self.parity_divergent,
+            "residual_rule_counts": dict(self.residual_rule_counts),
+            "replay_authorized": False,
+            "truth_claim": "clause_ast_shadow_census_not_replay_authority",
         }
 
 
