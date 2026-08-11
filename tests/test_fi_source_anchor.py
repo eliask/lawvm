@@ -38,6 +38,7 @@ from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpSinks,
     _collect_op_write_receipt,
@@ -53,6 +54,7 @@ from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.promotion_apply_occurrence import FiPromotionApplyOccurrence
 
 
 # ---------------------------------------------------------------------------
@@ -421,6 +423,54 @@ def test_real_fi_process_binds_source_anchor_and_operation_identity() -> None:
         assert quoted
         assert anchor.quote_hash == "sha256:" + hashlib.sha256(quoted).hexdigest()
         assert project_operation_identity(operation) == projection
+
+
+@pytest.mark.skipif(
+    not Path("data/finlex.farchive").exists(),
+    reason="data/finlex.farchive not present; skipping real-corpus test",
+)
+def test_real_fi_ordinary_process_does_not_mint_promotion_occurrence_without_subject_owner() -> None:
+    """Receipts and parser operations do not qualify a promotion occurrence.
+
+    This is the CO-R1 stop-boundary witness
+    ``CO_R1_EXECUTION_SUBJECT_OWNER_UNAVAILABLE_2022_526``.  The ordinary
+    process path is allowed to expose anchored operations and landed receipts,
+    but it must not mint a ``FiPromotionApplyOccurrence`` unless the caller
+    supplies the exact subject/resolver input at the apply boundary.  In
+    particular, this test forbids a later positional join from laundering the
+    ordinary evidence into a transition account.
+    """
+    corpus = get_corpus()
+    parent_id = "2021/978"
+    amendment_id = "2022/526"
+    parent_xml = corpus.read_source(parent_id)
+    amendment_xml = corpus.read_source(amendment_id)
+    assert parent_xml is not None
+    assert amendment_xml is not None
+
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    operations: list[LegalOperation] = []
+    receipts: list[WriteReceipt] = []
+    occurrences: list[FiPromotionApplyOccurrence] = []
+    process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id=amendment_id,
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id=parent_id,
+            corpus=corpus,
+        ),
+        ProcessAmendmentSinks(
+            lo_ops_out=operations,
+            write_receipts_out=receipts,
+            promotion_apply_occurrences_out=occurrences,
+        ),
+    )
+
+    assert operations
+    assert receipts
+    assert occurrences == []
 
 
 # ---------------------------------------------------------------------------
