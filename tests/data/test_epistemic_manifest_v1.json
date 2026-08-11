@@ -121,6 +121,46 @@
       "proposition": "matching source and independent reference operations promote only under the named operation-equality equivalence",
       "independence": "genuinely independent: source and AKN reference lowering use distinct components and the test rejects shared-parser equivalence IDs",
       "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_apply_whole_section_op_clean_replace_stays_quiet",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic complete section payload is applied through the typed structural replacement witness",
+      "source_or_reviewer": "F1 whole-section account inspected by complexity-reduction/test-evidence",
+      "proposition": "a complete section replacement changes only the addressed section and emits no partial-payload finding",
+      "independence": "expected result is stated from the typed exact-coverage and mutation-boundary contract; this direct helper test is not a full parser-path liveness claim",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_apply_whole_section_op_witnesses_suspicious_partial_replace_decline",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic subset payload exercises the typed partial-whole-section rejection witness",
+      "source_or_reviewer": "F1 whole-section account inspected by complexity-reduction/test-evidence",
+      "proposition": "a suspicious partial section replacement is declined and retained as PARTIAL_WHOLE_SECTION_PAYLOAD evidence",
+      "independence": "expected decline and diagnostic are derived from the source-pathology contract, not an oracle or rival applier",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_typed_whole_section_replace_uses_same_wave_migration_destination",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic migration ledger and section replacement prove the destination-boundary guard",
+      "source_or_reviewer": "F1 whole-section account inspected by complexity-reduction/test-evidence",
+      "proposition": "a same-wave migrated section is replaced at its typed destination without bootstrapping a duplicate",
+      "independence": "the witness asserts migration and observed-write invariants directly; it is a boundary case, not an independent implementation comparison",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_compile.py::test_replay_xml_1984_603_applies_2007_473_whole_section_replace_before_2015_update",
+      "phase": "apply",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "pinned FI replay drives the 2007/473 whole-section replacement through acquisition, lowering, apply, and PIT materialization",
+      "source_or_reviewer": "Finlex corpus witness inspected by complexity-reduction/test-evidence",
+      "proposition": "the 2007/473 replacement owns section 16 before the later 2015 update and leaves the source-faithful final text",
+      "independence": "historical source witness and production-path liveness; it is not an independently reconstructed consolidation",
+      "reviewed_on": "2026-08-11"
     }
   ]
 }
