@@ -95,7 +95,8 @@ def test_dossier_gate_blocks_top_n_shortfall_and_closure_wires_guard() -> None:
     )
     assert len(blocker.subject_ids) == 1
     assert report.coverage.missing_dossier_ids == blocker.subject_ids
-    assert report.to_dict()["blockers"][0]["replay_authorized"] is False
+    assert report.blockers
+    assert report.blockers[0].to_dict()["replay_authorized"] is False
 
     # Guard-liveness: drive the partial production worklist through the closure
     # seam, rather than only unit-testing the qualification helper.

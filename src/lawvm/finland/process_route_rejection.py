@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable, List, Mapping, Optional
+from typing import Callable, Dict, List, Mapping, Optional, Set
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.ir import LegalAddress, LegalOperation as _LegalOperation
@@ -467,7 +467,7 @@ class ProcessRouteRejectionContext:
         fallback_effective = expiry_override.fallback_effective
         if target_mid == self.amendment_id:
             return
-        chapter_section_map = (
+        chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = (
             {
                 _norm_num_token(expiry_override.chapter): {
                     _norm_num_token(label) for label in (labels or ())

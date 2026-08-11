@@ -171,7 +171,7 @@ class ProcessTemporalPostprocessContext:
             labels = accepted.labels
             expiry = accepted.expiry
             fallback_effective = accepted.fallback_effective
-            chapter_section_map = (
+            chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = (
                 {
                     _norm_num_token(accepted.chapter): {
                         _norm_num_token(label) for label in (labels or ())
@@ -245,7 +245,7 @@ class ProcessTemporalPostprocessContext:
             target_mid = override.target_mid
             labels = override.labels
             expiry = override.expiry
-            chapter_section_map = (
+            chapter_section_map: Optional[Dict[Optional[str], Set[str]]] = (
                 {
                     _norm_num_token(override.chapter): {
                         _norm_num_token(label) for label in labels
