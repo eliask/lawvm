@@ -4130,3 +4130,15 @@ witness, a forbidden root/ordinal-dropping rebuild, and a non-authoritative
 string/JSON projection.  Site ids never enter ``LegalAddress``, operation
 identity, target lookup, or replay authorization.  The insertion-stability
 regression is the guard against reintroducing positional audit identity.
+
+### v299 UK source-first causal baseline manifest (2026-08-12)
+
+The source-first v2 structural-review seam now has a typed run-manifest
+producer.  ``UKReplayRegime`` names the strict source-first lane separately
+from the legacy mixed/oracle-assisted diagnostic lane; ``UKCausalBaselineRun``
+records the exact comparison profile, archive resource witness, requested
+statutes, full rooted ``UKDivergenceAccount`` rows, and stable run root.  A
+missing coordinate or effect-dimension owner remains an assurance blocker, so
+the first canary can be measured without accidentally becoming an oracle or a
+``current``-date claim.  The manifest is evidence/projection only: it grants
+no replay authority and contains no score-based admission path.

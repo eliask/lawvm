@@ -2000,6 +2000,10 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # constructor/ordinal ratchet; route edits through the production UK shard
     # so the catalog cannot be changed without exercising its consumers.
     "scripts/inventory_uk_legal_addresses.py": ("uk",),
+    # The source-first causal baseline is a typed UK evidence producer; route
+    # edits through the UK shard so its production review seam remains live.
+    "scripts/uk_source_first_causal_baseline.py": ("uk",),
+    "src/lawvm/tools/uk_causal_baseline.py": ("uk",),
     # The legacy manual effects fetcher writes the same UK source surface as
     # the archive-backed acquisition path; route its production changes through
     # the UK shard instead of leaving ``--affected`` unable to classify them.
@@ -2316,6 +2320,7 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/uk_accepted_subset_audit.py",
         "src/lawvm/tools/uk_structural_comparison_v2.py",
         "src/lawvm/tools/uk_divergence_account.py",
+        "src/lawvm/tools/uk_causal_baseline.py",
     ),
     ("uk", "tools_cli_debug"): (
         "src/lawvm/tools/uk_acquire.py",

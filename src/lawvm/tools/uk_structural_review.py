@@ -75,6 +75,7 @@ from lawvm.uk_legislation.state_coordinate import (
 from lawvm.uk_legislation.temporal_extent_totality_probe import (
     derive_uk_temporal_extent_dispositions,
 )
+from lawvm.tools.uk_replay_regime import UKReplayRegime
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
@@ -773,15 +774,19 @@ def dump_uk_statute(
 
         # 3. Compile ops
         pipeline = uk_replay_module.UKReplayPipeline(_REPO_ROOT)
-        source_first = comparison_version == "v2"
+        regime = (
+            UKReplayRegime.source_first()
+            if comparison_version == "v2"
+            else UKReplayRegime.legacy_diagnostic_v1()
+        )
         ops = pipeline.compile_ops_for_statute(
             statute_id,
             pit_date=replay_pit_date,
             archive=archive,
-            allow_metadata_backfill=not source_first,
-            applicability_mode="effective_date_plus_feed_applied",
-            authority_mode="source_text_only" if source_first else "current_mixed",
-            allow_metadata_only_effects=not source_first,
+            allow_metadata_backfill=regime.allow_metadata_backfill,
+            applicability_mode=regime.applicability_mode,
+            authority_mode=regime.authority_mode,
+            allow_metadata_only_effects=regime.allow_metadata_only_effects,
             effect_feed_parse_rejections_out=effect_feed_parse_rejections,
             effect_diagnostics_out=effect_diagnostics,
             lowering_rejections_out=lowering_rejections,
@@ -802,7 +807,7 @@ def dump_uk_statute(
             ops,
             eid_map=eid_map,
             text_map=text_map,
-            allow_oracle_alignment=not source_first,
+            allow_oracle_alignment=regime.allow_oracle_alignment,
             mutation_events_out=mutation_events if accepted_subset_audit_out is not None else None,
             write_receipts_out=write_receipts if accepted_subset_audit_out is not None else None,
             write_audits_out=write_audits if accepted_subset_audit_out is not None else None,

@@ -1483,3 +1483,32 @@ This closes the inventory identity defect under UK-TOT-001 only.  It does not
 claim that every arbitrary mapping/string carrier is a typed address, close the
 remaining non-structural carrier audit, or grant any inventory observation
 replay authority.
+
+### v321 UK source-first causal baseline manifest (2026-08-12)
+
+The first small collision-total source-first comparison run is now emitted by
+``scripts/uk_source_first_causal_baseline.py``.  The producer drives the real
+``structural-review`` v2 path, records one complete
+``UKDivergenceAccount`` per requested statute, and writes a content-addressed
+run manifest containing the replay lane, exact comparison profile, archive
+resource witness, source/effect/account roots, rooted conservation partition,
+and every terminal row.  It does not compute or persist an EID similarity
+score, and it never treats the keeper text as replay authority.
+
+Canary witness (commit ``33756232a``; command run under a 4 GiB systemd scope):
+``ukpga/1978/30`` produced 794 accounted rooted rows (574 replay universe,
+351 keeper universe; 220 only-keeper, 443 replay-only, 98 text-diff, 33 same;
+zero collision/duplicate/partition violations), account root
+``b457a90d29c248510fcede8fdfc29bfa36b9a2a52a383126aa557493ba94a76d``, and
+effect-account root
+``5f02f1bc662d64c9de669d0e047c366854ef6d786c990e32ae3f8fe1a09857be``.  The
+manifest root is
+``sha256:6780e120b62d41e68feaaf901b821d5d8be7be46d98537d417c48d6cc59a32db``.
+The run is correctly **not assurance-eligible**: no exact legal-state
+coordinate was supplied and application/purpose/expiry effect owners remain
+incomplete.  Those blockers are retained as typed terminals rather than
+silently selecting a current date or declaring the diagnostic a clean result.
+
+This closes the first W3 measurement-instrument deliverable only.  It does
+not claim Wave 3 exact-coordinate assurance or close the remaining temporal /
+extent owner frontier.
