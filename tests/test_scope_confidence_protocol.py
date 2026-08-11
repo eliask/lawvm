@@ -34,6 +34,7 @@ from lawvm.core.scope_confidence import (
 from lawvm.finland import ops as _fi_ops
 from lawvm.finland.ops import (
     ScopeConfidence as FiScopeConfidence,
+    _lo_with_path_update,
     lo_with_scope_confidence,
 )
 from lawvm.norway import grafter as _no_grafter
@@ -344,6 +345,29 @@ def test_fi_scope_confidence_helper_rebuilds_when_target_chapter_normalizes() ->
     assert result.scope_confidence is not stale
     assert isinstance(result.scope_confidence, FiScopeConfidence)
     assert result.scope_confidence.resolved_chapter == "2"
+
+
+def test_fi_path_update_reuses_unchanged_immutable_operation() -> None:
+    """A path update that changes no field must preserve the operation object."""
+    op = _make_legal_operation(
+        target=LegalAddress((("chapter", "2"), ("section", "1")))
+    )
+
+    result = _lo_with_path_update(op, chapter="2", section="1")
+
+    assert result is op
+
+
+def test_fi_path_update_rebuilds_when_a_path_field_changes() -> None:
+    """A real path change still returns the updated typed operation."""
+    op = _make_legal_operation(
+        target=LegalAddress((("chapter", "2"), ("section", "1")))
+    )
+
+    result = _lo_with_path_update(op, chapter="3")
+
+    assert result is not op
+    assert result.target.path == (("chapter", "3"), ("section", "1"))
 
 
 def test_norway_grafter_no_longer_passes_bare_string_scope_confidence() -> None:

@@ -905,8 +905,14 @@ def _lo_with_path_update(lo: _LegalOperation, target: Optional[LegalAddress] = N
             fields.pop(k, None)
         else:
             fields[k] = str(v)
-    new_path: Tuple[Tuple[str, str], ...] = tuple((k, fields[k]) for k in _PATH_KINDS if k in fields)
-    new_target = dc_replace(base_target, path=new_path)
+    new_path: Tuple[Tuple[str, str], ...] = tuple(
+        (k, fields[k]) for k in _PATH_KINDS if k in fields
+    )
+    new_target = (
+        base_target
+        if base_target.path == new_path
+        else dc_replace(base_target, path=new_path)
+    )
     dependency = lo.target_version_dependency
     if dependency is not None:
         dependency_fields: Dict[str, str] = {
@@ -928,13 +934,19 @@ def _lo_with_path_update(lo: _LegalOperation, target: Optional[LegalAddress] = N
             for k in _PATH_KINDS
             if k in dependency_fields
         )
-        dependency = dc_replace(
-            dependency,
-            target=dc_replace(
-                dependency.target,
-                path=dependency_path,
-            ),
-        )
+        if dependency.target.path != dependency_path:
+            dependency = dc_replace(
+                dependency,
+                target=dc_replace(
+                    dependency.target,
+                    path=dependency_path,
+                ),
+            )
+    if (
+        new_target == lo.target
+        and dependency is lo.target_version_dependency
+    ):
+        return lo_with_scope_confidence(lo, lo_scope_confidence(lo))
     return lo_with_scope_confidence(
         dc_replace(
             lo,
