@@ -10,6 +10,7 @@ from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, Struc
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.mutation_events import MutationEvent, MutationEventCoordinate
 from lawvm.core.semantic_types import FacetKind, TextPatchKindEnum, legacy_text_action_value
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.addressing import _addr_container, _addr_leaf_kind
 from lawvm.uk_legislation.canonicalize import UK_SUPPLEMENTS_ROOT
@@ -78,6 +79,20 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 
 _UK_REPLAY_TABLE_ENTRY_INLINE_UNRESOLVED_RULE_ID = "uk_replay_table_entry_inline_text_insertion_unresolved"
 _UK_REPLAY_TABLE_ENTRY_INLINE_PREIMAGE_GAP_RULE_ID = "uk_replay_table_entry_inline_text_preimage_gap"
+
+
+def _text_patch_target_key(target: LegalAddress) -> str:
+    """Return the identity-bearing key for per-target text-patch accounting.
+
+    ``LegalAddress.__str__`` is a display form: it intentionally omits sparse
+    duplicate-occurrence ordinals.  Using it as the side-channel map key lets
+    a patch against the first ``section:1`` occurrence make a later patch
+    against the second occurrence look like a same-target preimage chain.  The
+    identity token preserves the address root and every ordinal without
+    changing the public diagnostic display.
+    """
+
+    return legal_address_identity_token(target)
 
 
 @dataclass(frozen=True, slots=True)
@@ -621,7 +636,7 @@ class UKReplayTextActionApplyMixin:
             op,
             tuple(replaced_snapshot_nodes),
         )
-        target_key = str(target)
+        target_key = _text_patch_target_key(target)
         if target_key:
             self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)
         self._record_invariant_violations(op)
@@ -719,7 +734,7 @@ class UKReplayTextActionApplyMixin:
                     replacement,
                 )
             ):
-                target_key = str(target)
+                target_key = _text_patch_target_key(target)
                 if target_key:
                     self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)
                 self._record_invariant_violations(op)
@@ -886,7 +901,7 @@ class UKReplayTextActionApplyMixin:
                             family="source_table_elaboration",
                         ),
                     )
-                    target_key = str(target)
+                    target_key = _text_patch_target_key(target)
                     if target_key:
                         self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)
                     self._record_invariant_violations(op)
@@ -1112,7 +1127,7 @@ class UKReplayTextActionApplyMixin:
                                 op,
                                 target,
                                 family="target_resolution_recovery",
-                                recovery_target=str(target),
+                                recovery_target=_text_patch_target_key(target),
                                 source_shape="explicit_table_selector_storage_table",
                                 physical_target_path="/".join(
                                     f"{kind}:{label}"
@@ -1428,10 +1443,14 @@ class UKReplayTextActionApplyMixin:
                             family="text_match_recovery",
                             source_shape="numeric_list_trailing_comma_before_conjunction",
                             prior_same_target_text_patch_op_ids=tuple(
-                                self._applied_text_patch_targets.get(str(target), ())
+                                self._applied_text_patch_targets.get(
+                                    _text_patch_target_key(target), ()
+                                )
                             ),
                             prior_same_target_text_patch_count=len(
-                                self._applied_text_patch_targets.get(str(target), ())
+                                self._applied_text_patch_targets.get(
+                                    _text_patch_target_key(target), ()
+                                )
                             ),
                         ),
                     )
@@ -1567,7 +1586,7 @@ class UKReplayTextActionApplyMixin:
                             op,
                             target,
                             family="target_resolution_recovery",
-                            recovery_target=str(target),
+                            recovery_target=_text_patch_target_key(target),
                             source_shape="explicit_target_schedule_p1group_wrapper",
                             physical_target_path="/".join(
                                 f"{kind}:{label}" for kind, label in target_carrier_path
@@ -1600,7 +1619,7 @@ class UKReplayTextActionApplyMixin:
                             op,
                             target,
                             family="target_resolution_recovery",
-                            recovery_target=str(target),
+                            recovery_target=_text_patch_target_key(target),
                             source_shape=(
                                 "explicit_target_schedule_label_normalized_text_path"
                             ),
@@ -1712,7 +1731,7 @@ class UKReplayTextActionApplyMixin:
                                         op,
                                         target,
                                         family="target_resolution_recovery",
-                                        recovery_target=str(target),
+                                        recovery_target=_text_patch_target_key(target),
                                         source_shape=source_shape,
                                         physical_target_path="/".join(
                                             f"{kind}:{label}"
@@ -1729,7 +1748,7 @@ class UKReplayTextActionApplyMixin:
                 )
                 if applied_rule_id:
                     self._log(f"  EXECUTOR: text_replace recovery rule: {applied_rule_id}")
-                target_key = str(target)
+                target_key = _text_patch_target_key(target)
                 if target_key:
                     self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)
                 self._record_invariant_violations(op)
@@ -1743,7 +1762,9 @@ class UKReplayTextActionApplyMixin:
                     text_patch=text_patch,
                     replacement=replacement,
                     prior_same_target_text_patch_count=len(
-                        self._applied_text_patch_targets.get(str(target), ())
+                        self._applied_text_patch_targets.get(
+                            _text_patch_target_key(target), ()
+                        )
                     ),
                 )
                 self._log(
@@ -1761,10 +1782,14 @@ class UKReplayTextActionApplyMixin:
                         replacement,
                         blocking=text_miss.blocking,
                         prior_same_target_text_patch_op_ids=tuple(
-                            self._applied_text_patch_targets.get(str(target), ())
+                            self._applied_text_patch_targets.get(
+                                _text_patch_target_key(target), ()
+                            )
                         ),
                         prior_same_target_text_patch_count=len(
-                            self._applied_text_patch_targets.get(str(target), ())
+                            self._applied_text_patch_targets.get(
+                                _text_patch_target_key(target), ()
+                            )
                         ),
                         target_container=_addr_container(target),
                         target_granularity=_addr_leaf_kind(target) or "",
@@ -1776,7 +1801,7 @@ class UKReplayTextActionApplyMixin:
         else:
             self._log(f"  EXECUTOR: WARN text_replace target not found: {op.target}")
             if self._recover_text_patch_on_empty_descendant_parent(op, target, text_patch, replacement):
-                target_key = str(target)
+                target_key = _text_patch_target_key(target)
                 if target_key:
                     self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)
                 self._record_invariant_violations(op)
@@ -1787,7 +1812,7 @@ class UKReplayTextActionApplyMixin:
                 text_patch,
                 replacement,
             ):
-                target_key = str(target)
+                target_key = _text_patch_target_key(target)
                 if target_key:
                     self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)
                 self._record_invariant_violations(op)
@@ -1894,7 +1919,7 @@ class UKReplayTextActionApplyMixin:
                 text_patch,
                 replacement,
             ):
-                target_key = str(target)
+                target_key = _text_patch_target_key(target)
                 if target_key:
                     self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)
                 self._record_invariant_violations(op)

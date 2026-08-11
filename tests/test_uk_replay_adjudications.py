@@ -6854,6 +6854,71 @@ def test_executor_classifies_same_target_text_patch_preimage_drift() -> None:
     assert executor.statute.body.children[0].text == "Alpha new Beta"
 
 
+def test_executor_does_not_merge_text_patch_history_for_duplicate_ordinals() -> None:
+    """Per-target text evidence keeps duplicate occurrences separate."""
+
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/2000/duplicate-text-targets",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            label=None,
+            text="",
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="Alpha old first."),
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="Alpha old second."),
+            ),
+        ),
+        supplements=(),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    first_target = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+    )
+    second_target = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 2),),
+    )
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_duplicate_text_first",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=first_target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="old", occurrence=0),
+                replacement="new",
+            ),
+            source=_source(),
+        )
+    )
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_duplicate_text_second_missing_preimage",
+            sequence=2,
+            action=StructuralAction.TEXT_PATCH,
+            target=second_target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="not present", occurrence=0),
+                replacement="other",
+            ),
+            source=_source(),
+        )
+    )
+
+    assert len(adjudications) == 1
+    assert adjudications[0].detail["prior_same_target_text_patch_op_ids"] == ()
+    assert adjudications[0].detail["prior_same_target_text_patch_count"] == 0
+    assert adjudications[0].kind != "uk_replay_text_patch_preimage_drift"
+    assert executor.statute.body.children[0].text == "Alpha new first."
+    assert executor.statute.body.children[1].text == "Alpha old second."
+
+
 def test_executor_records_normalized_replacement_already_present_before_preimage_drift() -> None:
     adjudications: list[CompileAdjudication] = []
     statute = IRStatute(

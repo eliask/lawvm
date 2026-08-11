@@ -1102,3 +1102,26 @@ Evidence and gates:
 This closes only the source-complete structured Definition-list subfamily of
 UK-TOT-027.  It does not promote generic appropriate-place claims, infer
 editorial ordering for unmarked/ambiguous lists, or remove the manual frontier.
+
+### v307 UK duplicate-ordinal text-patch accounting (2026-08-11)
+
+The UK replay text-action side channel previously keyed per-target patch
+history and recovery evidence with ``str(LegalAddress)``.  That display form
+retains a compartment root but omits sparse duplicate-occurrence ordinals, so
+a patch against the first same-labelled section could be reported as a prior
+preimage chain for the second occurrence.  The side channel now uses the core
+``legal_address_identity_token`` carrier everywhere it records or reads target
+history, and recovery evidence carries the same identity-bearing token.
+
+Evidence and gates:
+
+- production ``UKReplayExecutor`` duplicate body-section text witness proves
+  occurrence 2 reports zero prior occurrence-1 patches and remains unchanged;
+- existing same-target preimage-drift and numeric-list recovery witnesses
+  retain their prior diagnostics;
+- replay-adjudication module: 416 passed; duplicate physical snapshot controls:
+  2 passed; targeted Ruff/Ty clean.
+
+This closes one duplicate-ordinal text-accounting seam under UK-TOT-019/021/026.
+The broader LegalAddress constructor/projection inventory and remaining
+manual/source frontiers remain open.
