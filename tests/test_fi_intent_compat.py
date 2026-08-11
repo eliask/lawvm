@@ -118,6 +118,88 @@ def _insert_contract() -> ExecutionContract:
     )
 
 
+def _lower_move_field_probe(
+    *,
+    target_chapter: str | None = None,
+    target_part: str | None = None,
+    move_kind: TargetUnitKind | None = None,
+) -> ResolvedOp:
+    op = AmendmentOp(
+        op_id="move-field-probe",
+        op_type=OpType.RENUMBER,
+        target_section="33",
+        target_unit_kind="section",
+        target_chapter=target_chapter,
+        target_part=target_part,
+        move_clause_target_unit_kind=move_kind,
+    )
+    return ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="33",
+        target_chapter=target_chapter,
+    )
+
+
+@pytest.mark.parametrize(
+    ("target_chapter", "target_part"),
+    [("5", None), ("5", "2")],
+)
+def test_ordinary_target_scope_does_not_populate_move_destination_fields(
+    target_chapter: str | None,
+    target_part: str | None,
+) -> None:
+    rop = _lower_move_field_probe(
+        target_chapter=target_chapter,
+        target_part=target_part,
+    )
+    assert rop.move_clause_target_unit_kind is None
+    assert rop.move_clause_target_chapter is None
+    assert rop.move_clause_target_part is None
+
+
+def test_chapter_move_populates_only_chapter_destination_field() -> None:
+    rop = _lower_move_field_probe(target_chapter="5", move_kind="chapter")
+    assert rop.move_clause_target_unit_kind == "chapter"
+    assert rop.move_clause_target_chapter == "5"
+    assert rop.move_clause_target_part is None
+
+
+def test_part_move_populates_only_part_destination_field() -> None:
+    rop = _lower_move_field_probe(
+        target_chapter="5",
+        target_part="2",
+        move_kind="part",
+    )
+    assert rop.move_clause_target_unit_kind == "part"
+    assert rop.move_clause_target_chapter is None
+    assert rop.move_clause_target_part == "2"
+
+
+@pytest.mark.parametrize(
+    ("target_chapter", "target_part", "move_kind", "message"),
+    [
+        (None, None, "chapter", "chapter move is missing"),
+        (None, None, "part", "part move is missing"),
+        ("5", None, "section", "unsupported move destination"),
+    ],
+)
+def test_invalid_move_destination_fields_fail_closed(
+    target_chapter: str | None,
+    target_part: str | None,
+    move_kind: TargetUnitKind,
+    message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        _lower_move_field_probe(
+            target_chapter=target_chapter,
+            target_part=target_part,
+            move_kind=move_kind,
+        )
+
+
 def _op(
     op_type: OpType = OpType.REPLACE,
     target_unit_kind: TargetUnitKind | None = None,

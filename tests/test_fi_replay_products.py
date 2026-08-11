@@ -5885,6 +5885,7 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
     # `finland-johto:*` ids above are attached by a later temporal projection
     # and must not be reached back into this earlier authority boundary.
     assert tuple(lo.group_id for lo in stage_los) == (None, None)
+
     assert len(source_group_binding_results) == 1
     source_group_result = source_group_binding_results[0]
     assert not source_group_result.residuals
@@ -5926,6 +5927,32 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
     assert tuple(lo.group_id for lo in stage_los) == (None, None)
 
 
+def test_replay_xml_2021_978_ordinary_ops_keep_move_fields_empty() -> None:
+    """Ordinary 2022/526 scope qualifiers are not move destinations."""
+
+    canonical_op_stages: list[StageResult[list[ResolvedOp]]] = []
+    replay_xml_for_test(
+        "2021/978",
+        mode="legal_pit",
+        quiet=True,
+        canonical_op_stages_out=canonical_op_stages,
+    )
+    source_ops = tuple(
+        op
+        for stage in canonical_op_stages
+        for op in stage.value
+        if op.resolved_source_statute == "2022/526"
+    )
+    assert len(source_ops) == 9
+    assert all(
+        (
+            op.move_clause_target_unit_kind,
+            op.move_clause_target_chapter,
+            op.move_clause_target_part,
+        )
+        == (None, None, None)
+        for op in source_ops
+    )
 def test_real_canonical_stage_capture_does_not_depend_on_legal_op_sink() -> None:
     canonical_op_stages: list[StageResult[list[ResolvedOp]]] = []
 
