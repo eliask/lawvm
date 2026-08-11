@@ -570,7 +570,16 @@ def _source_body_inventory_index(
 def _source_body_section_wrapper_index(
     muutos_tree: etree._Element,
 ) -> SourceBodySectionWrapperIndex:
-    """Build source-body section scope facts from XML wrapper ancestry once."""
+    """Build source-body section scope facts from XML wrapper ancestry once.
+
+    The old implementation selected every section with XPath and then walked
+    its ancestors separately to recover the nearest ``part`` and ``chapter``.
+    That repeats the same XML edges for deeply nested amendment bodies.  A
+    single structural walk carries those two nearest-wrapper facts downward;
+    the emitted sets are intentionally identical, including malformed wrapper
+    numbers (the nearest malformed wrapper owns ``None`` rather than silently
+    falling back to an outer wrapper).
+    """
     body = muutos_tree if _xml_localname(muutos_tree) == "body" else muutos_tree.find(".//{*}body")
     if body is None:
         body = muutos_tree.find(".//body")
@@ -582,46 +591,52 @@ def _source_body_section_wrapper_index(
             section_chapters_by_label_part={},
         )
 
-    def _part_label_for_element(el: etree._Element) -> str | None:
-        parent = el.getparent()
-        while parent is not None:
-            if _xml_localname(parent) == "part":
-                part_num = _xml_num_text(parent)
-                if not part_num:
-                    return None
-                return _normalize_source_part_num(part_num) or None
-            parent = parent.getparent()
-        return None
-
-    def _chapter_label_for_element(el: etree._Element) -> str | None:
-        parent = el.getparent()
-        while parent is not None:
-            if _xml_localname(parent) == "chapter":
-                chapter_num = _xml_num_text(parent)
-                if not chapter_num:
-                    return None
-                return canonical_structural_label("chapter", chapter_num) or None
-            parent = parent.getparent()
-        return None
-
     scope_sets: dict[str, set[tuple[str | None, str | None]]] = {}
     part_sets: dict[str, set[str | None]] = {}
     chapter_sets: dict[str, set[str]] = {}
     chapter_sets_by_part: dict[tuple[str, str | None], set[str]] = {}
-    for section in body.findall(".//{*}section"):
-        raw_num = _xml_num_text(section)
-        if not raw_num:
-            continue
-        section_label = _normalize_source_section_num(raw_num)
-        if not section_label:
-            continue
-        part = _part_label_for_element(section)
-        chapter = _chapter_label_for_element(section)
-        scope_sets.setdefault(section_label, set()).add((part, chapter))
-        part_sets.setdefault(section_label, set()).add(part)
-        if chapter is not None:
-            chapter_sets.setdefault(section_label, set()).add(chapter)
-            chapter_sets_by_part.setdefault((section_label, part), set()).add(chapter)
+    def _walk(
+        parent: etree._Element,
+        nearest_part: str | None,
+        nearest_chapter: str | None,
+    ) -> None:
+        for child in parent:
+            kind = _xml_localname(child)
+            part = nearest_part
+            chapter = nearest_chapter
+            if kind == "part":
+                raw_part = _xml_num_text(child)
+                # A malformed nearest wrapper deliberately shadows an outer
+                # valid wrapper, matching the former parent walk's fail-closed
+                # return on the first ``part`` ancestor.
+                part = (
+                    _normalize_source_part_num(raw_part) or None
+                    if raw_part
+                    else None
+                )
+            elif kind == "chapter":
+                raw_chapter = _xml_num_text(child)
+                chapter = (
+                    canonical_structural_label("chapter", raw_chapter) or None
+                    if raw_chapter
+                    else None
+                )
+            if kind == "section":
+                raw_num = _xml_num_text(child)
+                section_label = (
+                    _normalize_source_section_num(raw_num) if raw_num else ""
+                )
+                if section_label:
+                    scope_sets.setdefault(section_label, set()).add((part, chapter))
+                    part_sets.setdefault(section_label, set()).add(part)
+                    if chapter is not None:
+                        chapter_sets.setdefault(section_label, set()).add(chapter)
+                        chapter_sets_by_part.setdefault(
+                            (section_label, part), set()
+                        ).add(chapter)
+            _walk(child, part, chapter)
+
+    _walk(body, None, None)
 
     return SourceBodySectionWrapperIndex(
         section_scopes_by_label={

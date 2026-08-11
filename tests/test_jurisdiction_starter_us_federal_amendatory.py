@@ -19,7 +19,7 @@ import pytest
 
 from lawvm.us_federal import amendatory as us_amendatory
 from lawvm.core.ir import LegalAddress, TextPatchSpec, TextSelector
-from lawvm.core.branch_authority import PENDING_CONDITION_STATUS
+from lawvm.core.branch_authority import COMMENCED_STATUS, PENDING_CONDITION_STATUS
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.amendatory import (
     CHAPTER_ANALYSIS_STRIKE_FINDING_RULE_ID,
@@ -30,6 +30,7 @@ from lawvm.us_federal.amendatory import (
     COMPOUND_STRIKE_INSERT_FINDING_RULE_ID,
     CROSS_ACT_EFFECTIVE_DATE_RESOLUTION_FINDING_RULE_ID,
     APPLICABILITY_AT_ENACTMENT_RULE_ID,
+    CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID,
     LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID,
     CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID,
     RULE_COMPOUND_GROUP_ATOMIC,
@@ -127,7 +128,9 @@ from lawvm.us_federal.amendatory import (
     RULE_REDESIGNATE_SUCH,
     RULE_RECONSTITUTED_TARGET_LABEL,
     RULE_STRIKE_INSERT,
+    RULE_STRIKE,
     RULE_STRIKE_INSERT_UNQUOTED_REFERENCE,
+    RULE_STRIKE_UNQUOTED_ITEM_ANCHOR,
     RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_DUPLICATE_PUNCT,
     RULE_STRIKE_SECOND_PERIOD_AT_END,
@@ -12596,6 +12599,146 @@ def test_insert_after_unquoted_item_anchor_mismatched_payload_stays_held_out():
     assert instr.finding.rule_id == INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID
 
 
+def test_strike_unquoted_item_anchor_lowers_to_bounded_text_delete():
+    # PL 116-92 §902(93)(B) uses the same prose-described statutory-list item
+    # family in the strike direction.  The terminal punctuation is part of the
+    # item boundary; an adjacent item must survive the delete.
+    anchor = "Under Secretary of Defense for Research and Engineering"
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t5/s5313">Section 5313 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the item relating to '
+        f"{anchor}."
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="5"))
+    assert instr.action == "strike"
+    assert instr.witness_rule_id == RULE_STRIKE_UNQUOTED_ITEM_ANCHOR
+    assert instr.finding is None
+    op = instr.operation
+    assert op is not None
+    patch = _patch(instr)
+    assert patch.kind is TextPatchKindEnum.DELETE
+    assert patch.selector.match_text == f"{anchor}."
+    assert patch.replacement is None
+    assert RULE_STRIKE_UNQUOTED_ITEM_ANCHOR in op.provenance_tags
+
+    section = synthetic_usc_section(
+        title=5,
+        section="5313",
+        text=(
+            "Chief Management Officer of the Department of Defense. "
+            f"{anchor}. Deputy Secretary of Labor."
+        ),
+    )
+    outcome = _materialize_one(op, section.statutory_text, before_section=section)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert anchor not in materialized
+    assert "Chief Management Officer of the Department of Defense." in materialized
+    assert "Deputy Secretary of Labor." in materialized
+
+
+def test_strike_unquoted_item_anchor_compound_tail_stays_held_out():
+    # NEGATIVE: the bounded pure-strike grammar must not consume a first action
+    # from a compound clause and silently discard the trailing insertion.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t5/s5313">Section 5313 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the item relating to '
+        'Under Secretary of Defense for Research and Engineering and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>unowned tail</quotedText>”.</content></section>'
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="5").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id != RULE_STRIKE_UNQUOTED_ITEM_ANCHOR
+
+
+def test_strike_unquoted_item_phrase_inside_quote_uses_ordinary_quoted_strike():
+    # NEGATIVE / no payload smuggling: the words ``item relating to`` inside a
+    # typed quoted operand are legal text, not the unquoted source construction.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t5/s5313">Section 5313 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>item relating to Under Secretary of Defense for Research and Engineering.</quotedText>”.'
+        '</content></section>'
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="5"))
+    assert instr.witness_rule_id == RULE_STRIKE
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert _patch(instr).selector.match_text == (
+        "item relating to Under Secretary of Defense for Research and Engineering."
+    )
+
+
+def test_conditional_no_force_scope_defers_sibling_item_mutations():
+    # PL 116-92 §902(93)(A)–(C): the non-amendatory C sibling scopes both
+    # amendatory leaves through the enclosing paragraph, not unrelated units.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<paragraph identifier="/us/pl/116/900/s1/p93"><num value="93">(93)</num>'
+        '<subparagraph identifier="/us/pl/116/900/s1/p93/A" role="instruction">'
+        '<num value="A">(A) </num><content>'
+        '<ref href="/us/usc/t5/s5314">Section 5314 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> before the item '
+        'relating to the Under Secretary of Defense for Acquisition and Sustainment '
+        'the following new item: “<quotedText>Under Secretary of Defense for Research and Engineering.'
+        '</quotedText>”.</content></subparagraph>'
+        '<subparagraph identifier="/us/pl/116/900/s1/p93/B" role="instruction">'
+        '<num value="B">(B) </num><content>'
+        '<ref href="/us/usc/t5/s5313">Section 5313 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the item relating to '
+        'the Under Secretary of Defense for Research and Engineering.'
+        '</content></subparagraph>'
+        '<subparagraph identifier="/us/pl/116/900/s1/p93/C">'
+        '<num value="C">(C) </num><content>This paragraph shall have no force or effect '
+        'until the next date on which the Congress confirms an individual to serve as '
+        'the Under Secretary of Defense for Research and Engineering after the date '
+        'of enactment of this Act.</content></subparagraph>'
+        '</paragraph>'
+        '<paragraph identifier="/us/pl/116/900/s1/p94"><num value="94">(94)</num>'
+        '<subparagraph identifier="/us/pl/116/900/s1/p94/D" role="instruction">'
+        '<num value="D">(D) </num><content>'
+        '<ref href="/us/usc/t5/s5314">Section 5314 of title 5, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>unrelated phrase</quotedText>”.</content></subparagraph>'
+        '</paragraph></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="5")
+    for suffix, witness in (
+        ("/p93/A", RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR),
+        ("/p93/B", RULE_STRIKE_UNQUOTED_ITEM_ANCHOR),
+    ):
+        instr = next(item for item in report.instructions if item.instruction_id.endswith(suffix))
+        assert instr.witness_rule_id == witness
+        assert instr.operation is not None
+        assert instr.operation.source is not None
+        assert instr.operation.source.effective == ""
+        assert instr.operation.source.legal_status is PENDING_CONDITION_STATUS
+        assert CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID in instr.operation.provenance_tags
+        assert instr.finding is not None
+        assert instr.finding.rule_id == CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID
+    unrelated = next(
+        item for item in report.instructions if item.instruction_id.endswith("/p94/D")
+    )
+    assert unrelated.operation is not None
+    assert unrelated.operation.source is not None
+    assert unrelated.operation.source.legal_status is COMMENCED_STATUS
+    assert CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID not in unrelated.operation.provenance_tags
+
+
 def test_insert_after_quoted_item_anchor_lowers_to_typed_phrase_patch():
     # PL 116-12 §1(a)(2) / 38 U.S.C. §7404(b) carries the old statutory-list
     # item in one typed quotedText and the new phrase in a childless
@@ -12793,7 +12936,12 @@ def test_real_pl116_92_s902_unquoted_item_insert_before_lowers():
     )
     assert instr.action == "insert_after"
     assert instr.witness_rule_id == RULE_INSERT_BEFORE_UNQUOTED_ITEM_ANCHOR
-    assert instr.finding is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID
+    assert instr.operation is not None
+    assert instr.operation.source is not None
+    assert instr.operation.source.legal_status is PENDING_CONDITION_STATUS
+    assert CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID in instr.operation.provenance_tags
     assert instr.target_address == LegalAddress(
         path=(("title", "5"), ("section", "5314"))
     )
@@ -12823,6 +12971,67 @@ def test_real_pl116_92_s902_unquoted_item_insert_before_lowers():
         "Under Secretary of Defense for Acquisition and Sustainment."
         in materialized
     )
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_92_s902_unquoted_item_strike_is_conditional_and_bounded():
+    # Real-corpus witness: PL 116-92 §902(93)(B) / 5 U.S.C. §5313.  The
+    # sibling (C) no-force note must defer the operation, while the text patch
+    # itself remains an exact item-plus-punctuation deletion.
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        read_plaw,
+        read_usc_annual,
+    )
+    from lawvm.us_federal.source_tree import parse_usc_title_document
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 92)
+        before_blob = read_usc_annual(archive, 2018, 5)
+    finally:
+        archive.close()
+    assert blob is not None
+    assert before_blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-92",
+        enacted="2019-12-20",
+        proof_title="5",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s902/93/B")
+    )
+    assert instr.action == "strike"
+    assert instr.witness_rule_id == RULE_STRIKE_UNQUOTED_ITEM_ANCHOR
+    assert instr.finding is not None
+    assert instr.finding.rule_id == CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID
+    op = instr.operation
+    assert op is not None
+    assert op.source is not None
+    assert op.source.effective == ""
+    assert op.source.legal_status is PENDING_CONDITION_STATUS
+    assert CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID in op.provenance_tags
+    assert RULE_ITEM_RELATING_DETERMINER_NORMALIZED in op.provenance_tags
+    patch = _patch(instr)
+    assert patch.selector.match_text == (
+        "Under Secretary of Defense for Research and Engineering."
+    )
+
+    before_doc = parse_usc_title_document(before_blob, title=5, year="2018")
+    before_section = before_doc.section_by_number("5313")
+    assert before_section is not None
+    outcome = _materialize_one(op, before_section.statutory_text, before_section=before_section)
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert (signal_rule_id, disposition) == ("", "")
+    assert "Under Secretary of Defense for Research and Engineering." not in materialized
+    assert "Chief Management Officer of the Department of Defense." in materialized
 
 
 @pytest.mark.skipif(

@@ -254,6 +254,29 @@ def test_source_model_body_scope_queries_use_observed_inventory() -> None:
     assert not model.body_has_pseudo_chapter_marker("2")
 
 
+def test_source_model_wrapper_scope_walk_keeps_nearest_malformed_wrapper() -> None:
+    tree = etree.fromstring(
+        b"""
+        <akomaNtoso><act><body>
+          <part><num>V osa</num><chapter><num>2 luku</num>
+            <section><num>1 &#xA7;</num></section>
+            <chapter><section><num>2 &#xA7;</num></section></chapter>
+            <part><section><num>3 &#xA7;</num></section></part>
+          </chapter></part>
+          <section><num>4 &#xA7;</num></section>
+        </body></act></akomaNtoso>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(tree, source_ref="synthetic/1")
+
+    # The nearest nested wrappers own the lookup, even when their number is
+    # absent.  Falling back to the valid outer wrappers would invent scope.
+    assert model.body_section_wrapper_scope("1") == ("5", "2")
+    assert model.body_section_wrapper_scope("2") == ("5", None)
+    assert model.body_section_wrapper_scope("3") == (None, "2")
+    assert model.body_section_wrapper_scope("4") == (None, None)
+
+
 def test_source_model_body_lookup_returns_typed_verdicts() -> None:
     tree = etree.fromstring(
         b"""
