@@ -634,6 +634,17 @@ class IndexedTreeSnapshot:
         reused: list[LegalAddress] = []
         new_addresses: set[LegalAddress] = set()
         new_parents: dict[LegalAddress, LegalAddress | None] = {}
+        # ``build`` emits entries in deterministic preorder, and the
+        # validated subtree-node count therefore gives every immutable
+        # subtree a contiguous entry range.  Keep the address→preorder
+        # position map once per frontier walk.  The old implementation
+        # searched *all* old entries for every reused root; a changed root
+        # with many unchanged children consequently turned a linear frontier
+        # walk into O(reused_subtrees × old_tree_size).
+        entry_positions = {
+            entry.address: position
+            for position, entry in enumerate(self.entries)
+        }
 
         def visit(
             node: IRNode,
@@ -655,11 +666,27 @@ class IndexedTreeSnapshot:
                 reused.append(address)
                 # The traversal intentionally skips immutable descendants;
                 # include their exact addresses in the new population so
-                # removed-address accounting remains complete.
+                # removed-address accounting remains complete.  Preorder
+                # ranges are disjoint because visiting a reused root skips
+                # all of its descendants, so each reused node is admitted
+                # exactly once without a repeated full-list scan.
+                start = entry_positions.get(address)
+                subtree_count = self.subtree_node_counts.get(address)
+                if start is None or subtree_count is None:
+                    # This should be unreachable for a validated snapshot;
+                    # fail closed if a future constructor violates the
+                    # derived-index contract rather than silently under-
+                    # accounting removed addresses.
+                    raise ValueError(
+                        "snapshot frontier cannot locate a reused subtree range"
+                    )
+                end = start + subtree_count
+                if end > len(self.entries):
+                    raise ValueError(
+                        "snapshot frontier reused subtree range exceeds entries"
+                    )
                 new_addresses.update(
-                    entry.address
-                    for entry in self.entries
-                    if _address_is_under(entry.address, address)
+                    entry.address for entry in self.entries[start:end]
                 )
                 return
 

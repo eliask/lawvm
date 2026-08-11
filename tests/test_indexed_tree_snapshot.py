@@ -166,6 +166,31 @@ def test_snapshot_change_frontier_reports_removed_nodes() -> None:
     )
 
 
+def test_snapshot_change_frontier_covers_many_disjoint_reused_subtrees() -> None:
+    """Preorder range reuse must not under-account unchanged siblings."""
+
+    children = tuple(
+        IRNode(kind=IRNodeKind.SECTION, label=str(index), text=str(index))
+        for index in range(128)
+    )
+    before_root = IRNode(kind=IRNodeKind.BODY, children=children)
+    after_root = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(kind=IRNodeKind.SECTION, label="0", text="changed"),
+            *children[1:],
+        ),
+    )
+    before = IndexedTreeSnapshot.build(before_root)
+    after = IndexedTreeSnapshot.build(after_root)
+
+    frontier = before.change_frontier(after_root)
+
+    frontier.assert_complete_against(before, after)
+    assert len(frontier.reused_subtree_roots) == 127
+    assert len(frontier.changed_addresses) == 2
+
+
 def test_snapshot_lookup_rejects_forged_status() -> None:
     with pytest.raises(ValueError, match="status does not match"):
         # The constructor is an invariant boundary; a non-empty candidate set
