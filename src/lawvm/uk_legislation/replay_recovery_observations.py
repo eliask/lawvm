@@ -84,6 +84,16 @@ UK_REPLAY_RECOVERY_OBSERVATIONS: dict[str, UKReplayRecoveryObservation] = {
         strict_disposition="record",
         source_shape="appropriate_place_definition_entry_selector",
     ),
+    "uk_replay_schedule_list_entry_offence_definition_anchor_resolved": UKReplayRecoveryObservation(
+        message=(
+            "UK replay resolved the source-owned offence-definition schedule "
+            "entry through bounded transparent wrappers and inserted into its "
+            "physical parent."
+        ),
+        family="target_resolution_recovery",
+        strict_disposition="record",
+        source_shape="offence_definition_section_22_anchor_selector",
+    ),
     "uk_replay_contextual_word_text_rewrite_applied": UKReplayRecoveryObservation(
         message=(
             "UK replay applied a contextual adjacent-word text rewrite "

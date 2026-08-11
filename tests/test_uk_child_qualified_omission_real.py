@@ -129,6 +129,80 @@ def test_real_2020_1_definition_range_to_end_child_lowers_from_parent_context() 
 
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
+def test_real_2022_35_offence_definition_schedule_entry_insert_replays() -> None:
+    """The 2022/35 entry insert resolves the enacted post-child tail anchor."""
+    from farchive import Farchive
+
+    from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
+    from lawvm.uk_legislation.uk_amendment_replay import UKReplayExecutor
+
+    effect_id = "key-2b9d4291fbcb1df35c6bc8dded16a83b"
+    statute_id = "ukpga/1978/30"
+    enacted_url = f"https://www.legislation.gov.uk/{statute_id}/enacted/data.xml"
+    with Farchive(str(_DB_PATH), readonly=True) as archive:
+        effect = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive(statute_id, archive)
+        }[effect_id]
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=[],
+        )
+        try:
+            lowering_records: list[dict[str, object]] = []
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                source_root=selection.source_context.root,
+                lowering_rejections_out=lowering_records,
+                allow_payload_identity_synthesis=False,
+            )
+        finally:
+            evict_source_root_caches(selection.source_context.root)
+
+        assert len(ops) == 1
+        assert ops[0].target.path == (("schedule", "1"),)
+        assert not [row for row in lowering_records if row.get("blocking")]
+
+        enacted_bytes = archive.get(enacted_url)
+        assert enacted_bytes is not None
+        base = load_enacted_base(
+            statute_id,
+            enacted_bytes,
+            archive,
+            source_path=enacted_url,
+        ).base_ir
+        adjudications = []
+        executor = UKReplayExecutor(base, adjudications_out=adjudications)
+        executor.apply_op(ops[0])
+
+        offence_group = next(
+            child
+            for child in executor.statute.supplements[0].children
+            if "offences" in (child.text or "").lower()
+        )
+        assert [child.kind.value for child in offence_group.children] == [
+            "item",
+            "item",
+            "item",
+            "schedule_entry",
+            "schedule_entry",
+        ]
+        assert offence_group.children[-1].text.startswith(
+            "In relation to a term of imprisonment in respect of an offence"
+        )
+        assert any(
+            row.kind == "uk_replay_schedule_list_entry_offence_definition_anchor_resolved"
+            and row.blocking is False
+            for row in adjudications
+        )
+
+
+@pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
 def test_real_2020_17_schedule_item_alias_omissions_replay() -> None:
     """``paragraph (a)`` in these source rows names an enacted ``item:a``."""
     from farchive import Farchive

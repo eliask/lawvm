@@ -79641,3 +79641,239 @@ def test_words_before_table_substitution_replays_against_schedule_paragraph() ->
     assert schedule.children[1].text == "20A. Inserted A."
     assert schedule.children[2].text == "20B. Inserted B."
     assert schedule.children[3].text == "Following paragraph."
+
+
+def test_compile_offence_definition_schedule_entry_anchor_is_typed() -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}">
+          <Text>3 In Schedule 1 to the Interpretation Act 1978, after the entry
+          requiring the definitions relating to offences to be construed without
+          regard to section 22 of the Magistrates’ Courts Act 1980 insert—
+          In relation to a term of imprisonment, “general limit in a magistrates’
+          court” means the limit laid down by section 224(1) of the Sentencing Code.</Text>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_offence_definition_schedule_entry_anchor",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2022-04-28",
+        affected_uri="/id/ukpga/1978/30",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1978",
+        affected_number="30",
+        affected_provisions="Sch. 1",
+        affecting_uri="/id/ukpga/2022/35",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2022",
+        affecting_number="35",
+        affecting_provisions="s. 13(3)",
+        affecting_title="Judicial Review and Courts Act 2022",
+        in_force_dates=[{"date": "2022-04-28", "prospective": "false"}],
+    )
+    records: list[dict[str, object]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=records,
+        allow_payload_identity_synthesis=False,
+    )
+
+    assert len(ops) == 1
+    selector_note = next(
+        note for note in ops[0].provenance_tags if note.startswith("schedule_list_entry_selector:")
+    )
+    selector = json.loads(selector_note.removeprefix("schedule_list_entry_selector:"))
+    assert selector["source_anchor_form"] == "entry_requiring_offence_definitions_section_22"
+    assert selector["anchor_match_family"] == "offence_definition_section_22"
+    assert not [row for row in records if row.get("blocking")]
+
+
+def test_compile_offence_definition_schedule_entry_anchor_rejects_nearby_wording() -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}">
+          <Text>3 In Schedule 1 to the Interpretation Act 1978, after the entry
+          requiring the definitions relating to offences to be construed with
+          regard to section 22 of the Magistrates’ Courts Act 1980 insert—
+          A new definition.</Text>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_offence_definition_schedule_entry_anchor_near_miss",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2022-04-28",
+        affected_uri="/id/ukpga/1978/30",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1978",
+        affected_number="30",
+        affected_provisions="Sch. 1",
+        affecting_uri="/id/ukpga/2022/35",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2022",
+        affecting_number="35",
+        affecting_provisions="s. 13(3)",
+        affecting_title="Judicial Review and Courts Act 2022",
+        in_force_dates=[{"date": "2022-04-28", "prospective": "false"}],
+    )
+    records: list[dict[str, object]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=records,
+        allow_payload_identity_synthesis=False,
+    )
+
+    assert ops == []
+    assert any(row.get("blocking") for row in records)
+    assert not any(
+        row.get("rule_id") == "uk_effect_schedule_list_entry_insert"
+        and row.get("blocking") is False
+        for row in records
+    )
+
+
+def test_replay_offence_definition_schedule_entry_anchor_uses_nested_physical_parent() -> None:
+    anchor = (
+        'and the terms "indictable", "summary" and "triable either way" are to be '
+        "construed accordingly. In the above definitions references to the way or ways "
+        "in which an offence is triable are to be construed without regard to the effect, "
+        "if any, of section 23 of the Criminal Law Act 1977 on the mode of trial."
+    )
+    op = LegalOperation(
+        op_id="uk_test_offence_definition_nested_anchor",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("schedule", "1"),)),
+        payload=IRNode(
+            kind=IRNodeKind.SCHEDULE_ENTRY,
+            label=None,
+            text="general limit in a magistrates’ court means the limit laid down by section 224(1).",
+        ),
+        provenance_tags=(
+            "schedule_list_entry_selector:"
+            + json.dumps(
+                {
+                    "rule_id": "uk_effect_schedule_list_entry_insert",
+                    "direction": "after",
+                    "anchor_text": (
+                        "the entry requiring the definitions relating to offences to be "
+                        "construed without regard to section 22 of the Magistrates' Courts Act 1980"
+                    ),
+                    "inserted_text": "general limit in a magistrates’ court",
+                    "source_anchor_form": "entry_requiring_offence_definitions_section_22",
+                    "anchor_match_family": "offence_definition_section_22",
+                }
+            ),
+        ),
+    )
+    group = IRNode(
+        kind=IRNodeKind.PGROUP,
+        label=None,
+        text="",
+        children=(IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, label=None, text=anchor),),
+    )
+    crossheading = IRNode(
+        kind=IRNodeKind.CROSSHEADING,
+        label=None,
+        text="Construction of certain expressions relating to offences",
+        children=(group,),
+    )
+    base = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY, label=None, text="", children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                text="Words and Expressions Defined",
+                children=(crossheading,),
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+    updated_group = replayed.supplements[0].children[0].children[0]
+
+    assert [child.text for child in updated_group.children] == [
+        anchor,
+        "general limit in a magistrates’ court means the limit laid down by section 224(1).",
+    ]
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == (
+        "uk_replay_schedule_list_entry_offence_definition_anchor_resolved"
+    )
+    assert adjudications[0].detail["blocking"] is False
+
+
+def test_replay_offence_definition_schedule_entry_anchor_blocks_ambiguous_nested_matches() -> None:
+    anchor = (
+        "In the above definitions references to the way or ways in which an offence is "
+        "triable are to be construed without regard to section 23 of the Criminal Law Act 1977."
+    )
+    selector = (
+        'schedule_list_entry_selector:{"rule_id":"uk_effect_schedule_list_entry_insert",'
+        '"direction":"after","anchor_text":"offence definition anchor",'
+        '"inserted_text":"new entry",'
+        '"source_anchor_form":"entry_requiring_offence_definitions_section_22",'
+        '"anchor_match_family":"offence_definition_section_22"}'
+    )
+    op = LegalOperation(
+        op_id="uk_test_offence_definition_ambiguous_anchor",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("schedule", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, label=None, text="new entry"),
+        provenance_tags=(selector,),
+    )
+    groups = tuple(
+        IRNode(
+            kind=IRNodeKind.CROSSHEADING,
+            label=None,
+            text="Construction of certain expressions relating to offences",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PGROUP,
+                    label=None,
+                    text="",
+                    children=(IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, label=None, text=anchor),),
+                ),
+            ),
+        )
+        for _ in range(2)
+    )
+    base = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY, label=None, text="", children=()),
+        supplements=(
+            IRNode(kind=IRNodeKind.SCHEDULE, label="SCHEDULE 1", children=groups),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    assert all(
+        child.text != "new entry"
+        for crossheading in replayed.supplements[0].children
+        for group in crossheading.children
+        for child in group.children
+    )
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_schedule_list_entry_anchor_unresolved"
+    assert adjudications[0].detail["reason_code"] == (
+        "offence_definition_semantic_anchor_not_unique"
+    )

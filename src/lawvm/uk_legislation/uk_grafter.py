@@ -676,6 +676,7 @@ _UK_TABLE_HEADER_CONTAINERS = frozenset({"thead"})
 _UK_TABLE_TRANSPARENT_CONTAINERS = frozenset({"tgroup", "tbody", "tfoot"})
 _UK_SCHEDULE_LIST_ENTRY_RULE_ID = "uk_schedule_list_entry_preserved"
 _UK_NON_SCHEDULE_LIST_ENTRY_RULE_ID = "uk_non_schedule_list_entry_preserved"
+_UK_SCHEDULE_POST_CHILD_TAIL_RULE_ID = "uk_schedule_post_child_tail_preserved"
 _UK_CONTAINER_NUMBER_INFERRED_RULE_ID = "uk_container_number_inferred_from_source_uri"
 _UK_BLOCK_AMENDMENT_TABLE_RULE_ID = "uk_block_amendment_table_preserved"
 _UK_SCHEDULE_ENTRY_TRANSPARENT_TAGS = frozenset(
@@ -2068,6 +2069,42 @@ def _parse_pblock(el, context, force_active=False, pit_date=None, is_eur=False):
     title = _text_content(el.find(f"./{{{_LEG_NS}}}Title"))
     attrs = _collect_source_attrs(el)
     children = _parse_children(el, context, force_active, pit_date, is_eur)
+    if context == "schedule":
+        # A schedule crossheading can contain a single ``P`` whose structural
+        # children are the labelled definitions and whose trailing ``Text`` is
+        # a separate, unlabelled legal entry.  The generic child parser owns
+        # the labelled provisions but historically dropped that post-child
+        # text.  Preserve it as a typed schedule-entry carrier so later
+        # source-anchored amendments can resolve the entry without reparsing
+        # raw XML or silently widening to the last labelled child.
+        tail_entries: list[IRNode] = []
+        for paragraph in el:
+            if _tag(paragraph) != "P":
+                continue
+            post_child_tail = _post_child_local_text_tail(paragraph)
+            if not post_child_tail:
+                continue
+            has_structural_child = any(
+                _tag(child).lower() in _UK_SCHEDULE_ENTRY_BLOCKING_TAGS
+                for child in paragraph
+            )
+            if not has_structural_child:
+                continue
+            tail_entries.append(
+                IRNode(
+                    kind=IRNodeKind.SCHEDULE_ENTRY,
+                    label=None,
+                    text=post_child_tail,
+                    attrs={
+                        "source_rule_id": _UK_SCHEDULE_POST_CHILD_TAIL_RULE_ID,
+                        "source_tag": "P",
+                        "source_ordinal": str(len(children) + len(tail_entries) + 1),
+                        "source_context": "schedule_post_child_tail",
+                        "source_parent_id": str(el.get("id") or el.get("eId") or ""),
+                    },
+                )
+            )
+        children.extend(tail_entries)
     return IRNode(
         kind=IRNodeKind.CROSSHEADING,
         label=None,
@@ -2126,6 +2163,7 @@ _SOURCE_PARSE_OBSERVATION_RULE_IDS = frozenset(
         _UK_CONTAINER_NUMBER_INFERRED_RULE_ID,
         _UK_SCHEDULE_LIST_ENTRY_RULE_ID,
         _UK_NON_SCHEDULE_LIST_ENTRY_RULE_ID,
+        _UK_SCHEDULE_POST_CHILD_TAIL_RULE_ID,
         _UK_BLOCK_AMENDMENT_TABLE_RULE_ID,
     }
 )

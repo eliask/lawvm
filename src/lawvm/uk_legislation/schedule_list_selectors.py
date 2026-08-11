@@ -55,6 +55,13 @@ _CONNECTOR_PRECEDING_CHILD_LIST_ENTRY_SUBSTITUTION_RE = re.compile(
     r"substitute\s*[—–-]?\s*(?P<payload>.+)$",
     re.I,
 )
+_OFFENCE_DEFINITION_ENTRY_INSERT_RE = re.compile(
+    r"\bafter\s+(?:the\s+)?entry\s+requiring\s+the\s+definitions\s+"
+    r"relating\s+to\s+offences\s+to\s+be\s+construed\s+without\s+"
+    r"regard\s+to\s+section\s+22\s+of\s+the\s+Magistrates[’']?\s+"
+    r"Courts\s+Act\s+1980\s+insert\s*[—–-]?\s*(?P<payload>.{1,4000})$",
+    re.I,
+)
 
 _ENTRY_ORDINALS = {
     "first": 1,
@@ -246,6 +253,32 @@ def _uk_schedule_list_entry_insert_selector(
         else UK_NON_SCHEDULE_LIST_ENTRY_INSERT_RULE_ID
     )
     entry_carrier_family = "schedule_list" if schedule_carrier_target else "non_schedule_local_list"
+
+    # This source-owned anchor is more specific than the ordinary ``entry
+    # relating to`` grammar: it names the enacted offence-definition entry by
+    # its legal construction and the section-22 qualification.  Preserve that
+    # typed production so replay can validate the live entry without rescanning
+    # the raw amendment prose or guessing from alphabetical order.
+    offence_definition_match = _OFFENCE_DEFINITION_ENTRY_INSERT_RE.search(text)
+    if offence_definition_match is not None:
+        selector = _schedule_list_entry_selector_from_parts(
+            direction="after",
+            anchor_text=(
+                "the entry requiring the definitions relating to offences to be "
+                "construed without regard to section 22 of the Magistrates' Courts Act 1980"
+            ),
+            inserted_text=offence_definition_match.group("payload"),
+            target_ref=target_ref,
+            target=target,
+            rule_id=rule_id,
+        )
+        if selector is not None:
+            selector["entry_carrier_family"] = entry_carrier_family
+            selector["source_anchor_form"] = (
+                "entry_requiring_offence_definitions_section_22"
+            )
+            selector["anchor_match_family"] = "offence_definition_section_22"
+        return selector
 
     match = re.search(
         r"\b(?P<direction>before|after)\s+(?:the\s+)?"

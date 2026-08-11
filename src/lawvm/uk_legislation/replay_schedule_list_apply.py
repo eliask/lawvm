@@ -67,6 +67,9 @@ _UK_REPLAY_SCHEDULE_LIST_ENTRY_GROUP_ANCHOR_RULE_ID = (
 _UK_REPLAY_SCHEDULE_LIST_ENTRY_ANCHOR_ORDINAL_RULE_ID = (
     "uk_replay_schedule_list_entry_anchor_ordinal_resolved"
 )
+_UK_REPLAY_SCHEDULE_LIST_ENTRY_OFFENCE_DEFINITION_ANCHOR_RULE_ID = (
+    "uk_replay_schedule_list_entry_offence_definition_anchor_resolved"
+)
 _UK_REPLAY_SCHEDULE_LIST_ENTRY_ALPHABETICAL_POSITION_RULE_ID = (
     "uk_replay_schedule_list_entry_alphabetical_position_resolved"
 )
@@ -110,6 +113,58 @@ class _ScheduleListEntryRow(NamedTuple):
 class _ScheduleListEntryAnchorMatch(NamedTuple):
     rows: list[_ScheduleListEntryRow]
     mode: str
+
+
+_OFFENCE_DEFINITION_ANCHOR_SOURCE_FORM = (
+    "entry_requiring_offence_definitions_section_22"
+)
+_OFFENCE_DEFINITION_ANCHOR_REQUIRED_TERMS = (
+    "offence",
+    "above definitions",
+    "way or ways",
+    "construed without regard",
+    "section",
+)
+_OFFENCE_DEFINITION_ANCHOR_ACT_FORMS = (
+    "criminal law act 1977",
+    "magistrates courts act 1980",
+)
+_SCHEDULE_LIST_ENTRY_TRANSPARENT_WRAPPER_KINDS = frozenset(
+    {"crossheading", "pgroup", "p1group", "pblock"}
+)
+
+
+def _offence_definition_anchor_matches(text: str) -> bool:
+    compact = _compact_normalized_text(text)
+    if not compact:
+        return False
+    if any(
+        _compact_normalized_text(term) not in compact
+        for term in _OFFENCE_DEFINITION_ANCHOR_REQUIRED_TERMS
+    ):
+        return False
+    return any(_compact_normalized_text(form) in compact for form in _OFFENCE_DEFINITION_ANCHOR_ACT_FORMS)
+
+
+def _offence_definition_anchor_rows(carrier: IRNode) -> list[_ScheduleListEntryRow]:
+    """Collect schedule entries under the source-named transparent wrappers.
+
+    The selector owns the construction family; this traversal only follows
+    the bounded schedule/crossheading/list wrappers and returns each entry's
+    physical parent so a successful insert cannot flatten or retarget a group.
+    """
+    rows: list[_ScheduleListEntryRow] = []
+
+    def visit(parent: IRNode) -> None:
+        for index, child in enumerate(parent.children):
+            kind = _uk_kind_value(child.kind)
+            if kind == "schedule_entry":
+                rows.append(_ScheduleListEntryRow(parent=parent, index=index, child=child))
+            elif kind in _SCHEDULE_LIST_ENTRY_TRANSPARENT_WRAPPER_KINDS:
+                visit(child)
+
+    visit(carrier)
+    return rows
 
 
 class _ScheduleListEntryParentDeleteGroup(NamedTuple):
@@ -609,6 +664,69 @@ class UKReplayScheduleListApplyMixin:
             for idx, child in enumerate(carrier_node.children)
             if _uk_kind_value(child.kind) == "schedule_entry"
         ]
+        if source_anchor_form == _OFFENCE_DEFINITION_ANCHOR_SOURCE_FORM:
+            semantic_matches = [
+                row
+                for row in _offence_definition_anchor_rows(carrier_node)
+                if _offence_definition_anchor_matches(row.child.text)
+            ]
+            if len(semantic_matches) != 1:
+                _append_uk_replay_adjudication(
+                    self.adjudications_out,
+                    kind=_UK_REPLAY_SCHEDULE_LIST_ENTRY_ANCHOR_UNRESOLVED_RULE_ID,
+                    message=(
+                        "UK replay skipped the offence-definition schedule-entry "
+                        "insert because its typed semantic anchor did not resolve "
+                        "to exactly one live entry."
+                    ),
+                    op=op,
+                    detail=_schedule_entry_detail(
+                        op,
+                        target,
+                        selector,
+                        blocking=True,
+                        reason_code="offence_definition_semantic_anchor_not_unique",
+                        anchor_match_count=len(semantic_matches),
+                        entry_count=len(entry_rows),
+                    ),
+                )
+                return False
+            semantic_match = semantic_matches[0]
+            insert_index = semantic_match.index + 1
+            _append_uk_replay_adjudication(
+                self.adjudications_out,
+                kind=_UK_REPLAY_SCHEDULE_LIST_ENTRY_OFFENCE_DEFINITION_ANCHOR_RULE_ID,
+                message=(
+                    "UK replay resolved the source-owned offence-definition "
+                    "schedule-entry anchor and inserted into its physical parent."
+                ),
+                op=op,
+                detail=_schedule_entry_detail(
+                    op,
+                    target,
+                    selector,
+                    blocking=False,
+                    reason_code="offence_definition_semantic_anchor_unique",
+                    anchor_match_count=1,
+                    entry_count=len(entry_rows),
+                    matched_entry_preview=(semantic_match.child.text or "")[:240],
+                    matched_parent_kind=_uk_kind_value(semantic_match.parent.kind),
+                    matched_parent_label=semantic_match.parent.label or "",
+                    insert_index=insert_index,
+                ),
+            )
+            new_node = uk_with_attr_pop(new_node, "eId", "id")
+            children = list(semantic_match.parent.children)
+            children.insert(insert_index, new_node)
+            _replace_schedule_list_children_with_event(
+                self,
+                container=semantic_match.parent,
+                children=children,
+                helper="_insert_schedule_list_entry",
+                outcome="schedule_list_entry_inserted",
+                reason_code="offence_definition_semantic_anchor_unique",
+            )
+            return True
         if connector_child_insert:
             if direction != "before" or anchor_child_kind not in {"paragraph", "subparagraph", "subsection"}:
                 _append_uk_replay_adjudication(

@@ -77,6 +77,10 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A child-qualified final-word omission narrows the mutation target to the explicitly named child occurrence rather than allowing a parent-level omission to consume adjacent children.",
     "uk_effect_source_parent_definition_child_at_end_text_insertion_patch":
         "When a source row explicitly inserts words at the end of a named definition child, lowering scopes the append to that definition term and child label and refines replay to the containing section.",
+    "uk_effect_source_parent_definition_range_to_end_text_patch":
+        "When a source parent supplies a definition term for a child range-to-end substitution, lowering carries that parent witness into one bounded text patch rather than dropping the child context.",
+    "uk_effect_schedule_entry_child_paragraph_omission_text_patch":
+        "A schedule-entry child-paragraph omission lowers to a text patch scoped to the named child paragraph, preserving sibling schedule entries.",
     "uk_effect_prospective_affecting_provision_start_date_missing":
         "When an affecting provision is prospective but its source chain supplies no authoritative commencement date, the compiler records a typed missing-date residual and does not invent a timeline boundary.",
     "uk_effect_prospective_affecting_provision_inherited_start_date_observed":
@@ -750,6 +754,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A schedule list-entry anchor in parenthetical-paragraph form is normalized to the live anchor.",
     "uk_replay_schedule_list_entry_anchor_prefix_normalized":
         "A schedule list-entry anchor with a label prefix is normalized to match the live entry prefix.",
+    "uk_replay_schedule_list_entry_offence_definition_anchor_resolved":
+        "A source-owned offence-definition schedule-entry anchor resolves through the live transparent schedule wrappers and inserts into that entry's physical parent.",
     "uk_replay_schedule_list_entry_anchor_unresolved":
         "A schedule list-entry anchor that matches no live entry is left unresolved, not force-placed.",
     "uk_replay_schedule_list_entry_beginning_position_resolved":
@@ -810,6 +816,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A non-schedule list entry that LawVM cannot lower is preserved verbatim rather than dropped.",
     "uk_schedule_list_entry_preserved":
         "A schedule list entry that LawVM cannot lower is preserved verbatim rather than dropped.",
+    "uk_schedule_post_child_tail_preserved":
+        "A schedule crossheading's source text after its labelled children is preserved as a typed unlabelled schedule entry rather than dropped.",
     "uk_p1group_title_heading_carrier":
         "An enacted P1group Title wrapping a single section-like provision is carried down onto that provision as an explicit heading child (clearing the transparent wrapper text), mirroring the inserted/rewrite heading-carrier shape so the enacted parse path no longer drops section headings.",
     "uk_effect_inserted_schedule_p1group_crossheading_wrapper_lowered":
