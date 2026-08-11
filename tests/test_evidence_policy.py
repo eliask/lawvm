@@ -47,6 +47,17 @@ def test_policy_expr_requires_mapping_args():
         PolicyExpr(op="exists", args=cast(Any, "bad"))
 
 
+def test_policy_expr_rejects_non_string_argument_keys_and_snapshots_mapping() -> None:
+    with pytest.raises(TypeError, match=r"evidence_policy\.carrier_shape"):
+        PolicyExpr(op="exists", args=cast(Any, {1: "malformed"}))
+
+    args = {"attestation_kind": "reviewed", "nested": ["source"]}
+    expr = PolicyExpr(op="exists", args=args)
+    args["nested"].append("mutated")
+
+    assert expr.args["nested"] == ("source",)
+
+
 def test_policy_expr_canonical_dict_sorted():
     expr = PolicyExpr(op="exists", args={"z": 1, "a": 2})
     d = expr.canonical_dict()
@@ -108,6 +119,35 @@ def test_predicate_requires_nonempty_predicate_id():
 def test_predicate_requires_nonempty_claim_kind():
     with pytest.raises(ValueError, match="claim_kind"):
         EvidenceGraphPredicate(predicate_id="p1", claim_kind="", required=())
+
+
+def test_predicate_and_registry_reject_untyped_native_shapes() -> None:
+    expr = exists("span_verified")
+    with pytest.raises(TypeError, match=r"evidence_policy\.carrier_shape"):
+        EvidenceGraphPredicate(
+            predicate_id="p1",
+            claim_kind="fi.v1.TEST",
+            required=cast(Any, [expr]),
+        )
+    with pytest.raises(TypeError, match=r"evidence_policy\.carrier_shape"):
+        EvidenceGraphPredicate(
+            predicate_id="p1",
+            claim_kind="fi.v1.TEST",
+            required=(cast(Any, {"not": "a PolicyExpr"}),),
+        )
+
+    predicate = EvidenceGraphPredicate(
+        predicate_id="p1",
+        claim_kind="fi.v1.TEST",
+        required=(expr,),
+    )
+    with pytest.raises(TypeError, match=r"evidence_policy\.carrier_shape"):
+        EvidencePolicyRegistry(
+            registry_id="lawvm.test",
+            registry_version="v0",
+            registry_hash="hash",
+            predicates=cast(Any, [predicate]),
+        )
 
 
 # ---------------------------------------------------------------------------
