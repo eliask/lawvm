@@ -167,7 +167,12 @@ def test_bench_projects_lowering_findings_into_window_and_aggregate(monkeypatch:
         lambda *_args, **_kwargs: lowered,
     )
 
-    report = run_bench(_synthetic_archive(), [_synthetic_window()], corpus_path="fixture")
+    report = run_bench(
+        _synthetic_archive(),
+        [_synthetic_window()],
+        corpus_path="fixture",
+        allow_partial_sources=False,
+    )
     result = report.results[0]
     assert result.lowering_finding_count == 1
     assert result.lowering_finding_rule_counts == (("us_amendatory_unlowered", 1),)
@@ -218,7 +223,12 @@ def test_bench_projects_temporal_and_ordering_findings_into_window_and_aggregate
         lambda *_args, **_kwargs: lowered,
     )
 
-    report = run_bench(_synthetic_archive(), [_synthetic_window()], corpus_path="fixture")
+    report = run_bench(
+        _synthetic_archive(),
+        [_synthetic_window()],
+        corpus_path="fixture",
+        allow_partial_sources=False,
+    )
     result = report.results[0]
     assert result.sunset_finding_count == 1
     assert result.sunset_finding_rule_counts == ((US_SUNSET_AMBIGUOUS_RULE_ID, 1),)
@@ -262,6 +272,25 @@ def test_missing_edition_is_a_typed_skip() -> None:
     result = evaluate_window(archive, _synthetic_window())
     assert result.window_status == "skipped"
     assert result.skip_rule_id == US_BENCH_WINDOW_EDITION_MISSING_RULE_ID
+
+
+def test_run_bench_defaults_to_partial_source_accounting() -> None:
+    """The production bench keeps available editions when a law blob is absent."""
+    archive = _FakeArchive(
+        {
+            "us://usc/2023/title99.htm": BEFORE_HTM,
+            "us://usc/2024/title99.htm": AFTER_HTM,
+        }
+    )
+    report = run_bench(archive, [_synthetic_window()], corpus_path="fixture")
+    result = report.results[0]
+    assert result.window_status is WindowStatus.PARTIAL
+    assert result.report is not None
+    assert result.source_account is not None
+    assert result.source_account.requested_count == 3
+    assert result.source_account.unavailable_count == 1
+    assert report.aggregate()["windows_partial"] == 1
+    assert report.aggregate()["windows_evaluated"] == 0
 
 
 def test_run_bench_aggregates_evaluated_and_records_excluded_windows() -> None:

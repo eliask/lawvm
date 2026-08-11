@@ -799,9 +799,17 @@ def run_bench(
     windows: Iterable[BenchWindow],
     *,
     corpus_path: str = "",
-    allow_partial_sources: bool = False,
+    allow_partial_sources: bool = True,
 ) -> BenchReport:
-    """Evaluate every ``include=true`` window and retain source residuals."""
+    """Evaluate every ``include=true`` window and retain source residuals.
+
+    Partial source accounting is the production default.  A missing Public Law
+    remains an unavailable manifestation on the window's source account while
+    the before/after editions and every other available law still flow through
+    the dry-run.  Callers that deliberately need the historical all-sources gate
+    may pass ``allow_partial_sources=False``; that strict lane remains explicit
+    rather than being an accidental consequence of a missing blob.
+    """
     report = BenchReport(corpus_path=corpus_path)
     for window in windows:
         if not window.include:
@@ -935,7 +943,7 @@ def run_bench_parallel(
     *,
     workers: int,
     corpus_path: str = "",
-    allow_partial_sources: bool = False,
+    allow_partial_sources: bool = True,
 ) -> BenchReport:
     """Parallel sibling of :func:`run_bench`, byte-identical in the aggregate.
 
@@ -1052,12 +1060,24 @@ def _build_parser() -> argparse.ArgumentParser:
             "runs serially."
         ),
     )
-    parser.add_argument(
+    source_mode = parser.add_mutually_exclusive_group()
+    source_mode.add_argument(
         "--allow-partial-sources",
+        dest="allow_partial_sources",
         action="store_true",
+        default=True,
         help=(
             "Run available Public Law sources while retaining missing-source rows "
-            "as explicit partial/blocked window accounts."
+            "as explicit partial/blocked window accounts (default)."
+        ),
+    )
+    source_mode.add_argument(
+        "--strict-sources",
+        dest="allow_partial_sources",
+        action="store_false",
+        help=(
+            "Require every requested source and record a missing Public Law as a "
+            "typed whole-window skip."
         ),
     )
     return parser
