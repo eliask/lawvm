@@ -13,6 +13,7 @@ from lawvm.core.timeline_results import (
     MaterializationLineagePlan,
     MaterializationCoverage,
     MaterializationResult,
+    TombstoneRecord,
     TimelineCompilationResult,
     TimelineIssue,
 )
@@ -135,6 +136,57 @@ def test_materialization_result_rejects_certificate_count_drift() -> None:
             ambiguous_addresses=(_address(),),
             certificate=certificate,
         )
+
+
+def test_materialization_wire_artifact_preserves_tombstones() -> None:
+    tombstone = TombstoneRecord(
+        address=_address(),
+        kind=IRNodeKind.SECTION.value,
+        label="1",
+        source_statute="2024/1",
+        effective="2024-02-01",
+        enacted="2024-01-01",
+        variant_kind="temporary",
+        op_id="op:repeal:1",
+        disposition="temporary_expiry",
+    )
+
+    artifact = MaterializationResult(
+        materialization_status="materialized",
+        statute=_statute(),
+        tombstones=(tombstone,),
+    ).to_wire_artifact()
+
+    payload = cast(dict[str, Any], artifact.payload)
+    assert payload["tombstones"] == (tombstone.to_jsonable_dict(),)
+    wire = artifact.to_jsonable_dict()
+    wire_payload = cast(dict[str, Any], wire["payload"])
+    assert wire_payload["tombstones"] == [
+        {
+            "address": [{"kind": "section", "label": "1"}],
+            "kind": "section",
+            "label": "1",
+            "source_statute": "2024/1",
+            "effective": "2024-02-01",
+            "enacted": "2024-01-01",
+            "variant_kind": "temporary",
+            "op_id": "op:repeal:1",
+            "disposition": "temporary_expiry",
+        }
+    ]
+
+
+def test_materialization_wire_artifact_marks_missing_scope_as_partial() -> None:
+    artifact = MaterializationResult(
+        materialization_status="degraded_missing_scope",
+        statute=_statute(),
+        required_dimensions=("territory",),
+    ).to_wire_artifact()
+
+    assert artifact.processing_status.kind == "partial"
+    assert artifact.processing_status.blockers == (
+        "materialization_degraded_missing_scope",
+    )
 
 
 def test_timeline_compilation_result_freezes_timeline_mapping() -> None:

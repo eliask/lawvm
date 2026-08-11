@@ -609,6 +609,27 @@ class TombstoneRecord:
             "TombstoneRecord.disposition",
         )
 
+    def to_jsonable_dict(self) -> dict[str, object]:
+        """Return the complete wire representation of this typed absence.
+
+        Tombstones are evidence for materialization-time absences, not nodes in
+        the legal-state tree.  They nevertheless belong in every durable
+        materialization artifact: omitting one at this boundary would make a
+        sourced repeal or temporary expiry indistinguishable from an
+        unaccounted drop.
+        """
+        return {
+            "address": _address_wire_path(self.address),
+            "kind": self.kind,
+            "label": self.label,
+            "source_statute": self.source_statute,
+            "effective": self.effective,
+            "enacted": self.enacted,
+            "variant_kind": self.variant_kind,
+            "op_id": self.op_id,
+            "disposition": self.disposition,
+        }
+
 
 @dataclass(frozen=True)
 class MaterializationResult:
@@ -688,8 +709,10 @@ class MaterializationResult:
         producer: str = "lawvm.core.timeline",
         version: str = "1",
     ) -> ArtifactEnvelope[dict[str, object]]:
-        """Wrap PIT materialization metadata and issues in a durable artifact."""
+        """Wrap the complete PIT materialization account in a durable artifact."""
         blockers = tuple(issue.rule_id for issue in self.issues if issue.blocking)
+        if self.materialization_status == "degraded_missing_scope":
+            blockers = (MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON, *blockers)
         status = ProcessingStatus(kind="partial", blockers=blockers) if blockers else ProcessingStatus(kind="complete")
         certificate_payload: Optional[dict[str, object]] = None
         if self.certificate is not None:
@@ -714,6 +737,9 @@ class MaterializationResult:
                 ),
                 "issues": tuple(issue.to_jsonable_dict() for issue in self.issues),
                 "certificate": certificate_payload,
+                "tombstones": tuple(
+                    tombstone.to_jsonable_dict() for tombstone in self.tombstones
+                ),
             },
             processing_status=status,
         )
