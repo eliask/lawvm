@@ -148,6 +148,31 @@ def test_proof_surface_projection_rejects_untyped_row_identifiers() -> None:
         )
 
 
+def test_proof_surface_projection_rejects_untyped_profile_filter() -> None:
+    report = {
+        "jurisdiction": "fi",
+        "report_kind": "test_report",
+        "filters": {"profile": 42},
+        "rows": [{"row_id": "row-1"}],
+    }
+
+    with pytest.raises(TypeError, match=r"proof_surfaces\.filter_string"):
+        proof_surface_from_evidence_report(cast(Any, report))
+
+
+def test_proof_surface_projection_preserves_typed_profile_filter() -> None:
+    report = {
+        "jurisdiction": "fi",
+        "report_kind": "test_report",
+        "filters": {"profile": "strict"},
+        "rows": [{"row_id": "row-1"}],
+    }
+
+    surface = proof_surface_from_evidence_report(cast(Any, report))
+
+    assert surface.profile_id == "strict"
+
+
 def test_proof_surface_projection_rejects_untyped_nested_witness_identifiers() -> None:
     report = {
         "jurisdiction": "fi",
