@@ -386,11 +386,13 @@ class _SourceBodyLabelIndex:
         str,
         tuple[tuple[str | None, ...], ...],
     ]
+    flat_whole_section_keys: frozenset[tuple[str, str | None]]
 
 
 def _build_source_body_label_index(muutos_tree: "etree._Element") -> _SourceBodyLabelIndex:
     parenthesized_payload_labels: dict[str, set[str]] = {}
     direct_subsection_labels: dict[str, list[tuple[str | None, ...]]] = {}
+    flat_whole_section_keys: set[tuple[str, str | None]] = set()
 
     for section in muutos_tree.findall(".//{*}section"):
         section_label = _section_num_label(section)
@@ -409,6 +411,26 @@ def _build_source_body_label_index(muutos_tree: "etree._Element") -> _SourceBody
             )
         )
 
+    body = (
+        muutos_tree
+        if etree.QName(muutos_tree.tag).localname == "body"
+        else muutos_tree.find(".//{*}body")
+    )
+    if body is not None:
+        for section in body.findall(".//{*}section"):
+            num_el = section.find("{*}num")
+            if num_el is None or not num_el.text:
+                continue
+            parent = section.getparent()
+            if parent is None or etree.QName(parent.tag).localname not in {"body", "hcontainer"}:
+                continue
+            flat_whole_section_keys.add(
+                (
+                    _normalize_source_section_num(num_el.text),
+                    _part_label_for_source_element(section),
+                )
+            )
+
     return _SourceBodyLabelIndex(
         parenthesized_payload_labels_by_section={
             label: frozenset(values)
@@ -418,6 +440,7 @@ def _build_source_body_label_index(muutos_tree: "etree._Element") -> _SourceBody
             label: tuple(values)
             for label, values in direct_subsection_labels.items()
         },
+        flat_whole_section_keys=frozenset(flat_whole_section_keys),
     )
 
 
@@ -3771,6 +3794,13 @@ def _source_body_has_flat_whole_section(
     section_norm: str,
     target_part: str | None,
 ) -> bool:
+    index = _source_body_label_index_for_tree(muutos_tree)
+    if index is not None:
+        return (
+            _norm_num_token(section_norm),
+            target_part,
+        ) in index.flat_whole_section_keys
+
     body = (
         muutos_tree
         if etree.QName(muutos_tree.tag).localname == "body"

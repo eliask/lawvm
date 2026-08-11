@@ -4791,6 +4791,10 @@ def test_source_body_label_index_is_typed_call_local_and_duplicate_safe() -> Non
             <num>3 §</num>
             <subsection><num>4 mom.</num><content><p>Payload.</p></content></subsection>
           </section>
+          <chapter>
+            <num>1 luku</num>
+            <section><num>4 §</num><subsection><num>1 mom.</num></subsection></section>
+          </chapter>
         </body>
         """
     )
@@ -4801,6 +4805,8 @@ def test_source_body_label_index_is_typed_call_local_and_duplicate_safe() -> Non
         set[str],
         tuple[str | None, ...] | None,
         tuple[str | None, ...] | None,
+        bool,
+        bool,
         int,
     ]:
         first = frontend_compile._parenthesized_payload_labels_for_section(
@@ -4813,6 +4819,16 @@ def test_source_body_label_index_is_typed_call_local_and_duplicate_safe() -> Non
         )
         duplicate = frontend_compile._single_body_section_subsection_labels(source_tree, "2")
         unique = frontend_compile._single_body_section_subsection_labels(source_tree, "3")
+        flat_root = frontend_compile._source_body_has_flat_whole_section(
+            muutos_tree=source_tree,
+            section_norm="2",
+            target_part=None,
+        )
+        flat_nested = frontend_compile._source_body_has_flat_whole_section(
+            muutos_tree=source_tree,
+            section_norm="4",
+            target_part=None,
+        )
         cache = frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
         assert cache is not None
         return (
@@ -4820,10 +4836,20 @@ def test_source_body_label_index_is_typed_call_local_and_duplicate_safe() -> Non
             repeated,
             duplicate,
             unique,
+            flat_root,
+            flat_nested,
             len(cache.source_body_label_indexes),
         )
 
-    assert resolve() == ({"1", "2", "3"}, {"1", "2", "3"}, None, ("4",), 1)
+    assert resolve() == (
+        {"1", "2", "3"},
+        {"1", "2", "3"},
+        None,
+        ("4",),
+        True,
+        False,
+        1,
+    )
     assert frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get() is None
 
 
