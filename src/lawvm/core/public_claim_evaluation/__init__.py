@@ -606,8 +606,57 @@ class AtomicClaimResult:
         """
 
         try:
+            # ``leaf_hash`` canonicalizes tuples/lists alike.  Checking only
+            # the digest would therefore let an object-level mutation from a
+            # typed tuple to a list retain the old commitment and reach the
+            # positive evaluator lane.  Re-apply the constructor's exact
+            # carrier contract at this waist before trusting the commitment.
+            context_id = _require_hash(self.context_id, "AtomicClaimResult.context_id")
+            if type(self.atom) is not AtomicClaimKind:
+                return False
+            evaluator_id = _require_token(self.evaluator_id, "AtomicClaimResult.evaluator_id")
+            evaluator_contract_root = _require_hash(
+                self.evaluator_contract_root,
+                "AtomicClaimResult.evaluator_contract_root",
+            )
+            if type(self.verdict) is not EvaluationVerdict:
+                return False
+            reasons = _tuple_text(self.reason_codes, "AtomicClaimResult.reason_codes", token=True)
+            qualifiers = _tuple_text(self.qualifiers, "AtomicClaimResult.qualifiers")
+            evidence = _tuple_hashes(self.evidence_roots, "AtomicClaimResult.evidence_roots")
+            if reasons != self.reason_codes or qualifiers != self.qualifiers or evidence != self.evidence_roots:
+                return False
+            if self.verdict is EvaluationVerdict.ESTABLISHED and qualifiers:
+                return False
+            if self.verdict is EvaluationVerdict.QUALIFIED and not qualifiers:
+                return False
+            if self.verdict in {
+                EvaluationVerdict.REFUTED,
+                EvaluationVerdict.BLOCKED,
+                EvaluationVerdict.UNCHECKABLE,
+                EvaluationVerdict.UNSUPPORTED,
+                EvaluationVerdict.INVALID,
+                EvaluationVerdict.NOT_COMPUTED,
+            } and not reasons:
+                return False
+            evaluated_at = _require_text(
+                self.evaluated_at,
+                "AtomicClaimResult.evaluated_at",
+                allow_empty=True,
+            )
+            if evaluated_at != self.evaluated_at:
+                return False
+            # Keep the explicit locals above as a typed-shape witness: the
+            # digest check below must be over the same fields the constructor
+            # accepted, not merely over JSON-compatible lookalikes.
+            if (
+                context_id != self.context_id
+                or evaluator_id != self.evaluator_id
+                or evaluator_contract_root != self.evaluator_contract_root
+            ):
+                return False
             return type(self.result_id) is str and self.result_id == self.recompute_result_id()
-        except (AttributeError, TypeError, ValueError):
+        except (AttributeError, TypeError, ValueError, PublicClaimEvaluationError):
             return False
 
     @property
@@ -1457,9 +1506,11 @@ def evaluate_cnf_projection_fact(
     # it carries population/account roots but no checker-owned commitment to
     # this public claim's exact selected-state context, profile, and contract.
     # Until that crosswalk owner exists, a bare VERIFIED result must not cross
-    # the evidence→public-evaluation boundary as a positive fact.
+    # the evidence→public-evaluation boundary as a positive fact.  The
+    # producer did run, but this public proposition was not computed: BLOCKED
+    # is reserved for an owned dependency that explicitly cannot proceed.
     verdict_by_status = {
-        CNFIndependentCheckStatus.VERIFIED: EvaluationVerdict.BLOCKED,
+        CNFIndependentCheckStatus.VERIFIED: EvaluationVerdict.NOT_COMPUTED,
         CNFIndependentCheckStatus.BLOCKED: EvaluationVerdict.BLOCKED,
         CNFIndependentCheckStatus.MISMATCH: EvaluationVerdict.REFUTED,
         CNFIndependentCheckStatus.UNSUPPORTED: EvaluationVerdict.UNSUPPORTED,

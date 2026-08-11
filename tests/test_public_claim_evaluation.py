@@ -233,6 +233,40 @@ def test_assess_atom_rejects_stale_atomic_result_commitment() -> None:
     )
 
 
+def test_evaluate_claim_rejects_tampered_atomic_carrier_at_production_waist() -> None:
+    manifest = _manifest()
+    context = _context(manifest)
+    evaluator = EvaluatorPolicyBinding(
+        AtomicClaimKind.ARTIFACT_INTEGRITY,
+        "lawvm.integrity-evaluator:v1",
+        _root("integrity-contract"),
+    )
+    policy = _policy(manifest, evaluator)
+    rule = PublicClaimRule(
+        manifest.manifest_root,
+        manifest.claims[0].claim_id,
+        manifest.claims[0].claim_body_hash,
+        required_atoms=(AtomicClaimKind.ARTIFACT_INTEGRITY,),
+    )
+    result = evaluate_artifact_integrity_fact(
+        context,
+        evaluator,
+        RootEqualityObservation(_root("artifact"), _root("artifact")),
+    )
+    # The canonical JSON commitment treats a list and tuple identically.  A
+    # commitment-only check would therefore trust this post-construction
+    # carrier and let the stale result_id reach ESTABLISHED.  The evaluator
+    # waist must retain the malformed typed carrier as INVALID instead.
+    object.__setattr__(result, "evidence_roots", list(result.evidence_roots))
+    evaluation = evaluate_claim(manifest, context, policy, rule, (result,))
+    assert evaluation.evaluator_verdict is EvaluationVerdict.INVALID
+    assert evaluation.requirements[0].verdict is EvaluationVerdict.INVALID
+    assert any(
+        issue.code is ClaimIssueCode.RESULT_ROOT_MISMATCH
+        for issue in evaluation.issues
+    )
+
+
 def test_current_totality_lane_without_evaluator_is_unsupported() -> None:
     manifest = _manifest()
     context = _context(manifest)
