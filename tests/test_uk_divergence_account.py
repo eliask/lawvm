@@ -150,7 +150,7 @@ def test_only_replay_requires_receipt_and_independent_mutation_proof() -> None:
     oracle = snapshot_from_ir(_statute())
     rows = compare_snapshots(replay, oracle)
     key = next(row.key for row in rows if row.key.address.leaf_kind() == "section")
-    path = (("section", "1"),)
+    path = (("lawvm_root", "body"), ("section", "1"))
     receipt = WriteReceipt(
         op_id="op-1",
         helper="test",
@@ -165,6 +165,7 @@ def test_only_replay_requires_receipt_and_independent_mutation_proof() -> None:
         action="replace",
         helper="test",
         outcome="replaced_node",
+        resolved_target_path=path,
         replaced_paths=(path,),
     )
     evidence = UKDivergenceNodeEvidence(
@@ -199,7 +200,7 @@ def test_only_replay_proof_claim_requires_full_exact_chain() -> None:
     oracle = snapshot_from_ir(_statute())
     rows = compare_snapshots(replay, oracle)
     key = next(row.key for row in rows if row.key.address.leaf_kind() == "section")
-    path = (("section", "1"),)
+    path = (("lawvm_root", "body"), ("section", "1"))
     receipt = WriteReceipt(
         op_id="op-1",
         helper="test",
@@ -222,6 +223,7 @@ def test_only_replay_proof_claim_requires_full_exact_chain() -> None:
         action="replace",
         helper="test",
         outcome="replaced_node",
+        resolved_target_path=path,
         replaced_paths=(path,),
     )
     account = _account()
