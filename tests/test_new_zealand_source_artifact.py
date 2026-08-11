@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+from typing import cast
 
 import pytest
 
@@ -53,7 +54,7 @@ def test_source_artifact_roundtrip_is_canonical_and_detached() -> None:
     assert decoded.artifact_digest == artifact.artifact_digest
     assert decoded.document.summary() == artifact.document.summary()
     with pytest.raises(TypeError):
-        decoded.document.metadata["new"] = "value"  # type: ignore[index]
+        cast(dict[str, str], decoded.document.metadata)["new"] = "value"
 
 
 def test_source_artifact_rejects_source_mismatch() -> None:
@@ -72,11 +73,13 @@ def test_source_artifact_rejects_unknown_fields_and_summary_drift() -> None:
         NZSourceArtifactV0.from_bytes(canonical_json_bytes(payload))
 
     payload = artifact.to_jsonable()
-    document = payload["document"]
+    document = cast(dict[str, object], payload["document"])
     assert isinstance(document, dict)
-    summary = document["summary"]
+    summary = cast(dict[str, object], document["summary"])
     assert isinstance(summary, dict)
-    summary["nodes"] = int(summary["nodes"]) + 1
+    summary_nodes = summary["nodes"]
+    assert isinstance(summary_nodes, int)
+    summary["nodes"] = summary_nodes + 1
     # Re-encode canonically so this assertion reaches the semantic summary
     # guard rather than stopping at the outer byte-format guard.
     with pytest.raises(NZSourceArtifactDecodeError, match="summary"):
@@ -86,9 +89,9 @@ def test_source_artifact_rejects_unknown_fields_and_summary_drift() -> None:
 def test_source_artifact_rejects_document_digest_drift() -> None:
     artifact = _artifact()
     payload = artifact.to_jsonable()
-    document = payload["document"]
+    document = cast(dict[str, object], payload["document"])
     assert isinstance(document, dict)
-    nodes = document["nodes"]
+    nodes = cast(list[dict[str, object]], document["nodes"])
     assert isinstance(nodes, list)
     nodes[0]["text"] = "tampered"  # type: ignore[index]
 
