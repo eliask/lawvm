@@ -33,6 +33,11 @@ from lawvm.uk_legislation.specified_provisions import (
 from lawvm.core.quirks_disposition import QuirksDisposition, coerce_quirks_disposition
 
 
+UK_FRONTIER_TABLE_CARRIER_WITNESS_PROJECTED_RULE_ID = (
+    "uk_frontier_table_carrier_witness_projected"
+)
+
+
 _FRONTIER_FAMILY_DEFAULTS: Mapping[str, Mapping[str, tuple[str, ...] | str]] = {
     "uk_manual_frontier_appropriate_place_definition_entry_candidate": {
         "candidate_operation_family": "definition_entry_insert",
@@ -984,6 +989,12 @@ def _uk_frontier_work_item_payload_from_manual_frontier_row(
         ).to_dict()
         detail["source_fragment_witness"] = proof_source_witness
     target_witness = _target_witness(row)
+    table_carrier_witness = _mapping(target_witness.get("table_carrier_witness"))
+    if table_carrier_witness:
+        # The carrier snapshot is evidence for a future claim validator only;
+        # it must remain visibly separate from candidate target selection and
+        # can never authorize replay.
+        detail["table_carrier_witness"] = _plain_jsonable(table_carrier_witness)
     modeled_targets = _string_tuple(target_witness.get("modeled_targets"))
     target_model_statuses = _string_tuple(target_witness.get("target_model_statuses"))
     if modeled_targets:
@@ -1356,6 +1367,8 @@ def _candidate_target_set_certificate(
         "target_witness_surface": str(target_witness.get("surface") or ""),
         "target_witness_has_resolver_eids": bool(target_witness.get("resolver_eids")),
     }
+    if target_witness.get("table_carrier_witness"):
+        detail["target_witness_has_table_carrier_witness"] = True
     if modeled_targets:
         detail.update(
             {
@@ -1738,6 +1751,10 @@ def _target_resolution_coverage(
         "resolver_eids": resolver_eids,
         "target_resolution_not_replay_authorization": True,
     }
+    table_carrier_witness = _mapping(target_witness.get("table_carrier_witness"))
+    if table_carrier_witness:
+        detail["table_carrier_witness"] = _plain_jsonable(table_carrier_witness)
+        detail["table_carrier_witness_not_replay_authorization"] = True
     if modeled_targets:
         detail.update(
             {
@@ -1945,6 +1962,10 @@ def _target_witness(row: Mapping[str, Any]) -> Mapping[str, Any]:
         "modeled_targets": modeled_targets,
         "target_model_statuses": target_model_statuses,
     }
+    table_carrier_witness = _mapping(target_context.get("table_carrier_witness"))
+    if table_carrier_witness:
+        witness["table_carrier_witness"] = _plain_jsonable(table_carrier_witness)
+        witness["table_carrier_witness_not_replay_authorization"] = True
     if modeled_targets:
         witness["modeled_targets_not_replay_authorization"] = True
     return _compact_witness(witness)

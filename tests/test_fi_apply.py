@@ -18315,6 +18315,72 @@ def test_typed_whole_section_replace_uses_same_wave_migration_destination() -> N
     assert event.created_paths == ()
 
 
+def test_typed_whole_section_replace_qualifies_migrated_destination_under_body_wrapper() -> None:
+    """Legal migration paths must become concrete storage paths before tree writes."""
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="8",
+                        children=(_sec("18", _content("old wrapped text")),),
+                    ),
+                ),
+            ),
+        )
+    )
+    payload = _sec("18", _content("wrapped replacement text"))
+    op = _op(
+        op_type=OpType.REPLACE,
+        target_chapter="7",
+        target_section="18",
+    )
+    rop = _make_rop(op, _make_replace_intent("18", payload), muutos_ir=payload)
+    ledger = MigrationLedger()
+    ledger.record_renumber(
+        LegalAddress(path=(("chapter", "7"),)),
+        LegalAddress(path=(("chapter", "8"),)),
+        source_statute="2020/1256",
+    )
+    mutation_events: List[ApplyMutationEvent] = []
+
+    result = _apply_intent_section_level(
+        state,
+        rop,
+        "replace wrapped migrated section",
+        _ctx(_body()),
+        _LEGAL_PIT,
+        "replace wrapped migrated section",
+        payload,
+        section_attempt=_section_attempt(
+            state,
+            rop,
+            payload,
+            "replace wrapped migrated section",
+        ),
+        mutation_events_out=mutation_events,
+        migration_ledger=ledger,
+    )
+
+    result = _modified(state, result)
+    wrapped_path = (
+        ("hcontainer", ""),
+        ("chapter", "8"),
+        ("section", "18"),
+    )
+    section = result.resolve(wrapped_path)
+    assert section is not None
+    assert irnode_to_text(section) == "wrapped replacement text"
+    assert len(mutation_events) == 1
+    event = mutation_events[0]
+    assert event.outcome == "applied"
+    assert event.resolved_target_path == wrapped_path
+    assert event.replaced_paths == (wrapped_path,)
+    assert event.created_paths == ()
+
+
 def test_resolved_op_preserves_subsection_scope_when_lo_target_names_only_section() -> None:
     lo = LegalOperation(
         op_id="lo_145f",

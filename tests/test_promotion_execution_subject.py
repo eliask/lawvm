@@ -23,6 +23,7 @@ from lawvm.core.ir import (
     IRNode,
     LegalAddress,
     LegalOperation,
+    ParameterUpdateSpec,
     ScopePredicate,
     TextSelector,
     TextSplitChildSpec,
@@ -282,6 +283,13 @@ def test_closed_legal_operation_projection_binds_every_core_owned_lane():
             rule_id="test.target_version",
             source_span=(2, 4),
         ),
+        parameter_update=ParameterUpdateSpec(
+            rule_id="test.parameter_update",
+            kind="quantity",
+            before_value="2",
+            after_value="3",
+            source_clause_digest="digest",
+        ),
     )
     projection = closed_legal_operation_projection(operation)
     assert set(projection) == {field.name for field in dc.fields(LegalOperation)}
@@ -303,6 +311,13 @@ def test_closed_legal_operation_projection_binds_every_core_owned_lane():
         },
         "rule_id": "test.target_version",
         "source_span": (2, 4),
+    }
+    assert projection["parameter_update"] == {
+        "rule_id": "test.parameter_update",
+        "kind": "quantity",
+        "before_value": "2",
+        "after_value": "3",
+        "source_clause_digest": "digest",
     }
     changed = dc.replace(operation, sequence=8)
     assert closed_legal_operation_projection(changed) != projection

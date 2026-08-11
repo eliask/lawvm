@@ -152,6 +152,21 @@ _PARENT_STRUCTURAL_CHILD_KINDS: dict[str, frozenset[IRNodeKind]] = {
 _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR = "lawvm_materialize_as_absent_under_detached_horizon"
 _MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_TAG = "lawvm:materialize_as_absent_under_detached_horizon"
 
+# Transparent payload carriers are not legal address components.  When two
+# labelled descendants therefore flatten into one path, sparse ordinals are
+# the typed identity witness that keeps both provisions alive in timeline
+# maps.  This rule is deterministic and projection-free; the ordinal-bearing
+# address is its emitted accounting record.
+TIMELINE_FLATTENED_DUPLICATE_PAYLOAD_ORDINAL_RULE_ID = (
+    "timeline.flattened_duplicate_payload_ordinal.v1"
+)
+TIMELINE_SCHEDULE_ROOT_PRESENTATION_ALIAS_RULE_ID = (
+    "uk_replay_timeline_schedule_root_legacy_target_bound"
+)
+TIMELINE_ACTIVE_ANCESTOR_TARGET_BOUND_RULE_ID = (
+    "timeline.target_bound_from_active_ancestor"
+)
+
 
 @dataclass(frozen=True, slots=True)
 class _TargetVersionProducerCommitment:
@@ -165,6 +180,14 @@ class _TargetVersionProducerCommitment:
 TARGET_VERSION_NEW_INSERT_INDEPENDENCE_RULE_ID = (
     "timeline.target_version_dependency.new_insert_independent.v1"
 )
+
+
+@dataclass(frozen=True, slots=True)
+class _ActiveAncestorTargetBinding:
+    """Typed proof that one target came from an active ancestor snapshot."""
+
+    version: ProvisionVersion
+    traversed_transparent_carrier: bool
 
 
 def _day_after_iso(iso_date: str) -> str:
@@ -467,6 +490,105 @@ def compile_timelines(
         )
         tl = ProvisionTimeline(address=address, versions=(initial_version,))
         timelines[address] = tl
+
+    # The legacy timeline waist seeded supplement nodes with rootless
+    # addresses, while newer replay carriers retain the explicit
+    # ``supplements`` compartment.  Keep that historical key shape for
+    # compatibility, but build a typed, base-owned alias index so an explicit
+    # supplements-root schedule target can bind only to its unique enacted
+    # supplement.  This is not a search fallback: the candidate must come
+    # from ``base.supplements``, match the full suffix (including ordinals),
+    # and use only the documented numeric/presentation schedule-label alias.
+    supplement_schedule_aliases: list[tuple[LegalAddress, LegalAddress]] = []
+    for supplement in base.supplements:
+        for supplement_address, _node in _iter_nodes_with_address(supplement):
+            rooted_address = dc_replace(
+                supplement_address,
+                root=STATUTE_SUPPLEMENTS_ROOT_LABEL,
+            )
+            legacy_address = dc_replace(rooted_address, root=None)
+            supplement_schedule_aliases.append((rooted_address, legacy_address))
+
+    def _schedule_root_labels_equivalent(lhs: str, rhs: str) -> bool:
+        lhs_folded = lhs.casefold().strip()
+        rhs_folded = rhs.casefold().strip()
+        if lhs_folded == rhs_folded:
+            return True
+        lhs_tail = lhs_folded.removeprefix("schedule ").strip()
+        rhs_tail = rhs_folded.removeprefix("schedule ").strip()
+        return lhs_tail == rhs_tail
+
+    def _schedule_path_labels_equivalent(
+        lhs_kind: str,
+        lhs_label: str,
+        rhs_kind: str,
+        rhs_label: str,
+    ) -> bool:
+        """Match one typed schedule child without crossing its identity kind.
+
+        UK source targets commonly write a numeric part label (``part:1``),
+        while the enacted forest presents the same typed node as ``PART 1``.
+        This is a presentation alias beneath an already-proven schedule root;
+        no other child label is widened and kind mismatches remain unresolved.
+        """
+
+        if lhs_kind.casefold() != rhs_kind.casefold():
+            return False
+        lhs_folded = lhs_label.casefold().strip()
+        rhs_folded = rhs_label.casefold().strip()
+        if lhs_folded == rhs_folded:
+            return True
+        if lhs_kind.casefold() != "part":
+            return False
+        return lhs_folded.removeprefix("part ").strip() == rhs_folded.removeprefix(
+            "part "
+        ).strip()
+
+    def _schedule_root_alias_target(
+        address: LegalAddress,
+    ) -> Optional[LegalAddress]:
+        if (
+            address.root != STATUTE_SUPPLEMENTS_ROOT_LABEL
+            or address.special is not None
+            or not address.path
+            or address.path[0][0].casefold() != "schedule"
+        ):
+            return None
+        matches: list[LegalAddress] = []
+        for rooted_address, legacy_address in supplement_schedule_aliases:
+            if len(rooted_address.path) != len(address.path):
+                continue
+            if rooted_address.ordinals != address.ordinals:
+                continue
+            if rooted_address.path[0][0].casefold() != "schedule":
+                continue
+            if not _schedule_root_labels_equivalent(
+                rooted_address.path[0][1],
+                address.path[0][1],
+            ):
+                continue
+            if len(rooted_address.path) != len(address.path):
+                continue
+            if not all(
+                _schedule_path_labels_equivalent(
+                    rooted_kind,
+                    rooted_label,
+                    requested_kind,
+                    requested_label,
+                )
+                for (rooted_kind, rooted_label), (
+                    requested_kind,
+                    requested_label,
+                ) in zip(rooted_address.path[1:], address.path[1:], strict=True)
+            ):
+                continue
+            matches.append(legacy_address)
+        if len(matches) != 1:
+            return None
+        legacy_target = matches[0]
+        if legacy_target not in timelines:
+            return None
+        return legacy_target
     title_address = _norm_addr(statute_title_address())
     title_node = IRNode(
         kind=IRNodeKind.CONTENT,
@@ -514,7 +636,25 @@ def compile_timelines(
         """Return the canonical base address for op target t."""
         if t in timelines:
             return t
-        return None
+        normalized = _norm_addr(t)
+        if normalized in timelines:
+            return normalized
+        # A schedule replacement can seed descendants into the historical
+        # rootless timeline waist after the base alias index was built.  Bind
+        # an explicit supplements-root target to that exact already-owned
+        # rootless key before consulting the base-only presentation alias
+        # search; this is an identity-preserving root compatibility seam, not
+        # a live-tree target search or a cross-compartment fallback.
+        if (
+            normalized.root == STATUTE_SUPPLEMENTS_ROOT_LABEL
+            and normalized.special is None
+            and normalized.path
+            and normalized.path[0][0].casefold() == "schedule"
+        ):
+            legacy_target = dc_replace(normalized, root=None)
+            if legacy_target in timelines:
+                return legacy_target
+        return _schedule_root_alias_target(normalized)
 
     def _base_target_exists(target: LegalAddress) -> bool:
         """Prove an ordinal-bearing target names one node in the base forest.
@@ -579,15 +719,58 @@ def compile_timelines(
         if payload is None:
             return
 
-        def visit(node: IRNode, address: LegalAddress) -> None:
+        # Transparent UK carriers (for example anonymous ``p1group`` nodes)
+        # are deliberately omitted from ``LegalAddress.path``.  Flatten the
+        # next labelled descendants at each address before assigning sparse
+        # ordinals.  Doing this in one traversal preserves parent ordinals when
+        # a duplicate itself contains another duplicate family.
+        def flattened_children(
+            node: IRNode,
+            *,
+            through_transparent: bool = False,
+        ) -> list[tuple[IRNode, bool]]:
+            children: list[tuple[IRNode, bool]] = []
             for child in node.children:
-                child_address = (
-                    LegalAddress(
-                        path=address.path + ((child.kind.value, child.label),)
+                if child.label is None:
+                    children.extend(
+                        flattened_children(
+                            child,
+                            through_transparent=True,
+                        )
                     )
-                    if child.label is not None
-                    else address
-                )
+                else:
+                    children.append((child, through_transparent))
+            return children
+
+        def visit(node: IRNode, address: LegalAddress) -> None:
+            labelled_children = flattened_children(node)
+            counts: dict[tuple[str, str], int] = {}
+            transparent_counts: dict[tuple[str, str], int] = {}
+            for child, is_transparent in labelled_children:
+                key = (child.kind.value, child.label or "")
+                counts[key] = counts.get(key, 0) + 1
+                if is_transparent:
+                    transparent_counts[key] = transparent_counts.get(key, 0) + 1
+            seen: dict[tuple[str, str], int] = {}
+            for child, _is_transparent in labelled_children:
+                child_address = address
+                if child.label is not None:
+                    key = (child.kind.value, child.label)
+                    seen[key] = seen.get(key, 0) + 1
+                    child_ordinal = (
+                        seen[key]
+                        if counts[key] > 1 and transparent_counts.get(key, 0) > 0
+                        else None
+                    )
+                    child_address = LegalAddress(
+                        path=address.path + ((child.kind.value, child.label),),
+                        ordinals=(
+                            (*address.ordinals, (len(address.path), child_ordinal))
+                            if child_ordinal is not None
+                            else address.ordinals
+                        ),
+                        root=address.root,
+                    )
                 if child.label is not None:
                     blocked = any(
                         blocked_path.has_prefix(child_address)
@@ -699,10 +882,10 @@ def compile_timelines(
     ) -> bool:
         return _active_target_version_from_ancestor(target, effective) is not None
 
-    def _active_target_version_from_ancestor(
+    def _active_target_binding_from_ancestor(
         target: LegalAddress,
         effective: str,
-    ) -> ProvisionVersion | None:
+    ) -> _ActiveAncestorTargetBinding | None:
         """Resolve one exact descendant from the nearest active ancestor snapshot."""
 
         def _labels_match(lhs: str, rhs: str) -> bool:
@@ -715,33 +898,65 @@ def compile_timelines(
             relative_path: Tuple[Tuple[str, str], ...],
             *,
             parent_depth: int,
-        ) -> IRNode | None:
+        ) -> tuple[IRNode, bool] | None:
+            def _matching_children(
+                node: IRNode,
+                kind_name: str,
+                label: str,
+                *,
+                through_transparent: bool = False,
+            ) -> list[tuple[IRNode, bool]]:
+                """Resolve a path step through anonymous presentation carriers.
+
+                Anonymous ``crossheading``/``p1group`` nodes are not legal
+                address components.  They may therefore be traversed only as
+                transparent carriers; labelled wrong-kind children never
+                become candidates.  The boolean witness is retained so the
+                caller can emit the named recovery observation when this seam
+                is what made the target resolvable.
+                """
+
+                matches: list[tuple[IRNode, bool]] = []
+                for candidate in node.children:
+                    if candidate.label is None:
+                        if candidate.kind.value == kind_name and not label:
+                            matches.append((candidate, through_transparent))
+                        else:
+                            matches.extend(
+                                _matching_children(
+                                    candidate,
+                                    kind_name,
+                                    label,
+                                    through_transparent=True,
+                                )
+                            )
+                    elif (
+                        candidate.kind.value == kind_name
+                        and _labels_match(candidate.label, label)
+                    ):
+                        matches.append((candidate, through_transparent))
+                return matches
+
             node = content
+            traversed_transparent = False
             for relative_index, (kind_name, label) in enumerate(relative_path):
-                matches = tuple(
-                    candidate
-                    for candidate in node.children
-                    if candidate.kind.value == kind_name
-                    and (
-                        (
-                            candidate.label is not None
-                            and _labels_match(candidate.label, label)
-                        )
-                        or (candidate.label is None and not label)
-                    )
-                )
+                matches = tuple(_matching_children(node, kind_name, label))
                 ordinal = target.ordinal_at(
                     parent_depth + relative_index
                 )
                 if ordinal is not None:
                     if ordinal > len(matches):
                         return None
-                    node = matches[ordinal - 1]
+                    node, crossed_carrier = matches[ordinal - 1]
+                    traversed_transparent = (
+                        traversed_transparent or crossed_carrier
+                    )
                     continue
                 if len(matches) != 1:
                     return None
-                node = matches[0]
-            return node
+                node, crossed_carrier = matches[0]
+                traversed_transparent = traversed_transparent or crossed_carrier
+            return node, traversed_transparent
 
         parent = target.parent()
         while parent is not None:
@@ -758,13 +973,24 @@ def compile_timelines(
                     parent_depth=len(parent_address.path),
                 )
                 if resolved is not None:
-                    return dc_replace(
-                        parent_active,
-                        content=resolved,
-                        content_hash=irnode_content_hash(resolved),
+                    resolved_node, traversed_transparent = resolved
+                    return _ActiveAncestorTargetBinding(
+                        version=dc_replace(
+                            parent_active,
+                            content=resolved_node,
+                            content_hash=irnode_content_hash(resolved_node),
+                        ),
+                        traversed_transparent_carrier=traversed_transparent,
                     )
             parent = parent.parent()
         return None
+
+    def _active_target_version_from_ancestor(
+        target: LegalAddress,
+        effective: str,
+    ) -> ProvisionVersion | None:
+        binding = _active_target_binding_from_ancestor(target, effective)
+        return binding.version if binding is not None else None
 
     def _same_wave_migration_destination_event(
         op: LegalOperation,
@@ -1561,6 +1787,26 @@ def compile_timelines(
             )
             continue
         target = _resolve_target(op.target)
+        if (
+            target is not None
+            and target != op.target
+            and op.target.root == STATUTE_SUPPLEMENTS_ROOT_LABEL
+            and op.target.path
+            and op.target.path[0][0].casefold() == "schedule"
+        ):
+            _record_timeline_issue(
+                issue_sink,
+                kind="schedule_root_presentation_alias_bound",
+                message=(
+                    "compile_timelines: bound an explicit supplements-root "
+                    "schedule target to its unique legacy rootless enacted "
+                    f"address under rule {TIMELINE_SCHEDULE_ROOT_PRESENTATION_ALIAS_RULE_ID!r} "
+                    f"(target={op.target}, bound={target})"
+                ),
+                address=op.target,
+                source_statute=op.source.statute_id if op.source else "",
+                emit_warnings=emit_warnings,
+            )
         temporal_overrides = selection_row.resolution
         # Safety: contingent temporal events without a resolved effective date
         # must NOT be applied.  Falling back to enacted date would silently
@@ -1744,8 +1990,26 @@ def compile_timelines(
                 # that identity as a timeline key instead of collapsing it to
                 # the legacy label-only address.
                 target = _norm_addr(op.target)
-            if _active_ancestor_contains_target(op.target, effective):
+            ancestor_binding = _active_target_binding_from_ancestor(
+                op.target,
+                effective,
+            )
+            if ancestor_binding is not None:
                 target = op.target
+                if ancestor_binding.traversed_transparent_carrier:
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind="target_bound_from_active_ancestor",
+                        message=(
+                            "compile_timelines: bound an absent exact target "
+                            f"{op.target} through an active ancestor snapshot "
+                            "across anonymous presentation carriers under rule "
+                            f"{TIMELINE_ACTIVE_ANCESTOR_TARGET_BOUND_RULE_ID!r}"
+                        ),
+                        address=op.target,
+                        source_statute=op.source.statute_id if op.source else "",
+                        emit_warnings=emit_warnings,
+                    )
             elif op.action is StructuralAction.REPLACE:
                 migration_event = _same_wave_migration_destination_event(
                     op,
@@ -1810,7 +2074,28 @@ def compile_timelines(
                     emit_warnings=emit_warnings,
                 )
                 continue
-            destination = _resolve_target(op.destination) or op.destination
+            resolved_destination = _resolve_target(op.destination)
+            destination = resolved_destination or op.destination
+            if (
+                resolved_destination is not None
+                and resolved_destination != op.destination
+                and op.destination.root == STATUTE_SUPPLEMENTS_ROOT_LABEL
+                and op.destination.path
+                and op.destination.path[0][0].casefold() == "schedule"
+            ):
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="schedule_root_presentation_alias_bound",
+                    message=(
+                        "compile_timelines: bound an explicit supplements-root "
+                        "schedule destination to its unique legacy rootless "
+                        f"address under rule {TIMELINE_SCHEDULE_ROOT_PRESENTATION_ALIAS_RULE_ID!r} "
+                        f"(destination={op.destination}, bound={destination})"
+                    ),
+                    address=op.destination,
+                    source_statute=op.source.statute_id if op.source else "",
+                    emit_warnings=emit_warnings,
+                )
             wave_key = (
                 op.source.statute_id if op.source is not None else "",
                 effective,
@@ -2961,6 +3246,34 @@ def materialize_pit_ex(
         title = title_content.text
     ambiguous_addresses = list(ambiguous_address_tuple)
     issues: List[TimelineIssue] = selection_issues
+    if base is None:
+        # A base-less materialization is a supported reconstruction mode, but
+        # it cannot prove the identity of the resulting statute container. The
+        # historical ``unknown/unknown`` placeholder remains for compatibility;
+        # account for it as an observation with the source statutes that were
+        # actually available on the timeline versions, so projections never
+        # mistake the placeholder for authoritative identity.
+        witness_source_statutes = tuple(
+            sorted(
+                {
+                    version.source.statute_id
+                    for timeline in timelines.values()
+                    for version in timeline.versions
+                    if version.source is not None and version.source.statute_id
+                }
+            )
+        )
+        issues.append(
+            TimelineIssue(
+                kind="missing_materialization_base_identity",
+                message=(
+                    "materialize_pit_ex reconstructed a PIT tree without a base "
+                    "statute identity; statute_id='unknown/unknown' is a compatibility "
+                    "placeholder and is not source authority"
+                ),
+                witness_source_statutes=witness_source_statutes,
+            )
+        )
     owned_selection_ambiguities = {
         issue.address
         for issue in selection_issues
@@ -3094,6 +3407,58 @@ def materialize_pit_ex(
             )
         )
 
+    def _same_source_definition_parent_snapshot_masks_child(
+        parent_v: ProvisionVersion,
+        parent_addr: LegalAddress,
+        child_addr: LegalAddress,
+        child_v: ProvisionVersion,
+    ) -> bool:
+        """Mask an absent same-date definition child from a typed parent snapshot.
+
+        The UK definition-child deletion lane stamps a subsection snapshot only
+        after its typed selector and Definition payload prove the named child is
+        absent.  Equal-date lower parents are therefore allowed to own that
+        negative space, but only for the same source and an ordered operation;
+        carried children remain independently represented in the payload.
+        """
+
+        if (
+            parent_addr.leaf_kind() != "subsection"
+            or parent_v.content is None
+            or parent_v.content.attrs.get("lawvm_tail_policy")
+            != "replace_if_target_scope_requires"
+            or parent_v.content.attrs.get("lawvm_payload_completeness_kind")
+            != "complete"
+            or parent_v.effective != child_v.effective
+            or parent_v.enacted != child_v.enacted
+        ):
+            return False
+        parent_source = parent_v.source.statute_id if parent_v.source is not None else ""
+        child_source = child_v.source.statute_id if child_v.source is not None else ""
+        if not parent_source or parent_source != child_source:
+            return False
+        if parent_v.operation_sequence < child_v.operation_sequence:
+            return False
+        relative_path = child_addr.path[len(parent_addr.path) :]
+        if not relative_path:
+            return False
+        node = parent_v.content
+        for kind, label in relative_path:
+            expected_kind = _IR_NODE_KIND_BY_VALUE.get(kind)
+            found = next(
+                (
+                    child
+                    for child in node.children
+                    if (child.kind is expected_kind if expected_kind is not None else child.kind.value == kind)
+                    and child.label == label
+                ),
+                None,
+            )
+            if found is None:
+                return True
+            node = found
+        return False
+
     for addr in list(active):
         parent = addr.parent()
         ancestors: list[LegalAddress] = []
@@ -3220,6 +3585,15 @@ def materialize_pit_ex(
                     and _same_source_section_snapshot_masks_child(
                         parent_v,
                         parent_addr,
+                        child_v,
+                    )
+                )
+                or (
+                    parent_v.effective == child_v.effective
+                    and _same_source_definition_parent_snapshot_masks_child(
+                        parent_v,
+                        parent_addr,
+                        addr,
                         child_v,
                     )
                 )

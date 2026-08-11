@@ -157,8 +157,12 @@ _FI_RULE_ROLES: Dict[str, RuleRole] = {
     "fi.mixed_explicit_target_supplement.v1": "P",
     "fi.numbered_table_target.v1": "S",
     "fi.sparse_osalta_row_omission_repeal.v1": "S",
+    "fi.fi.difference_attribution.v1": "P",
+    "fi.fi.source_footing_gap.v1": "P",
     "fi.timeline.exact_item_node_projection.v1": "P",
     "fi.timeline.landed_migration_event.v1": "P",
+    "fi.timeline.mixed_scope_idempotent_child_projection.v1": "P",
+    "fi.timeline.root_reparent_heading_projection.v1": "P",
     "fi.recovery.uncovered_chapter_migrated_section_snapshot": "P",
     "fi.timeline.exact_intro_node_projection.v1": "P",
     "fi.timeline.exact_section_intro_carrier_projection.v1": "P",
@@ -179,10 +183,6 @@ _FI_RULE_ROLES: Dict[str, RuleRole] = {
     "fi_flat_body_insert_scope_from_bracketing_live_siblings": "P",
     "fi_flat_body_insert_scope_from_base_family_continuation": "P",
     "fi_flat_body_replace_scope_from_live_section_gap": "P",
-    "fi.timeline.mixed_scope_idempotent_child_projection.v1": "P",
-    "fi.timeline.root_reparent_heading_projection.v1": "P",
-    "fi.fi.difference_attribution.v1": "P",
-    "fi.fi.source_footing_gap.v1": "P",
 }
 
 
@@ -305,6 +305,8 @@ _FI_RULE_FALSIFIERS: Dict[str, str] = {
     "fi.mixed_explicit_target_supplement.v1": "A rate of oracle triples where a recovered sibling target from a mixed clause contradicts the consolidated text, exceeding tolerance.",
     "fi.numbered_table_target.v1": "An oracle triple where a numbered table row parsed as an op target contradicts the consolidated table content.",
     "fi.sparse_osalta_row_omission_repeal.v1": "An oracle triple where the 'osalta' row-omission repeal removed a row still present in the consolidated table.",
+    "fi.fi.difference_attribution.v1": "An attribution row whose semantic event or source footing disagrees with the independently derived FI difference.",
+    "fi.fi.source_footing_gap.v1": "A difference row that should carry source footing but is emitted without the required source witness, or is incorrectly promoted despite that gap.",
     "fi.timeline.exact_item_node_projection.v1": "An oracle triple where an exact item projection emits an item at the wrong target or with content not proved by the landed write.",
     "fi.timeline.landed_migration_event.v1": "A landed migration timeline row whose source, effective date, source address, or destination address differs from its unique typed migration-event witness.",
     "fi.recovery.uncovered_chapter_migrated_section_snapshot": "A recovered section snapshot whose destination, payload label, source statute, or effective date is not proved by its typed chapter-membership migration.",
@@ -313,6 +315,8 @@ _FI_RULE_FALSIFIERS: Dict[str, str] = {
     "fi.timeline.exact_heading_node_projection.v1": "An oracle triple where an exact heading projection emits a heading at the wrong target or with content not proved by the landed write.",
     "fi.timeline.exact_subparagraph_recovery_projection.v1": "An oracle triple where a recovered subparagraph timeline row has an unproved target, payload, or parent write delta.",
     "fi.timeline.item_johd_recovery_projection.v1": "An oracle triple where item johdanto recovery projects a parent or sibling payload instead of the exact source-owned item.",
+    "fi.timeline.mixed_scope_idempotent_child_projection.v1": "An oracle triple where a mixed-scope idempotent child projection changes or drops a child whose exact identity and parent proof require preservation.",
+    "fi.timeline.root_reparent_heading_projection.v1": "An oracle triple where a root-reparent heading projection lacks the proved migration identity or lands the heading at the wrong destination.",
     "fi.timeline.source_complete_chapter_omission_repeal.v1": "An oracle triple where a source-complete chapter omission repeal removes a child not covered by the proved chapter account, or leaves a proved child live.",
     "fi.timeline.source_complete_chapter_replace_omission_repeal.v1": "An oracle triple where a source-complete chapter replacement emits an omission repeal for a child still present in the replacement payload, or fails to retire a live child omitted by that payload.",
     "fi.insertion_malformed_section_luku_chapter": "An oracle triple where the adjacent malformed '§ luku' form is not a chapter insertion, or where its chapter lands at the wrong address.",
@@ -326,20 +330,4 @@ _FI_RULE_FALSIFIERS: Dict[str, str] = {
     "fi_flat_body_insert_scope_from_bracketing_live_siblings": "An oracle triple where the chapter inferred from bracketing siblings differs from the consolidated placement of the inserted section.",
     "fi_flat_body_insert_scope_from_base_family_continuation": "An oracle triple where the label-family chapter inherited by the lettered-suffix insert differs from the consolidated placement.",
     "fi_flat_body_replace_scope_from_live_section_gap": "An oracle triple where the gap-inferred chapter differs from the consolidated placement of the replaced section.",
-    "fi.timeline.mixed_scope_idempotent_child_projection.v1": (
-        "A corpus witness where the enclosing-source projection either drops a distinct "
-        "child write or duplicates/widens an already-accounted child."
-    ),
-    "fi.timeline.root_reparent_heading_projection.v1": (
-        "A corpus witness where the exact source-owned heading destination is proved "
-        "but this rule refuses it, or where it emits a heading after an unrelated root reparent."
-    ),
-    "fi.fi.difference_attribution.v1": (
-        "A corpus comparison witness whose typed replay/source/temporal/representation/oracle "
-        "cause is contradicted by the exact first-transition evidence."
-    ),
-    "fi.fi.source_footing_gap.v1": (
-        "A corpus witness that supplies exact source/operation/receipt evidence for a mutation "
-        "while this rule still leaves it as a source-footing residual."
-    ),
 }

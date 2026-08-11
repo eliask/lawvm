@@ -145,7 +145,7 @@ def test_explicit_replay_roots_bind_duplicate_paths_to_their_compartment() -> No
             ),
         ),
     )
-    ops = (
+    ops = [
         LegalOperation(
             op_id="uk_test_explicit_body_root",
             sequence=1,
@@ -165,7 +165,7 @@ def test_explicit_replay_roots_bind_duplicate_paths_to_their_compartment() -> No
             payload=section("schedule new"),
             source=OperationSource(statute_id="ukpga/2026/7"),
         ),
-    )
+    ]
 
     result = replay_uk_ops(statute, ops)
 

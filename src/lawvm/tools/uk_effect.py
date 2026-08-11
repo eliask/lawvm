@@ -12,7 +12,7 @@ import sys
 from lxml import etree as ET
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, Mapping, NamedTuple, Optional
 
 from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
@@ -299,6 +299,7 @@ def uk_effect_report_jsonable(
     source_surface: dict[str, Any] | None = None,
     source_acquisition_rejections: tuple[dict[str, Any], ...] = (),
     source_parse_observations: tuple[dict[str, Any], ...] = (),
+    target_carrier_witness: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     from lawvm.uk_legislation.execution_authorization import (
         uk_execution_authorization_from_manual_frontier,
@@ -360,6 +361,16 @@ def uk_effect_report_jsonable(
         manual_frontier=manual_frontier,
         show_text=show_text,
     )
+    if suggested_claim_template and target_carrier_witness:
+        # The claim template remains non-executable.  Carrying the exact
+        # containing address/eId and bounded table snapshot lets a reviewer
+        # validate a future row anchor without re-running source extraction;
+        # the witness explicitly cannot authorize replay.
+        suggested_claim_template = {
+            **suggested_claim_template,
+            "table_carrier_witness": dict(target_carrier_witness),
+            "table_carrier_witness_not_replay_authorization": True,
+        }
     manual_frontier_owner_phase = uk_phase_owner_for_manual_frontier(
         manual_compile_status=manual_frontier["manual_frontier_status"],
         manual_compile_rule_id=manual_frontier["rule_id"],
@@ -408,6 +419,11 @@ def uk_effect_report_jsonable(
                         if row["resolver_eid"]
                     ],
                     "compare_shape": compare_shape,
+                    **(
+                        {"table_carrier_witness": dict(target_carrier_witness)}
+                        if target_carrier_witness
+                        else {}
+                    ),
                 },
                 "compare": {
                     "shape": compare_shape,
@@ -483,6 +499,7 @@ def uk_effect_report_jsonable(
         },
         "source": source_payload,
         "manual_compile_frontier": manual_frontier,
+        "table_carrier_witness": dict(target_carrier_witness or {}),
         "execution_authorization": execution_authorization,
         "frontier_work_item": frontier_work_item,
         "suggested_claim_template_status": (
@@ -725,6 +742,168 @@ def _resolve_target_presence(
         base_present=_eid_present(resolver_eid, base_eids),
         oracle_present=_eid_present(resolver_eid, oracle_eids),
     )
+
+
+def _table_carrier_witness(
+    *,
+    affected_provisions: str,
+    enacted_ir: "IRStatute | None",
+    oracle_ir: "IRStatute | None",
+    oracle_resolver: Any,
+    lowering_rejections: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Project an exact table carrier for an anchor-free table frontier row.
+
+    A source such as ``s. 379(1) table`` names a table surface, but the table
+    node itself has no stable eId in the UK CLML.  When lowering correctly
+    withholds an unanchored ``appropriate place`` insert, the frontier packet
+    still needs a typed carrier witness so a future claim can be checked
+    without re-running extraction.  This helper resolves only the containing
+    address and a *unique direct/implicit table* in the enacted and oracle IR;
+    it never chooses a row, ordering slot, or replay operation.  The oracle
+    lane is comparison evidence only.
+    """
+    from lawvm.uk_legislation.replay_executor import UKReplayExecutor
+    from lawvm.uk_legislation.frontier_work_items import (
+        UK_FRONTIER_TABLE_CARRIER_WITNESS_PROJECTED_RULE_ID,
+    )
+    from lawvm.uk_legislation.target_parser import (
+        _parse_affected_target,
+        _split_metadata_provisions,
+    )
+
+    refs = _split_metadata_provisions(str(affected_provisions or ""))
+    payload_rows: list[list[str]] = []
+    for rejection in lowering_rejections:
+        if str(rejection.get("rule_id") or "") != (
+            "uk_effect_table_entry_instruction_rejected"
+        ):
+            continue
+        raw_rows = rejection.get("inserted_table_rows")
+        if not isinstance(raw_rows, (list, tuple)):
+            continue
+        for raw_row in raw_rows:
+            if not isinstance(raw_row, (list, tuple)):
+                continue
+            cells = [str(cell)[:240] for cell in raw_row if isinstance(cell, str)]
+            if cells:
+                payload_rows.append(cells)
+        if payload_rows:
+            break
+
+    def _is_table_target(address: Any) -> bool:
+        if not getattr(address, "path", ()):
+            return False
+        kind, label = address.path[-1]
+        return str(kind).casefold() == "table" or str(label).casefold() == "table"
+
+    def _table_snapshot(node: Any) -> dict[str, Any]:
+        # The direct child is the source-owned carrier.  The one sanctioned
+        # transparent wrapper is an implicit subsection (1), matching the
+        # existing typed table-row replay lane; no broad descendant scan is
+        # allowed here.
+        table_nodes = [
+            child
+            for child in getattr(node, "children", ())
+            if getattr(getattr(child, "kind", None), "value", "") == "table"
+        ]
+        storage = "direct"
+        if not table_nodes and getattr(getattr(node, "kind", None), "value", "") == "section":
+            subsection_one = [
+                child
+                for child in getattr(node, "children", ())
+                if getattr(getattr(child, "kind", None), "value", "") == "subsection"
+                and str(getattr(child, "label", "") or "") == "1"
+            ]
+            if len(subsection_one) == 1:
+                table_nodes = [
+                    child
+                    for child in subsection_one[0].children
+                    if getattr(getattr(child, "kind", None), "value", "") == "table"
+                ]
+                if table_nodes:
+                    storage = "implicit_subsection_one"
+        if len(table_nodes) != 1:
+            return {
+                "table_count": len(table_nodes),
+                "carrier_status": (
+                    "missing" if not table_nodes else "ambiguous"
+                ),
+                "storage": storage,
+            }
+        table = table_nodes[0]
+        rows: list[dict[str, Any]] = []
+        for row_index, row in enumerate(table.children[:40]):
+            cells = []
+            for cell in row.children[:12]:
+                text = " ".join(str(getattr(cell, "text", "") or "").split())
+                cells.append(text[:240])
+            rows.append(
+                {
+                    "row_index": row_index,
+                    "cell_count": len(row.children),
+                    "cells": cells,
+                }
+            )
+        return {
+            "table_count": 1,
+            "carrier_status": "unique",
+            "storage": storage,
+            "row_count": len(table.children),
+            "rows": rows,
+            "rows_truncated": len(table.children) > 40,
+        }
+
+    for raw_ref in refs:
+        try:
+            target = _parse_affected_target(raw_ref)
+        except (TypeError, ValueError):
+            continue
+        if not _is_table_target(target):
+            continue
+        parent = target.parent()
+        if parent is None:
+            continue
+        lanes: dict[str, Any] = {}
+        for lane, statute, resolver in (
+            ("enacted", enacted_ir, None),
+            ("oracle", oracle_ir, oracle_resolver),
+        ):
+            if statute is None:
+                lanes[lane] = {"source_status": "absent"}
+                continue
+            lane_resolver = resolver
+            if lane_resolver is None:
+                lane_resolver = UKReplayExecutor(statute, eid_map={}, text_map={})
+            carrier_eid = str(lane_resolver._derive_target_eid(parent) or "")
+            lookup = lane_resolver._find_node_by_target(
+                parent,
+                allow_recursive_match=False,
+            )
+            node = lookup.node
+            lane_row: dict[str, Any] = {
+                "source_status": "available",
+                "carrier_address": str(parent),
+                "carrier_eid": carrier_eid,
+                "carrier_present": node is not None,
+            }
+            if node is not None:
+                lane_row["table"] = _table_snapshot(node)
+            lanes[lane] = lane_row
+        return {
+            "rule_id": UK_FRONTIER_TABLE_CARRIER_WITNESS_PROJECTED_RULE_ID,
+            "phase": "typed_elaboration",
+            "blocking": False,
+            "strict_disposition": "record",
+            "source_target": str(raw_ref),
+            "source_target_address": str(target),
+            "carrier_address": str(parent),
+            "lanes": lanes,
+            "inserted_table_rows": payload_rows,
+            "target_resolution_not_replay_authorization": True,
+            "ordering_slot_unresolved": True,
+        }
+    return {}
 
 
 def _resolve_parent_presence(
@@ -1331,6 +1510,13 @@ def main(args: "argparse.Namespace") -> None:
         lowering_rejections=lowering_rejections,
         start_index=lowering_rejection_count_before,
     )
+    target_carrier_witness = _table_carrier_witness(
+        affected_provisions=effect.affected_provisions,
+        enacted_ir=enacted_ir,
+        oracle_ir=oracle_ir,
+        oracle_resolver=resolver,
+        lowering_rejections=lowering_rejections,
+    )
     candidate = (
         manual_frontier["manual_frontier_status"] != "non_textual_or_out_of_scope"
         and is_core_uk_effect_source_candidate(source_pathology)
@@ -1374,6 +1560,7 @@ def main(args: "argparse.Namespace") -> None:
                     "oracle_source_parse_failed": oracle_source_parse_failed,
                 },
                 source_parse_observations=tuple(source_parse_observations),
+                target_carrier_witness=target_carrier_witness,
             ),
             ensure_ascii=False,
             indent=2,

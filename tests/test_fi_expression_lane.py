@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import cast
 
 from farchive import Farchive
 from lxml import etree
@@ -27,11 +28,12 @@ from lawvm.finland.payload_realization_binding import (
 )
 from lawvm.finland.process_acquisition import ProcessAcquisitionContext
 from lawvm.finland.process_findings import ProcessFindingRecorder
+from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.source_coordinate_lexer import lex_finlex_source_coordinates
-from lawvm.finland.statute import StatuteContext
+from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.structural_source import (
     normalize_finlex_part_cross_heading_text,
     parse_finlex_part_cross_heading_text,
@@ -943,7 +945,7 @@ def test_source_model_enrichment_does_not_consume_hybrid_projection(
         reject_compatibility_projection,
     )
 
-    def capture_tree(*args: object, **_kwargs: object) -> list[object]:
+    def capture_tree(*args: object, **_kwargs: object) -> list[AmendmentOp]:
         captured["tree"] = args[2]
         return []
 
@@ -962,7 +964,7 @@ def test_source_model_enrichment_does_not_consume_hybrid_projection(
     model.normalize_and_compile_ops(
         compile_ops=capture_compile,
         johto="",
-        master=None,  # type: ignore[arg-type]
+        master=cast(ReplayState, None),
         base_ir=None,
         amendment_id="2099/1",
         source_title="",

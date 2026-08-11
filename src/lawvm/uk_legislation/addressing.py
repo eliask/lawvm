@@ -252,6 +252,27 @@ def _order_schedule_materialization_ops(ops: list[LegalOperation]) -> list[Legal
     return final_ops
 
 
+def _same_operation_source(left: LegalOperation, right: LegalOperation) -> bool:
+    """Return whether two operations share one dated affecting source."""
+    left_source = left.source
+    right_source = right.source
+    if left_source is None or right_source is None:
+        return False
+    return (
+        left_source.statute_id == right_source.statute_id
+        and left_source.effective == right_source.effective
+    )
+
+
+def _address_path_is_prefix(ancestor: LegalAddress, descendant: LegalAddress) -> bool:
+    """Return whether *ancestor* names the same rooted address prefix."""
+    if ancestor.root != descendant.root:
+        return False
+    ancestor_path = tuple(ancestor.path or ())
+    descendant_path = tuple(descendant.path or ())
+    return bool(ancestor_path) and descendant_path[: len(ancestor_path)] == ancestor_path
+
+
 def _op_depends_on(op1: LegalOperation, op2: LegalOperation) -> bool:
     # If op2 is a renumbering operation, and its destination is a prefix of op1's target path
     if _action_name(op2.action) == "renumber" and op2.destination is not None:
@@ -259,6 +280,21 @@ def _op_depends_on(op1: LegalOperation, op2: LegalOperation) -> bool:
         target_path = tuple(op1.target.path or ())
         if len(target_path) >= len(dest_path) and target_path[:len(dest_path)] == dest_path:
             return True
+    # A destructive descendant operation must land before an ancestor heading
+    # facet is snapshotted.  The scheduler's normal heading rank intentionally
+    # keeps headings ahead of unrelated sibling inserts, but that rank would
+    # otherwise capture a stale parent subtree when a same-source repeal,
+    # replacement, renumber, or move is listed later in the input stream.  The
+    # sequence guard is essential: a later legal descendant must not be pulled
+    # ahead of an earlier heading patch merely because the paths overlap.
+    if (
+        op1.target.special is FacetKind.HEADING
+        and _action_name(op2.action) in {"repeal", "replace", "renumber", "move"}
+        and _same_operation_source(op1, op2)
+        and op2.sequence < op1.sequence
+        and _address_path_is_prefix(op1.target, op2.target)
+    ):
+        return True
     return False
 
 

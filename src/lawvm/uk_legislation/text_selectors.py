@@ -196,6 +196,19 @@ class NegativeLeftContextExceptChildrenSelector:
 
 
 @dataclass(frozen=True, slots=True)
+class ScheduleEntryChildParagraphSelector:
+    """A source-named paragraph inside one uniquely anchored schedule entry.
+
+    The enacted IR may flatten an entry's ordered child list into the entry's
+    text surface.  Keeping the entry anchor and child label together makes
+    that recovery a typed selector rather than an ordinal paragraph guess.
+    """
+
+    anchor: str
+    child_label: str
+
+
+@dataclass(frozen=True, slots=True)
 class RawSelector:
     """A not-yet-migrated ``TEXT_*`` sentinel string carried verbatim.
 
@@ -230,6 +243,7 @@ UKTextSelector = (
     | ExceptSourceSiblingOccurrenceSelector
     | ReferentQualifiedSelector
     | NegativeLeftContextExceptChildrenSelector
+    | ScheduleEntryChildParagraphSelector
     | RawSelector
 )
 
@@ -322,6 +336,11 @@ def selector_to_legacy_original(selector: UKTextSelector) -> str:
             f"{selector.negative_left_context}{US}"
             f"{_serialize_child_paths(selector.excluded_child_paths)}"
         )
+    if isinstance(selector, ScheduleEntryChildParagraphSelector):
+        return (
+            f"TEXT_SCHEDULE_ENTRY_CHILD_PARAGRAPH{US}"
+            f"{selector.anchor}{US}{selector.child_label}"
+        )
     if isinstance(selector, RawSelector):
         return selector.original
     raise TypeError(f"unknown selector: {selector!r}")
@@ -400,6 +419,11 @@ def selector_from_legacy_original(original: str) -> UKTextSelector:
                     parts[2],
                     parsed_paths,
                 )
+        return RawSelector(original)
+    if original.startswith(f"TEXT_SCHEDULE_ENTRY_CHILD_PARAGRAPH{US}"):
+        parts = original.split(US, 2)
+        if len(parts) == 3 and parts[1].strip() and parts[2].strip():
+            return ScheduleEntryChildParagraphSelector(parts[1], parts[2])
         return RawSelector(original)
     if original.startswith(f"TEXT_AFTER_ANCHOR_BEFORE_FINAL_WORD{US}"):
         parts = original.split(US, 2)

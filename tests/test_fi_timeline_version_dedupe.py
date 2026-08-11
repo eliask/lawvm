@@ -107,7 +107,15 @@ def test_1993_1054_preserves_both_lineage_histories_across_occupied_destination(
 
 
 def test_2000_256_2024_273_item_repeals_survive_materialization() -> None:
-    master = replay_xml_for_test("2000/256", mode="legal_pit", quiet=True)
+    # Pin the PIT before 2026/668's later replacement of item 4.  This
+    # regression witnesses the 2024/273 repeal wave and must not accidentally
+    # assert against a newer legal version as the embedded corpus advances.
+    master = replay_xml_for_test(
+        "2000/256",
+        mode="legal_pit",
+        as_of="2026-01-01",
+        quiet=True,
+    )
     section = next(
         child
         for chapter in master.materialized_state.ir.children

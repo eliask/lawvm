@@ -76,6 +76,7 @@ from lawvm.uk_legislation.text_selectors import (
     RangeFromToSelector,
     RangeToEndSelector,
     ReferentQualifiedSelector,
+    ScheduleEntryChildParagraphSelector,
     UKTextRewriteFragment,
     fragment_from_legacy_dict,
     fragment_to_legacy_dict,
@@ -237,6 +238,9 @@ _PASSIVE_QUOTED_SUBSTITUTED_RE = re.compile(
 )
 UK_VARIED_BY_SUBSTITUTING_TEXT_PATCH_RULE_ID = (
     "uk_effect_varied_by_substituting_text_patch"
+)
+UK_SCHEDULE_ENTRY_CHILD_PARAGRAPH_OMISSION_RULE_ID = (
+    "uk_effect_schedule_entry_child_paragraph_omission_text_patch"
 )
 _QUOTED_TERM_LIST_PATTERN = (
     rf"[“\"'‘]{_NON_QUOTE}{{1,120}}[”\"'’]"
@@ -4727,6 +4731,32 @@ def _parse_trailing_repeals_and_omissions(text: str, subs: list[FragmentSubstitu
                 "tail_connector": m.group("tail_connector").strip().lower(),
                 "rule_id": "uk_effect_definition_child_repeal_text_patch",
             }
+        )
+
+    # A schedule-list entry can carry an ordered child list while the grafter
+    # exposes only the entry's flattened text.  Preserve both source anchors
+    # in one typed selector so replay can prove the entry and child boundary;
+    # the generic ``omit paragraph`` production must not lose that ownership.
+    matches_schedule_entry_child_omission = re.finditer(
+        r"\bin\s+the\s+entry\s+that\s+begins\s+"
+        r"[“\"'‘](?P<anchor>[^”\"'’]{1,300})[”\"'’]\s*,?\s*"
+        r"omit\s+(?:the\s+)?paragraph\s+\((?P<label>[0-9A-Za-z]+)\)",
+        text,
+        re.I,
+    )
+    for m in matches_schedule_entry_child_omission:
+        anchor = m.group("anchor").strip()
+        label = m.group("label").strip()
+        if not anchor or not label:
+            continue
+        subs.append(
+            fragment_to_legacy_dict(
+                UKTextRewriteFragment(
+                    selector=ScheduleEntryChildParagraphSelector(anchor, label),
+                    replacement="",
+                    rule_id=UK_SCHEDULE_ENTRY_CHILD_PARAGRAPH_OMISSION_RULE_ID,
+                )
+            )
         )
 
     matches_all_occurrences_word_repeal = re.finditer(

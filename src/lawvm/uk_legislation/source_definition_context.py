@@ -36,10 +36,21 @@ _SOURCE_DEFINITION_CHILD_CONTEXT_RE = re.compile(
     r"(?:\((?P<sublabel>[0-9A-Za-z]+)\))?",
     flags=re.I | re.S,
 )
+_SOURCE_DEFINITION_CHILD_RANGE_TO_END_RE = re.compile(
+    r"^(?P<label>[A-Za-z]|[ivxlcdm]{1,8})\s+for\s+(?:the\s+)?words?\s+from\s+"
+    r"[“\"'‘](?P<start>[^”\"'’]{1,300})[”\"'’]\s+to\s+the\s+end"
+    r"(?:\s+of\s+(?:the\s+)?definition)?\s*,?\s+"
+    r"substitut(?:e|ed)\s+[“\"'‘](?P<replacement>[^”\"'’]{1,500})"
+    r"[”\"'’]\s*[;,.]?\s*$",
+    flags=re.I | re.S,
+)
 
 
 UK_SOURCE_PARENT_DEFINITION_CHILD_AT_END_TEXT_INSERT_RULE_ID = (
     "uk_effect_source_parent_definition_child_at_end_text_insertion_patch"
+)
+UK_SOURCE_PARENT_DEFINITION_RANGE_TO_END_TEXT_PATCH_RULE_ID = (
+    "uk_effect_source_parent_definition_range_to_end_text_patch"
 )
 
 
@@ -95,6 +106,85 @@ def _source_definition_term_from_local_ancestor_context(
         if match is not None:
             return " ".join(match.group("term").split()).strip()
     return ""
+
+
+def _source_definition_term_from_parent_context(parent_context_text: str) -> str:
+    """Return the first named definition term carried by one parent instruction.
+
+    CLML occasionally wraps a quoted list of alternative definienda in a
+    second pair of quotes (``definition of “ “X” or “Y””``).  The ordinary
+    term regex quite correctly handles the common one-term form but would
+    otherwise stop at the outer quote and return a malformed prefix.  The
+    nested form is source syntax, so normalize only that bounded carrier and
+    keep the first quoted term; replay's definition matcher owns the optional
+    ``or “Y”`` continuation.
+    """
+    nested = re.search(
+        r"\bin\s+the\s+definition\s+of\s+[“\"'‘]\s*"
+        r"[“\"'‘](?P<term>[^”\"'’]{1,240})[”\"'’]",
+        parent_context_text,
+        flags=re.I | re.S,
+    )
+    if nested is not None:
+        term = " ".join(nested.group("term").split()).strip()
+        if term:
+            return term
+    match = _SOURCE_DEFINITION_TERM_RE.search(parent_context_text)
+    if match is None:
+        return ""
+    return " ".join(match.group("term").split()).strip()
+
+
+def source_definition_child_range_to_end_fragment(
+    *,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+    extracted_text: Optional[str],
+) -> Optional[dict[str, str]]:
+    """Lower a term-less child row using its immediate definition parent.
+
+    The affecting source can split ``in the definition of “X”`` into a parent
+    row and a child ``P4`` such as ``ii for the words from “Y” to the end ...``.
+    The child alone is not replay authority.  This carrier is admitted only
+    when the exact immediate parent supplies a unique definition term; it then
+    emits the same bounded selector used by the canonical definition-range
+    parser, with source-parent provenance for the evidence ledger.
+    """
+    if extracted_el is None or source_root is None:
+        return None
+    if str(_tag(extracted_el) or "") not in {"P1", "P2", "P3", "P4", "P5", "P6"}:
+        return None
+    row_text = " ".join((extracted_text or "").split()).strip()
+    match = _SOURCE_DEFINITION_CHILD_RANGE_TO_END_RE.fullmatch(row_text)
+    if match is None:
+        return None
+    ancestors = _source_ancestor_chain(source_root, extracted_el)
+    if not ancestors:
+        return None
+    parent = ancestors[0]
+    parent_context_text = _source_text_before_extracted_child(parent, extracted_el)
+    term = _source_definition_term_from_parent_context(parent_context_text)
+    if not term:
+        return None
+    source_parent_id = str(parent.get("id") or "")
+    if not source_parent_id:
+        source_parent_id = next(
+            (str(candidate.get("id")) for candidate in ancestors[1:] if candidate.get("id")),
+            "",
+        )
+    start = " ".join(match.group("start").split()).strip()
+    replacement = " ".join(match.group("replacement").split()).strip()
+    if not source_parent_id or not start or not replacement:
+        return None
+    return {
+        "original": f"TEXT_IN_DEFINITION_{term}{US}FROM{US}{start}{US}TO_END",
+        "replacement": replacement,
+        "source_parent_id": source_parent_id,
+        "source_definition_term": term,
+        "source_unscoped_match_text": row_text,
+        "source_child_label": " ".join(match.group("label").split()).strip(),
+        "rule_id": UK_SOURCE_PARENT_DEFINITION_RANGE_TO_END_TEXT_PATCH_RULE_ID,
+    }
 
 
 def _source_definition_child_context_for_direct_section_paragraph(
@@ -178,12 +268,7 @@ def _scope_fragment_substitutions_to_source_definition_parent(
         child_definition_term = parent_child_context.term
         child_definition_label = parent_child_context.label
         child_definition_sublabel = parent_child_context.sublabel
-    definition_match = _SOURCE_DEFINITION_TERM_RE.search(parent_context_text)
-    definition_term = (
-        " ".join(definition_match.group("term").split()).strip()
-        if definition_match is not None
-        else ""
-    )
+    definition_term = _source_definition_term_from_parent_context(parent_context_text)
     if not definition_term:
         return fragments
     # A child amendment row is excluded from ``parent_context_text`` by

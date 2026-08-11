@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any, cast
+
 from lawvm.finland.amendment_selection import AmendmentSourcePathology
 from lawvm.finland.source_adjudication import (
     assess_oracle_checkpoint,
@@ -300,7 +302,7 @@ def test_checkpoint_assessment_uses_one_shared_identity_snapshot() -> None:
 
 def test_checkpoint_assessment_rejects_non_text_identity_before_proof() -> None:
     fields = _checkpoint_fields()
-    fields["effect_event_id"] = 2024  # type: ignore[assignment]
+    cast(Any, fields)["effect_event_id"] = 2024
 
     try:
         assess_oracle_checkpoint(

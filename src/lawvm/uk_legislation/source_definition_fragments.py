@@ -23,6 +23,7 @@ from lawvm.uk_legislation.source_context import (
 )
 from lawvm.uk_legislation.source_definition_context import (
     UK_SOURCE_PARENT_DEFINITION_CHILD_AT_END_TEXT_INSERT_RULE_ID,
+    UK_SOURCE_PARENT_DEFINITION_RANGE_TO_END_TEXT_PATCH_RULE_ID,
     _source_definition_child_context_from_ancestors,
     _source_definition_child_refined_target,
     _source_definition_term_from_ancestors,
@@ -856,6 +857,7 @@ def append_source_definition_fragment_observations(
         source_definition_rule_id = str(source_definition_fragment.get("rule_id") or "")
         if source_definition_rule_id not in {
             "uk_effect_source_parent_definition_range_text_patch",
+            UK_SOURCE_PARENT_DEFINITION_RANGE_TO_END_TEXT_PATCH_RULE_ID,
             "uk_effect_source_parent_definition_after_quoted_anchor_insert_text_patch",
             "uk_effect_source_parent_definition_child_after_quoted_anchor_insert_text_patch",
             "uk_effect_source_parent_definition_child_substitution_text_patch",

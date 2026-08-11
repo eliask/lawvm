@@ -1227,7 +1227,28 @@ def _apply_intent_section_level(
                 source_address, not_before=op_effective
             )
             if migrated != source_address and migrated.path and migrated.path[-1][0] == "section":
-                migration_rebased_target_path = _path_to_tuple(migrated.path)
+                migrated_legal_path = _path_to_tuple(migrated.path)
+                if migrated_legal_path is None:
+                    raise RuntimeError(
+                        "FI_MIGRATION_REBASE_PATH_EMPTY: a section migration yielded "
+                        "no canonical destination path"
+                    )
+                # The migration ledger stores legal addresses, which omit
+                # Finland's optional unlabeled body ``hcontainer`` wrapper.
+                # Apply/tree_ops needs the unique concrete storage coordinate;
+                # qualify it through the same typed bridge used by move writes
+                # instead of handing a logical path to the tree mutator.
+                migration_rebased_target_path = (
+                    _qualify_canonical_receipt_storage_path(
+                        state.ir,
+                        migrated_legal_path,
+                    )
+                )
+                if migration_rebased_target_path is None:
+                    raise RuntimeError(
+                        "FI_MIGRATION_REBASE_STORAGE_PATH_UNRESOLVED: migrated "
+                        f"destination is not uniquely present in replay state: {migrated_legal_path!r}"
+                    )
                 source_labels = {kind: label for kind, label in source_address.path}
                 source_section = source_labels.get("section")
                 if source_section:

@@ -41433,6 +41433,182 @@ def test_compile_word_range_repeal_scopes_to_source_parent_definition() -> None:
     assert observations[0]["source_unscoped_match_text"] == "TEXT_FROM_in_TO_Act"
 
 
+def _source_parent_definition_range_to_end_fixture(
+    *, include_definition_context: bool
+) -> tuple[ET._Element, ET._Element]:
+    parent_text = (
+        'in the definition of “ “The Treaties” or “the EU Treaties””—'
+        if include_definition_context
+        else "in paragraph (3)—"
+    )
+    source_root = ET.fromstring(
+        f"""
+        <Legislation xmlns="{_LEG_NS}">
+          <Body>
+            <P3 id="schedule-5-paragraph-12-d">
+              <Pnumber>d</Pnumber>
+              <P3para>
+                <Text>{parent_text}</Text>
+                <P4 id="schedule-5-paragraph-12-d-i">
+                  <Pnumber>i</Pnumber>
+                  <P4para>
+                    <Text>for “or EU Treaties,” substitute “ or EU Treaties as at immediately before
+                    IP completion day and ” ;</Text>
+                  </P4para>
+                </P4>
+                <P4 id="schedule-5-paragraph-12-d-ii">
+                  <Pnumber>ii</Pnumber>
+                  <P4para>
+                    <Text>
+                      for the words from “its repeal” to the end of the definition substitute
+                      “ IP completion day ” .
+                    </Text>
+                  </P4para>
+                </P4>
+              </P3para>
+            </P3>
+          </Body>
+        </Legislation>
+        """
+    )
+    extracted_el = source_root.find(
+        f".//{{{_LEG_NS}}}P4[@id='schedule-5-paragraph-12-d-ii']"
+    )
+    assert extracted_el is not None
+    return source_root, extracted_el
+
+
+def _source_parent_definition_range_to_end_effect() -> UKEffectRecord:
+    return UKEffectRecord(
+        effect_id="key-9bfe268fb822fac44c6ce619c5968c13",
+        effect_type="words substituted",
+        applied=True,
+        requires_applied=True,
+        modified="2020-01-23",
+        affected_uri="/id/ukpga/1978/30",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1978",
+        affected_number="30",
+        affected_provisions="Sch. 1",
+        affecting_uri="/id/ukpga/2020/1",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2020",
+        affecting_number="1",
+        affecting_provisions="Sch. 5 para. 12(d)(ii)",
+        affecting_title="European Union (Withdrawal Agreement) Act 2020",
+        in_force_dates=[{"date": "2020-01-23", "prospective": "false"}],
+    )
+
+
+def test_compile_source_parent_definition_range_to_end_substitution() -> None:
+    source_root, extracted_el = _source_parent_definition_range_to_end_fixture(
+        include_definition_context=True
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        _source_parent_definition_range_to_end_effect(),
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+        source_root=source_root,
+        allow_payload_identity_synthesis=False,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].action is StructuralAction.TEXT_PATCH
+    assert ops[0].target.path == (("schedule", "1"),)
+    assert ops[0].text_patch is not None
+    assert ops[0].text_patch.selector.match_text == (
+        f"TEXT_IN_DEFINITION_The Treaties{US}FROM{US}its repeal{US}TO_END"
+    )
+    assert _required_text_patch_replacement(ops[0]) == "IP completion day"
+    assert not [record for record in lowering_records if record.get("blocking")]
+    observations = [
+        record
+        for record in lowering_records
+        if record.get("rule_id") == "uk_effect_source_parent_definition_range_to_end_text_patch"
+    ]
+    assert len(observations) == 1
+    assert observations[0]["source_definition_term"] == "The Treaties"
+    assert observations[0]["source_parent_id"] == "schedule-5-paragraph-12-d"
+    assert observations[0]["source_child_label"] == "ii"
+
+
+def test_compile_source_parent_definition_range_to_end_requires_parent_context() -> None:
+    source_root, extracted_el = _source_parent_definition_range_to_end_fixture(
+        include_definition_context=False
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        _source_parent_definition_range_to_end_effect(),
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+        source_root=source_root,
+        allow_payload_identity_synthesis=False,
+    )
+
+    assert ops == []
+    assert any(
+        record.get("rule_id") == "uk_effect_overlap_substitution_unlowered"
+        and record.get("blocking")
+        for record in lowering_records
+    )
+    assert not any(
+        record.get("rule_id") == "uk_effect_source_parent_definition_range_to_end_text_patch"
+        for record in lowering_records
+    )
+
+
+def test_replay_source_parent_definition_range_to_end_text_patch() -> None:
+    source_root, extracted_el = _source_parent_definition_range_to_end_fixture(
+        include_definition_context=True
+    )
+    ops = compile_effect_to_ir_ops(
+        _source_parent_definition_range_to_end_effect(),
+        extracted_el,
+        sequence=0,
+        source_root=source_root,
+        allow_payload_identity_synthesis=False,
+    )
+    assert len(ops) == 1
+    definition = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="1",
+        attrs={"eId": "schedule-1-paragraph-1"},
+        text=(
+            '“The Treaties” or “the EU Treaties” means the Treaties and includes '
+            "its repeal; another phrase follows."
+        ),
+    )
+    statute = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                attrs={"eId": "schedule-1"},
+                children=(definition,),
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+    executor: Any = UKReplayExecutor(statute, adjudications_out=adjudications)
+
+    executor.apply_op(ops[0])
+
+    rewritten = executor.statute.supplements[0].children[0].text or ""
+    assert "its repeal" not in rewritten
+    assert "IP completion day" in rewritten
+    assert "uk_replay_in_definition_range_to_end_text_rewrite_applied" in {
+        row.kind for row in adjudications
+    }
+
+
 def test_compile_after_quoted_insert_scopes_to_source_parent_definition() -> None:
     source_root = ET.fromstring(
         f"""
@@ -58443,6 +58619,110 @@ def test_order_schedule_materialization_ops_keeps_heading_facet_patch_before_str
     assert [op.op_id for op in ordered] == ["heading", "insert", "body"]
 
 
+def test_order_schedule_materialization_ops_repeals_descendant_before_heading_snapshot() -> None:
+    source = OperationSource(statute_id="ukpga/2026/2", title="Test Source", effective="2026-05-11")
+    ops = [
+        LegalOperation(
+            op_id="heading",
+            sequence=2,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(
+                path=(("schedule", "10"),),
+                special=FacetKind.HEADING,
+                root="supplements",
+            ),
+            source=source,
+            text_patch=_replace_patch("revocation", "revocation, termination"),
+        ),
+        LegalOperation(
+            op_id="repeal",
+            sequence=1,
+            action=StructuralAction.REPEAL,
+            target=LegalAddress(
+                path=(("schedule", "10"), ("paragraph", "21")),
+                root="supplements",
+            ),
+            source=source,
+        ),
+        LegalOperation(
+            op_id="insert",
+            sequence=3,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(
+                path=(("schedule", "10"), ("part", "3a")),
+                root="supplements",
+            ),
+            source=source,
+        ),
+    ]
+
+    ordered = _order_schedule_materialization_ops(ops)
+
+    # The heading rank still wins over an unrelated sibling insert, but an
+    # ancestor heading must observe the descendant repeal first.
+    assert [op.op_id for op in ordered] == ["repeal", "heading", "insert"]
+
+
+def test_order_schedule_materialization_ops_keeps_heading_before_unrelated_repeal() -> None:
+    source = OperationSource(statute_id="ukpga/2026/2", title="Test Source", effective="2026-05-11")
+    heading = LegalOperation(
+        op_id="heading",
+        sequence=2,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(("schedule", "10"),),
+            special=FacetKind.HEADING,
+            root="supplements",
+        ),
+        source=source,
+        text_patch=_replace_patch("revocation", "revocation, termination"),
+    )
+    unrelated_repeal = LegalOperation(
+        op_id="unrelated-repeal",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(("schedule", "11"), ("paragraph", "1")),
+            root="supplements",
+        ),
+        source=source,
+    )
+
+    ordered = _order_schedule_materialization_ops([heading, unrelated_repeal])
+
+    assert [op.op_id for op in ordered] == ["heading", "unrelated-repeal"]
+
+
+def test_order_schedule_materialization_ops_keeps_heading_before_later_descendant_repeal() -> None:
+    source = OperationSource(statute_id="ukpga/2026/2", title="Test Source", effective="2026-05-11")
+    heading = LegalOperation(
+        op_id="heading",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(("schedule", "10"),),
+            special=FacetKind.HEADING,
+            root="supplements",
+        ),
+        source=source,
+        text_patch=_replace_patch("revocation", "revocation, termination"),
+    )
+    later_repeal = LegalOperation(
+        op_id="later-repeal",
+        sequence=2,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(("schedule", "10"), ("paragraph", "21")),
+            root="supplements",
+        ),
+        source=source,
+    )
+
+    ordered = _order_schedule_materialization_ops([heading, later_repeal])
+
+    assert [op.op_id for op in ordered] == ["heading", "later-repeal"]
+
+
 def test_order_schedule_materialization_ops_places_same_target_insert_before_heading_patch() -> None:
     source = OperationSource(statute_id="ukpga/2022/32", title="Test Source", effective="2022-06-28")
     target = LegalAddress(path=(("schedule", "6"), ("paragraph", "43a")))
@@ -67582,6 +67862,329 @@ def test_compile_schedule_list_entry_replace_handles_bare_quoted_entry() -> None
     assert observations[0]["blocking"] is False
 
 
+def test_compile_schedule_list_entry_replace_handles_entry_that_begins_anchor() -> None:
+    """The source-owned ``entry that begins`` grammar keeps the entry boundary."""
+    extracted_el = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}">
+          <Text>4 In paragraph 6 of Schedule 2 (application to existing enactments),
+          for the entry that begins “Police area” substitute— in relation to
+          Scotland, expressions relating to the police; .</Text>
+        </P2>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_schedule_list_entry_replace_entry_that_begins",
+        effect_type="words substituted",
+        applied=True,
+        requires_applied=True,
+        modified="2013-04-01",
+        affected_uri="/id/ukpga/1978/30/schedule/2/paragraph/6",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1978",
+        affected_number="30",
+        affected_provisions="Sch. 2 para. 6",
+        affecting_uri="/id/uksi/2013/602",
+        affecting_class="UnitedKingdomStatutoryInstrument",
+        affecting_year="2013",
+        affecting_number="602",
+        affecting_provisions="Sch. 2 para. 15(4)",
+        affecting_title="Test Order",
+        in_force_dates=[{"date": "2013-04-01", "prospective": "false"}],
+    )
+    observations: list[dict[str, object]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=observations,
+    )
+
+    assert len(ops) == 1
+    op = ops[0]
+    assert op.action is StructuralAction.REPLACE
+    assert op.target == LegalAddress(
+        path=(("schedule", "2"), ("paragraph", "6")), root="supplements"
+    )
+    assert op.payload is not None
+    assert op.payload.kind is IRNodeKind.SCHEDULE_ENTRY
+    assert op.payload.text == "in relation to Scotland, expressions relating to the police"
+    selector_note = next(
+        note for note in op.provenance_tags if note.startswith("schedule_list_entry_replace_selector:")
+    )
+    selector = json.loads(selector_note.removeprefix("schedule_list_entry_replace_selector:"))
+    assert selector["anchor"] == "Police area"
+    assert selector["source_anchor_form"] == "entry_that_begins"
+    assert len(observations) == 1
+    assert observations[0]["rule_id"] == "uk_effect_schedule_list_entry_replace"
+    assert observations[0]["blocking"] is False
+    assert observations[0]["source_anchor_form"] == "entry_that_begins"
+
+
+def test_compile_schedule_entry_child_paragraph_omission_is_typed() -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}">
+          <Text>a in the entry that begins “Police area,”, omit paragraph (b); and</Text>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_schedule_entry_child_paragraph_omission",
+        effect_type="words omitted",
+        applied=True,
+        requires_applied=True,
+        modified="2013-04-01",
+        affected_uri="/id/ukpga/1978/30/schedule/1",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1978",
+        affected_number="30",
+        affected_provisions="Sch. 1",
+        affecting_uri="/id/uksi/2013/602",
+        affecting_class="UnitedKingdomStatutoryInstrument",
+        affecting_year="2013",
+        affecting_number="602",
+        affecting_provisions="Sch. 2 para. 15(2)(a)",
+        affecting_title="Test Order",
+        in_force_dates=[{"date": "2013-04-01", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, object]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 1
+    op = ops[0]
+    assert op.action is StructuralAction.TEXT_PATCH
+    assert op.target == LegalAddress(path=(("schedule", "1"),), root="supplements")
+    assert op.text_patch is not None
+    assert op.text_patch.kind is TextPatchKindEnum.DELETE
+    assert op.text_patch.selector.match_text == (
+        "TEXT_SCHEDULE_ENTRY_CHILD_PARAGRAPH\x1fPolice area,\x1fb"
+    )
+    assert op.text_patch.replacement is None
+    assert (
+        "text_rewrite_rule:uk_effect_schedule_entry_child_paragraph_omission_text_patch"
+        in op.provenance_tags
+    )
+    assert not lowering_records
+
+
+def test_replay_schedule_entry_child_paragraph_omission_rewrites_unique_entry() -> None:
+    op = LegalOperation(
+        op_id="uk_test_schedule_entry_child_paragraph_omission_replay",
+        sequence=0,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("schedule", "1"),), root="supplements"),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.DELETE,
+            selector=TextSelector(
+                match_text="TEXT_SCHEDULE_ENTRY_CHILD_PARAGRAPH\x1fPolice area,\x1fb"
+            ),
+        ),
+    )
+    entry_text = (
+        '" Police area ", " police authority " and other expressions relating to the police have the meaning or effect described—\n\n'
+        "in relation to England and Wales, by section 62 of the Police Act 1964;\n\n"
+        "in relation to Scotland, by sections 50 and 51(4) of the Police (Scotland) Act 1967."
+    )
+    base = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                children=(
+                    IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text=entry_text),
+                    IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Police authority; preserved"),
+                ),
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    rewritten = replayed.supplements[0].children[0].text or ""
+    assert "in relation to England and Wales" in rewritten
+    assert "in relation to Scotland" not in rewritten
+    assert replayed.supplements[0].children[1].text == "Police authority; preserved"
+    assert any(
+        row.kind == "uk_replay_schedule_entry_child_paragraph_omission_applied"
+        and row.detail.get("blocking") is False
+        for row in adjudications
+    )
+
+
+def test_replay_schedule_entry_child_paragraph_omission_blocks_duplicate_entries() -> None:
+    op = LegalOperation(
+        op_id="uk_test_schedule_entry_child_paragraph_omission_ambiguous",
+        sequence=0,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("schedule", "1"),), root="supplements"),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.DELETE,
+            selector=TextSelector(
+                match_text="TEXT_SCHEDULE_ENTRY_CHILD_PARAGRAPH\x1fPolice area,\x1fb"
+            ),
+        ),
+    )
+    entry_text = "Police area\n\nEngland\n\nScotland"
+    base = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                children=(
+                    IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text=entry_text),
+                    IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text=entry_text),
+                ),
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    assert [child.text for child in replayed.supplements[0].children] == [entry_text, entry_text]
+    # The broad schedule shape guard may reject this synthetic duplicate
+    # before the typed selector walk; either way the duplicate must remain
+    # untouched and the production path must emit a blocking finding.
+    assert any(row.detail.get("blocking") is True for row in adjudications)
+
+
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_1978_30_entry_that_begins_replacement_replays_unique_entry() -> None:
+    """The production Interpretation Act row lowers and replaces one entry only."""
+    from farchive import Farchive
+    from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
+    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+    from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    effect_id = "key-cc1865c36ce8243de301c79a33418976"
+    statute_id = "ukpga/1978/30"
+    enacted_url = "https://www.legislation.gov.uk/ukpga/1978/30/enacted/data.xml"
+    with Farchive(str(db_path), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive(statute_id, archive)
+        }
+        effect = effects[effect_id]
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=[],
+        )
+        try:
+            lowering_records: list[dict[str, object]] = []
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                source_root=selection.source_context.root,
+                lowering_rejections_out=lowering_records,
+                allow_payload_identity_synthesis=False,
+            )
+            assert len(ops) == 1
+            op = ops[0]
+            assert op.target == LegalAddress(
+                path=(("schedule", "2"), ("paragraph", "6")), root="supplements"
+            )
+            assert op.action is StructuralAction.REPLACE
+            assert op.payload is not None
+            assert op.payload.kind is IRNodeKind.SCHEDULE_ENTRY
+            assert op.payload.text == "in relation to Scotland, expressions relating to the police"
+            assert not [row for row in lowering_records if row.get("blocking")]
+            selector_note = next(
+                note
+                for note in op.provenance_tags
+                if note.startswith("schedule_list_entry_replace_selector:")
+            )
+            selector = json.loads(
+                selector_note.removeprefix("schedule_list_entry_replace_selector:")
+            )
+            assert selector["source_anchor_form"] == "entry_that_begins"
+
+            enacted_bytes = archive.get(enacted_url)
+            assert enacted_bytes is not None
+            base = load_enacted_base(
+                statute_id,
+                enacted_bytes,
+                archive,
+                source_path=enacted_url,
+            ).base_ir
+            base_schedule = next(
+                node
+                for node in base.supplements
+                if str(node.label or "").strip().endswith("2")
+            )
+            def find_paragraph6(root: IRNode) -> IRNode:
+                stack = [root]
+                while stack:
+                    node = stack.pop()
+                    if node.kind is IRNodeKind.PARAGRAPH and node.label == "6":
+                        return node
+                    stack.extend(reversed(node.children))
+                raise AssertionError("Schedule 2 paragraph 6 was not found")
+
+            base_paragraph = find_paragraph6(base_schedule)
+            before_texts = tuple(entry.text for entry in base_paragraph.children)
+            anchor_index = next(
+                index
+                for index, text in enumerate(before_texts)
+                if text.startswith("Police area")
+            )
+            adjudications: list[CompileAdjudication] = []
+            executor = UKReplayExecutor(base, adjudications_out=adjudications)
+            executor.apply_op(op)
+
+            schedule = next(
+                node
+                for node in executor.statute.supplements
+                if str(node.label or "").strip().endswith("2")
+            )
+            paragraph = find_paragraph6(schedule)
+            after_texts = tuple(entry.text for entry in paragraph.children)
+            assert len(after_texts) == len(before_texts)
+            assert after_texts[anchor_index] == (
+                "in relation to Scotland, expressions relating to the police"
+            )
+            assert after_texts[:anchor_index] == before_texts[:anchor_index]
+            assert after_texts[anchor_index + 1 :] == before_texts[anchor_index + 1 :]
+            assert any(
+                row.kind == "uk_replay_schedule_list_entry_replace_resolved"
+                and row.detail.get("match_mode") == "prefix"
+                and row.detail.get("carrier_kind") == "paragraph"
+                for row in adjudications
+            )
+            assert not any(
+                row.kind
+                in {
+                    "uk_replay_schedule_list_entry_replace_unresolved",
+                    "uk_replay_target_not_found",
+                }
+                for row in adjudications
+            )
+        finally:
+            evict_source_root_caches(selection.source_context.root)
+
+
 def test_compile_schedule_list_entry_replace_handles_in_each_schedule_clause() -> None:
     extracted_el = ET.fromstring(
         f"""
@@ -68298,6 +68901,65 @@ def test_replay_schedule_list_entry_replace_resolves_unique_prefix_anchor() -> N
     assert adjudications[0].detail["blocking"] is False
     assert adjudications[1].detail["match_mode"] == "prefix"
     assert adjudications[1].detail["strict_disposition"] == "record"
+
+
+def test_replay_schedule_list_entry_replace_blocks_ambiguous_entry_that_begins_anchor() -> None:
+    """A source prefix remains a finding when more than one entry matches it."""
+    op = LegalOperation(
+        op_id="uk_test_schedule_entry_replace_entry_that_begins_ambiguous",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("schedule", "2"), ("paragraph", "6")), root="supplements"
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.SCHEDULE_ENTRY,
+            label=None,
+            text="in relation to Scotland, expressions relating to the police;",
+        ),
+        provenance_tags=(
+            'schedule_list_entry_replace_selector:{"rule_id":"uk_effect_schedule_list_entry_replace",'
+            '"anchor":"Police area","replacement_text":"in relation to Scotland, expressions relating to the police;",'
+            '"source_anchor_form":"entry_that_begins"}',
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY, label=None, text="", children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 2",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="6",
+                        children=(
+                            IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Police area in England;"),
+                            IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Police area in Scotland;"),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    entries = replayed.supplements[0].children[0].children
+    assert [entry.text for entry in entries] == [
+        "Police area in England;",
+        "Police area in Scotland;",
+    ]
+    assert any(
+        adjudication.kind == "uk_replay_schedule_list_entry_replace_unresolved"
+        and adjudication.detail.get("reason_code") == "anchor_not_unique"
+        and adjudication.detail.get("anchor") == "Police area"
+        and adjudication.detail.get("blocking") is True
+        for adjudication in adjudications
+    )
 
 
 def test_replay_schedule_list_entry_repeal_is_all_or_nothing_when_anchor_missing() -> None:

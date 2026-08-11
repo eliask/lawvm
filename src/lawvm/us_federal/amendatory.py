@@ -5701,6 +5701,9 @@ _DESIGNATION_STRIKE_RE = re.compile(
 # orders appear in the corpus:
 #   (A) "inserting after the item relating to section N the following [new item]:"
 #   (B) "inserting the following after the item relating to section N:"
+#   (C) a source-published past-tense variant, "item related to section N".
+#       The latter is a clerical table spelling (PL 116-30 §2(b)); it remains
+#       the same typed editorial residual, not a statutory-list body anchor.
 # LawVM's IR has no chapter-analysis entity, so the instruction is held out as a
 # typed ``CHAPTER_ANALYSIS_INSERT_FINDING_RULE_ID`` finding rather than absorbed
 # into the generic ``insert_after_missing_operands`` fallback (which would erase
@@ -5710,9 +5713,9 @@ _DESIGNATION_STRIKE_RE = re.compile(
 _CHAPTER_ANALYSIS_INSERT_RE = compile_classifier_regex(
     r"\binserting\s+"
     r"(?:"
-    r"(?:after|before)\s+the\s+item\s+relating\s+to\s+section\s+[0-9A-Za-z]+"
+    r"(?:after|before)\s+the\s+item\s+relat(?:ing|ed)\s+to\s+section\s+[0-9A-Za-z]+"
     r"|"
-    r"the\s+following\s+(?:after|before)\s+the\s+item\s+relating\s+to\s+section\s+[0-9A-Za-z]+"
+    r"the\s+following\s+(?:after|before)\s+the\s+item\s+relat(?:ing|ed)\s+to\s+section\s+[0-9A-Za-z]+"
     r")",
     re.IGNORECASE,
     classifier_id="us_amendatory_chapter_analysis_insert",

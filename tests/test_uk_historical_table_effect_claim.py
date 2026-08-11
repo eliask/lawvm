@@ -1838,19 +1838,6 @@ def test_real_archive_each_column_final_words_claim_replays_as_owned_row() -> No
     )
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason=(
-        "The Sch. 5 para. 15 claim validates against the enacted lane "
-        "(BlockAmendment/UnorderedList), but the lowering source selector reads "
-        "the current lane, where the provision has always been a substantive "
-        "P1/InlineAmendment; the first/second-column selector blocks with "
-        "selected_columns_table_entry_insert_without_owned_list_payload. "
-        "Pre-existing red introduced with the claim (415e7ab6d), independent of "
-        "the UK farchive refresh; needs a source-lane fix in lowering, not a "
-        "test change."
-    ),
-)
 def test_real_archive_first_second_columns_claim_lowers_as_owned_scope() -> None:
     rows = json.loads(
         Path("data/uk/manual_claims/ukpga__1970__9.json").read_text()
@@ -1888,18 +1875,6 @@ def test_real_archive_first_second_columns_claim_lowers_as_owned_scope() -> None
     )
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason=(
-        "Depends on test_real_archive_first_second_columns_claim_lowers_as_owned_scope "
-        "lowering (the same pre-existing source-lane red: the claim validates "
-        "against enacted BlockAmendment/UnorderedList, but the lowering reads the "
-        "current-lane P1/InlineAmendment and blocks with "
-        "selected_columns_table_entry_insert_without_owned_list_payload). "
-        "Independent of the UK farchive refresh; needs a source-lane fix in "
-        "lowering, not a test change."
-    ),
-)
 def test_real_archive_first_second_columns_replay_uses_independent_column_anchors() -> None:
     rows = json.loads(
         Path("data/uk/manual_claims/ukpga__1970__9.json").read_text()

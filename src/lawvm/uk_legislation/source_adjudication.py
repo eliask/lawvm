@@ -478,6 +478,11 @@ UK_REPLAY_BUG_ADJUDICATION_KINDS = frozenset(
         "uk_replay_text_patch_missing_structured_payload",
         "uk_replay_unsupported_action",
         "uk_replay_cow_chain_locate_failed",
+        # A materializer supplied a structurally valid recovery allowance
+        # without the same-operation replay adjudication that owns it.  The
+        # seam keeps the write observable/rejectable; classify the missing
+        # proof as replay debt rather than allowing it into ``unknown``.
+        "uk_replay_recovery_allowance_witness_missing",
     }
 )
 
@@ -640,6 +645,10 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_replay_target_placement_lineage_gap",
         "uk_replay_physical_snapshot_path_bound",
         "uk_replay_target_physical_path_bound",
+        "uk_replay_timeline_same_effect_snapshot_composed",
+        "uk_replay_timeline_cross_source_text_patch_snapshot_composed",
+        "uk_replay_timeline_parent_snapshot_leaf_bound",
+        "uk_replay_timeline_schedule_root_label_alias",
         "uk_replay_table_cell_statutory_alias_preimage_resolved",
         "uk_replay_table_relating_anchor_exact_patch_preimage_resolved",
         "uk_replay_table_entry_row_source_alias_resolved",
@@ -678,6 +687,7 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_replay_in_definition_range_to_end_text_rewrite_applied",
         "uk_replay_implicit_first_subparagraph_parent_text_recovered",
         "uk_replay_ordinal_paragraph_text_rewrite_applied",
+        "uk_replay_schedule_entry_child_paragraph_omission_applied",
         "uk_replay_ordinal_sentence_beginning_text_rewrite_applied",
         "uk_replay_ordinal_sentence_text_rewrite_applied",
         "uk_replay_schedule_list_entry_alphabetical_position_resolved",

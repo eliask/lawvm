@@ -31,9 +31,9 @@ tests/diagnostics, but not a primary public product API.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as dc_replace
 from itertools import pairwise
-from typing import Any, Dict, List, Literal, Mapping, NamedTuple, Sequence, TypedDict
+from typing import Any, Dict, List, Literal, Mapping, NamedTuple, Optional, Sequence, TypedDict
 
 
 from lawvm.core.frozen_values import freeze_mapping
@@ -56,7 +56,12 @@ from lawvm.core.timeline import (
     VersionSelectionResult,
     select_active_version_ex,
 )
-from lawvm.core.timeline_addresses import legal_address_prefix
+from lawvm.core.timeline_addresses import (
+    STRUCTURAL_RENUMBER_SNAPSHOT_ATTR,
+    _iter_nodes_with_address,
+    legal_address_prefix,
+)
+from lawvm.core.statute_tree_paths import STATUTE_SUPPLEMENTS_ROOT_LABEL
 
 
 class _ExpiryChainViolation(NamedTuple):
@@ -318,34 +323,57 @@ def _expiry_chain_violations(
 def _collect_addressed_nodes(
     node: IRNode,
     current_path: TreePath = (),
+    *,
+    root: Optional[str] = None,
 ) -> Dict[LegalAddress, IRNode]:
-    """Collect all addressable nodes from an IR tree with their addresses."""
+    """Collect all addressable nodes from an IR tree with their addresses.
+
+    The timeline compiler preserves sparse ordinal selectors for duplicate
+    labels carried through transparent containers.  The invariant checker
+    must use the same identity-bearing traversal; a path-only map collapses
+    those children and reports a false missing-materialization shadow.
+    """
+    if not current_path:
+        return {
+            dc_replace(address, root=root): addressed_node
+            for address, addressed_node in _iter_nodes_with_address(node)
+        }
+
+    # ``current_path`` is retained for compatibility with the old private
+    # helper signature.  Production callers start from a root, so this branch
+    # is only a defensive adapter for any external diagnostic using the
+    # historical recursive form.
     result: Dict[LegalAddress, IRNode] = {}
 
     if node.kind == IRNodeKind.BODY:
         for child in node.children:
-            result.update(_collect_addressed_nodes(child, current_path))
+            result.update(_collect_addressed_nodes(child, current_path, root=root))
         return result
 
     if node.label is not None:
         addr_path = current_path + ((_kind_str(node.kind), node.label),)
-        address = LegalAddress(path=addr_path)
+        address = LegalAddress(path=addr_path, root=root)
         result[address] = node
         for child in node.children:
-            result.update(_collect_addressed_nodes(child, addr_path))
+            result.update(_collect_addressed_nodes(child, addr_path, root=root))
     else:
         # Unlabelled node — not addressable; recurse under same path
         for child in node.children:
-            result.update(_collect_addressed_nodes(child, current_path))
+            result.update(_collect_addressed_nodes(child, current_path, root=root))
 
     return result
 
 
 def _collect_statute_addressed_nodes(statute: IRStatute) -> Dict[LegalAddress, IRNode]:
     """Collect all addressed nodes from both statute body and supplements."""
-    result = _collect_addressed_nodes(statute.body)
+    result = _collect_addressed_nodes(statute.body, root=None)
     for supplement in statute.supplements:
-        result.update(_collect_addressed_nodes(supplement))
+        result.update(
+            _collect_addressed_nodes(
+                supplement,
+                root=STATUTE_SUPPLEMENTS_ROOT_LABEL,
+            )
+        )
     return result
 
 
@@ -396,45 +424,149 @@ def _materialization_roots(ir_node: IRNode | IRStatute) -> tuple[IRNode, ...]:
 
 def _resolve_nodes_at_path(
     ir_node: IRNode | IRStatute,
-    path: tuple[tuple[str, str], ...],
+    address_or_path: LegalAddress | tuple[tuple[str, str], ...],
 ) -> tuple[IRNode, ...]:
-    """Resolve nodes through the same transparent-carrier rule as addressing.
-
-    ``_collect_addressed_nodes`` intentionally does not add an unlabeled
-    structural carrier to a ``LegalAddress`` path.  A path resolver that only
-    follows direct children would therefore disagree with the identity model
-    and report a node missing (or force materialization to duplicate it beside
-    the carrier).  Descend through unlabeled children while consuming the
-    current path component; never cross a labeled node whose kind/label does
-    not match the component.
-    """
+    """Resolve materialized nodes by kind/label path, not only flat addressed indexes."""
+    if isinstance(address_or_path, LegalAddress):
+        address = address_or_path
+        path = address.path
+        root = address.root
+    else:
+        address = None
+        path = address_or_path
+        root = None
+    # Rootless schedule addresses predate the compartment carrier. Preserve
+    # that compatibility only for the explicit schedule path shape; a typed
+    # body address remains body-scoped and never searches supplements.
+    if root is None and path and path[0][0].casefold() == "schedule":
+        root = STATUTE_SUPPLEMENTS_ROOT_LABEL
     if not path:
+        if isinstance(ir_node, IRStatute) and root == STATUTE_SUPPLEMENTS_ROOT_LABEL:
+            return tuple(ir_node.supplements)
         return _materialization_roots(ir_node)
-    frontier = list(_materialization_roots(ir_node))
+    def _schedule_root_label_matches(actual: str, wanted: str) -> bool:
+        """Match the two typed schedule-label spellings used by UK lanes.
+
+        Source operations commonly carry ``22`` while enacted/replayed IR
+        carries ``SCHEDULE 22``.  This is a presentation alias on the already
+        selected supplements root, not a target search; both spellings are
+        retained if the forest contains both so ambiguity cannot disappear.
+        """
+
+        actual_folded = actual.casefold().strip()
+        wanted_folded = wanted.casefold().strip()
+        if actual_folded == wanted_folded:
+            return True
+        actual_tail = actual_folded.removeprefix("schedule ").strip()
+        wanted_tail = wanted_folded.removeprefix("schedule ").strip()
+        return actual_tail == wanted_tail
+
+    if isinstance(ir_node, IRStatute) and root == STATUTE_SUPPLEMENTS_ROOT_LABEL:
+        frontier = list(ir_node.supplements)
+        # A supplement is itself the top-level ``schedule`` node.  The
+        # legacy rootless timeline address therefore consumes that root
+        # segment before walking its children; treating it as a child lookup
+        # makes every rooted schedule appear absent from the materialized IR.
+        if path and frontier and path[0][0].casefold() == "schedule":
+            first_kind, first_label = path[0]
+            frontier = [
+                node
+                for node in frontier
+                if _kind_str(node.kind) == first_kind
+                and _schedule_root_label_matches(node.label or "", first_label)
+            ]
+            path = path[1:]
+    elif isinstance(ir_node, IRStatute) and root is not None:
+        frontier = []
+    else:
+        frontier = list(_materialization_roots(ir_node))
+
+    def _matching_children(
+        node: IRNode,
+        wanted_kind: str,
+        wanted_label: str,
+    ) -> list[IRNode]:
+        """Resolve one path step using the same transparent-carrier rule as
+        ``_collect_addressed_nodes``.
+
+        Anonymous XML carriers (p1group/crossheading/etc.) are not address
+        components.  A direct-child-only lookup therefore disagrees with the
+        addressed-node collector and reports every wrapped schedule child as
+        absent.  Only labelled children can satisfy a path step; anonymous
+        children are traversed, never admitted as a guessed target.
+        """
+
+        matches: list[IRNode] = []
+        for child in node.children:
+            if child.label is None:
+                matches.extend(_matching_children(child, wanted_kind, wanted_label))
+            elif _kind_str(child.kind) == wanted_kind and (child.label or "") == wanted_label:
+                matches.append(child)
+        return matches
+
     for kind, label in path:
         next_frontier: list[IRNode] = []
         for node in frontier:
-            _collect_transparent_path_step(node, kind, label, next_frontier)
+            next_frontier.extend(_matching_children(node, kind, label))
         frontier = next_frontier
         if not frontier:
             return ()
     return tuple(frontier)
 
 
-def _collect_transparent_path_step(
-    node: IRNode,
-    kind: str,
-    label: str,
-    output: list[IRNode],
-) -> None:
-    """Collect one path component while crossing unlabeled carriers."""
+def _legacy_schedule_address_aliases(address: LegalAddress) -> tuple[LegalAddress, ...]:
+    """Return the explicit/rootless compatibility pair for schedule paths."""
 
-    for child in node.children:
-        if _kind_str(child.kind) == kind and (child.label or "") == label:
-            output.append(child)
-            continue
-        if child.label is None:
-            _collect_transparent_path_step(child, kind, label, output)
+    if not address.path or address.path[0][0].casefold() != "schedule":
+        return (address,)
+    alternate_root = (
+        STATUTE_SUPPLEMENTS_ROOT_LABEL
+        if address.root is None
+        else None
+    )
+    alternate = LegalAddress(
+        path=address.path,
+        special=address.special,
+        ordinals=address.ordinals,
+        root=alternate_root,
+    )
+    return (address, alternate)
+
+
+def _active_version_for_address(
+    address: LegalAddress,
+    active_versions: Mapping[LegalAddress, ProvisionVersion],
+) -> ProvisionVersion | None:
+    """Resolve one active version without crossing distinct schedule roots."""
+
+    candidates = [
+        active_versions[alias]
+        for alias in _legacy_schedule_address_aliases(address)
+        if alias in active_versions
+    ]
+    if not candidates:
+        return None
+    first = candidates[0]
+    if all(candidate == first for candidate in candidates[1:]):
+        return first
+    return None
+
+
+def _selection_detail_for_address(
+    address: LegalAddress,
+    selection_notes: Mapping[LegalAddress, SelectionDetail],
+) -> SelectionDetail | None:
+    candidates = [
+        selection_notes[alias]
+        for alias in _legacy_schedule_address_aliases(address)
+        if alias in selection_notes
+    ]
+    if not candidates:
+        return None
+    first = candidates[0]
+    if all(candidate == first for candidate in candidates[1:]):
+        return first
+    return None
 
 
 def _normalized_ir_text(node: IRNode) -> str:
@@ -453,7 +585,7 @@ def _address_present_in_materialized_tree(
 ) -> bool:
     if address in ir_nodes:
         return True
-    return bool(_resolve_nodes_at_path(ir_node, address.path))
+    return bool(_resolve_nodes_at_path(ir_node, address))
 
 
 def _materialized_node_for_address(
@@ -463,7 +595,7 @@ def _materialized_node_for_address(
 ) -> IRNode | None:
     if address in ir_nodes:
         return ir_nodes[address]
-    resolved = _resolve_nodes_at_path(ir_node, address.path)
+    resolved = _resolve_nodes_at_path(ir_node, address)
     if len(resolved) == 1:
         return resolved[0]
     return None
@@ -496,14 +628,39 @@ def _ancestor_owned_insert_descendant_witness(
 
     def resolve_relative(root: IRNode, relative: tuple[tuple[str, str], ...]) -> IRNode | None:
         frontier: tuple[IRNode, ...] = (root,)
+
+        def matching_children(
+            node: IRNode,
+            wanted_kind: str,
+            wanted_label: str,
+        ) -> tuple[IRNode, ...]:
+            """Walk anonymous presentation carriers without making them address steps.
+
+            The addressed-node collector and timeline seeder flatten unlabeled
+            carriers such as ``p1group``/``crossheading``.  Ancestor ownership
+            must use the same coordinate frame: otherwise a structurally exact
+            child carried by an inserted parent is misclassified as an orphan.
+            Traversal remains conservative—every labelled match is retained, so
+            duplicate carriers are ambiguous rather than first-match wins.
+            """
+
+            matches: list[IRNode] = []
+            for child in node.children:
+                if child.label is None:
+                    matches.extend(
+                        matching_children(child, wanted_kind, wanted_label)
+                    )
+                elif (
+                    _kind_str(child.kind) == wanted_kind
+                    and (child.label or "") == wanted_label
+                ):
+                    matches.append(child)
+            return tuple(matches)
+
         for kind, label in relative:
             matches: list[IRNode] = []
             for node in frontier:
-                matches.extend(
-                    child
-                    for child in node.children
-                    if _kind_str(child.kind) == kind and (child.label or "") == label
-                )
+                matches.extend(matching_children(node, kind, label))
             if len(matches) != 1:
                 return None
             frontier = (matches[0],)
@@ -513,8 +670,16 @@ def _ancestor_owned_insert_descendant_witness(
     # authority we need; allowing a farther base ancestor would hide a real
     # missing child timeline when an intermediate node is malformed.
     for depth in range(len(address.path) - 1, 0, -1):
-        ancestor = LegalAddress(path=address.path[:depth])
-        version = active_versions.get(ancestor)
+        ancestor = LegalAddress(
+            path=address.path[:depth],
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in address.ordinals
+                if index < depth
+            ),
+            root=address.root,
+        )
+        version = _active_version_for_address(ancestor, active_versions)
         if version is None or version.content is None or version.source is None:
             continue
         candidate = resolve_relative(version.content, address.path[depth:])
@@ -559,7 +724,7 @@ def _materialized_text_witness(
     candidates: list[IRNode] = []
     if address in ir_nodes:
         candidates.append(ir_nodes[address])
-    candidates.extend(_resolve_nodes_at_path(ir_node, address.path))
+    candidates.extend(_resolve_nodes_at_path(ir_node, address))
     for node in candidates:
         node_id = id(node)
         if node_id in seen:
@@ -573,7 +738,7 @@ def _materialized_text_witness(
         prefix_nodes: list[IRNode] = []
         if prefix in ir_nodes:
             prefix_nodes.append(ir_nodes[prefix])
-        prefix_nodes.extend(_resolve_nodes_at_path(ir_node, prefix.path))
+        prefix_nodes.extend(_resolve_nodes_at_path(ir_node, prefix))
         for node in prefix_nodes:
             node_id = id(node)
             if node_id in seen:
@@ -615,7 +780,7 @@ def check_replay_timeline_consistency(
 
     # Check 1: IR nodes without corresponding active timeline version
     for address in ir_nodes:
-        if address not in active_versions:
+        if _active_version_for_address(address, active_versions) is None:
             if _is_facet_timeline_address(address):
                 continue
             # Not necessarily a bug — the IR may contain base content that
@@ -639,7 +804,7 @@ def check_replay_timeline_consistency(
                         )
                     )
                     continue
-                note = selection_notes.get(address)
+                note = _selection_detail_for_address(address, selection_notes)
                 note_text = f" ({_selection_note_from_detail(note)})" if note else ""
                 violations.append(
                     f"IR_WITHOUT_TIMELINE: {address} present in IR "
@@ -662,7 +827,15 @@ def check_replay_timeline_consistency(
             continue
         if _address_present_in_materialized_tree(ir_node, address, ir_nodes):
             continue
-        if _complete_parent_snapshot_masks_descendant(
+        if _ancestor_repeal_masks_descendant(
+            address=address,
+            descendant_version=version,
+            active_versions=active_versions,
+        ) or _lower_parent_snapshot_masks_descendant(
+            address=address,
+            descendant_version=version,
+            active_versions=active_versions,
+        ) or _complete_parent_snapshot_masks_descendant(
             address=address,
             descendant_version=version,
             active_versions=active_versions,
@@ -886,18 +1059,23 @@ def _has_newer_active_descendant_overlay(
         parent_version.enacted,
         parent_version.operation_sequence,
     )
-    return any(
-        descendant_version is not None
-        and descendant_address.path[: len(address.path)] == address.path
-        and len(descendant_address.path) > len(address.path)
-        and (
-            descendant_version.effective,
-            descendant_version.enacted,
-            descendant_version.operation_sequence,
-        )
-        > parent_order
-        for descendant_address, descendant_version in active_versions.items()
-    )
+    for address_alias in _legacy_schedule_address_aliases(address):
+        for descendant_address, descendant_version in active_versions.items():
+            if descendant_version is None:
+                continue
+            if len(descendant_address.path) <= len(address_alias.path):
+                continue
+            if descendant_address.path[: len(address_alias.path)] != address_alias.path:
+                continue
+            if address_alias.root != descendant_address.root:
+                continue
+            if (
+                descendant_version.effective,
+                descendant_version.enacted,
+                descendant_version.operation_sequence,
+            ) > parent_order:
+                return True
+    return False
 
 
 def _section_path_depth(address: LegalAddress) -> int | None:
@@ -945,7 +1123,7 @@ def _nearest_same_source_ancestor_version(
         return None
     for depth in range(len(address.path) - 1, 0, -1):
         ancestor_address = legal_address_prefix(address, depth)
-        ancestor_version = active_versions.get(ancestor_address)
+        ancestor_version = _active_version_for_address(ancestor_address, active_versions)
         if ancestor_version is None or ancestor_version.content is None:
             continue
         if _source_statute_id(ancestor_version) == source_statute:
@@ -965,7 +1143,15 @@ def _same_source_descendant_shadow_violations(
             continue
         if version.content is None:
             continue
-        if _complete_parent_snapshot_masks_descendant(
+        if _ancestor_repeal_masks_descendant(
+            address=address,
+            descendant_version=version,
+            active_versions=active_versions,
+        ) or _lower_parent_snapshot_masks_descendant(
+            address=address,
+            descendant_version=version,
+            active_versions=active_versions,
+        ) or _complete_parent_snapshot_masks_descendant(
             address=address,
             descendant_version=version,
             active_versions=active_versions,
@@ -975,10 +1161,23 @@ def _same_source_descendant_shadow_violations(
         if ancestor_pair is None:
             continue
         ancestor_address, ancestor_version = ancestor_pair
+        if _has_newer_active_descendant_overlay(
+            address,
+            version,
+            active_versions,
+        ):
+            continue
         timeline_text = " ".join(irnode_to_text(version.content).split())
         if not timeline_text:
             continue
-        materialized_node = ir_nodes.get(address)
+        materialized_node = next(
+            (
+                ir_nodes[alias]
+                for alias in _legacy_schedule_address_aliases(address)
+                if alias in ir_nodes
+            ),
+            None,
+        )
         materialized_text = (
             " ".join(irnode_to_text(materialized_node).split())
             if materialized_node is not None
@@ -1024,9 +1223,21 @@ def _nearest_materialized_ancestor(
 ) -> tuple[LegalAddress, IRNode] | None:
     for depth in range(len(address.path) - 1, 0, -1):
         ancestor_address = legal_address_prefix(address, depth)
-        ancestor_node = ir_nodes.get(ancestor_address)
+        ancestor_node = next(
+            (
+                ir_nodes[alias]
+                for alias in _legacy_schedule_address_aliases(ancestor_address)
+                if alias in ir_nodes
+            ),
+            None,
+        )
         if ancestor_node is not None:
-            return ancestor_address, ancestor_node
+            selected_address = next(
+                alias
+                for alias in _legacy_schedule_address_aliases(ancestor_address)
+                if alias in ir_nodes
+            )
+            return selected_address, ancestor_node
     return None
 
 
@@ -1086,10 +1297,16 @@ def _complete_parent_snapshot_masks_descendant(
         return False
     for depth in range(len(address.path) - 1, 0, -1):
         parent_address = legal_address_prefix(address, depth)
-        parent_version = active_versions.get(parent_address)
+        parent_version = _active_version_for_address(parent_address, active_versions)
         if parent_version is None or parent_version.content is None:
             continue
-        if parent_address.leaf_kind() not in {"part", "chapter", "section"}:
+        if parent_address.leaf_kind() not in {
+            "schedule",
+            "part",
+            "chapter",
+            "section",
+            "subsection",
+        }:
             continue
         content = parent_version.content
         if (
@@ -1107,20 +1324,96 @@ def _complete_parent_snapshot_masks_descendant(
             # different source is not authority for hiding a child; the
             # materializer only admits this tie-break for a same-source section
             # snapshot with a proved structural payload.
-            if parent_address.leaf_kind() != "section":
-                continue
-            if _source_statute_id(parent_version) != _source_statute_id(descendant_version):
-                continue
-            if parent_version.operation_sequence < descendant_version.operation_sequence:
-                continue
-            if not any(
-                _kind_str(child.kind) in {"subsection", "item"} and child.label
-                for child in content.children
-            ):
+            if parent_address.leaf_kind() == "section":
+                if _source_statute_id(parent_version) != _source_statute_id(descendant_version):
+                    continue
+                if parent_version.operation_sequence < descendant_version.operation_sequence:
+                    continue
+                if not any(
+                    _kind_str(child.kind) in {"subsection", "item"} and child.label
+                    for child in content.children
+                ):
+                    continue
+            elif parent_address.leaf_kind() == "subsection":
+                if _source_statute_id(parent_version) != _source_statute_id(descendant_version):
+                    continue
+                if parent_version.operation_sequence < descendant_version.operation_sequence:
+                    continue
+            else:
                 continue
         if _node_has_relative_address(content, address.path[depth:]):
             continue
         return True
+    return False
+
+
+def _lower_parent_snapshot_masks_descendant(
+    *,
+    address: LegalAddress,
+    descendant_version: ProvisionVersion,
+    active_versions: Mapping[LegalAddress, ProvisionVersion],
+) -> bool:
+    """Mirror PIT masking for a selected lower-granularity parent snapshot.
+
+    ``materialize_pit_ex`` treats a selected parent below section/chapter/part
+    as the complete post-operation subtree for that address.  A later parent
+    snapshot therefore owns older child timeline rows even when the parent is
+    a subsection or definition paragraph rather than a section root.  The
+    invariant checker previously omitted this lower-parent branch and reported
+    the intentionally absent historical children as active replay defects.
+
+    The proof is deliberately temporal and address-based: only a strictly
+    newer parent version can mask the child, and structural renumber snapshots
+    remain outside this recovery lane. Equal-date precedence stays visible to
+    the existing typed complete-parent/source rules.
+    """
+
+    if len(address.path) <= 1:
+        return False
+    descendant_rank = (descendant_version.effective, descendant_version.enacted)
+    for depth in range(len(address.path) - 1, 0, -1):
+        parent_address = legal_address_prefix(address, depth)
+        parent_version = _active_version_for_address(parent_address, active_versions)
+        if parent_version is None or parent_version.content is None:
+            continue
+        if parent_address.leaf_kind() in {"schedule", "part", "chapter", "section"}:
+            continue
+        if parent_version.content.attrs.get(STRUCTURAL_RENUMBER_SNAPSHOT_ATTR) == "1":
+            continue
+        parent_rank = (parent_version.effective, parent_version.enacted)
+        if parent_rank > descendant_rank:
+            return True
+    return False
+
+
+def _ancestor_repeal_masks_descendant(
+    *,
+    address: LegalAddress,
+    descendant_version: ProvisionVersion,
+    active_versions: Mapping[LegalAddress, ProvisionVersion],
+) -> bool:
+    """Mirror PIT subtree masking for a selected ancestor repeal.
+
+    ``materialize_pit_ex`` removes every selected descendant whose effective
+    rank is at or before a selected ancestor tombstone.  The timeline map still
+    retains those historical child rows for auditability, so treating them as
+    active-but-missing materialized nodes would report a replay defect for an
+    intentional repeal.  Keep the exemption exact: a child effective after the
+    repeal remains independently actionable, and no address/text heuristic is
+    used to cross a missing ancestor.
+    """
+
+    if len(address.path) <= 1:
+        return False
+    descendant_date_rank = (descendant_version.effective, descendant_version.enacted)
+    for depth in range(len(address.path) - 1, 0, -1):
+        ancestor_address = legal_address_prefix(address, depth)
+        ancestor_version = _active_version_for_address(ancestor_address, active_versions)
+        if ancestor_version is None or ancestor_version.content is not None:
+            continue
+        ancestor_date_rank = (ancestor_version.effective, ancestor_version.enacted)
+        if descendant_date_rank <= ancestor_date_rank:
+            return True
     return False
 
 
@@ -1136,13 +1429,21 @@ def _active_descendant_materialization_violations(
             continue
         if version.content is None:
             continue
-        if _complete_parent_snapshot_masks_descendant(
+        if _ancestor_repeal_masks_descendant(
+            address=address,
+            descendant_version=version,
+            active_versions=active_versions,
+        ) or _lower_parent_snapshot_masks_descendant(
+            address=address,
+            descendant_version=version,
+            active_versions=active_versions,
+        ) or _complete_parent_snapshot_masks_descendant(
             address=address,
             descendant_version=version,
             active_versions=active_versions,
         ):
             continue
-        if address in ir_nodes or _resolve_nodes_at_path(ir_node, address.path):
+        if address in ir_nodes or _resolve_nodes_at_path(ir_node, address):
             continue
         timeline_text = _normalized_ir_text(version.content)
         if not timeline_text:
@@ -1158,7 +1459,7 @@ def _active_descendant_materialization_violations(
         if ancestor_pair is None:
             for depth in range(len(address.path) - 1, 0, -1):
                 prefix = legal_address_prefix(address, depth)
-                resolved = _resolve_nodes_at_path(ir_node, prefix.path)
+                resolved = _resolve_nodes_at_path(ir_node, prefix)
                 if resolved:
                     ancestor_pair = (prefix, resolved[0])
                     break
@@ -1367,7 +1668,7 @@ def check_all_timeline_invariants_typed(
         active_versions, selection_notes = _active_versions_with_selection_notes(timelines, pit_date)
 
         for address in ir_nodes:
-            if address in active_versions or _is_facet_timeline_address(address):
+            if _active_version_for_address(address, active_versions) is not None or _is_facet_timeline_address(address):
                 continue
             if len(address.path) <= 2:
                 ancestor_witness = _ancestor_owned_insert_descendant_witness(
@@ -1397,7 +1698,7 @@ def check_all_timeline_invariants_typed(
                         )
                     )
                     continue
-                note = selection_notes.get(address)
+                note = _selection_detail_for_address(address, selection_notes)
                 note_text = f" ({_selection_note_from_detail(note)})" if note else ""
                 typed_violations.append(
                     _typed_violation_from_address(
@@ -1418,7 +1719,15 @@ def check_all_timeline_invariants_typed(
                 continue
             materialized_node = _materialized_node_for_address(ir_node, address, ir_nodes)
             if materialized_node is None:
-                if _complete_parent_snapshot_masks_descendant(
+                if _ancestor_repeal_masks_descendant(
+                    address=address,
+                    descendant_version=version,
+                    active_versions=active_versions,
+                ) or _lower_parent_snapshot_masks_descendant(
+                    address=address,
+                    descendant_version=version,
+                    active_versions=active_versions,
+                ) or _complete_parent_snapshot_masks_descendant(
                     address=address,
                     descendant_version=version,
                     active_versions=active_versions,

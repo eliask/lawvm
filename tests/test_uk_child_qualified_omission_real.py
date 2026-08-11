@@ -4,13 +4,27 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.core.ir import IRNode
+from lawvm.core.semantic_types import FacetKind
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
 from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
 from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
+from lawvm.uk_legislation.nlp_parser import US
 from lawvm.uk_legislation.source_context import evict_source_root_caches
 
 
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+
+
+def _contains_ir_path(node: IRNode, path: tuple[tuple[str, str], ...]) -> bool:
+    """Return whether one descendant chain has the requested kind/label path."""
+    if not path:
+        return True
+    for child in node.children:
+        if child.kind.value == path[0][0] and child.label == path[0][1]:
+            if _contains_ir_path(child, path[1:]):
+                return True
+    return False
 
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
@@ -64,6 +78,54 @@ def test_real_103za_lettered_paragraph_omissions_refine_target_and_lower() -> No
         finally:
             for selection in selections:
                 evict_source_root_caches(selection.source_context.root)
+
+
+@pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
+def test_real_2020_1_definition_range_to_end_child_lowers_from_parent_context() -> None:
+    """The 2020/1 ``(d)(ii)`` row gets its definition term from its source parent."""
+    from farchive import Farchive
+
+    effect_id = "key-9bfe268fb822fac44c6ce619c5968c13"
+    with Farchive(str(_DB_PATH), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/1978/30", archive)
+        }
+        effect = effects[effect_id]
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=[],
+        )
+        try:
+            records: list[dict[str, object]] = []
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                source_root=selection.source_context.root,
+                lowering_rejections_out=records,
+                allow_payload_identity_synthesis=False,
+            )
+            assert len(ops) == 1
+            assert str(ops[0].action) == "text_patch"
+            assert ops[0].target.path == (("schedule", "1"),)
+            assert ops[0].text_patch is not None
+            assert ops[0].text_patch.selector.match_text == (
+                f"TEXT_IN_DEFINITION_The Treaties{US}FROM{US}its repeal{US}TO_END"
+            )
+            assert ops[0].text_patch.replacement == "IP completion day"
+            assert not [row for row in records if row.get("blocking")]
+            assert any(
+                row.get("rule_id")
+                == "uk_effect_source_parent_definition_range_to_end_text_patch"
+                and row.get("source_parent_id") == "schedule-5-paragraph-12-d"
+                for row in records
+            )
+        finally:
+            evict_source_root_caches(selection.source_context.root)
 
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
@@ -159,3 +221,66 @@ def test_real_2020_17_schedule_item_alias_omissions_replay() -> None:
                 by_id[node_id] = node.text or ""
             stack.extend(reversed(node.children))
         assert by_id == {node_id: text for node_id, _, text in expected.values()}
+
+
+@pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
+def test_real_2020_17_schedule_repeal_precedes_heading_snapshot() -> None:
+    """A descendant repeal must not leave an ancestor heading snapshot stale."""
+    from farchive import Farchive
+
+    from lawvm.uk_legislation.replay_executor import replay_uk_ops
+    from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
+    from lawvm.uk_legislation.uk_grafter import parse_uk_statute_ir_bytes
+
+    statute_id = "ukpga/2020/17"
+    enacted_url = f"https://www.legislation.gov.uk/{statute_id}/enacted/data.xml"
+    with Farchive(str(_DB_PATH), readonly=True) as archive:
+        enacted_bytes = archive.get(enacted_url)
+        assert enacted_bytes is not None
+        base = parse_uk_statute_ir_bytes(
+            enacted_bytes,
+            statute_id=statute_id,
+            version_label="enacted",
+            source_path=enacted_url,
+        )
+        ops = UKReplayPipeline(Path(".")).compile_ops_for_statute(
+            statute_id,
+            archive=archive,
+            allow_metadata_backfill=False,
+            allow_metadata_only_effects=False,
+            authority_mode="source_text_only",
+        )
+        heading_ops = [
+            op
+            for op in ops
+            if op.target.special is FacetKind.HEADING
+            and tuple(op.target.path) == (("schedule", "10"),)
+        ]
+        repeal_ops = [
+            op
+            for op in ops
+            if tuple(op.target.path)
+            == (("schedule", "10"), ("paragraph", "21"))
+        ]
+        assert len(heading_ops) == 1
+        assert len(repeal_ops) == 1
+        assert repeal_ops[0].sequence < heading_ops[0].sequence
+
+        snapshots = []
+        replay_uk_ops(
+            base,
+            ops,
+            allow_oracle_alignment=False,
+            lo_ops_out=snapshots,
+        )
+        heading_snapshot = next(
+            snapshot
+            for snapshot in snapshots
+            if snapshot.sequence == heading_ops[0].sequence
+            and tuple(snapshot.target.path) == (("schedule", "SCHEDULE 10"),)
+        )
+        assert heading_snapshot.payload is not None
+        assert not _contains_ir_path(
+            heading_snapshot.payload,
+            (("part", "PART 4"), ("paragraph", "21")),
+        )
