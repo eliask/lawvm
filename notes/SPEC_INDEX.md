@@ -102,6 +102,7 @@ the architecture, keep it explanatory.
 - [ACCIDENTAL_COMPLEXITY_A2_RULE_RESTATEMENT_INVENTORY_2026-08-11.md](ACCIDENTAL_COMPLEXITY_A2_RULE_RESTATEMENT_INVENTORY_2026-08-11.md) — descriptive A2 owner-selection inventory; maps FI finding restatement surfaces without minting a second registry or authority spine
 - [ACCIDENTAL_COMPLEXITY_C1_FI_COMPATIBILITY_LANE_INVENTORY_2026-08-11.md](ACCIDENTAL_COMPLEXITY_C1_FI_COMPATIBILITY_LANE_INVENTORY_2026-08-11.md) — descriptive C1 compatibility account; records the retired FI field-dispatch predecessor and remaining AmendmentOp/ResolvedOp consumers without deleting live shells
 - [ACCIDENTAL_COMPLEXITY_O1_SOURCE_ROOT_CACHE_RENT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_O1_SOURCE_ROOT_CACHE_RENT_2026-08-11.md) — descriptive O1 cache-rent account; records UK source-root cache ownership and eviction evidence without claiming measured performance payoff
+- [ACCIDENTAL_COMPLEXITY_F1_FI_WHOLE_SECTION_REPLACE_ACCOUNT_2026-08-11.md](ACCIDENTAL_COMPLEXITY_F1_FI_WHOLE_SECTION_REPLACE_ACCOUNT_2026-08-11.md) — descriptive F1 reconnaissance; bounds the exact FI whole-section replacement population and records the typed-owner/compatibility-writer frontier without authorizing replay cutover
 
 ## Theory and Long-Term Design
 
