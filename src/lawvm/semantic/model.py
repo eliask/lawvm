@@ -278,6 +278,18 @@ class SemanticDiffEvent:
     right_badge: str = ""
     oracle_diagnosis: str = ""
 
+    @property
+    def is_heading(self) -> bool:
+        """Return whether the typed event subject is a heading.
+
+        ``kind`` is a free-form evidence label (for example,
+        ``"heading_text_changed"``), so it must not decide the semantic lane.
+        The unit/facet fields are the typed subject of the event and therefore
+        own whether CTSF heading normalization applies.
+        """
+
+        return self.unit_kind == "heading" or self.facet_kind == "heading"
+
     @classmethod
     def from_mapping(cls, value: Mapping[str, object]) -> "SemanticDiffEvent":
         """Rehydrate a serialized event at the projection boundary.
