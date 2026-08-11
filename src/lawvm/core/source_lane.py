@@ -15,6 +15,29 @@ from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 
+# Only these statuses prove that an attempted lane supplied the selected
+# payload.  Other statuses deliberately remain open-ended for jurisdictional
+# diagnostics; in particular, ``selected_parse_failed`` and
+# ``context_selected_not_payload`` must never satisfy a routed-selection proof
+# merely because they share the ``selected`` prefix.
+SOURCE_LANE_SELECTION_SUCCESS_STATUSES: frozenset[str] = frozenset(
+    {"selected", "selected_existing_identical"}
+)
+
+
+def is_successful_source_lane_attempt_status(status: str) -> bool:
+    """Return whether ``status`` proves a successful source-lane selection.
+
+    The status vocabulary is intentionally not closed for diagnostic rows, but
+    this proof boundary is closed and exact.  Callers that need to recognize a
+    successful attempt must use this helper rather than a surface prefix test.
+    """
+
+    if not isinstance(status, str):
+        raise TypeError("source-lane attempt status must be a string")
+    return status in SOURCE_LANE_SELECTION_SUCCESS_STATUSES
+
+
 @dataclass(frozen=True, slots=True)
 class SourceLaneAttempt:
     lane: str
@@ -106,7 +129,7 @@ class SourceLaneSelectionEvidence:
         selected_attempt_lanes = frozenset(
             attempt.lane
             for attempt in self.attempts
-            if str(attempt.lane_attempt_status).startswith("selected")
+            if is_successful_source_lane_attempt_status(attempt.lane_attempt_status)
         )
         if (
             self.selected_lane not in attempt_lanes
