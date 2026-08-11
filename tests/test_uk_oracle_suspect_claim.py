@@ -315,9 +315,9 @@ def _proof_fixture(*, applied: bool = True) -> tuple[
     node = next(surface for surface in snapshot.nodes if surface.key == key)
     row = UKComparisonRow(
         key=key,
-        disposition=UKComparisonDisposition.ONLY_REPLAY,
-        replay=node,
-        oracle=None,
+        disposition=UKComparisonDisposition.ONLY_ORACLE,
+        replay=None,
+        oracle=node,
     )
     applied_text = "true" if applied else "false"
     feed = (
@@ -400,6 +400,34 @@ def test_oracle_suspect_proof_requires_exact_landed_chain() -> None:
     )
     assert validation.validated is True
     assert validation.rule_id == ORACLE_SUSPECT_PROOF_VALIDATED_RULE_ID
+
+
+def test_oracle_suspect_proof_rejects_replay_only_subject() -> None:
+    claim, row, account, receipts, audits, events = _proof_fixture()
+    replay_only = replace(
+        row,
+        disposition=UKComparisonDisposition.ONLY_REPLAY,
+        replay=row.oracle,
+        oracle=None,
+    )
+    validation = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=replay_only,
+        commensurability=UKCheckpointCommensurability(
+            left_digest=claim.coordinate_digest,
+            right_digest=claim.coordinate_digest,
+            status=UKCheckpointCommensurabilityStatus.EXACT,
+        ),
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="b" * 64,
+        receipts=receipts,
+        write_audits=audits,
+        mutation_events=events,
+    )
+
+    assert validation.validated is False
+    assert "oracle-only" in validation.reason
 
 
 def test_oracle_suspect_proof_rejects_unrooted_target_side_channels() -> None:

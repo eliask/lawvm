@@ -502,6 +502,13 @@ def _row_terminal(
         effect_terminal = _effect_terminal(effect_account)
         if effect_terminal is not None:
             return effect_terminal, "effect-feed account is not complete"
+        if proof_validation is not None and proof_validation.validated:
+            return (
+                UKDivergenceTerminal.ORACLE_SUSPECT_PROVED,
+                proof_validation.reason,
+            )
+        if proof_validation is not None:
+            return UKDivergenceTerminal.ORACLE_SUSPECT_UNPROVED, proof_validation.reason
         if evidence is not None and evidence.source_effect_ids:
             return (
                 UKDivergenceTerminal.OPERATION_REJECTED,
@@ -518,16 +525,10 @@ def _row_terminal(
         effect_terminal = _effect_terminal(effect_account)
         if effect_terminal is not None:
             return effect_terminal, "effect-feed account is not complete"
-        if proof_validation is not None and proof_validation.validated:
-            return (
-                UKDivergenceTerminal.ORACLE_SUSPECT_PROVED,
-                proof_validation.reason,
-            )
-        if proof_validation is not None:
-            return UKDivergenceTerminal.ORACLE_SUSPECT_UNPROVED, proof_validation.reason
         return (
             UKDivergenceTerminal.ORACLE_SUSPECT_UNPROVED,
-            "replay-only node has no authored exact oracle-suspect proof",
+            "replay-only node cannot be an oracle-suspect feed repeal; "
+            "retain it as an unproved oracle-side divergence",
         )
     raise ValueError(f"{UK_DIVERGENCE_ACCOUNT_RULE_ID}: unsupported comparison disposition")
 

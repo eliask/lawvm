@@ -271,9 +271,9 @@ def test_evidence_side_channels_cannot_claim_a_different_rooted_subject() -> Non
     assert "uk_divergence_account_evidence_target_binding_mismatch" in account.conservation.violations
 
 
-def test_only_replay_proof_claim_requires_full_exact_chain() -> None:
-    replay = snapshot_from_ir(_statute(_section("1", "replay")))
-    oracle = snapshot_from_ir(_statute())
+def test_only_oracle_proof_claim_requires_full_exact_chain() -> None:
+    replay = snapshot_from_ir(_statute())
+    oracle = snapshot_from_ir(_statute(_section("1", "keeper")))
     rows = compare_snapshots(replay, oracle)
     key = next(row.key for row in rows if row.key.address.leaf_kind() == "section")
     path = (("lawvm_root", "body"), ("section", "1"))

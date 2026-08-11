@@ -250,8 +250,10 @@ def validate_oracle_suspect_proof(
 
     if comparison_row.key != claim.subject:
         return reject("claim subject does not match the comparison row")
-    if comparison_row.disposition is not UKComparisonDisposition.ONLY_REPLAY:
-        return reject("oracle-suspect proof requires a rooted replay-only comparison row")
+    if comparison_row.disposition is not UKComparisonDisposition.ONLY_ORACLE:
+        return reject(
+            "oracle-suspect proof requires a rooted oracle-only comparison row"
+        )
     if commensurability.status is not UKCheckpointCommensurabilityStatus.EXACT:
         return reject("oracle-suspect proof requires exact coordinate commensurability")
     if (
