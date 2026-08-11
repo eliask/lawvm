@@ -1317,6 +1317,22 @@ def _merge_sv_attribution_diagnostics(
 _BENCH_ADDRESS_PATH_KINDS = frozenset(
     {"part", "chapter", "section", "subsection", "item", "subitem"}
 )
+_BENCH_PATH_KIND_ALIASES = {
+    # The semantic comparison waist canonicalizes paragraph nodes to ``item``
+    # (and subparagraph nodes to ``subitem``). Findings and LegalAddress
+    # witnesses can still carry the source structural name; normalize that
+    # representation at this projection seam so the witness remains exact
+    # instead of being silently truncated. This never changes replay state.
+    "paragraph": "item",
+    "subparagraph": "subitem",
+}
+
+
+def _canonical_bench_path_kind(raw_kind: object) -> str:
+    """Map typed structural aliases into the semantic comparison vocabulary."""
+
+    kind = str(raw_kind or "").strip().lower()
+    return _BENCH_PATH_KIND_ALIASES.get(kind, kind)
 
 
 def _strict_bench_label(kind: str, raw_label: object) -> str | None:
@@ -1329,6 +1345,7 @@ def _strict_bench_label(kind: str, raw_label: object) -> str | None:
     outcome for a malformed projection.
     """
 
+    kind = _canonical_bench_path_kind(kind)
     label = str(raw_label).strip()
     if not label:
         return None
@@ -1356,7 +1373,7 @@ def _terminal_target_path(address: object) -> tuple[tuple[str, str], ...]:
     for raw_step in raw_path:
         if not isinstance(raw_step, (tuple, list)) or len(raw_step) != 2:
             continue
-        kind = str(raw_step[0]).strip().lower()
+        kind = _canonical_bench_path_kind(raw_step[0])
         label = str(raw_step[1]).strip()
         if kind not in _BENCH_ADDRESS_PATH_KINDS:
             continue
@@ -1382,7 +1399,7 @@ def _terminal_section_key(address: object) -> str:
     for raw_step in raw_path:
         if not isinstance(raw_step, (tuple, list)) or len(raw_step) != 2:
             continue
-        kind = str(raw_step[0]).strip().lower()
+        kind = _canonical_bench_path_kind(raw_step[0])
         if kind not in {"part", "chapter", "section"}:
             continue
         label = str(raw_step[1]).strip()
@@ -1413,13 +1430,13 @@ def _event_target_path(event: Mapping[str, object]) -> tuple[tuple[str, str], ..
     for raw_token in raw_path:
         if isinstance(raw_token, Mapping):
             token_mapping = cast(Mapping[str, object], raw_token)
-            kind = str(token_mapping.get("kind") or "").strip().lower()
+            kind = _canonical_bench_path_kind(token_mapping.get("kind"))
             label = str(token_mapping.get("label") or "").strip()
         else:
             match = _BENCH_ADDRESS_TOKEN_RE.match(str(raw_token).strip())
             if match is None:
                 continue
-            kind = match.group("kind").lower()
+            kind = _canonical_bench_path_kind(match.group("kind"))
             label = match.group("label").strip()
         if kind not in _BENCH_ADDRESS_PATH_KINDS:
             continue
@@ -1639,10 +1656,10 @@ def _comparison_path_from_raw(value: object) -> tuple[tuple[str, str], ...]:
     for raw_step in value:
         if isinstance(raw_step, Mapping):
             raw_mapping = cast(Mapping[str, object], raw_step)
-            kind = str(raw_mapping.get("kind") or "").strip().lower()
+            kind = _canonical_bench_path_kind(raw_mapping.get("kind"))
             label = str(raw_mapping.get("label") or "").strip()
         elif isinstance(raw_step, (tuple, list)) and len(raw_step) == 2:
-            kind = str(raw_step[0]).strip().lower()
+            kind = _canonical_bench_path_kind(raw_step[0])
             label = str(raw_step[1]).strip()
         else:
             continue
@@ -1669,13 +1686,13 @@ def _comparison_event_full_path(event: Mapping[str, object]) -> tuple[tuple[str,
     for raw_step in raw_path:
         if isinstance(raw_step, Mapping):
             raw_mapping = cast(Mapping[str, object], raw_step)
-            kind = str(raw_mapping.get("kind") or "").strip().lower()
+            kind = _canonical_bench_path_kind(raw_mapping.get("kind"))
             label = str(raw_mapping.get("label") or "").strip()
         else:
             match = _BENCH_ADDRESS_TOKEN_RE.match(str(raw_step).strip())
             if match is None:
                 continue
-            kind = match.group("kind").lower()
+            kind = _canonical_bench_path_kind(match.group("kind"))
             label = match.group("label").strip()
         if kind not in _BENCH_ADDRESS_PATH_KINDS:
             continue

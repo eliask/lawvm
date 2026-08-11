@@ -219,6 +219,49 @@ def test_sv_source_pathology_join_projects_canonical_owner_prefix() -> None:
     ) == ("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",)
 
 
+def test_sv_source_pathology_join_maps_paragraph_to_semantic_item_exactly() -> None:
+    """Source ``paragraph`` witnesses align to semantic ``item`` nodes only."""
+
+    finding = SimpleNamespace(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        source_statute="2013/277",
+        detail={
+            "code": "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",
+            "target_path": (
+                ("chapter", "1"),
+                ("section", "1a"),
+                ("subsection", "1"),
+                ("paragraph", "1"),
+            ),
+        },
+    )
+    row = SimpleNamespace(source_statute="2013/277", op_id="op-1")
+
+    matching_event = {
+        "semantic_path": [
+            "chapter:1",
+            "section:1a",
+            "subsection:1",
+            "item:1",
+        ]
+    }
+    assert bench._source_pathology_codes_for_event(
+        matching_event, (finding,), (row,)
+    ) == ("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",)
+
+    sibling_event = {
+        "semantic_path": [
+            "chapter:1",
+            "section:1a",
+            "subsection:1",
+            "item:13",
+        ]
+    }
+    assert bench._source_pathology_codes_for_event(
+        sibling_event, (finding,), (row,)
+    ) == ()
+
+
 def test_sv_source_pathology_join_accepts_exact_typed_operation_owner() -> None:
     finding = SimpleNamespace(
         kind="ELAB.SOURCE_PATHOLOGY",
