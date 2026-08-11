@@ -77,7 +77,10 @@ def test_swedish_inline_stub_is_projection_only_and_requires_explicit_lane() -> 
     )
 
     assert projected is not None
-    assert [child.label for child in projected.children] == ["1", "7"]
+    # The Swedish notice owns the printed ordinal (6), so projection must not
+    # fall back to the first-child position merely because the AKN stub lacks
+    # a <num> element.
+    assert [child.label for child in projected.children] == ["6", "7"]
     assert projected.children[0].label_basis == "editorial_repeal_notice"
     assert "upphävts" in (projected.children[0].text or "")
     assert observations == []
