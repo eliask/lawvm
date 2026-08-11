@@ -11,6 +11,7 @@ from lxml import etree
 import pytest
 
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
+from lawvm.core.ir import LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import PhaseResult
@@ -1129,6 +1130,81 @@ def test_real_replay_uses_fi_johto_and_sv_materialized_text() -> None:
         )
         assert "Administrativ ställning" in text
         assert "Hallinnollinen asema" not in text
+    finally:
+        store.close()
+
+
+def test_real_fi_sv_replay_exports_complete_section_before_heading_noop() -> None:
+    """A complete 2016/72 section replace owns its explicit heading member.
+
+    The Finnish johtolause carries both ``12 §`` and its heading facet while
+    the Swedish body supplies the replacement section.  The heading operation
+    is an apply-owned ``NO_APPLY_PASS`` after the complete section write; the
+    timeline must retain one source-complete section version and materialize
+    the Swedish heading rather than falling back to the base version.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "2006/1272")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2006/1272 pair")
+
+        pathologies = []
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2006/1272",
+                mode="legal_pit",
+                as_of="2026-08-10",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(source_pathologies_out=pathologies),
+        )
+        address = LegalAddress(
+            path=(("part", "2"), ("chapter", "3"), ("section", "12"))
+        )
+        timelines = result.timelines
+        assert timelines is not None
+        timeline = timelines.get(address)
+        assert timeline is not None
+        replacement_versions = [
+            version
+            for version in timeline.versions
+            if version.effective == "2016-01-29"
+            and version.source is not None
+            and version.source.statute_id == "2016/72"
+        ]
+        assert len(replacement_versions) == 1
+        content = replacement_versions[0].content
+        assert content is not None
+        assert content.children[1].text == (
+            "Rätt till partiell förtida ålderspension"
+        )
+        assert not [
+            pathology
+            for pathology in pathologies
+            if pathology.source_statute == "2016/72"
+            and pathology.target_label == "chapter:3/section:12"
+        ]
+        section = result.materialized_state.find_section("12", "3", "2")
+        assert section is not None
+        assert section.children[1].text == (
+            "Rätt till partiell förtida ålderspension"
+        )
     finally:
         store.close()
 
