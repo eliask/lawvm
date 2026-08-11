@@ -166,7 +166,12 @@ The architecture is partially realized. Core has real typed contracts and
 Finland exercises them deeply, but there are still migration seams:
 
 - Finland `AmendmentOp` and `ResolvedOp` remain compatibility shells.
-- Legacy apply dispatch still exists for bounded cases.
+- The old field-dispatch implementation was deleted after the saved corpus
+  showed zero executed body statements.  The remaining
+  `apply_intent_facade` `legacy_strict_only` branch is a fail-loud residual and
+  compatibility/reporting projection; it is not a semantic legacy replay
+  route.  `CanonicalIntent` → `apply_typed_dispatch` is the sole live apply
+  dispatcher.
 - Some temporal and migration semantics are still projected through Finland
   replay products while core ownership matures.
 - Finland should adopt the UK evidence/workqueue discipline for its next
