@@ -4,6 +4,7 @@ import pytest
 from pathlib import Path
 
 from lawvm.us_federal.bench import BenchWindow, WindowStatus, evaluate_window
+from lawvm.us_federal.dry_run import build_us_dry_run_partial_from_archive
 from lawvm.us_federal.source_account import (
     SOURCE_ACCOUNT_BLOCKED_RULE_ID,
     SOURCE_ACCOUNT_PARTIAL_RULE_ID,
@@ -158,3 +159,39 @@ def test_partial_window_runs_available_sources_and_keeps_missing_law_accounted()
         if row.request.locator == plaw_locator(99, 2)
     )
     assert missing.status is USSourceStatus.UNAVAILABLE
+
+
+def test_partial_assembly_accounts_explicit_official_manifestation_ladder() -> None:
+    archive = _Archive(
+        {
+            "us://usc/2023/title99.htm": _BEFORE,
+            "us://usc/2024/title99.htm": _AFTER,
+            "us://slip/99-2.html": b"official slip manifestation",
+        }
+    )
+    assembly = build_us_dry_run_partial_from_archive(
+        archive,
+        title=99,
+        before_year=2023,
+        after_year=2024,
+        plaw_locators={"PL 99-2": "us://plaw/99/publ2.xml"},
+        additional_manifestations=(
+            USSourceRequest(
+                source_id="slip:PL 99-2",
+                locator="us://slip/99-2.html",
+                role=USSourceRole.SLIP_LAW_HTML,
+                required=False,
+                relation_to="plaw:PL 99-2",
+            ),
+        ),
+    )
+    assert assembly.report is not None
+    assert assembly.source_account.status is USSourceWindowStatus.PARTIAL
+    slip = next(
+        row
+        for row in assembly.source_account.manifestations
+        if row.request.source_id == "slip:PL 99-2"
+    )
+    assert slip.status is USSourceStatus.AVAILABLE
+    assert slip.request.relation_to == "plaw:PL 99-2"
+    assert slip.digest.startswith("sha256:")

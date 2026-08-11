@@ -9826,6 +9826,7 @@ def _archive_source_requests(
     before_year: int,
     after_year: int,
     plaw_locators: Mapping[str, str],
+    additional_manifestations: Iterable[USSourceRequest] = (),
 ) -> tuple[USSourceRequest, ...]:
     requests: list[USSourceRequest] = [
         USSourceRequest(
@@ -9851,6 +9852,10 @@ def _archive_source_requests(
         )
         for statute_id, locator in sorted(plaw_locators.items())
     )
+    # Alternate official manifestations are supplied as already-identified
+    # typed requests.  Their locator/role relationship is evidence only; this
+    # seam never invents a namespace or treats similar bytes as equivalent.
+    requests.extend(additional_manifestations)
     return tuple(requests)
 
 
@@ -9864,6 +9869,7 @@ def build_us_dry_run_partial_from_archive(
     enacted: str = "",
     prior_edition_years: tuple[int, ...] = (),
     classification_index: Any = None,
+    additional_manifestations: Iterable[USSourceRequest] = (),
 ) -> USDryRunArchiveAssembly:
     """Assemble a window without erasing unavailable Public Law rows.
 
@@ -9872,7 +9878,11 @@ def build_us_dry_run_partial_from_archive(
     the available blob map solely for this dry-run and remain visible in the
     returned account.  This function intentionally leaves the historical strict
     :func:`build_us_dry_run_from_archive` behavior unchanged for callers that
-    require an all-source gate.
+    require an all-source gate.  ``additional_manifestations`` is an explicit
+    official-source ladder supplied by acquisition (for example a slip-law HTML
+    row related to ``plaw:PL 118-5``).  It is hashed and accounted for but never
+    substituted into the Public Law byte map or treated as semantically
+    equivalent by this function.
     """
 
     requests = _archive_source_requests(
@@ -9880,6 +9890,7 @@ def build_us_dry_run_partial_from_archive(
         before_year=before_year,
         after_year=after_year,
         plaw_locators=plaw_locators,
+        additional_manifestations=additional_manifestations,
     )
     account, available = build_source_account(requests, archive.get)
     if account.status is USSourceWindowStatus.BLOCKED:
