@@ -740,8 +740,18 @@ class MaterializationResult:
     ) -> ArtifactEnvelope[dict[str, object]]:
         """Wrap the complete PIT materialization account in a durable artifact."""
         blockers = tuple(issue.rule_id for issue in self.issues if issue.blocking)
+        account_blockers: list[str] = []
         if self.materialization_status == "degraded_missing_scope":
-            blockers = (MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON, *blockers)
+            account_blockers.append(MATERIALIZATION_MISSING_SCOPE_RESIDUAL_REASON)
+        if self.certificate is None:
+            # The wire artifact must not claim completion when its selected
+            # address denominator was never certified.  Keep the same stable
+            # residual rule used by the StageResult adapter so all output waists
+            # fail closed consistently.
+            account_blockers.append(
+                MATERIALIZATION_MISSING_COVERAGE_CERTIFICATE_RESIDUAL_REASON
+            )
+        blockers = (*account_blockers, *blockers)
         status = ProcessingStatus(kind="partial", blockers=blockers) if blockers else ProcessingStatus(kind="complete")
         certificate_payload: Optional[dict[str, object]] = None
         if self.certificate is not None:
