@@ -8,6 +8,7 @@ from lxml import etree as ET
 from typing import Any, Optional
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.target_resolution import (
     SCOPE_CONFIDENCE_EXPLICIT_SOURCE,
@@ -576,7 +577,11 @@ def reject_schedule_entry_missing_source(
         effect=effect,
         extracted_el=extracted_el,
         extracted_text=extracted_text,
-        detail={"target_ref": t_str, "target": str(target), "action": action},
+        detail={
+            "target_ref": t_str,
+            "target": legal_address_identity_token(target),
+            "action": action,
+        },
     )
     return True
 
@@ -619,7 +624,7 @@ def reject_structural_pseudo_definition_target(
             detail={
                 "strict_profile_name": _uk_sp.core_profile.name,
                 "target_ref": t_str,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "action": action,
                 "lifted_rejection_rule_id": (
                     "uk_effect_structural_pseudo_definition_target_rejected"
@@ -643,7 +648,11 @@ def reject_structural_pseudo_definition_target(
         effect=effect,
         extracted_el=extracted_el,
         extracted_text=extracted_text,
-        detail={"target_ref": t_str, "target": str(target), "action": action},
+        detail={
+            "target_ref": t_str,
+            "target": legal_address_identity_token(target),
+            "action": action,
+        },
     )
     return True
 
@@ -735,7 +744,7 @@ def reject_external_or_partial_whole_act_scope(
                 detail={
                     "strict_profile_name": uk_strict_profile.core_profile.name,
                     "target_ref": t_str,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "effect_type": effect_type,
                     "action": action,
                     "affecting_act_id": effect.affecting_act_id,
@@ -764,7 +773,7 @@ def reject_external_or_partial_whole_act_scope(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "effect_type": effect_type,
                 "action": action,
                 "affecting_act_id": effect.affecting_act_id,
@@ -792,7 +801,7 @@ def reject_external_or_partial_whole_act_scope(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": t_str,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "effect_type": effect_type,
                     "action": action,
                     "strict_disposition": "block",
@@ -816,7 +825,7 @@ def reject_external_or_partial_whole_act_scope(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "effect_type": effect_type,
                 "action": action,
             },
@@ -856,7 +865,7 @@ def reject_external_or_partial_whole_act_scope(
                     detail={
                         "strict_profile_name": _uk_sp.core_profile.name,
                         "target_ref": t_str,
-                        "target": str(target),
+                        "target": legal_address_identity_token(target),
                         "lifted_rejection_rule_id": (
                             "uk_effect_empty_type_whole_act_action_rejected"
                         ),
@@ -880,7 +889,7 @@ def reject_external_or_partial_whole_act_scope(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": t_str,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "inferred_action": action,
                 },
             )
@@ -989,7 +998,10 @@ def resolve_effect_target_context(
             effect=effect,
             extracted_el=extracted_el,
             extracted_text=extracted_text,
-            detail={"target_ref": t_str, "target": str(target)},
+            detail={
+                "target_ref": t_str,
+                "target": legal_address_identity_token(target),
+            },
         )
     if any(kind == "subsection" and label == "proviso" for kind, label in target.path):
         new_path = []
@@ -1129,8 +1141,8 @@ def refine_enacted_schedule_table_row_part_target(
         extracted_text=extracted_text,
         detail={
             "target_ref": t_str,
-            "metadata_target": str(target),
-            "refined_target": str(refined_target),
+            "metadata_target": legal_address_identity_token(target),
+            "refined_target": legal_address_identity_token(refined_target),
             "source_part_label": source_schedule_table_row_part_label,
             "source_rule_id": str(extracted_el.get("source_rule_id") or "") if extracted_el is not None else "",
             "source_row_text": str(extracted_el.get("source_row_text") or "") if extracted_el is not None else "",
@@ -1142,12 +1154,12 @@ def refine_enacted_schedule_table_row_part_target(
                     "paragraph under a unique schedule Part."
                 ),
                 resolution_status=TARGET_RECOVERED,
-                source_target=str(target),
-                selected_target=str(refined_target),
+                source_target=legal_address_identity_token(target),
+                selected_target=legal_address_identity_token(refined_target),
                 candidate_count=1,
                 candidates=(
                     TargetResolutionCandidate(
-                        target=str(refined_target),
+                        target=legal_address_identity_token(refined_target),
                         reason="enacted_schedule_table_row_part_context",
                         detail={
                             "target_ref": t_str,
@@ -1213,8 +1225,8 @@ def refine_source_text_schedule_paragraph_target(
         extracted_text=extracted_text,
         detail={
             "target_ref": t_str,
-            "metadata_target": str(target),
-            "source_target": str(refined_target),
+            "metadata_target": legal_address_identity_token(target),
+            "source_target": legal_address_identity_token(refined_target),
             "target_resolution": TargetResolutionCoverage(
                 rule_id=_UK_SOURCE_TEXT_SCHEDULE_PARAGRAPH_TARGET_OVERRIDE_RULE_ID,
                 phase="lowering",
@@ -1224,11 +1236,11 @@ def refine_source_text_schedule_paragraph_target(
                 ),
                 resolution_status=TARGET_RECOVERED,
                 source_target=t_str,
-                selected_target=str(refined_target),
+                selected_target=legal_address_identity_token(refined_target),
                 candidate_count=1,
                 scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE,
                 detail={
-                    "metadata_target": str(target),
+                    "metadata_target": legal_address_identity_token(target),
                     "jurisdiction_status": "explicit_source_schedule_paragraph_overrides_metadata",
                 },
             ).to_diagnostic_detail(),
@@ -1278,8 +1290,8 @@ def refine_flat_p1para_schedule_insert_target(
         extracted_text=extracted_text,
         detail={
             "target_ref": t_str,
-            "metadata_target": str(target),
-            "normalized_target": str(refined_target),
+            "metadata_target": legal_address_identity_token(target),
+            "normalized_target": legal_address_identity_token(refined_target),
             "removed_part_label": _addr_field(target, "part") or "",
             "target_resolution": TargetResolutionCoverage(
                 rule_id=_UK_NONADDRESSABLE_SCHEDULE_PART_INSERT_TARGET_RULE_ID,
@@ -1289,8 +1301,8 @@ def refine_flat_p1para_schedule_insert_target(
                     "the source-owned payload is a direct labelled schedule paragraph."
                 ),
                 resolution_status=TARGET_RECOVERED,
-                source_target=str(target),
-                selected_target=str(refined_target),
+                source_target=legal_address_identity_token(target),
+                selected_target=legal_address_identity_token(refined_target),
                 candidate_count=1,
                 scope_confidence=SCOPE_CONFIDENCE_EXPLICIT_SOURCE_WITH_CONTEXT,
                 detail={
@@ -1329,7 +1341,10 @@ def append_target_shape_observations(
             effect=effect,
             extracted_el=extracted_el,
             extracted_text=extracted_text,
-            detail={"target_ref": t_str, "target": str(target)},
+            detail={
+                "target_ref": t_str,
+                "target": legal_address_identity_token(target),
+            },
         )
     if _is_schedule_part_abbreviation_ref(t_str) and any(kind == "part" for kind, _label in target.path):
         _append_uk_effect_lowering_observation(
@@ -1345,7 +1360,10 @@ def append_target_shape_observations(
             effect=effect,
             extracted_el=extracted_el,
             extracted_text=extracted_text,
-            detail={"target_ref": t_str, "target": str(target)},
+            detail={
+                "target_ref": t_str,
+                "target": legal_address_identity_token(target),
+            },
         )
 
 
@@ -1384,8 +1402,8 @@ def refine_numbered_schedule_entry_repeal_target(
         extracted_text=extracted_text,
         detail={
             "target_ref": t_str,
-            "original_target": str(target),
-            "refined_target": str(refined_target),
+            "original_target": legal_address_identity_token(target),
+            "refined_target": legal_address_identity_token(refined_target),
         },
     )
     return refined_target

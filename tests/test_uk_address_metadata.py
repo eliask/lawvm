@@ -10,6 +10,9 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.effect_table_lowering import _uk_definition_pseudo_parent_target
 from lawvm.uk_legislation.effect_special_lowering import _address_from_serialized_path
+from lawvm.uk_legislation.effect_target_prelude import (
+    refine_numbered_schedule_entry_repeal_target,
+)
 from lawvm.uk_legislation.replay_target_diagnostics import _uk_recovery_target
 from lawvm.uk_legislation.replay_target_lookup import _target_resolution_address_for_node
 from lawvm.uk_legislation.source_definition_fragments import (
@@ -110,6 +113,61 @@ def test_source_definition_projection_preserves_target_identity_token() -> None:
         "@body section:10/subsection:1/paragraph:defn/paragraph:term[ordinals:0=2,1=3]"
     )
     assert records[0]["target"] == "@body section:10/subsection:1[ordinals:0=2,1=3]"
+
+
+def test_target_prelude_repeal_projection_preserves_root_and_parent_ordinals() -> None:
+    target = LegalAddress(
+        path=(("schedule", "2"), ("part", "2")),
+        root="supplements",
+        ordinals=((0, 2), (1, 3)),
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_target_prelude_identity",
+        effect_type="",
+        applied=True,
+        requires_applied=True,
+        modified="2025-01-01",
+        affected_uri="/id/ukpga/2020/1",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="1",
+        affected_provisions="Sch. 2 Pt. 2",
+        affecting_uri="/id/uksi/2025/1",
+        affecting_class="UnitedKingdomStatutoryInstrument",
+        affecting_year="2025",
+        affecting_number="1",
+        affecting_provisions="reg. 1",
+        affecting_title="Test Regulations",
+    )
+    records: list[dict[str, object]] = []
+
+    refined = refine_numbered_schedule_entry_repeal_target(
+        effect=effect,
+        action="repeal",
+        t_str="Sch. 2 Pt. 2",
+        target=target,
+        extracted_el=None,
+        extracted_text=(
+            "Part 2 of Schedule 2 is amended by omitting the entry in relation "
+            "to Traffic Commissioner (numbered 86)."
+        ),
+        lowering_rejections_out=records,
+    )
+
+    assert refined == LegalAddress(
+        path=(("schedule", "2"), ("part", "2"), ("paragraph", "86")),
+        root="supplements",
+        ordinals=((0, 2), (1, 3)),
+    )
+    row = next(
+        item
+        for item in records
+        if item["rule_id"] == "uk_effect_numbered_schedule_entry_repeal_target_refined"
+    )
+    assert row["original_target"] == "@supplements schedule:2/part:2[ordinals:0=2,1=3]"
+    assert row["refined_target"] == (
+        "@supplements schedule:2/part:2/paragraph:86[ordinals:0=2,1=3]"
+    )
 
 
 def test_compile_rejects_path_only_anchor_when_target_has_duplicate_ordinal(
