@@ -249,7 +249,7 @@ class UKReplayStateMixin:
     mutation_events_out: Optional[list[MutationEvent]]
     _current_mutation_op: Optional[LegalOperation]
     _uk_snapshot_physical_paths: list[TreePath]
-    _repealed_target_prefixes: set[str]
+    _repealed_target_prefixes: set[LegalAddress]
     _structure_mutation_serial: int
     _eid_lookup_index: Optional[dict[str, NodeIndexEntry]]
     _eid_lookup_ambiguous: set[str]
@@ -2308,16 +2308,14 @@ class UKReplayStateMixin:
         return True
 
     def _record_repealed_target(self, target: LegalAddress) -> None:
-        target_text = str(target or "").strip()
-        if target_text:
-            self._repealed_target_prefixes.add(target_text)
+        if isinstance(target, LegalAddress) and target.path:
+            self._repealed_target_prefixes.add(target)
 
     def _target_under_repealed_prefix(self, target: LegalAddress) -> bool:
-        target_text = str(target or "").strip()
-        if not target_text:
+        if not isinstance(target, LegalAddress) or not target.path:
             return False
         for prefix in self._repealed_target_prefixes:
-            if target_text == prefix or target_text.startswith(prefix + "/"):
+            if target.has_prefix(prefix):
                 return True
         return False
 

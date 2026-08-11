@@ -1148,3 +1148,27 @@ Evidence and gates:
 This closes a second duplicate-ordinal text-accounting seam under
 UK-TOT-019/021/026.  It does not change source precedence, grant replay
 authority to a display/projection key, or resolve any manual/source frontier.
+
+### v309 UK repealed-prefix occurrence and compartment identity (2026-08-11)
+
+The replay skip guard for work beneath an already repealed target stored
+prefixes as display strings.  Because the display form omits sparse duplicate
+ordinals, a repeal of one same-labelled occurrence could suppress later work
+for another occurrence; string prefixes also provided no typed compartment
+check.  Replay now retains `LegalAddress` prefixes and uses the core
+`has_prefix` relation, which compares the root, path, facet, and every ordinal
+coordinate in the surviving prefix.  Failed/no-op repeals are still not
+recorded by the existing landed-write gate.
+
+Evidence and gates:
+
+- production-path schedule repeal → later schedule-list insert regression
+  remains conserved as `uk_replay_repealed_target_gap`;
+- duplicate occurrence/compartment witness proves only the matching typed
+  prefix is considered repealed;
+- targeted Ruff/Ty clean; full replay-adjudication and schedule shards are
+  the remaining post-commit gate.
+
+This closes one legal-state/recovery identity seam under UK-TOT-019/020/021/
+026.  It does not reinterpret source labels, widen repeal scope, or turn
+display strings into legal identity.

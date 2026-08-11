@@ -207,6 +207,38 @@ def test_replay_honors_explicit_sibling_ordinal_through_replace() -> None:
     assert executor.statute.body.children[1].text == "changed second."
 
 
+def test_repealed_prefix_tracking_preserves_duplicate_ordinals_and_roots() -> None:
+    """A repealed occurrence covers only its typed occurrence and compartment."""
+
+    executor = UKReplayExecutor(_base_statute())
+    repealed = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+        root="body",
+    )
+    same_occurrence_child = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")),
+        ordinals=((0, 1), (1, 1)),
+        root="body",
+    )
+    other_occurrence_child = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")),
+        ordinals=((0, 2), (1, 1)),
+        root="body",
+    )
+    supplements_child = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")),
+        ordinals=((0, 1), (1, 1)),
+        root="supplements",
+    )
+
+    executor._record_repealed_target(repealed)
+
+    assert executor._target_under_repealed_prefix(same_occurrence_child) is True
+    assert executor._target_under_repealed_prefix(other_occurrence_child) is False
+    assert executor._target_under_repealed_prefix(supplements_child) is False
+
+
 def test_replay_recovery_adjudications_preserve_duplicate_ordinal_identity() -> None:
     """Recovery evidence identifies the ordinal-selected node below a Part."""
 
