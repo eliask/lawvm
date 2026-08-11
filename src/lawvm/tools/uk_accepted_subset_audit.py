@@ -609,6 +609,23 @@ def build_uk_accepted_subset_audit(
     else:
         accepted_entries = tuple((None, operation_id) for operation_id in accepted_ids)
 
+    accepted_index_set = set(accepted_indices)
+    accepted_id_set = set(accepted_ids)
+    for item in evidence:
+        is_accepted = (
+            item.operation_index in accepted_index_set
+            if item.operation_index >= 0
+            else item.operation_id in accepted_id_set
+        )
+        if not is_accepted:
+            findings.append(
+                _finding(
+                    item.operation_id,
+                    UK_ACCEPTED_SUBSET_EVIDENCE_KEY_RULE_ID,
+                    "evidence row is not bound to an accepted operation lane",
+                )
+            )
+
     if source_account is None or not source_account.complete:
         for _, operation_id in accepted_entries:
             findings.append(

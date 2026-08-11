@@ -757,6 +757,24 @@ Evidence and gates:
   tools shard (857 passed, 5 skipped, 2 xpassed), UK shard (5,701 passed,
   3 skipped), and release hygiene green (330.768s total).
 
+### v295 UK accepted-evidence lane conservation (2026-08-11)
+
+The accepted-subset checker now classifies every supplied evidence row against
+the accepted operation lane.  Evidence keyed to a rejected operation (by
+legacy id or explicit input position) emits the existing
+``uk_accepted_subset_audit.evidence_key_invalid`` finding and blocks the
+certificate; it remains present in the certificate root for audit rather than
+being silently discarded.  This closes a proof-plane conservation hole without
+changing replay or turning evidence into authority.
+
+Evidence and gates:
+
+- rejected-operation evidence negative witness plus the existing duplicate and
+  positional accepted-subset tests;
+- accepted-subset, structural review, divergence-account, and comparison set:
+  54 passed, 4 skipped;
+- targeted Ruff and Ty checks clean.
+
 ### v294 UK before-edge cycle refusal (2026-08-11)
 
 The low-level UK before-edge topological helper no longer returns the original

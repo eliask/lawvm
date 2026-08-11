@@ -9,6 +9,7 @@ from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
 from lawvm.tools.uk_accepted_subset_audit import (
     UK_ACCEPTED_SUBSET_COORDINATE_RULE_ID,
+    UK_ACCEPTED_SUBSET_EVIDENCE_KEY_RULE_ID,
     UK_ACCEPTED_SUBSET_MISSING_EVIDENCE_RULE_ID,
     UK_ACCEPTED_SUBSET_RECEIPT_RULE_ID,
     UK_ACCEPTED_SUBSET_MUTATION_RULE_ID,
@@ -217,6 +218,24 @@ def test_duplicate_operation_ids_without_positions_remain_blocked() -> None:
 
     assert audit.status is UKAcceptedSubsetStatus.BLOCKED
     assert audit.accounting_complete is False
+
+
+def test_evidence_for_rejected_operation_is_not_silent() -> None:
+    audit = build_uk_accepted_subset_audit(
+        ("op-accepted", "op-rejected"),
+        accepted_operation_ids=("op-accepted",),
+        rejected_operation_ids=("op-rejected",),
+        evidence=(_evidence(operation_id="op-rejected"),),
+        source_account=_account(),
+        commensurability=_coordinate(),
+    )
+
+    assert audit.status is UKAcceptedSubsetStatus.BLOCKED
+    assert any(
+        finding.rule_id == UK_ACCEPTED_SUBSET_EVIDENCE_KEY_RULE_ID
+        and "accepted operation lane" in finding.reason
+        for finding in audit.findings
+    )
 
 
 def test_certificate_root_commits_load_bearing_evidence_fields() -> None:
