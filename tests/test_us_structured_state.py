@@ -421,6 +421,57 @@ def test_structured_batch_counts_noop_separately_from_refusal() -> None:
     assert result.to_jsonable()["no_op_count"] == 1
 
 
+def test_structured_batch_allows_dependent_selector_after_witnessed_noop() -> None:
+    state = source_document_to_ir(_source_document()).root
+    noop = LegalOperation(
+        op_id="noop-parent",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(("title", "10"), ("section", "1"), ("subsection", "a"))
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Old text"),
+            replacement="Old text",
+        ),
+    )
+    dependent = replace(
+        noop,
+        op_id="dependent-child",
+        sequence=2,
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Old text"),
+            replacement="Child text",
+        ),
+    )
+    result = apply_us_structured_operations(
+        state,
+        (noop, dependent),
+        dependencies=(StructuredDependency("noop-parent", "dependent-child"),),
+    )
+    assert result.results[0].no_op
+    assert result.results[1].applied
+    assert "Child text" in result.state.children[0].children[0].children[0].text
+
+
+def test_structured_batch_rejects_dependency_predecessor_outside_batch() -> None:
+    state = source_document_to_ir(_source_document()).root
+    operation = LegalOperation(
+        op_id="only-op",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("title", "10"), ("section", "1"))),
+    )
+    with pytest.raises(ValueError, match="dependency predecessor"):
+        apply_us_structured_operations(
+            state,
+            (operation,),
+            dependencies=(StructuredDependency("missing-op", "only-op"),),
+        )
+
+
 def test_release_point_pilot_runs_parse_apply_and_after_parity() -> None:
     def release_xml(text: str) -> bytes:
         return f'''<?xml version="1.0"?>

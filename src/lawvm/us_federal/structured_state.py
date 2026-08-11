@@ -241,6 +241,20 @@ class StructuredDependency:
     successor_op_id: str
     rule_id: str = STRUCTURED_DEPENDENCY_RULE_ID
 
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("predecessor_op_id", self.predecessor_op_id),
+            ("successor_op_id", self.successor_op_id),
+        ):
+            if type(value) is not str or not value.strip():
+                raise ValueError(
+                    f"{STRUCTURED_DEPENDENCY_RULE_ID}: {field_name} must be non-empty text"
+                )
+        if self.predecessor_op_id == self.successor_op_id:
+            raise ValueError(f"{STRUCTURED_DEPENDENCY_RULE_ID}: self dependency")
+        if type(self.rule_id) is not str or not self.rule_id.strip():
+            raise ValueError(f"{STRUCTURED_DEPENDENCY_RULE_ID}: rule_id must be non-empty text")
+
 
 @dataclass(frozen=True, slots=True)
 class StructuredBatchResult:
@@ -1487,8 +1501,16 @@ def apply_us_structured_operations(
             f"{STRUCTURED_DEPENDENCY_RULE_ID}: duplicate operation IDs cannot be ordered"
         )
     for dependency in dependencies:
-        if dependency.predecessor_op_id == dependency.successor_op_id:
-            raise ValueError(f"{STRUCTURED_DEPENDENCY_RULE_ID}: self dependency")
+        if not isinstance(dependency, StructuredDependency):
+            raise TypeError(
+                f"{STRUCTURED_DEPENDENCY_RULE_ID}: dependencies must contain "
+                "StructuredDependency values"
+            )
+        if dependency.predecessor_op_id not in known_ids:
+            raise ValueError(
+                f"{STRUCTURED_DEPENDENCY_RULE_ID}: dependency predecessor "
+                f"{dependency.predecessor_op_id!r} is not in the batch"
+            )
         if dependency.successor_op_id not in known_ids:
             raise ValueError(
                 f"{STRUCTURED_DEPENDENCY_RULE_ID}: dependency successor "
@@ -1523,6 +1545,12 @@ def apply_us_structured_operations(
             result = apply_us_structured_operation(current, operation)
             if result.applied:
                 current = result.state
+                applied_ids.add(operation.op_id)
+            elif result.no_op:
+                # A witnessed no-op still completed its source instruction and
+                # therefore supplies the post-state on which a dependent
+                # selector may be evaluated.  Treating it as absent would turn
+                # a valid dependency into an order-only refusal.
                 applied_ids.add(operation.op_id)
         results.append(result)
     return StructuredBatchResult(
