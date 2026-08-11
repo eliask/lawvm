@@ -1926,7 +1926,17 @@ def source_targets_plain_subsection_moment(text: str, target_paragraph: int) -> 
     return re.search(_SUBSECTION_PLAIN_MOMENT_TPL.format(target=target), normalized) is not None
 
 
+@lru_cache(maxsize=512)
 def _johtolause_explicitly_binds_chapter_section(johto: str, chapter: str, section: str) -> bool:
+    """Return the typed scope prefilter result for one source/query triple.
+
+    The predicate is pure over its normalized source witness and labels.  Scope
+    recovery asks the same `(johto, chapter, section)` combinations repeatedly
+    while elaborating one amendment group, so a bounded cache avoids rebuilding
+    the same parametrized regexes and rescanning the same text.  This remains a
+    prefilter only; typed scope carriers and replay validation still own the
+    legal decision.
+    """
     def _chapter_pat(label: str) -> str:
         norm = _norm_num_token(str(label))
         m = re.fullmatch(r"(\d+)([a-z])?", norm, flags=re.I)

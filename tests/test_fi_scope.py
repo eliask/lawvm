@@ -288,6 +288,22 @@ def test_johtolause_explicitly_binds_range_interior_section() -> None:
     assert _johtolause_explicitly_binds_chapter_section(johto, "9", "32") is False
 
 
+def test_johtolause_scope_prefilter_reuses_pure_query_result() -> None:
+    johto = "lisätään 8 lukuun uusi 31–33 §, seuraavasti:"
+    predicate = _johtolause_explicitly_binds_chapter_section
+    predicate.cache_clear()
+    try:
+        assert predicate(johto, "8", "32") is True
+        first_info = predicate.cache_info()
+        assert predicate(johto, "8", "32") is True
+        second_info = predicate.cache_info()
+    finally:
+        predicate.cache_clear()
+
+    assert first_info.misses == 1
+    assert second_info.hits == 1
+
+
 def test_johtolause_explicitly_mentions_chaptered_section_target_requires_direct_pairing() -> None:
     assert _johtolause_explicitly_mentions_chaptered_section_target(
         "lisätään 1 luvun 5 §:n 1 momenttiin uusi 14 kohta",
