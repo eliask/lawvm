@@ -66,6 +66,9 @@ from lawvm.finland.payload_realization_binding import (
     PayloadRealizationBindingStatus,
     PayloadRealizationRelation,
 )
+from lawvm.finland.johtolause_supplements import (
+    supplemented_fi_effect_target_evidence,
+)
 from lawvm.finland.swedish_source_reference import (
     SwedishSourceReference,
     SwedishSourceReferenceParse,
@@ -172,6 +175,7 @@ class _FIEffectTargetProof:
     status: Literal["exact", "scope_reconciled", "missing"]
     matched_targets: tuple[LegalAddress, ...] = ()
     body_scope_reconciled: bool = False
+    witness_refs: tuple[str, ...] = ()
 
     @property
     def proved(self) -> bool:
@@ -179,17 +183,28 @@ class _FIEffectTargetProof:
 
     @property
     def proof_refs(self) -> tuple[str, ...]:
+        base_refs = self.witness_refs or ("fi_clause_ast_target",)
         if self.status == "exact":
-            return ("fi_clause_ast_target",)
+            return base_refs
         if self.status == "scope_reconciled":
-            refs = [
-                "fi_clause_ast_target",
-                "fi_clause_ast_target_scope_reconciled",
-            ]
+            refs = list(base_refs)
+            refs.append(
+                "fi_clause_ast_target_scope_reconciled"
+                if "fi_clause_ast_target" in base_refs
+                else "fi_supplemented_target_scope_reconciled"
+            )
             if self.body_scope_reconciled:
                 refs.append("fi_operation_body_target_scope_reconciled")
             return tuple(refs)
         return ()
+
+
+@dataclass(frozen=True, slots=True)
+class _FIEffectTargetEvidence:
+    """One source-owned FI target plus its typed proof references."""
+
+    address: LegalAddress
+    proof_refs: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -847,6 +862,11 @@ class AmendmentSourceModel:
         init=False,
         repr=False,
     )
+    _fi_effect_target_evidence_cache: tuple[_FIEffectTargetEvidence, ...] | None = field(
+        default=None,
+        init=False,
+        repr=False,
+    )
 
     def __post_init__(self) -> None:
         # Intrinsic content identity: present whenever bytes are present.
@@ -1474,26 +1494,60 @@ class AmendmentSourceModel:
         path.append((unit_kind, label))
         return LegalAddress(path=tuple(path))
 
-    def _fi_effect_targets(self) -> tuple[LegalAddress, ...]:
-        """Return FI parser-owned target addresses for this source expression."""
+    def _fi_effect_target_evidence(self) -> tuple[_FIEffectTargetEvidence, ...]:
+        """Return canonical and supplemented FI target evidence.
 
-        if self._fi_effect_targets_cache is not None:
-            return self._fi_effect_targets_cache
+        The ClauseAST remains the primary source witness.  The canonical
+        lowered operations add any parser-owned targets that are not represented
+        by a direct AST node, while the registered supplement lane contributes
+        only its named, evidence-only recovery targets.  Nothing returned here
+        authorizes replay or resolves a live target.
+        """
+
+        if self._fi_effect_target_evidence_cache is not None:
+            return self._fi_effect_target_evidence_cache
         johto = self.preamble_text().strip()
         if not johto:
+            self._fi_effect_target_evidence_cache = ()
             self._fi_effect_targets_cache = ()
-            return self._fi_effect_targets_cache
-        # The canonical FI parser owns this grammar.  Its ClauseAST is used as
-        # a source witness only; this adapter never emits or rewrites an op.
+            return self._fi_effect_target_evidence_cache
+
+        # The canonical FI parser owns this grammar.  Its ClauseAST and
+        # lowered LegalOperation targets are source witnesses only; this
+        # adapter never emits or rewrites an executable op.
+        from lawvm.finland.johtolause import extract_legal_ops_from_parse_result
         from lawvm.finland.johtolause.api import parse_clause
         from lawvm.core.clause_ast import LabelAmend, RefAmend, ScopedBlock, TextAmend
 
         parsed = parse_clause(johto, statute_id=self.source_ref)
         if parsed.parse_error is not None:
+            self._fi_effect_target_evidence_cache = ()
             self._fi_effect_targets_cache = ()
-            return self._fi_effect_targets_cache
+            return self._fi_effect_target_evidence_cache
 
-        targets: list[LegalAddress] = []
+        evidence: list[_FIEffectTargetEvidence] = []
+
+        def add_target(address: LegalAddress, proof_refs: tuple[str, ...]) -> None:
+            canonical = canonical_structural_address(address) or address
+            if not canonical.path:
+                return
+            for index, existing in enumerate(evidence):
+                if existing.address != canonical:
+                    continue
+                merged_refs = tuple(
+                    dict.fromkeys((*existing.proof_refs, *proof_refs))
+                )
+                evidence[index] = _FIEffectTargetEvidence(
+                    address=canonical,
+                    proof_refs=merged_refs,
+                )
+                return
+            evidence.append(
+                _FIEffectTargetEvidence(
+                    address=canonical,
+                    proof_refs=tuple(dict.fromkeys(proof_refs)),
+                )
+            )
 
         def visit(node: object) -> None:
             if isinstance(node, ScopedBlock):
@@ -1501,13 +1555,38 @@ class AmendmentSourceModel:
                     visit(child)
                 return
             if isinstance(node, (RefAmend, LabelAmend, TextAmend)):
-                targets.append(canonical_structural_address(node.target) or node.target)
+                add_target(node.target, ("fi_clause_ast_target",))
 
         for group in parsed.clause_ast.verb_groups:
             for node in group.nodes:
                 visit(node)
-        self._fi_effect_targets_cache = tuple(targets)
-        return self._fi_effect_targets_cache
+
+        # Keep the lowering seam as a typed source witness as well.  Some
+        # long mixed lists are flattened by the AST shape even though the
+        # canonical lowering still owns an exact LegalOperation target.
+        for operation in extract_legal_ops_from_parse_result(parsed):
+            if operation.target.path:
+                add_target(
+                    operation.target,
+                    ("fi_clause_ast_lowered_target",),
+                )
+
+        # These are the same FI supplement functions consumed by frontend
+        # lowering.  Their carriers are evidence-only and retain the witness
+        # rule that produced each recovered target.
+        for supplemented in supplemented_fi_effect_target_evidence(johto):
+            add_target(supplemented.address, supplemented.proof_refs)
+
+        self._fi_effect_target_evidence_cache = tuple(evidence)
+        self._fi_effect_targets_cache = tuple(item.address for item in evidence)
+        return self._fi_effect_target_evidence_cache
+
+    def _fi_effect_targets(self) -> tuple[LegalAddress, ...]:
+        """Return FI parser-owned target addresses for this source expression."""
+
+        if self._fi_effect_targets_cache is None:
+            self._fi_effect_target_evidence()
+        return self._fi_effect_targets_cache or ()
 
     @staticmethod
     def _effect_container_address(target: LegalAddress) -> LegalAddress | None:
@@ -1642,11 +1721,45 @@ class AmendmentSourceModel:
         """
 
         fi_targets = self._fi_effect_targets()
+        target_evidence = self._fi_effect_target_evidence()
+
+        def witness_refs_for_target(target: LegalAddress) -> tuple[str, ...]:
+            exact = [
+                item
+                for item in target_evidence
+                if item.address == target
+            ]
+            candidates = exact or [
+                item
+                for item in target_evidence
+                if item.address.has_path_prefix(target)
+                or target.has_path_prefix(item.address)
+            ]
+            if not candidates:
+                return ("fi_clause_ast_target",)
+            if not exact:
+                deepest = max(len(item.address.path) for item in candidates)
+                candidates = [
+                    item for item in candidates if len(item.address.path) == deepest
+                ]
+            return tuple(
+                dict.fromkeys(
+                    ref
+                    for item in candidates
+                    for ref in item.proof_refs
+                )
+            ) or ("fi_clause_ast_target",)
+
+        witness_refs = witness_refs_for_target(legal_target)
         if any(
             target.has_path_prefix(legal_target) or legal_target.has_path_prefix(target)
             for target in fi_targets
         ):
-            return _FIEffectTargetProof(status="exact", matched_targets=fi_targets)
+            return _FIEffectTargetProof(
+                status="exact",
+                matched_targets=fi_targets,
+                witness_refs=witness_refs,
+            )
 
         if not any(kind in {"part", "chapter"} for kind, _label in legal_target.path):
             return _FIEffectTargetProof(status="missing")
@@ -1661,6 +1774,7 @@ class AmendmentSourceModel:
             return _FIEffectTargetProof(
                 status="scope_reconciled",
                 matched_targets=tuple(unscoped),
+                witness_refs=witness_refs,
             )
 
         # The canonical FI compiler owns body-container scope.  A range such
@@ -1685,6 +1799,7 @@ class AmendmentSourceModel:
                     status="scope_reconciled",
                     matched_targets=(legal_target,),
                     body_scope_reconciled=True,
+                    witness_refs=witness_refs,
                 )
         return _FIEffectTargetProof(status="missing")
 

@@ -24,6 +24,9 @@ from lawvm.finland.expression_lane import (
     require_expression_source_reader,
 )
 from lawvm.finland.johtolause.api import parse_clause
+from lawvm.finland.johtolause_supplements import (
+    supplemented_fi_effect_target_evidence,
+)
 from lawvm.finland.metadata import get_johtolause
 from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.finland.payload_realization_binding import (
@@ -376,6 +379,65 @@ def test_partial_sv_johtolause_uses_exact_fi_target_body_inventory() -> None:
         and "sv_payload_inventory_exact_target" in projected.proof_refs
         for projected in projected_bindings
     )
+
+
+def test_fi_supplement_target_evidence_binds_mixed_sv_payload_targets() -> None:
+    """Mixed FI target residue is reused for the paired Swedish body seam."""
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = """
+    <akomaNtoso><act><preamble><formula><p>
+      muutetaan 2 §:n 2 momentin 6 kohta ja 15 ja 16 § sekä lisätään
+      2 §:n 2 momenttiin uusi 7 kohta, jolloin nykyinen 7 kohta siirtyy
+      8 kohdaksi, asetukseen uusi 16 a ja 16 b § sekä 19 §:ään uusi
+      3 momentti, jolloin nykyinen 3 momentti siirtyy 4 momentiksi,
+      seuraavasti:
+    </p></formula></preamble><body>
+      <section><num>15 §</num><content><p>finsk femton</p></content></section>
+      <section><num>16 §</num><content><p>finsk sexton</p></content></section>
+      <section><num>19 §</num><subsection><num>3 mom.</num>
+        <content><p>finsk nitton</p></content></subsection></section>
+    </body></act></akomaNtoso>
+    """.encode("utf-8")
+    sv = """
+    <akomaNtoso><act><preamble><formula name="enactingClause"><p>
+      ändras 15, 16 och 19 §§ som följer:
+    </p></formula></preamble><body>
+      <section><num>15 §</num><content><p>svensk femton</p></content></section>
+      <section><num>16 §</num><content><p>svensk sexton</p></content></section>
+      <section><num>19 §</num><subsection><num>3 mom.</num>
+        <content><p>svensk nitton</p></content></subsection></section>
+    </body></act></akomaNtoso>
+    """.encode("utf-8")
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="1980/375",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+
+    targets = {str(target) for target in model.fi_effect_target_addresses()}
+    assert "section:19/subsection:3" in targets
+    assert "section:16" in targets
+
+    bindings = {
+        str(binding.legal_target): binding
+        for binding in model.payload_realization_bindings()
+    }
+    assert bindings["section:19"].binding_status is PayloadRealizationBindingStatus.PROVED
+    assert bindings["section:16"].binding_status is PayloadRealizationBindingStatus.PROVED
+    assert "fi.mixed_explicit_target_supplement.v1" in bindings["section:19"].proof_refs
+
+
+def test_fi_supplement_target_evidence_does_not_promote_non_insert_moment_text() -> None:
+    """A nearby ``19 §:ssä`` phrase is not an inserted-moment target."""
+
+    evidence = supplemented_fi_effect_target_evidence(
+        "muutetaan 19 §:ssä oleva 3 momentti seuraavasti:"
+    )
+    assert all(str(item.address) != "section:19/subsection:3" for item in evidence)
 
 
 def test_chapter_scoped_payload_reconciles_unscoped_fi_clause_leaf() -> None:
@@ -1085,6 +1147,42 @@ def test_real_1992_163_chapter_binding_is_proved_from_exact_sv_body() -> None:
     assert binding.relation is PayloadRealizationRelation.IDENTICAL_ADDRESS
     assert binding.payload_source_unit_id == "chapter:5"
     assert "fi.payload_binding.container_context.v1" in binding.proof_refs
+
+
+def test_real_1980_375_mixed_targets_bind_exact_sv_payload_units() -> None:
+    """Real FI/SV witness for the mixed explicit-target source seam."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            pair = lane.source_pair(store, "1980/375")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1980/375 expression pair")
+
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="1980/375",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        targets = {str(target) for target in model.fi_effect_target_addresses()}
+        assert "section:19/subsection:3" in targets
+        bindings = {
+            str(binding.legal_target): binding
+            for binding in model.payload_realization_bindings()
+        }
+        for target in ("section:16", "section:19"):
+            assert bindings[target].binding_status is PayloadRealizationBindingStatus.PROVED
+            assert bindings[target].payload_source_unit_id == target
+    finally:
+        store.close()
 
 
 def test_source_model_pairs_translated_table_rows_by_unique_shared_tail() -> None:

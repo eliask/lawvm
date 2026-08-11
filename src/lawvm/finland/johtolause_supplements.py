@@ -61,6 +61,7 @@ from lawvm.finland.johtolause.clause_surface import (
 from lawvm.finland.johtolause.lexer import tokenize, witness_char_span
 from lawvm.finland.johtolause.scan import apply_annotations_with_jolloin_pairs
 from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.helpers import canonical_structural_address
 from lawvm.finland.johto_scope_mentions import (
     collect_johto_numbered_table_targets,
     expand_johto_section_label_range,
@@ -260,6 +261,21 @@ class MomentTargetClause:
     op_type: str
     raw_text: str
     table_labels: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class FiSupplementedEffectTargetEvidence:
+    """One target emitted by the registered FI supplement lane.
+
+    This is source/evidence-plane output only.  It lets an acquisition-side
+    source model account for targets that the canonical ClauseAST lowering
+    deliberately leaves as typed residue (for example a mixed ``19 §:ään uusi
+    3 momentti`` clause) without promoting the supplement into replay
+    authority or inventing a Swedish target resolver.
+    """
+
+    address: LegalAddress
+    proof_refs: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1068,6 +1084,68 @@ def _supplement_jolloin_moment_renumber_ops(
                 )
             )
     return supplemented
+
+
+def _supplemented_op_target_address(op: AmendmentOp) -> LegalAddress | None:
+    """Project one supplement op's typed selector into source evidence.
+
+    ``AmendmentOp`` deliberately keeps an unresolved selector when the source
+    did not declare an enclosing chapter/part.  The source-model projection
+    still needs the unscoped relative path as evidence; it must not pretend
+    that path is a live resolved identity.  Explicit scopes use the selector's
+    own typed projection unchanged.
+    """
+
+    selector = op.target_selector
+    address = selector.to_legal_address_if_complete()
+    if address is None:
+        address = LegalAddress(
+            path=tuple(
+                (segment.kind, _norm_num_token(segment.label))
+                for segment in selector.relative_path
+            ),
+            special=selector.special,
+        )
+    return canonical_structural_address(address) or address
+
+
+def supplemented_fi_effect_target_evidence(
+    johto: str,
+) -> tuple[FiSupplementedEffectTargetEvidence, ...]:
+    """Return registered FI recovery targets as evidence-only carriers.
+
+    The canonical ClauseAST/LegalOperation projection remains the primary
+    target owner.  This helper runs only the existing, named supplement lane
+    over an empty op list so it discovers the explicit residual constructions
+    that the primary lowering intentionally leaves for recovery.  It does not
+    emit legal operations, resolve live nodes, inspect payload text, or grant
+    replay authority.  Callers must union these carriers with canonical
+    parser-owned targets and retain their ``proof_refs``.
+    """
+
+    if not str(johto or "").strip():
+        return ()
+    supplemented: List[AmendmentOp] = []
+    supplemented = _supplement_item_and_moment_clause_ops(supplemented, johto)
+    supplemented = _supplement_mixed_explicit_clause_ops(supplemented, johto)
+    supplemented = _supplement_jolloin_moment_renumber_ops(supplemented, johto)
+
+    proof_by_address: dict[LegalAddress, list[str]] = {}
+    for op in supplemented:
+        address = _supplemented_op_target_address(op)
+        if address is None:
+            continue
+        proof_ref = op.witness_rule_id or "fi.supplemented_effect_target.v1"
+        refs = proof_by_address.setdefault(address, [])
+        if proof_ref not in refs:
+            refs.append(proof_ref)
+    return tuple(
+        FiSupplementedEffectTargetEvidence(
+            address=address,
+            proof_refs=tuple(refs),
+        )
+        for address, refs in proof_by_address.items()
+    )
 
 
 def _supplement_named_table_row_mixed_clause_ops(
