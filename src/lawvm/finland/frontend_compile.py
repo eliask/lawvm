@@ -2306,6 +2306,43 @@ class _LegalOperationProduct:
             raise TypeError("legal operation product diagnostics must be a tuple")
 
 
+@dataclass(frozen=True, slots=True)
+class _CitedScopeNormalizedOperationProduct:
+    """Preflight-owned LO normalization for one exact cited compile call.
+
+    The carrier is valid only for the immutable master/source-tree pair that
+    produced it.  It contains parser-owned legal operations after the same
+    scope normalization chain used by the full compiler; it contains no XML
+    root, source model, callback, or replay authority.
+    """
+
+    operations: tuple[LegalOperation, ...]
+    master_identity: int
+    source_tree_identity: int
+    source_model_identity: int | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.operations) is not tuple or not all(
+            isinstance(operation, LegalOperation) for operation in self.operations
+        ):
+            raise TypeError(
+                "cited scope normalized operation product operations must be a tuple"
+            )
+        if type(self.master_identity) is not int or self.master_identity <= 0:
+            raise ValueError("cited scope normalized operation product needs a master identity")
+        if type(self.source_tree_identity) is not int or self.source_tree_identity <= 0:
+            raise ValueError(
+                "cited scope normalized operation product needs a source-tree identity"
+            )
+        if self.source_model_identity is not None and (
+            type(self.source_model_identity) is not int
+            or self.source_model_identity <= 0
+        ):
+            raise ValueError(
+                "cited scope normalized operation product source-model identity is invalid"
+            )
+
+
 _cited_scope_cache: OrderedDict[_CitedScopeCacheKey, _CitedScopeMap] = OrderedDict()
 _cited_effective_date_cache: OrderedDict[str, str | None] = OrderedDict()
 _REINSTATEMENT_SECTION_LIST_FRAGMENT = (
@@ -2393,6 +2430,10 @@ def _cited_scope_preflight_has_candidate(
     cited_tree: "etree._Element",
     master: "ReplayState",
     legal_ops: Sequence[LegalOperation] | None = None,
+    source_model: "AmendmentSourceModel | None" = None,
+    normalized_legal_operations_out: list[
+        _CitedScopeNormalizedOperationProduct
+    ] | None = None,
 ) -> bool:
     """Prove that the cited-scope compiler has a typed scope candidate.
 
@@ -2413,14 +2454,6 @@ def _cited_scope_preflight_has_candidate(
     parsed_ops = cited_parse_result.parsed_ops
     if not parsed_ops:
         return True
-    # A parser-owned chapter/part is already a positive scope witness.  Avoid
-    # re-running the preflight chain for that common case; the full compiler
-    # still owns the final scope map and all later enrichments.
-    if any(
-        parsed_op.chapter or parsed_op.part
-        for parsed_op in parsed_ops
-    ):
-        return True
     typed_legal_ops = (
         tuple(legal_ops)
         if legal_ops is not None
@@ -2432,6 +2465,7 @@ def _cited_scope_preflight_has_candidate(
         list(typed_legal_ops),
         cited_johto,
         master,
+        source_model=source_model,
     )
     normalized_legal_ops = _assign_chapter_scope_from_johtolause(
         normalized_legal_ops,
@@ -2441,6 +2475,24 @@ def _cited_scope_preflight_has_candidate(
     normalized_legal_ops = _assign_scope_from_renumber_destinations(
         normalized_legal_ops
     )
+    if normalized_legal_operations_out is not None:
+        normalized_legal_operations_out.append(
+            _CitedScopeNormalizedOperationProduct(
+                operations=tuple(normalized_legal_ops),
+                master_identity=id(master.ir),
+                source_tree_identity=id(cited_tree),
+                source_model_identity=(id(source_model) if source_model is not None else None),
+            )
+        )
+
+    # A parser-owned chapter/part is already a positive scope witness.  The
+    # full compiler still owns the final scope map and all later enrichments,
+    # but it can now consume the exact normalized LO product above.
+    if any(
+        parsed_op.chapter or parsed_op.part
+        for parsed_op in parsed_ops
+    ):
+        return True
     ops: list[AmendmentOp] = []
     for index, legal_op in enumerate(normalized_legal_ops):
         ops.extend(AmendmentOp.from_lo(legal_op, index))
@@ -2457,6 +2509,7 @@ def _cited_scope_preflight_has_candidate(
             muutos_tree=cited_tree,
             master=master,
             johto=cited_johto,
+            source_model=source_model,
         )
         is not None
         for op in ops
@@ -2755,6 +2808,13 @@ def _compiled_cited_section_scopes(
         return artifact_scopes
     cited_tree = etree.fromstring(xml_bytes)
     cited_title = _tree_title(cited_tree)
+    # Build the call-local source-model waist before preflight so any typed
+    # normalization product it emits is bound to the exact model consumed by
+    # the recursive compiler below.  The model is never retained by a cache.
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    cited_source_model = AmendmentSourceModel.from_tree(cited_tree)
+    normalized_legal_operations: list[_CitedScopeNormalizedOperationProduct] = []
     if not _cited_scope_preflight_has_candidate(
         cited_parse_result=cited_parse_result,
         cited_johto=cited_johto,
@@ -2765,18 +2825,17 @@ def _compiled_cited_section_scopes(
             if typed_legal_product is not None
             else None
         ),
+        source_model=cited_source_model,
+        normalized_legal_operations_out=normalized_legal_operations,
     ):
         _store_cited_scope_cache(cache_key, {})
         if topology_cache is not None and topology_key is not None:
             topology_cache.put(topology_key, {})
         return {}
     # The cited operation is compiled through the ordinary FI frontend.  Give
-    # that same compilation the read-only source-model waist instead of making
-    # it fall back to repeated raw-tree scans; the model is call-local and is
-    # never retained by either cited-scope cache.
-    from lawvm.finland.source_model import AmendmentSourceModel
-
-    cited_source_model = AmendmentSourceModel.from_tree(cited_tree)
+    # it the exact read-only source-model and normalized-operation waists from
+    # preflight; both are call-local and never retained by either cited-scope
+    # cache.
     depth_token = _CITED_SCOPE_COMPILATION_DEPTH.set(
         _CITED_SCOPE_COMPILATION_DEPTH.get() + 1
     )
@@ -2794,6 +2853,11 @@ def _compiled_cited_section_scopes(
             parse_result=cited_parse_result,
             parse_totality_policy=parse_totality_policy,
             source_model=cited_source_model,
+            precomputed_normalized_legal_operations=(
+                normalized_legal_operations[0]
+                if normalized_legal_operations
+                else None
+            ),
             precomputed_legal_operation_product=typed_legal_product,
         )
     finally:
@@ -7006,6 +7070,8 @@ def normalize_and_compile_ops(
     amendment_metadata: _AmendmentTreeMetadata | None = None,
     source_model: "AmendmentSourceModel | None" = None,
     parse_totality_policy: ParseTotalityPolicy | None = None,
+    precomputed_normalized_legal_operations: _CitedScopeNormalizedOperationProduct
+    | None = None,
     precomputed_legal_operation_product: _LegalOperationProduct | None = None,
 ) -> "PhaseResult[List[AmendmentOp]]":
     """Normalize PEG output and compile to AmendmentOps.
@@ -7028,6 +7094,9 @@ def normalize_and_compile_ops(
         parent_id:          Parent statute id (for peg-skip check).
         strict_profile:     Optional strictness gate; None uses the caller-provided default behavior.
         parse_result:       Optional precomputed Finland ClauseParseResult for this johtolause.
+        precomputed_normalized_legal_operations: Optional call-local,
+            identity-bound scope-normalization product produced by cited-scope
+            preflight; absent for ordinary callers.
 
     Returns:
         PhaseResult where:
@@ -7037,6 +7106,29 @@ def normalize_and_compile_ops(
                                projections over this ledger
     """
     from lawvm.core.phase_result import Finding, PhaseResult
+
+    if precomputed_normalized_legal_operations is not None:
+        if (
+            precomputed_normalized_legal_operations.master_identity != id(master.ir)
+            or precomputed_normalized_legal_operations.source_tree_identity
+            != id(muutos_tree)
+        ):
+            raise ValueError(
+                "precomputed normalized legal operations are bound to a different "
+                "master or source tree"
+            )
+        if (
+            precomputed_normalized_legal_operations.source_model_identity is not None
+            and (
+                source_model is None
+                or precomputed_normalized_legal_operations.source_model_identity
+                != id(source_model)
+            )
+        ):
+            raise ValueError(
+                "precomputed normalized legal operations are bound to a different "
+                "source model"
+            )
 
     resolved_parse_totality_policy = _resolve_frontend_parse_totality_policy(
         parse_result=parse_result,
@@ -7332,19 +7424,22 @@ def normalize_and_compile_ops(
 
     if legal_ops:
         # LO normalization operates on LegalOperation (Phase 4.5 step 4)
-        legal_ops = _strip_unjustified_chapter_scope_from_unique_sections(
-            legal_ops,
-            johto,
-            master,
-            source_model=source_model,
-        )
-        legal_ops = _assign_chapter_scope_from_johtolause(
-            legal_ops,
-            johto,
-            master,
-            base_ir=base_ir,
-        )
-        legal_ops = _assign_scope_from_renumber_destinations(legal_ops)
+        if precomputed_normalized_legal_operations is not None:
+            legal_ops = list(precomputed_normalized_legal_operations.operations)
+        else:
+            legal_ops = _strip_unjustified_chapter_scope_from_unique_sections(
+                legal_ops,
+                johto,
+                master,
+                source_model=source_model,
+            )
+            legal_ops = _assign_chapter_scope_from_johtolause(
+                legal_ops,
+                johto,
+                master,
+                base_ir=base_ir,
+            )
+            legal_ops = _assign_scope_from_renumber_destinations(legal_ops)
         ops: List[AmendmentOp] = []
         for i, lo in enumerate(legal_ops):
             converted_ops = AmendmentOp.from_lo(lo, i)

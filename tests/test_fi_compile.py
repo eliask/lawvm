@@ -6836,6 +6836,36 @@ def test_cited_scope_preflight_negative_is_typed_and_body_local(
     ) is False
 
 
+def test_precomputed_cited_normalization_rejects_wrong_identity() -> None:
+    """A call-local normalization carrier cannot cross a compiler waist."""
+    from lawvm.finland import frontend_compile
+
+    source_tree = etree.fromstring(b"<body />")
+    other_tree = etree.fromstring(b"<body />")
+    producing_master = ReplayState(
+        ir=IRNode(kind=IRNodeKind.BODY, children=())
+    )
+    consuming_master = ReplayState(
+        ir=IRNode(kind=IRNodeKind.BODY, children=())
+    )
+    product = frontend_compile._CitedScopeNormalizedOperationProduct(
+        operations=(),
+        master_identity=id(producing_master.ir),
+        source_tree_identity=id(source_tree),
+    )
+
+    with pytest.raises(ValueError, match="different master or source tree"):
+        frontend_compile.normalize_and_compile_ops(
+            johto="",
+            muutos_tree=other_tree,
+            master=consuming_master,
+            amendment_id="1999/1",
+            source_title="",
+            used_preamble_body_fallback=False,
+            precomputed_normalized_legal_operations=product,
+        )
+
+
 def test_cited_effective_date_cache_is_lru_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     """Cited effective-date cache stores misses too, but stays bounded."""
     import lawvm.finland.frontend_compile as frontend_compile
