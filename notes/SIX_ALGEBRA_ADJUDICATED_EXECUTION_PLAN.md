@@ -1005,7 +1005,7 @@ documentation commit `131789547`; the semantic states remain current:
 |---|---|---|
 | A0 | complete, no code change | Reachability audit found no projection/public-claim/CNF/selection path into apply and no AF3–AF6 constructor path. |
 | SM-H1 | integrated | `5fa848465`; real FI `2021/978 → 2022/526` historical bundle/account and source-anchor crosswalk; currentness/correction remain `not_computed`. |
-| CO-R1 | blocked | `CO_R1_EXECUTION_SUBJECT_OWNER_UNAVAILABLE_2022_526`; ordinary FI replay lacks an exact `ExecutionSubjectMember`/`ResolverBindingAccountRecord` and apply-boundary occurrence owner. |
+| CO-R1 | blocked | `CO_R1_EXECUTION_SUBJECT_OWNER_UNAVAILABLE_2022_526`; ordinary FI replay lacks an exact `ExecutionSubjectMember`/`ResolverBindingAccountRecord` and apply-boundary occurrence owner. Negative production-path guard committed as `cc16b7558`; it proves operations/receipts without that input do not mint occurrences. |
 | CO-R2 | blocked by CO-R1 | Do not promote producer-composed neutral accounts or receipt/projection joins; wait for a real apply-owned primitive path. |
 | FS-R1 | blocked by CO-R2 | Existing partition/selection carriers remain conservative; no real closed transition population is admitted. |
 | ID-R1 | residual integrated | `c251f23db`; selected-state identity/occupancy is explicitly `identity_not_computed` where no replay/timeline owner exists. |
