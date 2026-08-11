@@ -46,6 +46,50 @@ def choose(value: int) -> int:
     assert metric.branch_count == 4  # two ifs, one loop, and one boolean operand
     assert metric.max_control_depth == 3
     assert metric.triage_score == metric.statement_count + 3 * 4 + 5 * 3
+    assert [function.qualified_name for function in metric.functions] == [
+        "lawvm.example.choose"
+    ]
+    function = metric.functions[0]
+    assert function.start_line == 3
+    assert function.executable_statements == 5
+    assert function.branch_count == 4
+    assert function.max_control_depth == 3
+    assert metric.public_exports.status == "not_declared"
+    assert metric.import_evidence.status == "not_measured"
+
+
+def test_function_and_export_evidence_are_typed_and_deterministic(tmp_path: Path) -> None:
+    _write_module(
+        tmp_path,
+        "src/lawvm/example.py",
+        """__all__ = [\"choose\"]
+
+def choose(value: int) -> int:
+    return value
+""",
+    )
+
+    report = build_report(tmp_path, scope="source")
+    rows = cast(list[dict[str, object]], report["files"])
+    row = rows[0]
+    exports = cast(dict[str, object], row["public_exports"])
+    entrypoints = cast(dict[str, object], row["entrypoints"])
+    functions = cast(tuple[dict[str, object], ...], row["functions"])
+
+    assert exports == {
+        "names": ("choose",),
+        "reason": None,
+        "status": "measured",
+    }
+    assert entrypoints["status"] == "not_measured"
+    assert functions[0]["qualified_name"] == "lawvm.example.choose"
+    assert functions[0]["executable_statements"] == 1
+    assert report["associations"] == {
+        "reason": "--with-roles was not requested",
+        "status": "not_measured",
+    }
+    rankings = cast(dict[str, object], report["rankings"])
+    assert rankings["by_function_statement_count"] == ["lawvm.example.choose"]
 
 
 def test_build_report_is_sorted_and_preserves_parse_failures(tmp_path: Path) -> None:

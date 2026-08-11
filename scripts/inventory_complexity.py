@@ -24,8 +24,10 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import json
 import sys
+import tomllib
 import tokenize
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -38,6 +40,65 @@ _SCHEMA_ID = "lawvm.complexity_ledger"
 _SCHEMA_VERSION = 1
 
 Scope = Literal["source", "test"]
+
+
+@dataclass(frozen=True, slots=True)
+class FunctionComplexity:
+    """Function-level complexity facts used for extraction triage."""
+
+    qualified_name: str
+    start_line: int
+    executable_statements: int
+    branch_count: int
+    max_control_depth: int
+
+
+@dataclass(frozen=True, slots=True)
+class PublicExportEvidence:
+    """Static evidence from a module's literal ``__all__`` declaration."""
+
+    status: Literal["measured", "not_declared", "not_measured"]
+    names: tuple[str, ...] = ()
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EntrypointEvidence:
+    """Evidence from the canonical ``pyproject.toml`` script registry."""
+
+    status: Literal["measured", "not_registered", "not_measured"]
+    names: tuple[str, ...] = ()
+    targets: tuple[str, ...] = ()
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ModuleImportEvidence:
+    """Resolved local import edges plus explicit unresolved dynamic targets."""
+
+    status: Literal["measured", "not_measured"]
+    fan_in: tuple[str, ...] = ()
+    fan_out: tuple[str, ...] = ()
+    unresolved_dynamic_imports: tuple[str, ...] = ()
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactReceipt:
+    """Content identity for a joined diagnostic artifact."""
+
+    artifact_id: str
+    source_path: str
+    artifact_version: str
+
+
+@dataclass(frozen=True, slots=True)
+class RoleInventoryJoin:
+    """Validated adapter result from the canonical module-role inventory."""
+
+    modules: dict[str, dict[str, object]]
+    receipts: tuple[ArtifactReceipt, ...]
+    replay_provenance: dict[str, object]
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +121,10 @@ class FileComplexity:
     import_count: int
     branch_count: int
     max_control_depth: int
+    functions: tuple[FunctionComplexity, ...]
+    public_exports: PublicExportEvidence
+    entrypoints: EntrypointEvidence
+    import_evidence: ModuleImportEvidence
 
     @property
     def triage_score(self) -> int:
@@ -168,6 +233,103 @@ class _MetricVisitor(ast.NodeVisitor):
             self._control_depth -= 1
 
 
+class _ScopedFunctionVisitor(ast.NodeVisitor):
+    """Count only the body owned by one function, excluding nested scopes."""
+
+    def __init__(self, root: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        self._root = root
+        self.statement_count = 0
+        self.branch_count = 0
+        self.max_control_depth = 0
+        self._control_depth = 0
+
+    def measure(self) -> FunctionComplexity:
+        for statement in self._root.body:
+            self.visit(statement)
+        return FunctionComplexity(
+            qualified_name="",
+            start_line=self._root.lineno,
+            executable_statements=self.statement_count,
+            branch_count=self.branch_count,
+            max_control_depth=self.max_control_depth,
+        )
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        if node is self._root:
+            for statement in node.body:
+                self.visit(statement)
+            return
+        self.statement_count += 1
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        if node is self._root:
+            for statement in node.body:
+                self.visit(statement)
+            return
+        self.statement_count += 1
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        # A nested class declaration is an executable statement, but its body
+        # belongs to a different scope and must not inflate this function.
+        self.statement_count += 1
+
+    def generic_visit(self, node: ast.AST) -> None:
+        if isinstance(node, ast.stmt):
+            self.statement_count += 1
+        if isinstance(node, _BRANCH_NODES):
+            self.branch_count += (
+                max(0, len(node.values) - 1)
+                if isinstance(node, ast.BoolOp)
+                else 1
+            )
+        is_control = isinstance(node, _CONTROL_NODES)
+        if is_control:
+            self._control_depth += 1
+            self.max_control_depth = max(self.max_control_depth, self._control_depth)
+        super().generic_visit(node)
+        if is_control:
+            self._control_depth -= 1
+
+
+def _iter_function_nodes(
+    tree: ast.AST,
+    module_name: str,
+) -> tuple[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef], ...]:
+    """Return deterministic qualified function names, including nested scopes."""
+
+    found: list[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]] = []
+
+    def walk(node: ast.AST, scope: tuple[str, ...]) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                qualified = ".".join((*scope, child.name))
+                found.append((qualified, child))
+                walk(child, (*scope, child.name))
+            elif isinstance(child, ast.ClassDef):
+                walk(child, (*scope, child.name))
+            else:
+                walk(child, scope)
+
+    walk(tree, (module_name,))
+    return tuple(sorted(found, key=lambda item: (item[1].lineno, item[0])))
+
+
+def _function_metrics(tree: ast.AST, module_name: str) -> tuple[FunctionComplexity, ...]:
+    metrics: list[FunctionComplexity] = []
+    for qualified_name, node in _iter_function_nodes(tree, module_name):
+        measured = _ScopedFunctionVisitor(node).measure()
+        metrics.append(
+            FunctionComplexity(
+                qualified_name=qualified_name,
+                start_line=measured.start_line,
+                executable_statements=measured.executable_statements,
+                branch_count=measured.branch_count,
+                max_control_depth=measured.max_control_depth,
+            )
+        )
+    return tuple(metrics)
+
+
 def _scope_for_path(path: Path, repo_root: Path) -> Scope | None:
     rel = path.resolve().relative_to(repo_root.resolve())
     if rel.parts[:2] == ("src", "lawvm"):
@@ -207,8 +369,175 @@ def _module_name(path: str) -> str:
     return ".".join(("lawvm", *parts))
 
 
-def _role_map(repo_root: Path) -> dict[str, dict[str, object]]:
-    """Join the existing module-role inventory without duplicating its logic."""
+def _artifact_receipt(
+    repo_root: Path,
+    relative_path: Path,
+    artifact_id: str,
+) -> ArtifactReceipt:
+    path = repo_root / relative_path
+    try:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError as exc:
+        raise OSError(
+            f"cannot read {artifact_id} artifact {relative_path}: {exc}"
+        ) from exc
+    return ArtifactReceipt(
+        artifact_id=artifact_id,
+        source_path=relative_path.as_posix(),
+        artifact_version=f"sha256:{digest}",
+    )
+
+
+def _literal_string_sequence(node: ast.AST) -> tuple[str, ...] | None:
+    if not isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        return None
+    values: list[str] = []
+    for element in node.elts:
+        if not isinstance(element, ast.Constant) or not isinstance(element.value, str):
+            return None
+        values.append(element.value)
+    return tuple(sorted(values)) if isinstance(node, ast.Set) else tuple(values)
+
+
+def _public_export_evidence(tree: ast.AST) -> PublicExportEvidence:
+    declarations: list[tuple[str, ...]] = []
+    dynamic = False
+    body = getattr(tree, "body", ())
+    if not isinstance(body, list):
+        return PublicExportEvidence(
+            status="not_measured",
+            reason="module AST has no inspectable top-level body",
+        )
+    for node in body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "__all__"
+            for target in node.targets
+        ):
+            values = _literal_string_sequence(node.value)
+            if values is None:
+                dynamic = True
+            else:
+                declarations.append(values)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            if node.target.id != "__all__":
+                continue
+            values = _literal_string_sequence(node.value) if node.value is not None else None
+            if values is None:
+                dynamic = True
+            else:
+                declarations.append(values)
+        elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
+            if node.target.id == "__all__":
+                values = _literal_string_sequence(node.value)
+                if values is None:
+                    dynamic = True
+                else:
+                    declarations.append(values)
+    if declarations and not dynamic:
+        names = tuple(dict.fromkeys(name for declaration in declarations for name in declaration))
+        return PublicExportEvidence(status="measured", names=names)
+    if dynamic:
+        return PublicExportEvidence(
+            status="not_measured",
+            reason="__all__ exists but is not a literal string sequence",
+        )
+    return PublicExportEvidence(status="not_declared", reason="module has no __all__ declaration")
+
+
+def _entrypoint_evidence(
+    repo_root: Path,
+    module_name: str,
+) -> EntrypointEvidence:
+    path = repo_root / "pyproject.toml"
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except OSError:
+        return EntrypointEvidence(
+            status="not_measured",
+            reason="pyproject.toml is unavailable",
+        )
+    project = data.get("project")
+    if not isinstance(project, dict):
+        raise TypeError("pyproject.toml project table is not a mapping")
+    raw_scripts = project.get("scripts", {})
+    if not isinstance(raw_scripts, dict):
+        raise TypeError("pyproject.toml project.scripts is not a mapping")
+    names: list[str] = []
+    targets: list[str] = []
+    for raw_name, raw_target in sorted(raw_scripts.items(), key=lambda item: str(item[0])):
+        if not isinstance(raw_name, str) or not isinstance(raw_target, str):
+            raise TypeError("pyproject.toml project.scripts entries must be strings")
+        target_module = raw_target.split(":", 1)[0]
+        if target_module == module_name:
+            names.append(raw_name)
+            targets.append(raw_target)
+    if not names:
+        return EntrypointEvidence(status="not_registered")
+    return EntrypointEvidence(
+        status="measured",
+        names=tuple(names),
+        targets=tuple(targets),
+    )
+
+
+def _import_evidence(repo_root: Path) -> dict[str, ModuleImportEvidence]:
+    """Join the canonical static import graph and expose unresolved dynamics."""
+
+    src_root = repo_root / _SOURCE_ROOT
+    if not (src_root.exists() and (repo_root / "scripts/inventory_module_roles.py").is_file()):
+        return {}
+
+    root_text = str(repo_root)
+    added = root_text not in sys.path
+    if added:
+        sys.path.insert(0, root_text)
+    from scripts import inventory_module_roles
+
+    try:
+        graph = inventory_module_roles.build_import_graph(src_root)
+    finally:
+        if added and sys.path and sys.path[0] == root_text:
+            sys.path.pop(0)
+    raw_modules = graph.get("modules")
+    raw_edges = graph.get("edges")
+    raw_dynamic = graph.get("dynamic_targets")
+    if not isinstance(raw_modules, list) or not all(isinstance(module, str) for module in raw_modules):
+        raise TypeError("module-role import graph returned invalid modules")
+    if not isinstance(raw_edges, dict) or not isinstance(raw_dynamic, dict):
+        raise TypeError("module-role import graph returned invalid edge maps")
+    modules: set[str] = {module for module in raw_modules if isinstance(module, str)}
+    if len(modules) != len(raw_modules):
+        raise TypeError("module-role import graph modules contain a non-string value")
+    edges: dict[str, tuple[str, ...]] = {}
+    dynamic: dict[str, tuple[str, ...]] = {}
+    for module in sorted(modules):
+        raw_out = raw_edges.get(module, [])
+        raw_targets = raw_dynamic.get(module, [])
+        if not isinstance(raw_out, list) or not all(isinstance(target, str) for target in raw_out):
+            raise TypeError(f"import graph edge list for {module!r} is invalid")
+        if not isinstance(raw_targets, list) or not all(isinstance(target, str) for target in raw_targets):
+            raise TypeError(f"dynamic import list for {module!r} is invalid")
+        edges[module] = tuple(sorted(target for target in raw_out if target in modules))
+        dynamic[module] = tuple(sorted(set(raw_targets)))
+    reverse: dict[str, set[str]] = {module: set() for module in modules}
+    for importer, targets in edges.items():
+        for target in targets:
+            reverse[target].add(importer)
+    return {
+        module: ModuleImportEvidence(
+            status="measured",
+            fan_in=tuple(sorted(reverse[module])),
+            fan_out=edges[module],
+            unresolved_dynamic_imports=tuple(
+                target for target in dynamic[module] if target not in modules
+            ),
+        )
+        for module in sorted(modules)
+    }
+
+
+def _role_map(repo_root: Path) -> RoleInventoryJoin:
+    """Join the existing module-role/replay inventories without reclassification."""
 
     root_text = str(repo_root)
     added = root_text not in sys.path
@@ -222,13 +551,43 @@ def _role_map(repo_root: Path) -> dict[str, dict[str, object]]:
         if added and sys.path and sys.path[0] == root_text:
             sys.path.pop(0)
     raw_modules = state.get("modules")
+    replay_provenance = state.get("replay_provenance")
     if not isinstance(raw_modules, dict):
         raise TypeError("module-role inventory returned a non-mapping modules field")
-    return {
-        str(module): value
+    if not isinstance(replay_provenance, dict):
+        raise TypeError("module-role inventory returned invalid replay provenance")
+    modules = {
+        module: value
         for module, value in raw_modules.items()
         if isinstance(module, str) and isinstance(value, dict)
     }
+    receipts = (
+        _artifact_receipt(
+            repo_root,
+            inventory_module_roles.BASELINE_PATH,
+            "module_roles_baseline",
+        ),
+        _artifact_receipt(
+            repo_root,
+            inventory_module_roles.REPLAY_COVERAGE_PATH,
+            "replay_coverage_snapshot",
+        ),
+    )
+    return RoleInventoryJoin(
+        modules=modules,
+        receipts=receipts,
+        replay_provenance=replay_provenance,
+    )
+
+
+def _qualified_module_name(path: str, scope: Scope) -> str:
+    if scope == "source":
+        return _module_name(path)
+    rel = Path(path).with_suffix("")
+    parts = list(rel.parts)
+    if parts and parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts)
 
 
 def _row_int(row: dict[str, object], key: str) -> int:
@@ -288,6 +647,7 @@ def collect_complexity(
     root = (repo_root or _DEFAULT_REPO_ROOT).resolve()
     metrics: list[FileComplexity] = []
     failures: list[ParseFailure] = []
+    import_index = _import_evidence(root)
     for path, file_scope in _iter_python_files(root, scope):
         rel = path.relative_to(root).as_posix()
         try:
@@ -304,6 +664,14 @@ def collect_complexity(
             continue
         visitor = _MetricVisitor()
         visitor.visit(tree)
+        module_name = _qualified_module_name(rel, file_scope)
+        import_record = import_index.get(
+            module_name,
+            ModuleImportEvidence(
+                status="not_measured",
+                reason="static import graph unavailable for this repository root or scope",
+            ),
+        )
         metrics.append(
             FileComplexity(
                 path=rel,
@@ -317,6 +685,17 @@ def collect_complexity(
                 import_count=visitor.import_count,
                 branch_count=visitor.branch_count,
                 max_control_depth=visitor.max_control_depth,
+                functions=_function_metrics(tree, module_name),
+                public_exports=_public_export_evidence(tree),
+                entrypoints=(
+                    _entrypoint_evidence(root, module_name)
+                    if file_scope == "source"
+                    else EntrypointEvidence(
+                        status="not_measured",
+                        reason="entrypoint registry applies to production modules only",
+                    )
+                ),
+                import_evidence=import_record,
             )
         )
     metrics.sort(key=lambda item: item.path)
@@ -335,12 +714,12 @@ def build_report(
     root = (repo_root or _DEFAULT_REPO_ROOT).resolve()
     metrics, failures = collect_complexity(root, scope=scope, with_roles=with_roles)
     rows: list[dict[str, object]] = []
-    roles = _role_map(root) if with_roles else {}
+    roles = _role_map(root) if with_roles else None
     for metric in metrics:
         row = asdict(metric)
         row["triage_score"] = metric.triage_score
-        if metric.scope == "source" and with_roles:
-            role = roles.get(_module_name(metric.path))
+        if metric.scope == "source" and roles is not None:
+            role = roles.modules.get(_module_name(metric.path))
             if role is None:
                 row["role_residual"] = "module_missing_from_role_inventory"
             else:
@@ -348,6 +727,32 @@ def build_report(
                 row["importer_kind"] = role["importer_kind"]
                 row["replay_exercised"] = role["replay_exercised"]
         rows.append(row)
+
+    function_rows = [
+        function
+        for metric in metrics
+        for function in metric.functions
+    ]
+    ranked_functions = sorted(
+        function_rows,
+        key=lambda function: (
+            -function.executable_statements,
+            -function.branch_count,
+            function.qualified_name,
+        ),
+    )
+    associations: dict[str, object]
+    if roles is None:
+        associations = {
+            "status": "not_measured",
+            "reason": "--with-roles was not requested",
+        }
+    else:
+        associations = {
+            "status": "measured",
+            "artifacts": [asdict(receipt) for receipt in roles.receipts],
+            "replay_provenance": roles.replay_provenance,
+        }
 
     def ranked(key: str) -> list[str]:
         return [
@@ -373,13 +778,22 @@ def build_report(
             "physical_loc": sum(_row_int(row, "physical_loc") for row in rows),
             "code_loc": sum(_row_int(row, "code_loc") for row in rows),
             "statement_count": sum(_row_int(row, "statement_count") for row in rows),
+            "function_count": len(function_rows),
+            "unresolved_dynamic_import_count": sum(
+                len(metric.import_evidence.unresolved_dynamic_imports)
+                for metric in metrics
+            ),
             "parse_failure_count": len(failures),
         },
+        "associations": associations,
         "rankings": {
             "by_statement_count": ranked("statement_count"),
             "by_branch_count": ranked("branch_count"),
             "by_max_control_depth": ranked("max_control_depth"),
             "by_triage_score": ranked("triage_score"),
+            "by_function_statement_count": [
+                function.qualified_name for function in ranked_functions
+            ],
         },
     }
 
