@@ -19,6 +19,7 @@ import json
 from lawvm.core.ir import LegalAddress
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.statute_tree_paths import rooted_tree_path_from_legal_address
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.tools.uk_structural_comparison_v2 import UKComparisonNodeKey
 from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
@@ -627,6 +628,17 @@ def build_uk_accepted_subset_audit(
                     "accepted operation lacks a landed, explained write receipt",
                 )
             )
+        expected_target_path = rooted_tree_path_from_legal_address(
+            item.target.address
+        )
+        if item.receipt.bound_target_path != expected_target_path:
+            findings.append(
+                _finding(
+                    operation_id,
+                    UK_ACCEPTED_SUBSET_RECEIPT_RULE_ID,
+                    "write receipt bound target path does not match the rooted typed target",
+                )
+            )
         if (
             item.write_audit.op_id != operation_id
             or item.write_audit.audit_status not in {"clean", "qualified"}
@@ -642,12 +654,18 @@ def build_uk_accepted_subset_audit(
             item.mutation_event.op_id == operation_id
             or item.mutation_event.intrinsic_operation_id == operation_id
         )
-        if not event_matches or item.mutation_event.failure_reason:
+        if (
+            not event_matches
+            or item.mutation_event.failure_reason
+            or item.mutation_event.resolved_target_path != expected_target_path
+            or item.mutation_event.resolved_target_ordinals
+            != item.target.address.ordinals
+        ):
             findings.append(
                 _finding(
                     operation_id,
                     UK_ACCEPTED_SUBSET_MUTATION_RULE_ID,
-                    "accepted operation lacks a successful matching mutation event",
+                    "accepted operation lacks a successful mutation event bound to the rooted typed target",
                 )
             )
 

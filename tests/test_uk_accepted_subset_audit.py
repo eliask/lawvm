@@ -10,6 +10,8 @@ from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
 from lawvm.tools.uk_accepted_subset_audit import (
     UK_ACCEPTED_SUBSET_COORDINATE_RULE_ID,
     UK_ACCEPTED_SUBSET_MISSING_EVIDENCE_RULE_ID,
+    UK_ACCEPTED_SUBSET_RECEIPT_RULE_ID,
+    UK_ACCEPTED_SUBSET_MUTATION_RULE_ID,
     UK_ACCEPTED_SUBSET_WRITE_AUDIT_RULE_ID,
     UKAcceptedOperationEvidence,
     UKAcceptedSubsetStatus,
@@ -26,6 +28,7 @@ from lawvm.uk_legislation.state_coordinate import (
 _SID = "ukpga/test/accepted"
 _PAGE = "https://example.test/effects.feed"
 _PATH = (("section", "1"),)
+_ROOTED_PATH = (("lawvm_root", "body"), *_PATH)
 
 
 def _account():
@@ -64,20 +67,20 @@ def _evidence(
         op_id=operation_id,
         helper="test",
         action="replace",
-        bound_target_path=_PATH,
-        landed_primary_path=_PATH,
+        bound_target_path=_ROOTED_PATH,
+        landed_primary_path=_ROOTED_PATH,
         divergence_kind=DivergenceKind.EXACT_MATCH,
     )
-    observed_paths = (_PATH,)
+    observed_paths = (_ROOTED_PATH,)
     undeclared_paths = ()
     if audit_status == "violation":
-        extra_path = (("section", "2"),)
-        observed_paths = (_PATH, extra_path)
+        extra_path = (("lawvm_root", "body"), ("section", "2"))
+        observed_paths = (_ROOTED_PATH, extra_path)
         undeclared_paths = (extra_path,)
     audit = ObservedWriteAudit(
         op_id=operation_id,
         observed_changed_paths=observed_paths,
-        receipt_declared_paths=(_PATH,),
+        receipt_declared_paths=(_ROOTED_PATH,),
         undeclared_paths=undeclared_paths,
         unobserved_declared_paths=(),
         audit_status=cast(
@@ -91,7 +94,8 @@ def _evidence(
         action="replace",
         helper="test",
         outcome="replaced_node",
-        replaced_paths=(_PATH,),
+        resolved_target_path=_ROOTED_PATH,
+        replaced_paths=(_ROOTED_PATH,),
     )
     account = _account()
     occurrence = account.occurrences[0]
@@ -256,3 +260,25 @@ def test_certificate_root_commits_sparse_target_ordinals() -> None:
     )
 
     assert baseline.certificate_root != altered.certificate_root
+
+
+def test_accepted_subset_rejects_unrooted_receipt_or_event_target() -> None:
+    evidence = _evidence()
+    bad_receipt = replace(evidence.receipt, bound_target_path=_PATH)
+    bad_event = replace(evidence.mutation_event, resolved_target_path=_PATH)
+    audit = build_uk_accepted_subset_audit(
+        ("op-1",),
+        accepted_operation_ids=("op-1",),
+        rejected_operation_ids=(),
+        evidence=(replace(evidence, receipt=bad_receipt, mutation_event=bad_event),),
+        source_account=_account(),
+        commensurability=_coordinate(),
+    )
+
+    assert audit.status is UKAcceptedSubsetStatus.BLOCKED
+    assert UK_ACCEPTED_SUBSET_RECEIPT_RULE_ID in {
+        finding.rule_id for finding in audit.findings
+    }
+    assert UK_ACCEPTED_SUBSET_MUTATION_RULE_ID in {
+        finding.rule_id for finding in audit.findings
+    }
