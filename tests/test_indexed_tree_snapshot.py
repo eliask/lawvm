@@ -117,6 +117,55 @@ def test_snapshot_refreshed_root_does_not_mutate_previous_snapshot() -> None:
     assert new_snapshot.lookup(LegalAddress(path=(("section", "9"),))).entry.node.text == "changed"
 
 
+def test_snapshot_refresh_reuses_identical_root_without_rebuilding() -> None:
+    root = _tree_with_duplicates()
+    snapshot = IndexedTreeSnapshot.build(root)
+    assert snapshot.refreshed(root) is snapshot
+
+
+def test_snapshot_change_frontier_is_complete_against_fresh_rebuild() -> None:
+    before_root = _tree_with_duplicates()
+    before = IndexedTreeSnapshot.build(before_root)
+    changed_first = IRNode(kind=IRNodeKind.SECTION, label="2", text="changed")
+    after_root = IRNode(
+        kind=before_root.kind,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(changed_first, before_root.children[0].children[1]),
+            ),
+            IRNode(kind=IRNodeKind.SECTION, label="9", text="outside"),
+            IRNode(kind=IRNodeKind.SECTION, label="10", text="added"),
+        ),
+    )
+    after = IndexedTreeSnapshot.build(after_root)
+    frontier = before.change_frontier(after_root)
+
+    frontier.assert_complete_against(before, after)
+    assert frontier.changed_ancestor_frontier == (frontier.changed_addresses[0],)
+    assert frontier.changed_addresses[0].path == ()
+    assert LegalAddress(path=(("section", "10"),)) in frontier.added_addresses
+    assert any(
+        address.path == (("chapter", "1"), ("section", "2"))
+        for address in frontier.reused_subtree_roots
+    )
+
+
+def test_snapshot_change_frontier_reports_removed_nodes() -> None:
+    before_root = _tree_with_duplicates()
+    before = IndexedTreeSnapshot.build(before_root)
+    after_root = IRNode(kind=before_root.kind, children=(before_root.children[0],))
+    after = IndexedTreeSnapshot.build(after_root)
+    frontier = before.change_frontier(after_root)
+
+    frontier.assert_complete_against(before, after)
+    assert LegalAddress(path=(("section", "9"),)) in frontier.removed_addresses
+    assert frontier.reused_subtree_roots == (
+        LegalAddress(path=(("chapter", "1"),)),
+    )
+
+
 def test_snapshot_lookup_rejects_forged_status() -> None:
     with pytest.raises(ValueError, match="status does not match"):
         # The constructor is an invariant boundary; a non-empty candidate set

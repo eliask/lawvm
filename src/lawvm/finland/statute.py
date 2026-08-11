@@ -502,7 +502,10 @@ class ReplayState:
             _section_path_cache=(
                 self._section_path_cache if preserve_provision_index else None
             ),
-            _indexed_snapshot=None,
+            # A no-op transition may hand the exact immutable root through.
+            # Keep its derived snapshot in that case; a new root still
+            # invalidates it and remains lazy as before.
+            _indexed_snapshot=(self._indexed_snapshot if new_ir is self.ir else None),
         )
 
     def with_replaced_provision_subtree_index(
@@ -537,7 +540,7 @@ class ReplayState:
             _provision_index=next_index,
             _duplicate_section_labels=None,
             _section_path_cache=None,
-            _indexed_snapshot=None,
+            _indexed_snapshot=(self._indexed_snapshot if new_ir is self.ir else None),
         )
 
     @property

@@ -53,3 +53,11 @@ def test_replay_state_new_ir_invalidates_indexed_snapshot() -> None:
         LegalAddress(path=(("chapter", "1"), ("section", "2")))
     ).entry.node.text == "new"
 
+
+def test_replay_state_noop_root_preserves_indexed_snapshot() -> None:
+    state = ReplayState(ir=_root())
+    old_snapshot = state.indexed_snapshot
+    next_state = state.with_ir(state.ir)
+
+    assert next_state._indexed_snapshot is old_snapshot
+    assert next_state.indexed_snapshot is old_snapshot

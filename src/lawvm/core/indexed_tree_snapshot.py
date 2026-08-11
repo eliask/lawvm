@@ -128,6 +128,115 @@ class SiblingFacts:
 
 
 @dataclass(frozen=True, slots=True)
+class SnapshotChangeFrontier:
+    """Conservative changed/reused regions between two immutable roots.
+
+    This is an acceleration fact, not a mutation proof.  It is derived from
+    object identity and exact edge metadata, then checked against a fresh full
+    snapshot during the shadow migration.  A reused subtree is safe to skip
+    only because ``IRNode`` is immutable and its address/parent edge did not
+    change; no runtime handle or ordinal escapes this carrier.
+    """
+
+    before_root_hash: str
+    after_root_hash: str
+    changed_addresses: tuple[LegalAddress, ...]
+    added_addresses: tuple[LegalAddress, ...]
+    removed_addresses: tuple[LegalAddress, ...]
+    reused_subtree_roots: tuple[LegalAddress, ...]
+    changed_ancestor_frontier: tuple[LegalAddress, ...]
+
+    def __post_init__(self) -> None:
+        for field_name in ("before_root_hash", "after_root_hash"):
+            value = getattr(self, field_name)
+            if (
+                type(value) is not str
+                or len(value) != 64
+                or any(char not in "0123456789abcdef" for char in value)
+            ):
+                raise ValueError(f"SnapshotChangeFrontier.{field_name} must be a SHA-256 digest")
+        for field_name in (
+            "changed_addresses",
+            "added_addresses",
+            "removed_addresses",
+            "reused_subtree_roots",
+            "changed_ancestor_frontier",
+        ):
+            values = tuple(getattr(self, field_name))
+            if not all(isinstance(address, LegalAddress) for address in values):
+                raise TypeError(
+                    f"SnapshotChangeFrontier.{field_name} must contain LegalAddress values"
+                )
+            if len(set(values)) != len(values):
+                raise ValueError(
+                    f"SnapshotChangeFrontier.{field_name} must not contain duplicates"
+                )
+            object.__setattr__(self, field_name, values)
+
+        changed = set(self.changed_addresses)
+        added = set(self.added_addresses)
+        if not added <= changed:
+            raise ValueError("added snapshot addresses must be changed addresses")
+        if not set(self.changed_ancestor_frontier) <= changed:
+            raise ValueError("changed ancestor frontier must be changed addresses")
+
+    def assert_complete_against(
+        self,
+        before: "IndexedTreeSnapshot",
+        after: "IndexedTreeSnapshot",
+    ) -> None:
+        """Fail closed if the conservative frontier misses a full-snapshot fact."""
+
+        if self.before_root_hash != before.root_hash or self.after_root_hash != after.root_hash:
+            raise ValueError("snapshot frontier root hashes do not match snapshots")
+        old_addresses = set(before.by_address)
+        new_addresses = set(after.by_address)
+        expected_added = new_addresses - old_addresses
+        expected_removed = old_addresses - new_addresses
+        if set(self.added_addresses) != expected_added:
+            raise ValueError("snapshot frontier misses an added address")
+        if set(self.removed_addresses) != expected_removed:
+            raise ValueError("snapshot frontier misses a removed address")
+        expected_changed = {
+            address
+            for address in old_addresses & new_addresses
+            if (
+                before.by_address[address].node is not after.by_address[address].node
+                or before.by_address[address].parent != after.by_address[address].parent
+                or before.by_address[address].sibling_index
+                != after.by_address[address].sibling_index
+                or before.by_address[address].label_ordinal
+                != after.by_address[address].label_ordinal
+            )
+        }
+        if not expected_changed <= set(self.changed_addresses):
+            raise ValueError("snapshot frontier misses a changed address")
+        if set(self.reused_subtree_roots) & set(self.changed_addresses):
+            raise ValueError("a snapshot address cannot be both reused and changed")
+        for address in self.reused_subtree_roots:
+            before_entry = before.by_address.get(address)
+            after_entry = after.by_address.get(address)
+            if before_entry is None or after_entry is None or before_entry.node is not after_entry.node:
+                raise ValueError("snapshot frontier claims a non-identical reused subtree")
+            for descendant in after.entries:
+                if _address_is_under(descendant.address, address):
+                    old_descendant = before.by_address.get(descendant.address)
+                    if old_descendant is None or old_descendant.node is not descendant.node:
+                        raise ValueError("snapshot frontier reused subtree has changed descendants")
+
+
+def _address_is_under(candidate: LegalAddress, ancestor: LegalAddress) -> bool:
+    """Return whether one exact address is at or below another address."""
+
+    return (
+        candidate.root == ancestor.root
+        and len(candidate.path) >= len(ancestor.path)
+        and candidate.path[: len(ancestor.path)] == ancestor.path
+        and candidate.ordinals[: len(ancestor.ordinals)] == ancestor.ordinals
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class IndexedTreeSnapshot:
     """An immutable, fully rebuildable index over one canonical IR root.
 
@@ -495,12 +604,117 @@ class IndexedTreeSnapshot:
         smuggled into the first implementation.
         """
 
+        if root is self.root:
+            return self
         return type(self).build(root, root_selector=self.root_selector)
+
+    def change_frontier(self, root: IRNode) -> SnapshotChangeFrontier:
+        """Derive a conservative identity/edge frontier for a candidate update.
+
+        The method does not mutate or replace the snapshot.  It is the shadow
+        input for a future changed-frontier updater; callers must compare its
+        claims with ``IndexedTreeSnapshot.build(root)`` before promotion.
+        """
+
+        if not isinstance(root, IRNode):
+            raise TypeError("IndexedTreeSnapshot.change_frontier root must be IRNode")
+        if root is self.root:
+            return SnapshotChangeFrontier(
+                before_root_hash=self.root_hash,
+                after_root_hash=self.root_hash,
+                changed_addresses=(),
+                added_addresses=(),
+                removed_addresses=(),
+                reused_subtree_roots=(self.entries[0].address,),
+                changed_ancestor_frontier=(),
+            )
+
+        changed: list[LegalAddress] = []
+        added: list[LegalAddress] = []
+        reused: list[LegalAddress] = []
+        new_addresses: set[LegalAddress] = set()
+        new_parents: dict[LegalAddress, LegalAddress | None] = {}
+
+        def visit(
+            node: IRNode,
+            address: LegalAddress,
+            parent: LegalAddress | None,
+            sibling_index: int,
+            label_ordinal: int,
+        ) -> None:
+            new_addresses.add(address)
+            new_parents[address] = parent
+            old_entry = self.by_address.get(address)
+            if (
+                old_entry is not None
+                and old_entry.node is node
+                and old_entry.parent == parent
+                and old_entry.sibling_index == sibling_index
+                and old_entry.label_ordinal == label_ordinal
+            ):
+                reused.append(address)
+                # The traversal intentionally skips immutable descendants;
+                # include their exact addresses in the new population so
+                # removed-address accounting remains complete.
+                new_addresses.update(
+                    entry.address
+                    for entry in self.entries
+                    if _address_is_under(entry.address, address)
+                )
+                return
+
+            changed.append(address)
+            if old_entry is None:
+                added.append(address)
+            child_keys = tuple(
+                (_kind_str(child.kind), normalized_label_key(child.label))
+                for child in node.children
+            )
+            counts: dict[SnapshotLabelKey, int] = {}
+            for key in child_keys:
+                counts[key] = counts.get(key, 0) + 1
+            seen_keys: dict[SnapshotLabelKey, int] = {}
+            for index, child in enumerate(node.children):
+                key = child_keys[index]
+                ordinal = seen_keys.get(key, 0) + 1
+                seen_keys[key] = ordinal
+                child_address = LegalAddress(
+                    path=address.path + ((_kind_str(child.kind), child.label or ""),),
+                    ordinals=(
+                        address.ordinals + ((len(address.path), ordinal),)
+                        if counts[key] > 1
+                        else address.ordinals
+                    ),
+                    root=self.root_selector,
+                )
+                visit(child, child_address, address, index, ordinal)
+
+        root_address = LegalAddress(path=(), root=self.root_selector)
+        visit(root, root_address, None, 0, 1)
+        removed = [entry.address for entry in self.entries if entry.address not in new_addresses]
+        changed_set = set(changed)
+        changed_frontier = tuple(
+            address
+            for address in changed
+            if new_parents[address] not in changed_set
+        )
+        with structural_subtree_hash_cache_scope(max_entries=max(8192, len(self.entries))):
+            after_root_hash = structural_subtree_hash(root)
+        return SnapshotChangeFrontier(
+            before_root_hash=self.root_hash,
+            after_root_hash=after_root_hash,
+            changed_addresses=tuple(changed),
+            added_addresses=tuple(added),
+            removed_addresses=tuple(removed),
+            reused_subtree_roots=tuple(reused),
+            changed_ancestor_frontier=changed_frontier,
+        )
 
 __all__ = [
     "IndexedTreeSnapshot",
     "SnapshotLabelKey",
     "SnapshotEntry",
     "SnapshotLookup",
+    "SnapshotChangeFrontier",
     "SiblingFacts",
 ]
