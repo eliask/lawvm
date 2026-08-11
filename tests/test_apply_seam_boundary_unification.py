@@ -39,6 +39,7 @@ from lawvm.core.apply_seam import (
     ApplyFailure,
     ApplyProfile,
     ApplySeamRecoveryContractViolation,
+    FAILED_OP_MUTATED_TREE_FINDING_CODE,
     MaterializeResult,
     RecoveryDecision,
     apply_op,
@@ -55,6 +56,7 @@ from lawvm.core.mutation_boundary_proof import (
     audit_op_mutation_boundary,
 )
 from lawvm.core.mutation_events import DeclaredMutationAllowance
+from lawvm.core.operation_calculus import OperationOutcomeDisposition
 from lawvm.core.semantic_types import IRNodeKind
 
 
@@ -192,19 +194,30 @@ def test_apply_seam_rejects_failed_materialization_that_changed_state() -> None:
             ),
         )
 
-    with pytest.raises(ApplySeamRecoveryContractViolation) as caught:
-        apply_op(
-            body,
-            op,
-            provenance=op.source,
-            profile=_profile(_partial_failure),
-            source_statute="x/recovery-contract",
-        )
-    violation = caught.value
-    assert violation.action == "skip"
-    assert violation.failure.reason_code == "target_missing"
-    assert violation.failure.state is body
-    assert "preserve base state" in violation.detail
+    applied = apply_op(
+        body,
+        op,
+        provenance=op.source,
+        profile=_profile(_partial_failure),
+        source_statute="x/recovery-contract",
+    )
+    # A default ``skip`` is now total-accounted at the seam: the candidate
+    # write is rejected and rolled back, while the attempted mutation remains
+    # visible as a typed invariant finding/account.  The recovery-contract
+    # exception is reserved for an explicit rewrite that fails a second time.
+    assert applied.applied is False
+    assert applied.new_state is body
+    assert applied.outcome.disposition is OperationOutcomeDisposition.REJECTED
+    assert applied.invariant_account.recovery_disposition == "skipped"
+    assert applied.invariant_account.failed_candidate_write is True
+    assert "failed_materializer_mutation" in (
+        applied.invariant_account.invariant_rejection_codes
+    )
+    assert any(
+        getattr(finding, "kind", None) == FAILED_OP_MUTATED_TREE_FINDING_CODE
+        for finding in applied.findings
+    )
+    assert applied.transition_account.replay_authorized is False
 
 
 def test_apply_seam_rejects_second_failure_after_rewrite() -> None:
