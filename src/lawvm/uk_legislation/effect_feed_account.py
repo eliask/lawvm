@@ -36,6 +36,9 @@ UK_EFFECT_ACCOUNT_OCCURRENCE_ID_MISSING_RULE_ID = (
 UK_EFFECT_ACCOUNT_OCCURRENCE_UNPARSED_RULE_ID = (
     "uk_effect_feed_account.occurrence_unparsed"
 )
+UK_EFFECT_ACCOUNT_INTEGRITY_INVALID_RULE_ID = (
+    "uk_effect_feed_account.record_integrity_invalid"
+)
 
 
 class UKEffectFeedConvergenceStatus(StrEnum):
@@ -123,6 +126,33 @@ class UKEffectFeedAccountHead:
     convergence_witnesses: tuple[str, ...] = ()
 
     @property
+    def integrity_valid(self) -> bool:
+        """Return whether the published root still covers the account contents.
+
+        ``UKEffectRecord`` remains mutable for compatibility with the existing
+        feed parser.  The account head therefore rechecks its record digests at
+        the evidence boundary instead of treating ``frozen=True`` on the head
+        as sufficient immutability.  A post-publication record edit makes the
+        account incomplete and cannot silently retain replay/comparison
+        authority.
+        """
+
+        current_digests = tuple(_record_digest(record) for record in self.records)
+        if current_digests != self.record_digests:
+            return False
+        expected_root = _account_root(
+            statute_id=self.statute_id,
+            page_witnesses=self.page_witnesses,
+            occurrences=self.occurrences,
+            record_digests=current_digests,
+            generation=self.generation,
+            parse_rejection_rules=self.parse_rejection_rules,
+            convergence_status=self.convergence_status,
+            convergence_witnesses=self.convergence_witnesses,
+        )
+        return expected_root == self.account_root
+
+    @property
     def complete(self) -> bool:
         """Return whether this account can be treated as a complete source set."""
 
@@ -143,6 +173,7 @@ class UKEffectFeedAccountHead:
                 and occurrence.effect_id in record_ids
                 for occurrence in self.occurrences
             )
+            and self.integrity_valid
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -167,6 +198,7 @@ class UKEffectFeedAccountHead:
             "occurrence_count": len(self.occurrences),
             "record_count": len(self.records),
             "record_digests": list(self.record_digests),
+            "integrity_valid": self.integrity_valid,
             "parse_rejection_rules": list(self.parse_rejection_rules),
             "convergence_status": self.convergence_status.value,
             "convergence_witnesses": list(self.convergence_witnesses),

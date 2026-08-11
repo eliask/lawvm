@@ -120,6 +120,22 @@ def test_account_root_covers_all_source_bearing_effect_fields() -> None:
     assert first.account_root != second.account_root
 
 
+def test_account_head_rejects_post_publication_record_mutation() -> None:
+    page_one = "https://example.test/data.feed"
+    account = build_effect_feed_account(
+        "ukpga/2020/17",
+        ((page_one, _feed(total_pages="1", effect_id="same", comments="before")),),
+    )
+
+    assert account.integrity_valid is True
+    assert account.complete is True
+    account.records[0].comments = "after"
+
+    assert account.integrity_valid is False
+    assert account.complete is False
+    assert account.to_dict()["integrity_valid"] is False
+
+
 def test_account_blocks_occurrence_without_canonical_effect_id() -> None:
     page_one = "https://example.test/data.feed"
     account = build_effect_feed_account(

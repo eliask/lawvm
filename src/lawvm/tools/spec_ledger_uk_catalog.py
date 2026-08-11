@@ -67,6 +67,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "An effect-feed occurrence without a stable source effect identity remains conserved but blocks a complete account rather than being matched by row position.",
     "uk_effect_feed_account.occurrence_unparsed":
         "An effect-feed occurrence whose identity has no canonical parsed record remains conserved and blocks account completeness rather than disappearing during semantic deduplication.",
+    "uk_effect_feed_account.record_integrity_invalid":
+        "A post-publication mutation of a mutable effect record invalidates the account root and blocks completeness instead of silently retaining source-account authority.",
     "uk_oracle_suspect_proof_validated":
         "An oracle-suspect claim is reportable only after exact rooted subject, source/account, coordinate, landed receipt, independent write audit, and mutation-event proof validate together.",
     "uk_oracle_suspect_proof_rejected":
