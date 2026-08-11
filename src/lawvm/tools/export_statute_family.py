@@ -1503,6 +1503,17 @@ def _read_edges(path: str | Path) -> tuple[StatuteFamilyEdge, ...]:
     return tuple(edges)
 
 
+def read_successor_edges(path: str | Path) -> tuple[StatuteFamilyEdge, ...]:
+    """Read the promoted successor-edge dossier for projection orchestration.
+
+    The public wrapper keeps callers from depending on the implementation
+    name of the strict JSONL validator.  It does not widen the input contract:
+    candidate/promotion rows are still rejected by ``_read_edges``.
+    """
+
+    return _read_edges(path)
+
+
 def _edge_effects(row: dict[str, Any], line_no: int) -> tuple[FamilyTransitionEffect, ...]:
     """Parse explicit transition effects; dates and rule names never infer them."""
 
@@ -1892,5 +1903,6 @@ __all__ = [
     "export_statute_family_db",
     "main",
     "parse_segment_spec",
+    "read_successor_edges",
     "read_baseline",
 ]

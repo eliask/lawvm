@@ -33,12 +33,17 @@ from lawvm.core.provenance import (
     compute_source_anchor_after_unique_context,
 )
 from lawvm.core.ir import IRNode
+from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpSinks,
     _collect_op_write_receipt,
 )
+from lawvm.finland.frontend_compile import (
+    _source_anchor_from_parse_witness,
+)
+from lawvm.finland.johtolause.api import prepare_clause_parser_evidence
 from lawvm.finland.ops import AmendmentOp, ResolvedOp
 from lawvm.finland.statute import ReplayState
 
@@ -80,6 +85,72 @@ def test_compute_source_anchor_ambiguous_clause_is_fail_loud() -> None:
             source_artifact_id="2020/1",
             raw_bytes=raw,
             clause_text="kumotaan 1 pykala.",
+        )
+        is None
+    )
+
+
+def test_parse_witness_span_projects_to_unique_raw_source_anchor() -> None:
+    clause = "muutetaan 18 §:n 1 momentti seuraavasti:"
+    evidence = prepare_clause_parser_evidence(clause)
+    start = next(
+        index for index, token in enumerate(evidence.parser_tokens) if token.text == "18"
+    )
+    end = next(
+        index
+        for index, token in enumerate(evidence.parser_tokens[start:], start)
+        if token.text == "momentti"
+    ) + 1
+    raw = f"<muutos>{clause}</muutos>".encode("utf-8")
+
+    anchor = _source_anchor_from_parse_witness(
+        source_artifact_id="2020/1",
+        source_bytes=raw,
+        parse_witness=ParseWitness(
+            rule_id="fi.section_ref",
+            source_span=(start, end),
+        ),
+        parser_evidence=evidence,
+    )
+
+    assert anchor is not None
+    assert raw[anchor.byte_offset : anchor.byte_offset + anchor.byte_len] == (
+        "18 §:n 1 momentti"
+    ).encode("utf-8")
+
+
+def test_parse_witness_span_anchor_refuses_ambiguous_or_invalid_projection() -> None:
+    clause = "muutetaan 18 §:n 1 momentti seuraavasti:"
+    evidence = prepare_clause_parser_evidence(clause)
+    start = next(
+        index for index, token in enumerate(evidence.parser_tokens) if token.text == "18"
+    )
+    end = next(
+        index
+        for index, token in enumerate(evidence.parser_tokens[start:], start)
+        if token.text == "momentti"
+    ) + 1
+    raw = (clause + " " + clause).encode("utf-8")
+    witness = ParseWitness(rule_id="fi.section_ref", source_span=(start, end))
+
+    assert (
+        _source_anchor_from_parse_witness(
+            source_artifact_id="2020/1",
+            source_bytes=raw,
+            parse_witness=witness,
+            parser_evidence=evidence,
+        )
+        is None
+    )
+    assert (
+        _source_anchor_from_parse_witness(
+            source_artifact_id="2020/1",
+            source_bytes=raw,
+            parse_witness=ParseWitness(
+                rule_id="fi.section_ref",
+                source_span=(start, len(evidence.parser_tokens) + 1),
+            ),
+            parser_evidence=evidence,
         )
         is None
     )

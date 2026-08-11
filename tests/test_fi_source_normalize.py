@@ -1729,6 +1729,65 @@ class TestTagReclassify:
             fact for fact in facts if fact.kind_value == BASE_DOTTED_PARAGRAPH_SUBSECTION_PROMOTION
         ] == []
 
+    def test_preserve_explicit_subsection_boundaries_keeps_projected_slots_separate(self) -> None:
+        """Descendant projection must survive generic numeric-list folding."""
+        paragraph_one = IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="1",
+            children=(
+                IRNode(kind=IRNodeKind.NUM, text="1)"),
+                IRNode(kind=IRNodeKind.CONTENT, text="first item"),
+            ),
+        )
+        paragraph_two = IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="2",
+            children=(
+                IRNode(kind=IRNodeKind.NUM, text="2)"),
+                IRNode(kind=IRNodeKind.CONTENT, text="second item"),
+            ),
+        )
+        section = IRNode(
+            kind=IRNodeKind.SECTION,
+            label="225",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="1",
+                    children=(paragraph_one,),
+                ),
+                IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    children=(
+                        IRNode(kind=IRNodeKind.CONTENT, text="continuation prose"),
+                        paragraph_two,
+                    ),
+                ),
+            ),
+        )
+
+        normalized, facts = normalize_source_ir(
+            section,
+            "2026/178",
+            preserve_explicit_subsection_boundaries=True,
+        )
+
+        subsections = [
+            child for child in normalized.children if child.kind is IRNodeKind.SUBSECTION
+        ]
+        assert [subsection.label for subsection in subsections] == ["1", None]
+        assert [
+            child.label
+            for child in subsections[0].children
+            if child.kind is IRNodeKind.PARAGRAPH
+        ] == ["1"]
+        assert [
+            child.label
+            for child in subsections[1].children
+            if child.kind is IRNodeKind.PARAGRAPH
+        ] == ["2"]
+        assert facts == []
+
 
 class TestUnnumberedSubparagraphMomentSplit:
     def test_splits_closed_item_unnumbered_subparagraph_payload_into_peer_moment(self) -> None:

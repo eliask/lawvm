@@ -6,7 +6,13 @@ import datetime as dt
 from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING
 
-from lawvm.core.canonical_intent import Insert, Move, NodeTarget, Replace
+from lawvm.core.canonical_intent import (
+    FacetTarget,
+    Insert,
+    Move,
+    NodeTarget,
+    Replace,
+)
 from lawvm.core.branch_authority import branch_context_from_source
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource
@@ -144,6 +150,14 @@ FI_SECTION_INSERT_CHAPTER_MERGE_ABSORB_PROJECTION_RULE_ID = (
 FI_ROOT_REPARENT_HEADING_PROJECTION_RULE_ID = (
     "fi.timeline.root_reparent_heading_projection.v1"
 )
+FI_COMPLETE_SECTION_FACET_NOOP_ACCOUNT_RULE_ID = (
+    "fi.timeline.complete_section_facet_noop_account.v1"
+)
+FI_COMPLETE_SECTION_CARRIED_HEADING_RULE_ID = (
+    "fi.timeline.complete_section_carried_heading.v1"
+)
+
+
 def _timeline_bound_target_matches(
     rop: ResolvedOp,
     *,
@@ -765,6 +779,9 @@ EXACT_INTRO_NODE_PROJECTION_RULE_ID = (
 EXACT_ITEM_NODE_PROJECTION_RULE_ID = (
     "fi.timeline.exact_item_node_projection.v1"
 )
+EXACT_SUBITEM_NODE_PROJECTION_RULE_ID = (
+    "fi.timeline.exact_subitem_node_projection.v1"
+)
 EXACT_SECTION_INTRO_CARRIER_PROJECTION_RULE_ID = (
     "fi.timeline.exact_section_intro_carrier_projection.v1"
 )
@@ -1291,6 +1308,52 @@ def _canonical_exact_item_payload(
     )
 
 
+def _canonical_exact_subitem_payload(
+    rop: ResolvedOp,
+    target_path: tuple[tuple[str, str], ...],
+) -> IRNode | None:
+    """Resolve one source-owned subitem payload for exact timeline export.
+
+    A dotted FI target has two legal descendants (``item`` and ``subitem``),
+    while the IR stores them as ``paragraph`` and ``subparagraph``.  The
+    canonical source payload is therefore resolved through the typed parent
+    paragraph and never by splitting the legacy combined item projection.
+    """
+
+    exact_target = resolve_exact_descendant_target(rop)
+    if (
+        exact_target is None
+        or exact_target.kind != "subitem"
+        or not target_path
+        or target_path[-1][0] != "subparagraph"
+        or target_path[-1][1] != exact_target.subitem_label
+    ):
+        return None
+    parent = _find_amend_paragraph(
+        exact_target.item_label,
+        rop.resolved_amend_sub_ir(),
+        None,
+    )
+    if parent is None or parent.kind is not IRNodeKind.PARAGRAPH:
+        return None
+    matches = tuple(
+        child
+        for child in parent.children
+        if child.kind is IRNodeKind.SUBPARAGRAPH
+        and child.label
+        and normalized_label_key(child.label)
+        == normalized_label_key(exact_target.subitem_label)
+    )
+    if len(matches) != 1:
+        return None
+    payload = matches[0]
+    return (
+        payload
+        if payload.label == exact_target.subitem_label
+        else dc_replace(payload, label=exact_target.subitem_label)
+    )
+
+
 def _canonical_exact_intro_payload(rop: ResolvedOp) -> IRNode | None:
     """Resolve one source-owned intro from the canonical structured payload."""
 
@@ -1646,6 +1709,7 @@ def emit_granular_subsection_timeline_ops(
         descendant_kind = exact_target.kind
         subsection_label = exact_target.subsection_label
         item_label = exact_target.item_label
+        subitem_label = exact_target.subitem_label
         target_path = tl_sec_path
         if descendant_kind not in {"heading", "section_intro"}:
             target_path += (("subsection", subsection_label),)
@@ -1653,6 +1717,14 @@ def emit_granular_subsection_timeline_ops(
             # FI's semantic ``item`` target is stored as an IR PARAGRAPH node.
             # Timeline addresses follow the IR node kind explicitly.
             target_path += (("paragraph", item_label),)
+        elif descendant_kind == "subitem":
+            # A dotted legal target is stored as paragraph + subparagraph in
+            # the FI IR.  Keep both typed segments; do not reconstruct the
+            # parent from the legacy combined item label.
+            target_path += (
+                ("paragraph", item_label),
+                ("subparagraph", subitem_label),
+            )
         elif descendant_kind == "intro":
             target_path += (("intro", ""),)
         elif descendant_kind == "heading":
@@ -1722,7 +1794,10 @@ def emit_granular_subsection_timeline_ops(
                 descendant_kind not in {"heading", "section_intro"}
                 and not subsection_label
             )
-            or (descendant_kind == "item" and not item_label)
+            or (
+                descendant_kind in {"item", "subitem"}
+                and not item_label
+            )
             or not source.statute_id
         ):
             failures.append(
@@ -1738,7 +1813,8 @@ def emit_granular_subsection_timeline_ops(
                             and not subsection_label
                         )
                         else "exact_item_label_missing"
-                        if descendant_kind == "item" and not item_label
+                        if descendant_kind in {"item", "subitem"}
+                        and not item_label
                         else "exact_operation_source_missing"
                     ),
                 )
@@ -1755,6 +1831,11 @@ def emit_granular_subsection_timeline_ops(
                 payload = None
             elif descendant_kind == "heading":
                 payload = _canonical_exact_heading_payload(rop)
+            elif descendant_kind == "subitem":
+                payload = _canonical_exact_subitem_payload(
+                    rop,
+                    target_path,
+                )
             else:
                 payload = _find_amend_paragraph(
                     item_label,
@@ -1909,7 +1990,16 @@ def emit_granular_subsection_timeline_ops(
             ),
             source=source,
         )
-        if descendant_kind == "intro":
+        if descendant_kind == "item":
+            # The granular lane owns the exact parsed paragraph directly.  A
+            # coarse section witness would hide that child projection from
+            # the fold/timeline authority audit and make the parent look
+            # stale even though the child timeline is source-authorized.
+            exact_row = dc_replace(
+                exact_row,
+                witness_rule_id=EXACT_ITEM_NODE_PROJECTION_RULE_ID,
+            )
+        elif descendant_kind == "intro":
             exact_row = dc_replace(
                 exact_row,
                 witness_rule_id=EXACT_INTRO_NODE_PROJECTION_RULE_ID,
@@ -3114,7 +3204,12 @@ def _part_rebound_complete_section_projection_proof(
         return None
     payload = _complete_whole_section_payload(rop)
     landed = _resolve_canonical_ir_path(evidence.full_tree_after, target_path)
-    if payload is None or landed is None or landed != payload:
+    if payload is None or landed is None:
+        return None
+    if landed != payload and not _complete_payload_marker_delta_is_proved(
+        rop,
+        landed,
+    ):
         return None
     if _landed_state_hash_account_failure_reason(receipt, evidence) is not None:
         return None
@@ -3243,6 +3338,97 @@ def _part_rebound_exact_subsection_projection_proof(
     )
 
 
+def _complete_section_facet_noop_member_ids(
+    section_rop: ResolvedOp,
+    section_evidence: AppliedGroupMemberEvidence,
+    group_rops: list[ResolvedOp],
+    apply_evidence: tuple[AppliedGroupMemberEvidence, ...],
+    *,
+    section_path: tuple[tuple[str, str], ...],
+) -> frozenset[str]:
+    """Account explicit facet no-ops already covered by a section replace.
+
+    FI johtolause clauses may emit both a complete section replacement and an
+    explicit heading replacement for that same section.  Apply quite
+    correctly treats the latter as ``NO_APPLY_PASS`` after the complete section
+    has supplied the heading.  The timeline must account the member without
+    emitting a second section row (which would create a same-slot conflict).
+    This helper consumes only the typed full-tree continuity, source-owned
+    heading payload, and no-write disposition; it never infers a sibling from
+    rendered text.
+    """
+
+    if (
+        section_evidence.disposition != "APPLIED"
+        or section_evidence.full_tree_before is None
+        or section_evidence.full_tree_after is None
+        or section_evidence.write_receipt is None
+        or section_evidence.write_audit is None
+        or section_evidence.boundary_account.disposition
+        is not FiMutationBoundaryDisposition.CLEAR
+    ):
+        return frozenset()
+    landed_section = _resolve_canonical_receipt_path(
+        section_evidence.full_tree_after,
+        section_path,
+    )
+    if (
+        landed_section is None
+        or landed_section.kind is not IRNodeKind.SECTION
+        or not _complete_payload_marker_delta_is_proved(
+            section_rop,
+            landed_section,
+        )
+    ):
+        return frozenset()
+
+    owned: set[str] = set()
+    for facet_rop in group_rops:
+        if facet_rop is section_rop:
+            continue
+        matching = tuple(
+            evidence
+            for evidence in apply_evidence
+            if evidence.rop is facet_rop
+        )
+        if len(matching) != 1:
+            continue
+        evidence = matching[0]
+        address = facet_rop.resolved_target_address
+        if (
+            evidence.disposition != "NO_APPLY_PASS"
+            or not facet_rop.replay_requires_apply_pass
+            or evidence.full_tree_before is None
+            or evidence.full_tree_after is None
+            or evidence.full_tree_before != evidence.full_tree_after
+            or evidence.full_tree_before != section_evidence.full_tree_after
+            or evidence.boundary_account.disposition
+            is not FiMutationBoundaryDisposition.CLEAR
+            or evidence.apply_sequence <= section_evidence.apply_sequence
+            or facet_rop.resolved_action_type != "REPLACE"
+            or facet_rop.op.lo is None
+            or facet_rop.op.lo.parse_witness is None
+            or address is None
+            or not isinstance(facet_rop.intent, Replace)
+            or not isinstance(facet_rop.intent.target, FacetTarget)
+            or facet_rop.intent.target.facet is not FacetKind.HEADING
+            or not address.path
+            or address.path[-1][0] != "section"
+            or not _path_has_suffix(section_path, tuple(address.path))
+        ):
+            continue
+        canonical_heading = _canonical_exact_heading_payload(facet_rop)
+        after_headings = tuple(
+            child
+            for child in landed_section.children
+            if child.kind is IRNodeKind.HEADING
+        )
+        if canonical_heading is None or after_headings != (canonical_heading,):
+            continue
+        owned.add(facet_rop.op_id or "")
+    return frozenset(owned)
+
+
 def emit_landed_recovery_timeline_ops(
     group_rops: list[ResolvedOp],
     apply_evidence: tuple[AppliedGroupMemberEvidence, ...],
@@ -3335,6 +3521,13 @@ def emit_landed_recovery_timeline_ops(
                 raise RuntimeError(
                     "FI_PART_REBOUND_SECTION_EXPORT_TEMPLATE_LOST"
                 )
+            paired_facet_ids = _complete_section_facet_noop_member_ids(
+                rop,
+                evidence,
+                group_rops,
+                apply_evidence,
+                section_path=part_rebound_section.target_path,
+            )
             lo_ops_out.append(
                 dc_replace(
                     template,
@@ -3355,6 +3548,11 @@ def emit_landed_recovery_timeline_ops(
                             (
                                 *template.provenance_tags,
                                 FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,
+                                *(
+                                    (FI_COMPLETE_SECTION_FACET_NOOP_ACCOUNT_RULE_ID,)
+                                    if paired_facet_ids
+                                    else ()
+                                ),
                             )
                         )
                     ),
@@ -3364,6 +3562,7 @@ def emit_landed_recovery_timeline_ops(
             )
             if rop.op_id:
                 owned.add(rop.op_id)
+            owned.update(paired_facet_ids)
             continue
         root_reparent_heading, root_reparent_reason = (
             _root_reparent_heading_projection(
@@ -7218,6 +7417,7 @@ def emit_landed_exact_timeline_ops(
             reason = "landed_exact_action_unsupported"
         expired_slot_proof_valid = False
         permanent_reinsert_proof: _PermanentSectionReinsertProof | None = None
+        carried_heading_proof = False
         declared_move_replace_authorized = (
             _declared_move_replace_payload(rop) is not None
         )
@@ -7230,6 +7430,10 @@ def emit_landed_exact_timeline_ops(
             and path_state.after_node is not None
         )
         if reason is None and path_state is not None:
+            exact_subitem_payload = _canonical_exact_subitem_payload(
+                rop,
+                target_path,
+            )
             exact_item_payload = _canonical_exact_item_payload(
                 rop,
                 target_path,
@@ -7242,6 +7446,8 @@ def emit_landed_exact_timeline_ops(
             if canonical_payload is None:
                 canonical_payload = _declared_move_replace_payload(rop)
             if canonical_payload is None:
+                canonical_payload = exact_subitem_payload
+            if canonical_payload is None:
                 canonical_payload = exact_item_payload
             if canonical_payload is None:
                 canonical_payload = _canonical_exact_subsection_payload(
@@ -7252,6 +7458,19 @@ def emit_landed_exact_timeline_ops(
                 address is not None and address.special is FacetKind.HEADING
             ):
                 canonical_payload = _canonical_exact_heading_payload(rop)
+            if (
+                action is StructuralAction.REPLACE
+                and path_state.after_node is not None
+                and canonical_payload != path_state.after_node
+            ):
+                carried_heading_proof = (
+                    _complete_payload_carried_heading_delta_is_proved(
+                        rop,
+                        evidence,
+                        target_path=target_path,
+                        landed_payload=path_state.after_node,
+                    )
+                )
             if heading_facet_insert:
                 reason = _heading_insert_transition_failure_reason(
                     evidence,
@@ -7333,6 +7552,7 @@ def emit_landed_exact_timeline_ops(
                         path_state.after_node,
                     )
                 )
+                and not carried_heading_proof
                 and not heading_facet_insert
             ):
                 reason = "landed_exact_payload_not_canonical_source"
@@ -7396,14 +7616,24 @@ def emit_landed_exact_timeline_ops(
                                 if permanent_reinsert_proof is not None
                                 else ()
                             ),
+                            *(
+                                (FI_COMPLETE_SECTION_CARRIED_HEADING_RULE_ID,)
+                                if carried_heading_proof
+                                else ()
+                            ),
                         )
                     )
                 ),
                 witness_rule_id=(
-                    EXACT_ITEM_NODE_PROJECTION_RULE_ID
-                    if _canonical_exact_item_payload(rop, target_path)
+                    EXACT_SUBITEM_NODE_PROJECTION_RULE_ID
+                    if _canonical_exact_subitem_payload(rop, target_path)
                     is not None
-                    else rop.op.lo.witness_rule_id
+                    else (
+                        EXACT_ITEM_NODE_PROJECTION_RULE_ID
+                        if _canonical_exact_item_payload(rop, target_path)
+                        is not None
+                        else rop.op.lo.witness_rule_id
+                    )
                 ),
                 execution_authorization=rop.op.lo.execution_authorization,
             )
@@ -8579,6 +8809,8 @@ def _complete_payload_marker_delta_is_proved(
         else None
     )
     if canonical_payload is None:
+        canonical_payload = _complete_whole_section_payload(rop)
+    if canonical_payload is None:
         canonical_payload = _declared_move_replace_payload(rop)
     if (
         rop.resolved_action_type not in {"INSERT", "REPLACE"}
@@ -8606,7 +8838,13 @@ def _complete_payload_marker_delta_is_proved(
         for key in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
         if key in canonical_payload.attrs
     }
-    if landed_markers != expected_markers or canonical_markers not in (
+    # The completeness markers belong to the source/payload proof plane.  The
+    # apply fold deliberately strips them from the landed legal-state node so
+    # they cannot leak into user-facing IR.  Therefore the canonical source
+    # may carry the exact marker pair while the landed node carries either the
+    # pair (a direct unit-test projection) or no marker at all (the production
+    # path).  Any other marker value remains a typed refusal.
+    if landed_markers not in ({}, expected_markers) or canonical_markers not in (
         {},
         expected_markers,
     ):
@@ -8653,6 +8891,100 @@ def _complete_payload_marker_delta_is_proved(
         landed_without_markers,
         proved_attrs=_COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS,
     )
+
+
+def _complete_payload_carried_heading_delta_is_proved(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    target_path: tuple[tuple[str, str], ...],
+    landed_payload: IRNode,
+) -> bool:
+    """Prove a complete section replace retained one pre-existing heading.
+
+    ``apply_structure_ops`` deliberately carries a live section heading into a
+    complete section payload that has no heading facet.  The legal-state node
+    therefore contains one child that is absent from the source payload.  This
+    is admissible at the timeline waist only when the typed before/after
+    snapshots prove that the heading was already present, unchanged, and
+    carried inside the exact target transition.  The source payload still
+    owns every non-heading child; the helper below compares those children
+    through the existing completeness-marker proof rather than rescanning raw
+    amendment prose.
+    """
+
+    template = rop.op.lo
+    witness = rop.payload_completeness
+    canonical_payload = template.payload if template is not None else None
+    if canonical_payload is None:
+        canonical_payload = _complete_whole_section_payload(rop)
+    if canonical_payload is None:
+        canonical_payload = _declared_move_replace_payload(rop)
+    if (
+        rop.resolved_action_type != "REPLACE"
+        or not rop.targets_whole_unit("section")
+        or witness is None
+        or witness.kind != "complete"
+        or witness.tail_policy != "replace_if_target_scope_requires"
+        or canonical_payload is None
+        or canonical_payload.kind is not IRNodeKind.SECTION
+        or landed_payload.kind is not IRNodeKind.SECTION
+        or any(child.kind is IRNodeKind.HEADING for child in canonical_payload.children)
+    ):
+        return False
+
+    before_tree = evidence.full_tree_before
+    after_tree = evidence.full_tree_after
+    if before_tree is None or after_tree is None:
+        return False
+    if not _proves_exact_full_tree_transition(
+        before_tree,
+        after_tree,
+        target_path=target_path,
+        action="REPLACE",
+    ):
+        return False
+    before = _resolve_canonical_receipt_path(before_tree, target_path)
+    after = _resolve_canonical_receipt_path(after_tree, target_path)
+    if (
+        before is None
+        or after is None
+        or after != landed_payload
+        or before.kind is not IRNodeKind.SECTION
+        or after.kind is not IRNodeKind.SECTION
+    ):
+        return False
+    before_headings = tuple(
+        (index, child)
+        for index, child in enumerate(before.children)
+        if child.kind is IRNodeKind.HEADING
+    )
+    after_headings = tuple(
+        (index, child)
+        for index, child in enumerate(after.children)
+        if child.kind is IRNodeKind.HEADING
+    )
+    if len(before_headings) != 1 or len(after_headings) != 1:
+        return False
+    if before_headings[0] != after_headings[0]:
+        return False
+    heading_index = after_headings[0][0]
+    num_indices = tuple(
+        index
+        for index, child in enumerate(after.children)
+        if child.kind is IRNodeKind.NUM
+    )
+    if num_indices and heading_index != num_indices[0] + 1:
+        return False
+    projected_landed = dc_replace(
+        landed_payload,
+        children=tuple(
+            child
+            for index, child in enumerate(landed_payload.children)
+            if index != heading_index
+        ),
+    )
+    return _complete_payload_marker_delta_is_proved(rop, projected_landed)
 
 
 def _intro_list_tail_moment_split_attrs_are_proved(

@@ -809,6 +809,39 @@ def test_parse_clause_named_row_residue_does_not_truncate_later_targets():
     ]
 
 
+def test_parse_clause_named_descriptor_residue_does_not_truncate_later_targets():
+    """A named ``uusi … koskeva kohta`` tail keeps the next target reachable."""
+    text = (
+        "lisätään 16 §:n 4 momenttiin uusi merkkiä 318 koskeva kohta ja "
+        "21 §:n 2 momenttiin uusi merkkiä 849 koskeva kohta"
+    )
+
+    result = parse_clause(text)
+
+    # The named traffic-sign descriptors are a source-language residue at this
+    # waist; the structural host and the coordinated successor must still both
+    # survive as typed target occurrences.
+    assert [op.code() for op in result.parsed_ops] == [
+        "L P 16 4",
+        "L P 21 2",
+    ]
+
+
+def test_parse_clause_named_descriptor_residue_requires_koskeva_and_kohta():
+    """A prose tail without the named-row terminator is not swallowed."""
+    text = (
+        "lisätään 16 §:n 4 momenttiin uusi merkkiä 318 koskeva teksti ja "
+        "21 §:n 2 momenttiin uusi merkkiä 849 koskeva kohta"
+    )
+
+    result = parse_clause(text)
+
+    # The first tail is intentionally not a named-row construction.  The
+    # recognizer must not promote arbitrary prose to a separator; only the
+    # later well-formed descriptor is reachable through the normal parser path.
+    assert [op.code() for op in result.parsed_ops] == ["L P 16 4"]
+
+
 def test_parse_clause_edella_oleva_otsikko_change_target_keeps_later_targets() -> None:
     """`N §:n edellä oleva otsikko` heading-change target must not drop the rest.
 

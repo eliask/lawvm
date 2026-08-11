@@ -239,6 +239,7 @@ from lawvm.tools.section_keys import extract_ir_sections
 from lawvm.finland.frontend_compile import (
     FI_ADDITIVE_FALLBACK_CANONICAL_TARGET_OWNED_REASON,
     FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID,
+    FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID,
     _admit_additive_fallback_candidates,
     _attach_target_version_selectors,
     _ambiguous_unscoped_additive_fallback_insert_observation,
@@ -12809,6 +12810,105 @@ def test_enrich_ops_completes_missing_part_from_unique_matching_body_wrapper() -
     assert got[0].scope_confidence.rung_id == "explicit_source_with_context"
 
 
+def test_enrich_ops_insert_uses_unique_live_chapter_owner_over_editorial_part() -> None:
+    """A new section follows its live chapter, not a stale body part wrapper."""
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="4",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="11",
+                            children=(IRNode(kind=IRNodeKind.SECTION, label="6"),),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <part>
+            <num>II OSA</num>
+            <chapter>
+              <num>11 luku</num>
+              <section><num>7 §</num><content><p>new target</p></content></section>
+            </chapter>
+          </part>
+        </body>
+        """
+    )
+    op = AmendmentOp(
+        op_id="insert-11-7",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="7",
+        target_chapter="11",
+    )
+
+    got = _enrich_ops_from_amendment_tree(
+        [op],
+        "2010/312",
+        muutos_tree,
+        master=master,
+    )
+
+    assert len(got) == 1
+    assert got[0].target_cols.target_part == "4"
+    assert got[0].target_cols.target_chapter == "11"
+    assert got[0].witness_rule_id == FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID
+
+
+def test_build_group_surface_records_wrapper_scope_rebound_for_live_part_insert() -> None:
+    """The source payload remains accounted for when legal scope changes part."""
+    body = etree.fromstring(
+        """
+        <body xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <part><num>II osa</num><chapter><num>11 luku</num>
+            <section><num>7 §</num><content><p>source payload</p></content></section>
+          </chapter></part>
+        </body>
+        """
+    )
+    op = AmendmentOp(
+        op_id="insert-11-7",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="7",
+        target_chapter="11",
+        target_part="4",
+        source_statute="2010/312",
+        witness_rule_id=FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID,
+    )
+
+    result = _build_group_surface(
+        _BuildGroupSurfaceRequest(
+            group_ops=[op],
+            target_unit_kind="section",
+            target_norm="7",
+            target_chapter="11",
+            target_part="4",
+            source_model=AmendmentSourceModel.from_tree(body, source_ref="2010/312"),
+        )
+    )
+
+    assert result.output.body_ir is not None
+    assert result.output.body_ir.label == "7"
+    rebound = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "ELAB.SOURCE_PATHOLOGY"
+        and finding.detail.get("code") == "ELAB.SOURCE_PAYLOAD_WRAPPER_SCOPE_REBOUND"
+    ]
+    assert len(rebound) == 1
+    assert rebound[0].detail["payload_wrapper_part"] == "2"
+
+
 def test_enrich_ops_does_not_complete_part_from_ambiguous_body_wrappers() -> None:
     """Two source-body homes for one section leave its missing part unresolved."""
     master = ReplayState(
@@ -18660,7 +18760,7 @@ def test_official_consolidation_horizon_uses_oracle_version_non_repeal_op_effect
     )
 
     assert decision.materialize_as_of == "2025-01-01"
-    assert decision.expires_as_of == "2025-01-01"
+    assert decision.expires_as_of == "2024-09-26"
     assert decision.oracle_materialize_as_of == "2025-01-01"
 
 
@@ -18706,7 +18806,7 @@ def test_official_consolidation_horizon_does_not_use_unreflected_non_repeal_op_e
     )
 
     assert decision.materialize_as_of == "2026-05-29"
-    assert decision.expires_as_of == "2026-05-29"
+    assert decision.expires_as_of == "2026-05-28"
     assert decision.oracle_materialize_as_of == "2026-05-29"
 
 
@@ -18968,7 +19068,7 @@ def test_official_consolidation_horizon_uses_reflected_future_repeal_effective_d
     )
 
     assert decision.materialize_as_of == "2023-01-01"
-    assert decision.expires_as_of == "2023-01-01"
+    assert decision.expires_as_of == "2022-12-29"
     assert decision.oracle_materialize_as_of == "2023-01-01"
 
 
@@ -19015,7 +19115,7 @@ def test_official_consolidation_horizon_uses_absent_future_repeal_target_effecti
     )
 
     assert decision.materialize_as_of == "2026-01-01"
-    assert decision.expires_as_of == "2026-01-01"
+    assert decision.expires_as_of == "2023-04-14"
     assert decision.oracle_materialize_as_of == "2026-01-01"
 
 
@@ -19176,7 +19276,7 @@ def test_official_consolidation_horizon_projects_mixed_future_body_without_repea
     )
 
     assert decision.materialize_as_of == "2027-01-01"
-    assert decision.expires_as_of == "2027-01-01"
+    assert decision.expires_as_of == "2026-05-22"
     assert decision.oracle_materialize_as_of == "2027-01-01"
 
 

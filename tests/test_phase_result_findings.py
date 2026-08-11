@@ -64,6 +64,75 @@ def test_finding_rejects_invalid_role() -> None:
         )
 
 
+def test_phase_signal_string_identity_fields_reject_untyped_values() -> None:
+    with pytest.raises(TypeError, match=r"phase_result\.string_field"):
+        Observation(kind="ELAB.SOURCE_PATHOLOGY", stage=cast(Any, 1), detail={})
+    with pytest.raises(TypeError, match=r"phase_result\.string_field"):
+        Obligation(
+            kind="ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY",
+            stage=cast(Any, 1),
+            detail={},
+        )
+    with pytest.raises(TypeError, match=r"phase_result\.string_field"):
+        Violation(kind="RUNTIME.VIOLATION", stage=cast(Any, 1), detail={})
+    with pytest.raises(TypeError, match=r"phase_result\.string_field"):
+        Finding(
+            kind="ELAB.SOURCE_PATHOLOGY",
+            role="observation",
+            stage=cast(Any, 1),
+            detail={},
+        )
+
+    with pytest.raises(ValueError, match=r"phase_result\.string_field"):
+        Observation(kind="ELAB.SOURCE_PATHOLOGY", stage="  ", detail={})
+    with pytest.raises(ValueError, match=r"phase_result\.string_field"):
+        Obligation(
+            kind="ELAB.STRICT_REJECTED_SOURCE_PATHOLOGY",
+            stage="  ",
+            detail={},
+        )
+    with pytest.raises(ValueError, match=r"phase_result\.string_field"):
+        Violation(kind="RUNTIME.VIOLATION", stage="  ", detail={})
+    with pytest.raises(ValueError, match=r"phase_result\.string_field"):
+        Finding(kind="ELAB.SOURCE_PATHOLOGY", role="observation", stage="  ", detail={})
+
+    with pytest.raises(TypeError, match=r"phase_result\.string_field"):
+        Observation(
+            kind="ELAB.SOURCE_PATHOLOGY",
+            stage="elab",
+            source_statute=cast(Any, 2026),
+            detail={},
+        )
+    with pytest.raises(TypeError, match=r"phase_result\.string_field"):
+        Violation(
+            kind="RUNTIME.VIOLATION",
+            stage="apply",
+            source_statute=cast(Any, 2026),
+            detail={},
+        )
+    with pytest.raises(TypeError, match=r"phase_result\.string_field"):
+        Finding(
+            kind="ELAB.SOURCE_PATHOLOGY",
+            role="observation",
+            stage="elab",
+            source_statute=cast(Any, 2026),
+            detail={},
+        )
+
+
+def test_phase_signal_string_fields_preserve_explicit_text() -> None:
+    finding = Finding(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        role="observation",
+        stage="elab.custom",
+        source_statute="2026/1",
+        detail={},
+    )
+
+    assert finding.stage == "elab.custom"
+    assert finding.source_statute == "2026/1"
+
+
 def test_finding_rejects_registry_role_mismatch() -> None:
     with pytest.raises(ValueError, match="expected 'observation'"):
         Finding(

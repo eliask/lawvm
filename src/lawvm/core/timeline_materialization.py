@@ -514,6 +514,66 @@ def _node_has_relative_address(
     return False
 
 
+def _active_for_transparent_carrier(
+    carrier: IRNode,
+    parent_address: LegalAddress,
+    active: Mapping[LegalAddress, Optional[IRNode]],
+) -> dict[LegalAddress, Optional[IRNode]]:
+    """Select active descendants represented below an unlabeled carrier.
+
+    Address traversal deliberately treats unlabeled structural nodes as
+    transparent.  Materialization must therefore route an active address such
+    as ``paragraph:2/subparagraph:2`` through an unlabeled list-intro
+    ``subparagraph`` instead of appending a second direct child beside it.
+    Ordinal-bearing addresses and multiple structural matches are left to the
+    duplicate/ordinal lane: the transparent route has no authority to choose
+    an occurrence.
+    """
+
+    parent_depth = len(parent_address.path)
+    selected: dict[LegalAddress, Optional[IRNode]] = {}
+    for address, content in active.items():
+        if address.ordinals or not address.has_prefix(parent_address):
+            continue
+        relative_path = address.path[parent_depth:]
+        if (
+            relative_path
+            and _relative_address_match_count(carrier, relative_path) == 1
+        ):
+            selected[address] = content
+    return selected
+
+
+def _active_path_prefixes(
+    active: Mapping[LegalAddress, Optional[IRNode]],
+) -> set[TreePath]:
+    """Return path prefixes for a filtered transparent-carrier active map."""
+
+    prefixes: set[TreePath] = set()
+    for address in active:
+        for depth in range(1, len(address.path)):
+            prefixes.add(address.path[:depth])
+    return prefixes
+
+
+def _relative_address_match_count(
+    node: IRNode,
+    relative_path: TreePath,
+) -> int:
+    """Count transparent-carrier matches without choosing an ambiguous one."""
+
+    if not relative_path:
+        return 1
+    kind, label = relative_path[0]
+    matches = 0
+    for child in node.children:
+        if _kind_str(child.kind) == kind and child.label == label:
+            matches += _relative_address_match_count(child, relative_path[1:])
+        elif child.label is None:
+            matches += _relative_address_match_count(child, relative_path)
+    return matches
+
+
 def _ancestor_snapshot_carries_path(
     parent: LegalAddress,
     parent_depth: int,
@@ -772,7 +832,43 @@ def apply_overlays(
                     )
                 )
             else:
-                new_children.append(child)
+                transparent_active = _active_for_transparent_carrier(
+                    child,
+                    parent_address,
+                    active,
+                )
+                if transparent_active:
+                    transparent_prefixes = _active_path_prefixes(transparent_active)
+                    transparent_overrides = _build_active_child_overrides(
+                        transparent_active
+                    )
+                    routed_children = overlay_on_container(
+                        child.children,
+                        transparent_active,
+                        set(),
+                        parent_address.path,
+                        active_prefixes=transparent_prefixes,
+                        label_norm=label_norm,
+                        issue_sink=issue_sink,
+                        emit_warnings=emit_warnings,
+                        record_issue=record_issue,
+                        active_child_overrides=transparent_overrides,
+                        parent_address=parent_address,
+                    )
+                    new_children.append(
+                        IRNode(
+                            kind=child.kind,
+                            label=child.label,
+                            text=child.text,
+                            attrs=dict(child.attrs),
+                            children=routed_children,
+                        )
+                    )
+                    for address in transparent_active:
+                        if len(address.path) == parent_len + 1:
+                            seen_overrides.add(address.path[-1])
+                else:
+                    new_children.append(child)
             continue
         norm_label = (
             label_norm(child.label)
@@ -1268,6 +1364,42 @@ def overlay_on_container(
                             active_address_prefixes=active_address_prefixes,
                             active_ordinal_path_prefixes=active_ordinal_path_prefixes,
                         ),
+                    )
+                )
+            else:
+                children.append(normalize_base_node(c))
+        elif c.label is None and c.kind != IRNodeKind.HCONTAINER and c.children:
+            transparent_active = _active_for_transparent_carrier(
+                c,
+                parent_address,
+                active,
+            )
+            if transparent_active:
+                inner = overlay_on_container(
+                    c.children,
+                    transparent_active,
+                    top_keys,
+                    parent_path,
+                    active_prefixes=_active_path_prefixes(transparent_active),
+                    seen_keys=seen,
+                    label_norm=label_norm,
+                    issue_sink=issue_sink,
+                    emit_warnings=emit_warnings,
+                    record_issue=record_issue,
+                    active_child_overrides=_build_active_child_overrides(
+                        transparent_active
+                    ),
+                    parent_address=parent_address,
+                    active_address_prefixes=active_address_prefixes,
+                    active_ordinal_path_prefixes=active_ordinal_path_prefixes,
+                )
+                children.append(
+                    IRNode(
+                        kind=c.kind,
+                        label=c.label,
+                        text=c.text,
+                        attrs=dict(c.attrs),
+                        children=inner,
                     )
                 )
             else:

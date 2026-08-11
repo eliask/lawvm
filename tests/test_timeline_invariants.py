@@ -1063,6 +1063,90 @@ def test_complete_parent_snapshot_owns_absent_older_descendant() -> None:
     assert not any(v.kind == "same_source_descendant_shadow" for v in typed)
 
 
+def test_materialization_routes_transparent_carrier_descendant_without_duplication() -> None:
+    """An unlabeled list-intro carrier must not duplicate a flat child address."""
+
+    child_addr = _addr(
+        ("section", "10"),
+        ("paragraph", "2"),
+        ("subparagraph", "2"),
+    )
+    paragraph_addr = _addr(("section", "10"), ("paragraph", "2"))
+    section_addr = _addr(("section", "10"))
+    nested_child = IRNode(
+        kind=IRNodeKind.SUBPARAGRAPH,
+        label="2",
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="old child"),),
+    )
+    carrier = IRNode(
+        kind=IRNodeKind.SUBPARAGRAPH,
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="list introduction:"),
+            IRNode(kind=IRNodeKind.SUBPARAGRAPH, text="— bullet"),
+            nested_child,
+        ),
+    )
+    paragraph = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="2",
+        children=(IRNode(kind=IRNodeKind.NUM, text="2."), carrier),
+    )
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="10",
+        children=(paragraph,),
+    )
+    base = IRStatute(
+        statute_id="synthetic/transparent-carrier",
+        title="",
+        body=IRNode(kind=IRNodeKind.BODY, children=(section,)),
+    )
+    updated_child = IRNode(
+        kind=IRNodeKind.SUBPARAGRAPH,
+        label="2",
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="new child"),),
+    )
+    timelines = {
+        section_addr: _tl(section_addr, [_pv("2020-01-01", content=section)]),
+        paragraph_addr: _tl(paragraph_addr, [_pv("2020-01-01", content=paragraph)]),
+        child_addr: _tl(child_addr, [_pv("2021-01-01", content=updated_child)]),
+    }
+
+    materialized = materialize_pit_ex(
+        timelines,
+        "2022-01-01",
+        base=base,
+    ).statute
+    materialized_paragraph = materialized.body.children[0].children[0]
+    direct_labeled = [
+        child
+        for child in materialized_paragraph.children
+        if child.kind is IRNodeKind.SUBPARAGRAPH and child.label == "2"
+    ]
+    carriers = [
+        child
+        for child in materialized_paragraph.children
+        if child.kind is IRNodeKind.SUBPARAGRAPH and child.label is None
+    ]
+    assert direct_labeled == []
+    assert len(carriers) == 1
+    nested_matches = [
+        child
+        for child in carriers[0].children
+        if child.kind is IRNodeKind.SUBPARAGRAPH and child.label == "2"
+    ]
+    assert len(nested_matches) == 1
+    assert nested_matches[0].children[0].text == "new child"
+
+    consistency = check_replay_timeline_consistency(
+        materialized,
+        timelines,
+        "2022-01-01",
+    )
+    assert not any("TIMELINE_WITHOUT_IR" in item for item in consistency)
+    assert not any("ACTIVE_DESCENDANT_NOT_MATERIALIZED" in item for item in consistency)
+
+
 def test_complete_parent_snapshot_does_not_mask_newer_descendant() -> None:
     """A child amendment after a complete parent snapshot remains actionable."""
     parent_addr = _addr(("section", "10"))

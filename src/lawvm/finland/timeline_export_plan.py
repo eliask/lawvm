@@ -49,12 +49,14 @@ class ExactDescendantTarget:
     kind: Literal[
         "subsection",
         "item",
+        "subitem",
         "intro",
         "section_intro",
         "heading",
     ]
     subsection_label: str = ""
     item_label: str = ""
+    subitem_label: str = ""
     target_id: str = ""
 
 
@@ -102,18 +104,84 @@ def partition_timeline_export_members(
     return partition
 
 
+@dataclass(frozen=True, slots=True)
+class ExactDescendantRenumberPartition:
+    """Typed action-family partition for a mixed exact/migration group.
+
+    Exact descendant writes and RENUMBER writes have different proof owners.
+    Keeping the partition explicit prevents a migration member from demoting a
+    source-owned child to a broad parent snapshot.  ``other`` is deliberately
+    retained so callers can stay on the conservative receipt-directed lane
+    whenever a third action family is present.
+    """
+
+    exact_descendant: tuple["ResolvedOp", ...]
+    renumber: tuple["ResolvedOp", ...]
+    other: tuple["ResolvedOp", ...]
+
+    def __post_init__(self) -> None:
+        members = (*self.exact_descendant, *self.renumber, *self.other)
+        if len({id(member) for member in members}) != len(members):
+            raise ValueError(
+                "exact/renumber timeline partition contains a duplicate member"
+            )
+
+    @property
+    def is_mixed_exact_renumber(self) -> bool:
+        return bool(self.exact_descendant) and bool(self.renumber) and not self.other
+
+
+def partition_exact_descendant_and_renumber_members(
+    group_rops: Sequence["ResolvedOp"],
+) -> ExactDescendantRenumberPartition:
+    """Partition exact descendant actions from typed migration actions.
+
+    This is an action-family decision only; it does not authorize a row.  Each
+    resulting subset must still pass its own receipt/audit/exact-state proof.
+    """
+
+    exact: list[ResolvedOp] = []
+    renumber: list[ResolvedOp] = []
+    other: list[ResolvedOp] = []
+    for rop in group_rops:
+        if rop.is_renumber_action:
+            renumber.append(rop)
+        elif (
+            resolve_exact_descendant_target(rop) is not None
+            and rop.resolved_action_type in {"REPLACE", "INSERT", "REPEAL"}
+        ):
+            exact.append(rop)
+        else:
+            other.append(rop)
+    partition = ExactDescendantRenumberPartition(
+        exact_descendant=tuple(exact),
+        renumber=tuple(renumber),
+        other=tuple(other),
+    )
+    if sum(
+        len(members)
+        for members in (
+            partition.exact_descendant,
+            partition.renumber,
+            partition.other,
+        )
+    ) != len(group_rops):
+        raise RuntimeError("exact/renumber timeline partition lost an input")
+    return partition
+
+
 def resolve_exact_descendant_target(
     rop: "ResolvedOp",
 ) -> ExactDescendantTarget | None:
     address = rop.resolved_target_address
     subsection = str(rop.resolved_target_subsection_label or "").strip()
     item = str(rop.resolved_target_item_label or "").strip()
+    subitem = str(rop.resolved_target_subitem_label or "").strip()
     if (
         address is None
         or not address.path
         or address.root is not None
         or bool(address.ordinals)
-        or rop.resolved_target_subitem_label is not None
     ):
         return None
     if (
@@ -160,6 +228,35 @@ def resolve_exact_descendant_target(
     ):
         return None
     if item:
+        if subitem:
+            # The late FI compatibility waist exposes a combined item label
+            # (e.g. ``32``) for legacy executors, while the resolved legal
+            # address remains the authoritative ``item:3/subitem:2`` path.
+            # Export must consume that typed path directly; splitting the
+            # combined projection would re-derive identity from a lossy field.
+            address_item = next(
+                (
+                    label
+                    for kind, label in reversed(address.path)
+                    if kind == "item"
+                ),
+                "",
+            )
+            if (
+                not address_item
+                or address.path[-2:] != (
+                    ("item", address_item),
+                    ("subitem", subitem),
+                )
+            ):
+                return None
+            return ExactDescendantTarget(
+                kind="subitem",
+                subsection_label=subsection,
+                item_label=address_item,
+                subitem_label=subitem,
+                target_id=str(address),
+            )
         if address.path[-1] != ("item", item):
             return None
         return ExactDescendantTarget(

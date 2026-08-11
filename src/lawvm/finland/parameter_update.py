@@ -44,17 +44,23 @@ def _canonical_integer(text: str) -> str | None:
     """Return an exact integer spelling with Finnish grouping separators.
 
     The recognizer intentionally does not guess units, decimals, currencies,
-    or malformed punctuation.  A value outside this small grammar remains a
-    normal text patch and therefore keeps the D7 proof requirement open.
+    or malformed punctuation.  Both the ordinary ungrouped spelling (for
+    example ``4000``) and the Finnish grouped spelling (``4 000``) are
+    source-faithful integer forms.  A value outside this small grammar remains
+    a normal text patch and therefore keeps the D7 proof requirement open.
     """
 
     folded = " ".join(text.replace("\u00a0", " ").replace("\u202f", " ").split())
     if not folded:
         return None
     groups = folded.split(" ")
-    if not groups[0].isdigit() or len(groups[0]) > 3:
+    if not all(group.isdigit() for group in groups):
         return None
-    if any(len(group) != 3 or not group.isdigit() for group in groups[1:]):
+    if len(groups) == 1:
+        return groups[0]
+    if len(groups[0]) > 3:
+        return None
+    if any(len(group) != 3 for group in groups[1:]):
         return None
     return "".join(groups)
 

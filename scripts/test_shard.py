@@ -168,9 +168,15 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_new_zealand_dates.py",
         "test_new_zealand_dependencies.py",
         "test_new_zealand_html_source.py",
+        # Source-artifact owner test for the bounded second-family history
+        # qualification; keep it with NZ acquisition/history rather than
+        # letting the shard validator route it to misc.
         "test_new_zealand_source_artifact.py",
         "test_new_zealand_source_tree.py",
         "test_new_zealand_version_diff.py",
+        # Read-only NZ second-family source-history crosswalk; version labels
+        # and diffs remain evidence while substrate owners stay blocked.
+        "test_new_zealand_source_history_qualification.py",
         "test_nz_legal_text_compose.py",
     ),
     "new_zealand_effects": (
@@ -221,6 +227,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_sweden_tools.py",
         # Swedish inline-repeal stub is the small source/replay contract that
         # does not match the broader ``test_sweden_*`` family globs.
+        "test_sweden_source_history.py",
+        # Read-only second-frontend cross-plan audit: Sweden source-account
+        # facts remain separate from finite-selection/CNF/public owners.
+        "test_sweden_second_frontend_qualification.py",
         "test_sv_inline_repeal_stub.py",
         # iter4 W1 C2: applies-raise scan-lane bucketing integration test (drives
         # apply_raise through scan_se_official_replay_act → asserts
@@ -346,6 +356,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_scan_annotations.py",
         "test_fi_source_model.py",
         "test_fi_source_dump.py",
+        # Read-only FI ReplayResult source-history crosswalk: checkpoint labels
+        # remain evidence while the durable source-account/universe owner is
+        # explicitly blocked.
+        "test_fi_source_history_qualification.py",
         # D2+D3 e2e: native-PDF SourceDocumentIR ingest + determinism firewall
         # (plan .claude/plans/calm-kindling-wand.md).
         "test_fi_source_document_pdf.py",
@@ -573,6 +587,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     ),
     "finland_replay_compile": (
         "test_fi_compile.py",
+        "test_fi_cited_scope_artifact.py",
     ),
     "finland_replay_grafter": (
         "test_fi_grafter_fallback.py",
@@ -585,6 +600,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_effect_terminal_account.py",
         "test_fi_source_adjudication.py",
         "test_fi_fi_attribution.py",
+        "test_fi_fi_dossier_totality.py",
         "test_fi_fi_plan_surfaces.py",
         "test_fi_sv_difference_attribution.py",
         # Duplicate pure-kumotaan REPEAL suppression regression (kumotaan_replay.py:406 +
@@ -595,17 +611,23 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_sec39_misparenting.py",
         "test_fi_fi_selection_residual.py",
         "test_fi_first_transition_capture.py",
+        "test_fi_fi_checkpoints.py",
         "test_fi_normal_no_write_observation.py",
+        "test_fi_parameter_update_numeric.py",
     ),
     "finland_replay_products_support": (
         "test_fi_replay_fold_timeline_audit.py",
         "test_fi_replay_pipeline.py",
+        # Explicit PIT horizon/expiry coordinate regression for future-effective
+        # FI repeal handling.
         "test_fi_replay_horizon_coordinate.py",
-        "test_replay_state_indexed_snapshot.py",
         "test_fi_process_temporal_postprocessing.py",
         "test_fi_replay_revision.py",
         "test_fi_session_regressions_2026_04.py",
         "test_fi_provision_state_consumer_contract.py",
+        # ReplayState's lazy indexed snapshot bridge is a replay-product
+        # support contract and must remain covered by the explicit shard.
+        "test_replay_state_indexed_snapshot.py",
     ),
     "finland_replay_rules": (
         "test_fi_corrigendum_*.py",
@@ -622,8 +644,18 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_uncovered_target_resolve.py",
         "test_fi_apply_intent_facade.py",
         "test_fi_apply_resolved_op.py",
+        "test_fi_dotted_subprovision.py",
         "test_fi_renumber_destination_payload_recovery.py",
         "test_fi_promotion_occupancy.py",
+        # CO5 dependency/group evidence exposed by the real FI closed-batch
+        # owner; no atomic-commit or predecessor binding is inferred.
+        "test_fi_promotion_dependency.py",
+        # CO7 actual-operation account reconstruction is evidence-only; the
+        # production FI fixture preserves its source-identity blocker.
+        "test_fi_operation_account_qualification.py",
+        # Terminal outcome conservation is a replay-owner evidence seam; it
+        # does not grant apply authority or create a second operation kernel.
+        "test_fi_operation_outcome_qualification.py",
         "test_fi_apply_authority_stage.py",
         "test_fi_apply_loop_state.py",
         "test_fi_dotted_subprovision.py",
@@ -647,6 +679,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_timeline_robust_corpus.py",
         "test_fi_timeline_version_dedupe.py",
         "test_fi_temporary_expiry_tombstone.py",
+        "test_fi_temporary_chapter_expiry.py",
         "test_fi_scoped_section_resolver.py",
         "test_fi_resolve.py",
         "test_fi_resolve_defined_terms.py",
@@ -748,6 +781,14 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_evidence.py",
         "test_best_section_similarity.py",
         "test_evidence_support.py",
+        # Algebra-integration claim and authority shadow surfaces remain
+        # evidence/projection-only until their proof owners are qualified.
+        "test_authority_verifier_foundation.py",
+        "test_public_claim_evaluation.py",
+        "test_public_claim_integration.py",
+        "test_public_claim_lifecycle.py",
+        "test_public_claim_surface.py",
+        "test_public_claim_typed_boundary.py",
         # v3 evidence policy + kernel
         "test_evidence_policy.py",
         "test_evidence_kernel.py",
@@ -803,6 +844,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     "evidence_reports": (
         "test_fi_explain_facade.py",
         "test_fi_strict_report.py",
+        # Source-history/correction account and the non-FI crosswalk remain
+        # evidence-plane qualification, not replay authority.
+        "test_source_account_checker.py",
+        "test_source_account_promotion_dependency.py",
+        "test_source_history.py",
     ),
     "properties_timeline": (
         "test_timeline_properties.py",
@@ -1180,6 +1226,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_law_level_text_patch.py",
         "test_legal_operation_text_patch.py",
         "test_fi_merge.py",
+        # Duplicate-aware indexed IR lookup is a core apply/target-resolution
+        # guard; keep its ambiguity and no-broadening witnesses on this shard.
+        "test_indexed_tree_snapshot.py",
         "test_fi_migration_ledger.py",
         "test_mutation_boundary.py",
         "test_core_mutation_boundary_audit.py",
@@ -1259,6 +1308,18 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # plus neutral-type order-law + parse round-trip unit tests.
         # Parallel-first: grafter relabel-path routing deferred to the follow-up.
         "test_label_algebra.py",
+        # Canonical-operation closure/outcome/account checks at the apply seam.
+        "test_operation_account_checker.py",
+        "test_operation_calculus_completion.py",
+        "test_operation_calculus_wave1.py",
+        # CO7 production family qualification matrix: real apply-owned
+        # observations remain total while unsupported families stay typed
+        # blockers.  This is evidence-plane coverage, not replay authority.
+        "test_operation_family_matrix.py",
+        # CO7 production observation owner and its apply-seam guard-liveness
+        # tests remain in the property/accounting lane until broader family
+        # qualification is complete.
+        "test_operation_observation_capture.py",
     ),
     "core_compile_projection": (
         "test_canonical_intent_projection.py",
@@ -1292,13 +1353,25 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_export_emitters_compile_metadata.py",
         "test_build_index_db_compile_metadata.py",
         "test_payload_realization.py",
+        # Stage CAS artifacts are compile/projection-plane commitments; their
+        # canonical round-trip and identity firewall belong with this shard.
         "test_stage_artifact_store.py",
+        # Read-only CNF projection and independent expected-universe checks.
+        "test_cnf_checker.py",
+        "test_cnf_congruence.py",
+        "test_cnf_foundation.py",
+        "test_cnf_selected_state_adapter.py",
+        # Replay-product dossier is a read-only CNF projection boundary; it
+        # records missing owner bindings rather than granting qualification.
+        "test_cnf_replay_dossier.py",
+        # Owner-frontier guard-liveness: the UK replay fold (and optional real
+        # FI ReplayResult witness) must run in the bounded CNF projection shard.
+        "test_cnf_owner_frontier.py",
     ),
     "core_materialization_invariants": (
         "test_fi_materialization_invariants.py",
         "test_fi_materialization_totality.py",
         "test_crossjur_materialization_universe.py",
-        "test_statute_validity_query_contract.py",
     ),
     "core_replay_timeline": (
         "test_part_snapshot_section_retention.py",
@@ -1330,6 +1403,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_timeline_promotion.py",
         "test_timeline_results_contracts.py",
         "test_timeline_selection_contracts.py",
+        "test_statute_validity_query_contract.py",
         "test_timeline_sparse_overlay_contract.py",
     ),
     "core_surface_semantic": (
@@ -1444,6 +1518,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     ),
     "tools_cli_oracle": (
         "test_fi_oracle_check.py",
+        "test_fi_oracle_projection.py",
         "test_oracle_text.py",
     ),
     "tools_cli_debug": (
@@ -1542,6 +1617,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # surfaces any billable-rule residual typed into a non-failing family — proving a
         # mis-typed replay-bug can't ride an 11-family non-failing space to a green gate.
         "test_ctsf_gate_family_typing_canary.py",
+        "test_ctsf_predecessor_audit.py",
     ),
     "tools_runtime_io": (
         "test_corpus_store_path_validation.py",
@@ -1560,6 +1636,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_export_viewer_corpus.py",
         "test_parallel_lint.py",
         "test_statute_family.py",
+        "test_script_ir_section_collectors.py",
         "test_export_regime_history.py",
         "test_regime_history.py",
         "test_graph_export.py",

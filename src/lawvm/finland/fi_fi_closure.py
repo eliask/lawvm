@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Iterable
 
 from lawvm.finland.fi_fi_attribution import FiFiCause, FiFiCorpusLedger
+from lawvm.finland.fi_fi_dossiers import FiFiDossier, qualify_fi_fi_dossiers
 
 
 FI_FI_CLOSURE_RULE_ID = "fi.fi.closure_gate.v1"
@@ -71,14 +72,24 @@ def evaluate_fi_fi_closure(
     *,
     supported_event_ids: Iterable[str] | None = None,
     allow_errors: bool = False,
+    dossiers: Iterable[FiFiDossier] | None = None,
 ) -> FiFiClosureReport:
     """Evaluate the full ledger and return typed blockers instead of dropping rows.
 
     ``supported_event_ids`` is an explicit, committed profile boundary.  It is
     not a convenience filter: event IDs outside it are reported as excluded so
-    a caller cannot hide a residual by omitting it.
+    a caller cannot hide a residual by omitting it.  When ``dossiers`` is
+    supplied, the FI-FI dossier totality/re-derivation qualification is also
+    required; omission of that optional argument leaves the historical event
+    closure semantics unchanged.
     """
     ledger.validate()
+    dossier_qualification = None
+    if dossiers is not None:
+        # Keep the dossier gate opt-in so existing event closure remains a
+        # comparison-only check, while callers that emit worklists can require
+        # an explicit typed population/re-derivation receipt.
+        dossier_qualification = qualify_fi_fi_dossiers(ledger, dossiers)
     supported = set(supported_event_ids) if supported_event_ids is not None else None
     all_ids = {event.event_id for event in ledger.event_rows}
     unknown_supported = sorted((supported or set()) - all_ids)
@@ -248,6 +259,30 @@ def evaluate_fi_fi_closure(
                 ),
             )
         )
+    if dossier_qualification is not None and not dossier_qualification.passed:
+        blocker_codes = ", ".join(
+            blocker.code.value for blocker in dossier_qualification.blockers
+        )
+        subjects = tuple(
+            sorted(
+                {
+                    subject_id
+                    for blocker in dossier_qualification.blockers
+                    for subject_id in blocker.subject_ids
+                }
+            )
+        )
+        blockers.append(
+            FiFiClosureBlocker(
+                code="DOSSIER_TOTALITY_BLOCKED",
+                detail=(
+                    "typed FI-FI dossier population/re-derivation gate is blocked: "
+                    f"{blocker_codes}"
+                ),
+                count=max(1, len(dossier_qualification.blockers)),
+                event_ids=subjects[:20],
+            )
+        )
     summary = ledger.summary()
     operation_joined = tuple(
         event for event in selected if event.operation_occurrence_id
@@ -377,6 +412,20 @@ def evaluate_fi_fi_closure(
             for event in selected
             if event.checkpoint_witness is not None
         ),
+        "dossier_gate_supplied": dossier_qualification is not None,
+        "dossier_gate_passed": (
+            dossier_qualification.passed if dossier_qualification is not None else None
+        ),
+        "dossier_gate_expected_count": (
+            dossier_qualification.expected_dossier_count
+            if dossier_qualification is not None
+            else 0
+        ),
+        "dossier_gate_observed_count": (
+            dossier_qualification.observed_dossier_count
+            if dossier_qualification is not None
+            else 0
+        ),
     }
     return FiFiClosureReport(
         rule_id=FI_FI_CLOSURE_RULE_ID,
@@ -394,11 +443,13 @@ def assert_fi_fi_closure(
     *,
     supported_event_ids: Iterable[str] | None = None,
     allow_errors: bool = False,
+    dossiers: Iterable[FiFiDossier] | None = None,
 ) -> FiFiClosureReport:
     report = evaluate_fi_fi_closure(
         ledger,
         supported_event_ids=supported_event_ids,
         allow_errors=allow_errors,
+        dossiers=dossiers,
     )
     if not report.passed:
         codes = ", ".join(blocker.code for blocker in report.blockers)

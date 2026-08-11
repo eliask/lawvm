@@ -11,7 +11,9 @@ from lxml import etree
 import pytest
 
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
+from lawvm.core.ir import LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import PhaseResult
 from lawvm.core.source_witness import DigestWitness
@@ -21,6 +23,8 @@ from lawvm.finland.expression_lane import (
     FinlandExpressionLane,
     require_expression_source_reader,
 )
+from lawvm.finland.johtolause.api import parse_clause
+from lawvm.finland.metadata import get_johtolause
 from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.finland.payload_realization_binding import (
     PayloadRealizationBindingStatus,
@@ -578,6 +582,36 @@ def test_real_1971_525_binds_fi_section_three_to_sv_section_eight() -> None:
         store.close()
 
 
+def test_real_1990_270_keeps_chained_named_row_target() -> None:
+    """The FI johtolause must retain a target after a named-row descriptor.
+
+    ``1990/270`` coordinates a section-16 insertion and then a section-21
+    insertion with the source-language tail ``uusi merkkiä 318 koskeva kohta``.
+    The descriptor is not itself a structural address, but it must not truncate
+    the following typed target before FI operations are paired with the SV body.
+    """
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    try:
+        source = store.read_source("1990/270")
+        if source is None:
+            pytest.skip("the local archive lacks the 1990/270 amendment")
+
+        parsed = parse_clause(get_johtolause(source), statute_id="1990/270")
+
+        assert parsed.parser_lane == "grammar_owned"
+        assert [op.code() for op in parsed.parsed_ops] == [
+            "M P 20 3",
+            "L P 16 4",
+            "L P 21 2",
+        ]
+    finally:
+        store.close()
+
+
 def test_real_2018_936_binds_swedish_range_payloads_to_all_fi_sections() -> None:
     """A Swedish ``1–7 §`` span must not collapse to its endpoint only."""
 
@@ -1129,6 +1163,206 @@ def test_real_replay_uses_fi_johto_and_sv_materialized_text() -> None:
         )
         assert "Administrativ ställning" in text
         assert "Hallinnollinen asema" not in text
+    finally:
+        store.close()
+
+
+def test_real_fi_sv_replay_exports_complete_section_before_heading_noop() -> None:
+    """A complete 2016/72 section replace owns its explicit heading member.
+
+    The Finnish johtolause carries both ``12 §`` and its heading facet while
+    the Swedish body supplies the replacement section.  The heading operation
+    is an apply-owned ``NO_APPLY_PASS`` after the complete section write; the
+    timeline must retain one source-complete section version and materialize
+    the Swedish heading rather than falling back to the base version.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "2006/1272")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2006/1272 pair")
+
+        pathologies = []
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2006/1272",
+                mode="legal_pit",
+                as_of="2026-08-10",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(source_pathologies_out=pathologies),
+        )
+        address = LegalAddress(
+            path=(("part", "2"), ("chapter", "3"), ("section", "12"))
+        )
+        timelines = result.timelines
+        assert timelines is not None
+        timeline = timelines.get(address)
+        assert timeline is not None
+        replacement_versions = [
+            version
+            for version in timeline.versions
+            if version.effective == "2016-01-29"
+            and version.source is not None
+            and version.source.statute_id == "2016/72"
+        ]
+        assert len(replacement_versions) == 1
+        content = replacement_versions[0].content
+        assert content is not None
+        assert content.children[1].text == (
+            "Rätt till partiell förtida ålderspension"
+        )
+        assert not [
+            pathology
+            for pathology in pathologies
+            if pathology.source_statute == "2016/72"
+            and pathology.target_label == "chapter:3/section:12"
+        ]
+        section = result.materialized_state.find_section("12", "3", "2")
+        assert section is not None
+        assert section.children[1].text == (
+            "Rätt till partiell förtida ålderspension"
+        )
+    finally:
+        store.close()
+
+
+def test_real_fi_sv_replay_exports_carried_heading_complete_section() -> None:
+    """A Swedish complete section body retains its pre-existing heading.
+
+    1999/1326's Swedish section-9 body omits the heading facet while the
+    Finnish johtolause names the heading.  Apply preserves the live heading;
+    the timeline row must admit that result only through the typed
+    before/after carry proof, not by comparing the raw clause text.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "1999/1326")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1999/1326 pair")
+
+        pathologies = []
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1994/1293",
+                mode="legal_pit",
+                as_of="2026-08-10",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(source_pathologies_out=pathologies),
+        )
+        address = LegalAddress(path=(("section", "9"),))
+        timelines = result.timelines
+        assert timelines is not None
+        timeline = timelines.get(address)
+        assert timeline is not None
+        replacement_versions = [
+            version
+            for version in timeline.versions
+            if version.effective == "1999-12-30"
+            and version.source is not None
+            and version.source.statute_id == "1999/1326"
+        ]
+        assert len(replacement_versions) == 1
+        content = replacement_versions[0].content
+        assert content is not None
+        assert content.children[1].text == (
+            "Överlåtelse av gårdsbruksenhet till en förvärvare"
+        )
+        assert "Upphörandet med jordbruksproduktionen" in irnode_to_text(content)
+        assert not [
+            pathology
+            for pathology in pathologies
+            if pathology.detail.get("op_id") == "op_8"
+            and pathology.detail.get("amendment_id") == "1999/1326"
+            and pathology.detail.get("reason_code")
+            == "landed_exact_payload_not_canonical_source"
+        ]
+        section = result.materialized_state.find_section("9", None, None)
+        assert section is not None
+        assert "Upphörandet med jordbruksproduktionen" in irnode_to_text(section)
+    finally:
+        store.close()
+
+
+def test_real_fi_sv_replay_keeps_paired_johd_payload_facet() -> None:
+    """A Swedish paired payload must realize its typed johtolause intro op.
+
+    2004/1317 carries a Finnish ``5 mom johd`` operation alongside a sparse
+    item operation for 4 luku 22 §.  The Swedish source body owns the exact
+    intro text; treating that facet as a language-variant shadow leaves the
+    stale singular base wording in the replay.
+    """
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            lane.source_pair(store, "2004/1317")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2004/1317 expression pair")
+
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2000/1259",
+                mode="official_consolidation",
+                as_of="2026-08-10",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            )
+        )
+        section = replay.materialized_state.find_section("22", "4")
+        assert section is not None
+        subsection = next(
+            child
+            for child in section.children
+            if child.kind is IRNodeKind.SUBSECTION and child.label == "5"
+        )
+        intro = next(child for child in subsection.children if child.kind is IRNodeKind.INTRO)
+        assert irnode_to_text(intro) == (
+            "Upplysningar som avses i 1 mom. behöver inte lämnas, om"
+        )
+        assert not any(
+            finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+            and finding.source_statute == "2004/1317"
+            and "4 luku 22 § johd" in str(finding.detail.get("description", ""))
+            for finding in replay.findings
+        )
     finally:
         store.close()
 

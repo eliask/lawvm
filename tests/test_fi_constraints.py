@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 from lawvm.core.ir import IRNode
+from lawvm.core.expression_account import LanguageTag
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.target_kind import TargetKind
 from lawvm.finland.constraints import (
@@ -789,6 +790,103 @@ def test_c_language_variant_plain_replace_shadowed_by_sparse_item_payload_keeps_
 
     assert keep is True
     assert reason == ""
+
+
+def test_c_language_variant_plain_replace_keeps_typed_paired_payload_johd() -> None:
+    """An explicit parallel-language intro payload owns its johd facet.
+
+    The generic shadow rule still protects unpaired/FI sparse groups, but an
+    FI→SV source model carries a typed intro in the exact mapped slot.  Dropping
+    that facet would retain stale Swedish base wording even though the Finnish
+    leading clause named the intro operation.
+    """
+    sub = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="2",
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="Upplysningar skall lämnas, om"),
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="payload"),),
+            ),
+        ),
+    )
+    ir = IRNode(kind=IRNodeKind.SECTION, label="22", children=(sub,))
+    johd = _op(
+        op_type=OpType.REPLACE,
+        target_section="22",
+        target_paragraph=5,
+        target_special="johd",
+    )
+    item = _op(
+        op_type=OpType.REPLACE,
+        target_section="22",
+        target_paragraph=5,
+        target_item="2",
+    )
+    assignment = _assignment_for_ops((johd, sub), (item, sub))
+    source_model = SimpleNamespace(
+        payload_tree=object(),
+        payload_language=LanguageTag(value="sv"),
+    )
+    ctx = _ctx(
+        muutos_ir=ir,
+        johto="22 §:n 5 momentin johdantokappaleen ruotsinkielinen sanamuoto, 5 momentin 2 kohta",
+        slot_assignment=assignment,
+        source_model=source_model,
+    )
+
+    keep, reason = _c_language_variant_plain_replace_shadowed_by_sparse_item_payload(
+        johd,
+        [johd, item],
+        ctx,
+    )
+
+    assert keep is True
+    assert reason == ""
+
+
+def test_c_language_variant_plain_replace_still_drops_fi_paired_payload_johd() -> None:
+    """A Finnish payload does not authorize a Swedish-only johd facet."""
+    sub = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="2",
+        children=(IRNode(kind=IRNodeKind.INTRO, text="Finsk johdanto"),),
+    )
+    ir = IRNode(kind=IRNodeKind.SECTION, label="22", children=(sub,))
+    johd = _op(
+        op_type=OpType.REPLACE,
+        target_section="22",
+        target_paragraph=5,
+        target_special="johd",
+    )
+    item = _op(
+        op_type=OpType.REPLACE,
+        target_section="22",
+        target_paragraph=5,
+        target_item="2",
+    )
+    assignment = _assignment_for_ops((johd, sub), (item, sub))
+    source_model = SimpleNamespace(
+        payload_tree=object(),
+        payload_language=LanguageTag(value="fi"),
+    )
+    ctx = _ctx(
+        muutos_ir=ir,
+        johto="22 §:n 5 momentin johdantokappaleen ruotsinkielinen sanamuoto, 5 momentin 2 kohta",
+        slot_assignment=assignment,
+        source_model=source_model,
+    )
+
+    keep, reason = _c_language_variant_plain_replace_shadowed_by_sparse_item_payload(
+        johd,
+        [johd, item],
+        ctx,
+    )
+
+    assert keep is False
+    assert "shadowed by sparse item payload" in reason
 
 
 def test_c_internal_list_update_not_whole_section_replace_drops_literal_section_replace() -> None:

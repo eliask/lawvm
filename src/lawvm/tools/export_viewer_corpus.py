@@ -27,6 +27,7 @@ import json
 import os
 import re
 import sqlite3
+import tempfile
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, Future, wait
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
@@ -37,6 +38,10 @@ from lawvm.tools.export_transition_graph import (
     SCHEMA_VERSION as TRANSITION_GRAPH_SCHEMA_VERSION,
     ExportStats,
     export_transition_graph,
+)
+from lawvm.tools.export_statute_family import (
+    export_statute_family_db,
+    read_successor_edges,
 )
 from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
 from lawvm.tools.transition_graph_profile import ExportTitleMetadata
@@ -50,6 +55,7 @@ from lawvm.ingest.parallel_text_witness import (
     ParallelTextDisagreement,
     cross_check_parallel_text,
 )
+from lawvm.core.statute_family import StatuteFamilyEdge
 
 _SAFE_FILE_PART_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _DEFAULT_CENSUS = {
@@ -63,6 +69,9 @@ _DEFAULT_WORKER_MEMORY_MIB = 4096
 _DEFAULT_MEMORY_BUDGET_MIB = 8192
 _DEFAULT_MAX_TASKS_PER_WORKER = 1
 _MAX_WORKERS = 8
+_ARTIFACT_LAYOUT = "jurisdiction-year-sharded.v1"
+_FAMILY_ARTIFACT_DIRNAME = "families"
+_FAMILY_BUNDLE_RULE_ID = "viewer.statute_family.auto_bundle.explicit_edges.v1"
 _LANGUAGE_ALIASES = {
     "fi": "fi",
     "fi-fi": "fi",
@@ -124,6 +133,37 @@ class ViewerCorpusExportResult:
     family_failures: tuple[ViewerExportFailure, ...] = ()
     requested_workers: int = 0
     effective_workers: int = 0
+    family_bundled_work_count: int = 0
+    # A residual is non-blocking: the selected scope did not contain every
+    # endpoint of an explicit component, so standalone artifacts remain the
+    # honest projection for this run.
+    family_residuals: tuple["ViewerFamilyResidual", ...] = ()
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ViewerFamilyResidual:
+    """A promoted edge component not bundled in this scoped export."""
+
+    family_id: str
+    language: str
+    reason_code: str
+    missing_work_ids: tuple[str, ...]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _FamilyBundleCandidate:
+    """One connected successor component eligible for one language DB.
+
+    ``work_ids`` are the canonical IDs from the already-exported segment
+    artifacts.  ``edge_rows`` retain the source JSON objects byte-for-byte in
+    meaning so a multi-component dossier can be narrowed without inventing a
+    second edge representation.
+    """
+
+    language: str
+    family_id: str
+    work_ids: tuple[str, ...]
+    edge_rows: tuple[dict[str, object], ...]
 
 
 def _canonical_fi_work_id(raw: str) -> str:
@@ -286,6 +326,58 @@ def _work_ids_by_language(
 def _safe_db_name(work_id: str, language: str) -> str:
     raw = f"{language}-{work_id.replace('/', '-')}.db"
     return _SAFE_FILE_PART_RE.sub("-", raw)
+
+
+def _artifact_year(work_id: str, *, jurisdiction: str) -> str:
+    """Return the witnessed publication year used for artifact sharding.
+
+    This is an output-layout discriminator only; it does not authorize or
+    reinterpret legal state.  Each registered jurisdiction has an explicit id
+    grammar here so an unrecognised shape fails instead of falling into one
+    giant catch-all directory.
+    """
+
+    if jurisdiction == "fi":
+        from lawvm.finland.statute_id import split_year_num
+
+        year_num = split_year_num(work_id)
+        if year_num is None:
+            raise ValueError(
+                "VIEWER_ARTIFACT_SHARD_YEAR_UNRESOLVED: Finnish work id "
+                f"{work_id!r} has no witnessed year component"
+            )
+        year, _number = year_num
+        return year
+    if jurisdiction == "uk":
+        parts = work_id.split("/")
+        if len(parts) < 3 or not parts[1].isdigit() or len(parts[1]) != 4:
+            raise ValueError(
+                "VIEWER_ARTIFACT_SHARD_YEAR_UNRESOLVED: UK work id "
+                f"{work_id!r} has no witnessed four-digit year component"
+            )
+        return parts[1]
+    raise ValueError(
+        "VIEWER_ARTIFACT_SHARD_YEAR_UNSUPPORTED: no registered shard-year "
+        f"rule for jurisdiction {jurisdiction!r}"
+    )
+
+
+def _artifact_db_path(
+    target_dir: Path,
+    *,
+    work_id: str,
+    language: str,
+    jurisdiction: str,
+) -> Path:
+    """Return the sole generated-artifact path for one work expression.
+
+    Ordinary transition DBs intentionally have no flat-layout fallback.  The
+    jurisdiction/year directories are part of the v1 artifact layout and are
+    created by the transition-graph exporter immediately before writing.
+    """
+
+    year = _artifact_year(work_id, jurisdiction=jurisdiction)
+    return target_dir / jurisdiction / year / _safe_db_name(work_id, language)
 
 
 def _sha256(path: Path) -> str:
@@ -683,6 +775,409 @@ def _family_artifact_jurisdiction(db_path: Path) -> str | None:
     except json.JSONDecodeError:
         return None
     return value if isinstance(value, str) and value.strip() else None
+
+
+def _default_successor_edge_dossier(jurisdiction: str) -> Path | None:
+    """Return the repository's promoted edge dossier for a jurisdiction.
+
+    Only an explicitly published dossier is eligible here.  The path is
+    anchored to the source tree rather than the caller's current directory so
+    an export launched from a service unit cannot accidentally read a sibling
+    file with the same relative name.  Other jurisdictions must opt in with a
+    caller-provided path until they publish an equivalent dossier.
+    """
+
+    if jurisdiction != "fi":
+        return None
+    return Path(__file__).resolve().parents[3] / "data/finland/reference_successor_edges_fi.jsonl"
+
+
+def _successor_edge_path(
+    value: str | Path | None,
+    *,
+    jurisdiction: str,
+    enabled: bool,
+) -> Path | None:
+    """Resolve the optional promoted-edge input without guessing a source."""
+
+    if not enabled:
+        return None
+    if value is not None:
+        path = Path(value).expanduser().resolve()
+        if not path.is_file():
+            raise ValueError(
+                "VIEWER_FAMILY_SUCCESSOR_EDGES_MISSING: explicit successor-edge "
+                f"dossier does not exist: {path}"
+            )
+        return path
+    default = _default_successor_edge_dossier(jurisdiction)
+    if default is not None and default.is_file():
+        return default
+    return None
+
+
+def _read_successor_edge_rows(
+    path: Path,
+) -> tuple[tuple[dict[str, object], StatuteFamilyEdge], ...]:
+    """Read validated edge objects alongside their original JSON rows.
+
+    ``export_statute_family_db`` accepts a JSONL path, not an in-memory edge
+    set.  Keeping the source rows lets the orchestration layer create a
+    component-specific temporary dossier while preserving every witness and
+    effect field exactly as supplied by the promotion gate.
+    """
+
+    raw_rows: list[dict[str, object]] = []
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise ValueError(f"cannot read successor-edge dossier {path}: {exc}") from exc
+    for line_no, raw in enumerate(lines, 1):
+        if not raw.strip():
+            continue
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"successor-edge dossier line {line_no} is invalid: {exc.msg}"
+            ) from exc
+        if not isinstance(value, dict):
+            raise ValueError(
+                f"successor-edge dossier line {line_no} must be a JSON object"
+            )
+        raw_rows.append(cast(dict[str, object], value))
+    edges = read_successor_edges(path)
+    if len(raw_rows) != len(edges):
+        raise ValueError(
+            f"successor-edge dossier {path} changed while being read: "
+            f"{len(raw_rows)} rows versus {len(edges)} validated edges"
+        )
+    return tuple(zip(raw_rows, edges, strict=True))
+
+
+def _family_endpoint_key(raw: str, *, jurisdiction: str) -> str:
+    """Apply the jurisdiction's explicit work-id canonicalizer to an edge."""
+
+    return _canonical_work_id(raw, jurisdiction=jurisdiction)
+
+
+def _family_db_name(family_id: str) -> str:
+    return f"{_SAFE_FILE_PART_RE.sub('-', family_id.replace('/', '-'))}.db"
+
+
+def _family_component_id(work_ids: Sequence[str]) -> str:
+    """Create a stable projection id without treating it as legal identity."""
+
+    ordered = tuple(sorted(work_ids))
+    digest = hashlib.sha256("\n".join(ordered).encode("utf-8")).hexdigest()[:16]
+    anchor = _SAFE_FILE_PART_RE.sub("-", ordered[0]).strip("-") or "component"
+    return f"successor-chain-{anchor}-{digest}"
+
+
+def _family_bundle_candidates(
+    *,
+    entries: Sequence[dict[str, object]],
+    manifest_path: Path,
+    selected_languages: Sequence[str],
+    jurisdiction: str,
+    edge_path: Path,
+    family_work_keys: set[tuple[str, str]],
+) -> tuple[
+    tuple[_FamilyBundleCandidate, ...],
+    tuple[ViewerExportFailure, ...],
+    tuple[ViewerFamilyResidual, ...],
+    int,
+]:
+    """Find complete connected successor components for each language.
+
+    Components are formed from the explicit promoted edge graph only.  A
+    component is eligible when every endpoint has a successfully exported
+    segment artifact for that language and none is already owned by a family
+    artifact.  Partial work lists therefore retain their standalone entries;
+    they never get silently converted into a truncated family.
+    """
+
+    try:
+        rows_and_edges = _read_successor_edge_rows(edge_path)
+    except (OSError, ValueError) as exc:
+        return (), (
+            ViewerExportFailure(
+                "successor-edge-dossier",
+                "*",
+                type(exc).__name__,
+                str(exc),
+            ),
+        ), (), 0
+    if not rows_and_edges:
+        return (), (), (), 0
+
+    # Resolve each artifact's canonical id once.  Entries are already
+    # canonical in normal exports, but this explicit map also handles a
+    # caller-supplied reusable DB whose source-facing alias was retained.
+    available: dict[str, dict[str, tuple[str, Path]]] = {
+        language: {} for language in selected_languages
+    }
+    failures: list[ViewerExportFailure] = []
+    for entry in entries:
+        language = entry.get("lang")
+        work_id = entry.get("work_id")
+        if not isinstance(language, str) or language not in available:
+            continue
+        if not isinstance(work_id, str) or not work_id.strip():
+            continue
+        db_path = _entry_db_path(entry, manifest_path)
+        if db_path is None:
+            continue
+        try:
+            canonical = _family_endpoint_key(work_id, jurisdiction=jurisdiction)
+        except ValueError as exc:
+            failures.append(ViewerExportFailure(
+                work_id,
+                language,
+                "FamilySegmentIdentityUnresolved",
+                str(exc),
+            ))
+            continue
+        previous = available[language].get(canonical)
+        if previous is not None and previous[0] != work_id:
+            failures.append(ViewerExportFailure(
+                work_id,
+                language,
+                "FamilySegmentIdentityCollision",
+                f"canonical family endpoint {canonical!r} has both {previous[0]!r} and {work_id!r}",
+            ))
+            continue
+        available[language][canonical] = (work_id, db_path)
+
+    graph_edges: list[tuple[dict[str, object], StatuteFamilyEdge, str, str]] = []
+    for raw_row, edge in rows_and_edges:
+        try:
+            predecessor = _family_endpoint_key(
+                edge.predecessor_work_id, jurisdiction=jurisdiction,
+            )
+            successor = _family_endpoint_key(
+                edge.successor_work_id, jurisdiction=jurisdiction,
+            )
+        except ValueError as exc:
+            failures.append(ViewerExportFailure(
+                f"{edge.predecessor_work_id}->{edge.successor_work_id}",
+                "*",
+                "FamilyEdgeIdentityUnresolved",
+                str(exc),
+            ))
+            continue
+        graph_edges.append((raw_row, edge, predecessor, successor))
+
+    adjacency: dict[str, set[str]] = {}
+    for _raw_row, _edge, predecessor, successor in graph_edges:
+        adjacency.setdefault(predecessor, set()).add(successor)
+        adjacency.setdefault(successor, set()).add(predecessor)
+
+    components: list[tuple[str, ...]] = []
+    unvisited = set(adjacency)
+    while unvisited:
+        start = min(unvisited)
+        stack = [start]
+        component_nodes: set[str] = set()
+        while stack:
+            node = stack.pop()
+            if node not in unvisited:
+                continue
+            unvisited.remove(node)
+            component_nodes.add(node)
+            stack.extend(adjacency.get(node, ()))
+        components.append(tuple(sorted(component_nodes)))
+
+    candidates: list[_FamilyBundleCandidate] = []
+    residuals: list[ViewerFamilyResidual] = []
+    for component_ids in sorted(components):
+        component_set = set(component_ids)
+        component_rows = tuple(
+            raw_row
+            for raw_row, _edge, predecessor, successor in graph_edges
+            if predecessor in component_set and successor in component_set
+        )
+        if not component_rows:
+            continue
+        family_suffix = _family_component_id(component_ids)
+        for language in selected_languages:
+            language_available = available[language]
+            missing = sorted(node for node in component_ids if node not in language_available)
+            if missing:
+                # This is a scoped export (or a real language source gap),
+                # not permission to manufacture a partial chain.  The
+                # ordinary entries remain visible and the family can be built
+                # on a later full run.  Keep the omitted edge component as an
+                # explicit residual so the dossier row is not silently lost.
+                residuals.append(ViewerFamilyResidual(
+                    family_id=f"{language}-family/{family_suffix}",
+                    language=language,
+                    reason_code="family_component_scope_incomplete",
+                    missing_work_ids=tuple(missing),
+                ))
+                continue
+            if any(
+                (language_available[node][0], language) in family_work_keys
+                for node in component_ids
+            ):
+                continue
+            candidates.append(_FamilyBundleCandidate(
+                language=language,
+                family_id=f"{language}-family/{family_suffix}",
+                work_ids=component_ids,
+                edge_rows=component_rows,
+            ))
+    return tuple(candidates), tuple(failures), tuple(residuals), len(rows_and_edges)
+
+
+def _build_family_bundles(
+    *,
+    entries: Sequence[dict[str, object]],
+    family_entries: list[dict[str, object]],
+    family_work_keys: set[tuple[str, str]],
+    target_dir: Path,
+    manifest_path: Path,
+    jurisdiction: str,
+    selected_languages: Sequence[str],
+    successor_edges: Path,
+    skip_existing: bool,
+) -> tuple[
+    set[tuple[str, str]],
+    tuple[ViewerExportFailure, ...],
+    tuple[ViewerFamilyResidual, ...],
+]:
+    """Build and validate one family DB for every complete edge component."""
+
+    candidates, candidate_failures, residuals, edge_count = _family_bundle_candidates(
+        entries=entries,
+        manifest_path=manifest_path,
+        selected_languages=selected_languages,
+        jurisdiction=jurisdiction,
+        edge_path=successor_edges,
+        family_work_keys=family_work_keys,
+    )
+    failures = list(candidate_failures)
+    if edge_count == 0:
+        return set(), tuple(failures), residuals
+
+    # Build the lookup so each candidate's segment specification names
+    # exactly the artifact metadata id and path.
+    artifacts: dict[tuple[str, str], Path] = {}
+    canonical_artifacts: dict[tuple[str, str], str] = {}
+    for entry in entries:
+        language = entry.get("lang")
+        work_id = entry.get("work_id")
+        db_path = _entry_db_path(entry, manifest_path)
+        if (
+            not isinstance(language, str)
+            or not isinstance(work_id, str)
+            or db_path is None
+        ):
+            continue
+        try:
+            canonical = _family_endpoint_key(work_id, jurisdiction=jurisdiction)
+        except ValueError:
+            continue
+        artifacts[(language, canonical)] = db_path
+        canonical_artifacts[(language, canonical)] = work_id
+
+    all_edge_row_count = edge_count
+    bundled: set[tuple[str, str]] = set()
+    for candidate in candidates:
+        try:
+            first_work_id = canonical_artifacts[(candidate.language, candidate.work_ids[0])]
+            year = _artifact_year(first_work_id, jurisdiction=jurisdiction)
+            family_path = (
+                target_dir / _FAMILY_ARTIFACT_DIRNAME / jurisdiction / year
+                / _family_db_name(candidate.family_id)
+            )
+            segment_specs = tuple(
+                (
+                    canonical_artifacts[(candidate.language, work_id)],
+                    artifacts[(candidate.language, work_id)],
+                )
+                for work_id in candidate.work_ids
+            )
+            if family_path.exists() and skip_existing:
+                family_entry = _entry_from_family_db(
+                    family_path,
+                    manifest_path=manifest_path,
+                    title_resolver=_adapter_for(jurisdiction).title_resolver,
+                )
+            else:
+                family_path.parent.mkdir(parents=True, exist_ok=True)
+                subset_path: Path | None = None
+                edge_input = successor_edges
+                if len(candidate.edge_rows) != all_edge_row_count:
+                    handle = tempfile.NamedTemporaryFile(
+                        mode="w",
+                        encoding="utf-8",
+                        prefix=".family-edges-",
+                        suffix=".jsonl",
+                        dir=family_path.parent,
+                        delete=False,
+                    )
+                    subset_path = Path(handle.name)
+                    try:
+                        for row in candidate.edge_rows:
+                            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+                    finally:
+                        handle.close()
+                    edge_input = subset_path
+                try:
+                    export_statute_family_db(
+                        family_id=candidate.family_id,
+                        segment_specs=segment_specs,
+                        edge_path=edge_input,
+                        out_path=family_path,
+                    )
+                finally:
+                    if subset_path is not None:
+                        subset_path.unlink(missing_ok=True)
+                family_entry = _entry_from_family_db(
+                    family_path,
+                    manifest_path=manifest_path,
+                    title_resolver=_adapter_for(jurisdiction).title_resolver,
+                )
+            if family_entry.get("jurisdiction") != jurisdiction:
+                raise ValueError(
+                    f"{family_path} jurisdiction {family_entry.get('jurisdiction')!r} "
+                    f"does not match requested {jurisdiction!r}"
+                )
+            if family_entry.get("family_artifact_key") != candidate.family_id:
+                raise ValueError(
+                    f"{family_path} family id {family_entry.get('family_artifact_key')!r} "
+                    f"does not match requested {candidate.family_id!r}"
+                )
+            if family_entry.get("lang") != candidate.language:
+                raise ValueError(
+                    f"{family_path} language {family_entry.get('lang')!r} "
+                    f"does not match requested {candidate.language!r}"
+                )
+            actual_segments = {
+                str(segment.get("work_id"))
+                for segment in cast(list[dict[str, object]], family_entry.get("segments", []))
+            }
+            expected_segments = {
+                canonical_artifacts[(candidate.language, work_id)]
+                for work_id in candidate.work_ids
+            }
+            if actual_segments != expected_segments:
+                raise ValueError(
+                    f"{family_path} segments {sorted(actual_segments)!r} do not match "
+                    f"the explicit edge component {sorted(expected_segments)!r}"
+                )
+            family_entries.append(family_entry)
+            for work_id in expected_segments:
+                bundled.add((work_id, candidate.language))
+        except Exception as exc:  # noqa: BLE001 - family build is an accounting boundary
+            failures.append(ViewerExportFailure(
+                candidate.family_id,
+                candidate.language,
+                type(exc).__name__,
+                str(exc),
+            ))
+    return bundled, tuple(failures), residuals
 
 
 def _export_job_worker(job: ViewerExportJob) -> ViewerExportOutcome:
@@ -1801,6 +2296,8 @@ def export_viewer_corpus(
     worker_memory_mib: int = _DEFAULT_WORKER_MEMORY_MIB,
     max_tasks_per_worker: int = _DEFAULT_MAX_TASKS_PER_WORKER,
     discover_family_dbs: bool = True,
+    successor_edges: str | Path | None = None,
+    auto_family_bundles: bool = True,
 ) -> ViewerCorpusExportResult:
     jurisdiction = str(jurisdiction or "").strip().lower()
     adapter = _adapter_for(jurisdiction)
@@ -1828,8 +2325,26 @@ def export_viewer_corpus(
         memory_budget_mib=memory_budget_mib,
         worker_memory_mib=worker_memory_mib,
     )
-    target_dir = Path(out_dir)
-    manifest_file = Path(manifest_path)
+    # Keep filesystem paths absolute throughout orchestration.  Manifest
+    # entries remain relative to the manifest for portability, but internal
+    # reads/writes must not depend on the caller's current working directory.
+    target_dir = Path(out_dir).expanduser().resolve()
+    manifest_file = Path(manifest_path).expanduser().resolve()
+    family_bundle_failures: list[ViewerExportFailure] = []
+    try:
+        successor_edge_path = _successor_edge_path(
+            successor_edges,
+            jurisdiction=jurisdiction,
+            enabled=auto_family_bundles,
+        )
+    except ValueError as exc:
+        successor_edge_path = None
+        family_bundle_failures.append(ViewerExportFailure(
+            "successor-edge-dossier",
+            "*",
+            type(exc).__name__,
+            str(exc),
+        ))
 
     # Validate/composite family containers before enumerating per-work jobs.
     # A family entry is the canonical manifest owner for each of its segments;
@@ -1839,17 +2354,18 @@ def export_viewer_corpus(
     # and do not suppress the ordinary work jobs.
     explicit_family_paths = tuple(Path(path) for path in family_dbs)
     if explicit_family_paths:
-        family_paths = explicit_family_paths
+        family_paths = tuple(path.expanduser().resolve() for path in explicit_family_paths)
     elif discover_family_dbs:
+        family_root = target_dir / _FAMILY_ARTIFACT_DIRNAME
         family_paths = tuple(
-            path for path in sorted(target_dir.glob("*.db"))
+            path for path in sorted(family_root.rglob("*.db"))
             if "family" in path.name.lower()
             and _family_artifact_jurisdiction(path) in {None, jurisdiction}
         )
     else:
         family_paths = ()
     family_entries: list[dict[str, object]] = []
-    family_failures: list[ViewerExportFailure] = []
+    family_failures: list[ViewerExportFailure] = [*family_bundle_failures]
     family_work_keys: set[tuple[str, str]] = set()
     for family_path in family_paths:
         try:
@@ -1904,7 +2420,12 @@ def export_viewer_corpus(
     )
     output_owners: dict[Path, tuple[str, str]] = {}
     for work_id, language in jobs:
-        db_path = target_dir / _safe_db_name(work_id, language)
+        db_path = _artifact_db_path(
+            target_dir,
+            work_id=work_id,
+            language=language,
+            jurisdiction=jurisdiction,
+        )
         owner = (work_id, language)
         previous = output_owners.setdefault(db_path, owner)
         if previous != owner:
@@ -1921,7 +2442,12 @@ def export_viewer_corpus(
 
     export_jobs: list[ViewerExportJob] = []
     for work_id, language in jobs:
-        db_path = target_dir / _safe_db_name(work_id, language)
+        db_path = _artifact_db_path(
+            target_dir,
+            work_id=work_id,
+            language=language,
+            jurisdiction=jurisdiction,
+        )
         if skip_existing and db_path.exists():
             # Existing bytes are still accounted for in the manifest.  Read
             # the certified metadata through the normal stats-independent
@@ -1972,6 +2498,28 @@ def export_viewer_corpus(
             elif outcome.failure is not None:
                 failures.append(outcome.failure)
 
+    # Existing family artifacts are already manifest owners.  Count their
+    # segments alongside newly built bundles; this keeps a rerun with
+    # ``--skip-existing`` honest about what is bundled even though no new
+    # family build was needed.
+    family_bundled_work_keys: set[tuple[str, str]] = set(family_work_keys)
+    family_residuals: tuple[ViewerFamilyResidual, ...] = ()
+    if not dry_run and successor_edge_path is not None:
+        bundled, build_failures, family_residuals = _build_family_bundles(
+            entries=entries,
+            family_entries=family_entries,
+            family_work_keys=family_work_keys,
+            target_dir=target_dir,
+            manifest_path=manifest_file,
+            jurisdiction=jurisdiction,
+            selected_languages=selected_languages,
+            successor_edges=successor_edge_path,
+            skip_existing=skip_existing,
+        )
+        family_bundled_work_keys.update(bundled)
+        family_work_keys.update(bundled)
+        family_failures.extend(build_failures)
+
     if dry_run:
         requested_count = len(jobs)
         return ViewerCorpusExportResult(
@@ -1984,6 +2532,8 @@ def export_viewer_corpus(
             failures=(),
             family_entry_count=len(family_entries),
             family_failures=tuple(family_failures),
+            family_bundled_work_count=len(family_bundled_work_keys),
+            family_residuals=family_residuals,
             requested_workers=workers,
             effective_workers=effective_workers,
         )
@@ -2025,13 +2575,21 @@ def export_viewer_corpus(
     entries.sort(key=lambda entry: (str(entry["statute_id"]), str(entry["lang"])))
     family_entries.sort(key=lambda entry: str(entry["statute_id"]))
     failures.sort(key=lambda row: (row.work_id, row.language))
+    manifest_source_entries = [
+        entry for entry in entries
+        if (
+            str(entry.get("work_id") or "").strip(),
+            str(entry.get("lang") or ""),
+        ) not in family_bundled_work_keys
+    ]
     manifest_entries, manifest_family_entries = _compose_grouped_manifest(
-        entries,
+        manifest_source_entries,
         family_entries,
         default_language=default_language,
     )
     payload: dict[str, object] = {
         "schema": _MANIFEST_SCHEMA,
+        "artifact_layout": _ARTIFACT_LAYOUT,
         "generated_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
         "jurisdiction": jurisdiction,
         "languages": list(selected_languages),
@@ -2055,6 +2613,26 @@ def export_viewer_corpus(
             for entry in family_entries
         ],
         "family_entry_count": len(family_entries),
+        "family_bundled_work_count": len(family_bundled_work_keys),
+        "family_residuals": [dataclasses.asdict(row) for row in family_residuals],
+        "family_bundling": {
+            "rule_id": _FAMILY_BUNDLE_RULE_ID,
+            "enabled": auto_family_bundles,
+            "successor_edges": (
+                Path(os.path.relpath(successor_edge_path, start=manifest_file.parent)).as_posix()
+                if successor_edge_path is not None
+                else None
+            ),
+            "successor_edges_sha256": (
+                _sha256(successor_edge_path) if successor_edge_path is not None else None
+            ),
+            "authority": (
+                "promoted_successor_edge_dossier"
+                if successor_edge_path is not None
+                else "not_configured"
+            ),
+            "standalone_artifacts_retained": True,
+        },
         "family_failures": [dataclasses.asdict(row) for row in family_failures],
         "clock_assumptions": list(clock_assumptions),
         # Failed jobs are not dropped from the accounting surface.  A caller
@@ -2080,6 +2658,8 @@ def export_viewer_corpus(
         failures=tuple(failures),
         family_entry_count=len(family_entries),
         family_failures=tuple(family_failures),
+        family_bundled_work_count=len(family_bundled_work_keys),
+        family_residuals=family_residuals,
         requested_workers=workers,
         effective_workers=effective_workers,
     )
@@ -2131,12 +2711,30 @@ def add_arguments(
         "--family-db", action="append", default=[], metavar="PATH",
         help=(
             "validated statute-family-graph.v1 SQLite artifact to include in the manifest "
-            "(repeatable; when omitted, family*.db files in --out-dir are discovered)"
+            "(repeatable; when omitted, family*.db files under --out-dir/families are discovered)"
         ),
     )
     parser.add_argument(
         "--no-family-discovery", action="store_true",
-        help="do not auto-discover family*.db files in --out-dir (useful when rebuilding segment inputs)",
+        help=(
+            "do not auto-discover family*.db files under --out-dir/families "
+            "(useful when rebuilding segment inputs)"
+        ),
+    )
+    parser.add_argument(
+        "--successor-edges",
+        default=None,
+        metavar="JSONL",
+        help=(
+            "promoted successor-edge JSONL used to auto-build family DBs; "
+            "Finnish exports default to data/finland/reference_successor_edges_fi.jsonl "
+            "when that dossier exists"
+        ),
+    )
+    parser.add_argument(
+        "--no-family-bundling",
+        action="store_true",
+        help="do not build family DBs from the promoted successor-edge dossier",
     )
 
 
@@ -2167,6 +2765,8 @@ def main(args: Any) -> None:
             args, "max_tasks_per_worker", _DEFAULT_MAX_TASKS_PER_WORKER,
         ),
         discover_family_dbs=not getattr(args, "no_family_discovery", False),
+        successor_edges=getattr(args, "successor_edges", None),
+        auto_family_bundles=not getattr(args, "no_family_bundling", False),
     )
     print(json.dumps(dataclasses.asdict(result), ensure_ascii=False, indent=2, default=str))
 
@@ -2174,6 +2774,7 @@ def main(args: Any) -> None:
 __all__ = [
     "ViewerCorpusExportResult",
     "ViewerExportFailure",
+    "ViewerFamilyResidual",
     "enumerate_work_ids",
     "export_viewer_corpus",
     "main",

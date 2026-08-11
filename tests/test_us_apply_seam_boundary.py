@@ -47,6 +47,7 @@ from lawvm.core.ir import (
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
 from lawvm.us_federal.apply_profile import (
     US_CHAR_SPAN_BOUNDARY_FINDING,
+    US_CONTENT_IDENTICAL_NOOP_RULE_ID,
     apply_us_op,
     us_apply_profile,
     us_coverage_claim_for_op,
@@ -213,7 +214,14 @@ def test_apply_us_op_content_identical_replace_is_a_noop():
     assert res.applied.new_state.section_text == section.statutory_text
     assert res.boundary is None
     assert res.applied.write_receipt is None
-    assert res.applied.observations == ()
+    assert tuple(item.kind for item in res.applied.observations) == (
+        "APPLY.OPERATION_CLOSURE_OBSERVED",
+    )
+    assert res.applied.observations[0].role == "observation"
+    assert res.applied.observations[0].blocking is False
+    assert res.applied.outcome.no_op_record is not None
+    assert res.applied.outcome.no_op_record.rule_id == US_CONTENT_IDENTICAL_NOOP_RULE_ID
+    assert res.applied.outcome.no_op_record.reason_code == "content_identical_replacement"
     # Sibling prose survived (the disjoint-elsewhere half, witnessed in text).
     assert "(a) Subsection A has no paragraphs." in res.applied.new_state.section_text
     assert "(2) The second paragraph stands alone." in res.applied.new_state.section_text

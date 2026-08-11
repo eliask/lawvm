@@ -53,6 +53,12 @@ from lawvm.core.timeline_results import TombstoneRecord
 from lawvm.core.timeline_selection import VersionSelectionAmbiguityError
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+from lawvm.finland.fi_fi_checkpoints import (
+    FiFiCheckpointCapture,
+    FiFiCheckpointResidual,
+    FiFiFirstTransitionCheckpointCollector,
+    FiFiOracleCheckpointRoots,
+)
 from lawvm.finland.oracle_comparison import strip_promulgation_closure_tail
 from lawvm.finland.process_acquisition import FiSourceWitnessProjection
 from lawvm.finland.ops import LawLevelTextPatchApplyObservation
@@ -3171,9 +3177,15 @@ def build_fi_fi_replay_evidence(
                 "FI-FI text patch observation has no source operation occurrence: "
                 f"{observation.op_id}"
             )
-        if not observation.exact_match:
+        if (
+            not observation.exact_match
+            or not observation.matched_paths
+            or not observation.preimage_hashes
+            or not observation.postimage_hashes
+        ):
             # Preserve the typed observation as a residual, but do not mint a
-            # proof carrier from a zero/ambiguous selector.
+            # proof carrier from a zero/ambiguous selector or a zero-footprint
+            # expected-count claim.
             continue
         observation_proofs.append(
             FiFiTextPatchMatchProof(
@@ -5344,13 +5356,17 @@ __all__ = [
     "FiFiEventCTSFEqualityWitness",
     "FiFiAlignmentOrdinalWitness",
     "FiFiCheckpointWitness",
+    "FiFiCheckpointCapture",
+    "FiFiCheckpointResidual",
     "FiFiCorpusLedger",
     "FiFiEventRow",
     "FiFiExactTextPatchWitness",
     "FiFiFirstTransitionCapture",
     "FiFiFirstTransitionWitness",
+    "FiFiFirstTransitionCheckpointCollector",
     "FiFiIdempotentRepeatProof",
     "FiFiOperationOccurrence",
+    "FiFiOracleCheckpointRoots",
     "FiFiParameterUpdateWitness",
     "FiFiParameterSourceProof",
     "FiFiRepealWitness",

@@ -64,16 +64,48 @@ select {
   font-size: 0.92rem; padding: 0.35rem 0.55rem; border: 1px solid var(--border);
   border-radius: 6px; background: var(--card-bg); color: var(--fg);
 }
-#statute-select { min-width: 22rem; }
-.statute-picker { display: flex; gap: 0.35rem; align-items: stretch; }
+.statute-picker {
+  position: relative;
+  display: flex;
+  width: min(42rem, 92vw);
+}
 #statute-search {
-  min-width: 13rem; font-size: 0.92rem; padding: 0.35rem 0.55rem;
+  width: 100%; min-width: 22rem; font-size: 0.92rem; padding: 0.4rem 2.35rem 0.4rem 0.65rem;
   border: 1px solid var(--border); border-radius: 6px; background: var(--card-bg); color: var(--fg);
 }
 #statute-search:focus { outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 1px; }
+.statute-picker-toggle {
+  position: absolute; top: 1px; right: 1px; bottom: 1px; width: 2rem;
+  border: none; border-left: 1px solid var(--border); border-radius: 0 5px 5px 0;
+  background: transparent; color: var(--muted); cursor: pointer; font-size: 1rem; line-height: 1;
+}
+.statute-picker-toggle:hover, .statute-picker-toggle:focus-visible { background: #eef2f6; color: var(--fg); }
+.statute-picker-listbox {
+  position: absolute; z-index: 70; top: calc(100% + 0.25rem); left: 0; right: 0;
+  max-height: min(32rem, 70vh); overflow-y: auto; padding: 0.25rem;
+  border: 1px solid var(--border); border-radius: 7px; background: var(--card-bg);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.15);
+}
+.statute-picker-option {
+  display: block; width: 100%; padding: 0.45rem 0.55rem; border: none; border-radius: 5px;
+  background: transparent; color: var(--fg); text-align: left; cursor: pointer;
+  font: inherit; font-size: 0.88rem; line-height: 1.35;
+}
+.statute-picker-option:hover, .statute-picker-option.active,
+.statute-picker-option[aria-selected="true"] { background: #eaf1f8; color: var(--fg); }
+.statute-picker-empty { padding: 0.55rem; color: var(--muted); font-size: 0.86rem; }
+.statute-picker-status {
+  position: absolute; top: calc(100% + 0.25rem); left: 0;
+  min-height: 1.1em; color: var(--muted); font-size: 0.72rem;
+}
+.statute-picker.open .statute-picker-status { display: none; }
+.statute-picker-compat {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
 @media (max-width: 760px) {
-  .statute-picker { flex-direction: column; }
-  #statute-search, #statute-select { min-width: min(22rem, 88vw); }
+  .statute-picker { width: min(100%, 92vw); }
+  #statute-search { min-width: 0; }
 }
 
 .lang-toggle { display: flex; gap: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }

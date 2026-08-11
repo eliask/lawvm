@@ -586,12 +586,18 @@ def _require_clean_materialization_stage(stage: "StageResult[Any]") -> None:
     """Self-check: a degraded/violating materialization forbids a clean cert.
 
     The load-bearing branch (WAIST #8): the certificate claims totality over a
-    fully-materialized work. If the materialization coverage carries an
-    unowned-signal violation (e.g. `degraded_missing_scope`) or a blocking
-    residual, the writer MUST refuse to emit a clean dossier. RED if the
-    coverage is severed back to the plain discarding path (the account would be
-    the identity-clean default and this guard could never fire).
+    fully-materialized work. If the materialization coverage is not a complete
+    claimed partition, carries an unowned-signal violation (e.g.
+    `degraded_missing_scope`), or carries a blocking residual, the writer MUST
+    refuse to emit a clean dossier. RED if the coverage is severed back to the
+    plain discarding path (the account would be the identity-clean default and
+    this guard could never fire).
     """
+    _require(
+        stage.coverage.is_partition(),
+        "materialization coverage does not form a complete total partition; a "
+        "clean certificate cannot be claimed over an uncertified materialization",
+    )
     _require(
         stage.coverage.violation == 0,
         "materialization coverage carries "
@@ -674,10 +680,11 @@ def _verify_materialization_stage_clean(stage_account_rows: Sequence[Mapping[str
 
     The writer-side recompute of :func:`_require_clean_materialization_stage` over
     the COMMITTED stage-account rows. A clean certificate MUST carry the
-    materialization stage account with a clean coverage (no unowned-signal
-    violation, no blocking residual). If the materialization coverage was severed
-    before the dossier (the discarding path), the account is absent — also a
-    failure here, so the un-sever cannot regress silently.
+    materialization stage account with a complete claimed partition and clean
+    coverage (no unowned-signal violation, no blocking residual). If the
+    materialization coverage was severed before the dossier (the discarding
+    path), the account is absent — also a failure here, so the un-sever cannot
+    regress silently.
     """
     materialization_account = next(
         (
@@ -695,6 +702,16 @@ def _verify_materialization_stage_clean(stage_account_rows: Sequence[Mapping[str
     )
     assert materialization_account is not None
     coverage_row = materialization_account["coverage_row"]
+    _verify_coverage_row_arithmetic(
+        STAGE_TIMELINE_MATERIALIZATION,
+        coverage_row,
+    )
+    _require(
+        bool(coverage_row.get("is_partition", False)),
+        "clean certificate carries materialization coverage that is not a "
+        "complete total partition; an uncertified materialization cannot be "
+        "certified clean",
+    )
     _require(
         _materialization_coverage_violation(coverage_row) == 0,
         "clean certificate carries a materialization coverage with "

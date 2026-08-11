@@ -5211,6 +5211,7 @@ def normalize_source_ir(
     *,
     _parent_path: Optional[Tuple[str, ...]] = None,
     allow_dotted_paragraph_subsection_promotion: bool = True,
+    preserve_explicit_subsection_boundaries: bool = False,
 ) -> Tuple[IRNode, List[SourceNormalizationFact]]:
     """Apply source normalization to an already-parsed IR tree.
 
@@ -5252,6 +5253,11 @@ def normalize_source_ir(
         The IR tree returned by ``fi_xml_to_ir_node``.  Not mutated.
     statute_id:
         The statute identifier, used in emitted facts (e.g. ``"2020/1262"``).
+    preserve_explicit_subsection_boundaries:
+        Keep already-selected subsection slots separate while normalizing a
+        descendant-scoped amendment payload.  This is a source-surface
+        projection guard; it does not grant replay authority or suppress
+        normalization facts for other repairs.
 
     Returns
     -------
@@ -5301,9 +5307,10 @@ def normalize_source_ir(
         initial_children = _fold_unlabelled_paragraph_list_subsection_wrappers(
             initial_children, statute_id, current_path, facts
         )
-        initial_children = _fold_unlabelled_numeric_list_continuation_subsections(
-            initial_children, statute_id, current_path, facts
-        )
+        if not preserve_explicit_subsection_boundaries:
+            initial_children = _fold_unlabelled_numeric_list_continuation_subsections(
+                initial_children, statute_id, current_path, facts
+            )
         initial_children = _fold_dash_only_subsection_into_previous_item(
             initial_children, statute_id, current_path, facts
         )
@@ -5338,6 +5345,7 @@ def normalize_source_ir(
             statute_id,
             _parent_path=current_path,
             allow_dotted_paragraph_subsection_promotion=allow_dotted_paragraph_subsection_promotion,
+            preserve_explicit_subsection_boundaries=preserve_explicit_subsection_boundaries,
         )
         facts.extend(child_facts)
         new_children.append(normalized_child)

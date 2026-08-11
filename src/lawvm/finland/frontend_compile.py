@@ -24,6 +24,7 @@ from collections import OrderedDict
 import contextvars
 from contextlib import contextmanager
 from functools import lru_cache, wraps
+import hashlib
 import logging
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
@@ -43,6 +44,12 @@ _LETTER_SUFFIX_CONTINUATION_CURRENT_RE = re.compile(r"(\d+)([a-z])", flags=re.I)
 _NAMED_TABLE_ROW_SINGLE_ROOT_SCOPE_RULE_ID = (
     "fi.named_table_row_single_live_unique_root_scope.v1"
 )
+
+# The parser's token span is the typed owner of an operation's source clause.
+# This rule only projects that already-owned span onto the raw amendment bytes
+# for evidence; it never derives target/action semantics and fails closed when
+# the normalized span is absent, split by markup, or repeated in the artifact.
+FI_PARSE_WITNESS_SOURCE_ANCHOR_RULE_ID = "fi.source_anchor.parse_witness_span.v1"
 
 # A cited-version sidecar can mention both language manifestations of one
 # section while the operative source expression owns one exact descendant.
@@ -73,6 +80,7 @@ from lawvm.core.ir import (
     OperationSource,
     TargetVersionDependency,
 )
+from lawvm.core.provenance import SourceAnchor, compute_source_anchor
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
@@ -93,6 +101,7 @@ from lawvm.finland.ops import FailedOp
 from lawvm.finland.ops import ScopeConfidence
 from lawvm.finland.ops import ScopeResolutionConfidence, ScopeResolutionSource
 from lawvm.finland.ops import classify_legal_operation_conversion_skip
+from lawvm.finland.ops import validate_fi_repeal_payload
 from lawvm.finland.ops import (
     normalize_scope_confidence,
     projection_scope_confidence,
@@ -113,6 +122,10 @@ from lawvm.finland.johtolause import (
     ClauseParseResult,
     extract_legal_ops_from_parse_result as extract_johtolause_legal_ops_from_parse_result,
     parse_clause as parse_johtolause_clause,
+)
+from lawvm.finland.johtolause.api import (
+    ClauseParserEvidenceTape,
+    prepare_clause_parser_evidence,
 )
 from lawvm.finland.johtolause.surface_model import (
     SurfaceTargetVersionBinding,
@@ -160,7 +173,12 @@ from lawvm.finland.scope import (
     assign_chapter_scope_from_johtolause as _assign_chapter_scope_from_johtolause,
     assign_scope_from_renumber_destinations as _assign_scope_from_renumber_destinations,
 )
+from lawvm.finland.cited_scope_artifact import (
+    CitedVersionScopeArtifact,
+    project_cited_scope_artifact,
+)
 from lawvm.finland.scoped_section_resolver import section_paths_for_label
+from lawvm.finland.references.sections import parse_body_provision_tail
 from lawvm.finland.metadata import (
     TemporaryProvisionExpiryOverride,
     TemporarySectionExpiryOverride,
@@ -179,7 +197,12 @@ from lawvm.finland.metadata import (
 
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.fallback_op_ids import mint_fallback_op_id
-from lawvm.finland.helpers import _normalize_source_part_num, _normalize_source_section_num, _norm_num_token
+from lawvm.finland.helpers import (
+    _expand_section_range,
+    _normalize_source_part_num,
+    _normalize_source_section_num,
+    _norm_num_token,
+)
 from lawvm.finland.frontend_observations import (
     _duplicate_frontend_target_observations,
     _destinationless_move_or_relabel_observations,
@@ -191,6 +214,10 @@ from lawvm.finland.target_selector_facades import fi_section_target, replace_tar
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _TEMPORARY_SECTION_PREFIX_RE = re.compile(r"^\s*(?:uusi|uudet)\s*", flags=re.IGNORECASE)
+_TEMPORARY_CHAPTER_TARGET_RE = re.compile(
+    r"\b(?:uusi\s+)?\d+\s*[a-z]?\s+luku\b",
+    flags=re.IGNORECASE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -212,6 +239,20 @@ FI_TITLE_FALLBACK_RULE_ID = "fi.title_fallback"
 FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID = (
     "fi_body_part_scope_from_source_body"
 )
+FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID = (
+    "fi_live_chapter_owner_part_scope_for_section_insert"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _PartScopeCompletion:
+    """Typed result for source-body part/chapter scope completion."""
+
+    part: str
+    chapter: str
+    rule_id: str
+
+
 FI_ADDITIVE_FALLBACK_CANONICAL_TARGET_OWNED_REASON = (
     "ELAB.ADDITIVE_FALLBACK_CANONICAL_TARGET_ALREADY_OWNED"
 )
@@ -1001,6 +1042,251 @@ class _TargetVersionBindingEvidence:
     source_span: tuple[int, int]
 
 
+@dataclass(frozen=True, slots=True)
+class _TargetVersionBindingProduct:
+    """Validated target-version evidence shared by one compile phase.
+
+    The parser-owned selector bindings are immutable source-stage evidence.
+    Keeping their validated/coalesced form separate from the mutable
+    ``AmendmentOp`` list lets the first and final selector passes reuse the
+    same proof without changing which findings or strict rejections they
+    emit.  This carrier has no replay authority.
+    """
+
+    source_snippet: str
+    source_language: TargetVersionLanguage
+    evidence_by_label: tuple[
+        tuple[str, tuple[_TargetVersionBindingEvidence, ...]],
+        ...,
+    ]
+    rejected_target_labels: frozenset[str]
+    findings: tuple[Finding, ...]
+    reject_all: bool = False
+
+    def evidence_for(
+        self,
+        target_label: str,
+    ) -> tuple[_TargetVersionBindingEvidence, ...]:
+        normalized = _norm_num_token(target_label)
+        for label, evidence in self.evidence_by_label:
+            if label == normalized:
+                return evidence
+        return ()
+
+
+def _build_target_version_binding_product(
+    *,
+    parse_result: ClauseParseResult | None,
+    amendment_id: str,
+    source_language_witness: SourceExpressionLanguageWitness | None,
+) -> _TargetVersionBindingProduct:
+    """Validate and coalesce parser-owned cited-version bindings once."""
+
+    if parse_result is None or not parse_result.target_version_bindings:
+        return _TargetVersionBindingProduct(
+            source_snippet="",
+            source_language=(
+                source_language_witness.language
+                if source_language_witness is not None
+                else TargetVersionLanguage.UNSPECIFIED
+            ),
+            evidence_by_label=(),
+            rejected_target_labels=frozenset(),
+            findings=(),
+        )
+
+    source_snippet = (
+        parse_result.clause_ast.source_text[:400]
+        if type(parse_result) is ClauseParseResult
+        else ""
+    )
+    source_language = (
+        source_language_witness.language
+        if source_language_witness is not None
+        else TargetVersionLanguage.UNSPECIFIED
+    )
+    findings: list[Finding] = []
+    reject_all = False
+    rejected_target_labels: set[str] = set()
+    label_to_binding_evidence: dict[
+        str,
+        list[_TargetVersionBindingEvidence],
+    ] = {}
+
+    for binding in parse_result.target_version_bindings:
+        if type(binding) is not SurfaceTargetVersionBinding:
+            reject_all = True
+            continue
+        if (
+            type(binding.target_labels) is not tuple
+            or not binding.target_labels
+            or any(
+                type(label) is not str or not _norm_num_token(label)
+                for label in binding.target_labels
+            )
+        ):
+            reject_all = True
+            continue
+        cited_id = _canonical_target_version_statute_id(
+            binding.cited_statute_id,
+            amendment_id=amendment_id,
+        )
+        if (
+            type(cited_id) is not str
+            or not cited_id.strip()
+            or cited_id != cited_id.strip()
+        ):
+            rejected_target_labels.update(
+                _norm_num_token(label)
+                for label in binding.target_labels
+                if _norm_num_token(label)
+            )
+            findings.append(
+                Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "A cited-version selector lacked its cited statute "
+                            "identity and affected operations were withheld."
+                        ),
+                        "reason_code": "ELAB.TARGET_VERSION_SELECTOR_SOURCE_MISSING",
+                    },
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+            )
+            continue
+        if type(binding.language) is not TargetVersionLanguage:
+            rejected_target_labels.update(
+                _norm_num_token(label)
+                for label in binding.target_labels
+                if _norm_num_token(label)
+            )
+            findings.append(
+                Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "A cited-version selector carried an invalid "
+                            "language identity and affected operations were "
+                            "withheld."
+                        ),
+                        "reason_code": "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_INVALID",
+                        "candidate_statute_id": cited_id,
+                        "source_snippet": source_snippet,
+                    },
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+            )
+            continue
+        if type(binding.construction) is not TargetVersionConstruction:
+            reject_all = True
+            continue
+        witness = binding.witness
+        if (
+            type(witness) is not SurfaceWitness
+            or type(witness.rule_id) is not str
+            or not witness.rule_id.strip()
+            or witness.rule_id != witness.rule_id.strip()
+            or witness.source_span is None
+            or type(witness.source_span) is not tuple
+            or len(witness.source_span) != 2
+            or any(type(index) is not int for index in witness.source_span)
+            or witness.source_span[0] < 0
+            or witness.source_span[1] <= witness.source_span[0]
+        ):
+            rejected_target_labels.update(
+                _norm_num_token(label)
+                for label in binding.target_labels
+                if _norm_num_token(label)
+            )
+            findings.append(
+                Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "A cited-version selector lacked its canonical "
+                            "source witness and was not promoted to ordering "
+                            "authority."
+                        ),
+                        "reason_code": "ELAB.TARGET_VERSION_SELECTOR_WITNESS_MISSING",
+                        "candidate_statute_id": cited_id,
+                    },
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+            )
+            continue
+        source_span = witness.source_span
+        if witness.rule_id != FI_TARGET_VERSION_BINDING_RULE_ID:
+            rejected_target_labels.update(
+                _norm_num_token(label)
+                for label in binding.target_labels
+                if _norm_num_token(label)
+            )
+            findings.append(
+                Finding(
+                    kind="ELAB.STRICT_REJECTED_OPERATION",
+                    role="obligation",
+                    stage="frontend_compile",
+                    detail={
+                        "message": (
+                            "A cited-version selector carried a noncanonical "
+                            "binding rule and was not promoted to ordering "
+                            "authority."
+                        ),
+                        "reason_code": "ELAB.TARGET_VERSION_SELECTOR_WITNESS_RULE_INVALID",
+                        "candidate_statute_id": cited_id,
+                        "candidate_rule_id": witness.rule_id,
+                        "source_snippet": source_snippet,
+                        "source_span": source_span,
+                    },
+                    source_statute=amendment_id,
+                    blocking=True,
+                )
+            )
+            continue
+        normalized_target_labels = tuple(
+            _norm_num_token(label) for label in binding.target_labels
+        )
+        evidence = _TargetVersionBindingEvidence(
+            cited_statute_id=cited_id,
+            language=binding.language,
+            construction=binding.construction,
+            target_labels=normalized_target_labels,
+            rule_id=witness.rule_id,
+            source_span=source_span,
+        )
+        for label in normalized_target_labels:
+            if label:
+                label_to_binding_evidence.setdefault(label, []).append(evidence)
+
+    evidence_by_label = tuple(
+        (
+            label,
+            _coalesce_target_version_binding_evidence(
+                tuple(dict.fromkeys(evidence))
+            ),
+        )
+        for label, evidence in sorted(label_to_binding_evidence.items())
+    )
+    return _TargetVersionBindingProduct(
+        source_snippet=source_snippet,
+        source_language=source_language,
+        evidence_by_label=evidence_by_label,
+        rejected_target_labels=frozenset(rejected_target_labels),
+        findings=tuple(findings),
+        reject_all=reject_all,
+    )
+
+
 def _canonical_target_version_statute_id(
     cited_statute_id: str,
     *,
@@ -1180,6 +1466,7 @@ def _attach_target_version_selectors(
     parse_result: ClauseParseResult | None,
     amendment_id: str,
     source_language_witness: SourceExpressionLanguageWitness | None,
+    binding_product: _TargetVersionBindingProduct | None = None,
 ) -> tuple[List[AmendmentOp], List[Finding]]:
     """Attach explicit cited-version selectors from the parsed johtolause to ops.
 
@@ -1187,196 +1474,26 @@ def _attach_target_version_selectors(
     575/2018`` carry per-target cited-version ownership. Preserve that ownership
     on the emitted section ops before supplements/fallbacks can blur it.
     """
-    if parse_result is None or not parse_result.target_version_bindings:
+    binding_product = binding_product or _build_target_version_binding_product(
+        parse_result=parse_result,
+        amendment_id=amendment_id,
+        source_language_witness=source_language_witness,
+    )
+    if (
+        not binding_product.evidence_by_label
+        and not binding_product.findings
+        and not binding_product.reject_all
+    ):
         return ops, []
-
-    source_snippet = (
-        parse_result.clause_ast.source_text[:400]
-        if type(parse_result) is ClauseParseResult
-        else ""
-    )
-    findings: List[Finding] = []
-    source_language = (
-        source_language_witness.language
-        if source_language_witness is not None
-        else TargetVersionLanguage.UNSPECIFIED
-    )
-    reject_all = False
-    rejected_target_labels: set[str] = set()
-    label_to_binding_evidence: dict[
-        str,
-        set[_TargetVersionBindingEvidence],
-    ] = {}
-    for binding in parse_result.target_version_bindings:
-        if type(binding) is not SurfaceTargetVersionBinding:
-            reject_all = True
-            continue
-        if (
-            type(binding.target_labels) is not tuple
-            or not binding.target_labels
-            or any(
-                type(label) is not str or not _norm_num_token(label)
-                for label in binding.target_labels
-            )
-        ):
-            reject_all = True
-            continue
-        cited_id = _canonical_target_version_statute_id(
-            binding.cited_statute_id,
-            amendment_id=amendment_id,
-        )
-        if (
-            type(cited_id) is not str
-            or not cited_id.strip()
-            or cited_id != cited_id.strip()
-        ):
-            rejected_target_labels.update(
-                _norm_num_token(label)
-                for label in binding.target_labels
-                if _norm_num_token(label)
-            )
-            findings.append(
-                Finding(
-                    kind="ELAB.STRICT_REJECTED_OPERATION",
-                    role="obligation",
-                    stage="frontend_compile",
-                    detail={
-                        "message": (
-                            "A cited-version selector lacked its cited statute "
-                            "identity and affected operations were withheld."
-                        ),
-                        "reason_code": (
-                            "ELAB.TARGET_VERSION_SELECTOR_SOURCE_MISSING"
-                        ),
-                    },
-                    source_statute=amendment_id,
-                    blocking=True,
-                )
-            )
-            continue
-        if type(binding.language) is not TargetVersionLanguage:
-            rejected_target_labels.update(
-                _norm_num_token(label)
-                for label in binding.target_labels
-                if _norm_num_token(label)
-            )
-            findings.append(
-                Finding(
-                    kind="ELAB.STRICT_REJECTED_OPERATION",
-                    role="obligation",
-                    stage="frontend_compile",
-                    detail={
-                        "message": (
-                            "A cited-version selector carried an invalid "
-                            "language identity and affected operations were "
-                            "withheld."
-                        ),
-                        "reason_code": (
-                            "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_INVALID"
-                        ),
-                        "candidate_statute_id": cited_id,
-                        "source_snippet": source_snippet,
-                    },
-                    source_statute=amendment_id,
-                    blocking=True,
-                )
-            )
-            continue
-        if type(binding.construction) is not TargetVersionConstruction:
-            reject_all = True
-            continue
-        witness = binding.witness
-        if (
-            type(witness) is not SurfaceWitness
-            or type(witness.rule_id) is not str
-            or not witness.rule_id.strip()
-            or witness.rule_id != witness.rule_id.strip()
-            or witness.source_span is None
-            or type(witness.source_span) is not tuple
-            or len(witness.source_span) != 2
-            or any(type(index) is not int for index in witness.source_span)
-            or witness.source_span[0] < 0
-            or witness.source_span[1] <= witness.source_span[0]
-        ):
-            rejected_target_labels.update(
-                _norm_num_token(label)
-                for label in binding.target_labels
-                if _norm_num_token(label)
-            )
-            findings.append(
-                Finding(
-                    kind="ELAB.STRICT_REJECTED_OPERATION",
-                    role="obligation",
-                    stage="frontend_compile",
-                    detail={
-                        "message": (
-                            "A cited-version selector lacked its canonical "
-                            "source witness and was not promoted to ordering "
-                            "authority."
-                        ),
-                        "reason_code": (
-                            "ELAB.TARGET_VERSION_SELECTOR_WITNESS_MISSING"
-                        ),
-                        "candidate_statute_id": cited_id,
-                    },
-                    source_statute=amendment_id,
-                    blocking=True,
-                )
-            )
-            continue
-        source_span = witness.source_span
-        if witness.rule_id != FI_TARGET_VERSION_BINDING_RULE_ID:
-            rejected_target_labels.update(
-                _norm_num_token(label)
-                for label in binding.target_labels
-                if _norm_num_token(label)
-            )
-            findings.append(
-                Finding(
-                    kind="ELAB.STRICT_REJECTED_OPERATION",
-                    role="obligation",
-                    stage="frontend_compile",
-                    detail={
-                        "message": (
-                            "A cited-version selector carried a noncanonical "
-                            "binding rule and was not promoted to ordering "
-                            "authority."
-                        ),
-                        "reason_code": (
-                            "ELAB.TARGET_VERSION_SELECTOR_WITNESS_RULE_INVALID"
-                        ),
-                        "candidate_statute_id": cited_id,
-                        "candidate_rule_id": witness.rule_id,
-                        "source_snippet": source_snippet,
-                        "source_span": source_span,
-                    },
-                    source_statute=amendment_id,
-                    blocking=True,
-                )
-            )
-            continue
-        normalized_target_labels = tuple(
-            _norm_num_token(label)
-            for label in binding.target_labels
-        )
-        for label in binding.target_labels:
-            norm = _norm_num_token(str(label or ""))
-            if not norm:
-                continue
-            label_to_binding_evidence.setdefault(norm, set()).add(
-                _TargetVersionBindingEvidence(
-                    cited_statute_id=cited_id,
-                    language=binding.language,
-                    construction=binding.construction,
-                    target_labels=normalized_target_labels,
-                    rule_id=witness.rule_id,
-                    source_span=source_span,
-                )
-            )
+    source_snippet = binding_product.source_snippet
+    findings: List[Finding] = list(binding_product.findings)
+    source_language = binding_product.source_language
+    reject_all = binding_product.reject_all
+    rejected_target_labels = set(binding_product.rejected_target_labels)
 
     if reject_all:
         return [], [
-            *findings,
+        *findings,
             *(
                 Finding(
                     kind="ELAB.STRICT_REJECTED_OPERATION",
@@ -1435,11 +1552,7 @@ def _attach_target_version_selectors(
         target_norm = _norm_num_token(op.target_cols.target_section)
         if target_norm in rejected_target_labels:
             continue
-        binding_evidence = list(
-            _coalesce_target_version_binding_evidence(
-                tuple(label_to_binding_evidence.get(target_norm, ()))
-            )
-        )
+        binding_evidence = list(binding_product.evidence_for(target_norm))
         if not binding_evidence:
             patched.append(op)
             continue
@@ -2028,6 +2141,16 @@ class _FlatBodyScopeInferenceCache:
         tuple[int, str, str | None],
         tuple[str | None, str | None] | None,
     ] = field(default_factory=OrderedDict)
+    # Compact, call-local projection of the live section topology used by the
+    # bracketing witness below.  It stores only normalized labels and
+    # (part, chapter) scopes; the IR root itself never crosses this cache
+    # boundary and therefore cannot be retained after normalization returns.
+    bracketing_master_tree_identity: int | None = field(default=None, repr=False)
+    bracketing_sections_by_part_number: dict[
+        str | None,
+        dict[int, tuple[tuple[tuple[int, int], tuple[str | None, str]], ...]],
+    ] | None = field(default=None, repr=False)
+    bracketing_query_count: int = field(default=0, repr=False)
     max_entries: int = 512
 
     def lookup(
@@ -2183,7 +2306,87 @@ class _CitedScopeCacheKey:
     parse_totality_policy_key: str
 
 
+@dataclass(frozen=True, slots=True)
+class _LegalOperationProduct:
+    """Parser-owned legal operations plus their lowering receipts.
+
+    A cited-scope query and the incumbent recursive compiler consume the same
+    parse result.  Keep the operation tuple and its typed lowering diagnostics
+    together so the query can inspect it once and the full compiler can reuse
+    it without losing the diagnostics that normally accompany extraction.
+    This is an internal, source-stage carrier; it never grants replay
+    authority.
+    """
+
+    operations: tuple[LegalOperation, ...]
+    lowering_diagnostics: tuple[ClauseAstLoweringDiagnostic, ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.operations) is not tuple or not all(
+            isinstance(operation, LegalOperation) for operation in self.operations
+        ):
+            raise TypeError("legal operation product operations must be a tuple")
+        if type(self.lowering_diagnostics) is not tuple or not all(
+            isinstance(diagnostic, ClauseAstLoweringDiagnostic)
+            for diagnostic in self.lowering_diagnostics
+        ):
+            raise TypeError("legal operation product diagnostics must be a tuple")
+
+
+@dataclass(frozen=True, slots=True)
+class _CitedScopeNormalizedOperationProduct:
+    """Preflight-owned LO normalization for one exact cited compile call.
+
+    The carrier is valid only for the immutable master/source-tree pair that
+    produced it.  It contains parser-owned legal operations after the same
+    scope normalization chain used by the full compiler; it contains no XML
+    root, source model, callback, or replay authority.
+    """
+
+    operations: tuple[LegalOperation, ...]
+    master_identity: int
+    source_tree_identity: int
+    source_model_identity: int | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.operations) is not tuple or not all(
+            isinstance(operation, LegalOperation) for operation in self.operations
+        ):
+            raise TypeError(
+                "cited scope normalized operation product operations must be a tuple"
+            )
+        if type(self.master_identity) is not int or self.master_identity <= 0:
+            raise ValueError("cited scope normalized operation product needs a master identity")
+        if type(self.source_tree_identity) is not int or self.source_tree_identity <= 0:
+            raise ValueError(
+                "cited scope normalized operation product needs a source-tree identity"
+            )
+        if self.source_model_identity is not None and (
+            type(self.source_model_identity) is not int
+            or self.source_model_identity <= 0
+        ):
+            raise ValueError(
+                "cited scope normalized operation product source-model identity is invalid"
+            )
+
+
 _cited_scope_cache: OrderedDict[_CitedScopeCacheKey, _CitedScopeMap] = OrderedDict()
+
+
+@dataclass(frozen=True, slots=True)
+class _CitedScopeSourceArtifactCacheKey:
+    """Source-only identity for one detached cited-scope artifact."""
+
+    parent_id: str
+    cited_id: str
+    source_sha256: str
+    parse_totality_policy_key: str
+
+
+_cited_scope_source_artifact_cache: OrderedDict[
+    _CitedScopeSourceArtifactCacheKey,
+    CitedVersionScopeArtifact,
+] = OrderedDict()
 _cited_effective_date_cache: OrderedDict[str, str | None] = OrderedDict()
 _REINSTATEMENT_SECTION_LIST_FRAGMENT = (
     r"\d{1,4}(?:\s*[a-zäöå])?"
@@ -2269,6 +2472,11 @@ def _cited_scope_preflight_has_candidate(
     cited_johto: str,
     cited_tree: "etree._Element",
     master: "ReplayState",
+    legal_ops: Sequence[LegalOperation] | None = None,
+    source_model: "AmendmentSourceModel | None" = None,
+    normalized_legal_operations_out: list[
+        _CitedScopeNormalizedOperationProduct
+    ] | None = None,
 ) -> bool:
     """Prove that the cited-scope compiler has a typed scope candidate.
 
@@ -2289,26 +2497,47 @@ def _cited_scope_preflight_has_candidate(
     parsed_ops = cited_parse_result.parsed_ops
     if not parsed_ops:
         return True
-    # A parser-owned chapter/part is already a positive scope witness.  Avoid
-    # re-running the preflight chain for that common case; the full compiler
-    # still owns the final scope map and all later enrichments.
+    typed_legal_ops = (
+        tuple(legal_ops)
+        if legal_ops is not None
+        else tuple(extract_johtolause_legal_ops_from_parse_result(cited_parse_result))
+    )
+    if not typed_legal_ops:
+        return True
+    normalized_legal_ops = _strip_unjustified_chapter_scope_from_unique_sections(
+        list(typed_legal_ops),
+        cited_johto,
+        master,
+        source_model=source_model,
+    )
+    normalized_legal_ops = _assign_chapter_scope_from_johtolause(
+        normalized_legal_ops,
+        cited_johto,
+        master,
+    )
+    normalized_legal_ops = _assign_scope_from_renumber_destinations(
+        normalized_legal_ops
+    )
+    if normalized_legal_operations_out is not None:
+        normalized_legal_operations_out.append(
+            _CitedScopeNormalizedOperationProduct(
+                operations=tuple(normalized_legal_ops),
+                master_identity=id(master.ir),
+                source_tree_identity=id(cited_tree),
+                source_model_identity=(id(source_model) if source_model is not None else None),
+            )
+        )
+
+    # A parser-owned chapter/part is already a positive scope witness.  The
+    # full compiler still owns the final scope map and all later enrichments,
+    # but it can now consume the exact normalized LO product above.
     if any(
         parsed_op.chapter or parsed_op.part
         for parsed_op in parsed_ops
     ):
         return True
-    legal_ops = extract_johtolause_legal_ops_from_parse_result(cited_parse_result)
-    if not legal_ops:
-        return True
-    legal_ops = _strip_unjustified_chapter_scope_from_unique_sections(
-        legal_ops,
-        cited_johto,
-        master,
-    )
-    legal_ops = _assign_chapter_scope_from_johtolause(legal_ops, cited_johto, master)
-    legal_ops = _assign_scope_from_renumber_destinations(legal_ops)
     ops: list[AmendmentOp] = []
-    for index, legal_op in enumerate(legal_ops):
+    for index, legal_op in enumerate(normalized_legal_ops):
         ops.extend(AmendmentOp.from_lo(legal_op, index))
     if not ops or any(op.target_cols.target_unit_kind != "section" for op in ops):
         return True
@@ -2323,6 +2552,7 @@ def _cited_scope_preflight_has_candidate(
             muutos_tree=cited_tree,
             master=master,
             johto=cited_johto,
+            source_model=source_model,
         )
         is not None
         for op in ops
@@ -2331,6 +2561,8 @@ def _cited_scope_preflight_has_candidate(
 
 def _direct_cited_section_scopes_from_parse_result(
     parse_result: "ClauseParseResult",
+    *,
+    legal_ops: Sequence[LegalOperation] | None = None,
 ) -> dict[str, tuple[str | None, str | None]] | None:
     """Project an unambiguous explicit section scope without recursive replay.
 
@@ -2349,37 +2581,230 @@ def _direct_cited_section_scopes_from_parse_result(
         or parse_result.residuals
     ):
         return None
-    legal_ops = extract_johtolause_legal_ops_from_parse_result(parse_result)
-    if not legal_ops:
+    typed_legal_ops = (
+        tuple(legal_ops)
+        if legal_ops is not None
+        else tuple(extract_johtolause_legal_ops_from_parse_result(parse_result))
+    )
+    if not typed_legal_ops:
         return None
-    converted: list[AmendmentOp] = []
-    for index, legal_op in enumerate(legal_ops):
-        converted.extend(AmendmentOp.from_lo(legal_op, index))
-    if not converted or any(
-        op.target_cols.target_unit_kind != "section"
-        or not op.target_cols.target_section
-        or not (op.target_cols.target_chapter or op.target_cols.target_part)
-        for op in converted
+    supported_actions = {
+        StructuralAction.REPLACE,
+        StructuralAction.REPEAL,
+        StructuralAction.INSERT,
+        StructuralAction.RENUMBER,
+        StructuralAction.HEADING_REPLACE,
+        StructuralAction.META,
+        StructuralAction.TEXT_PATCH,
+    }
+    section_scopes: dict[str, tuple[str | None, str | None]] = {}
+    for legal_op in typed_legal_ops:
+        # Preserve the conversion boundary's fail-loud repeal-payload check
+        # even though this read-only scope query no longer constructs an
+        # AmendmentOp shell.  Unknown actions decline to the incumbent
+        # conversion path, where the exhaustive action map remains authoritative.
+        if legal_op.action not in supported_actions:
+            return None
+        validate_fi_repeal_payload(legal_op)
+        if classify_legal_operation_conversion_skip(legal_op) is not None:
+            continue
+        by_kind: dict[str, list[str]] = {}
+        for kind, label in legal_op.target.path:
+            by_kind.setdefault(kind, []).append(label)
+        sections = tuple(by_kind.get("section", ()))
+        if (
+            len(sections) != 1
+            or not sections[0]
+            or any(len(values) > 1 for values in by_kind.values())
+            or not (by_kind.get("chapter") or by_kind.get("part"))
+        ):
+            return None
+        path_kinds = tuple(kind for kind, _label in legal_op.target.path)
+        section_index = path_kinds.index("section")
+        if path_kinds[:section_index] not in {
+            (),
+            ("part",),
+            ("chapter",),
+            ("part", "chapter"),
+        }:
+            return None
+        if path_kinds[section_index + 1 :] not in {
+            (),
+            ("subsection",),
+            ("subsection", "item"),
+            ("subsection", "item", "subitem"),
+        }:
+            return None
+        part = by_kind.get("part", [None])[0]
+        chapter = by_kind.get("chapter", [None])[0]
+        scope = (
+            _norm_num_token(part) if part else None,
+            _norm_num_token(chapter) if chapter else None,
+        )
+        for section in _expand_section_range(sections[0]):
+            section_norm = _norm_num_token(section)
+            if not section_norm:
+                return None
+            previous = section_scopes.get(section_norm)
+            if previous is not None and previous != scope:
+                return None
+            section_scopes[section_norm] = scope
+    return section_scopes or None
+
+
+def _cited_scope_artifact_projection(
+    *,
+    cited_id: str,
+    source_bytes: bytes,
+    parse_result: "ClauseParseResult",
+    master: "ReplayState",
+    legal_ops: Sequence[LegalOperation] | None = None,
+    parent_id: str = "",
+    parse_totality_policy_key: str = "off",
+) -> dict[str, tuple[str | None, str | None]] | None:
+    """Project the narrow cited-scope artifact against one live topology.
+
+    This is intentionally separate from the direct explicit-scope projection:
+    the artifact records every typed section operation, then the exact current
+    provision index validates that all of them have one chapter path.  It
+    declines the shapes whose scope depends on container insertion, sibling
+    ordering, or another full-compiler recovery rule.  The caller retains the
+    incumbent recursive compiler on every decline.
+    """
+
+    if (
+        parse_result.parse_error is not None
+        or parse_result.used_legacy_fallback
+        or parse_result.residuals
     ):
         return None
-    section_scopes: dict[str, tuple[str | None, str | None]] = {}
-    for op in converted:
-        section_norm = _norm_num_token(op.target_cols.target_section or "")
-        if not section_norm:
-            return None
-        scope = (
-            _norm_num_token(op.target_cols.target_part)
-            if op.target_cols.target_part
-            else None,
-            _norm_num_token(op.target_cols.target_chapter)
-            if op.target_cols.target_chapter
-            else None,
+    typed_legal_ops = (
+        tuple(legal_ops)
+        if legal_ops is not None
+        else tuple(extract_johtolause_legal_ops_from_parse_result(parse_result))
+    )
+    body_chapter_scopes: dict[tuple[str, str | None], str] | None = None
+    if any(
+        _is_unscoped_whole_section_insert_legal_operation(legal_op)
+        for legal_op in typed_legal_ops
+    ):
+        # This model is a call-local source-stage witness.  Only its compact
+        # unique chapter facts cross into the detached artifact; the XML root
+        # and model are never retained by a cited-scope cache.
+        from lawvm.finland.source_model import AmendmentSourceModel
+
+        cited_tree = etree.fromstring(source_bytes)
+        cited_source_model = AmendmentSourceModel.from_tree(
+            cited_tree,
+            source_ref=cited_id,
+            source_bytes=source_bytes,
         )
-        previous = section_scopes.get(section_norm)
-        if previous is not None and previous != scope:
-            return None
-        section_scopes[section_norm] = scope
-    return section_scopes or None
+        body_chapter_scopes = {}
+        for legal_op in typed_legal_ops:
+            if not _is_unscoped_whole_section_insert_legal_operation(legal_op):
+                continue
+            section_labels = tuple(
+                label for kind, label in legal_op.target.path if kind == "section"
+            )
+            if len(section_labels) != 1:
+                continue
+            for section in _expand_section_range(section_labels[0]):
+                section_norm = _norm_num_token(section)
+                body_chapter = cited_source_model.unique_body_section_chapter(
+                    section_norm,
+                    target_part=None,
+                )
+                if body_chapter is not None:
+                    body_chapter_scopes[(section_norm, None)] = _norm_num_token(
+                        body_chapter
+                    )
+    if body_chapter_scopes is not None:
+        artifact = CitedVersionScopeArtifact.from_legal_operations(
+            cited_id=cited_id,
+            source_bytes=source_bytes,
+            operations=typed_legal_ops,
+            body_chapter_scopes=body_chapter_scopes,
+        )
+    else:
+        artifact = _cached_cited_scope_source_artifact(
+            cited_id=cited_id,
+            source_bytes=source_bytes,
+            operations=typed_legal_ops,
+            parent_id=parent_id,
+            parse_totality_policy_key=parse_totality_policy_key,
+        )
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=master.provision_index,
+    )
+    if projection.status != "complete":
+        return None
+    return projection.scope_map
+
+
+def _cached_cited_scope_source_artifact(
+    *,
+    cited_id: str,
+    source_bytes: bytes,
+    operations: Sequence[LegalOperation],
+    parent_id: str,
+    parse_totality_policy_key: str,
+) -> CitedVersionScopeArtifact:
+    """Reuse only the detached source-explicit product across live states.
+
+    The key contains source content and parser/evidence context, never a live
+    IR root.  The returned artifact carries typed facts only; every caller
+    still runs ``project_cited_scope_artifact`` against its exact current
+    topology before any scope map is used.
+    """
+
+    source_sha256 = hashlib.sha256(source_bytes).hexdigest()
+    key = _CitedScopeSourceArtifactCacheKey(
+        parent_id=parent_id,
+        cited_id=cited_id,
+        source_sha256=source_sha256,
+        parse_totality_policy_key=parse_totality_policy_key,
+    )
+    cached = _cited_scope_source_artifact_cache.get(key)
+    if cached is not None:
+        _cited_scope_source_artifact_cache.move_to_end(key)
+        return cached
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id=cited_id,
+        source_bytes=source_bytes,
+        operations=operations,
+    )
+    _cited_scope_source_artifact_cache[key] = artifact
+    _cited_scope_source_artifact_cache.move_to_end(key)
+    while len(_cited_scope_source_artifact_cache) > _CITED_SCOPE_CACHE_MAX:
+        _cited_scope_source_artifact_cache.popitem(last=False)
+    return artifact
+
+
+def _is_unscoped_whole_section_insert_legal_operation(
+    operation: LegalOperation,
+) -> bool:
+    """Recognize the exact typed shape eligible for source-body scope facts.
+
+    This is a structural prefilter over parser-owned addresses.  It does not
+    authorize a scope; :class:`CitedVersionScopeArtifact` validates the body
+    witness and the live topology before returning a projection.
+    """
+
+    if (
+        operation.action is not StructuralAction.INSERT
+        or operation.target.special is not None
+    ):
+        return False
+    by_kind: dict[str, list[str]] = {}
+    for kind, label in operation.target.path:
+        by_kind.setdefault(kind, []).append(label)
+    return (
+        len(by_kind.get("section", ())) == 1
+        and not by_kind.get("chapter")
+        and not by_kind.get("part")
+        and not set(by_kind).difference({"section"})
+    )
 
 
 def _compiled_cited_section_scopes(
@@ -2429,31 +2854,83 @@ def _compiled_cited_section_scopes(
         cited_johto,
         parse_totality_policy,
     )
-    direct_scopes = _direct_cited_section_scopes_from_parse_result(cited_parse_result)
+    typed_legal_product: _LegalOperationProduct | None = None
+    if (
+        cited_parse_result.parse_error is None
+        and not cited_parse_result.used_legacy_fallback
+        and not cited_parse_result.residuals
+    ):
+        lowering_diagnostics: list[ClauseAstLoweringDiagnostic] = []
+        typed_legal_product = _LegalOperationProduct(
+            operations=tuple(
+                extract_johtolause_legal_ops_from_parse_result(
+                    cited_parse_result,
+                    diagnostics_out=lowering_diagnostics,
+                )
+            ),
+            lowering_diagnostics=tuple(lowering_diagnostics),
+        )
+    direct_scopes = _direct_cited_section_scopes_from_parse_result(
+        cited_parse_result,
+        legal_ops=(
+            typed_legal_product.operations
+            if typed_legal_product is not None
+            else None
+        ),
+    )
     if direct_scopes is not None:
         _store_cited_scope_cache(cache_key, direct_scopes)
         if topology_cache is not None and topology_key is not None:
             topology_cache.put(topology_key, direct_scopes)
         return direct_scopes
+    artifact_scopes = _cited_scope_artifact_projection(
+        cited_id=cited_id,
+        source_bytes=xml_bytes,
+        parse_result=cited_parse_result,
+        master=master,
+        legal_ops=(
+            typed_legal_product.operations
+            if typed_legal_product is not None
+            else None
+        ),
+        parent_id=parent_id,
+        parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
+    )
+    if artifact_scopes is not None:
+        _store_cited_scope_cache(cache_key, artifact_scopes)
+        if topology_cache is not None and topology_key is not None:
+            topology_cache.put(topology_key, artifact_scopes)
+        return artifact_scopes
     cited_tree = etree.fromstring(xml_bytes)
     cited_title = _tree_title(cited_tree)
+    # Build the call-local source-model waist before preflight so any typed
+    # normalization product it emits is bound to the exact model consumed by
+    # the recursive compiler below.  The model is never retained by a cache.
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    cited_source_model = AmendmentSourceModel.from_tree(cited_tree)
+    normalized_legal_operations: list[_CitedScopeNormalizedOperationProduct] = []
     if not _cited_scope_preflight_has_candidate(
         cited_parse_result=cited_parse_result,
         cited_johto=cited_johto,
         cited_tree=cited_tree,
         master=master,
+        legal_ops=(
+            typed_legal_product.operations
+            if typed_legal_product is not None
+            else None
+        ),
+        source_model=cited_source_model,
+        normalized_legal_operations_out=normalized_legal_operations,
     ):
         _store_cited_scope_cache(cache_key, {})
         if topology_cache is not None and topology_key is not None:
             topology_cache.put(topology_key, {})
         return {}
     # The cited operation is compiled through the ordinary FI frontend.  Give
-    # that same compilation the read-only source-model waist instead of making
-    # it fall back to repeated raw-tree scans; the model is call-local and is
-    # never retained by either cited-scope cache.
-    from lawvm.finland.source_model import AmendmentSourceModel
-
-    cited_source_model = AmendmentSourceModel.from_tree(cited_tree)
+    # it the exact read-only source-model and normalized-operation waists from
+    # preflight; both are call-local and never retained by either cited-scope
+    # cache.
     depth_token = _CITED_SCOPE_COMPILATION_DEPTH.set(
         _CITED_SCOPE_COMPILATION_DEPTH.get() + 1
     )
@@ -2471,6 +2948,12 @@ def _compiled_cited_section_scopes(
             parse_result=cited_parse_result,
             parse_totality_policy=parse_totality_policy,
             source_model=cited_source_model,
+            precomputed_normalized_legal_operations=(
+                normalized_legal_operations[0]
+                if normalized_legal_operations
+                else None
+            ),
+            precomputed_legal_operation_product=typed_legal_product,
         )
     finally:
         _CITED_SCOPE_COMPILATION_DEPTH.reset(depth_token)
@@ -3172,6 +3655,132 @@ def _source_body_has_flat_whole_section(
     return False
 
 
+def _flat_body_bracketing_section_index(
+    *,
+    master: "ReplayState",
+    cache: _FlatBodyScopeInferenceCache,
+) -> dict[
+    str | None,
+    dict[int, tuple[tuple[tuple[int, int], tuple[str | None, str]], ...]],
+]:
+    """Build the compact live-section index used by flat-body bracketing.
+
+    The legacy predicate walked the complete IR for every source-body
+    replacement.  Its decision depends only on section label order and the
+    enclosing part/chapter, so a call-local index is an exact sufficient
+    statistic.  The cache stores no node handles and is discarded with the
+    normalization call; a new immutable replay root gets a fresh index.
+    """
+
+    master_identity = id(master.ir)
+    if (
+        cache.bracketing_master_tree_identity == master_identity
+        and cache.bracketing_sections_by_part_number is not None
+    ):
+        return cache.bracketing_sections_by_part_number
+
+    by_part_number: dict[
+        str | None,
+        dict[int, set[tuple[tuple[int, int], tuple[str | None, str]]]],
+    ] = {}
+    stack: list[tuple[IRNode, str | None, str | None]] = [
+        (master.ir, None, None)
+    ]
+    while stack:
+        node, current_part, current_chapter = stack.pop()
+        next_part = current_part
+        next_chapter = current_chapter
+        if node.kind is IRNodeKind.PART:
+            next_part = _norm_num_token(str(node.label or "")) or None
+        elif node.kind is IRNodeKind.CHAPTER:
+            next_chapter = _norm_num_token(str(node.label or "")) or None
+        elif node.kind is IRNodeKind.SECTION and node.label and next_chapter:
+            section_norm = _norm_num_token(str(node.label))
+            section_order = _section_label_order_key(section_norm)
+            if section_order is not None:
+                by_part_number.setdefault(next_part, {}).setdefault(
+                    section_order[0],
+                    set(),
+                ).add((section_order, (next_part, next_chapter)))
+            # The reference predicate treats a labeled, chaptered section as
+            # a leaf for this witness and does not inspect nested section
+            # descendants.  Preserve that boundary exactly.
+            continue
+        # Child order is immaterial to the set-valued witness.  Reversing
+        # keeps traversal shape aligned with the old recursive walk while
+        # avoiding recursion depth on large statutes.
+        stack.extend(
+            (child, next_part, next_chapter)
+            for child in reversed(node.children)
+        )
+
+    compact = {
+        part: {
+            number: tuple(sorted(records))
+            for number, records in numbers.items()
+        }
+        for part, numbers in by_part_number.items()
+    }
+    cache.bracketing_master_tree_identity = master_identity
+    cache.bracketing_sections_by_part_number = compact
+    return compact
+
+
+def _flat_body_replace_scope_from_section_index(
+    *,
+    op: AmendmentOp,
+    master: "ReplayState",
+    cache: _FlatBodyScopeInferenceCache,
+) -> tuple[str | None, str] | None:
+    """Apply the exact two-sided bracketing proof using the compact index."""
+
+    section_norm = _norm_num_token(op.target_cols.target_section or "")
+    target_order = _section_label_order_key(section_norm)
+    if target_order is None:
+        return None
+    target_num, target_suffix_rank = target_order
+    target_part = (
+        _norm_num_token(op.target_cols.target_part)
+        if op.target_cols.target_part is not None
+        else None
+    )
+    index = _flat_body_bracketing_section_index(master=master, cache=cache)
+    part_indexes = (
+        ((target_part, index.get(target_part, {})),)
+        if target_part is not None
+        else tuple(index.items())
+    )
+    lower_by_distance: dict[tuple[int, int], set[tuple[str | None, str]]] = {}
+    upper_by_distance: dict[tuple[int, int], set[tuple[str | None, str]]] = {}
+    for _part, numbers in part_indexes:
+        for sibling_num in range(target_num - 2, target_num + 3):
+            for sibling_order, scope in numbers.get(sibling_num, ()):
+                if sibling_order == target_order:
+                    continue
+                numeric_distance = abs(sibling_num - target_num)
+                if numeric_distance == 0 or numeric_distance > 2:
+                    continue
+                bucket = (
+                    lower_by_distance
+                    if sibling_order < target_order
+                    else upper_by_distance
+                )
+                rank_distance = abs(sibling_order[1] - target_suffix_rank)
+                bucket.setdefault((numeric_distance, rank_distance), set()).add(
+                    scope
+                )
+    if not lower_by_distance or not upper_by_distance:
+        return None
+    lower_scopes = lower_by_distance[min(lower_by_distance)]
+    upper_scopes = upper_by_distance[min(upper_by_distance)]
+    if len(lower_scopes) != 1 or lower_scopes != upper_scopes:
+        return None
+    part, chapter = next(iter(lower_scopes))
+    if master.find_section_path(section_norm, chapter, part) is None:
+        return None
+    return part, chapter
+
+
 def _infer_flat_body_insert_chapter_from_bracketing_live_siblings(
     *,
     op: AmendmentOp,
@@ -3263,6 +3872,25 @@ def _infer_flat_body_replace_scope_from_bracketing_live_siblings(
         target_part=op.target_cols.target_part,
     ):
         return None
+
+    # ``normalize_and_compile_ops`` installs a call-local cache.  Use its
+    # compact topology projection so a large amendment with many flat
+    # replacements pays for one IR walk, while standalone callers retain the
+    # reference walk below.
+    cache = _FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
+    if cache is not None:
+        cache.bracketing_query_count += 1
+    # Building the compact index costs more than one legacy walk.  Delay it
+    # until this call has several distinct bracketing queries; small
+    # amendments therefore keep their existing constant profile, while the
+    # large cited/replay groups that motivated the cache amortize one index
+    # over the remaining queries.
+    if cache is not None and cache.bracketing_query_count >= 4:
+        return _flat_body_replace_scope_from_section_index(
+            op=op,
+            master=master,
+            cache=cache,
+        )
 
     target_num, target_suffix_rank = target_order
     lower_by_distance: dict[tuple[int, int], set[tuple[str | None, str]]] = {}
@@ -4261,6 +4889,30 @@ def _retarget_letter_suffix_inserts_from_same_amendment_stem_scope(
             if current_scope == source_scope:
                 retargeted.append(op)
                 continue
+
+        # A carried chapter is still source-owned when the amendment body
+        # places this exact suffix under the same part/chapter.  The stem
+        # heuristic exists for stale wrappers and live-host guesses; it must
+        # not overwrite a typed parser scope that the source body independently
+        # corroborates.  This is the 2019/511 shape where ``lukuun uusi 1 a,
+        # 5 a ja 10 §`` inherits chapter 8 after ``8 luvun 1 §``.  Descendant
+        # edits on a same-numbered stem (for example ``1 luvun 5 §:n 1
+        # momentti``) are not whole-section owners and must not hijack it.
+        if (
+            current_witness is not None
+            and current_witness.source is ScopeResolutionSource.CARRY_FORWARD
+        ):
+            body_scope = source_model.body_section_scope(section_label)
+            if body_scope is not None:
+                body_part, body_chapter = body_scope
+                if (
+                    _norm_num_token(body_part or "")
+                    == _norm_num_token(op.target_cols.target_part or "")
+                    and _norm_num_token(body_chapter or "")
+                    == _norm_num_token(op.target_cols.target_chapter or "")
+                ):
+                    retargeted.append(op)
+                    continue
         if (
             op.target_cols.target_part == stem_part
             and op.target_cols.target_chapter == stem_chapter
@@ -4408,7 +5060,8 @@ def _source_body_part_scope_completion(
     op: AmendmentOp,
     muutos_tree: "etree._Element",
     source_model: "AmendmentSourceModel | None" = None,
-) -> tuple[str, str] | None:
+    master: "ReplayState | None" = None,
+) -> _PartScopeCompletion | None:
     """Complete a missing part when source body and clause chapter agree.
 
     This does not broaden a target: the operation already names the chapter,
@@ -4439,7 +5092,39 @@ def _source_body_part_scope_completion(
         != _norm_num_token(op.target_cols.target_chapter)
     ):
         return None
-    return body_part, body_chapter
+    # A whole-section INSERT into an already-live chapter cannot move that
+    # chapter merely because the amendment XML left the section inside an
+    # editorial part wrapper.  The live chapter path is the typed structural
+    # owner; use it when it is unique and retain the source wrapper only as
+    # evidence.  REPLACE keeps the historical body-wrapper lane because its
+    # differing part can witness an intentional cross-part relocation.
+    if master is not None and op.op_type is OpType.INSERT:
+        chapter_paths = tuple(
+            master.provision_index.get(
+                ("chapter", _norm_num_token(op.target_cols.target_chapter)),
+                (),
+            )
+        )
+        if len(chapter_paths) == 1:
+            live_part = next(
+                (label for kind, label in chapter_paths[0] if kind == "part"),
+                None,
+            )
+            live_chapter = next(
+                (label for kind, label in chapter_paths[0] if kind == "chapter"),
+                None,
+            )
+            if live_part and live_chapter:
+                return _PartScopeCompletion(
+                    part=live_part,
+                    chapter=live_chapter,
+                    rule_id=FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID,
+                )
+    return _PartScopeCompletion(
+        part=body_part,
+        chapter=body_chapter,
+        rule_id=FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID,
+    )
 
 
 def _unborn_source_chapter_labels(
@@ -4803,6 +5488,74 @@ def _amendment_tree_metadata(
     )
 
 
+def _source_anchor_from_parse_witness(
+    *,
+    source_artifact_id: str,
+    source_bytes: bytes | None,
+    parse_witness: ParseWitness | None,
+    parser_evidence: ClauseParserEvidenceTape | None,
+) -> SourceAnchor | None:
+    """Project one typed parser span onto a unique raw-source byte span.
+
+    ``ParseWitness.source_span`` is already owned by the canonical clause
+    parser.  This helper merely maps its token coordinates back to the parser's
+    normalized character tape and asks :func:`compute_source_anchor` to certify
+    the verbatim bytes.  It deliberately refuses missing/sentinel/interior
+    invalid token offsets, out-of-range spans, and ambiguous or non-contiguous
+    source text.  In particular, it must never normalize the raw artifact or
+    invent an anchor across XML markup.
+    """
+    if (
+        type(source_artifact_id) is not str
+        or not source_artifact_id.strip()
+        or type(source_bytes) is not bytes
+        or not source_bytes
+        or parse_witness is None
+        or parser_evidence is None
+        or parse_witness.source_span is None
+    ):
+        return None
+    start, end = parse_witness.source_span
+    if (
+        type(start) is not int
+        or type(end) is not int
+        or start < 0
+        or end <= start
+        or end > len(parser_evidence.parser_tokens)
+    ):
+        return None
+    selected = list(parser_evidence.parser_tokens[start:end])
+    # Annotation sentinels (for example [END]) intentionally have no character
+    # offsets.  They may bound an otherwise exact witness, but an interior
+    # sentinel would make the projected source phrase discontinuous, so refuse
+    # that case rather than splice around it.
+    while selected and selected[0].char_start < 0:
+        selected.pop(0)
+    while selected and selected[-1].char_start < 0:
+        selected.pop()
+    if not selected or any(
+        token.char_start < 0 or token.char_end <= token.char_start
+        for token in selected
+    ):
+        return None
+    char_start = selected[0].char_start
+    char_end = selected[-1].char_end
+    if (
+        char_start < 0
+        or char_end <= char_start
+        or char_end > len(parser_evidence.parser_text)
+    ):
+        return None
+    clause_text = parser_evidence.parser_text[char_start:char_end]
+    if not clause_text:
+        return None
+    return compute_source_anchor(
+        source_artifact_id=source_artifact_id,
+        raw_bytes=source_bytes,
+        clause_text=clause_text,
+    )
+
+
 def _enrich_ops_from_amendment_tree(
     ops: List[AmendmentOp],
     amendment_id: str,
@@ -4853,6 +5606,32 @@ def _enrich_ops_from_amendment_tree(
             else (expires_on_from_valid_until(expiry_date).isoformat() if expiry_date else "")
         ),
     )
+    source_bytes = source_model.source_bytes if source_model is not None else None
+    parser_evidence: ClauseParserEvidenceTape | None = None
+    parser_evidence_ready = False
+
+    def _source_for_scoped_op(scoped_op: AmendmentOp) -> OperationSource:
+        nonlocal parser_evidence, parser_evidence_ready
+        if (
+            source_bytes is None
+            or not johto
+            or scoped_op.lo is None
+            or scoped_op.lo.parse_witness is None
+        ):
+            return op_source
+        if not parser_evidence_ready:
+            parser_evidence_ready = True
+            parser_evidence = prepare_clause_parser_evidence(johto)
+        anchor = _source_anchor_from_parse_witness(
+            source_artifact_id=amendment_id,
+            source_bytes=source_bytes,
+            parse_witness=scoped_op.lo.parse_witness,
+            parser_evidence=parser_evidence,
+        )
+        if anchor is None:
+            return op_source
+        return dc_replace(op_source, source_anchor=anchor)
+
     enriched = []
     last_inferred_section_norm: str | None = None
     last_inferred_section_chapter: str | None = None
@@ -4925,10 +5704,12 @@ def _enrich_ops_from_amendment_tree(
                 op=scoped_op,
                 muutos_tree=muutos_tree,
                 source_model=source_model,
+                master=master,
             )
             if completed_part_scope is not None:
-                inferred_part, inferred_chapter = completed_part_scope
-                inferred_rule_id = FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID
+                inferred_part = completed_part_scope.part
+                inferred_chapter = completed_part_scope.chapter
+                inferred_rule_id = completed_part_scope.rule_id
             if inferred_chapter is None and (
                 scoped_op.target_cols.target_chapter is None or (
                 scoped_op.op_type == OpType.INSERT
@@ -5244,13 +6025,18 @@ def _enrich_ops_from_amendment_tree(
                 ),
                 lo=rewritten_lo,
             )
+        operation_source = _source_for_scoped_op(scoped_op)
         enriched.append(
             dc_replace(
                 scoped_op,
                 source_statute=amendment_id,
                 source_issue_date=source_issue_date,
                 source_title=source_title,
-                lo=dc_replace(scoped_op.lo, source=op_source) if scoped_op.lo is not None else scoped_op.lo,
+                lo=(
+                    dc_replace(scoped_op.lo, source=operation_source)
+                    if scoped_op.lo is not None
+                    else scoped_op.lo
+                ),
             )
         )
         if enriched[-1].op_id == "":
@@ -5284,7 +6070,7 @@ def _enrich_ops_from_amendment_tree(
         if enriched[-1].lo is None and canonical_fallback_rule_id is not None:
             enriched[-1] = _bind_fallback_canonical_operation(
                 enriched[-1],
-                source=op_source,
+                source=operation_source,
                 rule_id=canonical_fallback_rule_id,
             )
         enriched_cols = enriched[-1].target_cols
@@ -5303,13 +6089,24 @@ def _enrich_ops_from_amendment_tree(
         expiry_iso = expires_on_from_valid_until(target.expiry).isoformat()
         next_patched = []
         for op in patched:
-            if (
-                _norm_num_token(op.target_cols.target_section or "") == target.section
-                and op.target_cols.target_paragraph == target.subsection
-                and op.target_cols.target_special == target.special
-                and op.lo is not None
-                and op.lo.source is not None
-            ):
+            target_matches = (
+                (
+                    op.target_cols.target_unit_kind == "chapter"
+                    and target.chapter is not None
+                    and _norm_num_token(op.target_cols.target_section or "")
+                    == _norm_num_token(target.chapter)
+                )
+                if target.chapter is not None
+                else (
+                    target.chapter is None
+                    and op.target_cols.target_unit_kind == "section"
+                    and _norm_num_token(op.target_cols.target_section or "")
+                    == target.section
+                    and op.target_cols.target_paragraph == target.subsection
+                    and op.target_cols.target_special == target.special
+                )
+            )
+            if target_matches and op.lo is not None and op.lo.source is not None:
                 next_patched.append(
                     dc_replace(
                         op,
@@ -5341,6 +6138,11 @@ def _enrich_ops_from_amendment_tree(
                 # label like "21 b" would miss "21b".  Normalize both sides.
                 and _norm_num_token(op.target_cols.target_section or "")
                 in {_norm_num_token(label) for label in labels}
+                and (
+                    override.chapter is None
+                    or _norm_num_token(op.target_cols.target_chapter or "")
+                    == _norm_num_token(override.chapter)
+                )
                 and op.lo is not None
                 and op.lo.source is not None
             ):
@@ -5692,6 +6494,39 @@ def _tag_expiring_source_ops(
 # _extract_temporary_targets_from_johtolause — per-op temporary scoping
 # ---------------------------------------------------------------------------
 
+
+@dataclass(frozen=True, slots=True)
+class _TemporaryTargetScopes:
+    """Typed temporary target levels recovered from one johtolause.
+
+    ``sections`` remains iterable/equality-compatible with the former
+    ``frozenset[str]`` return so existing diagnostic callers keep their narrow
+    projection.  Chapter labels travel on their own explicitly levelled field;
+    no later stage has to infer an address level from a bare label.
+    """
+
+    sections: FrozenSet[str]
+    chapters: FrozenSet[str] = frozenset()
+
+    def __contains__(self, label: object) -> bool:
+        return label in self.sections
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.sections)
+
+    def __len__(self) -> int:
+        return len(self.sections)
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, _TemporaryTargetScopes):
+            return (
+                self.sections == other.sections
+                and self.chapters == other.chapters
+            )
+        if isinstance(other, (set, frozenset)):
+            return self.sections == other
+        return NotImplemented
+
 # "väliaikaisesti" token
 _VAALIAIKAISESTI_RE = compile_classifier_regex(r'\bväliaikaisesti\b', re.IGNORECASE, classifier_id="fi.frontend_compile.vaaliaikaisesti_re")
 # Valid Finnish section label: one or more digits followed by optional letter suffix
@@ -5740,8 +6575,8 @@ def _infer_temporary_targets_from_preceding_section_context(
 
 def _extract_temporary_targets_from_johtolause(
     johto: str,
-) -> Optional[FrozenSet[str]]:
-    """Determine which section labels are in the ``väliaikaisesti`` scope.
+) -> Optional[_TemporaryTargetScopes]:
+    """Determine which structural labels are in the temporary scope.
 
     Returns:
     - ``None``          — whole-amendment is temporary (tag ALL ops).  Returned
@@ -5750,8 +6585,8 @@ def _extract_temporary_targets_from_johtolause(
                           be parsed as valid Finnish section identifiers, which
                           happens when a statute name appears between the
                           ``väliaikaisesti`` adverb and the section numbers.
-    - ``frozenset``     — only ops whose ``target_section`` (lowercased)
-                          matches one of these labels should be tagged.
+    - ``_TemporaryTargetScopes`` — only ops whose explicitly typed target level
+      and label match one of these sets should be tagged.
 
     Algorithm:
     1. Find the first ``väliaikaisesti`` in the johtolause.
@@ -5782,6 +6617,7 @@ def _extract_temporary_targets_from_johtolause(
         return None  # caller already checked, but guard anyway
 
     all_valid_labels: set[str] = set()
+    all_valid_chapters: set[str] = set()
     # lawvm-regex: prefilter per-occurrence väliaikaisesti adverb scan over owned johto; mints no legal state
     for m_vaali in _VAALIAIKAISESTI_RE.finditer(johto):
         after_vaali = johto[m_vaali.end():]
@@ -5812,11 +6648,25 @@ def _extract_temporary_targets_from_johtolause(
 
         all_valid_labels.update(valid_labels)
 
-    if not all_valid_labels:
+        # Chapter targets use the same typed provision-reference parser as the
+        # expiry metadata path.  The regex only locates a bounded candidate;
+        # only a parser result carrying ``chapter`` is admitted.  This covers
+        # ``väliaikaisesti lakiin uusi 2 a luku`` without treating a nearby
+        # section number as a chapter by string coincidence.
+        for chapter_match in _TEMPORARY_CHAPTER_TARGET_RE.finditer(after_vaali):
+            chapter_ref = _TEMPORARY_SECTION_PREFIX_RE.sub("", chapter_match.group(0))
+            for target in parse_body_provision_tail(chapter_ref):
+                if target.chapter:
+                    all_valid_chapters.add(_norm_num_token(target.chapter))
+
+    if not all_valid_labels and not all_valid_chapters:
         # No valid section labels found from any occurrence → whole-amendment fallback
         return None
 
-    return frozenset(all_valid_labels)
+    return _TemporaryTargetScopes(
+        sections=frozenset(all_valid_labels),
+        chapters=frozenset(all_valid_chapters),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -6537,6 +7387,9 @@ def normalize_and_compile_ops(
     amendment_metadata: _AmendmentTreeMetadata | None = None,
     source_model: "AmendmentSourceModel | None" = None,
     parse_totality_policy: ParseTotalityPolicy | None = None,
+    precomputed_normalized_legal_operations: _CitedScopeNormalizedOperationProduct
+    | None = None,
+    precomputed_legal_operation_product: _LegalOperationProduct | None = None,
 ) -> "PhaseResult[List[AmendmentOp]]":
     """Normalize PEG output and compile to AmendmentOps.
 
@@ -6558,6 +7411,9 @@ def normalize_and_compile_ops(
         parent_id:          Parent statute id (for peg-skip check).
         strict_profile:     Optional strictness gate; None uses the caller-provided default behavior.
         parse_result:       Optional precomputed Finland ClauseParseResult for this johtolause.
+        precomputed_normalized_legal_operations: Optional call-local,
+            identity-bound scope-normalization product produced by cited-scope
+            preflight; absent for ordinary callers.
 
     Returns:
         PhaseResult where:
@@ -6567,6 +7423,29 @@ def normalize_and_compile_ops(
                                projections over this ledger
     """
     from lawvm.core.phase_result import Finding, PhaseResult
+
+    if precomputed_normalized_legal_operations is not None:
+        if (
+            precomputed_normalized_legal_operations.master_identity != id(master.ir)
+            or precomputed_normalized_legal_operations.source_tree_identity
+            != id(muutos_tree)
+        ):
+            raise ValueError(
+                "precomputed normalized legal operations are bound to a different "
+                "master or source tree"
+            )
+        if (
+            precomputed_normalized_legal_operations.source_model_identity is not None
+            and (
+                source_model is None
+                or precomputed_normalized_legal_operations.source_model_identity
+                != id(source_model)
+            )
+        ):
+            raise ValueError(
+                "precomputed normalized legal operations are bound to a different "
+                "source model"
+            )
 
     resolved_parse_totality_policy = _resolve_frontend_parse_totality_policy(
         parse_result=parse_result,
@@ -6684,15 +7563,32 @@ def normalize_and_compile_ops(
     # Normalize typography before any structural parsing: em-dash → en-dash,
     # horizontal space variants (NBSP, thin space, etc.) → plain space.
     johto = _normalize_fi_parse_text(johto)
+    # The post-parse supplement family all consumes the same typed parser
+    # evidence tape.  Build it once at this phase waist and pass it through;
+    # each supplement retains a standalone fallback for non-production callers.
+    parser_evidence: ClauseParserEvidenceTape | None = (
+        prepare_clause_parser_evidence(johto)
+    )
     _allows_additive_subsection_fallback = "sellaisena kuin se on" in johto.lower()
 
     parse_result_local = parse_result
+    if precomputed_legal_operation_product is not None and parse_result_local is None:
+        raise ValueError(
+            "precomputed legal operations require the owning ClauseParseResult"
+        )
     prechecked_legal_ops: List[LegalOperation] | None = None
     parser_has_structural_targets = False
     # Rank-17: collect typed receipts for clause nodes the ingress seam cannot
     # lower (MetaClause/ItemShiftClause/NamedRowClause) so they stop being a
     # silent drop. Filled by whichever extraction call actually runs.
     _ingress_lowering_diagnostics: List[ClauseAstLoweringDiagnostic] = []
+    if precomputed_legal_operation_product is not None:
+        prechecked_legal_ops = list(
+            precomputed_legal_operation_product.operations
+        )
+        _ingress_lowering_diagnostics.extend(
+            precomputed_legal_operation_product.lowering_diagnostics
+        )
     if used_preamble_body_fallback:
         if parse_result_local is None:
             parse_result_local = _parse_clause_for_frontend_compile(
@@ -6700,9 +7596,10 @@ def normalize_and_compile_ops(
                 statute_id=parent_id or amendment_id,
                 parse_totality_policy=resolved_parse_totality_policy,
             )
-        prechecked_legal_ops = extract_johtolause_legal_ops_from_parse_result(
-            parse_result_local, diagnostics_out=_ingress_lowering_diagnostics
-        )
+        if prechecked_legal_ops is None:
+            prechecked_legal_ops = extract_johtolause_legal_ops_from_parse_result(
+                parse_result_local, diagnostics_out=_ingress_lowering_diagnostics
+            )
         parser_has_structural_targets = _parser_produced_structural_targets(prechecked_legal_ops)
 
     peg_skip_for_sec1_repeal_list = used_preamble_body_fallback and _sec1_fallback_peg_skip_required(
@@ -6749,6 +7646,16 @@ def normalize_and_compile_ops(
         # violation must not vanish while a fallback-recovered op replays in
         # its place.
         frontend_findings_out.extend(parse_result_local.findings)
+
+    # Validate parser-owned target-version bindings once at this phase waist.
+    # The selector pass runs again after late supplements and fallback
+    # recovery; both passes consume this immutable product so their findings
+    # and strict-mode behaviour remain identical without rescanning bindings.
+    target_version_binding_product = _build_target_version_binding_product(
+        parse_result=parse_result_local,
+        amendment_id=amendment_id,
+        source_language_witness=tree_metadata.source_language_witness,
+    )
 
     # Dotted ``kohta`` descriptors are intentionally not lowered by the
     # generic ClauseAST bridge: their meaning belongs to the cited statute's
@@ -6807,11 +7714,11 @@ def normalize_and_compile_ops(
         )
 
     # Detect väliaikainen (temporary) amendments.
-    # _temporary_targets: frozenset of section labels that are temporary, or
+    # _temporary_targets: typed section/chapter labels that are temporary, or
     #   None when the whole amendment is temporary (or when no temporariness).
     # _is_temporary_whole: True when the entire amendment is temporary
     #   (väliaikaisesti modifies the verb or the source title carries the flag).
-    _temporary_targets: Optional[FrozenSet[str]] = None
+    _temporary_targets: Optional[_TemporaryTargetScopes] = None
     _is_temporary_whole: bool = False
 
     if "väliaikais" in johto.lower():
@@ -6834,19 +7741,22 @@ def normalize_and_compile_ops(
 
     if legal_ops:
         # LO normalization operates on LegalOperation (Phase 4.5 step 4)
-        legal_ops = _strip_unjustified_chapter_scope_from_unique_sections(
-            legal_ops,
-            johto,
-            master,
-            source_model=source_model,
-        )
-        legal_ops = _assign_chapter_scope_from_johtolause(
-            legal_ops,
-            johto,
-            master,
-            base_ir=base_ir,
-        )
-        legal_ops = _assign_scope_from_renumber_destinations(legal_ops)
+        if precomputed_normalized_legal_operations is not None:
+            legal_ops = list(precomputed_normalized_legal_operations.operations)
+        else:
+            legal_ops = _strip_unjustified_chapter_scope_from_unique_sections(
+                legal_ops,
+                johto,
+                master,
+                source_model=source_model,
+            )
+            legal_ops = _assign_chapter_scope_from_johtolause(
+                legal_ops,
+                johto,
+                master,
+                base_ir=base_ir,
+            )
+            legal_ops = _assign_scope_from_renumber_destinations(legal_ops)
         ops: List[AmendmentOp] = []
         for i, lo in enumerate(legal_ops):
             converted_ops = AmendmentOp.from_lo(lo, i)
@@ -6858,6 +7768,7 @@ def normalize_and_compile_ops(
             parse_result=parse_result_local,
             amendment_id=amendment_id,
             source_language_witness=tree_metadata.source_language_witness,
+            binding_product=target_version_binding_product,
         )
         extend_target_version_findings(target_version_findings)
         ops, heading_scope_findings = _restore_heading_facet_for_mixed_scope_section_replaces(
@@ -6878,6 +7789,7 @@ def normalize_and_compile_ops(
             johto,
             scope_id=amendment_id,
             findings_out=frontend_findings_out,
+            parser_evidence=parser_evidence,
         )
         sectionless_body_payload = None
         if source_model is not None and len(ops) == 1:
@@ -6911,6 +7823,7 @@ def normalize_and_compile_ops(
             ops,
             johto,
             sectionless_body_payload=sectionless_body_payload,
+            parser_evidence=parser_evidence,
         )
         ops = _tag_numbered_table_target_clause_ops(ops, johto)
         ops = _supplement_item_and_moment_clause_ops(ops, johto)
@@ -6931,6 +7844,7 @@ def normalize_and_compile_ops(
         johto,
         amendment_id=amendment_id,
         findings_out=frontend_findings_out,
+        parser_evidence=parser_evidence,
     )
     ops, osalta_findings = _supplement_sparse_osalta_row_omission_repeals(
         ops,
@@ -7011,6 +7925,7 @@ def normalize_and_compile_ops(
         parse_result=parse_result_local,
         amendment_id=amendment_id,
         source_language_witness=tree_metadata.source_language_witness,
+        binding_product=target_version_binding_product,
     )
     extend_target_version_findings(final_target_version_findings)
     ops = _retime_ops_from_cited_version_effective_dates(
@@ -7023,6 +7938,7 @@ def normalize_and_compile_ops(
         johto,
         amendment_id=amendment_id,
         findings_out=frontend_findings_out,
+        parser_evidence=parser_evidence,
     )
     ops = list(item_shift_tagging.ops)
     for residual in item_shift_tagging.residuals:
@@ -7136,16 +8052,23 @@ def normalize_and_compile_ops(
             )
             temporary_temporal_events.extend(temp_events)
         elif _temporary_targets is not None:
-            # Section-scoped: only tag ops whose target_section is in the set
+            # Scoped: only tag ops whose typed target level/label is in the
+            # corresponding set.  A chapter label is never compared with a
+            # section field by accident.
             tagged_ops: List[AmendmentOp] = []
             for op in ops:
-                # Same root-cause asymmetry as the section_expiry_overrides
-                # stamp site above: `_temporary_targets` were normalized by
-                # `_parse_section_list_labels` (→ "21b"), so a raw ".lower()"
-                # of a spaced path label "21 b" would miss the temporary scope.
-                if _norm_num_token(op.target_cols.target_section or "") in {
-                    _norm_num_token(label) for label in _temporary_targets
-                }:
+                target_label = _norm_num_token(op.target_cols.target_section or "")
+                if op.target_cols.target_unit_kind == "chapter":
+                    in_scope = target_label in {
+                        _norm_num_token(label)
+                        for label in _temporary_targets.chapters
+                    }
+                else:
+                    in_scope = target_label in {
+                        _norm_num_token(label)
+                        for label in _temporary_targets.sections
+                    }
+                if in_scope:
                     temp_tagged, temp_events = _tag_temporary_ops(
                         [op],
                         amendment_id=amendment_id,
@@ -7660,6 +8583,7 @@ def normalize_and_compile_ops(
         parse_result=parse_result_local,
         amendment_id=amendment_id,
         source_language_witness=tree_metadata.source_language_witness,
+        binding_product=target_version_binding_product,
     )
     extend_target_version_findings(final_target_version_findings)
     ops = _retime_ops_from_cited_version_effective_dates(

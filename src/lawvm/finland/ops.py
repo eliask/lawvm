@@ -1826,13 +1826,23 @@ def _apply_law_level_text_patches(
     Walks all text nodes in the tree and applies each patch's
     match_text -> replacement substitution.
     """
-    ir, _observations = _apply_law_level_text_patches_with_observations(ir, patches)
+    # Preserve the historical value-only helper for callers that explicitly
+    # opted into its legacy semantics.  Replay product assembly uses the
+    # evidence-aware sibling below, which is fail-closed on selector
+    # cardinality and therefore never mutates on zero/ambiguous matches.
+    ir, _observations = _apply_law_level_text_patches_with_observations(
+        ir,
+        patches,
+        reject_non_exact=False,
+    )
     return ir
 
 
 def _apply_law_level_text_patches_with_observations(
     ir: IRNode,
     patches: List[LawLevelTextPatch],
+    *,
+    reject_non_exact: bool = True,
 ) -> tuple[IRNode, tuple[LawLevelTextPatchApplyObservation, ...]]:
     """Apply law-level patches and retain the owning selector observations.
 
@@ -1873,7 +1883,20 @@ def _apply_law_level_text_patches_with_observations(
                 )
 
         _collect(ir, ((ir.kind.value, ir.label or ""),))
-        patched_ir = _apply_single_text_patch(ir, patch_record.patch)
+        # D6 exact-selector algebra owns the product path: a zero or
+        # over-matched selector is a typed observation/residual and must not
+        # mutate legal state.  The explicit legacy opt-out is used only by
+        # ``_apply_law_level_text_patches`` above and is not reachable from
+        # replay product assembly.
+        exact_selector = (
+            match_count == patch_record.expected_apply_count
+            and match_count > 0
+        )
+        patched_ir = (
+            _apply_single_text_patch(ir, patch_record.patch)
+            if (exact_selector or not reject_non_exact)
+            else ir
+        )
         postimage_hashes: list[tuple[str, str]] = []
 
         def _collect_post(
@@ -1894,7 +1917,8 @@ def _apply_law_level_text_patches_with_observations(
                     path + ((child.kind.value, child.label or ""),),
                 )
 
-        _collect_post(patched_ir, ((patched_ir.kind.value, patched_ir.label or ""),))
+        if exact_selector or not reject_non_exact:
+            _collect_post(patched_ir, ((patched_ir.kind.value, patched_ir.label or ""),))
         observations.append(
             LawLevelTextPatchApplyObservation(
                 op_id=patch_record.op_id,

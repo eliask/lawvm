@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Mapping
+from typing import Mapping, cast
 
 from lawvm.core.build_consumption import (
     BuildConsumptionStatus,
@@ -78,7 +78,7 @@ def project_retraction_taint(
             ConsumingBuildProjection(
                 status_finding=status_finding,
                 consumption_roles=tuple(
-                    str(e.payload.get("consumption_role", "")) for e in consuming
+                    cast(str, e.payload["consumption_role"]) for e in consuming
                 ),
                 scope_summaries=tuple(
                     _compact(e.payload.get("scope", {})) for e in consuming

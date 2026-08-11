@@ -56,6 +56,7 @@ from lawvm.finland.johtolause.grammar.containers import (
 )
 from lawvm.finland.johtolause.grammar.jolloin import build_jolloin_group
 from lawvm.finland.johtolause.jolloin_pair import JolloinRenumberPair
+from lawvm.finland.johtolause.named_row_residue import find_named_row_residue
 from lawvm.finland.johtolause.grammar.headings import (
     emit_headings_nodes,
     recognize_heading_after_uusi,
@@ -1438,28 +1439,19 @@ def _section_continuation_is_kept(scan: _Scan, has_jolloin: bool = False) -> boo
 
 
 def _skip_named_row_residue(scan: _Scan) -> bool:
-    """Consume a post-target named-row residue like ``koodi 121`` (old sp:3652).
+    """Consume a post-target named-row residue (old sp:3652).
 
-    The structural target parser stops before the row-designator tail (``koodi
-    <num>``); a mixed clause continues with additional ordinary targets after it.
-    Without this skip the continuation loop would treat ``koodi 121`` as an
-    undecodable tail and drop every later target. Faithful to the old
-    ``_skip_named_row_residue``: only consumes a ``koodi`` WORD followed by at
-    least one NUM / LETTER / DASH; otherwise leaves the cursor untouched.
+    The structural target parser stops before a row-designator tail (``koodi
+    <num>`` or ``merkkiä <num> koskeva kohta``); a mixed clause continues with
+    additional ordinary targets after it. The token recognizer is shared with
+    the reference surface lane, so both parser lanes advance over exactly the
+    same bounded source construction.
     """
-    saved = scan.pos
-    t = scan.peek()
-    if not (t and t.cat == "WORD" and (t.text or "").lower() == "koodi"):
+    residue = find_named_row_residue(scan.cur.tokens, scan.pos)
+    if residue is None:
         return False
-    scan.advance()
-    saw_code = False
-    while (t := scan.peek()) and t.cat in ("NUM", "LETTER", "DASH"):
-        scan.advance()
-        saw_code = True
-    if saw_code:
-        return True
-    scan.goto(saved)
-    return False
+    scan.goto(residue.end)
+    return True
 
 
 def _skip_heading_residue(

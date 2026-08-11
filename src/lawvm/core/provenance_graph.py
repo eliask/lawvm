@@ -18,9 +18,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+from copy import deepcopy
 from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import date, datetime
-from typing import Any, Literal, Mapping, cast
+from typing import Any, Literal, Mapping, Self, SupportsIndex, cast
+
+from lawvm.core.frozen_values import FrozenDict
 
 
 # ---------------------------------------------------------------------------
@@ -28,6 +31,117 @@ from typing import Any, Literal, Mapping, cast
 # ---------------------------------------------------------------------------
 
 Json = Any
+PROVENANCE_CARRIER_MAPPING_RULE_ID = "provenance_graph.carrier_mapping_shape"
+
+
+class FrozenList(list[Any]):
+    """List-shaped immutable payload for JSON-compatible provenance values."""
+
+    def __setitem__(self, index: object, value: object) -> None:
+        raise TypeError("FrozenList is immutable")
+
+    def __delitem__(self, index: object) -> None:
+        raise TypeError("FrozenList is immutable")
+
+    def append(self, value: Any) -> None:
+        raise TypeError("FrozenList is immutable")
+
+    def clear(self) -> None:
+        raise TypeError("FrozenList is immutable")
+
+    def extend(self, values: object) -> None:
+        raise TypeError("FrozenList is immutable")
+
+    def insert(self, index: SupportsIndex, value: Any) -> None:
+        raise TypeError("FrozenList is immutable")
+
+    def pop(self, index: SupportsIndex = -1) -> Any:
+        raise TypeError("FrozenList is immutable")
+
+    def remove(self, value: Any) -> None:
+        raise TypeError("FrozenList is immutable")
+
+    def reverse(self) -> None:
+        raise TypeError("FrozenList is immutable")
+
+    def sort(self, *, key: Any = None, reverse: bool = False) -> None:
+        raise TypeError("FrozenList is immutable")
+
+    def __iadd__(self, values: object) -> "FrozenList":
+        raise TypeError("FrozenList is immutable")
+
+    def __imul__(self, count: SupportsIndex) -> Self:
+        raise TypeError("FrozenList is immutable")
+
+    def copy(self) -> "FrozenList":
+        return FrozenList(self)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> "FrozenList":
+        frozen = FrozenList(deepcopy(value, memo) for value in self)
+        memo[id(self)] = frozen
+        return frozen
+
+
+def _freeze_provenance_value(value: object, *, path: str) -> Any:
+    """Normalize nested provenance payloads without changing their meaning.
+
+    Provenance carriers are content-addressed and frozen.  A plain
+    ``Mapping[str, Json]`` annotation is not enough: nested mappings and
+    sequences can otherwise be mutated after an id or snapshot hash is
+    derived, while non-string keys only fail much later during serialization.
+    """
+
+    if isinstance(value, Mapping):
+        normalized: dict[str, Any] = {}
+        for key, inner in value.items():
+            if not isinstance(key, str):
+                raise TypeError(
+                    f"{path} keys must be strings; "
+                    f"rule_id={PROVENANCE_CARRIER_MAPPING_RULE_ID}"
+                )
+            normalized[key] = _freeze_provenance_value(
+                inner,
+                path=f"{path}.{key}",
+            )
+        return FrozenDict(normalized)
+    if isinstance(value, list):
+        return FrozenList(
+            _freeze_provenance_value(inner, path=f"{path}[{index}]")
+            for index, inner in enumerate(value)
+        )
+    if isinstance(value, tuple):
+        return tuple(
+            _freeze_provenance_value(inner, path=f"{path}[{index}]")
+            for index, inner in enumerate(value)
+        )
+    if isinstance(value, set | frozenset):
+        raise TypeError(
+            f"{path} must use a JSON list instead of a set; "
+            f"rule_id={PROVENANCE_CARRIER_MAPPING_RULE_ID}"
+        )
+    return value
+
+
+def _freeze_provenance_mapping(value: object, *, owner: str) -> FrozenDict:
+    if not isinstance(value, Mapping):
+        raise TypeError(
+            f"{owner} must be a mapping; "
+            f"rule_id={PROVENANCE_CARRIER_MAPPING_RULE_ID}"
+        )
+    frozen = _freeze_provenance_value(value, path=owner)
+    if not isinstance(frozen, FrozenDict):
+        raise TypeError(
+            f"{owner} must be a mapping; "
+            f"rule_id={PROVENANCE_CARRIER_MAPPING_RULE_ID}"
+        )
+    try:
+        _canonical_json(frozen)
+    except TypeError as exc:
+        raise TypeError(
+            f"{owner} must contain canonical JSON values; "
+            f"rule_id={PROVENANCE_CARRIER_MAPPING_RULE_ID}: {exc}"
+        ) from exc
+    return frozen
 
 
 # ---------------------------------------------------------------------------
@@ -100,6 +214,11 @@ class Producer:
                 f"Producer.producer_kind must be one of {sorted(valid_kinds)!r}, "
                 f"got {self.producer_kind!r}"
             )
+        object.__setattr__(
+            self,
+            "metadata",
+            _freeze_provenance_mapping(self.metadata, owner="Producer.metadata"),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -231,8 +350,14 @@ class ProvenanceAssertion:
             ("target", self.target),
             ("value", self.value),
         ):
-            if not isinstance(value, Mapping):
-                raise TypeError(f"ProvenanceAssertion.{field_name} must be a mapping")
+            object.__setattr__(
+                self,
+                field_name,
+                _freeze_provenance_mapping(
+                    value,
+                    owner=f"ProvenanceAssertion.{field_name}",
+                ),
+            )
         if not isinstance(self.valid_at, Interval):
             raise TypeError("ProvenanceAssertion.valid_at must be an Interval")
         if type(self.source_refs) is not tuple:
@@ -312,8 +437,14 @@ class ProvenanceAttestation:
             raise TypeError("ProvenanceAttestation.producer must be a Producer")
         if not isinstance(self.produced_at, datetime):
             raise TypeError("ProvenanceAttestation.produced_at must be a datetime")
-        if not isinstance(self.payload, Mapping):
-            raise TypeError("ProvenanceAttestation.payload must be a mapping")
+        object.__setattr__(
+            self,
+            "payload",
+            _freeze_provenance_mapping(
+                self.payload,
+                owner="ProvenanceAttestation.payload",
+            ),
+        )
         if self.signature is not None and not isinstance(self.signature, Signature):
             raise TypeError("ProvenanceAttestation.signature must be a Signature or None")
 
@@ -386,6 +517,11 @@ class GraphEdge:
             raise ValueError("GraphEdge.src_node_id must be non-empty")
         if not self.dst_node_id:
             raise ValueError("GraphEdge.dst_node_id must be non-empty")
+        object.__setattr__(
+            self,
+            "payload",
+            _freeze_provenance_mapping(self.payload, owner="GraphEdge.payload"),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -609,10 +745,18 @@ def _canonical_json(obj: Any) -> str:
     if isinstance(obj, (list, tuple)):
         items = ", ".join(_canonical_json(v) for v in obj)
         return f"[{items}]"
-    if isinstance(obj, dict):
+    if isinstance(obj, Mapping):
+        pairs_by_key: list[tuple[str, Any]] = []
+        for key, value in obj.items():
+            if not isinstance(key, str):
+                raise TypeError(
+                    "_canonical_json mappings require string keys; "
+                    f"rule_id={PROVENANCE_CARRIER_MAPPING_RULE_ID}"
+                )
+            pairs_by_key.append((key, value))
         pairs = ", ".join(
-            f"{json.dumps(k)}: {_canonical_json(v)}"
-            for k, v in sorted(obj.items())
+            f"{json.dumps(key)}: {_canonical_json(value)}"
+            for key, value in sorted(pairs_by_key)
         )
         return "{" + pairs + "}"
     # dataclasses: serialize as dict of fields

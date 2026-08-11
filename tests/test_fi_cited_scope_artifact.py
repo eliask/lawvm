@@ -1,0 +1,626 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable, Mapping
+from types import SimpleNamespace
+from typing import cast
+
+import pytest
+
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.finland.cited_scope_artifact import (
+    CITED_SCOPE_ARTIFACT_SCHEMA,
+    CitedScopeArtifactCodec,
+    CitedScopeFact,
+    CitedVersionScopeArtifact,
+    project_cited_scope_artifact,
+)
+from lawvm.finland.ops import AmendmentOp, OpType
+from lawvm.finland.johtolause.api import ClauseParseResult
+from lawvm.finland.statute import ReplayState
+
+
+def _master(*, chapter: str = "2", section: str = "9") -> ReplayState:
+    return ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label=chapter,
+                    children=(IRNode(kind=IRNodeKind.SECTION, label=section, children=()),),
+                ),
+            ),
+        )
+    )
+
+
+def _op(
+    *,
+    section: str = "9",
+    op_type: OpType = OpType.REPLACE,
+    chapter: str | None = None,
+) -> AmendmentOp:
+    return AmendmentOp(
+        op_id=f"{op_type.value}-{section}",
+        op_type=op_type,
+        target_unit_kind="section",
+        target_section=section,
+        target_chapter=chapter,
+    )
+
+
+def test_cited_scope_artifact_projects_one_unique_live_chapter() -> None:
+    artifact = CitedVersionScopeArtifact.from_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(_op(),),
+    )
+
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master().provision_index,
+    )
+
+    assert artifact.complete
+    assert projection.status == "complete"
+    assert projection.scope_map == {"9": (None, "2")}
+
+
+def test_cited_scope_artifact_rejects_whole_section_insert_lane() -> None:
+    artifact = CitedVersionScopeArtifact.from_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(_op(op_type=OpType.INSERT),),
+    )
+
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master().provision_index,
+    )
+
+    assert not artifact.complete
+    assert projection.status == "declined"
+    assert projection.reason is not None
+
+
+def test_cited_scope_artifact_rejects_missing_or_ambiguous_state() -> None:
+    artifact = CitedVersionScopeArtifact.from_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(_op(),),
+    )
+    missing = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master(section="10").provision_index,
+    )
+    assert missing.status == "declined"
+
+    ambiguous_master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="1",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="9", children=()),),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="2",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="9", children=()),),
+                ),
+            ),
+        )
+    )
+    ambiguous = project_cited_scope_artifact(
+        artifact,
+        provision_index=ambiguous_master.provision_index,
+    )
+    assert ambiguous.status == "declined"
+
+
+def test_cited_scope_artifact_preserves_explicit_source_scope() -> None:
+    artifact = CitedVersionScopeArtifact.from_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(_op(chapter="2"),),
+    )
+
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master().provision_index,
+    )
+
+    assert projection.status == "complete"
+    assert projection.scope_map == {"9": (None, "2")}
+
+    conflict = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master(chapter="3").provision_index,
+    )
+    assert conflict.status == "declined"
+
+
+def test_cited_scope_artifact_reads_typed_legal_operations_without_shell_conversion() -> None:
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(
+            LegalOperation(
+                op_id="replace-9",
+                sequence=1,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(path=(("chapter", "2"), ("section", "9"))),
+            ),
+        ),
+    )
+
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master().provision_index,
+    )
+
+    assert artifact.complete
+    assert projection.status == "complete"
+    assert projection.scope_map == {"9": (None, "2")}
+
+
+def test_cited_scope_artifact_accepts_unique_source_body_scope_for_whole_insert() -> None:
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(
+            LegalOperation(
+                op_id="insert-9",
+                sequence=1,
+                action=StructuralAction.INSERT,
+                target=LegalAddress(path=(("section", "9"),)),
+            ),
+        ),
+        body_chapter_scopes={("9", None): "2"},
+    )
+
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master().provision_index,
+    )
+
+    assert artifact.complete
+    assert artifact.facts[0].dependence == "source_body_unique"
+    assert artifact.facts[0].rule_id == "fi_body_chapter_scope_from_source_body"
+    assert projection.status == "complete"
+    assert projection.scope_map == {"9": (None, "2")}
+
+
+def test_cited_scope_artifact_declines_whole_insert_without_body_scope() -> None:
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(
+            LegalOperation(
+                op_id="insert-9",
+                sequence=1,
+                action=StructuralAction.INSERT,
+                target=LegalAddress(path=(("section", "9"),)),
+            ),
+        ),
+    )
+
+    assert not artifact.complete
+    assert artifact.declined_reason == "whole-section insert scope lacks source-body witness"
+
+
+def test_cited_scope_artifact_has_strict_canonical_detached_encoding() -> None:
+    artifact = CitedVersionScopeArtifact(
+        cited_id="2018/575",
+        source_sha256="sha256:source",
+        facts=(
+            CitedScopeFact(
+                section="9",
+                part=None,
+                chapter="2",
+                operation="replace",
+                dependence="source_explicit",
+                source_span=(4, 12),
+                rule_id="fi_cited_scope_source_explicit",
+            ),
+        ),
+    )
+    raw = artifact.canonical_bytes()
+    restored = CitedVersionScopeArtifact.from_bytes(raw)
+    assert restored == artifact
+    assert restored.schema == CITED_SCOPE_ARTIFACT_SCHEMA
+    assert len(artifact.digest) == 64
+
+    noncanonical = json.dumps(artifact.to_wire()).encode("utf-8")
+    with pytest.raises(ValueError, match="canonically encoded"):
+        CitedVersionScopeArtifact.from_bytes(noncanonical)
+
+    duplicate = raw[:-1] + b',"cited_id":"other"}'
+    with pytest.raises(ValueError, match="duplicate JSON key"):
+        CitedVersionScopeArtifact.from_bytes(duplicate)
+
+
+def test_cited_scope_artifact_encoding_preserves_declined_reason_and_rejects_unknown_fields() -> None:
+    artifact = CitedVersionScopeArtifact(
+        cited_id="2018/575",
+        source_sha256="",
+        facts=(),
+        declined_reason="unsupported cited operation requires full elaboration",
+    )
+    assert CitedVersionScopeArtifact.from_bytes(artifact.canonical_bytes()) == artifact
+
+    wire = dict(artifact.to_wire())
+    wire["unexpected"] = True
+    with pytest.raises(ValueError, match="fields do not match"):
+        CitedVersionScopeArtifact.from_bytes(
+            json.dumps(wire, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        )
+
+    fact_wire = dict(CitedScopeFact(
+        section="9",
+        part=None,
+        chapter=None,
+        operation="replace",
+        dependence="state_bound_live_unique",
+    ).to_wire())
+    fact_wire["source_span"] = [True, 2]
+    with pytest.raises(ValueError, match="source_span"):
+        CitedScopeFact.from_wire(fact_wire)
+
+
+def test_cited_scope_payload_codec_is_detached_and_canonical() -> None:
+    artifact = CitedVersionScopeArtifact.from_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(_op(chapter="2"),),
+    )
+    codec = CitedScopeArtifactCodec()
+    assert codec.decode(codec.encode(artifact)) == artifact
+    codec.validate(artifact)
+
+
+def test_direct_cited_scope_lane_reads_typed_address_without_shell_conversion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+    )
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("part", "1"),
+                ("chapter", "2"),
+                ("section", "9"),
+                ("subsection", "1"),
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result, diagnostics_out=None: (legal_op,),
+    )
+    monkeypatch.setattr(
+        frontend_compile.AmendmentOp,
+        "from_lo",
+        lambda *_args, **_kwargs: pytest.fail(
+            "direct cited scope must not construct an AmendmentOp shell"
+        ),
+    )
+
+    assert frontend_compile._direct_cited_section_scopes_from_parse_result(
+        cast(ClauseParseResult, parse_result)
+    ) == {"9": ("1", "2")}
+
+
+def test_production_cited_scope_lane_uses_artifact_before_recursive_compiler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Drive the real cited-scope resolver through the artifact seam."""
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+    )
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("chapter", "2"), ("section", "9"))),
+    )
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return b"<body><section><num>9</num></section></body>"
+
+    monkeypatch.setattr(
+        frontend_compile,
+        "_direct_cited_section_scopes_from_parse_result",
+        lambda _result, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result, diagnostics_out=None: (legal_op,),
+    )
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "normalize_and_compile_ops",
+        lambda *_args, **_kwargs: pytest.fail(
+            "complete cited scope artifact must not recurse through the full compiler"
+        ),
+    )
+    frontend_compile._cited_scope_cache.clear()
+    frontend_compile._cited_scope_source_artifact_cache.clear()
+    try:
+        result = frontend_compile._compiled_cited_section_scopes(
+            cited_id="2018/575",
+            amendment_id="1993/1501",
+            parent_id="1968/360",
+            master=_master(),
+        )
+    finally:
+        frontend_compile._cited_scope_cache.clear()
+        frontend_compile._cited_scope_source_artifact_cache.clear()
+
+    assert result == {"9": (None, "2")}
+
+
+def test_detached_cited_scope_artifact_reused_across_live_state_snapshots(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The source-only artifact is built once; topology is still revalidated."""
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+    )
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(('chapter', '2'), ('section', '9'))),
+    )
+    original_builder = CitedVersionScopeArtifact.from_legal_operations
+    build_calls = 0
+
+    def _build_once(
+        cls: type[CitedVersionScopeArtifact],
+        *,
+        cited_id: str,
+        source_bytes: bytes | None,
+        operations: Iterable[LegalOperation],
+        body_chapter_scopes: Mapping[tuple[str, str | None], str] | None = None,
+    ) -> CitedVersionScopeArtifact:
+        nonlocal build_calls
+        build_calls += 1
+        return original_builder(
+            cited_id=cited_id,
+            source_bytes=source_bytes,
+            operations=operations,
+            body_chapter_scopes=body_chapter_scopes,
+        )
+
+    monkeypatch.setattr(
+        CitedVersionScopeArtifact,
+        "from_legal_operations",
+        classmethod(_build_once),
+    )
+    frontend_compile._cited_scope_source_artifact_cache.clear()
+    try:
+        first = frontend_compile._cited_scope_artifact_projection(
+            cited_id="2018/575",
+            source_bytes=b"source",
+            parse_result=cast(ClauseParseResult, parse_result),
+            master=_master(),
+            legal_ops=(legal_op,),
+            parent_id="1968/360",
+            parse_totality_policy_key="off",
+        )
+        second = frontend_compile._cited_scope_artifact_projection(
+            cited_id="2018/575",
+            source_bytes=b"source",
+            parse_result=cast(ClauseParseResult, parse_result),
+            master=_master(),
+            legal_ops=(legal_op,),
+            parent_id="1968/360",
+            parse_totality_policy_key="off",
+        )
+    finally:
+        frontend_compile._cited_scope_source_artifact_cache.clear()
+
+    assert first == {"9": (None, "2")}
+    assert second == first
+    assert build_calls == 1
+
+
+def test_production_cited_scope_lane_uses_unique_source_body_for_whole_insert(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The source-body witness must be live on the real cited-scope path."""
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+    )
+    legal_op = LegalOperation(
+        op_id="insert-9",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "9"),)),
+    )
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return (
+                b"<body><chapter><num>2</num><section><num>9</num>"
+                b"<content>new</content></section></chapter></body>"
+            )
+
+    extract_calls = 0
+
+    def _extract(
+        _result: object,
+        diagnostics_out: list[object] | None = None,
+    ) -> tuple[LegalOperation, ...]:
+        nonlocal extract_calls
+        extract_calls += 1
+        return (legal_op,)
+
+    monkeypatch.setattr(
+        frontend_compile,
+        "_direct_cited_section_scopes_from_parse_result",
+        lambda _result, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        _extract,
+    )
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "normalize_and_compile_ops",
+        lambda *_args, **_kwargs: pytest.fail(
+            "complete source-body scope artifact must not recurse through the full compiler"
+        ),
+    )
+    frontend_compile._cited_scope_cache.clear()
+    try:
+        result = frontend_compile._compiled_cited_section_scopes(
+            cited_id="2018/575",
+            amendment_id="1993/1501",
+            parent_id="1968/360",
+            master=_master(),
+        )
+    finally:
+        frontend_compile._cited_scope_cache.clear()
+
+    assert result == {"9": (None, "2")}
+    assert extract_calls == 1
+
+
+def test_cited_scope_recursive_lane_reuses_typed_operation_product(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fallback compiler receives the same typed extraction product."""
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+    )
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "9"),)),
+    )
+    extracted = 0
+    observed: dict[str, object] = {}
+
+    def _extract(
+        _result: object,
+        diagnostics_out: list[object] | None = None,
+    ) -> tuple[LegalOperation, ...]:
+        nonlocal extracted
+        extracted += 1
+        return (legal_op,)
+
+    def _preflight(**kwargs: object) -> bool:
+        observed["preflight_ops"] = kwargs["legal_ops"]
+        return True
+
+    def _normalize(*_args: object, **kwargs: object) -> SimpleNamespace:
+        observed["product"] = kwargs["precomputed_legal_operation_product"]
+        return SimpleNamespace(
+            output=(
+                SimpleNamespace(
+                    op_type=OpType.REPLACE,
+                    target_cols=SimpleNamespace(
+                        target_unit_kind="section",
+                        target_section="9",
+                        target_part=None,
+                        target_chapter="2",
+                    )
+                ),
+            )
+        )
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return b"<body><chapter><num>2</num><section><num>9</num></section></chapter></body>"
+
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        _extract,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_direct_cited_section_scopes_from_parse_result",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cited_scope_artifact_projection",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cited_scope_preflight_has_candidate",
+        _preflight,
+    )
+    monkeypatch.setattr(frontend_compile, "normalize_and_compile_ops", _normalize)
+    frontend_compile._cited_scope_cache.clear()
+    try:
+        result = frontend_compile._compiled_cited_section_scopes(
+            cited_id="2018/575",
+            amendment_id="1993/1501",
+            parent_id="1968/360",
+            master=_master(),
+        )
+    finally:
+        frontend_compile._cited_scope_cache.clear()
+
+    product = observed["product"]
+    assert result == {"9": (None, "2")}
+    assert extracted == 1
+    assert observed["preflight_ops"] == (legal_op,)
+    assert isinstance(product, frontend_compile._LegalOperationProduct)
+    assert product.operations == (legal_op,)
+    assert product.lowering_diagnostics == ()

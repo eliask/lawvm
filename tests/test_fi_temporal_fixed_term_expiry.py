@@ -38,6 +38,7 @@ from lawvm.finland.fixed_term_expiry import (
     SCOPED_FIXED_TERM_EXPIRY_UNSUPPORTED,
     SOURCE_IMPOSSIBLE_DATE,
     START_ONLY_NOT_EXPIRY_BOUND,
+    _scan_statute_commencements,
     build_corpus_report,
     extract_fixed_term_bounds,
     governing_unparseable,
@@ -46,6 +47,8 @@ from lawvm.tools.provision_state import (
     FIXED_TERM_BOUNDS_FLAG,
     build_provision_state_response,
 )
+from lawvm.tools.export_transition_graph import compute_change_dates
+from lawvm.finland.transition_graph_profile import finland_transition_graph_export_profile
 
 _CORPUS = Path("data/finlex.farchive")
 _VOIMAANTULO = LegalAddress(path=(("section", "7"),))
@@ -107,6 +110,43 @@ def _state(
         as_of=as_of,
         query_type=query_type,
     )
+
+
+def test_swedish_expression_commencement_date_is_typed_into_shared_clock() -> None:
+    """The SV body carries the same effective date in Swedish wording.
+
+    This is a source-language witness for the export/display axis, not a
+    translation or text-equality claim.  It prevents the Swedish lane from
+    falling back to the Act's issue date when the FI body has been replaced by
+    the authentic SV expression.
+    """
+
+    node = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        text="Denna lag träder i kraft den 15 december 2018.",
+    )
+    version = ProvisionVersion(
+        effective="0000-00-00",
+        enacted="2018-11-09",
+        expires="",
+        variant_kind="permanent",
+        content=node,
+        source=OperationSource(
+            statute_id="859/2018",
+            title="Säteilylaki",
+            enacted="2018-11-09",
+            effective="0000-00-00",
+            raw_text=node.text,
+        ),
+        content_hash=irnode_content_hash(node),
+    )
+    timelines = _timelines([version])
+    assert _scan_statute_commencements(timelines) == ("2018-12-15",)
+    assert compute_change_dates(
+        timelines,
+        profile=finland_transition_graph_export_profile(),
+    ) == ["2018-12-15"]
 
 
 # ---------------------------------------------------------------------------

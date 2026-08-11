@@ -1736,7 +1736,7 @@ def test_1996_1260_complete_section_insert_rebirth_does_not_rehydrate_old_8b_tai
 
 
 class TestFoldHcontainerOrphanSectionReconcile:
-    """Materialized PIT must preserve fold-owned hcontainer-direct orphan sections."""
+    """Replay fold and PIT products must preserve fold-owned hcontainer sections."""
 
     def _section_parent_path(self, ir: IRNode, label: str) -> str:
         from lawvm.core import tree_ops as tops
@@ -1760,7 +1760,7 @@ class TestFoldHcontainerOrphanSectionReconcile:
         replay_2017_320_legal_pit_with_meta: tuple[ReplayResult, dict[str, object]],
     ) -> None:
         replay, _replay_meta = replay_2017_320_legal_pit_with_meta
-        assert self._section_parent_path(replay.materialized_state.ir, "270").startswith(
+        assert self._section_parent_path(replay.replay_fold_state.ir, "270").startswith(
             "body:?/hcontainer:"
         )
 

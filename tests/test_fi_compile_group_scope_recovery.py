@@ -1214,6 +1214,100 @@ def test_mixed_body_chapter_wrapper_does_not_override_whole_section_replace_live
     ]
 
 
+@pytest.mark.parametrize(
+    "strict_profile",
+    [None, default_finland_strict_profile()],
+    ids=("permissive", "strict"),
+)
+def test_typed_move_destination_is_not_rebound_to_native_live_section(
+    strict_profile: StrictProfile | None,
+) -> None:
+    """A same-label move keeps its destination scope before materialization."""
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="4",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="11",
+                            children=(IRNode(kind=IRNodeKind.SECTION, label="76"),),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body>
+            <chapter>
+              <num>11 a luku</num>
+              <section><num>76 §</num><content><p>Moved body.</p></content></section>
+            </chapter>
+          </body>
+        </act>
+        """
+    )
+    destination = LegalAddress(path=(("chapter", "11a"),))
+    move = AmendmentOp(
+        op_id="move_76_to_11a",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="76",
+        target_chapter="11a",
+        move_clause_target_unit_kind="chapter",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_explicit_chunk",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter="11a",
+        ),
+        source_statute="2019/108",
+        lo=LegalOperation(
+            op_id="move_76_to_11a",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(
+                path=(("chapter", "11a"), ("section", "76")),
+            ),
+            move_destination=destination,
+        ),
+    )
+
+    result = resolve_compile_group_scope_recovery(
+        CompileGroupScopeRecoveryRequest(
+            master=master,
+            target_unit_kind="section",
+            target_norm="76",
+            target_chapter="11a",
+            target_part=None,
+            group_ops=[move],
+            inserted_chapter_labels={"11a"},
+            source_model=AmendmentSourceModel.from_tree(source),
+            strict_profile=strict_profile,
+            johto=(
+                "muutetaan sähkömarkkinalain 76 § ja siirretään se "
+                "lakiin lisättävään 11 a lukuun"
+            ),
+        )
+    )
+
+    assert result.output.effective_target_chapter == "11a"
+    assert result.output.group_ops[0].target_cols.target_chapter == "11a"
+    assert result.output.group_ops[0].lo is not None
+    assert result.output.group_ops[0].lo.target.path == (
+        ("chapter", "11a"),
+        ("section", "76"),
+    )
+    assert result.output.group_ops[0].lo.move_destination == destination
+    assert result.findings() == ()
+
+
 def test_descendant_replace_retargets_to_body_owned_suffix_chapter() -> None:
     master = ReplayState(
         ir=IRNode(
