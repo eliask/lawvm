@@ -586,6 +586,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_peg_rule_registry.py",
         "test_fi_qualified_jolloin_renumber.py",
         "test_fi_totality_predicate.py",
+        "test_fi_f1_whole_section_mutation_matrix.py",
     ),
     "finland_replay_compile": (
         "test_fi_compile.py",
@@ -2560,6 +2561,7 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/naming_hygiene_ratchet_exceptions.json": ("core_ir_contracts",),
     "tests/data/test_epistemic_manifest_v1.json": ("core_discipline_gates", "core_ir_contracts"),
     "tests/data/fi_semantic_mutation_matrix_v1.json": ("core_surface_semantic",),
+    "tests/data/fi_f1_whole_section_mutation_matrix_v1.json": ("core_surface_semantic",),
     "tests/data/fi_apply_guard_envelopes_v1.json": ("finland_replay_rules",),
     # FI↔SV bench-corpus curation is a source census input and a bench input;
     # keep both bounded owners explicit when the generator changes.
