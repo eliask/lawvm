@@ -18,9 +18,19 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Mapping
+from typing import TYPE_CHECKING, Any, Dict, Mapping
 
 import pytest
+
+if TYPE_CHECKING:
+    from lawvm.tools.export_fi_he_corpus import HEProjectionResult
+
+
+def project_he_from_xml(*args, **kwargs):
+    """Load the projection implementation only when a test invokes it."""
+    from lawvm.tools.export_fi_he_corpus import project_he_from_xml as _project
+
+    return _project(*args, **kwargs)
 
 from lawvm.finland.conformance_corpus.he_projection.fixtures import (
     ALL_FIXTURES,
@@ -31,11 +41,6 @@ from lawvm.finland.conformance_corpus.he_projection.fixtures import (
     NON_HE_STATUTE,
     MULTI_ORG_HE,
     BILINGUAL_HE_FIN,
-)
-from lawvm.tools.export_fi_he_corpus import (
-    HEMissingMinistryObservation,
-    HEProjectionResult,
-    project_he_from_xml,
 )
 
 # ---------------------------------------------------------------------------
@@ -48,6 +53,8 @@ _SHA = "test_sha256"
 
 def _project(fixture: Any, strict: bool = False) -> HEProjectionResult:
     """Project one fixture and return the result."""
+    from lawvm.tools.export_fi_he_corpus import project_he_from_xml
+
     return project_he_from_xml(
         fixture.xml_bytes,
         he_year=fixture.he_year,
@@ -172,6 +179,8 @@ class TestFindingsAndObservations:
 
     def test_missing_ministry_emits_observation(self) -> None:
         """HE without finlex:administrativeBranch must emit HEMissingMinistryObservation."""
+        from lawvm.tools.export_fi_he_corpus import HEMissingMinistryObservation
+
         result = _project(MISSING_MINISTRY_HE)
         assert len(result.corpus_rows) == 1
         missing_obs = [
@@ -590,6 +599,8 @@ class TestProjectionBatch:
 
     def test_project_he_from_xml_all_fixtures_no_crash(self) -> None:
         """All conformance fixtures project without raising an exception."""
+        from lawvm.tools.export_fi_he_corpus import HEProjectionResult
+
         for fid, fx in ALL_FIXTURES.items():
             result = project_he_from_xml(
                 fx.xml_bytes,
