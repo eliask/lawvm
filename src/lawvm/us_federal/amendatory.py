@@ -11487,6 +11487,7 @@ def _lower_instruction(
 
     op: LegalOperation | None = None
     extra_ops: list[LegalOperation] = []
+    payload_structural_quote_normalized = False
     witness_rule_id = UNRECOGNIZED_AMENDATORY_FORM_FINDING_RULE_ID
     status = USInstructionStatus.UNSUPPORTED
     finding: USAmendatoryFinding | None = None
@@ -15099,6 +15100,10 @@ def _lower_instruction(
                 "child payload to its host section",
             )
         else:
+            if payload_node is not None:
+                payload_node, payload_structural_quote_normalized = (
+                    _normalize_structural_quote_markers_in_payload(payload_node)
+                )
             # A punctuation word at the terminal boundary is a text append, not
             # an absent quoted payload.  Fence the recognizer at the source
             # action prefix so a quoted payload that merely mentions "adding a
@@ -15314,6 +15319,7 @@ def _lower_instruction(
             payload_node, normalized_structural_quotes = (
                 _normalize_structural_quote_markers_in_payload(payload_node)
             )
+            payload_structural_quote_normalized = normalized_structural_quotes
             if projected_source_catchline and finding is None:
                 finding = _finding(
                     RULE_AMEND_TO_READ_SOURCE_CATCHLINE,
@@ -15340,11 +15346,6 @@ def _lower_instruction(
                     *(
                         (RULE_AMEND_TO_READ_SOURCE_CATCHLINE,)
                         if projected_source_catchline
-                        else ()
-                    ),
-                    *(
-                        (RULE_NORMALIZE_STRUCTURAL_QUOTE_MARKERS,)
-                        if normalized_structural_quotes
                         else ()
                     ),
                     *(
@@ -16288,6 +16289,27 @@ def _lower_instruction(
         )
         op = stamped[0]
         extra_ops = list(stamped[1:])
+
+    if payload_structural_quote_normalized and op is not None:
+        stamped = tuple(
+            _dc_replace(
+                op_obj,
+                provenance_tags=(
+                    *op_obj.provenance_tags,
+                    RULE_NORMALIZE_STRUCTURAL_QUOTE_MARKERS,
+                ),
+            )
+            for op_obj in (op, *extra_ops)
+        )
+        op = stamped[0]
+        extra_ops = list(stamped[1:])
+        if finding is None:
+            finding = _finding(
+                STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID,
+                "typed structural payload children prove repeated USLM wrapper "
+                "quotes immediately before unit markers; normalized them before "
+                "replay while preserving ordinary interior quotes",
+            )
 
     return USAmendmentInstruction(  # noqa: B035
         instruction_id=instruction_id,

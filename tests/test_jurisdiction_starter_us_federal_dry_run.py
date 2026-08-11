@@ -4195,6 +4195,44 @@ def test_real_title50_98g_compound_tail_preserves_later_paragraphs() -> None:
     not _usc_editions_present((2022, 2023), 50),
     reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
 )
+def test_real_title50_98e_add_at_end_normalizes_typed_marker_wrappers() -> None:
+    """PL 118-31 §1411(b)(4) carries typed ``(g)/(h)`` append children."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=50, before_year=2022, after_year=2023
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=50,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["50:98e"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_SOURCE_TRUNCATED_PAYLOAD_RULE_ID
+    assert "“(g)" not in row.materialized_text
+    assert "“(2)" not in row.materialized_text
+    assert any(
+        finding.rule_id == STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID
+        and finding.instruction_id.endswith("/s1411/b/4")
+        for finding in report.lowering_findings
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 50),
+    reason="canonical USC 2022/2023 Title 50 editions not present in the archive",
+)
 def test_real_title50_98h6_projects_slip_law_catchline_before_replay() -> None:
     """PL 118-31 §1411(e)(1) keeps ``SEC. 15.`` out of the USC body payload.
 

@@ -6594,7 +6594,11 @@ def test_add_at_end_structured_section_without_period_uses_typed_catchline():
         _synthetic_plaw(body), proof_title="10"
     ).instructions[0]
     assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
-    assert instr.finding is None
+    assert instr.finding is not None
+    assert (
+        instr.finding.rule_id
+        == us_amendatory.STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID
+    )
     assert instr.witness_rule_id == RULE_ADD_AT_END_NEW_SECTIONS
     op = instr.operation
     assert op is not None
@@ -6732,6 +6736,44 @@ def test_add_at_end_subsection_content_still_lowers_guard_is_precise():
     assert _payload_opens_new_section("CHAPTER 37—NONPOSTAL SERVICES")
     assert not _payload_opens_new_section("(d) The court may award costs.")
     assert not _payload_opens_new_section("“(2) If a disclosure is made")
+    assert instr.operation.payload is not None
+    assert instr.operation.payload.text.startswith("(d) The court")
+    assert us_amendatory.RULE_NORMALIZE_STRUCTURAL_QUOTE_MARKERS not in (
+        instr.operation.provenance_tags
+    )
+
+
+def test_add_at_end_normalizes_typed_structural_marker_wrappers():
+    # Positive/source-owned witness: the append payload exposes typed subsection
+    # and paragraph children, so repeated USLM wrapper quotes before their
+    # markers can be normalized without scanning an untyped body.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t50/s98e">Section 98e of title 50, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="add">adding</amendingAction> at the end the '
+        'following:<quotedContent><subsection><num value="g">“(g) </num>'
+        '<content>The Manager shall establish a program—<paragraph>'
+        '<num value="1">“(1) </num><content>The program must report results.'
+        '</content></paragraph></content></subsection></quotedContent>.</content>'
+        '</section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="50")
+    instr = report.instructions[0]
+    assert instr.operation is not None
+    payload = instr.operation.payload
+    assert payload is not None
+    assert payload.text.startswith("(g) The Manager")
+    assert "“(g)" not in payload.text
+    assert "“(1)" not in payload.text
+    assert us_amendatory.RULE_NORMALIZE_STRUCTURAL_QUOTE_MARKERS in (
+        instr.operation.provenance_tags
+    )
+    assert instr.finding is not None
+    assert (
+        instr.finding.rule_id
+        == us_amendatory.STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID
+    )
 
 
 def test_add_at_end_explicit_subunit_scope_refines_inherited_section():
