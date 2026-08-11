@@ -16,8 +16,11 @@ from lawvm.uk_legislation.source_structural_sibling import (
     lower_source_structural_sibling_insert,
 )
 from lawvm.uk_legislation.source_text_reclassifications import _word_level_structural_child_substitution
-from lawvm.uk_legislation.table_sources import _uk_repeal_table_explicit_child_structural_targets
-from lawvm.uk_legislation.table_sources import _uk_table_cell_mentions_target_ancestor_container
+from lawvm.uk_legislation.table_sources import (
+    _uk_repeal_table_explicit_child_structural_targets,
+    _uk_table_cell_mentions_target_ancestor_container,
+    _uk_table_cell_mentions_target_ancestor_container_address,
+)
 from lawvm.uk_legislation.table_selectors import _uk_parent_target_before_table_marker
 
 
@@ -171,6 +174,26 @@ def test_table_ancestor_candidates_preserve_explicit_root_and_prefix_ordinals(
         path=(("section", "98"),),
         ordinals=((0, 2),),
         root="supplements",
+    )
+
+
+def test_table_ancestor_typed_carrier_preserves_root_and_prefix_ordinals() -> None:
+    target = LegalAddress(
+        path=(("schedule", "7"), ("paragraph", "32")),
+        ordinals=((0, 2), (1, 4)),
+        root="body",
+    )
+
+    ancestor = _uk_table_cell_mentions_target_ancestor_container_address(
+        "Schedule 7.",
+        target=target,
+        affected_year="2020",
+    )
+
+    assert ancestor == LegalAddress(
+        path=(("schedule", "7"),),
+        ordinals=((0, 2),),
+        root="body",
     )
 
 

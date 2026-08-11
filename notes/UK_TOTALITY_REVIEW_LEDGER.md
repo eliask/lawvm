@@ -1217,3 +1217,32 @@ Evidence and gates:
 This closes one evidence-plane target-recovery projection seam under
 UK-TOT-020/026.  It does not broaden recursive descent or make a diagnostic
 fallback a resolver.
+
+### v312 UK repeal-table broad-container identity carrier (2026-08-11)
+
+The UK repeal-table broad-container lane previously reduced the source-matched
+ancestor to ``str(LegalAddress)`` before deciding whether a feed target was an
+authorized descendant.  That display form omits sparse duplicate-occurrence
+ordinals, so a source row for one same-labelled occurrence could authorize a
+structural repeal for another.  The source-table helper now carries the
+matched ancestor as a typed ``LegalAddress`` (while retaining the rendered
+string only as a diagnostic witness), and lowering admits the feed descendant
+only through ``LegalAddress.has_prefix``.  Root, path, facet, and prefix
+ordinal identity therefore remain part of the authority check; missing typed
+carriers remain unresolved rather than falling back to the display string.
+
+Evidence and gates:
+
+- typed source-ancestor carrier regression preserves an explicit ``body`` root
+  and sparse prefix ordinal;
+- broad-container predicate regressions reject a different compartment and an
+  unqualified container versus a duplicate occurrence;
+- archive-shaped broad schedule repeal compile witness remains source-backed
+  and keeps the legacy display diagnostic ``@supplements schedule:12``;
+- focused table/address set: 26 passed; UK replay-adjudication shard: 420
+  passed; UK schedule-compile shard: 1,483 passed; targeted Ruff/Ty clean.
+
+This closes one source-elaboration → legal-state target-identity seam under
+UK-TOT-019/021/026.  It does not broaden table matching, infer a container
+from raw text after the typed source matcher, or make the diagnostic string an
+authority carrier.

@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource, TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_leaf_kind
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_records import (
@@ -200,22 +201,18 @@ def _is_repeal_table_effect_type_candidate(effect_type: str | None) -> bool:
 
 def _uk_target_is_descendant_of_broad_container(
     target: LegalAddress,
-    broad_container_target: str,
+    broad_container_target: LegalAddress,
 ) -> bool:
-    """Return True when *target* is the broad container or a descendant of it.
+    """Return True when *target* is the typed broad container or its descendant.
 
     Repeal-table source sometimes names only the container (``In Schedule 7—``)
     while the feed row carries the exact descendant.  This predicate lets us
     accept the feed target as the source-authorized structural repeal when the
-    container has already been source-matched.
+    container has already been source-matched.  ``LegalAddress.has_prefix`` is
+    intentional here: a rendered address omits sparse ordinals and cannot
+    distinguish duplicate source occurrences.
     """
-    target_str = str(target).strip()
-    container_str = str(broad_container_target or "").strip()
-    if not container_str:
-        return False
-    if target_str == container_str:
-        return True
-    return target_str.startswith(container_str + "/")
+    return target.has_prefix(broad_container_target)
 
 
 @dataclass(frozen=True)
@@ -2273,15 +2270,13 @@ def try_lower_repeal_table_effect(
             ),
         )
     if repeal_table_structural_repeal.recognized:
-        broad_container_target = str(
-            repeal_table_structural_repeal.broad_container_target or ""
-        ).strip()
+        broad_container_address = repeal_table_structural_repeal.broad_container_address
         if (
             repeal_table_structural_repeal.reason_code
             == "broad_container_repeal_requires_grouped_feed_compilation"
-            and broad_container_target
+            and broad_container_address is not None
             and _uk_target_is_descendant_of_broad_container(
-                target, broad_container_target
+                target, broad_container_address
             )
         ):
             _append_uk_effect_lowering_observation(
@@ -2306,7 +2301,12 @@ def try_lower_repeal_table_effect(
                     "enactment_cell": repeal_table_structural_repeal.enactment_cell,
                     "extent_cell": repeal_table_structural_repeal.extent_cell,
                     "enactment_match_basis": repeal_table_structural_repeal.enactment_match_basis,
-                    "broad_container_target": broad_container_target,
+                    "broad_container_target": legal_address_identity_token(
+                        broad_container_address
+                    ),
+                    "broad_container_address": legal_address_identity_token(
+                        broad_container_address
+                    ),
                 },
             )
             return UKTableBatchLoweringResult(

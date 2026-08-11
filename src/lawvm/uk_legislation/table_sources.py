@@ -543,6 +543,7 @@ class _UKRepealTableStructuralRepeal:
     extent_cell: str = ""
     enactment_match_basis: str = ""
     broad_container_target: str = ""
+    broad_container_address: Optional[LegalAddress] = None
     mixed_word_selector: str = ""
 
 
@@ -602,6 +603,7 @@ class _UKRepealTableBroadContainerMatch:
     extent_cell: str
     enactment_match_basis: str
     broad_container_target: str
+    broad_container_address: LegalAddress
 
 
 class _UKRepealTableColumns(NamedTuple):
@@ -3667,14 +3669,15 @@ def _uk_table_driven_repeal_table_structural_repeal(
                         )
                     )
                 if not source_mentions_target:
-                    broad_container_target = _uk_table_cell_mentions_target_ancestor_container(
+                    broad_container_address = _uk_table_cell_mentions_target_ancestor_container_address(
                         extent_clause,
                         target=target,
                         affected_year=str(effect.affected_year or ""),
                     )
-                    if _uk_repeal_table_clause_is_structural_repeal(
-                        extent_clause
-                    ) and broad_container_target:
+                    if (
+                        _uk_repeal_table_clause_is_structural_repeal(extent_clause)
+                        and broad_container_address is not None
+                    ):
                         broad_container_matches.append(
                             _UKRepealTableBroadContainerMatch(
                                 table_index=table_index,
@@ -3682,7 +3685,8 @@ def _uk_table_driven_repeal_table_structural_repeal(
                                 enactment_cell=enactment_cell,
                                 extent_cell=extent_clause,
                                 enactment_match_basis=enactment_match_basis,
-                                broad_container_target=broad_container_target,
+                                broad_container_target=str(broad_container_address),
+                                broad_container_address=broad_container_address,
                             )
                         )
                     continue
@@ -3810,6 +3814,7 @@ def _uk_table_driven_repeal_table_structural_repeal(
                 extent_cell=broad_match.extent_cell,
                 enactment_match_basis=broad_match.enactment_match_basis,
                 broad_container_target=broad_match.broad_container_target,
+                broad_container_address=broad_match.broad_container_address,
             )
         if not matches and not mixed_structural_word_matches and not broad_container_matches:
             flat_repeal = _uk_flat_repeal_schedule_structural_repeal(
@@ -4128,13 +4133,20 @@ def _uk_table_cell_extent_restricts_container_descendants(
     return False
 
 
-def _uk_table_cell_mentions_target_ancestor_container(
+def _uk_table_cell_mentions_target_ancestor_container_address(
     cell_text: str,
     *,
     target: LegalAddress,
     affected_year: str,
-) -> str:
-    """Return a matched source-owned ancestor when the feed target is a descendant."""
+) -> Optional[LegalAddress]:
+    """Return a typed source-owned ancestor when the feed target is a descendant.
+
+    The returned address is an authority-bearing source witness.  Keeping it
+    typed (rather than reducing it to ``str(LegalAddress)``) preserves the
+    compartment root and duplicate-occurrence ordinals for the later lowering
+    predicate.  The string wrapper below is retained only for diagnostics and
+    legacy callers that need the display witness.
+    """
     labels = {kind: label for kind, label in target.path}
     ancestor_candidates: list[LegalAddress] = []
     section = labels.get("section", "")
@@ -4183,14 +4195,14 @@ def _uk_table_cell_mentions_target_ancestor_container(
             )
         )
     if not ancestor_candidates:
-        return ""
+        return None
 
     scope_text = _UK_QUOTED_TEXT_STRIP_RE.sub(
         "",
         " ".join(cell_text.split()).lower(),
     )
     if _UK_PARAGRAPH_SCOPE_RE.search(scope_text):
-        return ""
+        return None
     for ancestor in ancestor_candidates:
         if not _uk_table_cell_mentions_target(
             cell_text,
@@ -4203,8 +4215,28 @@ def _uk_table_cell_mentions_target_ancestor_container(
             container=ancestor,
         ):
             continue
-        return str(ancestor)
-    return ""
+        return ancestor
+    return None
+
+
+def _uk_table_cell_mentions_target_ancestor_container(
+    cell_text: str,
+    *,
+    target: LegalAddress,
+    affected_year: str,
+) -> str:
+    """Return the display witness for a matched source-owned ancestor.
+
+    Semantic lowering uses
+    :func:`_uk_table_cell_mentions_target_ancestor_container_address`; this
+    compatibility wrapper deliberately exposes only a diagnostic string.
+    """
+    address = _uk_table_cell_mentions_target_ancestor_container_address(
+        cell_text,
+        target=target,
+        affected_year=affected_year,
+    )
+    return str(address) if address is not None else ""
 
 
 def _uk_table_cell_mentions_target_via_container_except(
