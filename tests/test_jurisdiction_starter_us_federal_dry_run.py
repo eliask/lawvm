@@ -50,6 +50,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NODE_AFTER,
     RULE_ADD_AT_END,
     RULE_AMEND_TO_READ_SOURCE_CATCHLINE,
+    STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_EXPLICIT_TEXT_OCCURRENCE,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
@@ -4228,8 +4229,15 @@ def test_real_title50_98h6_projects_slip_law_catchline_before_replay() -> None:
     assert "/us/pl/118/31/dA/tXIV/stB/s1411/e/1" == row.op_id
     assert "SEC. 15. DEVELOPMENT" not in row.materialized_text
     assert "(a) Duties.—" in row.materialized_text
+    assert "“(a)" not in row.materialized_text
+    assert "“(1)" not in row.materialized_text
     assert any(
         finding.rule_id == RULE_AMEND_TO_READ_SOURCE_CATCHLINE
+        for finding in report.lowering_findings
+    )
+    assert any(
+        finding.rule_id == STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID
+        and finding.instruction_id == row.op_id
         for finding in report.lowering_findings
     )
 

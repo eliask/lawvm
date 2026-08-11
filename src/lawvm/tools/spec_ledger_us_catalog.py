@@ -694,13 +694,14 @@ _US_RULE_SPECS: Dict[str, str] = {
         "rather than widening into a section or phrase mutation."
     ),
     "us_amend_normalize_structural_quote_markers": (
-        "A typed heading-anchored payload whose publisher wrapper quotes are placed "
+        "A typed structural payload whose publisher wrapper quotes are placed "
         "immediately before structural markers has those marker-leading quotes "
-        "normalized before replay; ordinary interior statutory quote marks remain "
-        "source text."
+        "normalized before replay; this includes proven heading-anchored and "
+        "whole-node amend-to-read payloads, while ordinary interior statutory "
+        "quote marks remain source text."
     ),
     "us_amendatory_structural_quote_marker_normalized": (
-        "A heading-anchored payload required the named structural-quote normalization "
+        "A typed structural payload required the named structural-quote normalization "
         "rule; the source witness and normalized text are retained as a finding "
         "rather than silently changing the payload."
     ),

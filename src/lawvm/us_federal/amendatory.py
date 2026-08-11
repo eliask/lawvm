@@ -4421,6 +4421,9 @@ def _quoted_content_structural_members_for_kind(
 
 
 _STRUCTURAL_QUOTE_MARKER_RE = re.compile(r"“(?=\([0-9A-Za-z]+\))")
+_STRUCTURAL_MARKER_PREFIX_RE = re.compile(
+    r"^\s*[“\"]?\((?P<label>[0-9A-Za-z]+)\)"
+)
 
 
 def _normalize_structural_quote_markers(text: str) -> tuple[str, bool]:
@@ -4436,6 +4439,77 @@ def _normalize_structural_quote_markers(text: str) -> tuple[str, bool]:
     normalized = _STRUCTURAL_QUOTE_MARKER_RE.sub(" ", text)
     normalized = _collapse_ws_strip(normalized)
     return normalized, normalized != text
+
+
+def _leading_structural_marker_label(node: IRNode) -> str | None:
+    """Return the typed label carried by a node's leading marker, if any.
+
+    The marker is only a local transport-shape prefilter.  The caller still
+    proves ownership against this node's typed label or its first typed child;
+    an arbitrary ``“(N)`` in prose therefore cannot authorize normalization.
+    """
+    match = _STRUCTURAL_MARKER_PREFIX_RE.match(node.text or "")
+    return match.group("label") if match is not None else None
+
+
+def _structural_marker_owned_by_node(node: IRNode) -> bool:
+    """Prove that a node's leading quoted marker belongs to typed structure.
+
+    The USLM payload carrier flattens child text into each ancestor.  A section
+    body carrier can therefore begin with its first subsection marker rather
+    than the section's own catchline; in that shape the first direct child is
+    the ownership witness.  Requiring this proof for every structural node keeps
+    ordinary quoted prose such as ``the phrase “(1) ...”`` outside the recovery.
+    """
+    marker = _leading_structural_marker_label(node)
+    if marker is None:
+        return False
+    if node.label is not None and marker.casefold() == node.label.casefold():
+        return True
+    if node.children:
+        first_child_marker = _leading_structural_marker_label(node.children[0])
+        if first_child_marker is not None and marker.casefold() == first_child_marker.casefold():
+            return True
+    return False
+
+
+def _normalize_structural_quote_markers_in_payload(
+    payload: IRNode,
+) -> tuple[IRNode, bool]:
+    """Normalize repeated USLM marker wrappers on a typed replacement payload.
+
+    Whole-node ``amend-to-read`` payloads may expose a complete structural tree
+    even when their flattened text is used by the section-text materializer.  We
+    admit the transport cleanup only for a CONTENT carrier with children and a
+    source-owned leading-marker proof at every structural node.  Flat payloads,
+    malformed trees, and ordinary quoted prose remain byte-for-byte untouched.
+    """
+    if payload.kind is not IRNodeKind.CONTENT or not payload.children:
+        return payload, False
+    structural_nodes: list[IRNode] = []
+
+    def collect(node: IRNode) -> None:
+        structural_nodes.append(node)
+        for child in node.children:
+            collect(child)
+
+    for child in payload.children:
+        collect(child)
+    if not structural_nodes or not all(
+        _structural_marker_owned_by_node(node) for node in structural_nodes
+    ):
+        return payload, False
+    root_text, root_changed = _normalize_structural_quote_markers(payload.text)
+    if not root_changed:
+        return payload, False
+
+    def normalize(node: IRNode) -> IRNode:
+        text, _changed = _normalize_structural_quote_markers(node.text)
+        children = tuple(normalize(child) for child in node.children)
+        return _dc_replace(node, text=text, children=children)
+
+    normalized_children = tuple(normalize(child) for child in payload.children)
+    return _dc_replace(payload, text=root_text, children=normalized_children), True
 
 
 def _is_heading_body_duplicate_anchor_payload(
@@ -15237,6 +15311,9 @@ def _lower_instruction(
                     source_unit=source_unit,
                 )
             )
+            payload_node, normalized_structural_quotes = (
+                _normalize_structural_quote_markers_in_payload(payload_node)
+            )
             if projected_source_catchline and finding is None:
                 finding = _finding(
                     RULE_AMEND_TO_READ_SOURCE_CATCHLINE,
@@ -15266,6 +15343,11 @@ def _lower_instruction(
                         else ()
                     ),
                     *(
+                        (RULE_NORMALIZE_STRUCTURAL_QUOTE_MARKERS,)
+                        if normalized_structural_quotes
+                        else ()
+                    ),
+                    *(
                         (RULE_RECONSTITUTED_TARGET_LABEL,)
                         if reconstituted
                         else ()
@@ -15273,6 +15355,14 @@ def _lower_instruction(
                 ),
             )
             witness_rule_id = replacement_rule_id
+            if normalized_structural_quotes and finding is None:
+                finding = _finding(
+                    STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID,
+                    "typed amend-to-read payload children prove repeated USLM "
+                    "wrapper quotes immediately before structural markers; "
+                    "normalized them before the replacement crossed the replay "
+                    "waist while preserving ordinary interior quotes",
+                )
         else:
             finding = _finding(
                 AMEND_TO_READ_MISSING_PAYLOAD_FINDING_RULE_ID,
@@ -18460,6 +18550,47 @@ def _lower_plaw_amendatory_body(
         statute_id=statute_id,
     )
     findings.extend(operation_identity_findings)
+    # A source instruction may already have a more specific primary finding
+    # (for example the Statutes-at-Large catchline projection) while the same
+    # typed payload also required structural-marker normalization.  Keep both
+    # claims in the report-level evidence ledger; do not overwrite the primary
+    # instruction finding or make the normalization invisible.
+    existing_normalization_findings = {
+        (finding.rule_id, finding.instruction_id) for finding in findings
+    }
+    for instruction in instructions:
+        operations = (
+            instruction.operation,
+            *instruction.extra_operations,
+        )
+        if not any(
+            operation is not None
+            and RULE_NORMALIZE_STRUCTURAL_QUOTE_MARKERS in operation.provenance_tags
+            for operation in operations
+        ):
+            continue
+        finding_key = (
+            STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID,
+            instruction.instruction_id,
+        )
+        if finding_key in existing_normalization_findings:
+            continue
+        findings.append(
+            USAmendatoryFinding(
+                rule_id=STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID,
+                message=(
+                    "typed structural payload children prove repeated USLM "
+                    "wrapper quotes immediately before unit markers; normalized "
+                    "them before replay while preserving ordinary interior quotes"
+                ),
+                statute_id=statute_id,
+                instruction_id=instruction.instruction_id,
+                target_phrase=instruction.target_phrase,
+                target_href=instruction.target_href,
+                raw_text=instruction.raw_text,
+            )
+        )
+        existing_normalization_findings.add(finding_key)
     return USAmendatoryReport(
         statute_id=statute_id,
         enacted=enacted,

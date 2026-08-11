@@ -3061,6 +3061,43 @@ def test_amend_to_read_projects_matching_statutes_at_large_catchline():
     assert RULE_AMEND_TO_READ_SOURCE_CATCHLINE in instr.operation.provenance_tags
 
 
+def test_amend_to_read_normalizes_typed_structural_marker_wrappers():
+    # Positive/source-owned witness: a whole-node replacement carries a typed
+    # subsection/paragraph tree whose USLM transport layer repeats an opening
+    # smart quote before every structural marker.  The normalization is admitted
+    # only after the child labels prove those markers are structural; an ordinary
+    # quoted defined term remains untouched.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t50/s98h">Section 98h of title 50, United '
+        'States Code</ref> <amendingAction type="amend">is amended</amendingAction>'
+        ' to read as follows:<quotedContent>'
+        '<subsection><num value="a">“(a) </num><content>The Manager shall '
+        'consider the “bankable feasibility study” before acting—'
+        '<paragraph><num value="1">“(1) </num><content>The study must be '
+        'complete.</content></paragraph>'
+        '</content></subsection></quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="50")
+    instr = report.instructions[0]
+    assert instr.operation is not None
+    payload = instr.operation.payload
+    assert payload is not None
+    assert payload.text.startswith("(a) The Manager")
+    assert "“(a)" not in payload.text
+    assert "“(1)" not in payload.text
+    assert '“bankable feasibility study”' in payload.text
+    assert us_amendatory.RULE_NORMALIZE_STRUCTURAL_QUOTE_MARKERS in (
+        instr.operation.provenance_tags
+    )
+    assert any(
+        finding.rule_id
+        == us_amendatory.STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID
+        and finding.instruction_id == instr.instruction_id
+        for finding in report.findings
+    )
+
+
 def test_amend_to_read_catchline_projection_requires_matching_source_section():
     # Negative witness: a ``SEC. 15.`` payload is retained when the operative
     # chapeau names Section 16.  A payload-only surface match cannot authorize
@@ -3080,6 +3117,14 @@ def test_amend_to_read_catchline_projection_requires_matching_source_section():
     assert instr.operation.payload.text.startswith("SEC. 15. DEVELOPMENT")
     assert instr.finding is None
     assert RULE_AMEND_TO_READ_SOURCE_CATCHLINE not in instr.operation.provenance_tags
+    # NEGATIVE: a flat quotedContent string has no typed structural children, so
+    # the source-owned marker normalizer must not strip a quote merely because a
+    # raw ``“(a)`` surface token is present.
+    assert instr.operation.payload is not None
+    assert "“(a)" in instr.operation.payload.text
+    assert us_amendatory.RULE_NORMALIZE_STRUCTURAL_QUOTE_MARKERS not in (
+        instr.operation.provenance_tags
+    )
 
 
 def test_act_section_reference_mapping_comes_from_parent_chapeau_and_ref():
