@@ -29,6 +29,11 @@ from lawvm.core.manual_claims.primitive import (
 )
 from lawvm.core.manual_claims.storage import (
     MANUAL_CLAIM_DATE_SHAPE_RULE_ID,
+    MANUAL_CLAIM_DATETIME_SHAPE_RULE_ID,
+    MANUAL_CLAIM_ENUM_SHAPE_RULE_ID,
+    MANUAL_CLAIM_MAPPING_SHAPE_RULE_ID,
+    MANUAL_CLAIM_PAIR_SHAPE_RULE_ID,
+    MANUAL_CLAIM_REQUIRED_FIELD_RULE_ID,
     ClaimStore,
 )
 
@@ -213,6 +218,61 @@ class TestClaimStore:
             match=rf"field '{field_name}'.*entries must be strings",
         ):
             store.read_claim(claim.claim_id)
+
+    def test_read_claim_rejects_missing_required_field(self, tmp_path: Path):
+        store = ClaimStore(tmp_path / "mc")
+        claim = _make_claim()
+        store.write_claim(claim)
+        path = store._objects_dir / f"{claim.claim_id}.json"
+        raw = json.loads(path.read_text())
+        del raw["claim_kind"]
+        path.write_text(json.dumps(raw))
+
+        with pytest.raises(ValueError, match=MANUAL_CLAIM_REQUIRED_FIELD_RULE_ID):
+            store.read_claim(claim.claim_id)
+
+    def test_read_claim_rejects_malformed_nested_mapping(self, tmp_path: Path):
+        store = ClaimStore(tmp_path / "mc")
+        claim = _make_claim()
+        store.write_claim(claim)
+        path = store._objects_dir / f"{claim.claim_id}.json"
+        raw = json.loads(path.read_text())
+        raw["producer"] = []
+        path.write_text(json.dumps(raw))
+
+        with pytest.raises(TypeError, match=MANUAL_CLAIM_MAPPING_SHAPE_RULE_ID):
+            store.read_claim(claim.claim_id)
+
+    def test_read_claim_rejects_invalid_enum_and_span_shapes(self, tmp_path: Path):
+        store = ClaimStore(tmp_path / "mc")
+        claim = _make_claim()
+        store.write_claim(claim)
+        path = store._objects_dir / f"{claim.claim_id}.json"
+
+        raw = json.loads(path.read_text())
+        raw["claim_layer"] = "not-a-claim-layer"
+        path.write_text(json.dumps(raw))
+        with pytest.raises(ValueError, match=MANUAL_CLAIM_ENUM_SHAPE_RULE_ID):
+            store.read_claim(claim.claim_id)
+
+        raw["claim_layer"] = claim.claim_layer.value
+        raw["cited_source_span"] = [100, "120"]
+        path.write_text(json.dumps(raw))
+        with pytest.raises(TypeError, match=MANUAL_CLAIM_PAIR_SHAPE_RULE_ID):
+            store.read_claim(claim.claim_id)
+
+    def test_read_state_rejects_malformed_datetime(self, tmp_path: Path):
+        store = ClaimStore(tmp_path / "mc")
+        claim = _make_claim()
+        state = _make_state(claim.claim_id)
+        store.write_state(state)
+        path = store._states_dir / f"{claim.claim_id}.json"
+        raw = json.loads(path.read_text())
+        raw["last_updated"] = ""
+        path.write_text(json.dumps(raw))
+
+        with pytest.raises(TypeError, match=MANUAL_CLAIM_DATETIME_SHAPE_RULE_ID):
+            store.read_state(claim.claim_id)
 
     def test_read_claim_rejects_scalar_validity_end(self, tmp_path: Path):
         """A scalar validity end must not silently become open-ended."""
