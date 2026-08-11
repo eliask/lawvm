@@ -267,6 +267,50 @@ def test_evaluate_claim_rejects_tampered_atomic_carrier_at_production_waist() ->
     )
 
 
+def test_evaluate_claim_rejects_stale_context_commitment_before_atom_assessment() -> None:
+    manifest = _manifest()
+    context = _context(manifest)
+    evaluator = EvaluatorPolicyBinding(
+        AtomicClaimKind.ARTIFACT_INTEGRITY,
+        "lawvm.integrity-evaluator:v1",
+        _root("integrity-contract"),
+    )
+    policy = _policy(manifest, evaluator)
+    rule = PublicClaimRule(
+        manifest.manifest_root,
+        manifest.claims[0].claim_id,
+        manifest.claims[0].claim_body_hash,
+        required_atoms=(AtomicClaimKind.ARTIFACT_INTEGRITY,),
+    )
+    result = evaluate_artifact_integrity_fact(
+        context,
+        evaluator,
+        RootEqualityObservation(_root("artifact"), _root("artifact")),
+    )
+    object.__setattr__(
+        context,
+        "bindings",
+        tuple(
+            ContextBinding(
+                binding.key,
+                _root("changed-subject")
+                if binding.key == "subject_root"
+                else binding.value,
+            )
+            for binding in context.bindings
+        ),
+    )
+
+    evaluation = evaluate_claim(manifest, context, policy, rule, (result,))
+
+    assert evaluation.evaluator_verdict is EvaluationVerdict.INVALID
+    assert evaluation.requirements == ()
+    assert any(
+        issue.code is ClaimIssueCode.CONTEXT_ID_MISMATCH
+        for issue in evaluation.issues
+    )
+
+
 def test_current_totality_lane_without_evaluator_is_unsupported() -> None:
     manifest = _manifest()
     context = _context(manifest)

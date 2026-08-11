@@ -99,12 +99,16 @@ contract; a stale commitment or post-construction tuple/list tamper is
 retained as `RESULT_ROOT_MISMATCH` and cannot support a positive claim.  A bare
 independent CNF `VERIFIED` result likewise remains `NOT_COMPUTED` until a
 checker-owned exact context/profile/certificate crosswalk exists.  Finally,
-the CNF replay-dossier adapter re-derives both dossier and qualification roots
-before consuming context or blocker rows and emits typed `INVALID` residuals
+`ClaimContext.context_id` is rederived before the composite evaluator runs, so
+mutated bindings cannot reuse an old atomic result; the composite retains a
+typed `CONTEXT_ID_MISMATCH` result instead.  The CNF replay-dossier adapter
+re-derives both dossier and qualification roots before consuming context or
+blocker rows and emits typed `INVALID` residuals
 on mismatch.  These guards preserve evidence/rejection accounting only and do
 not freeze a public schema or grant authority.  Production witnesses are
 `tests/test_public_claim_evaluation.py::test_assess_atom_rejects_stale_atomic_result_commitment`,
 `tests/test_public_claim_evaluation.py::test_evaluate_claim_rejects_tampered_atomic_carrier_at_production_waist`,
+`tests/test_public_claim_evaluation.py::test_evaluate_claim_rejects_stale_context_commitment_before_atom_assessment`,
 `tests/test_cnf_checker.py::test_checker_result_maps_through_public_claim_adapter_without_authority`,
 `tests/test_cnf_checker.py::test_public_cnf_adapter_rejects_forged_verified_result_without_context_owner`,
 and

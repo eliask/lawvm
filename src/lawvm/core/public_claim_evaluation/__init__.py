@@ -148,6 +148,7 @@ class ClaimIssueCode(StrEnum):
     CONTEXT_MISSING = "context_missing"
     CONTEXT_KIND_MISMATCH = "context_kind_mismatch"
     CONTEXT_BINDING_MISSING = "context_binding_missing"
+    CONTEXT_ID_MISMATCH = "context_id_mismatch"
     MANIFEST_ROOT_MISMATCH = "manifest_root_mismatch"
     POLICY_MANIFEST_ROOT_MISMATCH = "policy_manifest_root_mismatch"
     EVALUATOR_UNSUPPORTED = "evaluator_unsupported"
@@ -335,6 +336,30 @@ class ClaimContext:
             if binding.key == key:
                 return binding.value
         return None
+
+    def recompute_context_id(self) -> str:
+        """Rebuild the context commitment from the current typed body."""
+
+        return leaf_hash(_DOMAIN_CONTEXT, self._body())
+
+    def context_id_matches_body(self) -> bool:
+        """Detect stale commitments and post-construction shape mutations."""
+
+        try:
+            if type(self.kind) is not ContextKind or type(self.bindings) is not tuple:
+                return False
+            if any(type(binding) is not ContextBinding for binding in self.bindings):
+                return False
+            bindings = tuple(sorted(self.bindings, key=lambda item: item.key))
+            keys = tuple(binding.key for binding in bindings)
+            if len(keys) != len(set(keys)) or bindings != self.bindings:
+                return False
+            return (
+                type(self.context_id) is str
+                and self.context_id == self.recompute_context_id()
+            )
+        except (AttributeError, TypeError, ValueError, PublicClaimEvaluationError):
+            return False
 
 
 PublicClaimContext = ClaimContext
@@ -1204,6 +1229,27 @@ def evaluate_claim(
         raise PublicClaimEvaluationError("rule does not bind the exact declared ClaimSpec body")
     if policy.claim_surface_manifest_root != manifest.manifest_root:
         raise PublicClaimEvaluationError("policy is bound to a different ClaimSurfaceManifest root")
+    if not context.context_id_matches_body():
+        # A stale context commitment could otherwise still match an atomic
+        # result produced for the old bindings.  Keep this at the typed
+        # context waist: do not evaluate the result against an uncommitted
+        # subject/scope, even when its old context_id remains a valid hash.
+        return PublicClaimEvaluation(
+            manifest_root=manifest.manifest_root,
+            claim_id=claim.claim_id,
+            claim_body_hash=claim.claim_body_hash,
+            context_id=context.context_id,
+            policy_root=policy.policy_root,
+            evaluator_verdict=EvaluationVerdict.INVALID,
+            issues=(
+                ClaimIssue(
+                    ClaimIssueCode.CONTEXT_ID_MISMATCH,
+                    claim.claim_id,
+                    "context_id does not rederive from the exact typed context bindings",
+                ),
+            ),
+            non_guarantees=rule.non_guarantees,
+        )
     issues: list[ClaimIssue] = []
     if context.kind not in rule.allowed_context_kinds:
         issues.append(
