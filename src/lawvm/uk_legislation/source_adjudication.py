@@ -478,6 +478,7 @@ UK_REPLAY_BUG_ADJUDICATION_KINDS = frozenset(
         "uk_replay_text_patch_missing_structured_payload",
         "uk_replay_unsupported_action",
         "uk_replay_cow_chain_locate_failed",
+        "uk_replay_ordering_cycle_blocked",
         # A materializer supplied a structurally valid recovery allowance
         # without the same-operation replay adjudication that owns it.  The
         # seam keeps the write observable/rejectable; classify the missing
