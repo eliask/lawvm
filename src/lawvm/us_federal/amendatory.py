@@ -157,6 +157,15 @@ RULE_AMEND_AS_FOLLOWS = "us_amend_as_follows"
 # project it off the payload before the legal-operation waist and retain the
 # proof as a named, strict-rejectable finding/provenance tag.
 RULE_AMEND_TO_READ_SOURCE_CATCHLINE = "us_amend_to_read_source_catchline_projection"
+# Some USLM chapeaux place a quoted Act title before the typed ``amend`` action
+# (for example PL 116-94 §212(a)(3)(D)).  The ordinary action-prefix classifier
+# stops at the first quote, so the source-owned ``amended to read`` phrase would
+# otherwise be lost even though the typed action and quotedContent payload are
+# present.  This tag records the narrow unquoted-source recovery; it never grants
+# replay authority without the existing amend-to-read target/payload proof.
+RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX = (
+    "us_amend_to_read_quoted_target_prefix"
+)
 # A source chapeau may identify a codified section by its Act-relative label
 # (``Section 6 of such Act (50 U.S.C. 98e)``).  The mapping is evidence for a
 # comparison-only codification projection; it never rewrites an inserted payload
@@ -3597,6 +3606,39 @@ def _text_of(elem: ET.Element) -> str:
     text = _collapse_ws_strip(_itertext_excluding_sidenotes(elem))
     cache[key] = text
     return text
+
+
+def _unquoted_instruction_text(
+    elem: ET.Element | None, fallback: str
+) -> str:
+    """Return source prose with typed quoted operands omitted.
+
+    Action-family classification needs the unquoted chapeau even when a source
+    places a quoted Act title before the action verb.  Reconstruct that chapeau
+    from the parsed XML boundary (dropping ``quotedText``/``quotedContent`` and
+    retaining their tails) rather than rescanning a flattened payload for legal
+    meaning.  The fallback is used only for malformed/direct callers with no
+    source element.
+    """
+    if elem is None:
+        return fallback
+    parts: list[str] = []
+
+    def walk(node: ET.Element) -> None:
+        if node.text:
+            parts.append(node.text)
+        for child in node:
+            if _localname(child.tag) in _NON_TARGET_REF_CONTAINER_TAGS:
+                if child.tail:
+                    parts.append(child.tail)
+                continue
+            walk(child)
+            if child.tail:
+                parts.append(child.tail)
+
+    walk(elem)
+    prose = _collapse_ws_strip("".join(parts))
+    return prose or fallback
 
 
 # Curly/straight quote marks the USLM wraps around an inline literal in the
@@ -11084,6 +11126,27 @@ def _lower_instruction(
         else ()
     )
     family = _classify_action(actions, raw_text)
+    amend_to_read_classifier_provenance: tuple[str, ...] = ()
+    # ``_classify_action`` normally uses the prose before the first quote as its
+    # action prefix.  A quoted Act title can precede the action verb, however,
+    # so that prefix ends too early (PL 116-94 §212(a)(3)(D): ``Act entitled
+    # “...” ... is amended to read ...``).  Re-run only this one family against
+    # the parsed source prose with typed quoted operands removed; a sole typed
+    # ``amend`` action plus the unquoted ``amended to read`` chapeau is enough to
+    # route into the existing payload/target proof.  Payload text cannot trigger
+    # this lane because ``_unquoted_instruction_text`` drops its container.
+    if (
+        family == "unknown"
+        and set(actions) == {"amend"}
+        and _AMENDED_TO_READ_RE.search(
+            _unquoted_instruction_text(source_unit, raw_text)
+        )
+        is not None
+    ):
+        family = "amend_to_read"
+        amend_to_read_classifier_provenance = (
+            RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX,
+        )
     # ``is amended as follows`` is not the same classifier family as the
     # established ``to read as follows`` chapeau.  Route it only when the
     # typed payload/target recognizer proves a single matching structural child;
@@ -14958,6 +15021,7 @@ def _lower_instruction(
                 rule_id=replacement_rule_id,
                 payload=payload_node,
                 extra_provenance_tags=(
+                    *amend_to_read_classifier_provenance,
                     *(
                         (RULE_AMEND_TO_READ_SOURCE_CATCHLINE,)
                         if projected_source_catchline

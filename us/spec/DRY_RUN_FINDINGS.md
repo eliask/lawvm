@@ -1522,6 +1522,20 @@ unique labels.  Synthetic positive/negative and composition tests, the
 archive-backed PL 116-31 lowering witness, and the Title 18 2018→2020 row pin
 the exact byte-equal replay and no sibling deletion.
 
+## F86 — quoted Act titles do not hide amend-to-read chapeaux — RESOLVED (lowering)
+
+PL 116-94 §212(a)(3)(D) places a quoted Act title before the typed phrase
+`is amended to read as follows`.  The former action-prefix prefilter stopped at
+that first quote and left the instruction as `us_amendatory_unrecognized_form`,
+despite an explicit 2 U.S.C. §1802 target and typed `quotedContent` replacement.
+The lowerer now reconstructs only the parsed unquoted source boundary (dropping
+typed quoted operands and retaining their tails) for this one classifier recovery;
+payload prose cannot trigger it.  The operation carries the named
+`us_amend_to_read_quoted_target_prefix` provenance, while its pending effective
+condition remains owned by the temporal dry-run lane.  Synthetic positive/negative
+production-path tests and the canonical PL 116-94 lowering witness pin the
+recovery and its replay boundary.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

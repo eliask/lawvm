@@ -53,7 +53,9 @@ from lawvm.us_federal.amendatory import (
     RULE_ADD_AT_END_PUNCT,
     RULE_ADD_AT_END_NEW_SECTIONS,
     RULE_AMEND_AS_FOLLOWS,
+    RULE_AMEND_TO_READ,
     RULE_AMEND_TO_READ_SOURCE_CATCHLINE,
+    RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX,
     RULE_ACT_SECTION_REFERENCE_MAPPING,
     RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
@@ -2785,6 +2787,86 @@ def test_amend_to_read_without_sunset_language_lowers_immediately():
     instr = report.instructions[0]
     assert instr.operation is not None
     assert instr.operation.action is StructuralAction.REPLACE
+
+
+def test_amend_to_read_recovers_chapeau_after_quoted_act_title():
+    # A quoted Act title before the typed action used to truncate the classifier's
+    # action prefix at the title quote, leaving this otherwise ordinary
+    # amend-to-read as ``unrecognized_form``.  The parsed source boundary now
+    # drops only quoted operands before re-running the family recognizer.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t2/s1802">The first section of the Act entitled '
+        '“An Act to fix the annual rates of pay” (2 U.S.C. 1802)</ref> '
+        '<amendingAction type="amend">is amended</amendingAction> '
+        'to read as follows:<quotedContent>SECTION 1. COMPENSATION. '
+        '“The compensation is fixed by this Act.”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="2").instructions[0]
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.action == "amend_to_read"
+    assert instr.witness_rule_id == RULE_AMEND_TO_READ
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.payload is not None
+    assert RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX in instr.operation.provenance_tags
+
+
+def test_amend_to_read_classifier_does_not_scan_quoted_payload():
+    # NEGATIVE: payload prose may mention ``amended to read`` without owning the
+    # source chapeau.  The typed quoted-content boundary must keep this unit on
+    # the visible unrecognized residual rather than minting a replacement.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t2/s1802">Section 1802 of title 2</ref> is amended '
+        '<amendingAction type="amend">is amended</amendingAction> with the '
+        'following note:<quotedContent>The phrase “amended to read as '
+        'follows” is not an operative instruction.</quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="2").instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == UNRECOGNIZED_AMENDATORY_FORM_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl116_94_quoted_act_title_amend_to_read_lowers():
+    # Canonical witness: PL 116-94 §212(a)(3)(D) places the Act title in quoted
+    # prose before ``is amended to read as follows``.  Its typed quotedContent
+    # payload and explicit 2 U.S.C. target provide the execution proof; the
+    # pending effective-condition status is handled later by the temporal lane.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 116, 94)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 116-94",
+        enacted="2019-12-20",
+        proof_title="2",
+    )
+    instr = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s212/a/3/D")
+    )
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.witness_rule_id == RULE_AMEND_TO_READ
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "2"), ("section", "1802"))
+    )
+    assert RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX in instr.operation.provenance_tags
 
 
 def test_amend_as_follows_single_matching_payload_lowers_to_replace():
