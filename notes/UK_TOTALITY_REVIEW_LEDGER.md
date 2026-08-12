@@ -2827,3 +2827,19 @@ Evidence and gates:
 The archive census carried by the imported evidence note remains a historical,
 observation-only witness; no positive R9b adapter or source/effect promotion is
 claimed by this sync.
+
+### v366 affected CI gate after UK sync (2026-08-12)
+
+The complete change-scoped gate now passes after the isolated UK sync and shard
+ownership correction: Ruff, Ty, ownership, and boundary guards are green;
+``tools_audit_release`` passes 430 tests with one expected skip; the full UK
+shard passes 5,966 tests with three expected skips; and release hygiene is
+green.  All heavy commands ran under an 8 GiB ``systemd-run`` scope with swap
+disabled.  The timing report identifies the UK shard as the expected overweight
+owner (814 seconds for 226 files), not a correctness failure.
+
+The gate caught and closed one concrete catalog-accounting omission: the typed
+``uk_coordinate_manifest`` tool was not listed in ``scripts/test_shard.py``;
+its ownership mapping is now covered by the shard mapping test and commit
+``09bfb05ae``.  No generated timing artifact is tracked, and the worktree
+remains clean and descended from local and origin ``master``.
