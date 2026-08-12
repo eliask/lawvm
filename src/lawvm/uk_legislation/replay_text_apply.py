@@ -4269,20 +4269,29 @@ class UKReplayTextApplyMixin:
                     )
                 return rebuilt, True
 
-            if len(text_nodes) != 1:
+            # A schedule target may contain many flattened definition text
+            # nodes.  Search them only through the source-named term and
+            # ordinal boundary, then require exactly one changed candidate;
+            # the old ``len(text_nodes) == 1`` shortcut incorrectly rejected
+            # a valid flat definition child whenever sibling definitions were
+            # present in the same schedule.
+            candidate_rewrites: list[TextNodeRewriteCandidate] = []
+            for text_path, text_node in text_nodes:
+                if not text_node.text:
+                    continue
+                new_text, changed = _rewrite_flat_definition_child_ordinal_text(
+                    text_node.text,
+                    term=term,
+                    child_label=child_label,
+                    replacement=replacement,
+                    allow_punctuation_spacing=allow_punctuation_spacing,
+                    allow_word_punctuation_elision=allow_word_punctuation_elision,
+                )
+                if changed:
+                    candidate_rewrites.append((text_path, text_node, new_text))
+            if len(candidate_rewrites) != 1:
                 return node, False
-
-            text_path, text_node = text_nodes[0]
-            new_text, changed = _rewrite_flat_definition_child_ordinal_text(
-                text_node.text or "",
-                term=term,
-                child_label=child_label,
-                replacement=replacement,
-                allow_punctuation_spacing=allow_punctuation_spacing,
-                allow_word_punctuation_elision=allow_word_punctuation_elision,
-            )
-            if not changed:
-                return node, False
+            text_path, text_node, new_text = candidate_rewrites[0]
             replacement_node = dc_replace(text_node, text=new_text)
             if not text_path:
                 self._replace_node_in_statute(text_node, replacement_node)

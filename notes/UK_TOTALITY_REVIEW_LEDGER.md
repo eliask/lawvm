@@ -2405,3 +2405,30 @@ Evidence and gates:
 Remaining definition-entry shape gaps and absent-live-anchor residuals remain
 typed and conserved; this family does not widen targets or claim oracle
 agreement.
+
+### v351 UK flat definition-child ordinal replay (2026-08-12)
+
+An enacted Schedule definition entry can flatten an ordered child list into
+one text node while sibling definitions remain separate nodes.  The existing
+ordinal boundary proof was correct, but replay rejected the case because it
+required the entire schedule target to contain one text node.  Replay now
+searches each text surface only through the source-named definition term and
+child ordinal, requires exactly one changed candidate, and preserves all
+unrelated sibling entries.  No label or ordinal is inferred from a global
+schedule scan.
+
+Evidence and gates:
+
+- synthetic production-path witness with two sibling schedule entries proves
+  paragraph-(a) deletion changes only the named flat entry and emits
+  `uk_replay_definition_child_flat_ordinal_text_rewrite_applied`;
+- real `ukpga/2003/44` witness (`Committed for trial`, paragraph (a)) now
+  emits the same nonblocking recovery instead of
+  `uk_replay_definition_child_shape_gap`; the source-pathology residual count
+  falls 27→26 and no unrelated target or oracle surface changes;
+- replay-adjudication plus full schedule-compile suites pass (1,929 combined
+  focused/replay/compile tests in the validation run), with Ruff/Ty clean.
+
+The remaining six definition-entry shape gaps are source/live chronology or
+entry-shape residuals and remain conserved; this change does not synthesize
+missing definitions or widen a repeal target.

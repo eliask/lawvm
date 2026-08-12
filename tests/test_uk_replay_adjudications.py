@@ -13302,6 +13302,65 @@ def test_executor_applies_definition_child_repeal_without_bare_term_deletion() -
     assert adjudications[0].detail["source_shape"] == "flat_definition_child_ordinal_selector"
 
 
+def test_executor_applies_flat_definition_child_with_sibling_schedule_entries() -> None:
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SCHEDULE_ENTRY,
+                        text=(
+                            '" Committed for trial " means—\n\n\n\n'
+                            "in relation to England and Wales, committed in custody "
+                            "or on bail by a magistrates' court; [1889]\n\n\n\n"
+                            "in relation to Northern Ireland, committed in custody "
+                            "or on bail by a magistrates' court. [1979]"
+                        ),
+                        attrs={"definition_term": "Committed for trial"},
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.SCHEDULE_ENTRY,
+                        text='"Other term" means another value;',
+                        attrs={"definition_term": "Other term"},
+                    ),
+                ),
+            ),
+        ),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_flat_definition_child_with_sibling",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("schedule", "1"),), root="supplements"),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.DELETE,
+                selector=TextSelector(
+                    match_text="TEXT_DEFINITION_CHILD_PARAGRAPH_Committed for trial\x1fa",
+                    occurrence=0,
+                ),
+            ),
+            source=_source(),
+        )
+    )
+
+    first, second = executor.statute.supplements[0].children
+    assert "England and Wales" not in (first.text or "")
+    assert "Northern Ireland" in (first.text or "")
+    assert second.text == '"Other term" means another value;'
+    assert [finding.kind for finding in adjudications] == [
+        "uk_replay_definition_child_flat_ordinal_text_rewrite_applied"
+    ]
+
+
 def test_executor_applies_definition_child_repeal_to_preserved_ordered_list_child() -> None:
     adjudications: list[CompileAdjudication] = []
     statute = IRStatute(
