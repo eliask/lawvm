@@ -112,6 +112,17 @@ class TestFailLoudRatchet:
         assert len(records) == 9
         assert sum(1 for record in records if record["waived"]) == 3
 
+    def test_build_and_freshness_typed_error_carriers_are_live(self) -> None:
+        expected = {
+            "src/lawvm/tools/build.py": 4,
+            "src/lawvm/tools/freshness.py": 5,
+        }
+        for rel_path, waived_count in expected.items():
+            source = (_REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            records = _INV.scan_file_fail_loud_sites(rel_path, source)
+            assert records
+            assert sum(1 for record in records if record["waived"]) == waived_count
+
     def test_no_new_silent_broad_except(self) -> None:
         baseline = _load_baseline()
         state = _INV.scan_fail_loud_ratchet(_REPO_ROOT)
