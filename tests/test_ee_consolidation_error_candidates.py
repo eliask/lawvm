@@ -13,7 +13,10 @@ from typing import Optional, cast
 
 from lawvm.estonia.consolidation_error_candidates import (
     CONSOLIDATION_SIDE_ERROR_BUCKETS,
+    ConsolidationCandidatePairFailure,
+    ConsolidationCandidatePairInput,
     UNADJUDICATED_TRIAGE_BUCKET,
+    build_consolidation_candidate_run_report,
     consolidation_error_candidates,
     report_to_jsonable,
 )
@@ -321,3 +324,24 @@ def test_report_has_adjudication_flag() -> None:
     assert no_adj.has_residual_adjudication is False
     assert no_adj.strong_count == 0
     assert no_adj.triage_count == 2
+
+
+def test_run_report_retains_typed_pair_failure() -> None:
+    pair = ConsolidationCandidatePairInput(
+        base_id="BASE",
+        oracle_id="ORACLE",
+        title="Test Statute",
+        as_of="2024-01-01",
+    )
+
+    def _raise(**_kwargs: object) -> object:
+        raise RuntimeError("replay unavailable")
+
+    report = build_consolidation_candidate_run_report((pair,), replay=_raise)
+
+    assert report.pair_reports == ()
+    assert len(report.errors) == 1
+    failure = report.errors[0]
+    assert isinstance(failure, ConsolidationCandidatePairFailure)
+    assert failure.base_id == "BASE"
+    assert failure.error == "RuntimeError: replay unavailable"
