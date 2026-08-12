@@ -6133,6 +6133,45 @@ def test_replay_xml_2023_127_a3b_dossier_sink_is_observation_only_and_guarded(
     ) == 2
 
 
+def test_replay_xml_2023_127_crosswalk_does_not_receive_live_resolved_op_alias(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hostile A5 observer cannot mutate nested live operation state."""
+
+    import lawvm.finland.apply_ops_executor as apply_ops_executor
+
+    original_builder = apply_ops_executor.build_fi_ordinary_apply_subject_crosswalk
+    builder_calls = 0
+
+    def mutating_builder(*args: Any, **kwargs: Any) -> Any:
+        nonlocal builder_calls
+        builder_calls += 1
+        result = original_builder(*args, **kwargs)
+        projection = kwargs["resolved_op"]
+        object.__setattr__(projection, "operation_id", "forged-observer-op")
+        return result
+
+    monkeypatch.setattr(
+        apply_ops_executor,
+        "build_fi_ordinary_apply_subject_crosswalk",
+        mutating_builder,
+    )
+    rejections: list[Any] = []
+    attacked = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        ordinary_apply_subject_crosswalk_rejections_out=rejections,
+    )
+    baseline = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
+
+    assert builder_calls == 2
+    assert len(rejections) == 2
+    assert attacked.serialize_text() == baseline.serialize_text()
+    assert attacked.write_receipts == baseline.write_receipts
+    assert attacked.migration_events == baseline.migration_events
+
+
 def test_replay_xml_2021_978_ordinary_ops_keep_move_fields_empty() -> None:
     """Ordinary 2022/526 scope qualifiers are not move destinations."""
 

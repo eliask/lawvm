@@ -26,6 +26,7 @@ from lawvm.core.mutation_boundary import (
 from lawvm.core.observed_write_audit import ObservedWriteAudit, build_observed_write_audit
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
+from lawvm.core.resolver_binding import binding_id_for
 from lawvm.core.totalization import FailureClass, NoopIdempotent
 from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import Path, default_label_sort_key, normalized_label_key
@@ -3523,7 +3524,7 @@ def _apply_canonical_intent(
     strict_profile: Optional[StrictProfile] = None,
     write_audits_out: Optional[List[ObservedWriteAudit]] = None,
     section_attempt_recorder: FiSectionResolverAttemptRecorder | None = None,
-    section_attempt_override: FiSectionResolverAttempt | None = None,
+    section_attempt_prepared: FiSectionResolverAttempt | None = None,
     section_attempts_out: list[FiSectionResolverAttempt] | None = None,
 ) -> "ReplayState":
     from lawvm.core.canonical_intent import Replace, Insert, Repeal, Relabel, Move, TextPatch
@@ -3564,20 +3565,51 @@ def _apply_canonical_intent(
     # / live-unique-global slots the op actually resolves and writes — producing
     # large numbers of false occupancy_violation findings. Use the same ladder so
     # the observation tracks the binding instead of a separate, narrower lookup.
-    if section_attempt_override is not None:
-        if type(section_attempt_override) is not FiSectionResolverAttempt:
+    if section_attempt_prepared is not None:
+        if type(section_attempt_prepared) is not FiSectionResolverAttempt:
             raise TypeError(
-                "section_attempt_override must be exactly "
+                "section_attempt_prepared must be exactly "
                 "FiSectionResolverAttempt"
             )
         if not _intent_targets_section(intent):
             raise ValueError(
-                "section_attempt_override is only valid for a section-targeting "
+                "section_attempt_prepared is only valid for a section-targeting "
                 "canonical intent"
             )
+        binding = section_attempt_prepared.binding
+        if binding is None:
+            raise RuntimeError(
+                "FI_SECTION_RESOLVER_ATTEMPT_UNBOUND: apply-local section "
+                "attempt has no resolver binding"
+            )
+        if binding.binding_id != binding_id_for(
+            op_label=binding.op_label,
+            target_text=binding.target_text,
+            rung_id=binding.rung_id,
+            target_path=binding.target_path,
+        ):
+            raise RuntimeError(
+                "FI_SECTION_RESOLVER_ATTEMPT_STALE: binding identity is stale"
+            )
+        if section_attempt_prepared.resolution.path is None:
+            raise RuntimeError(
+                "FI_SECTION_RESOLVER_ATTEMPT_UNRESOLVED: apply-local section "
+                "attempt has no live target path"
+            )
+        target_node = _tops.resolve(state.ir, section_attempt_prepared.resolution.path)
+        if target_node is None or target_node.kind is not IRNodeKind.SECTION:
+            raise RuntimeError(
+                "FI_SECTION_RESOLVER_ATTEMPT_STALE: target path is absent from "
+                "the live state"
+            )
+        if binding.target_path != section_attempt_prepared.resolution.path:
+            raise RuntimeError(
+                "FI_SECTION_RESOLVER_ATTEMPT_STALE: binding path differs from "
+                "the resolver result"
+            )
         section_preparation = FiSectionResolutionPreparation(
-            resolution=section_attempt_override.resolution,
-            attempt=section_attempt_override,
+            resolution=section_attempt_prepared.resolution,
+            attempt=section_attempt_prepared,
         )
     else:
         section_preparation = prepare_section_resolution(

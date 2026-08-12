@@ -62,7 +62,7 @@ def apply_op(
     replay_history_ops: Optional[List[_LegalOperation]] = None,
     strict_profile: Optional[StrictProfile] = None,
     write_audits_out: Optional[List[ObservedWriteAudit]] = None,
-    section_attempt_override: FiSectionResolverAttempt | None = None,
+    _section_attempt_prepared: FiSectionResolverAttempt | None = None,
 ) -> ReplayState:
     """Apply one amendment operation. Pure: state in → state out, no mutation.
 
@@ -89,7 +89,7 @@ def apply_op(
         replay_history_ops=replay_history_ops,
         strict_profile=strict_profile,
         write_audits_out=write_audits_out,
-        section_attempt_override=section_attempt_override,
+        _section_attempt_prepared=_section_attempt_prepared,
     )
 
 
@@ -118,7 +118,7 @@ def _apply_op_with_attempt_recorder(
     replay_history_ops: Optional[List[_LegalOperation]] = None,
     strict_profile: Optional[StrictProfile] = None,
     write_audits_out: Optional[List[ObservedWriteAudit]] = None,
-    section_attempt_override: FiSectionResolverAttempt | None = None,
+    _section_attempt_prepared: FiSectionResolverAttempt | None = None,
 ) -> ReplayState:
     """Run the canonical apply path with an output-only evidence recorder."""
 
@@ -143,6 +143,6 @@ def _apply_op_with_attempt_recorder(
         strict_profile=strict_profile,
         write_audits_out=write_audits_out,
         _section_attempt_recorder=recorder,
-        _section_attempt_override=section_attempt_override,
+        _section_attempt_prepared=_section_attempt_prepared,
         _section_attempts_out=section_attempts_out,
     )

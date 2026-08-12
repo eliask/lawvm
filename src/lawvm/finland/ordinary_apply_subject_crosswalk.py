@@ -13,8 +13,11 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, TypeAlias
 
-from lawvm.core.ir import LegalOperation
-from lawvm.core.operation_calculus import project_operation_identity
+from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.operation_calculus import (
+    OperationIdentityProjection,
+    project_operation_identity,
+)
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
     ExecutionSubjectMember,
@@ -23,6 +26,7 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
 from lawvm.core.promotion_chain_carriers.hashing import (
     JsonValue,
     canonical_json_bytes,
+    canonical_json_hash,
     content_address,
 )
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
@@ -79,6 +83,82 @@ class FiOrdinaryApplySubjectCrosswalkCode(StrEnum):
         "FI_ORDINARY_A5_CROSSWALK_TARGET_EQUIVALENCE_MISMATCH"
     )
     BEFORE_STATE_INVALID = "FI_ORDINARY_A5_CROSSWALK_BEFORE_STATE_INVALID"
+
+
+@dataclass(frozen=True, slots=True)
+class FiOrdinaryApplyResolvedOperationProjection:
+    """Immutable operation facts exposed to the evidence-only crosswalk.
+
+    The live ``ResolvedOp`` carries mutable IR/source compatibility shells and
+    is owned by apply.  Passing it through an observation builder would let a
+    hostile adapter mutate legal input by alias.  This carrier retains only
+    the exact typed facts the crosswalk is allowed to inspect.
+    """
+
+    operation_id: str
+    identity: OperationIdentityProjection
+    target_address: LegalAddress
+    closed_executable_operation_hash: str
+
+    def __post_init__(self) -> None:
+        if type(self.operation_id) is not str or not self.operation_id.strip():
+            raise ValueError("operation_id must be canonical non-empty text")
+        if type(self.identity) is not OperationIdentityProjection:
+            raise TypeError("identity must be exactly OperationIdentityProjection")
+        if type(self.target_address) is not LegalAddress:
+            raise TypeError("target_address must be exactly LegalAddress")
+        if type(self.closed_executable_operation_hash) is not str:
+            raise TypeError("closed_executable_operation_hash must be exact text")
+        if not self.closed_executable_operation_hash.startswith("sha256:"):
+            raise ValueError("closed_executable_operation_hash must be a content hash")
+
+    @property
+    def op_id(self) -> str:
+        """Compatibility spelling for old evidence/account projections."""
+
+        return self.operation_id
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": "lawvm.fi.ordinary_a5_resolved_operation_projection.v1",
+            "operation_id": self.operation_id,
+            "identity": self.identity.to_projection(),
+            "target_address": {
+                "path": [list(step) for step in self.target_address.path],
+                "special": (
+                    self.target_address.special.value
+                    if self.target_address.special is not None
+                    else None
+                ),
+                "ordinals": [list(row) for row in self.target_address.ordinals],
+                "root": self.target_address.root,
+            },
+            "closed_executable_operation_hash": self.closed_executable_operation_hash,
+            "replay_authorized": False,
+        }
+
+
+def project_fi_ordinary_apply_resolved_operation(
+    resolved_op: ResolvedOp,
+) -> FiOrdinaryApplyResolvedOperationProjection:
+    """Detach exact crosswalk facts from one live apply operation."""
+
+    if type(resolved_op) is not ResolvedOp:
+        raise TypeError("resolved_op must be exactly ResolvedOp")
+    operation = resolved_op.op.lo
+    if type(operation) is not LegalOperation:
+        raise ValueError("resolved op has no exact LegalOperation owner")
+    target_address = resolved_op.resolved_target_address
+    if type(target_address) is not LegalAddress:
+        raise ValueError("resolved op has no exact LegalAddress target")
+    identity = project_operation_identity(operation)
+    closed = extract_closed_executable_operation(resolved_op)
+    return FiOrdinaryApplyResolvedOperationProjection(
+        operation_id=resolved_op.op_id,
+        identity=identity,
+        target_address=target_address,
+        closed_executable_operation_hash=canonical_json_hash(closed),
+    )
 
 
 def _bounded_detail(error: Exception) -> str:
@@ -220,7 +300,7 @@ class FiOrdinaryApplySubjectCrosswalk:
 
     dossier: FiOrdinaryCandidateDossier
     ordinary_member: FiOrdinaryCandidateMember
-    resolved_op: ResolvedOp
+    resolved_op: FiOrdinaryApplyResolvedOperationProjection
     apply_subject: ExecutionSubjectDescriptor
     resolver_record: ResolverBindingAccountRecord
     resolver_attempt: FiSectionResolverAttempt
@@ -282,8 +362,11 @@ class FiOrdinaryApplySubjectCrosswalk:
             raise ValueError("A3 member is detached from its dossier")
         if self.ordinary_member.member_id != self.ordinary_member.recompute_member_id():
             raise ValueError("A3 member identity is stale")
-        if type(self.resolved_op) is not ResolvedOp:
-            raise TypeError("resolved_op must be exactly ResolvedOp")
+        if type(self.resolved_op) is not FiOrdinaryApplyResolvedOperationProjection:
+            raise TypeError(
+                "resolved_op must be exactly "
+                "FiOrdinaryApplyResolvedOperationProjection"
+            )
         if type(self.apply_subject) is not ExecutionSubjectDescriptor:
             raise TypeError("apply_subject must be exactly ExecutionSubjectDescriptor")
         if self.apply_subject.kind is not SubjectKind.SINGLE:
@@ -358,18 +441,14 @@ class FiOrdinaryApplySubjectCrosswalk:
         if self.resolver_attempt.binding != binding:
             raise ValueError("resolver attempt does not carry the resolver owner")
 
-        operation = self.resolved_op.op.lo
-        if type(operation) is not LegalOperation:
-            raise ValueError("resolved op has no exact LegalOperation owner")
-        closed = extract_closed_executable_operation(self.resolved_op)
-        if canonical_json_bytes(closed) != canonical_json_bytes(
+        identity = self.resolved_op.identity
+        if identity.residuals:
+            raise ValueError("live operation identity carries residuals")
+        if self.resolved_op.closed_executable_operation_hash != canonical_json_hash(
             apply_member.closed_executable_operation
         ):
             raise ValueError("live resolved op closed projection differs from apply subject")
-        identity = project_operation_identity(operation)
         canonical_member = self.ordinary_member.canonical_member
-        if identity.residuals:
-            raise ValueError("live operation identity carries residuals")
         if (
             identity.occurrence_id != canonical_member.occurrence_id
             or identity.effect_id != canonical_member.effect_id
@@ -381,9 +460,7 @@ class FiOrdinaryApplySubjectCrosswalk:
             raise ValueError("live operation occurrence/effect does not bind the A3 member")
         if self.resolved_op.op_id != canonical_member.operation_id:
             raise ValueError("live operation compatibility id differs from A3 canonical owner")
-        legal_target = self.resolved_op.resolved_target_address
-        if legal_target is None:
-            raise ValueError("live resolved operation has no target address")
+        legal_target = self.resolved_op.target_address
         expected_equivalence = _resolver_legal_path_equivalence(
             binding.target_path,
             tuple(legal_target.path),
@@ -412,6 +489,7 @@ class FiOrdinaryApplySubjectCrosswalk:
             "occurrence_id": canonical_member.occurrence_id,
             "effect_id": canonical_member.effect_id,
             "semantic_projection_hash": canonical_member.semantic_projection_hash,
+            "resolved_operation": self.resolved_op.to_canonical_dict(),
             "a3_unbound_subject_root": self.a3_unbound_subject_root,
             "a3_unbound_subject_leaf_hash": self.a3_unbound_subject_leaf_hash,
             "apply_subject_root": self.apply_subject_root,
@@ -425,6 +503,13 @@ class FiOrdinaryApplySubjectCrosswalk:
 
     def recompute_root(self) -> str:
         return content_address(_CROSSWALK_DOMAIN, self._identity_body())
+
+    def matches_resolved_op(self, resolved_op: ResolvedOp) -> bool:
+        """Recompute the live operation projection at an apply boundary."""
+
+        return self.resolved_op == project_fi_ordinary_apply_resolved_operation(
+            resolved_op
+        )
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -456,7 +541,7 @@ def build_fi_ordinary_apply_subject_crosswalk(
     *,
     dossier: FiOrdinaryCandidateDossier,
     ordinary_member: FiOrdinaryCandidateMember,
-    resolved_op: ResolvedOp,
+    resolved_op: FiOrdinaryApplyResolvedOperationProjection,
     apply_subject: ExecutionSubjectDescriptor,
     resolver_record: ResolverBindingAccountRecord,
     resolver_attempt: FiSectionResolverAttempt,
@@ -518,9 +603,11 @@ def build_fi_ordinary_apply_subject_crosswalk(
 
 __all__ = [
     "FI_ORDINARY_A5_SUBJECT_CROSSWALK_RULE_ID",
+    "FiOrdinaryApplyResolvedOperationProjection",
     "FiOrdinaryApplySubjectCrosswalk",
     "FiOrdinaryApplySubjectCrosswalkCode",
     "FiOrdinaryApplySubjectCrosswalkRejection",
     "FiOrdinaryApplySubjectCrosswalkResult",
     "build_fi_ordinary_apply_subject_crosswalk",
+    "project_fi_ordinary_apply_resolved_operation",
 ]

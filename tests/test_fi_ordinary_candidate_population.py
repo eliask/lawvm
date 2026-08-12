@@ -48,6 +48,7 @@ from lawvm.finland.ordinary_apply_subject_crosswalk import (
     FiOrdinaryApplySubjectCrosswalkCode,
     FiOrdinaryApplySubjectCrosswalkRejection,
     build_fi_ordinary_apply_subject_crosswalk,
+    project_fi_ordinary_apply_resolved_operation,
 )
 from lawvm.finland.ops import SectionPathResolution
 from lawvm.finland.promotion_occupancy import _resolver_legal_path_equivalence
@@ -380,7 +381,7 @@ def _crosswalk_fixture(
     result = build_fi_ordinary_apply_subject_crosswalk(
         dossier=dossier,
         ordinary_member=member,
-        resolved_op=rop,
+        resolved_op=project_fi_ordinary_apply_resolved_operation(rop),
         apply_subject=apply_subject,
         resolver_record=resolver_record,
         resolver_attempt=attempt,

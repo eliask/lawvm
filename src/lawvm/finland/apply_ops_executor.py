@@ -63,6 +63,7 @@ from lawvm.finland.ordinary_apply_subject_crosswalk import (
     FiOrdinaryApplySubjectCrosswalkCode,
     FiOrdinaryApplySubjectCrosswalkRejection,
     build_fi_ordinary_apply_subject_crosswalk,
+    project_fi_ordinary_apply_resolved_operation,
 )
 from lawvm.finland.promotion_occupancy import (
     FiPromotionApplySequencer,
@@ -235,7 +236,7 @@ def _build_ordinary_apply_subject_crosswalk_for_op(
     result = build_fi_ordinary_apply_subject_crosswalk(
         dossier=dossier,
         ordinary_member=ordinary_member,
-        resolved_op=rop,
+        resolved_op=project_fi_ordinary_apply_resolved_operation(rop),
         apply_subject=apply_subject,
         resolver_record=resolver_record,
         resolver_attempt=attempt,
@@ -1227,11 +1228,6 @@ def _apply_ops_to_tree_typed(
                     temporal_target_statute=request.temporal_target_statute,
                     promotion_preapply_occupancy_input=ordinary_promotion_input,
                     ordinary_apply_subject_crosswalk=ordinary_subject_crosswalk,
-                    section_attempt_override=(
-                        ordinary_subject_crosswalk.resolver_attempt
-                        if ordinary_subject_crosswalk is not None
-                        else None
-                    ),
                 ),
                 ApplyResolvedOpSinks(
                     write_receipts_out=write_receipts_out,
@@ -1252,6 +1248,9 @@ def _apply_ops_to_tree_typed(
                     ),
                     promotion_apply_terminal_residuals_out=(
                         sinks.promotion_apply_terminal_residuals_out
+                    ),
+                    ordinary_apply_subject_crosswalk_rejections_out=(
+                        sinks.ordinary_apply_subject_crosswalk_rejections_out
                     ),
                 ),
             )

@@ -962,7 +962,7 @@ class FiPromotionApplyOccurrence:
                     "FiOrdinaryApplySubjectCrosswalk or None"
                 )
             if (
-                crosswalk.resolved_op != self.resolved_op
+                not crosswalk.matches_resolved_op(self.resolved_op)
                 or crosswalk.apply_subject_root != self.execution_subject_root
                 or crosswalk.apply_subject_leaf_hash != self.subject_leaf_hash
                 or crosswalk.before_state != self.before_state
