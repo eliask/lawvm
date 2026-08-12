@@ -126,6 +126,13 @@ class OracleCheckpointProof:
             raise TypeError("gap_reasons must be a tuple of typed checkpoint gaps")
         if len(set(self.gap_reasons)) != len(self.gap_reasons):
             raise ValueError("checkpoint gap reasons must be unique")
+        if (
+            self.gap_reasons
+            and self.coverage is OracleCheckpointCoverage.COMPLETE
+        ):
+            raise ValueError(
+                "a complete checkpoint proof cannot carry gap reasons"
+            )
         if type(self.selection_residual_digest) is not str:
             raise TypeError("selection_residual_digest must be text")
         if self.selection_residual_digest and not _SHA256_RE.fullmatch(
