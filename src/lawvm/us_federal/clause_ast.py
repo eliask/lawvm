@@ -38,6 +38,7 @@ from lawvm.us_federal.amendatory import (
     _localname,
     _multi_section_head_items,
     _parse_explicit_subunit_target_list,
+    _prior_sibling_target_resolution,
     _quoted_content_node,
     _refine_with_subunit_scope_anchor,
     _shallow_text,
@@ -70,6 +71,7 @@ CLAUSE_AST_REPLAY_BLOCKED_RULE_ID = "us_clause_ast_replay_authority_blocked"
 CLAUSE_AST_IDENTITY_COLLISION_RULE_ID = "us_clause_ast_source_identity_collision"
 CLAUSE_AST_SOURCE_TREE_RULE_ID = "us_clause_ast_source_tree_parser"
 CLAUSE_AST_SOURCE_TREE_PARENT_RULE_ID = "us_clause_ast_source_tree_parent_scope"
+CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID = "us_clause_ast_source_tree_sibling_scope"
 CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID = "us_clause_ast_source_tree_target_list"
 CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID = (
     "us_clause_ast_source_tree_structural_targets"
@@ -1550,6 +1552,7 @@ def _source_tree_target(
     *,
     origin: ClauseASTScopeOrigin,
     inherited_from: str = "",
+    resolution_rule_id: str = "",
 ) -> ClauseASTTarget:
     if address is None:
         return ClauseASTTarget(address=None, origin=ClauseASTScopeOrigin.UNRESOLVED)
@@ -1559,7 +1562,8 @@ def _source_tree_target(
         origin=origin,
         inherited_from=inherited_from,
         scope_stack=_source_tree_scope_stack(address),
-        resolution_rule_id=(
+        resolution_rule_id=resolution_rule_id
+        or (
             CLAUSE_AST_SOURCE_TREE_PARENT_RULE_ID
             if origin is ClauseASTScopeOrigin.INHERITED
             else ""
@@ -2002,6 +2006,22 @@ def build_clause_ast_source_tree(
                     origin=ClauseASTScopeOrigin.INHERITED,
                     inherited_from=parent_ids[element],
                 )
+        sibling_candidates: tuple[LegalAddress, ...] = ()
+        if target.address is None:
+            source_section = section_by_element.get(element)
+            if source_section is not None:
+                sibling_resolution = _prior_sibling_target_resolution(
+                    source_section,
+                    element,
+                )
+                if sibling_resolution.target is not None:
+                    target = _source_tree_target(
+                        sibling_resolution.target,
+                        origin=ClauseASTScopeOrigin.RELATIVE,
+                        resolution_rule_id=CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID,
+                    )
+                elif sibling_resolution.candidate_targets:
+                    sibling_candidates = sibling_resolution.candidate_targets
         base_address = target.address or declared_address or inherited_address
         target_list_candidates = _source_tree_target_list_candidates(
             source_scope_text,
@@ -2012,9 +2032,18 @@ def build_clause_ast_source_tree(
             # retain every address as an unresolved source residual.
             target = ClauseASTTarget(
                 address=None,
-                candidates=target_list_candidates,
+                candidates=tuple(
+                    dict.fromkeys((*sibling_candidates, *target_list_candidates))
+                ),
                 origin=ClauseASTScopeOrigin.UNRESOLVED,
                 resolution_rule_id=CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID,
+            )
+        elif sibling_candidates:
+            target = ClauseASTTarget(
+                address=None,
+                candidates=sibling_candidates,
+                origin=ClauseASTScopeOrigin.UNRESOLVED,
+                resolution_rule_id=CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID,
             )
         structural_targets = _source_tree_structural_targets(
             source_scope_text,
@@ -2056,6 +2085,9 @@ def build_clause_ast_source_tree(
         if target_list_candidates:
             node_residuals.append(CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID)
+        if sibling_candidates:
+            node_residuals.append(CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID)
+            residuals.append(CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID)
         if structural_targets is not None:
             node_residuals.append(CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID)

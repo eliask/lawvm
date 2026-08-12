@@ -2189,6 +2189,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "Inherited U.S. source scope is admitted only from the typed source-tree parent "
         "carrier; live-tree lookup, text similarity, and incidental order are excluded."
     ),
+    "us_clause_ast_source_tree_sibling_scope": (
+        "A U.S. source 'such section' sibling lane admits one unique typed prior-sibling "
+        "target, or preserves every conflicting candidate as an unresolved ClauseAST "
+        "residual; source order never selects an ambiguous target."
+    ),
     "us_clause_ast_source_tree_target_list": (
         "Plural U.S. source target lists preserve every typed candidate address as an "
         "unresolved ClauseAST residual; no list member is selected by order or promoted "
