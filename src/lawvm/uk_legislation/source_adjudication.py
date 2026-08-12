@@ -630,10 +630,17 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_replay_contextual_word_text_rewrite_applied",
         "uk_replay_amendment_insert_tail_text_rewrite_applied",
         "uk_replay_before_definition_text_rewrite_applied",
+        "uk_replay_in_definition_before_anchor_text_rewrite_applied",
         "uk_replay_definition_anchor_conjoined_term_normalized",
         "uk_replay_definition_anchor_parenthetical_translation_normalized",
         "uk_replay_definition_anchor_qualifier_phrase_normalized",
         "uk_replay_definition_entry_already_absent_observed",
+        # A typed definition-entry selector may be replayed against its
+        # explicit schedule parent when the enacted IR carries the entry as
+        # flat text.  This is witnessed target-resolution recovery, not an
+        # unresolved/unknown adjudication; the selector still proves its
+        # unique text preimage at the replay waist.
+        "uk_replay_definition_entry_flat_target_recovered",
         "uk_replay_appropriate_place_definition_entry_insert_resolved",
         "uk_replay_crossheading_structural_insert_already_materialized",
         "uk_replay_crossheading_structural_insert_resolved",

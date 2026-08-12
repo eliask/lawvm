@@ -20,6 +20,7 @@ from lawvm.uk_legislation.nlp_parser import US
 from lawvm.uk_legislation.provision_extractor import _instruction_text_before_amendment_container
 from lawvm.uk_legislation.source_context import (
     _source_ancestor_chain,
+    _source_text_before_extracted_child,
     _unique_source_ancestor_chain_by_tag_text,
 )
 from lawvm.uk_legislation.source_definition_context import (
@@ -43,6 +44,224 @@ _SOURCE_CARRIED_FRAGMENT_ACTION_RE = re.compile(
     r"\b(?:omit|repeal|substitute|insert)\b",
     flags=re.I,
 )
+
+# Source-owned definition-entry edits that are easy to misclassify as a
+# schedule-list mutation.  These productions deliberately require a named
+# definition entry in the same source clause; a bare quoted-word omission or
+# insertion remains owned by the ordinary text-fragment parser.  The returned
+# selectors are still legacy-compatible sentinels at the phase waist, but the
+# source formula (term, anchor, and action) is captured here once and replay
+# consumes only that typed fragment.
+UK_SOURCE_DEFINITION_ENTRY_INTERNAL_OMISSION_RULE_ID = (
+    "uk_effect_source_definition_entry_internal_text_omission"
+)
+UK_SOURCE_DEFINITION_ENTRY_INTERNAL_INSERT_RULE_ID = (
+    "uk_effect_source_definition_entry_internal_text_insertion"
+)
+UK_SOURCE_DEFINITION_ENTRY_AFTER_INSERT_RULE_ID = (
+    "uk_effect_source_definition_entry_after_insert"
+)
+UK_SOURCE_DEFINITION_ENTRY_REPEAL_RULE_ID = (
+    "uk_effect_source_definition_entry_repeal"
+)
+
+_SOURCE_DEFINITION_ENTRY_QUOTED_TERM = r"[\u201c\"'\u2018](?P<term>[^\u201d\"'\u2019]{1,240})[\u201d\"'\u2019]"
+_SOURCE_DEFINITION_ENTRY_QUOTED_TEXT = r"[\u201c\"'\u2018](?P<text>[^\u201d\"'\u2019]{1,500})[\u201d\"'\u2019]"
+
+
+def _has_definition_entry_context(
+    *,
+    text: str,
+    source_root: Optional[ET._Element],
+    extracted_el: Optional[ET._Element],
+) -> bool:
+    """Require source-owned definition-list context for a bare entry repeal.
+
+    Some UK source rows carry only ``omit the entry for ...`` while their
+    immediate parent says ``In Schedule 1 (words and expressions defined)``.
+    The row alone is indistinguishable from a schedule/table entry repeal, so
+    the parent carrier is part of the typed source witness.  Restrict the
+    context vocabulary to explicit definitions phrases; ``defined expressions``
+    in an index schedule does not qualify.
+    """
+    definition_context_re = re.compile(
+        r"\b(?:definitions?|words?\s+and\s+expressions?\s+defined)\b",
+        flags=re.I,
+    )
+    if definition_context_re.search(text):
+        return True
+    for ancestor in _source_ancestor_chain(source_root, extracted_el):
+        lead = _source_text_before_extracted_child(ancestor, extracted_el)
+        if definition_context_re.search(lead):
+            return True
+    return False
+
+
+def source_definition_entry_text_fragments(
+    *,
+    effect_type: str,
+    extracted_text: Optional[str],
+    source_root: Optional[ET._Element] = None,
+    extracted_el: Optional[ET._Element] = None,
+) -> tuple[dict[str, str], ...]:
+    """Parse direct source formulas that edit a named definition entry.
+
+    The effects feed often describes these rows only as ``words inserted`` or
+    ``words omitted`` and points at the containing Schedule 1.  A structural
+    schedule-list lowerer must not consume them: the source explicitly owns a
+    text anchor inside one named entry.  This parser is source-local and
+    bounded; it emits no operation authority by itself.
+    """
+    normalized_effect_type = " ".join(str(effect_type or "").lower().split())
+    if normalized_effect_type not in {
+        "word inserted",
+        "words inserted",
+        "word omitted",
+        "words omitted",
+        "word repealed",
+        "words repealed",
+    }:
+        return ()
+    text = " ".join((extracted_text or "").split()).strip()
+    if not text:
+        return ()
+
+    # ``In the entry that begins/headed X, omit Y`` and the longer
+    # ``in Schedule 1 ..., in the definition of X, omit Y`` forms.
+    omission_patterns = (
+        rf"\bin\s+(?:the\s+)?entry\s+(?:that\s+begins|headed)\s+{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
+        rf"[^.;]{{0,220}}?\bomit\s+(?:the\s+)?(?:words?\s+)?{_SOURCE_DEFINITION_ENTRY_QUOTED_TEXT}",
+        rf"\bin\s+(?:the\s+)?definition\s+of\s+{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
+        rf"[^.;]{{0,260}}?\b(?:omit|repeal)\s+(?:the\s+)?(?:words?\s+)?{_SOURCE_DEFINITION_ENTRY_QUOTED_TEXT}",
+    )
+    for pattern in omission_patterns:
+        match = re.search(pattern, text, flags=re.I | re.S)
+        if match is None:
+            continue
+        term = " ".join(match.group("term").split()).strip()
+        anchor = " ".join(match.group("text").split()).strip()
+        if not term or not anchor:
+            continue
+        return (
+            {
+                "original": f"TEXT_IN_DEFINITION_{term}{US}DELETE{US}{anchor}",
+                "replacement": "",
+                "source_definition_term": term,
+                "source_definition_anchor": anchor,
+                "target_refinement": "source_definition_entry",
+                "rule_id": UK_SOURCE_DEFINITION_ENTRY_INTERNAL_OMISSION_RULE_ID,
+            },
+        )
+
+    # ``in the definition/entry X, before|after Y insert Z``.  The paragraph
+    # qualifier, when present, is source context; replay still proves the
+    # unique named definition entry and anchor before changing text.
+    insert_match = re.search(
+        rf"\bin\s+(?:the\s+)?(?:definition\s+of|entry\s+(?:headed|that\s+begins))\s+"
+        rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
+        rf"[^.;]{{0,320}}?\b(?P<direction>before|after)\s+"
+        rf"[\u201c\"'\u2018](?P<anchor>[^\u201d\"'\u2019]{{1,300}})[\u201d\"'\u2019]"
+        rf"[^.;]{{0,100}}?\binsert(?:ed|ion)?\s*[^\u201c\"'\u2018\u2019\u201d]*"
+        rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TEXT}",
+        text,
+        flags=re.I | re.S,
+    )
+    if insert_match is not None:
+        # The bounded quote capture above deliberately does not attempt to
+        # parse nested quoted definitions.  If material text remains after the
+        # captured closing quote, this is a nested-quote source clause owned by
+        # the canonical fragment parser, not this simple definition-entry
+        # production; reject the candidate rather than truncating the payload
+        # at the first inner quote.
+        trailing_source = text[insert_match.end() :].strip().strip(".;")
+        if trailing_source:
+            insert_match = None
+    if insert_match is not None:
+        term = " ".join(insert_match.group("term").split()).strip()
+        anchor = " ".join(insert_match.group("anchor").split()).strip()
+        inserted = " ".join(insert_match.group("text").split()).strip()
+        direction = str(insert_match.group("direction") or "").lower()
+        if term and anchor and inserted and direction in {"before", "after"}:
+            replacement = inserted
+            if direction == "after":
+                joiner = "" if inserted.startswith((" ", ",", ".", ";", ":", ")")) else " "
+                replacement = f"{anchor}{joiner}{inserted}"
+            return (
+                {
+                    "original": f"TEXT_IN_DEFINITION_{term}{US}{direction.upper()}{US}{anchor}",
+                    "replacement": replacement,
+                    "source_definition_term": term,
+                    "source_definition_anchor": anchor,
+                    "source_definition_inserted_text": inserted,
+                    "target_refinement": "source_definition_entry",
+                    "rule_id": UK_SOURCE_DEFINITION_ENTRY_INTERNAL_INSERT_RULE_ID,
+                },
+            )
+
+    # ``After the entry that begins X insert— [definition payload]`` is an
+    # entry-level insertion, but its anchor is still a named definition term.
+    after_entry_match = re.search(
+        rf"\bafter\s+(?:the\s+)?entry\s+(?:that\s+begins|headed)\s+"
+        rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
+        rf"\s+insert(?:ed|ion)?\s*[\u2014\u2013-]\s*(?P<payload>.+?)\s*\.?$",
+        text,
+        flags=re.I | re.S,
+    )
+    if after_entry_match is not None:
+        term = " ".join(after_entry_match.group("term").split()).strip()
+        payload = " ".join(after_entry_match.group("payload").split()).strip()
+        if term and payload and _looks_like_definition_entry_payload(payload):
+            return (
+                {
+                    "original": f"TEXT_AFTER_DEFINITION_{term}",
+                    "replacement": payload,
+                    "source_definition_term": term,
+                    "source_anchor_definition_term": term,
+                    "source_definition_inserted_text": payload,
+                    "target_refinement": "source_definition_entry",
+                    "rule_id": UK_SOURCE_DEFINITION_ENTRY_AFTER_INSERT_RULE_ID,
+                },
+            )
+
+    # ``omit the entry for X, Y ...`` is a structural-looking feed row, but
+    # the source names definition terms rather than an arbitrary schedule
+    # child.  Emit one typed whole-entry text selector per quoted term.
+    entry_repeal_match = re.search(
+        r"\bomit\s+(?:the\s+)?(?:entry|entries)\s+for\s+(?P<terms>.+?)\s*[;.]?$",
+        text,
+        flags=re.I | re.S,
+    )
+    # A bare ``omit the entry for ...`` is the ordinary schedule-list family
+    # (including tables and index schedules).  Require an explicit
+    # ``definition(s)`` context before claiming that the quoted labels are
+    # definition entries; source wording such as ``defined expressions`` is
+    # intentionally left to the existing schedule-list recognizer.
+    if entry_repeal_match is not None and _has_definition_entry_context(
+        text=text,
+        source_root=source_root,
+        extracted_el=extracted_el,
+    ):
+        terms = tuple(
+            " ".join(match.group("term").split()).strip()
+            for match in re.finditer(
+                _SOURCE_DEFINITION_ENTRY_QUOTED_TERM,
+                entry_repeal_match.group("terms"),
+                flags=re.I | re.S,
+            )
+        )
+        terms = tuple(term for term in terms if term)
+        if terms:
+            return tuple(
+                {
+                    "original": f"TEXT_DEFINITION_ENTRY_{term}",
+                    "replacement": "",
+                    "source_definition_term": term,
+                    "target_refinement": "source_definition_entry",
+                    "rule_id": UK_SOURCE_DEFINITION_ENTRY_REPEAL_RULE_ID,
+                }
+                for term in terms
+            )
+    return ()
 
 
 def _source_definition_parent_prefix_before_payload(

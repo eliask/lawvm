@@ -13,6 +13,10 @@ from lawvm.uk_legislation.canonicalize import (
     uk_schedule_partition_schedule_entry_matches,
 )
 from lawvm.uk_legislation.target_anchors import uk_match_kind_label
+from lawvm.uk_legislation.replay_text_apply import (
+    _insert_before_anchor_in_definition_entry_text,
+    _rewrite_definition_entry_text,
+)
 
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
@@ -56,10 +60,10 @@ def _source_root(*, duplicate: bool = False, wrong_target: bool = False) -> ET._
     )
 
 
-def _effect(*, affected_provisions: str) -> UKEffectRecord:
+def _effect(*, affected_provisions: str, effect_type: str = "words substituted") -> UKEffectRecord:
     return UKEffectRecord(
         effect_id=f"test-{affected_provisions}",
-        effect_type="words substituted",
+        effect_type=effect_type,
         applied=True,
         requires_applied=True,
         modified="2009-12-01",
@@ -281,3 +285,210 @@ def test_source_definition_term_context_does_not_authorize_generic_substitution_
         row.get("rule_id") == "uk_effect_source_definition_entry_target_refined"
         for row in records
     )
+
+
+def _definition_entry_source_root(source_text: str) -> ET._Element:
+    return ET.fromstring(
+        f"""
+        <Legislation xmlns="{_LEG_NS}">
+          <P1 id="effect"><Pnumber>1</Pnumber><P1para>
+            <Text>{source_text}</Text>
+          </P1para></P1>
+        </Legislation>
+        """
+    )
+
+
+def _definition_entry_parent_source_root(parent_text: str, child_text: str) -> ET._Element:
+    return ET.fromstring(
+        f"""
+        <Legislation xmlns="{_LEG_NS}">
+          <P2para>{parent_text}
+            <P3 id="effect"><Text>{child_text}</Text></P3>
+          </P2para>
+        </Legislation>
+        """
+    )
+
+
+def test_source_definition_entry_text_actions_bind_named_schedule_entries() -> None:
+    cases = (
+        (
+            'In the entry that begins “Police area”, omit “, police authority”.',
+            "Police area",
+            "TEXT_IN_DEFINITION_Police area\x1fDELETE\x1f, police authority",
+            "",
+            "uk_effect_source_definition_entry_internal_text_omission",
+        ),
+        (
+            'In Schedule 1, in the definition of “enactment”, before “does” insert '
+            '“includes any retained direct EU legislation but”.',
+            "enactment",
+            "TEXT_IN_DEFINITION_enactment\x1fBEFORE\x1fdoes",
+            "includes any retained direct EU legislation but",
+            "uk_effect_source_definition_entry_internal_text_insertion",
+        ),
+        (
+            'In Schedule 1, in the entry headed “Construction of certain references '
+            'to relationships”, in paragraph (b), after “married to” insert '
+            '“, or civil partners of,”.',
+            "Construction of certain references to relationships",
+            "TEXT_IN_DEFINITION_Construction of certain references to relationships"
+            "\x1fAFTER\x1fmarried to",
+            "married to, or civil partners of,",
+            "uk_effect_source_definition_entry_internal_text_insertion",
+        ),
+        (
+            'After the entry that begins “Police Area” insert— “Police authority” '
+            'has the meaning given by sections 50 and 51(4) of the Police (Scotland) Act 1967.',
+            "Police Area",
+            "TEXT_AFTER_DEFINITION_Police Area",
+            '“Police authority” has the meaning given by sections 50 and 51(4) of '
+            'the Police (Scotland) Act 1967',
+            "uk_effect_source_definition_entry_after_insert",
+        ),
+        (
+            'In Schedule 1 (definitions), omit the entries for “Retained EU law” and “Retained EU obligation”.',
+            "Retained EU law",
+            "TEXT_DEFINITION_ENTRY_Retained EU law",
+            "",
+            "uk_effect_source_definition_entry_repeal",
+        ),
+    )
+    for source_text, term, selector, replacement, rule_id in cases:
+        effect_type = "words omitted" if "omit" in source_text.lower() else "words inserted"
+        operations, records = _compile(
+            _definition_entry_source_root(source_text),
+            _effect(affected_provisions="Sch. 1", effect_type=effect_type),
+        )
+        expected_operations = (
+            2
+            if rule_id == "uk_effect_source_definition_entry_repeal"
+            else 1
+        )
+        assert len(operations) == expected_operations
+        for operation in operations:
+            assert operation.action is StructuralAction.TEXT_PATCH
+            assert operation.text_patch is not None
+            if expected_operations == 1:
+                assert operation.target.path == (("schedule", "1"), ("schedule_entry", term))
+                assert operation.text_patch.selector.match_text == selector
+                assert operation.text_patch.replacement == replacement
+            else:
+                assert operation.target.path[-1][0] == "schedule_entry"
+                assert operation.text_patch.selector.match_text.startswith(
+                    "TEXT_DEFINITION_ENTRY_"
+                )
+                assert operation.text_patch.replacement == ""
+        assert any(
+            row.get("rule_id") == rule_id
+            and row.get("blocking") is False
+            for row in records
+        )
+
+
+def test_source_definition_entry_text_classifier_does_not_widen_bare_word_edit() -> None:
+    operations, records = _compile(
+        _definition_entry_source_root('In Schedule 1, omit “old” and insert “new”.'),
+        _effect(affected_provisions="Sch. 1", effect_type="words omitted"),
+    )
+    assert len(operations) == 1
+    assert operations[0].target.path == (("schedule", "1"),)
+    assert not any(
+        row.get("rule_id", "").startswith("uk_effect_source_definition_entry_")
+        for row in records
+    )
+
+
+def test_source_definition_entry_repeal_requires_typed_parent_context() -> None:
+    positive_root = _definition_entry_parent_source_root(
+        "In Schedule 1 (words and expressions defined)—",
+        'e omit the entry for “Alpha” and “Beta”;',
+    )
+    positive_ops, positive_records = _compile(
+        positive_root,
+        _effect(affected_provisions="Sch. 1", effect_type="words omitted"),
+    )
+    assert len(positive_ops) == 2
+    assert all(op.action is StructuralAction.TEXT_PATCH for op in positive_ops)
+    assert any(
+        row.get("rule_id") == "uk_effect_source_definition_entry_repeal"
+        and row.get("blocking") is False
+        for row in positive_records
+    )
+
+    index_root = _definition_entry_parent_source_root(
+        "In Schedule 4 (index of defined expressions)—",
+        'e omit the entry for “Alpha” and “Beta”;',
+    )
+    index_ops, index_records = _compile(
+        index_root,
+        _effect(affected_provisions="Sch. 4", effect_type="words omitted"),
+    )
+    assert len(index_ops) == 1
+    assert index_ops[0].action is StructuralAction.REPEAL
+    assert not any(
+        row.get("rule_id") == "uk_effect_source_definition_entry_repeal"
+        for row in index_records
+    )
+
+
+def test_definition_entry_before_anchor_rewrite_preserves_typed_entry_boundary() -> None:
+    rewritten, applied = _insert_before_anchor_in_definition_entry_text(
+        '“enactment” means any instrument having effect in the United Kingdom which '
+        'does not include retained EU law.',
+        term="enactment",
+        anchor="does",
+        replacement="includes any retained direct EU legislation but",
+        allow_punctuation_spacing=True,
+        allow_word_punctuation_elision=True,
+    )
+    assert applied
+    assert (
+        rewritten
+        == '“enactment” means any instrument having effect in the United Kingdom which '
+        'includes any retained direct EU legislation but does not include retained EU law.'
+    )
+
+
+def test_definition_entry_rewrite_handles_quoted_alias_group_and_negative_predicate() -> None:
+    text = (
+        '“ Retained EU law ”, “ retained direct minor EU legislation ”, '
+        '“IP completion day” (and related expressions) have the same meaning '
+        'as in the European Union (Withdrawal Agreement) Act 2020; '
+        '“ Enactment ” does not include an enactment under an Act of the '
+        'Scottish Parliament.'
+    )
+    rewritten = _rewrite_definition_entry_text(
+        text,
+        term="Retained EU law",
+        replacement="",
+        allow_punctuation_spacing=False,
+        allow_word_punctuation_elision=False,
+    )
+    assert rewritten.applied
+    assert "Retained EU law" not in rewritten.text
+    assert "retained direct minor EU legislation" not in rewritten.text
+    assert "Enactment" in rewritten.text
+
+    negative = _rewrite_definition_entry_text(
+        text,
+        term="Enactment",
+        replacement="“ Enactment ” includes retained EU legislation",
+        allow_punctuation_spacing=False,
+        allow_word_punctuation_elision=False,
+    )
+    assert negative.applied
+    assert "does not include" not in negative.text
+
+
+def test_definition_entry_repeal_does_not_consume_following_sibling() -> None:
+    rewritten = _rewrite_definition_entry_text(
+        '“first” means one; “second” means two;',
+        term="first",
+        replacement="",
+        allow_punctuation_spacing=False,
+        allow_word_punctuation_elision=False,
+    )
+    assert rewritten.applied
+    assert rewritten.text == '“second” means two;'

@@ -598,6 +598,16 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A unique source-marked Schedule definition term refines a broad terminology-table target to one typed schedule_entry carrier before replay, preserving the source row boundary.",
     "uk_effect_source_definition_entry_target_refined":
         "A typed source-carried definition-entry term may refine a broad supplements Schedule target only for an existing, uniquely provable entry; appropriate-place inserts and absent substitutions remain broad residuals.",
+    "uk_effect_source_definition_entry_internal_text_omission":
+        "A source clause that names one definition entry and quotes omitted words lowers to a DELETE selector scoped to that entry; it cannot repeal the containing schedule or a sibling entry.",
+    "uk_effect_source_definition_entry_internal_text_insertion":
+        "A source clause that names one definition entry and a before/after quote anchor lowers to a bounded insertion selector scoped to that entry; replay requires one live anchor preimage.",
+    "uk_effect_source_definition_entry_after_insert":
+        "A source clause that inserts a definition payload after a named entry lowers to the named-entry text boundary and preserves the payload as a typed insertion rather than an arbitrary schedule append.",
+    "uk_effect_source_definition_entry_repeal":
+        "A source clause that omits one or more named definition entries lowers each term to a typed whole-entry text selector, preserving the schedule and unrelated definitions.",
+    "uk_replay_definition_entry_flat_target_recovered":
+        "When a source-named schedule definition entry is absent as a typed child but its explicit schedule parent exists, replay may recover to that parent only for a typed definition selector and must declare the recovered physical boundary.",
     "uk_replay_schedule_partition_transparent_schedule_entry_resolved":
         "A logical Schedule definition-entry target resolves through only the enacted Part/crossheading wrappers that carry its typed source-marked schedule_entry, preserving the exact logical address and recording the physical carrier.",
     "uk_replay_text_match_quote_shape_normalized":
@@ -732,6 +742,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A missing parent insertion is recovered at the explicitly selected body or supplements root and retained as a boundary witness.",
     "uk_replay_source_parent_flattened_child_range_recovered":
         "A source-parent flattened child-range replacement is retained as an explicit replay recovery finding.",
+    "uk_replay_in_definition_before_anchor_text_rewrite_applied":
+        "A source-owned definition-entry insertion before a named anchor is applied only after one unique live definition entry and anchor are proved.",
     "uk_replay_physical_snapshot_path_bound":
         "When a replay-owned mutation path proves one physical wrapper/leaf for a source-named target, the ops-first timeline snapshot follows that path; ambiguous paths remain unresolved and never choose by iteration order.",
     "uk_replay_timeline_same_effect_snapshot_composed":

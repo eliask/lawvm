@@ -39,6 +39,7 @@ from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.semantic_types import FacetKind, StructuralAction, legacy_text_action_value
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.totalization import FailureClass, Reject
+from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.uk_legislation.execution_authorization import _uk_execution_authorization
 from lawvm.uk_legislation.canonicalize import (
     UK_SUPPLEMENTS_ROOT,
@@ -75,6 +76,7 @@ from lawvm.uk_legislation.provenance_notes import (
 from lawvm.uk_legislation.text_rewrite_fragments import (
     _malformed_fragment_substitution_note,
 )
+from lawvm.uk_legislation.nlp_parser import US
 from lawvm.uk_legislation.replay_renumber_apply import UKReplayRenumberApplyMixin
 from lawvm.uk_legislation.replay_repeal_apply import UKReplayRepealApplyMixin
 from lawvm.uk_legislation.replay_replace_apply import UKReplayReplaceApplyMixin
@@ -127,6 +129,9 @@ _UK_REPLAY_MALFORMED_REWRITE_WITNESS_NOTE_RULE_ID = (
 )
 _UK_REPLAY_MALFORMED_TABLE_GEOMETRY_RULE_ID = (
     "uk_replay_malformed_table_geometry"
+)
+_UK_REPLAY_DEFINITION_ENTRY_FLAT_TARGET_RECOVERED_RULE_ID = (
+    "uk_replay_definition_entry_flat_target_recovered"
 )
 UK_REPLAY_SCHEDULE_ROOT_STAMPED_RULE_ID = "uk_replay_schedule_root_stamped"
 UK_REPLAY_RECOVERY_ALLOWANCE_WITNESS_MISSING_RULE_ID = (
@@ -1893,6 +1898,67 @@ class UKReplayExecutor(
                 target,
                 op,
             )
+        # Some enacted schedules preserve a named definition entry as a flat
+        # text carrier rather than a typed ``schedule_entry`` child. The
+        # lowering still owns the exact term in its typed selector. If the
+        # explicit entry path is absent, recover only to its explicit schedule
+        # parent and let replay prove the unique definition-text preimage.
+        if (
+            node is None
+            and legacy_text_action_value(op) in {"text_replace", "text_repeal"}
+            and len(target.path) >= 2
+            and str(target.path[-1][0]).casefold() == "schedule_entry"
+            and op.text_patch is not None
+            and str(op.text_patch.selector.match_text).startswith(
+                (
+                    "TEXT_IN_DEFINITION_",
+                    "TEXT_AFTER_DEFINITION_",
+                    "TEXT_DEFINITION_ENTRY_",
+                )
+            )
+        ):
+            parent_target = target.parent()
+            if parent_target is not None:
+                parent_node, parent_parent, parent_index = self._find_node_by_target(
+                    parent_target,
+                    allow_recursive_match=True,
+                    target_resolution_op=op,
+                )
+                if parent_node is not None:
+                    node, parent, idx = parent_node, parent_parent, parent_index
+                    physical_path = self._tree_path_for_mutable_node(node)
+                    if physical_path is not None:
+                        self._declare_uk_recovery_path(
+                            physical_path,
+                            rule_id=_UK_REPLAY_DEFINITION_ENTRY_FLAT_TARGET_RECOVERED_RULE_ID,
+                            address=target,
+                        )
+                    selector_match = str(op.text_patch.selector.match_text)
+                    selector_body = selector_match.split("_", 3)[-1]
+                    selector_term = selector_body.split(US, 1)[0].strip()
+                    _append_uk_replay_adjudication(
+                        self.adjudications_out,
+                        kind=_UK_REPLAY_DEFINITION_ENTRY_FLAT_TARGET_RECOVERED_RULE_ID,
+                        message=(
+                            "UK replay recovered a source-named definition entry "
+                            "against its explicit schedule parent because the "
+                            "enacted IR carries the entry as flat text."
+                        ),
+                        op=op,
+                        detail={
+                            **uk_replay_recovery_action_target_detail(
+                                op,
+                                target,
+                                family="target_resolution_recovery",
+                                recovery_target=legal_address_identity_token(parent_target),
+                                source_shape="flat_definition_entry_text_carrier",
+                            ),
+                            "source_definition_term": selector_term,
+                            "selector": selector_match,
+                            "strict_disposition": "record",
+                            "quirks_disposition": QuirksDisposition.APPLY,
+                        },
+                    )
         target_found = node is not None
         if self._block_malformed_uk_table_geometry(op, node):
             return

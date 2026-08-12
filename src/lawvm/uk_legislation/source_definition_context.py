@@ -205,6 +205,10 @@ def refine_source_definition_entry_target(
             "uk_effect_source_carried_deictic_definition_entry_insert_text_patch",
             "uk_effect_source_carried_definition_entry_insert_text_patch",
             "uk_effect_source_carried_definition_entry_substitution_text_patch",
+            "uk_effect_source_definition_entry_internal_text_omission",
+            "uk_effect_source_definition_entry_internal_text_insertion",
+            "uk_effect_source_definition_entry_after_insert",
+            "uk_effect_source_definition_entry_repeal",
         }
     ):
         return target

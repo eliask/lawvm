@@ -2368,3 +2368,40 @@ Evidence and gates:
   substitution remains the single definition-entry shape gap, and the four
   broad preimage-drift residuals remain blocking rather than being widened;
 - targeted Ty/Ruff and catalog coverage gates are run before commit.
+
+### v350 UK source-owned definition-entry text family (2026-08-12)
+
+Definition-entry clauses that name a live entry and edit quoted text inside it
+now have one source-owned lowering family.  Internal omissions, before/after
+anchor insertions, after-entry definition inserts, and explicit whole-entry
+repeals are emitted as bounded typed text selectors; each named term remains
+separate when a single source clause names multiple entries.  Generic wording
+that does not prove an entry remains on the broad source target and is not
+silently upgraded.
+
+Replay proves the unique entry/preimage at the selected schedule boundary.
+Flat enacted text may use the named
+`uk_replay_definition_entry_flat_target_recovered` recovery, which declares
+the physical parent path while retaining the logical source target.  The
+definition grammar now owns the negative `does not include` predicate, and
+bounded next-definition detection prevents a repeal from consuming a following
+sibling.  Nested quote candidates are rejected by the simple parser and left
+to the canonical fragment parser rather than truncated.
+
+Evidence and gates:
+
+- synthetic omission, before/after insertion, after-entry insertion, grouped
+  repeal, nested-quote, negative-predicate, sibling-preservation, and bare-word
+  negative witnesses;
+- production source-first PIT replay (`ukpga/1978/30`, as of `2009-12-02`):
+  121 operations, 118 adjudications, 903 compile observations, 7 blocking
+  compile rejections, and replay residual families split into 91 accepted
+  non-executable frontier rows and 27 source-pathology rows, with no unknown
+  or replay-bug bucket; the four grouped 2023/28 operation IDs are unique;
+- focused terminology/source-adjudication and replay-adjudication suites pass;
+  targeted catalog, syntax, Ruff/Ty, and `git diff --check` gates are required
+  before commit.
+
+Remaining definition-entry shape gaps and absent-live-anchor residuals remain
+typed and conserved; this family does not widen targets or claim oracle
+agreement.

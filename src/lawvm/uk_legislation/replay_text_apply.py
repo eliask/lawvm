@@ -52,6 +52,9 @@ _EXCEPT_SOURCE_SIBLING_OCCURRENCE_SELECTOR_PREFIX = (
 )
 _REFERENT_QUALIFIED_SELECTOR_PREFIX = f"TEXT_REFERENT_QUALIFIED{US}"
 _ALTERNATE_UNIQUE_SELECTOR_PREFIX = f"TEXT_ALTERNATE_UNIQUE{US}"
+UK_REPLAY_IN_DEFINITION_BEFORE_ANCHOR_TEXT_REWRITE_RULE_ID = (
+    "uk_replay_in_definition_before_anchor_text_rewrite_applied"
+)
 
 
 class DefinitionTextRewriteResult(NamedTuple):
@@ -592,7 +595,9 @@ def _compile_definition_entry_start_pattern(
         (?P<prefix>{prefix_pattern})
         [“"'\u2018]?\s*{term_pattern}\s*[”"'\u2019]?
         (?:\s*\([^;]*?\))*
+        (?:\s*,\s*[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
         (?:\s+(?:and|or)\s+[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
+        (?:\s+(?:and|or)\s+[^;]{{1,180}}?)*
         \s+
         (?:{predicate_pattern})\b
         """,
@@ -618,6 +623,8 @@ def _compile_definition_entry_range_pattern(
         (?P<prefix>{prefix_pattern})
         [“"'\u2018]?\s*{term_pattern}\s*[”"'\u2019]?
         (?:\s+(?:and|or)\s+[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
+        (?:\s*,\s*[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
+        (?:\s+(?:and|or)\s+[^;]{{1,180}}?)*
         \s+
         (?:{predicate_pattern})\b
         .*?
@@ -730,6 +737,8 @@ def _insert_after_definition_text(
             [“"'\u2018]?\s*{term_pattern}\s*[”"'\u2019]?
             (?P<parenthetical_translation>(?:\s*\([^;]*?\))*)
             (?P<qualifier>\s*,\s*[^;]{{1,240}}?\s*,)?
+            (?:\s*,\s*[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
+            (?:\s+(?:and|or)\s+[^;]{{1,180}}?)*
             \s+
             (?:{_UK_DEFINITION_PREDICATE_PATTERN})\b
             """,
@@ -1112,22 +1121,12 @@ def _rewrite_definition_entry_text(
         \s*
         [“"'\u2018]?\s*{term_pattern}\s*[”"'\u2019]?
         (?:\s*\([^;]*?\))*
+        (?:\s*,\s*[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019]
+            (?:\s*\([^;]*?\))?)*
         (?:\s+(?:and|or)\s+[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
         (?P<qualifier>\s*,\s*[^;]{{1,240}}?\s*,)?
         \s+
-        (?P<predicate>
-            means
-            |have\s+the\s+same\s+meaning\s+as
-            |has\s+the\s+same\s+meaning\s+as
-            |have\s+the\s+meaning
-            |has\s+the\s+meaning
-            |are\s+to\s+be\s+construed
-            |is\s+to\s+be\s+construed
-            |shall\s+be\s+construed
-            |includes
-        )\b
-        .*?
-        (?P<terminator>;|$)
+        (?P<predicate>{_UK_DEFINITION_PREDICATE_PATTERN})\b
         """,
         flags=re.I | re.S | re.X,
     )
@@ -1135,6 +1134,16 @@ def _rewrite_definition_entry_text(
     if len(matches) != 1:
         return DefinitionTextRewriteResult(text, False, ())
     match = matches[0]
+    next_definition = _UK_NEXT_DEFINITION_PATTERN.search(text, match.end())
+    if next_definition is not None:
+        entry_end = next_definition.start() + 1
+    else:
+        terminal = re.search(r";\s*$", text[match.end() :])
+        entry_end = (
+            match.end() + terminal.end()
+            if terminal is not None
+            else len(text)
+        )
     predicate = " ".join(str(match.group("predicate") or "").lower().split())
     used_shall_construed = predicate == "shall be construed"
     used_qualifier = bool(str(match.group("qualifier") or "").strip())
@@ -1150,11 +1159,11 @@ def _rewrite_definition_entry_text(
         )
         new_text = (
             f"{text[: match.start()]}{replacement_prefix}{joiner}"
-            f"{replacement}{text[match.end():]}"
+            f"{replacement}{text[entry_end:]}"
         )
     else:
-        replacement_prefix = "" if match.start() == 0 or prefix.strip() == "." else prefix
-        new_text = f"{text[: match.start()]}{replacement_prefix}{text[match.end():]}"
+        replacement_prefix = "" if match.start() == 0 else prefix
+        new_text = f"{text[: match.start()]}{replacement_prefix}{text[entry_end:]}"
     recovery_rule_ids = []
     if used_shall_construed:
         recovery_rule_ids.append("uk_replay_definition_predicate_shall_construed_normalized")
@@ -1610,12 +1619,83 @@ def _rewrite_anchor_in_definition_entry_text(
         allow_word_punctuation_elision=allow_word_punctuation_elision,
     )
     anchor_matches = list(re.finditer(anchor_pattern, entry_text, flags=re.I | re.S))
+    if not anchor_matches and anchor[:1] in {",", ";"}:
+        # A definition list may render a source phrase such as `, police
+        # authority` as a comma-separated quoted alias: `, " police
+        # authority "`.  The source anchor owns the punctuation and words;
+        # this bounded quote wrapper recovery preserves that ownership.
+        anchor_body = anchor[1:].strip()
+        anchor_body_pattern = _text_patch_pattern(
+            anchor_body,
+            allow_punctuation_spacing=allow_punctuation_spacing,
+            allow_word_punctuation_elision=allow_word_punctuation_elision,
+        )
+        quoted_anchor_pattern = (
+            rf"{re.escape(anchor[:1])}\s*"
+            rf"[“\"'\u2018]?\s*{anchor_body_pattern}\s*[”\"'\u2019]?"
+        )
+        anchor_matches = list(
+            re.finditer(quoted_anchor_pattern, entry_text, flags=re.I | re.S)
+        )
+        anchor_pattern = quoted_anchor_pattern
     if len(anchor_matches) != 1:
         return text, False
     anchor_match = anchor_matches[0]
     rewritten_entry = (
         entry_text[: anchor_match.start()] + replacement + entry_text[anchor_match.end() :]
     )
+    new_text = f"{text[:definition_match.start()]}{rewritten_entry}{text[definition_match.end():]}"
+    return " ".join(new_text.split()).strip(), True
+
+
+def _insert_before_anchor_in_definition_entry_text(
+    text: str,
+    *,
+    term: str,
+    anchor: str,
+    replacement: str,
+    allow_punctuation_spacing: bool,
+    allow_word_punctuation_elision: bool,
+) -> tuple[str, bool]:
+    """Insert source-owned text immediately before an anchor in one entry."""
+    definition_pattern = _compile_definition_entry_range_pattern(
+        term,
+        allow_punctuation_spacing=allow_punctuation_spacing,
+        allow_word_punctuation_elision=allow_word_punctuation_elision,
+        predicate_pattern=_UK_DEFINITION_PREDICATE_PATTERN_WITHOUT_SHALL,
+    )
+    definition_matches = list(definition_pattern.finditer(text))
+    if len(definition_matches) != 1:
+        return text, False
+    definition_match = definition_matches[0]
+    entry_text = definition_match.group(0)
+    anchor_pattern = _text_patch_pattern(
+        anchor,
+        allow_punctuation_spacing=allow_punctuation_spacing,
+        allow_word_punctuation_elision=allow_word_punctuation_elision,
+    )
+    anchor_matches = list(re.finditer(anchor_pattern, entry_text, flags=re.I | re.S))
+    if len(anchor_matches) != 1:
+        return text, False
+    anchor_match = anchor_matches[0]
+    prefix = entry_text[: anchor_match.start()]
+    suffix = entry_text[anchor_match.start() :]
+    insertion = replacement.strip()
+    if not insertion:
+        return text, False
+    before_joiner = (
+        ""
+        if prefix.endswith((" ", "\t", "\n", "\r"))
+        or insertion.startswith((",", ".", ";", ":", ")"))
+        else " "
+    )
+    after_joiner = (
+        ""
+        if insertion.endswith((" ", "\t", "\n", "\r"))
+        or suffix.startswith((" ", "\t", "\n", "\r", ",", ".", ";", ":", ")"))
+        else " "
+    )
+    rewritten_entry = f"{prefix}{before_joiner}{insertion}{after_joiner}{suffix}"
     new_text = f"{text[:definition_match.start()]}{rewritten_entry}{text[definition_match.end():]}"
     return " ".join(new_text.split()).strip(), True
 
@@ -3937,6 +4017,32 @@ class UKReplayTextApplyMixin:
                 if recovery_rule_ids_out is not None:
                     recovery_rule_ids_out.append(
                         "uk_replay_in_definition_quoted_word_delete_applied"
+                    )
+                return rebuilt, True
+
+            if len(parts) == 3 and parts[1] == "BEFORE":
+                term = parts[0].strip()
+                anchor = parts[2].strip()
+                if not term or not anchor:
+                    return node, False
+
+                rebuilt, applied = self._apply_unique_text_node_rewrite(
+                    node,
+                    text_nodes,
+                    lambda text: _insert_before_anchor_in_definition_entry_text(
+                        text,
+                        term=term,
+                        anchor=anchor,
+                        replacement=replacement,
+                        allow_punctuation_spacing=allow_punctuation_spacing,
+                        allow_word_punctuation_elision=allow_word_punctuation_elision,
+                    ),
+                )
+                if not applied:
+                    return node, False
+                if recovery_rule_ids_out is not None:
+                    recovery_rule_ids_out.append(
+                        UK_REPLAY_IN_DEFINITION_BEFORE_ANCHOR_TEXT_REWRITE_RULE_ID
                     )
                 return rebuilt, True
 

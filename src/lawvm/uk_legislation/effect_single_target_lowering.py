@@ -6,7 +6,7 @@ from lxml import etree as ET
 from dataclasses import dataclass, replace
 from typing import Any, Optional, Protocol, Sequence
 
-from lawvm.core.ir import LegalOperation
+from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.timeline_addresses import legal_address_identity_token, legal_address_prefix
 from lawvm.uk_legislation.canonicalize import uk_is_schedule_address
@@ -85,6 +85,10 @@ from lawvm.uk_legislation.source_definition_fragments import (
     lower_metadata_pseudo_definition_child_substitution,
     lower_source_carried_definition_child_at_end_insert,
     lower_source_carried_definition_child_text_omission,
+    source_definition_entry_text_fragments,
+)
+from lawvm.uk_legislation.source_definition_context import (
+    refine_source_definition_entry_target,
 )
 from lawvm.uk_legislation.source_payload_helpers import infer_source_payload_from_target
 from lawvm.uk_legislation.source_structural_sibling import lower_source_structural_sibling_insert
@@ -403,6 +407,17 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
         )
     ):
         return unchanged
+
+    # Source formulas that name a definition entry and edit quoted text inside
+    # it must bypass the schedule-list structural lowerer below.  This is a
+    # source-plane classification only; replay still proves the live entry and
+    # preimage before mutating legal state.
+    source_definition_text_fragments = source_definition_entry_text_fragments(
+        effect_type=effect_type,
+        extracted_text=extracted_text,
+        source_root=ctx.source_root,
+        extracted_el=extracted_el,
+    )
     if crossheading_compound_heading_text is not None:
         target_ops.append(
             build_crossheading_compound_heading_op(
@@ -451,24 +466,25 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
     )
     if _extend_handled_lowering_ops(target_ops, direct_definition_list_end):
         return unchanged
-    schedule_list_entry = try_lower_schedule_list_entry_mutation(
-        effect=effect,
-        action=action,
-        effect_type=effect_type,
-        t_str=t_str,
-        target=target,
-        heading_facet_target=heading_facet_target,
-        extracted_el=extracted_el,
-        extracted_text=extracted_text,
-        source_root=ctx.source_root,
-        sequence=ctx.sequence,
-        effect_witness=ctx.effect_witness,
-        extraction_witness=ctx.extraction_witness,
-        original_targets_str=ctx.original_targets_str,
-        lowering_rejections_out=lowering_rejections_out,
-    )
-    if _extend_handled_lowering_ops(target_ops, schedule_list_entry):
-        return unchanged
+    if not source_definition_text_fragments:
+        schedule_list_entry = try_lower_schedule_list_entry_mutation(
+            effect=effect,
+            action=action,
+            effect_type=effect_type,
+            t_str=t_str,
+            target=target,
+            heading_facet_target=heading_facet_target,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            source_root=ctx.source_root,
+            sequence=ctx.sequence,
+            effect_witness=ctx.effect_witness,
+            extraction_witness=ctx.extraction_witness,
+            original_targets_str=ctx.original_targets_str,
+            lowering_rejections_out=lowering_rejections_out,
+        )
+        if _extend_handled_lowering_ops(target_ops, schedule_list_entry):
+            return unchanged
     # Table selectors may need the owning source instruction when the
     # extraction waist handed us only a BlockAmendment payload fragment.  The
     # compiler's typed augmentation keeps the raw fragment in the witness;
@@ -806,7 +822,53 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
     op_text_replacement: Optional[str] = None
     op_text_occurrence: int = 0
     op_text_end_occurrence: int = 0
-    if crossheading_group_repeal_selector is not None:
+    source_definition_fragment_base_target: Optional[LegalAddress] = None
+    if source_definition_text_fragments:
+        curr_action = "text_replace"
+        content_ir = None
+        fragment_subs = [dict(fragment) for fragment in source_definition_text_fragments]
+        source_definition_fragment_base_target = target
+        for fragment in fragment_subs:
+            target = refine_source_definition_entry_target(
+                effect=effect,
+                target=target,
+                fragment=fragment,
+                target_ref=t_str,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                lowering_rejections_out=lowering_rejections_out,
+            )
+        op_text_match = fragment_subs[0]["original"]
+        op_text_replacement = fragment_subs[0]["replacement"]
+        for fragment in fragment_subs:
+            _append_uk_effect_lowering_observation(
+                lowering_rejections_out,
+                rule_id=str(fragment.get("rule_id") or "unknown"),
+                family="source_definition_entry_elaboration",
+                reason_code="source_definition_entry_text_anchor_resolved",
+                reason=(
+                    "The affecting source explicitly names a definition entry and "
+                    "its quoted text anchor. Lowering emits a bounded definition "
+                    "text selector before the schedule-list structural lane; replay "
+                    "must prove the unique live entry and preimage."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "target_ref": t_str,
+                    "target": legal_address_identity_token(target),
+                    "source_definition_term": str(
+                        fragment.get("source_definition_term") or ""
+                    ),
+                    "source_definition_anchor": str(
+                        fragment.get("source_definition_anchor") or ""
+                    ),
+                    "text_match": str(fragment.get("original") or ""),
+                    "replacement": str(fragment.get("replacement") or ""),
+                },
+            )
+    elif crossheading_group_repeal_selector is not None:
         curr_action = "repeal"
         content_ir = None
         append_crossheading_group_repeal_observation(
@@ -1091,6 +1153,87 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
         if split_mixed_body_heading and f"{t_str} heading" not in ctx.targets_str
         else ctx.targets_str
     )
+    # A source clause may repeal several named definition entries.  Each
+    # selector carries a distinct legal target; keeping all fragments under
+    # the first refined target would silently route the sibling edits to the
+    # first entry.  Finalize one operation per source-proved term instead.
+    if (
+        source_definition_text_fragments
+        and len(source_definition_text_fragments) > 1
+        and source_definition_fragment_base_target is not None
+    ):
+        multi_fragment_ops: list[LegalOperation] = []
+        for fragment_index, fragment in enumerate(source_definition_text_fragments):
+            fragment_target = refine_source_definition_entry_target(
+                effect=effect,
+                target=source_definition_fragment_base_target,
+                fragment=fragment,
+                target_ref=t_str,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                lowering_rejections_out=lowering_rejections_out,
+            )
+            fragment_finalization = finalize_uk_target_operation(
+                UKFinalizeTargetOperationInput(
+                    effect=effect,
+                    existing_ops_count=ctx.existing_ops_count + len(target_ops) + fragment_index,
+                    sequence=ctx.sequence,
+                    curr_action=curr_action,
+                    content_ir=content_ir,
+                    target=fragment_target,
+                    payload_match_target=payload_match_target,
+                    target_replacement_leaf_override=target_replacement_leaf_override,
+                    target_replacement_leaf_kind=target_replacement_leaf_kind,
+                    actual_el=actual_el,
+                    target_ref=t_str,
+                    original_targets_str=ctx.original_targets_str,
+                    targets_str=finalization_targets_str,
+                    fragment_subs=[fragment],
+                    op_text_match=str(fragment.get("original") or ""),
+                    op_text_replacement=str(fragment.get("replacement") or ""),
+                    op_text_occurrence=op_text_occurrence,
+                    op_text_end_occurrence=op_text_end_occurrence,
+                    chained_insert_preceding_eid=ctx.chained_insert_anchor.preceding_eid,
+                    chained_insert_preceding_eid_source=ctx.chained_insert_anchor.preceding_eid_source,
+                    effect_witness=ctx.effect_witness,
+                    extraction_witness=ctx.extraction_witness,
+                    table_cell_selector=table_cell_selector,
+                    crossheading_group_repeal_selector=crossheading_group_repeal_selector,
+                    label_changing_substitution=label_changing_substitution,
+                    flat_p1para_schedule_insert_lowered=flat_p1para_schedule_insert_lowered,
+                    source_parent_substitution_range_payload=ctx.source_parent_substitution_range_payload,
+                    source_parent_at_end_added_payload=ctx.source_parent_at_end_added_payload,
+                    substituted_payload_insert_rule_id=substitution_insert_normalization.witness_rule_id,
+                    target_index=ctx.target_index,
+                    extracted_el=extracted_el,
+                    extracted_text=extracted_text,
+                    allow_payload_identity_synthesis=ctx.allow_payload_identity_synthesis,
+                    lowering_rejections_out=lowering_rejections_out,
+                )
+            )
+            if not fragment_finalization.skip_effect:
+                for fragment_op in fragment_finalization.ops:
+                    # A source clause may name several definition entries.
+                    # Each fragment is a distinct legal operation even though
+                    # the ordinary single-fragment finalizer would otherwise
+                    # reuse the enclosing effect id.
+                    multi_fragment_ops.append(
+                        replace(
+                            fragment_op,
+                            op_id=(
+                                f"{effect.effect_id}_{fragment_index + 1}"
+                                if len(source_definition_text_fragments) > 1
+                                else fragment_op.op_id
+                            ),
+                        )
+                    )
+        return _EffectTargetLoweringResult(
+            ops=multi_fragment_ops,
+            chained_insert_anchor=ctx.chained_insert_anchor,
+            unlowered_overlap_target=t_str if unlowered_overlap_reason else "",
+            unlowered_overlap_reason=unlowered_overlap_reason,
+        )
+
     finalization = finalize_uk_target_operation(
         UKFinalizeTargetOperationInput(
             effect=effect,

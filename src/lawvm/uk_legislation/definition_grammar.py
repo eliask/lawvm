@@ -41,6 +41,12 @@ _PREDICATES: tuple[tuple[str, str], ...] = (
     (r"are\s+to\s+be\s+construed", "are to be construed"),
     (r"is\s+to\s+be\s+construed", "is to be construed"),
     (r"shall\s+be\s+construed", "shall be construed"),
+    # Negative definition predicates occur in the enacted text as well as
+    # the positive ``means``/``includes`` family (for example, ``\"Enactment\"
+    # does not include ...``).  Keeping the form in the canonical vocabulary
+    # lets source-owned before/after anchors prove the same entry without a
+    # replay-only regex escape hatch.
+    (r"does\s+not\s+include", "does not include"),
     ("includes", "includes"),
 )
 

@@ -542,6 +542,15 @@ UK_REPLAY_RECOVERY_OBSERVATIONS: dict[str, UKReplayRecoveryObservation] = {
         strict_disposition="record",
         source_shape="flat_definition_text_selector",
     ),
+    "uk_replay_in_definition_before_anchor_text_rewrite_applied": UKReplayRecoveryObservation(
+        message=(
+            "UK replay inserted source-owned text immediately before a unique "
+            "anchor inside the named definition entry."
+        ),
+        family="text_rewrite_recovery",
+        strict_disposition="record",
+        source_shape="in_definition_before_anchor_selector",
+    ),
     "uk_replay_in_definition_at_end_text_rewrite_applied": UKReplayRecoveryObservation(
         message=(
             "UK replay applied an at-end definition text rewrite after "

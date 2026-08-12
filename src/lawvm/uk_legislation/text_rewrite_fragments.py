@@ -3326,6 +3326,7 @@ def _separate_definition_repeal_fragments(
             "uk_effect_definition_entry_repeal_text_patch",
             UK_INTERPRETATION_ENTRIES_RELATING_REPEAL_RULE_ID,
             UK_METADATA_CARRIED_DEFINITION_ENTRY_REPEAL_RULE_ID,
+            "uk_effect_source_definition_entry_repeal",
         } or replacement or not original.startswith("TEXT_DEFINITION_ENTRY_"):
             return ()
         fragments.append(
