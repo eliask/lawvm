@@ -151,6 +151,7 @@ class UncoveredCandidateAudit:
     disposition: str  # "INSERT" | "REPLACE" | "MERGE" | "ADOPT" | "OWNED" | "SKIP"
     reason: str
     op_id: str = ""
+    admission_rule_id: str = ""
 
     def __post_init__(self) -> None:
         if not self.section:
@@ -174,6 +175,8 @@ class UncoveredCandidateAudit:
         }
         if self.op_id:
             detail["op_id"] = self.op_id
+        if self.admission_rule_id:
+            detail["admission_rule_id"] = self.admission_rule_id
         return {
             "kind": "APPLY.UNCOVERED_BODY_CANDIDATE_AUDIT",
             "source_statute": source_statute,
@@ -266,6 +269,7 @@ class RecoveryState:
         *,
         disposition: str,
         reason: str,
+        admission_rule_id: str = "",
     ) -> None:
         """Append a recovered ResolvedOp, recording its key, finding and audit."""
         target_scope = rop.resolved_target_scope_view
@@ -284,6 +288,7 @@ class RecoveryState:
                 disposition=disposition,
                 reason=reason,
                 op_id=rop.op_id or "",
+                admission_rule_id=admission_rule_id,
             )
         )
         if self.findings_out is None:

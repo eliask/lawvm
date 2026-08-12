@@ -104,6 +104,7 @@ class UncoveredRecoveryRun:
         default_factory=dict,
         repr=False,
     )
+    active_admission_rule_id: str = field(default="", init=False, repr=False)
 
     def record_skip(
         self,
@@ -195,7 +196,12 @@ class UncoveredRecoveryRun:
 
     def append_recovered_rop(self, rop: ResolvedOp) -> None:
         disposition, reason = _uncovered_disposition_for_op_id(rop.op_id or "")
-        self.rstate.append_recovered_rop(rop, disposition=disposition, reason=reason)
+        self.rstate.append_recovered_rop(
+            rop,
+            disposition=disposition,
+            reason=reason,
+            admission_rule_id=self.active_admission_rule_id,
+        )
         target = rop.resolved_target_address
         if target is None:
             return
@@ -223,6 +229,7 @@ class UncoveredRecoveryRun:
 
     def process_section_candidate(self, candidate: UncoveredSectionCandidate) -> None:
         """Process one uncovered section candidate and commit a typed disposition."""
+        self.active_admission_rule_id = candidate.admission_rule_id
         label = candidate.label
         amend_chapter_label = candidate.amend_chapter_label
         amend_part_label = candidate.amend_part_label

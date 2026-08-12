@@ -28,7 +28,7 @@ from lawvm.finland.johtolause_supplements import (
     supplemented_fi_effect_target_evidence,
 )
 from lawvm.finland.metadata import get_johtolause
-from lawvm.finland.language import FinlandExpressionLanguage
+from lawvm.finland.language import FinlandExpressionLanguage, finland_sid_to_work_ref
 from lawvm.finland.payload_realization_binding import (
     PayloadRealizationBindingStatus,
     PayloadRealizationRelation,
@@ -1618,6 +1618,72 @@ def test_real_fi_sv_replay_materializes_expression_child_rows() -> None:
             and pathology.target_label.startswith("chapter:3/")
             for pathology in pathologies
         )
+    finally:
+        store.close()
+
+
+def test_real_fi_sv_payload_free_chapter_replace_recovers_exact_children() -> None:
+    """A payload-free FI chapter shell must not suppress Swedish child recovery.
+
+    The FI johtolause for 2007/1417 names chapters 16 and 17 as whole-chapter
+    replacements, but the canonical chapter operations carry no payload.  The
+    paired Swedish source still owns exact section bodies; same-label section
+    operations in other chapters must not make those children PEG-owned.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "2001/1488")
+            lane.source_pair(store, "2007/1417")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 2001/1488 FI/SV pair")
+
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2001/1488",
+                mode="official_consolidation",
+                as_of="2026-08-12",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(),
+        )
+
+        source_bytes = store.read_source_expression(
+            LegalExpressionRef(
+                work=finland_sid_to_work_ref("2007/1417"),
+                language=LanguageTag(value="sv"),
+            )
+        )
+        assert source_bytes is not None
+        source_model = AmendmentSourceModel.from_tree(
+            etree.fromstring(source_bytes),
+            source_ref="2007/1417",
+        )
+        for chapter in ("16", "17"):
+            for section in ("1", "2", "3", "5", "6", "15"):
+                source_payload = source_model.lookup_payload_ir(
+                    "section",
+                    section,
+                    target_chapter=chapter,
+                ).payload_ir
+                live_section = result.materialized_state.find_section(section, chapter)
+                assert source_payload is not None
+                assert live_section is not None
+                assert irnode_to_text(live_section) == irnode_to_text(source_payload)
     finally:
         store.close()
 
