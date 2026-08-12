@@ -239,6 +239,7 @@ reproduction assigns one of these states:
 
 | UK-TOT-097 | high | closed | evidence / adjudication finding identity | Shared adjudication projection used only `op_id` as the finding suffix, so one operation emitting multiple semantically distinct recovery observations collided and crashed the production UK report. Finding identity now combines the stable operation subject with a deterministic digest of kind/message/source/phase/enforcement/detail; byte-identical duplicate records still collide and fail loudly rather than being ordinalized or dropped. | Closed by same-operation distinct/duplicate synthetic witnesses, the full UK replay-adjudication suite (421 passed), targeted Ruff/Ty, and source-first `ukpga/2020/17` production replay: 722 operations, 814 adjudications, report emitted successfully with 812 accepted-non-executable frontier rows and no finding-id crash. |
 | UK-TOT-098 | high | closed | source → legal-state / named definition-list insertion | A complete UK production formula of the form “at the appropriate place in Schedule 1 (list of definitions) insert— …” was previously left as an unresolved source-action residual, and the enacted schedule stored its definition entries below a `Definitions` crossheading rather than as direct schedule children. The bounded source recognizer now admits only the complete insertion production; the definition parser owns the quoted term/body; the grafter emits a typed `Definition` list marker while preserving split continuation children; replay requires exactly one marked descendant and proves the local alphabetical boundary before copy-on-write insertion. No raw-text fallback, broad descendant search, oracle alignment, or manual claim is used. | Closed by synthetic positive/negative source-action and definition-parser witnesses, the archive-backed `ukpga/2002/8` effect `key-eefc71bf3a67fb0fed23972b1fd6b1f4` against enacted `ukpga/1978/30`, full `tests/test_uk_schedule_compile.py` (1,508 passed), source-action/definition/grafter/replay focused suites (61 passed), and source-first production replay: 113 operations (112 before), 94 adjudications, compile blocking residuals 17→16, unresolved source-action residuals 5→4, and the named insertion resolved without preimage drift. Three other appropriate-place rows remain conserved manual/source-insufficient frontiers. |
+| UK-TOT-099 | high | closed | source → legal-state / carried definition action | Two real UK effects carried only a definition-entry payload in `BlockAmendment`; their empty effect types therefore fell through as unsupported actions even though the nearest source parent supplied a complete `insert at the appropriate place` or `for the definition … there shall be substituted` formula. The source-action waist now proves that narrowly definition-scoped parent witness, and the lowering waist emits a rooted typed definition-entry text patch before the broad schedule-payload gate. The bounded term parser prevents malformed quotes from consuming the replacement or a sibling clause; independent semicolon-separated definition rows remain blocking, while true quoted aliases remain one entry. | Closed by production-path compiler tests for parent-supplied insert and bounded substitution inference, multi-entry sibling negative, alias positive, and the source-action catalog gate; full `tests/test_uk_schedule_compile.py` (1,508 passed), source-action module (11 passed), focused definition/appropriate-place set (26 passed), targeted Ruff/Ty; archive-backed `ukpga/1978/30` source-first compile now emits rooted `TEXT_APPROPRIATE_DEFINITION_ENTRY_Police Service of Northern Ireland` and `TEXT_DEFINITION_ENTRY_Registered in relation to nurses, midwives and health visitors` operations for effect ids `key-28b3bd6235e6d7f38f718fbb837bce81` and `key-241796a3657c3e0cff9d674a0a38fa66`, with only non-blocking source/extent observations. Committed as `c90c3659d`. |
 
 ## 7. Completed cohesive checkpoints
 
@@ -2155,3 +2156,47 @@ Evidence and gates:
 This closes one vertical source→parse→grafter→replay family while preserving
 the manual frontier for formulas that do not identify a unique typed list and
 boundary.
+
+### v344 UK source-parent definition action carriers (2026-08-12)
+
+Two source-first `ukpga/1978/30` residuals were not missing legal intent: the
+affecting CLML selected a `BlockAmendment` containing only the new definition
+entry, while the nearest parent row owned the action formula. One parent says
+`insert at the appropriate place—` and carries two quoted Police Service
+aliases as one definition entry; the other says `for the definition of
+“Registered” … there shall be substituted—` and carries a malformed-looking
+replacement quote. Empty effect types previously reached the unsupported
+action residual and could not lower either operation.
+
+The source-action recognizer now admits a parent action only when the payload is
+definition-shaped and the parent is explicitly definition-scoped. The typed
+parent witness (rule `uk_effect_source_parent_definition_action_inferred`) is
+retained as a non-blocking observation. Lowering resolves the parent
+insertion/substitution fragment before structural payload inference, carries
+source parent ids and term evidence, and passes the typed fragment into payload
+preparation so the flat schedule replacement guard cannot discard a proven text
+patch. The substitution-term recognizer is bounded between the formula and
+substitution verb; it never greedily scans the replacement or a sibling. A
+semicolon followed by another independent quoted definition row is rejected as
+a multi-entry payload, while a bounded `and` alias remains admissible.
+
+The P4 child-wrapper negative remains conservative: a child that repeats
+“appropriate place” without an enclosing anchor claim emits the existing
+blocking `uk_effect_appropriate_place_definition_entry_insert_rejected` finding
+and no operation. Thus the new parent carrier strengthens the source-witness
+link without widening a child surface predicate into replay authority.
+
+Evidence and gates:
+
+- source-parent insertion and substitution production-path tests, bounded
+  malformed-term and independent-sibling negatives, and alias positive;
+- archive-backed source-first `ukpga/1978/30` compile: `ops=115`, with both
+  named effects lowered as rooted schedule-1 text patches and no
+  `uk_effect_lowering_no_supported_action_rejected` row for either effect;
+- full `tests/test_uk_schedule_compile.py`: 1,508 passed; source-action module:
+  11 passed; focused source-definition/appropriate-place set: 26 passed;
+- targeted Ruff, Ty, catalog coverage, and `git diff --check` clean.
+
+This closes the deterministic carried-definition action family while keeping
+source-insufficient, ambiguous, and independently multi-entry appropriate-place
+payloads conserved on explicit residual/manual-frontier lanes.
