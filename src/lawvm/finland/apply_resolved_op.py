@@ -1941,7 +1941,7 @@ def _apply_required_resolved_op(
         if request.promotion_preapply_occupancy_input is not None:
             raise _PromotionPostWriteError(error, state, landed_evidence) from error
         raise
-    except Exception:
+    except Exception as error:
         # Any OTHER exception AFTER the mutation landed (e.g. a broken per-op
         # authority gate — the S0-02 leak, where the pre-fix broad ``except``
         # muted it into a clean-reading APPLY_FAILED). The write is already in
@@ -1959,6 +1959,17 @@ def _apply_required_resolved_op(
             source_statute=request.amendment_id,
             post_write_gate_exception=True,
         )
+        if request.promotion_preapply_occupancy_input is not None:
+            # Promotion observation must retain the exact post-write failure
+            # envelope.  Returning APPLY_FAILED without the landed evidence
+            # would make the outer occurrence builder try to construct a normal
+            # changed occurrence with no receipt/audit pair, masking the real
+            # defect with a secondary shape error.
+            raise _PromotionPostWriteError(
+                error,
+                state,
+                landed_evidence,
+            ) from error
         disposition = "APPLY_FAILED"
     return state, disposition, landed_evidence
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import copy
 from dataclasses import dataclass, replace
 
 import pytest
@@ -179,6 +180,38 @@ def test_closed_batch_rejects_a_tampered_ordered_handoff(
 
     with pytest.raises(ValueError, match="continuity row does not bind"):
         replace(account, continuity=(tampered,))
+
+
+def test_landed_write_evidence_rejects_detached_audit_and_path_state(
+    real_a6_packet: _RealA6Packet,
+) -> None:
+    evidence = real_a6_packet.occurrences[0].landed_write_evidence
+    assert evidence is not None
+
+    detached_audit = copy(evidence.audit)
+    object.__setattr__(detached_audit, "receipt_declared_paths", ())
+    with pytest.raises(ValueError, match="exact receipt declared footprint"):
+        replace(evidence, audit=detached_audit)
+
+    path_state = next(
+        state for state in evidence.path_states if state.before_node is not None
+    )
+    assert path_state.before_node is not None
+    tampered_path_state = replace(
+        path_state,
+        before_node=replace(
+            path_state.before_node,
+            text=path_state.before_node.text + " detached evidence",
+        ),
+    )
+    with pytest.raises(ValueError, match="before-node disagrees with receipt"):
+        replace(
+            evidence,
+            path_states=tuple(
+                tampered_path_state if state is path_state else state
+                for state in evidence.path_states
+            ),
+        )
 
 
 def test_nearby_statute_without_the_declared_dossier_is_rejected() -> None:

@@ -6676,6 +6676,45 @@ def test_replay_xml_2023_127_occurrence_projection_failure_exports_terminal_resi
     assert residual.authorizes_mutation is False
 
 
+def test_replay_xml_2023_127_detached_landed_audit_is_typed_and_neutral(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A receipt/audit mismatch cannot become a positive occurrence."""
+
+    import lawvm.finland.apply_resolved_op as apply_resolved_op
+
+    original_audit_builder = apply_resolved_op.build_observed_write_audit
+
+    def detached_audit(*args: Any, **kwargs: Any) -> Any:
+        audit = original_audit_builder(*args, **kwargs)
+        object.__setattr__(audit, "receipt_declared_paths", ())
+        return audit
+
+    monkeypatch.setattr(
+        apply_resolved_op,
+        "build_observed_write_audit",
+        detached_audit,
+    )
+    occurrences: list[Any] = []
+    with pytest.raises(ValueError, match="exact receipt declared footprint"):
+        replay_xml_for_test(
+            "2023/127",
+            mode="legal_pit",
+            quiet=True,
+            promotion_apply_occurrences_out=occurrences,
+        )
+    assert len(occurrences) == 1
+    assert all(
+        occurrence.terminal_status.value == "apply_exception"
+        for occurrence in occurrences
+    )
+    assert all(
+        "exact receipt declared footprint" in occurrence.exception_diagnostic
+        for occurrence in occurrences
+    )
+    assert all(occurrence.after_state is not None for occurrence in occurrences)
+
+
 def test_replay_xml_2023_127_prepares_one_apply_owned_resolver_per_member(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -39,7 +39,8 @@ from lawvm.core.timeline_temporal_events import TemporalEventSelectionAccount
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.totalization import FailureClass, NoopIdempotent
 from lawvm.core.tree_ops import resolve
-from lawvm.core.write_receipt import WriteReceipt
+from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.execution_subject_adapter import fi_composite_operation_projection
 from lawvm.finland.promotion_occupancy import (
@@ -785,6 +786,10 @@ class FiLandedWriteEvidence:
             )
         if self.receipt.op_id != self.audit.op_id:
             raise ValueError("landed receipt and audit must carry the same op_id")
+        if self.audit.receipt_declared_paths != self.receipt.declared_footprint:
+            raise ValueError(
+                "landed audit must retain the exact receipt declared footprint"
+            )
         paths = tuple(state.path for state in self.path_states)
         if (
             paths != self.receipt.declared_footprint
@@ -793,6 +798,30 @@ class FiLandedWriteEvidence:
             raise ValueError(
                 "landed path states must exactly partition the receipt footprint"
             )
+        for state in self.path_states:
+            address = receipt_address_string(state.path)
+            if address not in self.receipt.pre_hashes or address not in self.receipt.post_hashes:
+                raise ValueError(
+                    "landed path state is missing its receipt hash commitment"
+                )
+            expected_before = (
+                ""
+                if state.before_node is None
+                else structural_subtree_hash(state.before_node)
+            )
+            expected_after = (
+                ""
+                if state.after_node is None
+                else structural_subtree_hash(state.after_node)
+            )
+            if self.receipt.pre_hashes[address] != expected_before:
+                raise ValueError(
+                    "landed path state before-node disagrees with receipt"
+                )
+            if self.receipt.post_hashes[address] != expected_after:
+                raise ValueError(
+                    "landed path state after-node disagrees with receipt"
+                )
 
 
 @dataclass(frozen=True, slots=True)
