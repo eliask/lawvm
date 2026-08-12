@@ -5830,6 +5830,39 @@ def _refuse_absent_text_target(
     )
 
 
+def _source_target_contains_text_anchor(
+    before_section: UscSection | None,
+    target: LegalAddress,
+    before_text: str,
+    match_text: str,
+) -> bool:
+    """Check an absent-target refusal against the typed source scope.
+
+    A refused anchor may still occur in a different sibling (the §1965
+    ``for Reserves`` witness).  Testing the whole section would therefore
+    mistake a source-target gap for a landed replay bug.  Use the owning parsed
+    source tree: a section target owns the whole body; a sub-section target owns
+    its resolved node and typed descendants.  This is comparison accounting,
+    not a new target resolver or a raw-text replay fallback.
+    """
+    if target.leaf_kind() == "section":
+        return _token_in_text(before_text, match_text)
+    if before_section is None:
+        return False
+    resolved = _locate_subsection_text_resolved(before_section, target)
+    if resolved is None:
+        return False
+    scope = resolved.resolved_segments
+    nodes, _findings = split_statutory_subsections(before_section)
+    if any(
+        _subsection_segments_prefix(_subsection_segments(node.address), scope)
+        and _token_in_text(node.text, match_text)
+        for node in nodes
+    ):
+        return True
+    return _token_in_text(resolved.text, match_text)
+
+
 _LEADING_STRUCTURAL_MARKER_RE = re.compile(
     r"^\s*\((?P<label>[0-9A-Za-z]+)\)"
 )
@@ -11027,8 +11060,11 @@ def build_us_dry_run(
                     patch = operation.text_patch
                     refused_text_target = refused_text_target or bool(
                         patch is not None
-                        and not _token_in_text(
-                            before_text, patch.selector.match_text
+                        and not _source_target_contains_text_anchor(
+                            before_section,
+                            operation.target,
+                            before_text,
+                            patch.selector.match_text,
                         )
                     )
                 if (

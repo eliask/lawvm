@@ -163,6 +163,7 @@ from lawvm.us_federal.dry_run import (
     _replace_token_tail_in_text,
     _renumber_destination_used_later,
     _running_node_text,
+    _source_target_contains_text_anchor,
     _deduplicate_target_recovery_observations,
     _subsection_segments,
     build_us_dry_run,
@@ -4524,6 +4525,30 @@ def _usc_editions_present(years: tuple[int, ...], title: int) -> bool:
         archive.close()
 
 
+def test_absent_text_anchor_accounting_stays_with_typed_source_scope() -> None:
+    """A sibling's matching phrase must not make a target anchor look present."""
+    section = synthetic_usc_section(
+        title=38,
+        section="1965",
+        text="(2) (A) performed by Reserves. (3) for Reserves.",
+    )
+    target = LegalAddress(
+        path=(
+            ("title", "38"),
+            ("section", "1965"),
+            ("paragraph", "2"),
+            ("subparagraph", "A"),
+        )
+    )
+
+    assert not _source_target_contains_text_anchor(
+        section, target, section.statutory_text, "for Reserves"
+    )
+    assert _source_target_contains_text_anchor(
+        section, target, section.statutory_text, "by Reserves"
+    )
+
+
 def test_real_title38_320_parent_patch_keeps_typed_paragraph_and_editorial_residual() -> None:
     """PL 118-31 §1805(4) must compose both §320(e) paragraph patches.
 
@@ -4594,6 +4619,16 @@ def test_real_title38_320_parent_patch_keeps_typed_paragraph_and_editorial_resid
         row_5702.oracle_text
     )
     assert not any("title:38/section:5702" in refusal.target_address for refusal in report.refusals)
+
+    row_1965 = next(item for item in report.rows if item.section_key == "38:1965")
+    assert row_1965.disposition == DISPOSITION_MISSING_SOURCE
+    assert row_1965.disposition != DISPOSITION_LAWVM_WRONG
+    assert row_1965.rule_id == US_DRY_RUN_RESIDUAL_TEXT_TARGET_NODE_ABSENT_RULE_ID
+    assert any(
+        "for Reserves" in refusal.message
+        for refusal in report.refusals
+        if "title:38/section:1965" in refusal.target_address
+    )
 
 
 @pytest.mark.skipif(
