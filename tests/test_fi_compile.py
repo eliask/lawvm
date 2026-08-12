@@ -6203,6 +6203,63 @@ def test_group_surface_does_not_reuse_payload_claimed_by_another_section_op() ->
     )
 
 
+def test_group_surface_rejects_sectionless_wrapper_for_partial_amendment_shape() -> None:
+    """A body-only wrapper cannot be projected into each named section group."""
+
+    from lawvm.finland.compile_group_surface import BuildGroupSurfaceRequest, build_group_surface
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    muutos_tree = etree.fromstring(
+        """
+        <act xmlns="urn:test">
+          <body>
+            <hcontainer name="statuteTextWrapper">
+              <content><p class="omission"/></content>
+            </hcontainer>
+          </body>
+        </act>
+        """
+    )
+    current = AmendmentOp(
+        op_id="section-14",
+        op_type=OpType.REPLACE,
+        target_section="14",
+        target_unit_kind="section",
+        source_statute="2005/873",
+        witness_rule_id="fi.section_ref",
+    )
+    other = AmendmentOp(
+        op_id="section-15",
+        op_type=OpType.REPLACE,
+        target_section="15",
+        target_unit_kind="section",
+        source_statute="2005/873",
+        witness_rule_id="fi.section_ref",
+    )
+
+    result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=[current],
+            amendment_group_ops=(current, other),
+            target_unit_kind="section",
+            target_norm="14",
+            target_chapter=None,
+            target_part=None,
+            source_model=AmendmentSourceModel.from_tree(
+                muutos_tree,
+                source_ref="2005/873",
+            ),
+        )
+    )
+
+    assert result.output.body_ir is None
+    assert not any(
+        finding.kind == "ELAB.SOURCE_PATHOLOGY"
+        and finding.detail.get("code") == "SECTIONLESS_BODY_ROOT_PAYLOAD"
+        for finding in result.findings()
+    )
+
+
 def test_group_surface_projects_unique_typed_descendant_item_slot() -> None:
     """A descendant-only group owns only the source subsection carrying its item."""
     from lawvm.finland.compile_group_surface import BuildGroupSurfaceRequest, build_group_surface

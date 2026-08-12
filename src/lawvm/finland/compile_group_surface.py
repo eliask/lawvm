@@ -580,7 +580,21 @@ def _is_named_row_sectionless_payload_group(group_ops: list[AmendmentOp]) -> boo
     )
 
 
-def _is_sectionless_body_payload_group(group_ops: list[AmendmentOp]) -> bool:
+def _is_sectionless_body_payload_group(
+    group_ops: list[AmendmentOp],
+    amendment_group_ops: tuple[AmendmentOp, ...] = (),
+) -> bool:
+    """Admit a sectionless wrapper only for the whole amendment shape.
+
+    The payload is one body-level wrapper with no structural section nodes.  A
+    per-target compile group must not project that same wrapper into every
+    target when the amendment names several sections (an omission-only body is
+    especially dangerous: each projected replacement would clear live state).
+    ``amendment_group_ops`` is the typed amendment-wide operation set; callers
+    that do not have it retain the local, synthetic-test behavior.
+    """
+    if amendment_group_ops and len(amendment_group_ops) != len(group_ops):
+        return False
     return _is_single_whole_section_payload_op(group_ops) or _is_named_row_sectionless_payload_group(
         group_ops
     )
@@ -813,7 +827,10 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
     if (
         source_payload.payload_ir is None
         and target_unit_kind == "section"
-        and _is_sectionless_body_payload_group(group_ops)
+        and _is_sectionless_body_payload_group(
+            group_ops,
+            request.amendment_group_ops,
+        )
     ):
         sectionless_payload = request.source_model.lookup_sectionless_body_payload_ir(
             target_norm
