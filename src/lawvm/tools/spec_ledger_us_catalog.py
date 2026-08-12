@@ -2209,6 +2209,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "the same source section carries one typed classification title for the "
         "named section; missing or conflicting classifications remain unresolved."
     ),
+    "us_clause_ast_source_tree_container_scope": (
+        "A U.S. source chapter/subchapter/part chapeau carries one canonical typed "
+        "container address as placement context; descendants do not inherit that "
+        "container as a blanket target, and the shadow lane never grants replay "
+        "authority from the scope."
+    ),
     "us_clause_ast_source_tree_structural_targets": (
         "Bounded U.S. structural range/list recognizers preserve every proved child "
         "target beside the enclosing ClauseAST scope; no member is selected, widened, "
