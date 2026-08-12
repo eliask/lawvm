@@ -40,6 +40,7 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyOccurrence,
     FiPromotionApplyTerminalStatus,
 )
+from lawvm.finland.promotion_occupancy import FiPreApplyOccupancyUnresolvedReason
 from lawvm.finland.statute import ReplayState
 from lawvm.substrate.canonical_json import nfc
 
@@ -87,6 +88,7 @@ FI_S2_SOURCE_ARTIFACT_HASH = "sha256:f685cdd0be7b0c81faa57a475fd9595ae9cdeb99f4d
 FI_S2_SOURCE_CLAUSE_HASH = "sha256:f3da3772380cea2853e4ee108715a895a15fdff29f3a1fc2937bd5c6c363535f"
 FI_S2_UNMATCHED_SOURCE_MEMBER = "FI_S2_SOURCE_MEMBER_UNMATCHED"
 FI_S2_UNMATCHED_CANONICAL_MEMBER = "FI_S2_CANONICAL_MEMBER_UNMATCHED"
+FI_S2_RESOLVER_TARGET_DIVERGENT = "FI_S2_RESOLVER_TARGET_DIVERGENT"
 
 
 class FiS2AccountStatus(StrEnum):
@@ -1041,6 +1043,15 @@ def _s2_apply_member_observation(
     )
     if pre_occupancy is None:
         residual_codes.append("FI_S2_PRE_OCCUPANCY_NOT_COMPUTED")
+    if (
+        type(occurrence.assessment) is FiPreApplyOccupancyUnresolved
+        and occurrence.assessment.reason
+        is FiPreApplyOccupancyUnresolvedReason.RESOLVER_TARGET_DIVERGENT
+    ):
+        # Keep the apply-owned resolver mismatch visible at the S2 account
+        # waist as well as inside the nested occurrence.  The account remains
+        # residual-bearing; this code never selects or repairs a target.
+        residual_codes.append(FI_S2_RESOLVER_TARGET_DIVERGENT)
     post_occupancy = None
     if occurrence.after_state is not None:
         post_occupancy = observe_fi_section_occupancy(
@@ -2265,6 +2276,7 @@ __all__ = [
     "FI_S2_SOURCE_CLAUSE_HASH",
     "FI_S2_APPLY_ACCOUNT_RULE_ID",
     "FI_S2_APPLY_ACCOUNT_SCHEMA",
+    "FI_S2_RESOLVER_TARGET_DIVERGENT",
     "FiS2AccountStatus",
     "FiS2ApplyAccountStatus",
     "FiS2ApplyMemberObservation",
