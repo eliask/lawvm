@@ -405,7 +405,7 @@ _APPLICATION_DATE_RE = re.compile(
 )
 _DECREE_SET_COMMENCEMENT_RE = re.compile(
     r"Tämä\s+(?:laki|asetus|päätös)\s+tulee\s+voimaan\s+"
-    r"(?:valtioneuvoston\s+)?asetuksella\s+säädettävänä ajankohtana",
+    r"(?:valtioneuvoston\s+)?asetuksella\s+säädettävänä\s+ajankohtana",
     re.IGNORECASE,
 )
 _SIGNATURE_DATE_RE = re.compile(
